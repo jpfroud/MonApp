@@ -70,8 +70,10 @@ function sameIds(left: readonly string[], right: readonly string[]) {
 
 function currentSource(objects: ReadonlyMap<string, BoardObject>, before: BoardObject) {
   const source = objects.get(before.id);
-  if (!source || source.locked || source.type !== before.type || source.x !== before.x || source.y !== before.y
-    || source.w !== before.w || source.h !== before.h || (source.frameParentId ?? null) !== (before.frameParentId ?? null)) {
+  // Un post-it ajouté ou retiré par quelqu’un pendant le geste change la hauteur de la grille et la place des voisins, pas ce que ce geste désigne.
+  const arranged = source?.frameParentId ? isGridArea(objects.get(source.frameParentId)) : false;
+  if (!source || source.locked || source.type !== before.type || source.w !== before.w || (source.frameParentId ?? null) !== (before.frameParentId ?? null)
+    || !arranged && (source.x !== before.x || source.y !== before.y) || !isGridArea(source) && source.h !== before.h) {
     throw new Error('L’objet a changé. Vérifiez sa position et réessayez.');
   }
   return source;

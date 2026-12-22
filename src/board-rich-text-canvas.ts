@@ -188,7 +188,7 @@ function richCanvasLayout(object: BoardObject, source: string, format: BoardLabe
   }
 
   const fitText = list.size && !source.trim() ? '•' : source;
-  const size = sticky ? fitStickyTextSize(fitText, box.width, box.height, object.fontSize, wrap) : base.fontSize;
+  const size = sticky ? fitStickyTextSize(fitText, object, box.width, box.height, wrap) : base.fontSize;
   const leading = size * ratio;
   const wrapping = size > 0 && box.width > 0 && box.height > 0 ? wrap(size) : undefined;
   let ascent = size * 0.8, descent = size * 0.2;

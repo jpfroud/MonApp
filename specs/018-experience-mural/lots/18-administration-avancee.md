@@ -97,6 +97,7 @@ La commande est au lot 36. Elle dépend du point 1 : un membre ne lit pas la lis
   1. « Changer le mot de passe » dans « Mon compte », avec le mot de passe actuel. Les autres sessions du compte se ferment.
   2. Pour un mot de passe perdu, une commande d’exploitation lancée sur le serveur. Elle écrit un mot de passe provisoire, l’affiche une fois et ferme toutes les sessions. La page de connexion dit à qui s’adresser.
   3. Plus tard, l’envoi par e-mail, quand le propriétaire aura choisi un service.
+- **À corriger au passage** : « Fermer les autres sessions » ne dit pas au serveur quel compte est à l’écran. Un onglet resté sur l’ancien compte fermerait les sessions du nouveau. Ajouter l’en-tête `X-MonApp-Account`, et refuser s’il désigne un autre compte.
 - **À écarter** : un lien créé par l’administrateur d’un espace. Le compte vaut pour toute l’installation : en ouvrant lui-même ce lien, il lirait les tableaux personnels de la personne et ceux de ses autres espaces.
 - **Refus à tester** : mot de passe actuel faux, avec la limite d’essais de la connexion ; compte géré par l’annuaire ou créé par un fournisseur d’identité ; ancienne session, connexion en direct et écriture hors ligne après le changement ; même réponse sur la page de connexion, que l’adresse existe ou non.
 

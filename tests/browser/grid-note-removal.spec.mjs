@@ -1,10 +1,8 @@
-import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, openAtStartView, redoReady, registerByApi, undoReady } from './support.mjs';
+import { gridBoard, names } from './grid-note-support.mjs';
+import { chooseContextCommand, openAtStartView } from './support.mjs';
 
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
-
-const names = ['Un', 'Deux', 'Trois', 'Quatre', 'Cinq', 'Six', 'Sept'];
 
 /** Couleur affichée à un point de l’écran. */
 async function pixel(page, [x, y]) {
@@ -17,60 +15,12 @@ async function pixel(page, [x, y]) {
   }, [...shot]);
 }
 
-/** Sept post-it rangés sur trois colonnes, dans une grille qui tient à l’écran. */
-async function gridBoard(page, { x, y, w, size, fills = {} }) {
-  await registerByApi(page, 'Camille');
-  const { user } = await (await page.request.get('/api/auth/me')).json();
-  const notes = names.map((text, index) => ({ id: randomUUID(), type: 'sticky', text, x: index * 200 - 700, y: 0, w: size, h: size,
-    ...(fills[text] && { fill: fills[text] }) }));
-  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Grille de recette', objects: notes } })).json();
-  const path = `/api/boards/${board.id}`;
-  const read = async () => {
-    const response = await page.request.get(path);
-    expect(response.status()).toBe(200);
-    return response.json();
-  };
-  const { draftScope, revision, objects } = await read();
-  const made = await page.request.post(path + '/grid-areas', { headers: { 'X-MonApp-Account': user.id }, data: {
-    id: randomUUID(), draftScope, observedRevision: revision,
-    areas: [{ id: randomUUID(), expected: null, next: { x, y, w, text: 'Idées', noteIds: notes.map(note => note.id) } }],
-    notes: notes.map(({ id }) => { const note = objects.find(object => object.id === id);
-      return { id, expected: { x: note.x, y: note.y, w: note.w, h: note.h, parentId: null } }; }),
-  } });
-  expect(made.status()).toBe(200);
-  // Ordre des textes, et position de chacun : la grille est rangée si les post-it se suivent sans trou.
-  const layout = async () => {
-    const scene = new Map((await read()).objects.map(object => [object.id, object]));
-    const grid = [...scene.values()].find(object => object.gridArea);
-    return { height: grid.h, notes: grid.gridArea.noteIds.map(id => { const note = scene.get(id); return [note?.text, note?.x - grid.x, note?.y - grid.y]; }) };
-  };
-  const step = size + 24;
-  const ordered = (...texts) => ({ height: 40 + Math.ceil(texts.length / 3) * step - 24,
-    notes: texts.map((text, index) => [text, 20 + index % 3 * step, 20 + Math.floor(index / 3) * step]) });
-  const expectOrder = (...texts) => expect.poll(layout).toEqual(ordered(...texts));
-  const point = async text => {
-    const [box, { objects: current }] = [await page.getByTestId('board-canvas').boundingBox(), await read()];
-    const note = current.find(object => object.text === text);
-    return [box.x + box.width / 2 + note.x + size / 2, box.y + box.height / 2 + note.y + size / 2];
-  };
-  const select = async (...texts) => {
-    for (const [index, text] of texts.entries()) {
-      if (index) await page.keyboard.down('Shift');
-      await page.mouse.click(...await point(text));
-      if (index) await page.keyboard.up('Shift');
-    }
-  };
-  const undo = async () => { await undoReady(page); await page.keyboard.press('Control+z'); };
-  const redo = async () => { await redoReady(page); await page.keyboard.press('Control+y'); };
-  return { id: board.id, expectOrder, point, select, undo, redo };
-}
-
 test.describe('sur un écran large', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
   const area = { x: -400, y: -250, w: 600, size: 160 };
 
   test('un post-it de grille se supprime et se coupe comme un autre, puis revient à sa place', async ({ page }) => {
-    const { id, expectOrder, point, select, undo, redo } = await gridBoard(page, area);
+    const { id, expectOrder, openMenu, select, undo, redo } = await gridBoard(page, area);
     await openAtStartView(page, id);
 
     await select('Deux');
@@ -96,8 +46,7 @@ test.describe('sur un écran large', () => {
     await undo();
     await expectOrder(...names);
 
-    await page.mouse.click(...await point('Sept'), { button: 'right' });
-    await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Supprimer');
+    await chooseContextCommand(await openMenu('Sept'), 'Supprimer');
     await expectOrder(...names.slice(0, 6));
     await undo();
     await expectOrder(...names);
@@ -178,10 +127,9 @@ test.describe('sur un écran étroit', () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test('un post-it de grille se supprime depuis son menu et revient', async ({ page }) => {
-    const { id, expectOrder, point, undo } = await gridBoard(page, { x: -180, y: -250, w: 362, size: 90 });
+    const { id, expectOrder, openMenu, undo } = await gridBoard(page, { x: -180, y: -250, w: 362, size: 90 });
     await openAtStartView(page, id);
-    await page.mouse.click(...await point('Cinq'), { button: 'right' });
-    await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Supprimer');
+    await chooseContextCommand(await openMenu('Cinq'), 'Supprimer');
     await expectOrder('Un', 'Deux', 'Trois', 'Quatre', 'Six', 'Sept');
     await undo();
     await expectOrder(...names);

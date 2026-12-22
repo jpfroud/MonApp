@@ -1,13 +1,17 @@
 import { layoutGridArea } from './grid-area-layout.mjs';
 
-/** Ordre d’une grille après une écriture : les post-it présents gardent leur rang, les nouveaux prennent la place demandée, sinon la fin. */
+/**
+ * Ordre d’une grille après une écriture : les post-it présents gardent leur rang. Les nouveaux, donnés par `places` dans
+ * l’ordre du geste, prennent la place demandée, sinon la fin.
+ */
 export function settledGridOrder(noteIds, memberIds, places = new Map()) {
   const members = new Set(memberIds);
   const order = noteIds.filter(id => members.has(id));
   const ranked = new Set(order);
+  const added = [...new Set([...places.keys(), ...memberIds])].filter(id => members.has(id) && !ranked.has(id));
   const rank = id => places.get(id)?.index ?? Infinity;
   // Par rang croissant : un post-it rendu avec son voisin de gauche le trouve déjà en place.
-  for (const id of memberIds.filter(id => !ranked.has(id)).sort((a, b) => rank(a) - rank(b) || 0)) {
+  for (const id of added.sort((a, b) => rank(a) - rank(b) || 0)) {
     const place = places.get(id);
     const previous = place ? order.indexOf(place.after) : -1;
     const index = !place ? order.length : place.after === null ? 0 : previous >= 0 ? previous + 1 : Math.min(place.index, order.length);

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Canvas from './Canvas';
 import type { BoardBackground } from './board-background';
+import { readTagColors, type BoardTag } from './board-tags';
 import { defaultBrushPresets } from './brush-settings';
 import type { BoardObject, CameraCommand, Presence } from './model';
 import { useLiveBoardEmbed } from './useLiveBoardEmbed';
@@ -12,6 +13,7 @@ export interface PublishedBoard {
   frameIds: string[];
   frameId?: string;
   background?: BoardBackground;
+  tagColors?: BoardTag[];
   expiresAt: string;
 }
 
@@ -28,6 +30,7 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
   const state = live ? liveState : frozenState;
   const [navigation, setNavigation] = useState<{ index: number | null; token: number }>({ index: 0, token: 0 });
   const board = state.phase === 'ready' ? state.board : undefined;
+  const tagColors = useMemo(() => readTagColors(board?.tagColors), [board]);
 
   useEffect(() => {
     if (live) return;
@@ -145,7 +148,7 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
       </nav>}
     </header>
     <main aria-label={frame?.text?.trim() || 'Canevas de la publication'}>
-      <Canvas objects={board.objects} background={board.background} selectedIds={selection} peers={peers} canEdit={false}
+      <Canvas objects={board.objects} background={board.background} tagColors={tagColors} selectedIds={selection} peers={peers} canEdit={false}
         tool="hand" brushPresets={defaultBrushPresets} cameraCommand={camera} showCursors={false}
         onSelection={idle} onToolChange={idle} onOperation={idle} onPresence={idle}/>
     </main>

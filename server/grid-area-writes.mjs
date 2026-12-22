@@ -1,18 +1,31 @@
 import { gridAreaLimit } from './grid-area-layout.mjs';
 import { settleGridArea } from './grid-area-settle.mjs';
-import { RequestError } from './validation.mjs';
+import { invalid, RequestError } from './validation.mjs';
 
-const managed = () => new RequestError(409, 'grid_area_managed', 'Déplacez ou redimensionnez cet objet via sa zone en grille.');
+/** Un seul geste ne déplace pas plus de post-it qu’une connexion n’écrit d’objets en une seconde. */
+export const gridSettleLimit = 1200;
+const sizeLimit = 1e6;
+const coordinateLimit = 1e8;
+
+export const gridAreaManaged = () => new RequestError(409, 'grid_area_managed', 'Déplacez ou redimensionnez cet objet via sa zone en grille.');
 export const gridAreaFull = () => new RequestError(409, 'grid_area_full', `Une zone en grille contient jusqu’à ${gridAreaLimit} post-it.`);
+export const gridAreaTooLarge = () => new RequestError(409, 'grid_area_too_large', 'Ce post-it agrandirait trop la zone en grille.');
 const locked = () => new RequestError(409, 'object_locked', 'Déverrouillez la zone en grille et ses post-it avant de les modifier.');
-const canBeRanged = object => object.type === 'sticky' && !object.groupId && !object.rotation;
+
+// Ce qu’une grille peut ranger, et que toutes les copies du tableau savent relire.
+const fitsGrid = object => object.type === 'sticky' && object.w > 0 && object.h > 0 && !object.groupId && !object.rotation
+  && !object.fromId && !object.toId && !Object.hasOwn(object, 'mindMapParentId');
+
+// Une grille déjà trop grande peut toujours s’alléger.
+const outgrows = (grid, { w, h }) => (w > grid.w || h > grid.h)
+  && (Math.max(w, h) > sizeLimit || Math.max(grid.x + w, grid.y + h) > coordinateLimit);
 
 /**
  * Suppressions et ajouts de post-it dans une grille, écrits comme des opérations ordinaires.
  * `observe` autorise l’écriture, `settle` range ensuite la grille dans la même transaction : le résultat ne dépend pas
  * de l’état que l’auteur avait sous les yeux, et deux personnes peuvent agir en même temps.
  */
-export function createGridAreaWrites({ readObject, readNotes, withPermits }) {
+export function createGridAreaWrites({ readObject, readNotes, withPermits, heldByUndo }) {
   /** Grilles qui partent ou reviennent avec ces opérations : elles seules rendent ou reprennent un post-it par son rattachement. */
   function changedGrids(read, operations) {
     const removed = new Set();
@@ -51,7 +64,7 @@ export function createGridAreaWrites({ readObject, readNotes, withPermits }) {
         if (!note || !leaves && !enters) continue;
         if (note.locked) throw locked();
         // Une grille qui ne bouge pas garde ses post-it et n’en reçoit aucun par ce chemin.
-        if (from && !leaves || to && !enters || enters && !canBeRanged(note)) throw managed();
+        if (from && !leaves || to && !enters || enters && !fitsGrid(note)) throw gridAreaManaged();
         permits.add(objectId);
         continue;
       }
@@ -59,10 +72,12 @@ export function createGridAreaWrites({ readObject, readNotes, withPermits }) {
       const grid = object && gridNamed(object.frameParentId);
       if (!grid) continue;
       if (grid.locked || object.locked) throw locked();
-      if (kind === 'create' && !canBeRanged(object)) throw managed();
+      if (kind === 'create') {
+        if (!fitsGrid(object) || heldByUndo(boardId, object.id)) throw gridAreaManaged();
+        places.set(object.id, gridPlace);
+      }
       permits.add(object.id);
       grids.add(grid.id);
-      if (gridPlace) places.set(object.id, gridPlace);
     }
     return permits.size ? { permits, grids, places } : undefined;
   }
@@ -76,9 +91,11 @@ export function createGridAreaWrites({ readObject, readNotes, withPermits }) {
       const notes = readNotes(boardId, grid);
       if (notes.length > gridAreaLimit) throw gridAreaFull();
       const { patch, moves } = settleGridArea(grid, notes, places);
+      if (patch && outgrows(grid, patch)) throw gridAreaTooLarge();
       if (patch) updates.push({ objectId: id, patch });
       for (const { id: objectId, x, y } of moves) updates.push({ objectId, patch: { x, y } });
     }
+    if (updates.length > gridSettleLimit) throw invalid('Cette action déplacerait trop de post-it à la fois. Choisissez moins de zones en grille.');
     return updates.length ? withPermits(boardId, updates.map(({ objectId }) => objectId), () => updates.map(write)) : [];
   }
 

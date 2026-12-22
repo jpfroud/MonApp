@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, expectBoardFocused, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const viewport = { width: 1440, height: 900 };
 const startView = { x: 360, y: 240, zoom: 1 };
@@ -282,7 +282,7 @@ test('a late receipt leaves the colleague’s edited successor alone and allows 
     const withPeerEdit = await expectGrid(f, [sourceText, peerText, f.tail.text]);
     expect(withPeerEdit.revision).toBe(committed.revision + 1);
     release.resolve();
-    await expect(f.owner.canvas).toBeFocused();
+    await expectBoardFocused(page);
     await expect(field).toHaveCount(0);
     expect(await expectGrid(f, [sourceText, peerText, f.tail.text])).toEqual(withPeerEdit);
 

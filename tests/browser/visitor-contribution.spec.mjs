@@ -297,8 +297,9 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await expectMemberPosition(relocated);
 
     await guest.bringToFront();
+    // Dans la marge : sur le texte d’une note déjà choisie, un clic place le curseur.
     await guestCanvas.click({ position: { x: bounds.width / 2 + relocated.x + relocated.w / 2,
-      y: bounds.height / 2 + relocated.y + relocated.h / 2 } });
+      y: bounds.height / 2 + relocated.y + 12 } });
     await button(guest, 'Couleur du post-it').press('Enter');
     const palette = guest.getByRole('group', { name: 'Couleur du post-it', exact: true });
     const mintButton = button(palette, 'Appliquer la couleur Menthe');
@@ -383,7 +384,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     });
     await guestCanvas.dblclick({ position: guestPoint });
     await expect(field).toHaveValue(memberText);
-    await field.press('End');
+    await field.press('Control+End');
     await field.press('x');
     await expect(field).toHaveValue(`${memberText}x`);
     await field.press('Control+z');
@@ -548,7 +549,8 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await expect.poll(guestScene).toEqual(beforeKeyboard);
 
     await expect(field).toHaveCount(0);
-    await guestCanvas.click({ position: pointInside(rememberedNote) });
+    // Dans la marge : cette note est déjà choisie, un clic sur son texte y placerait le curseur.
+    await guestCanvas.click({ position: local(rememberedNote.x + rememberedNote.w / 2, rememberedNote.y + 12) });
     const sizeButton = button(guest, 'Taille du post-it');
     await expect(sizeButton).toBeEnabled();
     const toolbarBeforePan = await sizeButton.boundingBox();

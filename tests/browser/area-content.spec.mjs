@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { armTool, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 const view = { x: 0, y: 0, zoom: 0.5 };
 const item = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
@@ -244,7 +244,7 @@ test('une note créée dans une zone y revient après deux annulations, et survi
   await page.keyboard.press('f');
   await mouse.drag({ x: -600, y: -300 }, { x: 0, y: 200 });
   await expect.poll(async () => Object.keys(await layout(page, board)).length).toBe(2);
-  await page.keyboard.press('n');
+  await armTool(page, 'n');
   await mouse.click({ x: -300, y: -50 });
   await page.keyboard.type('Neuve');
   await page.keyboard.press('Escape');

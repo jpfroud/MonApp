@@ -33,6 +33,31 @@ async function openNoteReactions(page, boardId, entry = 'menu') {
   return page.getByRole('dialog', { name: label, exact: true });
 }
 
+/** Note la place de la réaction « Approuver » peinte sur le canevas. */
+function exposeApprovalChip(page) {
+  return page.addInitScript(() => {
+    const prototype = CanvasRenderingContext2D.prototype;
+    const { clearRect, fillText } = prototype;
+    prototype.clearRect = function (...args) {
+      clearRect.apply(this, args);
+      if (this.canvas.dataset.testid === 'board-canvas') delete this.canvas.dataset.fixtureClickChip;
+    };
+    prototype.fillText = function (text, x, y, ...args) {
+      fillText.call(this, text, x, y, ...args);
+      if (this.canvas.dataset.testid === 'board-canvas' && text.startsWith('👍 ')) {
+        const { a, b, c, d, e, f } = this.getTransform();
+        const ratio = this.canvas.width / this.canvas.getBoundingClientRect().width;
+        this.canvas.dataset.fixtureClickChip = JSON.stringify({ text, x: (a * x + c * y + e) / ratio + 3, y: (b * x + d * y + f) / ratio });
+      }
+    };
+  });
+}
+
+async function approvalChip(canvas) {
+  const { x, y } = JSON.parse(await canvas.getAttribute('data-fixture-click-chip'));
+  return { x, y };
+}
+
 test('a reader sees the confirmed count as another board member adds and removes a note reaction', async ({ browser, baseURL, page }) => {
   const context = await browser.newContext({ baseURL });
   let collaborator;
@@ -50,6 +75,7 @@ test('a reader sees the confirmed count as another board member adds and removes
     await grantByApi(page, board.id, email, 'viewer');
     const author = await openNoteReactions(page, board.id, 'toolbar');
     await expect(author.getByRole('status')).toHaveText('0 réactions');
+    await expect(author.getByText('Les membres du tableau voient qui a réagi.', { exact: true })).toBeVisible();
     await expect(author).toHaveClass('sticky-reaction-picker');
     await expect(author.getByRole('listitem')).toHaveCount(6);
     const reader = await openNoteReactions(viewer, board.id);
@@ -243,35 +269,18 @@ test('a painted emoji toggles directly and the keyboard panel preserves the same
     const { createdRevision } = await (await page.request.get(`${reactionPath}?revision=0`, { headers })).json();
     expect((await page.request.put(reactionPath, { headers, data: { kind: 'approve', createdRevision, present: true } })).status()).toBe(200);
 
-    await editor.addInitScript(() => {
-      const prototype = CanvasRenderingContext2D.prototype;
-      const { clearRect, fillText } = prototype;
-      prototype.clearRect = function (...args) {
-        clearRect.apply(this, args);
-        if (this.canvas.dataset.testid === 'board-canvas') delete this.canvas.dataset.fixtureClickChip;
-      };
-      prototype.fillText = function (text, x, y, ...args) {
-        fillText.call(this, text, x, y, ...args);
-        if (this.canvas.dataset.testid === 'board-canvas' && text.startsWith('👍 ')) {
-          const { a, b, c, d, e, f } = this.getTransform();
-          const ratio = this.canvas.width / this.canvas.getBoundingClientRect().width;
-          this.canvas.dataset.fixtureClickChip = JSON.stringify({ text, x: (a * x + c * y + e) / ratio + 3, y: (b * x + d * y + f) / ratio });
-        }
-      };
-    });
+    await exposeApprovalChip(editor);
     const methods = [];
     editor.on('request', request => {
-      if (new URL(request.url()).pathname === reactionPath) methods.push(request.method());
+      // Survoler lit les noms ; seules les écritures changent une réaction.
+      if (new URL(request.url()).pathname === reactionPath && request.method() !== 'GET') methods.push(request.method());
     });
     await editor.bringToFront();
     await editor.goto(`/?board=${board.id}`);
     await expect(editor.locator('#connection-status')).toContainText('En direct');
     const canvas = editor.getByTestId('board-canvas');
     await expect(canvas).toHaveAttribute('data-fixture-click-chip', /👍 1/u);
-    const chip = async () => {
-      const { x, y } = JSON.parse(await canvas.getAttribute('data-fixture-click-chip'));
-      return { x, y };
-    };
+    const chip = () => approvalChip(canvas);
     const first = await chip();
     await canvas.hover({ position: first });
     await expect(canvas).toHaveCSS('cursor', 'pointer');
@@ -312,4 +321,93 @@ test('a painted emoji toggles directly and the keyboard panel preserves the same
     await canvas.dblclick({ position: { x: centre.x - 245, y: centre.y + 60 } });
     await expect(editor.getByTestId('canvas-text-editor')).toBeVisible();
   } finally { await context.close(); }
+});
+
+test('survoler une réaction nomme les personnes sans ajouter la sienne, au clavier aussi, et un atelier privé n’en dit rien', async ({ browser, baseURL, page }) => {
+  const contexts = await Promise.all(['Ana Martin', 'Karim Petit'].map(() => browser.newContext({ baseURL, reducedMotion: 'reduce' })));
+  try {
+    const [reader, editor] = await Promise.all(contexts.map(context => context.newPage()));
+    const [, readerEmail, editorEmail] = await Promise.all([registerByApi(page, 'Malo Origine'), registerByApi(reader, 'Ana Martin'), registerByApi(editor, 'Karim Petit')]);
+    const note = { id: randomUUID(), type: 'sticky', text: 'Choisir une date', x: -110, y: -70, w: 220, h: 140 };
+    const seeded = await page.request.post('/api/boards/import', { data: { name: 'Noms des réactions', objects: [note] } });
+    expect(seeded.status()).toBe(201);
+    const { board } = await seeded.json();
+    const boardPath = `/api/boards/${board.id}`;
+    const reactionPath = `${boardPath}/sticky-reactions/${note.id}`;
+    expect((await page.request.put(`${boardPath}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await grantByApi(page, board.id, readerEmail, 'viewer');
+    await grantByApi(page, board.id, editorEmail, 'editor');
+    for (const actor of [page, editor]) {
+      const { user } = await (await actor.request.get('/api/auth/me')).json();
+      const headers = { 'X-MonApp-Account': user.id };
+      const { createdRevision } = await (await actor.request.get(`${reactionPath}?revision=0`, { headers })).json();
+      expect((await actor.request.put(reactionPath, { headers, data: { kind: 'approve', createdRevision, present: true } })).status()).toBe(200);
+    }
+
+    const writes = [];
+    for (const actor of [reader, editor]) {
+      actor.on('request', request => {
+        if (new URL(request.url()).pathname === reactionPath && request.method() !== 'GET') writes.push(request.method());
+      });
+      await exposeApprovalChip(actor);
+      await actor.goto(`/?board=${board.id}`);
+      await expect(actor.locator('#connection-status')).toContainText('En direct');
+      await expect(actor.getByTestId('board-canvas')).toHaveAttribute('data-fixture-click-chip', /👍 2/u);
+    }
+    const names = actor => actor.getByRole('tooltip');
+    const surface = editor.getByTestId('board-canvas');
+    await surface.hover({ position: await approvalChip(surface) });
+    await expect(names(editor)).toHaveText('👍 Vous et Malo Origine');
+    const chip = await approvalChip(surface);
+    const area = await surface.boundingBox();
+    const bubble = await names(editor).boundingBox();
+    expect(bubble.y).toBeGreaterThan(area.y + chip.y);
+    await names(editor).hover();
+    await expect(names(editor)).toBeVisible();
+    await editor.keyboard.press('Escape');
+    await expect(names(editor)).toHaveCount(0);
+
+    const readerCanvas = reader.getByTestId('board-canvas');
+    await readerCanvas.hover({ position: await approvalChip(readerCanvas) });
+    await expect(names(reader)).toHaveText('👍 Karim Petit et Malo Origine');
+    await expect(readerCanvas).not.toHaveCSS('cursor', 'pointer');
+    const { user: author } = await (await page.request.get('/api/auth/me')).json();
+    const authorReacts = async present => {
+      const headers = { 'X-MonApp-Account': author.id };
+      const { createdRevision } = await (await page.request.get(`${reactionPath}?revision=0`, { headers })).json();
+      expect((await page.request.put(reactionPath, { headers, data: { kind: 'approve', createdRevision, present } })).status()).toBe(200);
+    };
+    await authorReacts(false);
+    await expect(names(reader), 'un nom retiré quitte la bulle sans bouger le pointeur').toHaveText('👍 Karim Petit');
+    await authorReacts(true);
+    await expect(names(reader)).toHaveText('👍 Karim Petit et Malo Origine');
+    await readerCanvas.hover({ position: { x: 300, y: 200 } });
+    await expect(names(reader)).toHaveCount(0);
+    expect(writes).toEqual([]);
+
+    await surface.click({ position: { x: area.width / 2, y: area.height / 2 } });
+    await editor.getByRole('button', { name: label, exact: true }).press('Enter');
+    const palette = editor.getByRole('dialog', { name: label, exact: true });
+    const approve = palette.getByRole('button', { name: /^Approuver/u });
+    await expect(approve).toHaveAccessibleDescription('Vous et Malo Origine');
+    await expect(palette.getByText('Vous et Malo Origine', { exact: true })).toBeVisible();
+    await expect(palette.getByText('Les membres du tableau voient qui a réagi.', { exact: true })).toHaveCount(0);
+    await approve.press('Enter');
+    await expect(approve).toHaveAccessibleDescription('Malo Origine');
+    await editor.keyboard.press('Escape');
+    await expect(readerCanvas).toHaveAttribute('data-fixture-click-chip', /👍 1/u);
+    await readerCanvas.click({ position: { x: area.width / 2, y: area.height / 2 } });
+    await reader.getByRole('button', { name: label, exact: true }).press('Enter');
+    const consulted = reader.getByRole('dialog', { name: label, exact: true });
+    await expect(consulted.getByText('Malo Origine', { exact: true })).toBeVisible();
+    await expect(consulted.getByRole('button')).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    await readerCanvas.hover({ position: await approvalChip(readerCanvas) });
+    await expect(names(reader)).toHaveText('👍 Malo Origine');
+
+    const round = await page.request.post(`${boardPath}/private-workshop`, { data: { action: 'start', anonymous: true, allowOthersToClose: false } });
+    expect(round.status()).toBe(200);
+    await expect(readerCanvas).not.toHaveAttribute('data-fixture-click-chip', /👍/u);
+    await expect(names(reader)).toHaveCount(0);
+  } finally { await Promise.all(contexts.map(context => context.close())); }
 });

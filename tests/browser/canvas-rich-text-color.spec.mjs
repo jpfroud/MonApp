@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, expectBoardFocused, grantByApi, registerByApi } from './support.mjs';
 
 const editor = page => page.getByTestId('canvas-text-editor');
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -136,7 +136,8 @@ for (const mode of ['passage', 'libellé']) {
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
       await personal.click();
       await expect(palette).toHaveCount(0);
-      await expect(partial ? field : page.getByTestId('board-canvas')).toBeFocused();
+      if (partial) await expect(field).toBeFocused();
+      else await expectBoardFocused(page);
       await expect(inkButton(page)).toHaveAccessibleDescription('Couleur actuelle #345678.');
 
       await inkButton(page).press('Enter');
