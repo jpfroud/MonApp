@@ -5,7 +5,7 @@
 
 **Reste.** Fin du point 7 au début du lot 04, qui attend le lot 02. Le lot 10 (accueil) avance en parallèle.
 
-**Question ouverte au propriétaire.** Une couleur propre à chaque étiquette demande un champ nouveau dans les données.
+**Décision du propriétaire, 22 décembre.** Ajouter une couleur propre à chaque étiquette, avec un champ nouveau dans les données : [lot 13](../../specs/018-experience-mural/lots/13-couleur-etiquettes.md), après la première préversion.
 
 ## 22 décembre 2026 · Lots 02 et 03 repris par une deuxième sous-session
 
