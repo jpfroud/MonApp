@@ -50,6 +50,7 @@ import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
 import { shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
 import { holdsBoardFocus as isBoardCanvasSurface } from './typing/typed-keys';
+import { withoutRemoved } from './typing/without-removed';
 import { facilitationTitles, votingTitles, workshopTitles, type FacilitationTool, type WorkshopSection } from './workshop-sections';
 import FacilitationWindow from './facilitation/FacilitationWindow';
 import LockCard, { type BoardLockLevel } from './facilitation/LockCard';
@@ -9786,6 +9787,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const atomic = entry.atomic && !(entry.area && operations.every(({ kind }) => kind === 'create')
       && new TextEncoder().encode(JSON.stringify(operations)).byteLength > atomicLifecycleMessageLimit - 1024);
     const queued = enqueueOperations(operations, false, atomic ? completion : undefined, guarded ? completion : undefined);
+    if (queued) setSelectedIds(ids => withoutRemoved(ids, operations));
     if (queued && !atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [undoPrivateNote, canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
@@ -9916,6 +9918,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     } : undefined;
     const completion = { accept, reject, area: entry.area, pictogramSeries: entry.pictogramSeries, connectedShape };
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
+    if (queued) setSelectedIds(ids => withoutRemoved(ids, operations));
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [redoPrivateNote, canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
@@ -19309,6 +19312,9 @@ function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipbo
       { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl / ⌘ + Entrée ou Maj + F10' },
     ] },
     { title: 'Modifier', shortcuts: [
+      { label: 'Écrire dans l’objet sélectionné', key: 'Taper le texte' },
+      { label: 'Ajouter le post-it suivant, pendant la saisie', key: 'Tab' },
+      { label: 'Quitter l’objet et retrouver les raccourcis d’une lettre', key: 'Échap' },
       { label: 'Annuler', key: 'Ctrl / ⌘ + Z' },
       { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' },
       clipboard, ...style,
@@ -19324,6 +19330,7 @@ function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipbo
       { label: 'Supprimer la sélection', key: 'Suppr' },
     ] },
     { title: 'Se déplacer et zoomer', shortcuts: [
+      { label: 'Zoomer ou dézoomer', key: '+ ou −' },
       { label: 'Ajuster au contenu', key: '0 ou Alt + 1' },
       { label: 'Ajuster à la sélection', key: 'Alt + 2' },
       { label: 'Revenir à la taille réelle', key: 'Ctrl / ⌘ + Alt + 0' },
