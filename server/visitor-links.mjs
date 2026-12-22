@@ -3,6 +3,7 @@ import { detachVideoAttachment, invalid, requireRecord, RequestError } from './v
 import { visitorPassword } from './visitor-passwords.mjs';
 import { createVisitorNoteHistory, visitorNoteHistorySchema } from './visitor-note-history.mjs';
 import { hasRichTextLinks } from './board-rich-text.mjs';
+import { carriedTagColors } from './board-tag-rules.mjs';
 import { isVisitorBasicShape, isVisitorConnectorAnchor, isVisitorRemovableNote, isVisitorStickyTagTarget, isVisitorStickyShapeValue, visitorStickyShape, isVisitorStyledConnector,
   visitorFreeTextStyleHistoryType } from './visitor-note-operations.mjs';
 import { visitorCommentInput, visitorCommentSchema } from './visitor-comments.mjs';
@@ -335,7 +336,7 @@ function readStickyGeometryReceipt(patch) {
   return patch;
 }
 
-export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView,
+export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
   iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, requireReceiptTarget, organizationPolicy, requireCurrentSession,
   visitorComments, requireCommentTarget, allowPen = () => false, contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
@@ -613,8 +614,10 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       if (removalReferences?.size) {
         for (const permission of notes) if (removalReferences.has(permission.id)) delete permission.removable;
       }
+      const tagColors = carriedTagColors(readTags(board.id), objects);
+      if (tagColors.length) countBytes(Buffer.byteLength(JSON.stringify({ tagColors })));
       const snapshot = { ...visit, board, startView, revision, objects,
-        ...(textFormats.length > 0 && { textFormats }),
+        ...(textFormats.length > 0 && { textFormats }), ...(tagColors.length > 0 && { tagColors }),
         ...(contribution && { contribution: { ...contribution, notes, ...(freeText && { freeText }), ...(freeTextStyle && { freeTextStyle }), ...(basicShapes && { basicShapes }),
           ...(shapeColors && { shapeColors }), ...(connectors && { connectors }), ...(connectorStyles && { connectorStyles }),
           ...(noteRemoval && { noteRemoval }), ...(pen && { pen }), ...(stickyTagsHistory && { stickyTagsHistory }), ...(stickyStrokeHistory && { stickyStrokeHistory }), ...(stickyStrokeWidthHistory && { stickyStrokeWidthHistory }), ...(stickyShapeHistory && { stickyShapeHistory }) } }) };

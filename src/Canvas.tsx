@@ -39,7 +39,10 @@ import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bo
 import { isLocalImageType, localImageDropBatchLimit } from './board-files';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
-import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
+import { readsTagNames, showsTagColors, stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, tagChipOutline } from './sticky-tag-badge';
+import { stickyTagKey } from './sticky-tags';
+import CanvasHint, { type CanvasHintHandle, type Hint } from './CanvasHint';
+import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { wheelGesture, type WheelGesture } from './wheel-device';
@@ -951,6 +954,7 @@ function drawObject(
   noteEditor?: string,
   tableCellFormats?: TableCellTextFormats,
   textBackground?: string,
+  tagColors?: ReadonlyMap<string, string>,
 ) {
   const object = item.type === 'card' ? resolveCardMirror(item, objects) : item;
   const box = bounds(object);
@@ -1082,7 +1086,7 @@ function drawObject(
     }
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
     const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.type === 'image' ? imageLabel : object.text || imageLabel;
-    const tag = !editing && isSticky && stickyTagBadgeStyle.size * zoom >= 7 ? stickyTagBadge(object) : null;
+    const tag = !editing && isSticky && readsTagNames(zoom) ? stickyTagBadge(object) : null;
     const hasRichList = Boolean(richTextFormat?.label.list?.length);
     if (!editing && (text || hasRichList) && isSticky) drawStickyLabel(context, object, text, zoom, richTextFormat);
     else if (!editing && (text || hasRichList)) {
@@ -1105,7 +1109,28 @@ function drawObject(
         context.fillRect(x, box.y + fontSize / 4, width, fontSize / 3);
       }
     }
-    if (tag) {
+    const chips = !editing && isSticky && showsTagColors(zoom) ? stickyTagChips(object, tagColors) : undefined;
+    if (chips) {
+      const opacity = context.globalAlpha;
+      context.font = `650 ${stickyTagBadgeStyle.size}px ${BOARD_FONT}`;
+      context.textAlign = 'left';
+      context.textBaseline = 'middle';
+      context.lineWidth = 1;
+      for (const chip of chips) {
+        if (!tag && chip.fill === stickyTagBadgeStyle.fill) continue;
+        roundedRect(context, { x: chip.x, y: chip.y, width: chip.w, height: chip.h }, 5);
+        context.fillStyle = chip.fill;
+        context.fill();
+        if (!tag) continue;
+        roundedRect(context, { x: chip.x + 0.5, y: chip.y + 0.5, width: chip.w - 1, height: chip.h - 1 }, 4.5);
+        context.strokeStyle = chip.ink;
+        context.globalAlpha = opacity * tagChipOutline;
+        context.stroke();
+        context.globalAlpha = opacity;
+        context.fillStyle = chip.ink;
+        context.fillText(chip.label, chip.x + 7, chip.y + chip.h / 2, chip.labelWidth);
+      }
+    } else if (tag) {
       const style = stickyTagBadgeStyle;
       roundedRect(context, { x: tag.x, y: tag.y, width: tag.w, height: tag.h }, 5);
       context.fillStyle = style.fill;
@@ -1974,7 +1999,7 @@ export function sameBoardPageRaster(before: readonly BoardObject[], after: reado
 
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
   referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>) {
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone d’export doit avoir une largeur et une hauteur positives.');
   }
@@ -2011,7 +2036,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   }
   for (const object of orderObjects(visible)) {
     drawObject(context, object, indexed, false, (url) => images.get(url), 1, undefined, formats?.get(object.id),
-      undefined, undefined, textBackgrounds?.get(object.id));
+      undefined, undefined, textBackgrounds?.get(object.id), tagColors);
   }
   const image = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
@@ -2024,14 +2049,15 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
 }
 
 export async function renderBoardImage(objects: BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  referenceScene: readonly BoardObject[] = objects, area?: FrameBounds, textBackgrounds?: ReadonlyMap<string, string>): Promise<Blob> {
-  return (await renderBoardRaster(objects, 'image/png', 4_096, area, referenceScene, formats, textBackgrounds)).image;
+  referenceScene: readonly BoardObject[] = objects, area?: FrameBounds, textBackgrounds?: ReadonlyMap<string, string>,
+  tagColors?: ReadonlyMap<string, string>): Promise<Blob> {
+  return (await renderBoardRaster(objects, 'image/png', 4_096, area, referenceScene, formats, textBackgrounds, tagColors)).image;
 }
 
 export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   referenceScene?: readonly BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>, maxSide = 2_048): Promise<{ image: Blob; width: number; height: number }> {
-  return renderBoardRaster(objects, 'image/jpeg', maxSide, area, referenceScene, formats, textBackgrounds);
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, maxSide = 2_048): Promise<{ image: Blob; width: number; height: number }> {
+  return renderBoardRaster(objects, 'image/jpeg', maxSide, area, referenceScene, formats, textBackgrounds, tagColors);
 }
 
 /** Tout ce que le tableau contient, titres de zones et marge compris. */
@@ -2139,6 +2165,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const selectionToolbar = useRef<HTMLDivElement>(null);
   const commentPins = useRef<CommentPinsHandle>(null);
   const voteMarkLayer = useRef<HTMLDivElement>(null);
+  const hint = useRef<CanvasHintHandle>(null);
   const selectionCorner = useRef<HTMLDivElement>(null);
   const worldLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
@@ -2495,7 +2522,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
           drawObject(context, labelDraft ? labelDraft.object : object, objects, editingId === object.id && !labelDraft, makeImage, camera.zoom, surfaceInk,
             labelDraft ? labelDraft.format : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id),
-            copy ? undefined : current.current.textBackgrounds?.get(placed.id));
+            copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
         const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);
@@ -2539,7 +2566,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         for (const source of action.sources) {
           const preview = { ...source, x: source.x + translation.x, y: source.y + translation.y };
           if (objectIsVisible(preview, view, objects, camera.zoom)) {
-            drawObject(context, preview, objects, false, noPreviewImage, camera.zoom, surfaceInk, richTextFormats?.get(source.id));
+            drawObject(context, preview, objects, false, noPreviewImage, camera.zoom, surfaceInk, richTextFormats?.get(source.id),
+              undefined, undefined, undefined, current.current.tagColors);
           }
         }
       }
@@ -2955,7 +2983,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const format = copy && copy.type !== 'frame' ? copy.textFormat : richTextFormats?.get(object.id);
     drawObject(context, object, objectsById.current, false, makeImage, scale,
       'ink' in appearance ? appearance.ink : undefined, format, undefined, undefined,
-      copy ? undefined : current.current.textBackgrounds?.get(object.id));
+      copy ? undefined : current.current.textBackgrounds?.get(object.id), current.current.tagColors);
     preview.hidden = false;
   }
 
@@ -3002,6 +3030,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     positionVoteMarks(camera);
+    hint.current?.refresh();
     placeWorld(camera);
     if (repaintScene || commentPinsNeedPosition.current) {
       commentPinsNeedPosition.current = false;
@@ -3692,7 +3721,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.shape,
-    props.richTextFormats, props.textBackgrounds, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
+    props.richTextFormats, props.textBackgrounds, props.tagColors, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy]);
 
@@ -6340,6 +6369,23 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     } });
   }
 
+  /** Noms entiers des étiquettes peintes sous la souris, si aucun autre objet ni aucune réaction ne les recouvre. */
+  function hintAt(screen: Vector): Hint | undefined {
+    const { tool, tagColors, notePlacement, prototypeLink, stickySketchMode } = current.current;
+    if (tool !== 'select' && tool !== 'hand' || activePointer.current !== null || editing.current || notePlacement || prototypeLink || stickySketchMode
+      || paintedReactionAt(screen)) return;
+    const camera = viewport.current;
+    const point = toWorld(screen, camera);
+    const object = hitTest(point, false, false, true);
+    if (object?.type !== 'sticky' || distantFill(object, camera.zoom)) return;
+    const painted = stickyTagsAt(object, tagColors, camera.zoom, rotateShapePoint(object, point, true));
+    if (!painted) return;
+    const box = rotatedShapeBounds(object, painted);
+    return { key: JSON.stringify([object.id, painted.names, painted.names.map(name => tagColors?.get(stickyTagKey(name)))]),
+      box: { ...toScreen(box, camera), w: box.w * camera.zoom, h: box.h * camera.zoom },
+      content: painted.names.map(label => <TagChip key={label} tag={{ label, color: tagColors?.get(stickyTagKey(label)) }}/>) };
+  }
+
   function refreshResizeCursor(canvas: HTMLCanvasElement) {
     if (activePointer.current !== null || touchGesture.current.navigating) { reportReactionHover(canvas); return; }
     if (current.current.stickySketchMode) {
@@ -8374,6 +8420,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           manualNavigation();
           setCamera({ ...viewport.current, y: viewport.current.y - distance }, 'command');
         }}/>}
+      <CanvasHint surface={surface} read={hintAt} handle={hint}/>
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
         {[...props.voteMarks].map(([id, count]) => <span key={id} className="canvas-vote-mark" data-testid="canvas-vote-mark" data-object-id={id} hidden>{count}</span>)}
