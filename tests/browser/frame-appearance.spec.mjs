@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, freeAreaCenter, grantByApi, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -80,8 +80,8 @@ test('a zone keeps its content while members see the border, background and titl
       // intermediate camera frame or from before the properties panel resized it.
       const centerX = candidate.originX + (frame.x + frame.w / 2) * candidate.zoomX;
       const centerY = candidate.originY + (frame.y + frame.h / 2) * candidate.zoomY;
-      // Le lien direct centre la zone sous l’en-tête du tableau, donc un peu plus bas que le milieu de la fenêtre.
-      if (Math.abs(centerX - bounds.width / 2) > 0.5 || Math.abs(centerY - bounds.height / 2 - 30) > 0.5
+      const center = await freeAreaCenter(page);
+      if (Math.abs(centerX - center.x) > 0.5 || Math.abs(centerY - center.y) > 0.5
         || !(candidate.textWidth > 0) || !(candidate.textHeight > 0)) return false;
       title = candidate;
       return true;

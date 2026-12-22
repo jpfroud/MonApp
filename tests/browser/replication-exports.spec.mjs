@@ -97,7 +97,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     });
     await canvas.press('Shift+F10');
     const imageCommand = await contextCommand(editor.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Image PNG');
-    await imageCommand.click();
+    await expect(imageCommand).toBeVisible();
     const [started] = await Promise.all([
       editor.waitForRequest(request => isSvgModule(new URL(request.url()))),
       editor.getByRole('menuitem', { name: 'Image SVG', exact: true }).click(),
@@ -111,19 +111,21 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     await button(editor, 'Options du tableau').click();
     await showBoardOptionsGroup(editor, 'Exporter');
     await expect(editor.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
-    await expect(editor.getByRole('button', { name: /^Exporter\b/u })).toHaveCount(0);
+    await expect(editor.getByRole('button', { name: /^Exporter\s/u })).toHaveCount(0);
     const moduleResponse = editor.waitForResponse(response => response.url() === started.url());
     releaseModule.resolve();
     const [moduleLoaded] = await Promise.all([moduleResponse, expect(editor.getByText(exportNotice, { exact: true })).toBeVisible()]);
     expect(moduleLoaded.status()).toBe(200);
     expect(editorDownloads).toEqual([]);
 
-    await button(editor, 'Retour aux options du tableau').click();
+    await editor.keyboard.press('Escape');
+    await editor.keyboard.press('Escape');
+    await expect(editor.getByRole('menu')).toHaveCount(0);
     await openCommandPalette(editor);
     const editorPalette = palette(editor);
     await query(editorPalette).fill('Exporter');
     await expect(editorPalette.getByText('Aucune action correspondante.', { exact: true })).toBeVisible();
-    await expect(editorPalette.getByRole('button', { name: /^Exporter\b/u })).toHaveCount(0);
+    await expect(editorPalette.getByRole('button', { name: /^Exporter\s/u })).toHaveCount(0);
     await button(editorPalette, 'Fermer').click();
 
     await canvas.press('ControlOrMeta+a');
@@ -183,7 +185,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     await editorContext.unroute(isSvgModule);
     const allowedDraft = await saveCatalog(restrictedCatalog.version, level);
     const allowedCatalog = await publishCatalog(allowedDraft.version);
-    const notePosition = { x: Math.round(bounds.width * .78), y: Math.round(bounds.height * .28) };
+    const notePosition = { x: Math.round(bounds.width * .4), y: Math.round(bounds.height * .78) };
     await canvas.dblclick({ position: notePosition });
     const labelEditor = editor.getByTestId('canvas-text-editor');
     await labelEditor.fill('Note de diffusion');

@@ -4710,14 +4710,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
     const { tool, toolPanel, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
-      gridStyle, snapToGrid, onPlaceText, onInteractionError } = current.current;
+      gridStyle, snapToGrid, onPlaceText, onToolPanelClose, onInteractionError } = current.current;
     if (!canvas || tool !== 'text' && toolPanel !== 'text' || !canEdit || !keyboardCreation || !onPlaceText || prototypeLink || notePlacement || stickySketchMode
       || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
     if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
     const camera = viewport.current;
     const { width, height } = dimensions.current;
     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
-    const size = makeObject('text', '', point, point, [], true);
+    const size = createCanvasObjectAt(point, choice);
     const origin = { x: point.x - size.w / 2, y: point.y - size.h / 2 };
     const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
@@ -4729,7 +4729,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (commit) {
       manualNavigation();
-      onPlaceText(corner, choice);
+      // Comme les autres panneaux, celui du texte ne revient pas après la saisie.
+      if (onPlaceText(corner, choice)) onToolPanelClose?.();
       return;
     }
     return { ...toScreen(corner, camera), width: size.w * camera.zoom, height: size.h * camera.zoom };

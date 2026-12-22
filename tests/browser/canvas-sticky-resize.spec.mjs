@@ -157,7 +157,8 @@ test('a pending resize does not set the size and the confirmed size is local to 
     await page.context().clearCookies();
     await page.context().addCookies(accountCookies);
     const collaboratorCanvas = await openBoard(page, board);
-    await addSticky(page, collaboratorCanvas, board, { x: 758, y: 192 }, 'Taille de Benoît', defaultSize);
+    // Loin des autres notes, dont la forme servirait de modèle.
+    await addSticky(page, collaboratorCanvas, board, { x: 1080, y: 600 }, 'Taille de Benoît', defaultSize);
   } finally {
     await otherContext.close();
   }

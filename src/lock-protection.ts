@@ -2,8 +2,8 @@ import type { StickyLockTarget } from '../server/sticky-lock-batch.mjs';
 import { parseLockState } from './FacilitatorLock';
 
 export type LockMode = 'open' | 'ordinary' | 'facilitator';
-/** Verrous d’une sélection avant et après une protection, dans l’ordre de `ids`. */
-export type LockProtection = { draftScope: string; ids: string[]; before: LockMode[]; after: LockMode[] };
+/** Verrous d’une sélection avant et après une protection, dans l’ordre de `ids` ; `reached` : là où un rejeu s’est arrêté. */
+export type LockProtection = { draftScope: string; ids: string[]; before: LockMode[]; after: LockMode[]; reached?: LockMode[] };
 type Receipt = { requestId: string; firstRevision: number; lastRevision: number };
 
 type Steps = {
@@ -35,7 +35,8 @@ export class LockProtectionStale extends Error {
  */
 export async function replayLockProtection({ protection, direction, rectangles, revision, requireCurrent, send, writeSingle, confirm }: Steps) {
   const { ids, draftScope } = protection;
-  const [from, to] = direction === 'undo' ? [protection.after, protection.before] : [protection.before, protection.after];
+  const [start, to] = direction === 'undo' ? [protection.after, protection.before] : [protection.before, protection.after];
+  const from = protection.reached ?? start;
   let modes = from;
   let known = revision();
   let written = false;

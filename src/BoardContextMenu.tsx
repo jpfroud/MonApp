@@ -232,11 +232,11 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
       left = align === 'start' ? trigger.left : align === 'end' ? trigger.right - bounds.width : trigger.left + (trigger.width - bounds.width) / 2;
       const fitsBelow = below + bounds.height <= window.innerHeight - margin;
       if (above >= margin && !(downward && fitsBelow)) top = above;
-      else if (fitsBelow || trigger.top < window.innerHeight / 3) top = below;
+      else if (fitsBelow) top = below;
       else if (after + bounds.width <= window.innerWidth - margin || before >= margin) {
         left = after + bounds.width <= window.innerWidth - margin ? after : before;
         top = trigger.top + (trigger.height - bounds.height) / 2;
-      } else top = above;
+      } else top = trigger.top < window.innerHeight / 3 ? below : above;
     }
     element.style.left = `${clamp(left, bounds.width, window.innerWidth)}px`;
     element.style.top = `${clamp(top, bounds.height, window.innerHeight)}px`;

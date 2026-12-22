@@ -755,7 +755,7 @@ export interface CanvasProps {
   keyboardPan?: boolean;
   keyboardCreation?: boolean;
   onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => void;
-  onPlaceText?: (point: Point, variant: 'heading' | 'paragraph') => void;
+  onPlaceText?: (point: Point, variant: 'heading' | 'paragraph') => boolean | undefined;
   /** Panneau d’outil ouvert depuis la barre : le canevas garde l’outil Sélection. */
   toolPanel?: 'sticky' | 'text';
   toolPanelHost?: RefObject<HTMLElement | null>;

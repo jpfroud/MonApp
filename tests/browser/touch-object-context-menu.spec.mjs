@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { contextCommand, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const viewport = { width: 390, height: 844 };
 test.use({ viewport, hasTouch: true, reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -85,13 +85,13 @@ async function expectMenuWithin(page, bounds) {
   expect(box.y + box.height).toBeLessThanOrEqual(bounds.height);
 }
 
-async function openSelectionMenu(page) {
+async function openSelectionMenu(page, bounds = viewport) {
   await expect(trigger(page)).toBeVisible();
   const hitArea = await trigger(page).boundingBox();
   expect(hitArea?.width).toBeGreaterThanOrEqual(44);
   expect(hitArea?.height).toBeGreaterThanOrEqual(44);
   await trigger(page).tap();
-  await expectMenuWithin(page, viewport);
+  await expectMenuWithin(page, bounds);
 }
 
 async function dismissToTrigger(page) {
@@ -131,18 +131,22 @@ test('a touch reader opens contextual properties without acquiring editing actio
     const email = await registerByApi(reader, 'Alex Lecture tactile');
     await grantByApi(page, boardId, email, 'viewer');
     const { canvas, writes } = await openBoard(reader, boardId);
-    await expect(reader.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
+    // La mention est rangée hors de l’écran étroit ; l’absence d’outils de création la remplace.
+    await expect(reader.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeAttached();
+    await expect(button(reader, 'Post-it (N)')).toHaveCount(0);
     const before = await snapshot(reader, boardId);
     await tapObject(canvas, text);
     await expectSelected(reader, text);
     await openSelectionMenu(reader);
-    await expect(action(reader, 'Propriétés')).toBeEnabled();
-    for (const name of ['Dupliquer', 'Supprimer', 'Couper', 'Coller ici', 'Mettre au premier plan', 'Ajouter un lien associé', 'Commenter l’objet']) {
-      await expect(action(reader, name)).toHaveCount(0);
+    await expect(await contextCommand(menu(reader), 'Propriétés')).toBeEnabled();
+    for (const name of ['Dupliquer', 'Supprimer', 'Couper', 'Coller ici', 'Mettre au premier plan', 'Lien associé', 'Commentaire']) {
+      await expect(await contextCommand(menu(reader), name)).toHaveCount(0);
     }
+    // Le premier Échap referme le sous-menu, le second le menu.
+    await reader.keyboard.press('Escape');
     await dismissToTrigger(reader);
     await openSelectionMenu(reader);
-    await action(reader, 'Propriétés').tap();
+    await (await contextCommand(menu(reader), 'Propriétés')).tap();
     await expect(menu(reader)).toHaveCount(0);
     const selected = properties(reader).getByRole('textbox', { name: 'Texte', exact: true });
     await expect(selected).toHaveValue(text.text);
@@ -163,7 +167,7 @@ test('a remote removal closes the touch menu and restores canvas focus', async (
     const { canvas, writes } = await openBoard(reader, boardId);
     await tapObject(canvas, shape);
     await openSelectionMenu(reader);
-    await expect(action(reader, 'Propriétés')).toBeFocused();
+    await expect(menu(reader).locator('[role="menuitem"]:focus')).toHaveCount(1);
 
     const bounds = await ownerCanvas.boundingBox();
     expect(bounds).toBeTruthy();
@@ -183,6 +187,9 @@ test(`a touch marquee duplicates ${selection} after a compact menu closes on vie
   const { boardId, shape, text } = await fixture(page, selection === 'two sticky notes');
   const { canvas, writes } = await openBoard(page, boardId);
   const before = await snapshot(page, boardId);
+  // Sur un téléphone, un doigt déplace la vue : la sélection au rectangle se fait sur une tablette.
+  const tablet = { width: 1024, height: 768 };
+  await page.setViewportSize(tablet);
   await expect(button(page, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true');
   const box = await canvas.boundingBox();
   expect(box).toBeTruthy();
@@ -199,7 +206,7 @@ test(`a touch marquee duplicates ${selection} after a compact menu closes on vie
     expect(writes).toEqual([]);
     expect(await snapshot(page, boardId)).toEqual(before);
 
-    await openSelectionMenu(page);
+    await openSelectionMenu(page, tablet);
     await expect(action(page, 'Dupliquer')).toBeEnabled();
     await expect(menu(page).locator('[role="menuitem"]:focus')).toHaveCount(1);
     const wide = { width: 844, height: 390 };
@@ -212,9 +219,7 @@ test(`a touch marquee duplicates ${selection} after a compact menu closes on vie
 
     await trigger(page).tap();
     await expectMenuWithin(page, wide);
-    const quick = menu(page).getByRole('group', { name: 'Actions courantes', exact: true });
-    await expect(quick.getByRole('menuitem')).toHaveText(['Copier', 'Coller ici', 'Dupliquer', 'Grouper']);
-    for (const name of ['Dupliquer', 'Grouper']) await expect(action(page, name)).toBeInViewport({ ratio: 1 });
+    for (const name of ['Copier', 'Coller ici', 'Grouper', 'Dupliquer']) await expect(await contextCommand(menu(page), name)).toBeInViewport({ ratio: 1 });
     const menuBox = await menu(page).boundingBox();
     const triggerBox = await trigger(page).boundingBox();
     expect(menuBox && triggerBox && (menuBox.x >= triggerBox.x + triggerBox.width

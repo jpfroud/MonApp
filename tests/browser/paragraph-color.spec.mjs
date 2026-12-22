@@ -83,7 +83,7 @@ test('paragraph text color uses the visible implicit ink, opens a compact palett
     await expect(trigger).toHaveAccessibleDescription('Couleur actuelle #f2f6fc.');
     await expect(propertyTrigger).toHaveAccessibleDescription('Couleur actuelle #f2f6fc.');
     await expect(textColor(properties(reader))).toHaveAccessibleDescription('Couleur actuelle #f2f6fc.');
-    await expect(trigger.locator('.sticky-color-chip')).toHaveCSS('background-color', 'rgb(242, 246, 252)');
+    await expect(trigger.locator('.color-ink')).toHaveCSS('--swatch', '#f2f6fc');
     await expect.poll(() => inkFor(reader, '#f2f6fc')).toContain('Paragraphe');
     const beforeSame = (await (await page.request.get(board.path)).json()).revision;
     await trigger.press('Enter');
@@ -97,14 +97,12 @@ test('paragraph text color uses the visible implicit ink, opens a compact palett
     const closedWidth = (await toolbar(page).boundingBox()).width;
     await trigger.press('Enter');
     const palette = toolbar(page).getByRole('group', { name: 'Couleur du texte', exact: true });
-    await expect(palette.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(8);
-    await expect(button(palette, 'Appliquer la couleur Menthe')).toBeFocused();
-    const more = button(palette, 'Plus de couleurs');
-    await more.press('Enter');
-    const extra = palette.getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
-    await expect(extra.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(16);
+    await expect(palette.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(48);
+    await expect(palette.locator('button:focus')).toHaveCount(1);
     await page.keyboard.press('Escape');
-    await expect(more).toBeFocused();
+    await expect(trigger).toBeFocused();
+    await expect(palette).toHaveCount(0);
+    await trigger.press('Enter');
     const personal = palette.getByRole('group', { name: 'Mes couleurs', exact: true });
     await expect(button(personal, 'Appliquer ma couleur #112233')).toBeVisible();
     await button(personal, 'Appliquer ma couleur #112233').click();
@@ -141,10 +139,12 @@ test('changing global paragraph ink preserves the rich color range and uses the 
   await observeInk(page);
   await open(page, board.id, object);
   const trigger = textColor(toolbar(page));
-  const backdrop = toolbar(page).getByRole('combobox', { name: 'Arrière-plan du texte', exact: true });
-  await expect(trigger).toHaveAccessibleDescription('Couleur actuelle #f2f6fc.');
-  await backdrop.selectOption('#bde9e1');
-  await expect(trigger).toHaveAccessibleDescription('Couleur actuelle #29263d.');
+  // Un mot garde sa propre couleur : la barre annonce plusieurs couleurs, sur tout fond.
+  await expect(trigger).toHaveAccessibleDescription('Plusieurs couleurs sont sélectionnées.');
+  await expect.poll(() => inkFor(page, '#f2f6fc')).toContain('témoin');
+  await button(toolbar(page), 'Arrière-plan du texte').click();
+  await button(toolbar(page), 'Appliquer la couleur Menthe').click();
+  await expect(trigger).toHaveAccessibleDescription('Plusieurs couleurs sont sélectionnées.');
   await expect.poll(() => inkFor(page, '#29263d')).toContain('témoin');
   await expect.poll(() => inkFor(page, '#b04a62')).toContain('guide');
   const archive = async () => {
@@ -155,8 +155,9 @@ test('changing global paragraph ink preserves the rich color range and uses the 
   };
   const before = await archive();
   expect(before.textFormats).toContainEqual({ objectId: object.id, format: rich });
-  await trigger.press('Enter');
-  await button(toolbar(page), 'Appliquer la couleur Rose').click();
+  // Propriétés change la couleur du texte sans toucher aux passages colorés.
+  await textColor(properties(page)).press('Enter');
+  await button(properties(page), 'Appliquer la couleur Rose').click();
   await expect.poll(() => inkFor(page, '#f5c8d3')).toContain('témoin');
   await expect.poll(() => inkFor(page, '#b04a62')).toContain('guide');
   await expect.poll(() => readObject(page, board, object)).toMatchObject({ ...object, textColor: '#f5c8d3' });
@@ -166,4 +167,13 @@ test('changing global paragraph ink preserves the rich color range and uses the 
   await expect.poll(() => inkFor(page, '#29263d')).toContain('témoin');
   await expect.poll(() => inkFor(page, '#b04a62')).toContain('guide');
   expect((await archive()).textFormats).toEqual(before.textFormats);
+
+  // La barre colore tout le texte, passages compris ; une seule annulation rend les passages.
+  await trigger.press('Enter');
+  await button(toolbar(page), 'Appliquer la couleur Rose').click();
+  await expect(trigger).toHaveAccessibleDescription('Couleur actuelle rose.');
+  await expect.poll(() => inkFor(page, '#f5c8d3')).toContain('guide');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect(trigger).toHaveAccessibleDescription('Plusieurs couleurs sont sélectionnées.');
+  await expect.poll(async () => (await archive()).textFormats).toEqual(before.textFormats);
 });

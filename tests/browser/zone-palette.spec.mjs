@@ -2,11 +2,11 @@ import { expect, test } from '@playwright/test';
 import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
-const trigger = page => button(page, 'Zones');
-const palette = page => page.getByRole('group', { name: 'Ajouter une zone', exact: true });
+const trigger = page => button(page, 'Tableaux et zones');
+const palette = page => page.locator('#tables-panel');
 const choice = (page, name) => button(palette(page), name);
 const canvas = page => page.getByTestId('board-canvas');
-const preview = page => page.getByTestId('zone-placement-preview');
+const preview = page => page.getByTestId('placement-preview');
 
 async function createBoard(page, view = { x: 0, y: 0, zoom: 1 }) {
   await registerByApi(page, 'Anne Organisation');
@@ -62,13 +62,15 @@ test('la palette Zones crée au centre au clavier et conserve l’outil Zone', a
   const initial = await scene(page, boardId);
 
   await trigger(page).press('Enter');
-  await expect(choice(page, 'Zone libre')).toBeFocused();
+  await expect(choice(page, 'Tableau')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger(page)).toBeFocused();
   await expect(palette(page)).toHaveCount(0);
   expect((await scene(page, boardId)).revision).toBe(initial.revision);
 
   await trigger(page).press('Enter');
+  await page.keyboard.press('ArrowRight');
+  await expect(choice(page, 'Zone libre')).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(choice(page, 'Zone en grille')).toBeFocused();
   await page.keyboard.press('Enter');
@@ -149,8 +151,12 @@ test('la sortie du canevas, la perte du droit et Échap annulent un glisser déj
     const before = await scene(page, boardId);
 
     await trigger(editor).click();
-    await drag(editor, 'Zone libre', { x: 4, y: 5 });
-    await editor.mouse.up();
+    // Hors de la fenêtre, puis sur la barre du haut.
+    for (const outside of [{ x: -20, y: 5 }, { x: 100, y: 36 }]) {
+      await drag(editor, 'Zone libre', outside);
+      await editor.mouse.up();
+      await expect(preview(editor)).toHaveCount(0);
+    }
     await expect(palette(editor)).toBeVisible();
     await expect(preview(editor)).toHaveCount(0);
     const bounds = await canvas(editor).boundingBox();
@@ -185,6 +191,7 @@ test('la palette Zones reste entièrement accessible au toucher à 390 pixels', 
     const email = await registerByApi(editor, 'Lou Tactile');
     await grantByApi(page, boardId, email, 'editor');
     await open(editor, boardId);
+    await button(editor, 'Plus d’outils').tap();
     const target = await trigger(editor).boundingBox();
     expect(target.width).toBeGreaterThanOrEqual(44);
     expect(target.height).toBeGreaterThanOrEqual(44);
@@ -215,7 +222,7 @@ test('un dépôt dont un bord dépasse le canevas est refusé pour les deux type
     };
     await drag(page, label, point);
     await page.mouse.up();
-    await expect(page.getByText('Choisissez un emplacement où toute la zone tient dans le canevas.', { exact: true })).toBeVisible();
+    await expect(page.getByText('Déposez toute la zone à l’intérieur du canevas.', { exact: true })).toBeVisible();
     await expect(preview(page)).toHaveCount(0);
     await expect(palette(page)).toBeVisible();
     await page.keyboard.press('Escape');
