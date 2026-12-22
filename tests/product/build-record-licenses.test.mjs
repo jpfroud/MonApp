@@ -13,7 +13,7 @@ const packagedNotice = `dist/${noticeName}`;
 const upstreamNotice = new URL(`../../public/${noticeName}`, import.meta.url);
 const expression = '(Apache-2.0 AND BSD-3-Clause)';
 
-async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1', license = expression, notice } = {}) {
+async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1', license = expression, notice, container = true } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'monapp-build-record-'));
   assert.match(relative(tmpdir(), directory), /^monapp-build-record-[a-zA-Z0-9]+$/u);
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -35,7 +35,7 @@ async function buildRecord(t, { name = '@bufbuild/protobuf', version = '1.10.1',
   await mkdir(path);
   await writeFile(join(path, 'package.json'), JSON.stringify({ name, version, license }));
   const input = JSON.stringify([{ name: 'monapp', version: '0.1.0', dependencies: { [name]: { path, version } } }]);
-  const result = spawnSync(process.execPath, [script, '--container'], { cwd: directory, input, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [script, ...(container ? ['--container'] : [])], { cwd: directory, input, encoding: 'utf8' });
   return { directory, result };
 }
 
@@ -74,4 +74,17 @@ test('build record keeps the prior Apache selection for the reviewed DOMPurify a
   const bom = JSON.parse(await readFile(join(directory, '.local/build-record/sbom.json'), 'utf8'));
   assert.deepEqual(bom.components[0].licenses, [{ license: { id: 'Apache-2.0' } }]);
   assert.deepEqual(bom.components[0].properties, [{ name: 'monapp:license:declared', value: declared }]);
+});
+
+test('the hosted build ships and checks every file of the release inventory', async t => {
+  const { directory, result } = await buildRecord(t, { name: 'exemple', version: '1.0.0', license: 'MIT', container: false });
+  assert.equal(result.status, 0, result.stderr);
+  const inventory = (await readFile(join(directory, '.local/build-record/sha256.txt'), 'utf8')).trim().split('\n').map(line => line.slice(66));
+  const workflow = await readFile(new URL('../../.github/workflows/product.yml', import.meta.url), 'utf8');
+  const shipped = workflow.match(/name: monapp-production\r?\n(?:.*\r?\n)*? +path: \|\r?\n((?: {12}\S+\r?\n)+)/u)[1].trim().split(/\s+/u);
+  const checked = workflow.match(/for file in (.+?); do/u)[1].split(' ');
+  for (const file of inventory) {
+    assert.ok(shipped.some(path => path.endsWith('/') ? file.startsWith(path) : path === file), `${file} manque à l’artefact`);
+    if (!/^(?:dist|server)\//u.test(file)) assert.ok(checked.includes(file), `${file} n’est pas exigé à la livraison`);
+  }
 });
