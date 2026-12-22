@@ -271,13 +271,13 @@ test('a note keeps the size the guest gave the last one, by the handles or from 
     const model = async () => (await objects()).find(({ id }) => id === first.id);
     await stage.click(-220, 0);
     // Les poignées s’attrapent un peu au-delà du bord : à l’est seule la largeur change, au nord-ouest le coin suit.
-    await stage.drag([-136, 0], [-96, 0]);
-    await expect.poll(model).toMatchObject({ x: -300, y: -80, w: 200, h: 160 });
-    const answered = guest.waitForResponse(response => response.url().endsWith(visitorNotesPath));
-    await stage.drag([-304, -84], [-344, -124]);
-    await expect.poll(model).toMatchObject({ x: -340, y: -120, w: 240, h: 200 });
-    // La page ne retient une taille qu’une fois le geste accepté.
-    await (await answered).finished();
+    // La page ne retient une taille qu’une fois le geste accepté : chaque réponse est attendue avant la suite.
+    for (const [from, to, saved] of [[[-136, 0], [-96, 0], { x: -300, y: -80, w: 200, h: 160 }], [[-304, -84], [-344, -124], { x: -340, y: -120, w: 240, h: 200 }]]) {
+      const answered = guest.waitForResponse(response => response.url().endsWith(visitorNotesPath));
+      await stage.drag(from, to);
+      await expect.poll(model).toMatchObject(saved);
+      await (await answered).finished();
+    }
     await expect.poll(() => writes.length).toBe(2);
     await stage.dblclick(300, 200);
     await expect(editor(guest)).toBeFocused();
