@@ -14534,9 +14534,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   function closeQuickDestination() {
-    setQuickDestination(null);
-    setDialog(null);
-    requestAnimationFrame(focusBoardSurface);
+    // Le focus revient au tableau dans le même geste : rendu à l’image suivante, il fermerait un menu ouvert entre-temps.
+    flushSync(() => {
+      setQuickDestination(null);
+      setDialog(null);
+    });
+    focusBoardSurface();
   }
 
   function openQuickNoteTags(note: BoardObject) {

@@ -2846,6 +2846,10 @@ export function createMonAppServer({
   if (versionCapture) server.once('listening', versionCapture.warm);
   if (quizPublisher && !rollingAsset) server.once('listening', quizPublisher.warm);
   server.once('listening', () => batchImportExecutor.warm?.());
+  // OpenShift's router keeps an idle connection for up to 305 s. Closing it first, as Node does after 6 s, makes the
+  // router answer 502 when it reuses the connection at that moment. `headersTimeout` runs from the start of each request,
+  // so it stays at 60 s against slow headers.
+  server.keepAliveTimeout = 310_000;
   server.on('upgrade', (request, socket, head) => {
     if (draining) return socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\nRetry-After: 1\r\n\r\n');
     if (groupSignals && boardCallSignalRoute(request.url) === 'upgrade') {
@@ -2884,6 +2888,8 @@ export function createMonAppServer({
   let closing;
   function close() {
     if (!closing) {
+      // An answer sent from now on must not leave its connection idle for minutes.
+      server.keepAliveTimeout = 1;
       maintenance = false;
       clearInterval(visitorCleanup);
       clearInterval(audienceCleanup);
@@ -2966,11 +2972,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   let stopping;
   async function stop() {
     const forced = setTimeout(() => process.exit(1), 28000).unref();
+    let drained = false;
     try {
       await coordinator?.stop();
       if (!coordinator) await app.drain();
+      drained = true;
     } finally {
-      await close();
+      const closed = close();
+      // Once drained, only connections without a complete request are left. Node does not count them as idle.
+      if (drained) server.closeAllConnections();
+      await closed;
       clearTimeout(forced);
     }
   }
