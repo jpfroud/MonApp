@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { defaultBrushPresets } from './brush-settings';
 import type Canvas from './Canvas';
 import type { BoardBackground } from './board-background';
+import type { TagColors } from './board-tags';
 import type { DiagramFrameProjection, DiagramMoveDirection } from './diagram-frame';
 import type { BoardObject, CameraCommand, Presence } from './model';
 import './diagram-frame-viewer.css';
@@ -21,10 +22,11 @@ function itemLabel(object: BoardObject, describe: (object: BoardObject) => strin
   return object.text?.trim().slice(0, 160) || describe(object);
 }
 
-export default function DiagramFrameViewer({ BoardCanvas, projection, background, describe, moves, exit }: {
+export default function DiagramFrameViewer({ BoardCanvas, projection, background, tagColors, describe, moves, exit }: {
   BoardCanvas: typeof Canvas;
   projection: DiagramFrameProjection;
   background?: BoardBackground;
+  tagColors?: TagColors;
   describe: (object: BoardObject) => string;
   moves?: DiagramMoveControls;
   exit: () => void;
@@ -91,7 +93,7 @@ export default function DiagramFrameViewer({ BoardCanvas, projection, background
     <main className="work-area diagram-frame-viewer__workspace" aria-label="Consultation du diagramme">
       <div className="canvas-area">
         <BoardCanvas objects={objects} selectedIds={selected ? [selected.id] : []} tool="select" peers={noPeers} canEdit={false}
-          brushPresets={defaultBrushPresets} background={background} cameraCommand={camera}
+          brushPresets={defaultBrushPresets} background={background} tagColors={tagColors} cameraCommand={camera}
           onSelection={ids => setSelectedId(ids[0] ?? frame.id)} onZoomChange={value => setZoom(Math.round(value * 100))}
           onToolChange={ignore} onOperation={ignore} onPresence={ignore}/>
         <div className="diagram-frame-viewer__zoom" role="group" aria-label="Zoom du diagramme">

@@ -399,6 +399,11 @@ test('the previous version keeps the colours it does not know', {
   await f.restart();
   const author = await f.open();
   assert.deepEqual(author.snapshot.boardTags, { version: 0, tags: [] });
+  // Un onglet resté dans la version précédente relit les brouillons du nouveau : il y ignore la couleur.
+  const { operationInput } = await import(new URL('validation.mjs', pathToFileURL(previous)));
+  const draft = retag(a, ['Urgent', 'Client'], { expected: [], next: [{ label: 'Client', color: red }] });
+  const { boardTags: ignored, ...readable } = draft;
+  assert.deepEqual(operationInput(draft), operationInput(readable));
   const coloured = retag(a, ['Urgent'], { expected: [{ label: 'Urgent' }], next: [{ label: 'Urgent', color: red }] });
   assert.equal((await author.write(coloured)).type, 'op');
   const before = await f.scene();

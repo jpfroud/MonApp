@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import { stickyTagLimit } from '../../server/sticky-tags.mjs';
-import { boardTagChoices, boardTagLimit, editsTag, leadWithBoardTags, needsBoardTags, projectBoardTags, readBoardTags, readTagColors, registersTag,
+import { boardTagChoices, boardTagLimit, choosesTagColor, crowdsNote, editsTag, leadWithBoardTags, projectBoardTags, readBoardTags, readTagColors, registersTag,
   tagColorsOf } from '../../src/board-tags.ts';
 import { colorContrast } from '../../src/canvas-object-style.ts';
 import { stickyTagBadge, stickyTagChips, tagChipStyle } from '../../src/sticky-tag-badge.ts';
@@ -118,14 +118,24 @@ test('the list change follows the author’s gesture', () => {
 
 test('only what an earlier version can read enters the shared drafts', () => {
   const nine = Array.from({ length: 9 }, (_, index) => `Étiquette ${index}`);
-  assert.equal(needsBoardTags(update('a')), false);
-  assert.equal(needsBoardTags(update('a', { patch: { x: 4 }, expectedTags: undefined })), false);
-  assert.equal(needsBoardTags(update('a', { patch: { tags: null } })), false);
-  assert.equal(needsBoardTags(update('a', { patch: { tags: nine.slice(1) } })), false);
-  assert.equal(needsBoardTags(update('a', { patch: { tags: nine } })), true);
-  assert.equal(needsBoardTags(update('a', { patch: { tags: nine.slice(1) }, expectedTags: nine })), true);
-  assert.equal(needsBoardTags(update('a', { boardTags: { expected: [], next: [{ label: 'Urgent' }] } })), true);
-  assert.equal(needsBoardTags({ id: 'a', kind: 'create', object: sticky(nine) }), true);
-  assert.equal(needsBoardTags({ id: 'a', kind: 'create', object: sticky(nine.slice(1)) }), false);
-  assert.equal(needsBoardTags({ id: 'a', kind: 'delete', objectId: 'note' }), false);
+  assert.equal(crowdsNote(update('a')), false);
+  assert.equal(crowdsNote(update('a', { patch: { x: 4 }, expectedTags: undefined })), false);
+  assert.equal(crowdsNote(update('a', { patch: { tags: null } })), false);
+  assert.equal(crowdsNote(update('a', { patch: { tags: nine.slice(1) } })), false);
+  assert.equal(crowdsNote(update('a', { patch: { tags: nine } })), true);
+  assert.equal(crowdsNote(update('a', { patch: { tags: nine.slice(1) }, expectedTags: nine })), true);
+  assert.equal(crowdsNote(update('a', { boardTags: { expected: [], next: [{ label: 'Urgent', color: red }] } })), false, 'an earlier tab ignores the field it does not know');
+  assert.equal(crowdsNote({ id: 'a', kind: 'create', object: sticky(nine) }), true);
+  assert.equal(crowdsNote({ id: 'a', kind: 'create', object: sticky(nine.slice(1)) }), false);
+  assert.equal(crowdsNote({ id: 'a', kind: 'delete', objectId: 'note' }), false);
+});
+
+test('an earlier server can record names, never a new colour', () => {
+  const coloured = { label: 'Urgent', color: red };
+  assert.equal(choosesTagColor({ expected: [], next: [{ label: 'Urgent' }] }), false);
+  assert.equal(choosesTagColor({ expected: [], next: [coloured] }), true);
+  assert.equal(choosesTagColor({ expected: [coloured], next: [] }), false);
+  assert.equal(choosesTagColor({ expected: [coloured], next: [{ label: 'urgent', color: red }] }), false, 'the case of a name is not a colour');
+  assert.equal(choosesTagColor({ expected: [coloured], next: [{ label: 'Urgent' }] }), true, 'removing a colour is a choice too');
+  assert.equal(choosesTagColor({ expected: [coloured], next: [{ label: 'Pressé', color: red }] }), true);
 });

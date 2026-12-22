@@ -74,14 +74,17 @@ export function registersTag(tags: readonly BoardTag[], tag: BoardTag, created: 
   return { expected: [], next: [tag] };
 }
 
-/**
- * Vrai pour une opération qu’une version antérieure ne sait pas relire : elle touche à la liste des étiquettes,
- * ou un post-it en porte plus que cette version n’en accepte.
- */
-export function needsBoardTags(operation: BoardOperation) {
+/** Vrai pour une opération qu’une version antérieure ne sait pas relire : un post-it y porte plus d’étiquettes qu’elle n’en accepte. */
+export function crowdsNote(operation: BoardOperation) {
   const crowded = (tags: readonly string[] | null | undefined) => (tags?.length ?? 0) > historicalNoteTagLimit;
   if (operation.kind === 'create') return crowded(operation.object.tags);
-  return operation.kind === 'update' && (operation.boardTags !== undefined || crowded(operation.patch.tags) || crowded(operation.expectedTags));
+  return operation.kind === 'update' && (crowded(operation.patch.tags) || crowded(operation.expectedTags));
+}
+
+/** Vrai si la modification choisit ou retire une couleur, qu’un serveur sans liste d’étiquettes perdrait. Un nom seul s’y enregistre comme avant. */
+export function choosesTagColor({ expected, next }: BoardTagsChange) {
+  const seen = boardTagColors(expected);
+  return next.some(({ label, color }) => color !== seen.get(stickyTagKey(label)));
 }
 
 /**

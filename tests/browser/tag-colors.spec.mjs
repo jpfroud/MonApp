@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { temporaryDatabase } from '../product/support.mjs';
-import { chooseLibraryImport, grantByApi, openAtStartView, registerByApi, showBoardOptionsGroup, undoReady } from './support.mjs';
+import { connectBoard, temporaryDatabase } from '../product/support.mjs';
+import { chooseLibraryImport, grantByApi, openAtStartView, registerByApi, selectFromSearch, showBoardOptionsGroup, undoReady } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -36,6 +36,18 @@ const shows = (page, target, color, zoom) => expect.poll(async () => {
   const seen = await chip(page, target, zoom);
   return channels(color).every((value, index) => Math.abs(value - seen[index]) <= 8) ? color : seen;
 }).toBe(color);
+/** La couleur se voit quelque part dans une image PNG. */
+const paints = (page, png, color) => page.evaluate(async ([bytes, wanted]) => {
+  const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+  const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+  context.drawImage(image, 0, 0);
+  const { data } = context.getImageData(0, 0, image.width, image.height);
+  let seen = 0;
+  for (let index = 0; index < data.length; index += 4) {
+    if (wanted.every((value, channel) => Math.abs(value - data[index + channel]) <= 8)) seen++;
+  }
+  return seen > 40;
+}, [[...png], channels(color)]);
 
 async function select(page, { x, y, w, h }) {
   const box = await page.getByTestId('board-canvas').boundingBox();
@@ -51,6 +63,12 @@ async function importBoard(page, objects, stickyTags) {
     return { notes: Object.fromEntries(objects.map(object => [object.text, object.tags ?? []])), tags: boardTags.tags };
   };
   return { board, scene };
+}
+
+async function exportFile(page, name) {
+  await showBoardOptionsGroup(page, 'Exporter');
+  const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
+  return readFile(await file.path());
 }
 
 async function pickColor(page, name) {
@@ -136,16 +154,13 @@ test('image, archive et version gardent les couleurs', async ({ page }) => {
   const { board } = await importBoard(page, [tagged], stickyTags);
   await openAtStartView(page, board.id);
   await shows(page, tagged, green);
-  const download = async name => {
-    await showBoardOptionsGroup(page, 'Exporter');
-    const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
-    return readFile(await file.path());
-  };
-  const svg = (await download('Exporter en SVG')).toString('utf8');
+  const svg = (await exportFile(page, 'Exporter en SVG')).toString('utf8');
   expect(svg).toContain(`fill="${green}"`);
   expect(svg).toContain('>Client</text>');
 
-  const archive = await download('Exporter le tableau (JSON)');
+  expect(await paints(page, await exportFile(page, 'Exporter en PNG'), green)).toBe(true);
+
+  const archive = await exportFile(page, 'Exporter le tableau (JSON)');
   expect(JSON.parse(archive.toString('utf8'))).toMatchObject({ format: 'canevif-board', version: 2, scene: { stickyTags } });
   await page.goto('/');
   await chooseLibraryImport(page, 'Tableau Canevif (JSON)');
@@ -160,6 +175,34 @@ test('image, archive et version gardent les couleurs', async ({ page }) => {
   // De loin, la couleur se voit encore quand le nom n’est plus lisible.
   await openAtStartView(page, copy, { x: 0, y: 0, zoom: 0.4 });
   await shows(page, tagged, green, 0.4);
+});
+
+test('la consultation d’un diagramme et le prototype montrent la couleur du moment', async ({ page, baseURL }) => {
+  const frame = { id: randomUUID(), type: 'frame', text: 'Parcours', x: -300, y: -200, w: 420, h: 320 };
+  const tagged = { ...note('Un', -200, ['Urgent']), frameParentId: frame.id };
+  await registerByApi(page, 'Camille');
+  const { board } = await importBoard(page, [frame, tagged], [{ label: 'Urgent', color: red }]);
+  await openAtStartView(page, board.id);
+  await live(page);
+  await selectFromSearch(page, 'Parcours', { properties: true, input: 'keyboard' });
+  await button(page, 'Ouvrir le diagramme').press('Enter');
+  const diagram = page.getByRole('main', { name: 'Consultation du diagramme', exact: true });
+  await expect.poll(async () => paints(page, await diagram.screenshot(), red)).toBe(true);
+
+  await page.goto(`/?board=${board.id}#prototype=${frame.id}`);
+  const screen = page.getByRole('region', { name: 'Lecteur du prototype', exact: true }).locator('.prototype-player__screen');
+  await expect.poll(async () => paints(page, await screen.screenshot(), red)).toBe(true);
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const peer = connectBoard(baseURL, board.id, `monapp_session=${session.value}`);
+  try {
+    await peer.open;
+    const { draftScope } = await peer.next(message => message.type === 'snapshot');
+    const op = { id: randomUUID(), kind: 'update', objectId: tagged.id, patch: { tags: ['Urgent'] }, expectedTags: ['Urgent'],
+      boardTags: { expected: [{ label: 'Urgent', color: red }], next: [{ label: 'Urgent', color: blue }] } };
+    peer.send({ type: 'op', op, draftScope });
+    expect(await peer.next(event => event.op?.id === op.id || event.opId === op.id)).toMatchObject({ type: 'op' });
+    await expect.poll(async () => paints(page, await screen.screenshot(), blue)).toBe(true);
+  } finally { await peer.close(); }
 });
 
 test('un visiteur voit les couleurs de ses post-it', async ({ browser }) => {

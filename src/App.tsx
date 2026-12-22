@@ -209,7 +209,7 @@ import { outlineSources } from './outline-branches';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
 import type { OutlineTitleProof } from './OutlineTitleEditor';
 import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags';
-import { boardTagChoices, boardTagList, editsTag, historicalNoteTagLimit, leadWithBoardTags, needsBoardTags, projectBoardTags, readBoardTags, registersTag, tagColorsOf,
+import { boardTagChoices, boardTagList, choosesTagColor, crowdsNote, editsTag, historicalNoteTagLimit, leadWithBoardTags, projectBoardTags, readBoardTags, registersTag, tagColorsOf,
   type BoardTag, type BoardTagRegistry, type BoardTagsChange } from './board-tags';
 import { maximumSummaryNotes } from './note-summary';
 import { parseTableText, serializeTableText, tableFromCsv, tableFromNotes, type TableRows } from './table';
@@ -1907,7 +1907,7 @@ type ImageCropReceipt = { requestId: string; objectId: string; generation: numbe
   action: 'crop' | 'undo' | 'redo' };
 type OutlineFocus = 'heading' | 'search';
 type DialogMode = 'create' | 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
-type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; observedRevision: number; token: symbol; error?: string };
+type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; observedRevision: number; token: symbol; error?: string; saving?: boolean };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
 type NoteClusterReceipt = { requestId: string; frameId: string; firstRevision: number; lastRevision: number };
@@ -2231,6 +2231,7 @@ interface SyncState {
   gridAreaCopyBatches: boolean;
   gridAreaCutBatches: boolean;
   frameDropsSent: Set<string>;
+  boardTagsSent: Set<string>;
   diagramMoves: boolean;
   diagramMovesSent: Set<string>;
   documentMerges: boolean;
@@ -2750,7 +2751,7 @@ function isStickyTagBatch(operation: BoardOperation) {
   return operation.kind === 'update' && operation.expectedFrameLayout?.stickyTags !== undefined;
 }
 
-function isBoardTagEdit(operation: BoardOperation) {
+function isBoardTagEdit(operation: BoardOperation): operation is Extract<BoardOperation, { kind: 'update' }> & { boardTags: BoardTagsChange } {
   return operation.kind === 'update' && operation.boardTags !== undefined;
 }
 
@@ -2834,7 +2835,7 @@ function isFrameDrop(operation: BoardOperation | undefined): operation is FrameD
   return operation?.kind === 'update' && operation.expectedFrameLayout?.drop !== undefined;
 }
 
-const staleLayoutHistoryCodes = new Set(['frame_layout_changed', 'sticky_fill_changed', 'sticky_text_size_changed', 'sticky_typography_changed', 'tags_changed', 'board_tags_changed', 'board_tags_full', 'object_replaced', 'object_not_found', 'synced_copy_read_only', 'connection_style_changed']);
+const staleLayoutHistoryCodes = new Set(['frame_layout_changed', 'sticky_fill_changed', 'sticky_text_size_changed', 'sticky_typography_changed', 'tags_changed', 'board_tags_changed', 'board_tags_full', 'board_tags_unavailable', 'object_replaced', 'object_not_found', 'synced_copy_read_only', 'connection_style_changed']);
 staleLayoutHistoryCodes.add('mind_map_style_changed');
 staleLayoutHistoryCodes.add('sticky_style_changed');
 for (const code of ['frame_has_children', 'frame_move_incomplete', 'frame_parent_unavailable', 'frame_hierarchy_limit', 'frame_hierarchy_depth', 'frame_hierarchy_cycle']) {
@@ -2876,6 +2877,7 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
   state.sent.delete(opId);
   state.diagramMovesSent.delete(opId);
   state.frameDropsSent.delete(opId);
+  state.boardTagsSent.delete(opId);
   state.retryAt.delete(opId);
   const operation = state.pending.get(opId);
   if (!operation) return;
@@ -3001,6 +3003,7 @@ function clearPending(state: SyncState) {
   state.sent.clear();
   state.diagramMovesSent.clear();
   state.frameDropsSent.clear();
+  state.boardTagsSent.clear();
   state.retryAt.clear();
   state.draftStatus.clear();
   state.recovered.clear();
@@ -4127,6 +4130,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
+    boardTagsSent: new Set(),
     richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false, richDeleteBatches: false,
     noteDragCopies: false, objectDragCopies: false,
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
@@ -4769,7 +4773,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         refresh();
         continue;
       }
-      if (!state.boardTags && (atomic ? atomic.operations.some(isBoardTagEdit) : isBoardTagEdit(op))) {
+      const tagEdit = (atomic?.operations ?? [op]).find(isBoardTagEdit);
+      // Une modification déjà envoyée est peut-être enregistrée : la renvoyer, ce serveur la reconnaîtra.
+      if (tagEdit && !state.boardTags && !state.boardTagsSent.has(op.id) && !state.recovered.has(op.id) && choosesTagColor(tagEdit.boardTags)) {
         const message = 'Reconnectez le tableau à un serveur compatible avec les couleurs des étiquettes.';
         if (batchId && atomic) rejectBatch(state, batchId, message, 'board_tags_unavailable');
         else finishPending(state, op.id, undefined, message, 'board_tags_unavailable');
@@ -4924,6 +4930,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           if (state.pending.has(operation.id)) {
             state.sent.add(operation.id);
             if (frameDrop) state.frameDropsSent.add(operation.id);
+            if (tagEdit) state.boardTagsSent.add(operation.id);
           }
         }
       } else {
@@ -4933,6 +4940,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.sent.add(op.id);
         if (diagramMove) state.diagramMovesSent.add(op.id);
         if (frameDrop) state.frameDropsSent.add(op.id);
+        if (tagEdit) state.boardTagsSent.add(op.id);
       }
       batch.count += cost;
     }
@@ -6849,7 +6857,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
     const outbox = stickyClear || selectionRichFont || layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
       || stickyAppearance || stickySketch || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || stickyStyleCopy || zoneAppearance || richSelection || area || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing || pictogram
-      || operations.some(needsBoardTags) ? null : sync.outbox;
+      || operations.some(crowdsNote) ? null : sync.outbox;
     let confirmed = Boolean(single);
     for (const operation of operations) {
       const id = operationObjectId(operation);
@@ -14523,11 +14531,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       observedRevision: scene.observedRevision ?? sync.revision, token: Symbol() });
   }
 
-  function writeQuickNoteTags(tag: BoardTag, remove: boolean, accept?: () => void) {
+  function writeQuickNoteTags(tag: BoardTag, remove: boolean, refused: () => void) {
     if (!quickNoteTags || !quickTagsNote) return false;
-    const expectedTags = quickTagsNote.tags ?? [];
-    const tags = remove ? expectedTags.filter(label => stickyTagKey(label) !== stickyTagKey(tag.label)) : [...expectedTags, tag.label];
     const { ids: [id], scope, connection, epoch, token } = quickNoteTags;
+    // Avec ce qui est déjà en route, même si l’écran ne le montre pas encore.
+    const expectedTags = getProjectedObject(sync, id)?.tags ?? [];
+    const others = expectedTags.filter(label => stickyTagKey(label) !== stickyTagKey(tag.label));
+    const tags = remove ? others : [...others, tag.label];
     const note = sync.objects.get(id);
     const role = replication.current.role;
     if (!sync.writeAllowed || sync.terminal || sync.draftScope !== scope || socket.current !== connection
@@ -14537,7 +14547,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || selectionContext.current.selectedIds.length !== 1 || selectionContext.current.selectedIds[0] !== id) return false;
     const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
     setError();
-    return changeStickyTags(id, tags, expectedTags, { accept, reject: error => setError(error || 'L’étiquette n’a pas pu être enregistrée.') }, listedTag(tag));
+    return changeStickyTags(id, tags, expectedTags, { reject: error => { setError(error || 'L’étiquette n’a pas pu être enregistrée.'); refused(); } }, listedTag(tag));
   }
 
   function openSelectionTags() {
@@ -14550,7 +14560,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       observedRevision: scene.observedRevision ?? sync.revision, token: Symbol() });
   }
 
-  function changeSelectionTags(tag: BoardTag, remove: boolean, accept?: () => void) {
+  function changeSelectionTags(tag: BoardTag, remove: boolean, refused: () => void) {
     const { label } = tag;
     if (!quickNoteTags || !quickTagsSelection || selectionTagsPending || !stickyTagLabel(label)) return false;
     const { ids, scope, connection, epoch, token, observedRevision } = quickNoteTags;
@@ -14575,7 +14585,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || operations.every(op => op.kind === 'update' && op.expectedTags?.length === op.patch.tags?.length)) return false;
     const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
     setError();
-    return enqueueOperations(operations, true, { accept, reject: error => setError(error || 'Les étiquettes n’ont pas pu être enregistrées.') });
+    return enqueueOperations(operations, true, { reject: error => { setError(error || 'Les étiquettes n’ont pas pu être enregistrées.'); refused(); } });
   }
 
   /** Renomme, recolore ou supprime une étiquette sur tout le tableau, en une seule action annulable. */
@@ -14585,18 +14595,24 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const listed = boardTags && editsTag(boardTagChoices(boardTags, projectObjects(sync)), tag, next);
     // Deux étiquettes réunies prennent le nom de celle qui existait déjà.
     const label = next && (listed?.next[0].label ?? next.label);
-    const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
+    const settle = (error?: string, saving = false) => setQuickNoteTags(current => current?.token === token ? { ...current, error, saving } : current);
     const key = stickyTagKey(tag.label);
     const notes = [...sync.objects.values()].filter(object => object.type === 'sticky'
       && object.tags?.some(value => stickyTagKey(value) === key && value !== label));
-    const refuse = (message: string) => { setError(message); return false; };
-    const outcome = { accept, reject: (error?: string) => setError(error || 'L’étiquette n’a pas pu être modifiée.') };
+    const refuse = (message: string) => { settle(message); return false; };
+    // Un seul envoi à la fois : un double-clic sur « Enregistrer » se refuserait lui-même.
+    const send = (write: (outcome: PendingCompletion) => boolean) => {
+      settle(undefined, true);
+      const sent = write({ accept: () => { settle(); accept(); }, reject: error => settle(error || 'L’étiquette n’a pas pu être modifiée.') });
+      if (!sent) settle();
+      return sent;
+    };
+    if ([open, ...notes.map(({ id }) => id)].some(id => sync.pendingByObject.has(id))) return refuse('Attendez l’enregistrement en cours, puis réessayez.');
     if (!notes.length || label === tag.label) {
       const note = sync.objects.get(open);
       if (!listed || note?.type !== 'sticky') { accept(); return true; }
       // Aucun nom à réécrire : le post-it ouvert porte la modification de la liste, ses étiquettes inchangées.
-      setError();
-      return changeStickyTags(open, note.tags ?? [], note.tags ?? [], outcome, listed);
+      return send(outcome => changeStickyTags(open, note.tags ?? [], note.tags ?? [], outcome, listed));
     }
     if (notes.length > 200) return refuse('Cette étiquette figure sur plus de 200 post-it. Retirez-la d’abord d’une partie d’entre eux.');
     if (notes.some(note => note.locked || linkedCopyIds.has(note.id))) return refuse('Un post-it verrouillé ou lié porte cette étiquette. Déverrouillez-le ou détachez-le, puis réessayez.');
@@ -14604,17 +14620,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && !canvasBoundsContainPoint(declaredCanvasBounds, { x: note.x + note.w / 2, y: note.y + note.h / 2 }))) {
       return refuse('Un post-it transparent ou placé hors du canevas porte cette étiquette. Rendez-le visible, puis réessayez.');
     }
-    if (notes.some(note => sync.pendingByObject.has(note.id))) return refuse('Attendez l’enregistrement en cours, puis réessayez.');
     const changes = notes.map(note => {
       const current = note.tags ?? [];
       const tags = new Map(current.flatMap(value => stickyTagKey(value) !== key ? [value] : label === null ? [] : [label]).map(value => [stickyTagKey(value), value]));
       return { note, current, tags: [...tags.values()] };
     });
-    setError();
-    if (changes.length === 1) return changeStickyTags(changes[0].note.id, changes[0].tags, changes[0].current, outcome, listed);
+    if (changes.length === 1) return send(outcome => changeStickyTags(changes[0].note.id, changes[0].tags, changes[0].current, outcome, listed));
     const observedRevision = scene.observedRevision ?? sync.revision;
-    return enqueueOperations(changes.map(({ note, current, tags }, index) => newOperation({ kind: 'update', objectId: note.id, patch: { tags }, expectedTags: current,
-      ...(!index && listed && { boardTags: listed }), expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision } } })), true, outcome);
+    return send(outcome => enqueueOperations(changes.map(({ note, current, tags }, index) => newOperation({ kind: 'update', objectId: note.id, patch: { tags }, expectedTags: current,
+      ...(!index && listed && { boardTags: listed }), expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision } } })), true, outcome));
   }
 
   function openCommentPin(pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) {
@@ -15449,7 +15463,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <BarGroup>
         {canEditQuickNoteTags && note.opacity !== 0 && <BarPanel id="tags" label="Étiquettes du post-it" icon={<Tag size={17} aria-hidden="true"/>} endsText
           className={note.tags?.length ? 'object-bar__button--set' : ''} panelClass="tag-panel">
-          <TagPicker notes={[note]} tags={boardTags} objects={scene.objects} limit={noteTagLimit} pending={false} error={quickNoteTags?.error}
+          <TagPicker notes={[note]} tags={boardTags} objects={scene.objects} limit={noteTagLimit} pending={false} saving={Boolean(quickNoteTags?.saving)} error={quickNoteTags?.error}
             open={() => openQuickNoteTags(note)} changeEverywhere={changeBoardTag} close={closeQuickNoteTags} change={writeQuickNoteTags}/>
         </BarPanel>}
         {reactionControl()}
@@ -15644,7 +15658,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {selectionFills && <ColorControl id="fill" label="Couleur des post-it" kind="fill" busy={selectionFormatPending} choose={applyStickySelectionFill}
           value={selectionFills.size === 1 ? selectionFills.values().next().value ?? null : null}/>}
         {selectedTagNotes && <BarPanel id="tags" label="Étiquettes de la sélection" icon={<Tag size={17} aria-hidden="true"/>} panelClass="tag-panel">
-          <TagPicker notes={selectedTagNotes} tags={boardTags} objects={scene.objects} limit={noteTagLimit} pending={selectionTagsPending} error={quickNoteTags?.error}
+          <TagPicker notes={selectedTagNotes} tags={boardTags} objects={scene.objects} limit={noteTagLimit} pending={selectionTagsPending} saving={Boolean(quickNoteTags?.saving)} error={quickNoteTags?.error}
             open={openSelectionTags} changeEverywhere={changeBoardTag} close={closeQuickNoteTags} change={changeSelectionTags}/>
         </BarPanel>}
       </BarGroup>
@@ -15809,7 +15823,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }) ? undefined : unavailable;
         },
       } : undefined;
-    return <DiagramFrameViewer BoardCanvas={Canvas} projection={diagramProjection} background={board.background}
+    return <DiagramFrameViewer BoardCanvas={Canvas} projection={diagramProjection} background={board.background} tagColors={tagColors}
       describe={objectLabel} moves={moves} exit={() => closeDiagram(true)}/>;
   }
 
