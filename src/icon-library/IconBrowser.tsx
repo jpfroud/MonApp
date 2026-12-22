@@ -56,10 +56,15 @@ export default function IconBrowser({ query, color, place, surface, ref }: {
   const shards = ['courantes', ...(shown ? new Set(shown.map(icon => icon.category)) : open)].join(' ');
   useEffect(() => {
     // Pendant la frappe, on attend un instant : « voiture » ne charge pas ce que « vo » aurait trouvé.
-    const timer = setTimeout(() => {
-      Promise.all(shards.split(' ').map(loadPaths)).then(() => setIncomplete(false), () => setIncomplete(true));
+    let active = true;
+    const timer = setTimeout(async () => {
+      const results = await Promise.allSettled(shards.split(' ').map(loadPaths));
+      if (active) setIncomplete(results.some(result => result.status === 'rejected'));
     }, query ? 120 : 0);
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [query, shards]);
   useLayoutEffect(() => { body.current!.scrollTop = 0; }, [query]);
   useEffect(() => {
@@ -80,7 +85,7 @@ export default function IconBrowser({ query, color, place, surface, ref }: {
       const icon = found?.icons[0];
       if (!icon) return;
       if (!iconPath(icon.id)) {
-        try { await loadPaths(icon.category); } catch { setIncomplete(true); }
+        try { await Promise.all([loadPaths('courantes'), loadPaths(icon.category)]); } catch { setIncomplete(true); }
         if (!body.current) return; // Panneau fermé entre-temps.
       }
       placeIcon(icon, undefined, true);
@@ -93,6 +98,7 @@ export default function IconBrowser({ query, color, place, surface, ref }: {
   }
 
   return <>
+    {incomplete && <p className="icons-panel__missing" role="status">Des icônes n’ont pas pu être chargées. Rouvrez le panneau ou rechargez la page.</p>}
     <div ref={body} className="tool-panel__body" style={{ '--pigment': color } as CSSProperties} data-light={color === '#ffffff' || undefined}>
       {found ? <>
         {!found.icons.length && <p className="tool-panel__empty" role="status">Aucune icône trouvée.</p>}
@@ -109,7 +115,6 @@ export default function IconBrowser({ query, color, place, surface, ref }: {
           {open.includes(id) && <IconGrid label={label} icons={icons} held={held} handlers={handlers}/>}
         </details>)}
       </>}
-      {incomplete && <p className="tool-panel__empty" role="status">Des icônes n’ont pas pu être chargées. Rouvrez le panneau ou rechargez la page.</p>}
     </div>
     <span className="sr-only" role="status">{!found?.icons.length ? ''
       : `${found.near ? 'Aucune icône ne réunit tous ces mots. ' : ''}${found.icons.length === 1 ? '1 résultat' : found.icons.length + ' résultats'}`}</span>

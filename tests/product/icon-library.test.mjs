@@ -162,6 +162,9 @@ test('les synonymes, l’anglais et plusieurs mots se combinent, les meilleurs r
     ['feu tricolore', 'Feux de circulation'], ['calendrier validé', 'Calendrier avec coche'], ['réunion d’équipe', 'Équipe']]) {
     assert.equal(labels(query)[0], label, query);
   }
+  // Un mot entier passe devant les mots qui commencent par lui, même parmi les icônes courantes.
+  assert.ok(labels('or').indexOf('Coffre au trésor') < labels('or').indexOf('Ordinateur'));
+  assert.equal(labels('import')[0], 'Importer');
   assert.ok(labels('risque').includes('Alerte'));
   assert.ok(!labels('vélo').includes('Enveloppe'));
   assert.ok(labels('transports').length >= 80, 'le nom d’une catégorie en donne toutes les icônes');

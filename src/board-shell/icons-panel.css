@@ -29,7 +29,8 @@
 [data-light] .icons-panel__grid button { background: #526a7a; }
 .icons-panel__grid svg { width: 58%; pointer-events: none; }
 .icons-panel summary small { margin-inline: auto 8px; color: #617688; font-size: 12px; font-weight: 450; }
-.icons-panel__near { padding-block-end: 10px; color: #566a7b; font-size: 13px; line-height: 1.4; }
+.icons-panel :is(.icons-panel__near, .icons-panel__missing) { padding-block-end: 10px; color: #566a7b; font-size: 13px; line-height: 1.4; }
+.icons-panel .icons-panel__missing { padding-inline: 18px; }
 .icons-panel__more { width: 100%; min-height: 44px; border: 1px solid #ccd7e0; border-radius: 9px; background: transparent; color: #33475a; font-size: 13px; font-weight: 600; cursor: pointer; }
 .icons-panel__more:hover { background: #edf3fb; }
 .placement-preview--icon svg { display: block; width: 100%; height: 100%; }

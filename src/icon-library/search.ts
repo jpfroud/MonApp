@@ -80,7 +80,9 @@ export function searchIcons(query: string): { icons: readonly LibraryIcon[]; nea
     for (const row of words) {
       // Des accents tapés départagent « marché » et « marche ». Sans accent, les deux conviennent.
       const quality = row.key === key ? !accented || row.accented === accented ? 1 : 0.5 : row.word.startsWith(term) ? 0.6 : 0;
-      if (quality) for (const [entry, weight] of row.owners) best.set(entry, Math.max(quality * weight, best.get(entry) ?? 0));
+      // Un mot entier passe toujours devant un début de mot : « or » trouve le lingot avant l’ordinateur.
+      const base = quality === 1 ? 20 : 0;
+      if (quality) for (const [entry, weight] of row.owners) best.set(entry, Math.max(base + quality * weight, best.get(entry) ?? 0));
     }
     for (const [entry, score] of best) {
       const sum = found.get(entry);
