@@ -18,11 +18,12 @@ La bascule entre deux images compare le schéma SQLite exact (`docs/operations/r
 ## Décision
 
 1. Une ligne close, de rang négatif, porte `settings = { "voting": false, "facilitation": … }`. `server/facilitation.mjs` est seul à la lire et à l’écrire. Les listes d’activités et de votes l’ignorent déjà.
-2. **Être animateur, c’est être propriétaire, ou éditeur désigné.** La désignation garde l’empreinte SHA-256 de la portée d’écriture du membre à ce moment. Une portée est détruite dès que la personne perd le droit d’éditer ; la désignation tombe avec elle, quelle que soit l’image en service. Elle tombe aussi quand l’accès donné en propre est retiré, même si un groupe maintient le droit d’éditer, et elle ne vaut que pour le propriétaire qui l’a faite.
-3. Le propriétaire seul désigne et retire. Un animateur ne partage pas, ne voit aucune adresse, ne lit aucun texte privé, n’archive ni ne transmet. Un visiteur ne peut pas l’être.
-4. Chaque commande vérifie le rôle dans sa propre transaction, jamais d’après une valeur gardée en mémoire ou envoyée par la page.
-5. Le déclencheur des outils reste en place. Pour une écriture permise au-delà de ses trois cases, le serveur suspend la limite du tableau autour d’une seule insertion, dans la même transaction, et la rétablit toujours.
-6. Le rôle s’annonce par `facilitator` sur la liste des membres et par un drapeau du message `snapshot`. Sans lui, l’interface se comporte comme avant.
+2. **Être animateur, c’est être propriétaire, ou éditeur désigné.** La désignation garde l’empreinte SHA-256 de la portée d’écriture du membre à ce moment. Une portée est détruite dès que la personne perd le droit d’éditer ; la désignation tombe avec elle, quelle que soit l’image en service. Elle tombe aussi quand l’accès donné en propre est retiré, même si un groupe maintient le droit d’éditer. Elle ne vaut que jusqu’à la prochaine transmission du tableau : la fiche garde le numéro de la dernière transmission connue, et un tableau rendu à son premier propriétaire ne rend pas les désignations.
+3. **Commandes réservées aux animateurs**, règle de l’aide publique de Mural appliquée commande par commande : minuteur et son commun, votes et questions, outils des participants, verrou d’animation, groupes d’atelier, mode privé, rassemblement de tous, laser, modification du plan de présentation. Restent ouverts selon le rôle : présenter, activités, suivre, réagir, voter, lire les résultats. Un éditeur perd donc quatre commandes qu’il avait : mode privé, rassemblement, laser et plan. Chacune tient à un contrôle séparé.
+4. Le propriétaire seul désigne et retire. Un animateur ne partage pas, ne voit aucune adresse, ne lit aucun texte privé, n’archive ni ne transmet. Un visiteur ne peut pas l’être.
+5. Chaque commande vérifie le rôle dans sa propre transaction, jamais d’après une valeur gardée en mémoire ou envoyée par la page.
+6. Le déclencheur des outils reste en place. Pour une écriture permise au-delà de ses trois cases, le serveur suspend la limite du tableau autour d’une seule insertion, dans la même transaction, et la rétablit toujours.
+7. Le rôle s’annonce par `facilitator` sur la liste des membres et par un drapeau du message `snapshot`. Sans lui, l’interface se comporte comme avant.
 
 ## Conséquences et risques qui restent
 
@@ -32,7 +33,7 @@ La bascule entre deux images compare le schéma SQLite exact (`docs/operations/r
 - Après un retour à la préversion précédente, seul le propriétaire peut lever les verrous posés par un animateur.
 - Un animateur peut gêner un atelier : masquer les outils, arrêter le minuteur ou un vote, poser des verrous que le propriétaire devra lever avant d’archiver. Le propriétaire lui retire le rôle d’un geste.
 - **À valider par le propriétaire** : un animateur peut clore un vote dès le premier bulletin, donc laisser deviner un choix, et terminer la manche privée d’un autre, donc révéler les notes de tous. Mural ouvre les mêmes commandes.
-- Mode privé, activités, rassemblement et présentation restent ouverts à tout éditeur.
+- Une manche privée ouverte avant la mise à jour par une personne qui n’est pas animatrice ne peut plus être terminée par elle, sauf si elle avait laissé cette possibilité à tous : le propriétaire ou un animateur la termine.
 
 ## Validation et retour arrière
 

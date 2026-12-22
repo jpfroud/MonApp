@@ -19,9 +19,13 @@
 
 **Ce que fait Mural**, relu le 22 décembre 2026 dans sa documentation publique (`designate-facilitators`, `manage-mural-members`, `custom-toolbar`, `use-the-timer-to-time-box-activities`, `facilitation-superpowers`) : le propriétaire seul désigne les animateurs, dans « Personnes », en cliquant une personne puis « peut animer » dans la liste des droits ; une étoile les signale ; un animateur garde tous les outils ; masquer un outil n’empêche pas de copier un objet déjà posé ; le son est choisi par l’animateur, « Aucun » compris, et tout le monde l’entend. Quitter un tableau n’y est pas décrit.
 
+Relu le même jour pour la règle des commandes (`summon-collaborators-in-a-mural`, `highlight-content-with-the-laser-pointer`, `facilitation-superpowers`, `presentation-mode`, `hide-cursors-for-collaborators`) : rassembler, pointer au laser, lancer le mode privé et préparer le plan sont réservés aux animateurs, qui seuls ouvrent les « superpouvoirs » ; tout le monde peut présenter. Aucune limite de rôle n’est écrite pour suivre quelqu’un ou réagir.
+
 ### Matrice des droits
 
-`=` : inchangé. **En gras** : ce que ce lot ouvre. Un visiteur et un ancien membre n’animent jamais.
+`=` : inchangé. **En gras** : ce que ce lot ouvre ou retire. Un visiteur et un ancien membre n’animent jamais.
+
+Règle à appeler au serveur, pour ce lot et les suivants : `facilitation.canFacilitate(board, userId)` dans une transaction, avec le `board` rendu par `requireBoard*` ; `store.canFacilitate(boardId, userId)` ailleurs. `requireFacilitator` refuse directement, dans `server/store.mjs` et `server/live.mjs`. Dans la page : `facilitating`.
 
 | Commande | Visiteur | Lecteur, commentateur | Éditeur | Animateur | Propriétaire |
 |---|---|---|---|---|---|
@@ -36,12 +40,17 @@
 | Vote sur les objets : lancer, supprimer | non | non | non | **oui** | oui |
 | Vote sur les objets : terminer | non | non | si le réglage le permet = | **oui** | oui |
 | Question à choix : lancer, fermer | non | non | non | **oui** | oui |
-| Mode privé : lancer | non | non | oui = | oui | oui |
-| Mode privé : régler la manche d’un autre, révéler toutes ses notes | non | non | non | **oui** | oui |
-| Mode privé : terminer la manche d’un autre | non | non | si le réglage le permet = | **oui** | oui |
+| Mode privé : lancer, régler, révéler toutes les notes | non | non | **non, retiré** | **oui** | oui |
+| Mode privé : terminer la manche | non | non | si le réglage le permet = | **oui** | oui |
 | Mode privé : lire le texte des autres avant la fin | non | non | non | **non** | non |
 | Groupes d’atelier : ouvrir, répartir, fermer | non | non | non | **oui**, un seul meneur à la fois | oui ; il peut aussi fermer ceux d’un animateur |
-| Activités, présentation commune, rassemblement, laser | selon la commande = | = | oui = | oui | oui |
+| Rassembler tout le monde sur sa vue | non | non | **non, retiré** | oui | oui |
+| Proposer sa vue à une seule personne | non | non | oui = | oui | oui |
+| Pointeur laser | non | non | **non, retiré** | oui | oui |
+| Plan de présentation : ajouter, retirer, déplacer, renommer, consignes | non | non | **non, retiré** | oui | oui |
+| Présenter, présentation commune, activités, enregistrer l’écran | selon la commande = | = | oui = | oui | oui |
+| Suivre quelqu’un, réagir, voter, lire les résultats publiés et le plan | selon son lien | oui = | oui = | oui | oui |
+| Menu « Animer » | non | **non, retiré** | **non, retiré** | oui | oui |
 | Classement public d’un quiz, lien d’activité sans compte | non | non | non | non | oui = |
 | Révélation préparée d’une zone, vue de départ, limites du canevas | non | non | non | non | oui = |
 | Partager, inviter, changer ou retirer un droit, désigner un animateur, voir les adresses | non | non | non | non | oui = |
@@ -53,12 +62,14 @@
 
 Les droits se vérifient dans la transaction de chaque commande. L’interface les reflète sans les remplacer.
 
+Qui n’anime pas garde, dans le menu du titre, une entrée **« Atelier »** : résultats des votes, question à choix, activités, groupes d’atelier, présentation commune, enregistrement de l’écran. Le minuteur s’ouvre depuis l’horloge affichée.
+
 ### Où sont gardées les données
 
 Aucune table, colonne, index ni déclencheur nouveau : le schéma reste identique octet pour octet, donc la bascule et le retour restent possibles sans migration.
 
 - **Fiche d’animation du tableau** : une ligne close de `board_activities`, la table des animations, comme le vote de l’[ADR-0003](../../../docs/adr/0003-votes-sur-les-objets.md). Son champ JSON `settings` vaut `{ "voting": false, "facilitation": { … } }`. Son rang est négatif : elle n’est jamais l’activité la plus récente. Elle n’existe pas tant qu’aucun réglage nouveau n’est fait ; absente, tout se passe comme aujourd’hui.
-- `facilitation.owner` et `facilitation.members` : le propriétaire qui désigne et, pour chaque animateur, l’empreinte de sa portée d’écriture (`board_draft_scopes`). La désignation ne vaut que si la personne est encore éditrice avec cette même portée, et le tableau encore à ce propriétaire. Un droit perdu puis rendu, même par l’image précédente, ne redonne donc jamais le rôle. 50 animateurs au plus.
+- `facilitation.owner`, `facilitation.since` et `facilitation.members` : le propriétaire qui désigne, la dernière transmission du tableau connue à ce moment (`board_ownership_transfers`) et, pour chaque animateur, l’empreinte de sa portée d’écriture (`board_draft_scopes`). La désignation ne vaut que si la personne est encore éditrice avec cette même portée, et si le tableau n’a pas été transmis depuis. Un droit perdu puis rendu, même par l’image précédente, ne redonne donc jamais le rôle. 50 animateurs au plus.
 - `facilitation.tools` : liste des outils masqués et version du réglage. Les trois colonnes existantes restent écrites ; chacune se ferme dès qu’un seul outil de son groupe est masqué (`images` pour les images et les icônes, `shapes` pour les formes et les cartes mentales, `drawing`). La version précédente se montre ainsi plus stricte, jamais plus permissive, sur ces outils. Si elle change ce réglage, sa version ne correspond plus : ses trois cases font foi et les autres outils réapparaissent.
 - `facilitation.timerSound` : carillon, cloche, marimba ou aucun ; absent, le carillon.
 
@@ -128,18 +139,42 @@ Action `timer-sound` de `POST /workshop`. Le choix part avec l’état du minute
 
 Point non suivi : un visiteur peut encore rétablir sa propre note effacée quand « Post-it » est masqué. C’est la règle des membres, et le serveur reprend le contenu de son propre journal, jamais celui du visiteur.
 
+### Relectures du code
+
+Mêmes relecteurs, 22 décembre 2026, en lecture seule. Aucun point bloquant ; onze constats importants, tous corrigés, chacun avec son essai :
+
+| Constat | Correction |
+|---|---|
+| Une copie pouvait nommer un objet supprimé depuis longtemps | l’objet est présent, ou coupé depuis moins de trente minutes |
+| Qui lançait une manche privée la conduisait encore après avoir perdu le rôle | la conduite suit le rôle, pas l’auteur |
+| Doubler une grille était refusé quand « Tableaux et zones » était retiré ; annuler une conversion aussi | permis : le serveur vérifie lui-même l’opération d’origine |
+| Une connexion ouverte avant une transmission gardait la conduite des groupes | le rôle est relu en base à chaque commande |
+| Une désignation revenait si une version précédente transmettait le tableau puis le rendait | elle est liée à la dernière transmission |
+| Un post-it portant un croquis passait par la case « Post-it » seule ; un losange pouvait se faire passer pour un nœud de carte mentale | chaque outil dont la création a besoin est contrôlé |
+| « Vous avez quitté » s’affichait avant toute demande, et pour un tableau introuvable | annoncé après une demande envoyée et un refus précis |
+| Une importation ou des post-it en série se fermaient, texte perdu, quand l’outil disparaissait ou que le réseau tombait | la fenêtre reste, avec la raison |
+| Le texte d’un objet refusé n’était pas rendu pour tous les types ni avec le focus | rendu pour tout objet écrit, champ sélectionné |
+| Le réglage des outils et les commandes refusées échappaient à la cadence | 60 par dix secondes, refus compris |
+| Des commandes restaient proposées sans leur outil : croquis, liaison prolongée, regroupements, cartes du Kanban, maquettes | elles disparaissent avec lui |
+
 ### Décisions prises en autonomie
 
 | Choix | Autres options | Raison | Revenir en arrière |
 |---|---|---|---|
 | Rôle gardé dans une ligne JSON existante | table dédiée avec migration ; marque dans la portée d’écriture | aucune migration, retour possible sans geste d’exploitation ; changer la portée ferait perdre des modifications en cours | effacer la ligne : le propriétaire redevient seul animateur |
 | Un animateur est d’abord éditeur | l’ouvrir aux lecteurs | il pose des verrous et écrit ; Mural le range au-dessus d’« éditer » | élargir le contrôle dans `server/facilitation.mjs` |
-| Mode privé, activités, rassemblement et présentation restent ouverts à tout éditeur | les réserver aux animateurs, comme Mural | ne retirer aucun droit existant sans demande du propriétaire | un seul contrôle à changer par commande |
+| Lancer et régler le mode privé, rassembler, laser et modifier le plan sont réservés aux animateurs (décision A-007 de la session parente) | les laisser à tout éditeur, comme avant ce lot | règle de l’aide de Mural ; le propriétaire demande la même fonction avec le même résultat. Un éditeur perd ces commandes tant que le propriétaire ne l’a pas désigné | annuler le commit `7e0a3db0`, ou un seul contrôle par commande |
+| Le menu « Animer » disparaît pour qui n’anime pas ; « Atelier », dans le menu du titre, garde résultats, question, activités, groupes et présentation commune | tout laisser dans « Animer », avec des commandes grisées | comme Mural, sans fermer ce qui reste ouvert à tous | rendre « Animer » visible à tous dans `src/App.tsx` |
+| Qui a lancé une manche privée ne la conduit plus s’il n’anime pas ; une manche ouverte avant la mise à jour par un simple éditeur se termine par le propriétaire ou un animateur | lui laisser sa manche | un rôle retiré doit s’arrêter à la commande suivante | rétablir l’auteur de la manche dans `moderator`, `server/private-workshop.mjs` |
+| Le propriétaire et l’animateur peuvent toujours inviter une seule personne sur leur vue ; un éditeur aussi | réserver aussi cette invitation | l’aide de Mural ne limite que le rassemblement de tous | un contrôle dans `requestFocus`, `server/live.mjs` |
+| Un croquis dans un post-it suit la case « Dessiner » ; les composants de maquette suivent « Formes et connecteurs » | les rattacher à « Post-it » et « Autres contenus » | c’est le même geste et le même objet que l’outil retiré | `creationTools` dans `server/participant-tools.mjs`, `wireframeChoices` dans `src/App.tsx` |
+| Annuler une conversion et doubler une grille restent permis quand leur outil est retiré | les refuser comme une création | le serveur vérifie lui-même la preuve de l’opération d’origine ; rien de nouveau n’entre | retirer `verifiedRepeat` dans `server/store.mjs` |
 | Copie à l’identique permise pour un outil masqué | tout refuser | c’est ce que fait Mural ; la copie n’ajoute aucun contenu nouveau | retirer l’exception dans `server/workshop-tools.mjs` |
 | Dix cases au lieu des sept demandées par la fiche | garder « formes et cartes mentales » et « images et icônes » ensemble | « une case par outil », comme dans Mural | regrouper les cases dans `ToolsCard` |
 | Copie déclarée par l’identifiant de la commande | un champ nouveau dans le protocole ; chercher un objet identique | passe par la file hors ligne, les lots et un serveur ancien sans rien changer | retirer `copyOperationId` : les copies d’un outil masqué redeviennent refusées |
 | Le texte et le style d’une copie peuvent changer aussitôt | figer la copie | un participant modifie déjà tout objet présent ; copier un post-it puis l’écrire est donc possible malgré la case, comme dans Mural | exiger un contenu identique dans `repeatsObject` |
 | Le propriétaire peut fermer les groupes ouverts par un animateur | attendre qu’il les ferme | il reste responsable du tableau | retirer `closesForOwner` dans `server/breakout-frames.mjs` |
+| Une fenêtre de saisie ouverte (post-it en série, importation) reste ouverte si l’outil est retiré ou si le réseau tombe | la fermer | fermer perdait le texte écrit | conditions d’ouverture dans `src/App.tsx` |
 | Le verrou d’animation reste un frein à l’archivage, même posé par un animateur | lever les verrous en archivant | règle existante ; le propriétaire peut tout lever d’un geste | lever les verrous dans l’archivage |
 | Régler les outils ne laisse pas de trace au journal ; désigner, retirer, partir et supprimer un vote en laissent une, dans une organisation seulement | tout tracer | un réglage d’atelier change souvent ; un tableau personnel n’a pas de journal | ajouter un type dans `server/organization-audit.mjs` |
 | Accès mixte (direct et salon) : départ refusé en entier | retirer la seule part directe | la personne croirait être partie et garderait l’accès | accepter le retrait partiel dans `membership` |
@@ -152,7 +187,8 @@ Point non suivi : un visiteur peut encore rétablir sa propre note effacée quan
 `tests/product/facilitation-rollback.test.mjs`, joué face à l’image déployée `856a63a` et à la préversion `6f90e49d`. Il demande la version antérieure exacte et s’ignore sans elle ; la commande est en tête du fichier.
 
 - Les deux versions se relaient sur la même base dans les deux sens, l’une démarrant pendant que l’autre sert encore. Le schéma reste identique octet pour octet.
+- La recherche de `PREVIOUS` dans `.github/workflows` ne donne rien : comme les autres preuves de retour, ces essais ne tournent pas en CI. Ils se rejouent à la main avant une préversion.
 - Au retour : le tableau s’ouvre, seul le propriétaire anime, images et icônes restent fermées, les post-it reviennent, le minuteur continue, la fiche reste intacte. `856a63a` la montre parmi les activités, close et vide ; `6f90e49d` non.
-- À la nouvelle mise en service : les animateurs restés éditeurs retrouvent leur rôle ; une personne retirée puis réinvitée par l’ancienne version ne l’a pas ; un réglage d’outils changé entre-temps l’emporte ; après une propriété transmise par l’ancienne version, plus personne n’est animateur.
+- À la nouvelle mise en service : les animateurs restés éditeurs retrouvent leur rôle ; une personne retirée puis réinvitée par l’ancienne version ne l’a pas ; un réglage d’outils changé entre-temps l’emporte ; après une propriété transmise par l’ancienne version, plus personne n’est animateur, même si elle revient ensuite à la première personne.
 
 **Résultat.** À compléter après les relectures du code et les parcours.

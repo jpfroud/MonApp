@@ -192,7 +192,7 @@ test('the laser and the gathering follow the role live, for every tab', async t 
   assert.deepEqual(seen.filter(({ type }) => type === 'focus-request').map(({ userId }) => userId), [f.facilitator.id, f.editor.id]);
 });
 
-test('the plan stays readable by everyone, and its lines and speaker notes belong to the facilitators', async t => {
+test('the plan stays readable by everyone, and its lines and instructions belong to the facilitators', async t => {
   const f = await animated(t);
   await f.designate(f.facilitator);
   const pinned = await f.outline(f.facilitator, 'add');
