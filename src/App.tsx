@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Archive, Bell, Boxes, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
+import { Archive, Bell, BookOpen, Boxes, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
   MousePointer2, Network, Palette, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
   LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, LibraryBig, ListCollapse, ListPlus, ListTree } from 'lucide-react';
@@ -189,7 +189,7 @@ import ContentResults, { type SearchResult } from './home/ContentResults';
 import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, CreateRoomDialog } from './home/CreateDialogs';
 import { countBoards, filterRooms, homeSections, matchesBoard, openedBoards, readOpenings, rememberOpening, type HomeView, type Organization, type Room, type RoomFilter } from './home/home-data';
 import { useFirstSteps } from './first-steps/use-first-steps';
-import HomeHelp from './home/HomeHelp';
+import { helpAddress, openHelp } from './help/help-address';
 import HomeSearch from './home/HomeSearch';
 import HomeShell from './home/HomeShell';
 import HomeSidebar, { CreateButtons } from './home/HomeSidebar';
@@ -1167,7 +1167,6 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [refusedSpace, setRefusedSpace] = useState('');
   const [creation, setCreation] = useState<{ kind: 'room' | 'organization'; trigger: HTMLElement | null } | null>(null);
   const [homeMenu, setHomeMenu] = useState<{ kind: 'create' | 'account'; trigger: HTMLButtonElement } | null>(null);
-  const [helpTrigger, setHelpTrigger] = useState<HTMLButtonElement | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [importChoicesOpen, setImportChoicesOpen] = useState(false);
   const importButton = useRef<HTMLButtonElement | null>(null);
@@ -1600,7 +1599,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       ? { label: 'Vérifier mon identité d’organisation', icon: <Link2 size={16}/>, disabled: nativeImporting, run: () => setIdentityVerificationTrigger(homeMenu.trigger) }
       : { label: 'Associer une identité d’organisation', icon: <Link2 size={16}/>, run: () => setIdentityTrigger(homeMenu.trigger) }] : []),
     { label: 'Gérer mes sessions', icon: <Settings size={16}/>, run: () => setSessionsTrigger(homeMenu.trigger) },
-    ...(compact ? [{ label: 'Aide', icon: <CircleQuestionMark size={16}/>, run: () => setHelpTrigger(homeMenu.trigger) }] : []),
+    ...(compact ? [{ label: 'Aide', icon: <CircleQuestionMark size={16}/>, run: () => openHelp() }] : []),
     { group: 'Session', label: 'Se déconnecter', icon: <LogOut size={16}/>, run: () => {
       archiveBatch.current?.abort();
       void logout().catch(error => setError(errorText(error)));
@@ -1644,8 +1643,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       if (!value && place.view === 'search') go('home');
     }} boards={boards ?? []} rooms={allRooms ?? []} placeOf={placeOf} openBoard={openBoard} openRoom={openRoom} submit={text => go('search', { query: text })}/>}
     actions={<>
-      {!compact && <button type="button" className="home-icon" aria-label="Aide" title="Aide" aria-haspopup="dialog" onClick={event => setHelpTrigger(event.currentTarget)}>
-        <CircleQuestionMark size={20} aria-hidden="true"/></button>}
+      {!compact && <a className="home-icon" href={helpAddress()} target="_blank" rel="noopener" aria-label="Aide" title="Aide, dans un nouvel onglet">
+        <CircleQuestionMark size={20} aria-hidden="true"/></a>}
       <InboxButton unread={inbox.unread} open={() => setInboxOpen(true)}/>
       <button type="button" className="home-account" aria-label="Mon compte" title={user.name} aria-haspopup="menu" aria-expanded={homeMenu?.kind === 'account'}
         onClick={event => { const trigger = event.currentTarget; setHomeMenu(current => current?.kind === 'account' ? null : { kind: 'account', trigger }); }}>
@@ -1759,7 +1758,6 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       close={restoreFocus => { setHomeMenu(null); if (restoreFocus) homeMenu.trigger.focus({ preventScroll: true }); }} actions={menuActions}/>}
     <div role="status" className={notice ? 'toast board-link-feedback' : 'sr-only'}>{notice}</div>
     {invitation && <InviteDialog organization={invitation.organization} accountId={user.id} restoreFocus={invitation.trigger} close={() => setInvitation(null)}/>}
-    {helpTrigger && <HomeHelp restoreFocus={helpTrigger} close={() => setHelpTrigger(null)}/>}
     {creation?.kind === 'room' && organizations.items && <CreateRoomDialog accountId={user.id} organizations={organizations.items} organizationId={place.organizationId}
       restoreFocus={creation.trigger} close={() => setCreation(null)} created={room => { addRoom(room); go('room', { organizationId: place.organizationId && room.organizationId, roomId: room.id }); }}/>}
     {creation?.kind === 'organization' && <CreateOrganizationDialog accountId={user.id} restoreFocus={creation.trigger} close={() => setCreation(null)} created={created => {
@@ -16580,6 +16578,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const helpActions = (trigger: HTMLButtonElement): BoardContextAction[] => [
     ...(canEdit ? [{ label: 'Guide de démarrage', icon: <Footprints size={16}/>, disabled: firstStepsHeld, run: () => openFirstSteps(trigger) }] : []),
+    { label: 'Documentation', icon: <BookOpen size={16}/>, run: () => openHelp() },
     { label: 'Raccourcis clavier', icon: <Keyboard size={16}/>, shortcut: '?', run: openShortcuts },
     { label: 'Trouver une action', icon: <Zap size={16}/>, shortcut: 'Control+/ Meta+/', run: () => setDialog('commands') },
     ...(contentReady ? [{ label: 'Vérifier l’accessibilité', icon: <PersonStanding size={16}/>, run: () => openAccessibility(trigger) }] : []),

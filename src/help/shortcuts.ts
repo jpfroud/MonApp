@@ -1,4 +1,5 @@
 import { foldSearch } from '../board-panels/fold-search';
+import { keyName } from './key-names';
 
 /** Ce que la personne peut faire en ce moment : la liste n’annonce que ce qui marche pour elle. */
 export type ShortcutRights = {
@@ -140,12 +141,9 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
   return sections.filter(({ shortcuts }) => shortcuts.length > 0);
 }
 
-const macKeys: Record<string, string> = { Mod: '⌘', Alt: 'Option' };
 /** Autres noms qu’on tape pour chercher une touche. */
 const spokenKeys: Record<string, string> = { '⌘': 'cmd commande', Option: 'alt', Maj: 'shift', Échap: 'esc', Entrée: 'enter', Suppr: 'del',
   'Retour arrière': 'backspace', '←': 'gauche', '→': 'droite', '↑': 'haut', '↓': 'bas', '−': '-' };
-
-export const keyName = (key: string, mac: boolean) => (mac ? macKeys[key] : key === 'Mod' ? 'Ctrl' : undefined) ?? key;
 
 const keysOf = (keys: string, mac: boolean) => keys.split('`').filter((_, index) => index % 2).map(key => keyName(key, mac));
 const keyWords = (keys: string, mac: boolean) => keysOf(keys, mac).flatMap(name => foldSearch(`${name} ${spokenKeys[name] ?? ''}`).split(' ')).filter(Boolean);

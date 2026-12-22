@@ -1,15 +1,14 @@
-import { ChevronDown } from 'lucide-react';
-import { Fragment, useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { ChevronDown, ExternalLink } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import PanelSearch from '../board-shell/PanelSearch';
-import { findShortcuts, keyName, shortcutSections, type ShortcutRights, type ShortcutTool } from './shortcuts';
+import { helpAddress } from './help-address';
+import { mac } from './key-names';
+import { Keys } from './Keys';
+import { findShortcuts, shortcutSections, type ShortcutRights, type ShortcutTool } from './shortcuts';
 import './shortcuts-panel.css';
 
-const mac = /mac|iphone|ipad/iu.test(navigator.platform);
 /** Rubriques laissées ouvertes, le temps de la visite. */
 let lastOpened: ReadonlySet<string> = new Set(['general']);
-
-const Keys = ({ value }: { value: string }) => value.split('`').map((part, index) => index % 2
-  ? <kbd key={index}>{keyName(part, mac)}</kbd> : <Fragment key={index}>{part}</Fragment>);
 
 /** Liste des raccourcis à côté du tableau, qui reste utilisable : on lit, on essaie. */
 export default function ShortcutsPanel({ can, tools, heading }: {
@@ -59,5 +58,6 @@ export default function ShortcutsPanel({ can, tools, heading }: {
       })}
       {!count && <p className="shortcuts-panel__none" role="status">Aucun raccourci ne correspond.</p>}
     </div>
+    <a className="shortcuts-panel__help" href={helpAddress()} target="_blank" rel="noopener">Ouvrir la documentation<ExternalLink size={15} aria-hidden="true"/></a>
   </div>;
 }

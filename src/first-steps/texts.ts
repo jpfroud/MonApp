@@ -51,7 +51,7 @@ function sentence(step: StepPlace, { owner, grants, shapes, images, touch, compa
       : 'Gardez Espace enfoncé et faites glisser. Zoomez avec la molette ou ces boutons ; le premier montre tout d’un coup.';
     case 'share': return owner ? `${grants ? 'Donnez accès par e-mail ou par lien' : 'Invitez par un lien'}, et choisissez qui peut modifier. ${live}`
       : `Copiez le lien du tableau et voyez qui y a accès. ${live}`;
-    case 'end': return `Ce guide et les raccourcis vous attendent ici, dans ${compact ? 'la rubrique Aide' : 'l’Aide'}.`;
+    case 'end': return `Ce guide, la documentation et les raccourcis vous attendent ici, dans ${compact ? 'la rubrique Aide' : 'l’Aide'}.`;
   }
 }
 

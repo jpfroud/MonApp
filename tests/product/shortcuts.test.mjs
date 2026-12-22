@@ -5,7 +5,8 @@ import { test } from 'node:test';
 registerHooks({ resolve(specifier, context, next) {
   return next(specifier.startsWith('.') && !/\.[a-z]+$/u.test(specifier) ? `${specifier}.ts` : specifier, context);
 } });
-const { findShortcuts, keyName, shortcutSections } = await import('../../src/help/shortcuts.ts');
+const { findShortcuts, shortcutSections } = await import('../../src/help/shortcuts.ts');
+const { keyName } = await import('../../src/help/key-names.ts');
 
 const everything = { edit: true, notesOnly: false, copy: true, style: true, clearNotes: true, lock: true, shapes: true, images: true, drawing: true, laser: true,
   chat: true, animatorLock: true };

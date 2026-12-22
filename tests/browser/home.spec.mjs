@@ -182,9 +182,9 @@ test('home fits 390 px and its navigation opens over the page', async ({ page })
   await showHome(page, 'Salons');
   await expect(page.getByRole('heading', { name: 'Aucun salon pour l’instant' })).toBeVisible();
   await expect(opener).toHaveAttribute('aria-expanded', 'false');
-  await chooseAccountCommand(page, 'Aide');
-  await page.getByRole('dialog').getByRole('button', { name: 'Fermer', exact: true }).first().click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const [help] = await Promise.all([page.context().waitForEvent('page'), chooseAccountCommand(page, 'Aide')]);
+  await expect(help.getByRole('heading', { name: 'Que voulez-vous faire ?', exact: true })).toBeVisible();
+  await help.close();
   await chooseLibraryImport(page, 'Mermaid');
   await expect(page.getByRole('dialog', { name: 'Importer un diagramme Mermaid' })).toBeVisible();
 });
