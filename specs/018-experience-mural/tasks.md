@@ -2,7 +2,7 @@
 
 ## Lots
 
-Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur. T01 à T13 et T27 le sont sur la [passe Chromium](https://github.com/jpfroud/MonApp/actions/runs/51154797231) de `7b23d29d`, entièrement verte (1 274 réussis, 4 ignorés), sauf T04 : la bibliothèque de contenu n’existe pas encore (lot 12). Firefox et WebKit ont encore des échecs, suivis dans la [fiche d’intégration](lots/integration.md).
+Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur. T01 à T03, T05 à T13 et T27 le sont sur la [passe Chromium](https://github.com/jpfroud/MonApp/actions/runs/51154797231) de `7b23d29d`, entièrement verte (1 274 réussis, 4 ignorés). T04 attend la bibliothèque de contenu (lot 17).
 
 | Lot | Tâches | Après | Effort | État |
 |---|---|---|---|---|
