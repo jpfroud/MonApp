@@ -2,13 +2,13 @@
 
 Relevé du 22 décembre 2026. Demande du propriétaire : « Que ce soit un vrai clone de Mural. »
 
-Ce document relève ce qu’une personne habituée à Mural ferait dans Canevif et qui manque, marche autrement ou surprend. Il complète la [référence Mural](../../specs/018-experience-mural/reference-mural.md) et prépare les lots 19 à 41. Les modèles de tableaux sont hors sujet. Aucun code n’a été modifié.
+Ce document relève ce qu’une personne habituée à Mural ferait dans Canevif et qui manque, marche autrement ou surprend. Il complète la [référence Mural](../../specs/018-experience-mural/reference-mural.md) et prépare les lots 19 à 42. Les modèles de tableaux sont hors sujet. Aucun code n’a été modifié.
 
-**235 écarts : 43 se voient dans les dix premières minutes, 117 sont courants, 75 rares.** Le vote, le minuteur, la recherche, les formes et la plupart des raccourcis sont déjà proches de Mural. Ce qui trahit la différence, ce sont les premiers gestes : taper, tirer, coller, relier des idées.
+**237 écarts : 44 se voient dans les dix premières minutes, 118 sont courants, 75 rares.** Le vote, le minuteur, la recherche, les formes et la plupart des raccourcis sont déjà proches de Mural. Ce qui trahit la différence, ce sont les premiers gestes : taper, tirer, coller, relier des idées.
 
 ## Les plus visibles, dans l’ordre
 
-Les 43 écarts de poids 1. Les tableaux par sujet, plus bas, donnent le détail et le lien lu ; ils sont triés de la même façon, puis viennent les poids 2 et 3.
+Les 44 écarts de poids 1. Les tableaux par sujet, plus bas, donnent le détail et le lien lu ; ils sont triés de la même façon, puis viennent les poids 2 et 3.
 
 | Rang | Geste ou fonction | Dans Canevif | Lot |
 |---|---|---|---|
@@ -30,31 +30,32 @@ Les 43 écarts de poids 1. Les tableaux par sujet, plus bas, donnent le détail 
 | 16 | Première image d’un tableau | La vue saute, l’image tombe ailleurs | 25 |
 | 17 | Déposer un document | Word, Excel, vidéo : refusés sans un mot | 37 |
 | 18 | Inviter par adresse | Impossible dans l’application livrée | 26 |
-| 19 | Commenter n’importe où | Seulement sur un objet | 08, transmis |
-| 20 | Envoyer un commentaire | Entrée va à la ligne | 08, transmis |
-| 21 | Ajouter une ligne ou une colonne | Aucun « + » au survol | 31 |
-| 22 | Largeur d’une colonne, hauteur d’une ligne | Toujours égales ; le geste déplace le tableau | 31 |
-| 23 | Cellule à la taille du contenu | Le texte long est coupé | 31 |
-| 24 | Post-it, image ou forme dans une cellule | Ne suivent pas le tableau | 38 |
-| 25 | Boutons + autour d’un nœud | Absents | 41 |
-| 26 | Tab et Entrée sur un nœud choisi | N’ajoutent rien | 41 |
-| 27 | Place d’un nœud neuf | Peut en recouvrir un autre | 41 |
-| 28 | Nœud au texte long | Texte coupé | 41 |
-| 29 | Déplacer toute la carte | Le nœud principal part seul | 41 |
-| 30 | Supprimer un nœud | Ses enfants restent, détachés | 41 |
-| 31 | Dessin terminé | Chaque trait est un objet à part | 34 |
-| 32 | Entrée dans un titre | Ajoute une ligne au titre de la zone | 33 |
-| 33 | Supprimer un post-it d’une grille | Refusé | 33 |
-| 34 | Bibliothèque de contenu | Absente | 19 |
-| 35 | Mini-carte | Des tirets verts à la place du contenu | 28 |
-| 36 | Suivre quelqu’un | Deux clics au lieu d’un | 08, transmis |
-| 37 | Réactions en direct | Six choix, rien ne vole | 30 |
-| 38 | Présenter | Ignore le plan | 09, transmis |
-| 39 | Menu Animer | Montré à un lecteur | 14, transmis |
-| 40 | Visiteur pendant une séance | Invisible, et ne voit pas l’animation | 11, transmis |
-| 41 | Profil | Ni nom ni mot de passe à changer | 26 ; avatar d’une tuile : 36 |
-| 42 | Premier salon | Deux fenêtres de suite | 36 |
-| 43 | Inscription | Adresse jamais vérifiée, pas de Google | externe |
+| 19 | Texte des autres pendant la frappe | N’apparaît qu’à la fin de la saisie | 42 |
+| 20 | Commenter n’importe où | Seulement sur un objet | 08, transmis |
+| 21 | Envoyer un commentaire | Entrée va à la ligne | 08, transmis |
+| 22 | Ajouter une ligne ou une colonne | Aucun « + » au survol | 31 |
+| 23 | Largeur d’une colonne, hauteur d’une ligne | Toujours égales ; le geste déplace le tableau | 31 |
+| 24 | Cellule à la taille du contenu | Le texte long est coupé | 31 |
+| 25 | Post-it, image ou forme dans une cellule | Ne suivent pas le tableau | 38 |
+| 26 | Boutons + autour d’un nœud | Absents | 41 |
+| 27 | Tab et Entrée sur un nœud choisi | N’ajoutent rien | 41 |
+| 28 | Place d’un nœud neuf | Peut en recouvrir un autre | 41 |
+| 29 | Nœud au texte long | Texte coupé | 41 |
+| 30 | Déplacer toute la carte | Le nœud principal part seul | 41 |
+| 31 | Supprimer un nœud | Ses enfants restent, détachés | 41 |
+| 32 | Dessin terminé | Chaque trait est un objet à part | 34 |
+| 33 | Entrée dans un titre | Ajoute une ligne au titre de la zone | 33 |
+| 34 | Supprimer un post-it d’une grille | Refusé | 33 |
+| 35 | Bibliothèque de contenu | Absente | 19 |
+| 36 | Mini-carte | Des tirets verts à la place du contenu | 28 |
+| 37 | Suivre quelqu’un | Deux clics au lieu d’un | 08, transmis |
+| 38 | Réactions en direct | Six choix, rien ne vole | 30 |
+| 39 | Présenter | Ignore le plan | 09, transmis |
+| 40 | Menu Animer | Montré à un lecteur | 14, transmis |
+| 41 | Visiteur pendant une séance | Invisible, et ne voit pas l’animation | 11, transmis |
+| 42 | Profil | Ni nom ni mot de passe à changer | 26 ; avatar d’une tuile : 36 |
+| 43 | Premier salon | Deux fenêtres de suite | 36 |
+| 44 | Inscription | Adresse jamais vérifiée, pas de Google | externe |
 
 ## Défauts à corriger d’abord
 
@@ -64,6 +65,7 @@ Plus graves qu’un écart : du contenu se perd, se montre à tort ou reste bloq
 |---|---|
 | Mode privé lancé pendant qu’une personne écrit : sa note reste commune, l’animateur la lit. Un test actuel l’exige ; il est à changer | 30, point 1 |
 | Texte en cours de frappe perdu si la page se recharge | 20, transmis |
+| Deux personnes dans le même post-it : la dernière qui ferme efface les mots de l’autre, sans message | 42, point 1 |
 | PDF d’un tableau qui a des zones : tout ce qui est à côté manque, sans message | 35, point 1 |
 | Tableau de salon dupliqué ou restauré : il perd son salon et ne peut plus être déplacé | 36, point 1 |
 | « Répondre » à un commentaire laisse le clavier au tableau : la réponse tapée change d’outil, le clic suivant crée un objet | 08, transmis |
@@ -74,30 +76,31 @@ Plus graves qu’un écart : du contenu se perd, se montre à tort ou reste bloq
 
 ## Lots proposés
 
-Fiches de trente lignes au plus dans [`specs/018-experience-mural/lots/`](../../specs/018-experience-mural/lots/), une par zone de l’interface. `max` là où une erreur montrerait un contenu privé ou ouvrirait un accès.
+Fiches de trente lignes au plus dans [`specs/018-experience-mural/lots/`](../../specs/018-experience-mural/lots/), une par zone de l’interface. `max` là où une erreur montrerait un contenu privé ou ouvrirait un accès. **Ordre** : vague de lancement. **Visibilité** : 1 pour le lot dont un écart se voit le plus tôt.
 
-| Ordre | Lot | Écarts 1 / 2 / 3 | Après | Pas en même temps que | Effort conseillé |
-|---|---|---|---|---|---|
-| 1 | [35 Exports, versions, journal](../../specs/018-experience-mural/lots/35-exports-versions-journal.md) | 0 / 9 / 1 | rien pour le point 1 ; 09 pour la suite | 32 | `max` |
-| 1 | [33 Zones et grilles](../../specs/018-experience-mural/lots/33-zones.md) | 2 / 7 / 4 | rien | 38, 39, 41 | `high` |
-| 1 | [19 Bibliothèque de contenu](../../specs/018-experience-mural/lots/19-bibliotheque.md) | 1 / 1 / 0 | rien : la base ne change pas | — | `max` |
-| 1 | [28 Premiers pas, aide, mini-carte](../../specs/018-experience-mural/lots/28-premiers-pas-aide.md) | 3 / 2 / 6 | rien ; 20 et 29 pour le point 5 | — | `medium` |
-| 1 | [32 Fenêtre Actions](../../specs/018-experience-mural/lots/32-fenetre-actions.md) | 0 / 1 / 0 | rien | 35 | `medium` |
-| 2 | [30 Animer, compléments](../../specs/018-experience-mural/lots/30-animer-complements.md) | 1 / 10 / 6 | 20 pour le point 1 ; 08, 09 et 14 pour la suite | — | `max` |
-| 2 | [31 Tableaux](../../specs/018-experience-mural/lots/31-tableaux.md) | 4 / 10 / 3 | 20 | 38, 39 | `high` |
-| 2 | [29 Déplacer, dupliquer, aligner](../../specs/018-experience-mural/lots/29-deplacer.md) | 1 / 3 / 1 | 16, 20, et le point 2 du 33 | 27, 38, 41 | `high` |
-| 2 | [23 Liens en carte](../../specs/018-experience-mural/lots/23-liens-en-carte.md) | 1 / 4 / 1 | 16 | 25, 40 | `high` |
-| 2 | [22 Lien avec niveaux d’accès](../../specs/018-experience-mural/lots/22-lien-niveaux-acces.md) | 0 / 1 / 1 | 14 | 26 | `max` |
-| 2 | [36 Accueil et salons](../../specs/018-experience-mural/lots/36-accueil-salons.md) | 4 / 12 / 5 | 15 | 18, 26 | `max` |
-| 3 | [41 Cartes mentales](../../specs/018-experience-mural/lots/41-cartes-mentales.md) | 6 / 6 / 0 | 20, 29 | 33, 38 | `high` |
-| 3 | [27 Téléphone et tablette](../../specs/018-experience-mural/lots/27-telephone.md) | 0 / 6 / 3 | 20 | 29, 34 | `medium` |
-| 3 | [25 Coller et déposer](../../specs/018-experience-mural/lots/25-coller-deposer.md) | 1 / 7 / 6 | 16, 23 | 37 | `high` |
-| 3 | [34 Formes, liaisons, dessin](../../specs/018-experience-mural/lots/34-formes-liaisons-dessin.md) | 1 / 6 / 4 | 29 pour les points 1 à 3 | 27 | `high` |
-| 3 | [40 Barre d’objet, menus, verrous](../../specs/018-experience-mural/lots/40-barre-menus-verrous.md) | 0 / 4 / 10 | 13, 16, 23 | — | `high` |
-| 3 | [26 Inviter, être prévenu, compte](../../specs/018-experience-mural/lots/26-partage-compte-notifications.md) | 2 / 4 / 6 | 09, 11, 14, 22 | 36 | `max` |
-| 4 | [37 Documents](../../specs/018-experience-mural/lots/37-documents.md) | 1 / 1 / 2 | 25 | — | `high` |
-| 4 | [38 Objets dans les cellules](../../specs/018-experience-mural/lots/38-objets-dans-cellules.md) | 1 / 1 / 1 | 31, 33 | 29, 39, 41 | `high` |
-| 4 | [39 Tableau dynamique, planificateur](../../specs/018-experience-mural/lots/39-tableau-dynamique-planificateur.md) | 0 / 2 / 0 | 13, 31, 33 | 38 | `medium` |
+| Ordre | Visibilité | Lot | Écarts 1 / 2 / 3 | Après | Pas en même temps que | Effort conseillé |
+|---|---|---|---|---|---|---|
+| 1 | 16 | [35 Exports, versions, journal](../../specs/018-experience-mural/lots/35-exports-versions-journal.md) | 0 / 9 / 1 | rien pour le point 1 ; 09 pour la suite | 32 | `max` |
+| 1 | 13 | [33 Zones et grilles](../../specs/018-experience-mural/lots/33-zones.md) | 2 / 7 / 4 | rien | 38, 39, 41 | `high` |
+| 1 | 14 | [19 Bibliothèque de contenu](../../specs/018-experience-mural/lots/19-bibliotheque.md) | 1 / 1 / 0 | rien : la base ne change pas | — | `max` |
+| 1 | 3 | [28 Premiers pas, aide, mini-carte](../../specs/018-experience-mural/lots/28-premiers-pas-aide.md) | 3 / 2 / 6 | rien ; 20 et 29 pour le point 5 | — | `medium` |
+| 1 | 21 | [32 Fenêtre Actions](../../specs/018-experience-mural/lots/32-fenetre-actions.md) | 0 / 1 / 0 | rien | 35 | `medium` |
+| 2 | 15 | [30 Animer, compléments](../../specs/018-experience-mural/lots/30-animer-complements.md) | 1 / 10 / 6 | 20 pour le point 1 ; 08, 09 et 14 pour la suite | — | `max` |
+| 2 | 1 | [31 Tableaux](../../specs/018-experience-mural/lots/31-tableaux.md) | 4 / 10 / 3 | 20 | 38, 39 | `high` |
+| 2 | 4 | [29 Déplacer, dupliquer, aligner](../../specs/018-experience-mural/lots/29-deplacer.md) | 1 / 3 / 1 | 16, 20, et le point 2 du 33 | 27, 38, 41 | `high` |
+| 2 | 5 | [23 Liens en carte](../../specs/018-experience-mural/lots/23-liens-en-carte.md) | 1 / 4 / 1 | 16 | 25, 40 | `high` |
+| 2 | 20 | [22 Lien avec niveaux d’accès](../../specs/018-experience-mural/lots/22-lien-niveaux-acces.md) | 0 / 1 / 1 | 14 | 26 | `max` |
+| 2 | 2 | [36 Accueil et salons](../../specs/018-experience-mural/lots/36-accueil-salons.md) | 4 / 12 / 5 | 15 | 18, 26 | `max` |
+| 2 | 9 | [42 Texte des autres visible pendant la frappe](../../specs/018-experience-mural/lots/42-frappe-visible.md) | 1 / 1 / 0 | 20 pour le point 1 ; 24 et le point 1 du 30 pour la suite | 30 | `max` |
+| 3 | 11 | [41 Cartes mentales](../../specs/018-experience-mural/lots/41-cartes-mentales.md) | 6 / 6 / 0 | 20, 29 | 33, 38 | `high` |
+| 3 | 17 | [27 Téléphone et tablette](../../specs/018-experience-mural/lots/27-telephone.md) | 0 / 6 / 3 | 20 | 29, 34 | `medium` |
+| 3 | 6 | [25 Coller et déposer](../../specs/018-experience-mural/lots/25-coller-deposer.md) | 1 / 7 / 6 | 16, 23 | 37 | `high` |
+| 3 | 12 | [34 Formes, liaisons, dessin](../../specs/018-experience-mural/lots/34-formes-liaisons-dessin.md) | 1 / 6 / 4 | 29 pour les points 1 à 3 | 27 | `high` |
+| 3 | 18 | [40 Barre d’objet, menus, verrous](../../specs/018-experience-mural/lots/40-barre-menus-verrous.md) | 0 / 4 / 10 | 13, 16, 23 | — | `high` |
+| 3 | 8 | [26 Inviter, être prévenu, compte](../../specs/018-experience-mural/lots/26-partage-compte-notifications.md) | 2 / 4 / 6 | 09, 11, 14, 22 | 36 | `max` |
+| 4 | 7 | [37 Documents](../../specs/018-experience-mural/lots/37-documents.md) | 1 / 1 / 2 | 25 | — | `high` |
+| 4 | 10 | [38 Objets dans les cellules](../../specs/018-experience-mural/lots/38-objets-dans-cellules.md) | 1 / 1 / 1 | 31, 33 | 29, 39, 41 | `high` |
+| 4 | 19 | [39 Tableau dynamique, planificateur](../../specs/018-experience-mural/lots/39-tableau-dynamique-planificateur.md) | 0 / 2 / 0 | 13, 31, 33 | 38 | `medium` |
 
 Les lots 27, 29, 31, 33, 34, 38 et 41 touchent tous `src/Canvas.tsx` : à deux ou trois à la fois, pas tous ensemble.
 
@@ -291,12 +294,14 @@ Vu avec un hôte, une éditrice, un lecteur et un visiteur, chacun dans son navi
 | Geste ou fonction | Mural | Canevif, vu à l’écran | Poids | Lot |
 |---|---|---|---|---|
 | Présenter | Suit les étapes du plan ; un plan vide suffit depuis juin 2025. [aide](https://support.mural.co/s/article/presentation-mode) | Le plan est ignoré : toutes les zones défilent. Un plan fait d’un seul post-it est refusé. | 1 | 09, transmis |
+| Texte des autres pendant la frappe | L’aide n’en parle pas. Une note laisse penser que l’objet en cours d’écriture se voit déjà. [note du 17/03/2026](https://www.mural.co/blog/product-release-notes) | La note reste vide, ou sur son ancien texte, jusqu’à la fin de la saisie ; rien ne dit que quelqu’un écrit. | 1 | 42 |
 | Commenter n’importe où | Icône de la barre, touche C, clic droit ou panneau Texte. [aide](https://support.mural.co/s/article/comment-and-tag-collaborators), [note du 03/12/2026](https://www.mural.co/blog/product-release-notes) | Seulement sur un objet, par clic droit. Écrit sans objet, il reste dans le volet, sans repère. | 1 | 08, transmis |
 | Envoyer un commentaire | Entrée l’envoie. [aide](https://support.mural.co/s/article/comment-and-tag-collaborators) | Entrée va à la ligne : rien n’est enregistré. Il faut cliquer « Publier ». | 1 | 08, transmis |
 | Réactions en direct | Huit émojis ; des clics rapides en font voler davantage sur le tableau. [aide](https://support.mural.co/s/article/express-yourself-with-reactions) | Six choix, sans 👏 😢 👎. La liste se ferme à chaque envoi. Une petite pastille fixe avec le nom ; rien ne vole. | 1 | 30 |
 | Menu Animer | Seul un animateur le voit. [aide](https://support.mural.co/s/article/introduction-to-the-canvas-and-navigation) | Un lecteur le voit, avec des outils qui ne lui servent à rien. | 1 | 14, transmis |
 | Suivre quelqu’un | Un clic sur son avatar suffit ; le menu vient au survol. [aide](https://support.mural.co/s/article/follow-collaborators) | Le clic ouvre un menu, où il faut choisir « Suivre la vue de… ». | 1 | 08, transmis |
 | Visiteur pendant une séance | Il a un avatar qui se déplace sous les yeux de tous ; il suit et peut être suivi. [aide](https://support.mural.co/s/article/what-is-a-visitor-in-mural) | L’hôte ne le voit nulle part. Lui ne reçoit ni minuteur, ni laser, ni curseurs, ni réactions, ni présentation commune. | 1 | 11, transmis |
+| Deux personnes dans le même texte | L’aide n’en parle pas. | Post-it et texte : la dernière qui ferme efface les mots de l’autre, sans message. Forme : sa saisie est refusée et perdue, avec un message sur une « recherche ». | 2 | 42 |
 | Répondre à un commentaire | Un clic ouvre un champ où taper. [aide](https://support.mural.co/s/article/comment-and-tag-collaborators) | « Répondre » laisse le clavier au tableau : « Merci » a armé un outil, et le clic suivant a créé un rectangle. | 2 | 08, transmis |
 | Repère de commentaire | Avatar de l’auteur et aperçu du fil au survol ; il se déplace en le tirant. [note du 03/12/2026](https://www.mural.co/blog/product-release-notes) | Une bulle avec un nombre et l’infobulle du navigateur ; il ne bouge pas. | 2 | 08, transmis |
 | Mode privé lancé pendant une saisie | L’objet en cours d’écriture devient privé aussitôt. [note du 17/03/2026](https://www.mural.co/blog/product-release-notes) | Le texte disparaît de l’écran de son auteur jusqu’à Échap, et la note reste commune : l’hôte la lit. | 2 | 30, point 1 |
@@ -560,6 +565,7 @@ La [référence](../../specs/018-experience-mural/reference-mural.md) a servi au
 **Du côté de Mural.** Il n’a jamais été ouvert : tout vient de sa documentation. Elle se tait, ou se contredit, sur ces points ; un regard du propriétaire devant Mural suffirait.
 
 - Ce que fait le premier clic sur un tableau : la note de décembre 2025 dit qu’il choisit le tableau, une page d’aide plus ancienne dit qu’il écrit.
+- Ce que les autres voient pendant qu’une personne écrit, et ce qui se passe quand deux personnes écrivent dans la même note (lot 42).
 - La touche qui termine un titre de zone, la taille d’un tableau après l’ajout d’une ligne, une plage de tableur collée dans une cellule, un texte long dans un nœud.
 - Un nœud de carte mentale qu’on déplace : ses enfants suivent-ils toujours ?
 - Un objet qu’on tire jusqu’au bord de l’écran : la vue suit-elle ? Dans Canevif, non.
