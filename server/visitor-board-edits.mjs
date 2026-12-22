@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { omitDefaultFrameAppearance } from './frame-appearance.mjs';
+import { visitorCreationFields, visitorEditableFields, visitorFormattedTypes, visitorGeometryFields, visitorRemovableFields,
+  visitorStickyAppearanceFields } from './visitor-edit-fields.mjs';
 import { boardObjectInput, identifier, invalid, RequestError, requireRecord, signature, validateObjectFields } from './validation.mjs';
 import { isWorkshopShapeTool } from './workshop-tools.mjs';
 
@@ -12,44 +14,7 @@ export const visitorEditHistoryType = 'edit';
 export const visitorEditLimit = 200;
 export const visitorEditBodyLimit = 1024 * 1024;
 const boardByteLimit = 12 * 1024 * 1024;
-/** Réservés à l’option V13 sur un post-it existant. */
-const stickyAppearance = new Set(['tags', 'stroke', 'strokeWidth', 'shape']);
-
-const geometry = ['x', 'y', 'w', 'h'];
-const common = [...geometry, 'layer'];
-const label = ['text', 'fontSize', 'fontWeight', 'fontStyle', 'textColor', 'textAlign'];
-const shape = [...common, ...label, 'shape', 'color', 'fill', 'stroke', 'strokeWidth'];
-const line = [...common, ...label, 'points', 'fromId', 'toId', 'color', 'stroke', 'strokeWidth',
-  'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow'];
-
-// Les étiquettes, la bordure et le format d’un post-it existant gardent leur propre commande, derrière son option.
-const editableFields = new Map(Object.entries({
-  sticky: [...common, ...label, 'color', 'fill'],
-  text: [...common, ...label],
-  rect: shape,
-  ellipse: shape,
-  connector: line,
-  line,
-  arrow: line,
-  pen: [...common, 'color', 'stroke', 'strokeWidth'],
-  image: [...common, 'text', 'imageAlt'],
-  frame: [...common, 'text', 'color', 'fill', 'stroke', 'strokeWidth', 'linePattern', 'frameTitleHidden'],
-  table: [...common, ...label, 'points', 'color', 'fill', 'stroke', 'strokeWidth'],
-}).map(([type, fields]) => [type, new Set(fields)]));
-
-const creationExtras = {
-  sticky: ['shape', 'stroke', 'strokeWidth', 'tags'],
-  rect: ['mindMapParentId'],
-  pen: ['points', 'opacity'],
-  image: ['url', 'color', 'fill', 'stroke', 'strokeWidth', 'textColor', 'opacity'],
-};
-const creationFields = new Map([...editableFields].map(([type, fields]) => [type, new Set([...fields, 'id', 'type',
-  'frameParentId', 'groupId', 'rotation', 'rotationActive', 'opacity', ...(creationExtras[type] ?? [])])]));
-
-const removableFields = new Set(['layer', ...label, 'shape', 'color', 'fill', 'stroke', 'strokeWidth', 'points', 'fromId', 'toId',
-  'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'imageAlt', 'frameTitleHidden']);
 const lineTypes = new Set(['connector', 'line', 'arrow']);
-const formattedTypes = new Set(['sticky', 'text', 'rect', 'ellipse']);
 const textFormats = { lists: true, links: false };
 const has = Object.hasOwn;
 
@@ -73,9 +38,10 @@ function generation(value) {
 }
 
 function creationInput(input) {
-  const { object: raw } = exact(input, ['kind', 'object']);
+  const formatted = has(requireRecord(input), 'format');
+  const { object: raw, format } = exact(input, ['kind', 'object', ...(formatted ? ['format'] : [])]);
   const type = requireRecord(raw).type;
-  const allowed = creationFields.get(type);
+  const allowed = visitorCreationFields.get(type);
   if (!allowed) throw refusedField();
   const fields = {};
   for (const [field, value] of Object.entries(raw)) {
@@ -85,7 +51,8 @@ function creationInput(input) {
   }
   const object = boardObjectInput(fields);
   if (type === 'image' && !object.url) throw invalid('Importez un fichier image depuis votre appareil.');
-  return { kind: 'create', object };
+  if (formatted && !visitorFormattedTypes.has(type)) throw refusedField();
+  return { kind: 'create', object, ...(formatted && { format: normalizeEditableLabelFormat(format, object.text ?? null, textFormats) }) };
 }
 
 function updateInput(input) {
@@ -97,7 +64,7 @@ function updateInput(input) {
   const written = {};
   for (const field of fields) {
     if (patch[field] === null) {
-      if (!removableFields.has(field)) throw refusedField();
+      if (!visitorRemovableFields.has(field)) throw refusedField();
     } else written[field] = patch[field];
   }
   const values = validateObjectFields(written);
@@ -109,14 +76,17 @@ function updateInput(input) {
 const textValue = value => value === null ? null : validateObjectFields({ text: value }).text;
 
 function textInput(input) {
-  const { objectId, createdRevision, expected, text, format } = exact(input, ['kind', 'objectId', 'createdRevision', 'expected', 'text', 'format']);
+  // La hauteur d’une zone de texte suit son contenu et part dans le même geste.
+  const grows = has(requireRecord(input), 'h');
+  const { objectId, createdRevision, expected, text, format, h } = exact(input,
+    ['kind', 'objectId', 'createdRevision', 'expected', 'text', 'format', ...(grows ? ['h'] : [])]);
   const state = (content, style) => {
     const value = textValue(content);
     return { text: value, format: normalizeEditableLabelFormat(style, value, textFormats) };
   };
   const observed = exact(expected, ['text', 'format']);
   return { kind: 'text', objectId: identifier(objectId), createdRevision: generation(createdRevision),
-    expected: state(observed.text, observed.format), next: state(text, format) };
+    expected: state(observed.text, observed.format), next: { ...state(text, format), ...(grows && { h: validateObjectFields({ h }).h }) } };
 }
 
 function exactKeys(input, fields) {
@@ -162,7 +132,7 @@ export function visitorEditOperationId(id, index) {
 
 /** Objets qu’un invité peut modifier. Les verrous d’animateur et les copies liées sont vérifiés à part, ligne par ligne. */
 export function isVisitorEditable(object) {
-  return Boolean(object && editableFields.has(object.type) && !object.locked && !object.cardDependency
+  return Boolean(object && visitorEditableFields.has(object.type) && !object.locked && !object.cardDependency
     && !object.prototypeControl && !object.prototypeTargetId && !object.prototypeBranch && !object.attachmentId);
 }
 
@@ -274,13 +244,16 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     }
     if (groupId && (recovery || shared.has(groupId))) object.groupId = groupId;
     if (frameParentId && areaHolds(boardId, frameParentId, object)) object.frameParentId = frameParentId;
-    return commit(session, revision, { id, kind: 'create', object }, revision, null,
+    const written = commit(session, revision, { id, kind: 'create', object }, revision, null,
       frameParentId && recovery ? { restoredFrameParents: new Set([frameParentId]) } : undefined, format);
+    // Le style par passage est gardé avec la création : l’annuler puis la rétablir le rend.
+    return !format || recovery ? written
+      : { ...written, operation: { ...written.operation, visitorFormat: boardRichText.read(boardId, object.id, revision) ?? null } };
   }
 
   function update(session, revision, id, object, createdRevision, patch, proposal) {
     const { id: boardId } = session;
-    const moves = geometry.some(field => has(patch, field));
+    const moves = visitorGeometryFields.some(field => has(patch, field));
     if (moves && (object.gridArea || managedByGrid(boardId, object))) throw gridAreaManaged();
     const next = { ...object, ...patch };
     if (moves && !fits(boardId, next) && fits(boardId, object)) throw outside();
@@ -300,15 +273,20 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
   /** Texte et mise en forme d’un seul tenant. Les liens restent cachés à l’invité et ne peuvent pas être déplacés. */
   function write(session, revision, id, object, createdRevision, expected, next, conflict = changed) {
     const { id: boardId } = session;
-    if (!formattedTypes.has(object.type)) throw refusedField();
+    if (!visitorFormattedTypes.has(object.type)) throw refusedField();
     const canonical = boardRichText.read(boardId, object.id, createdRevision);
     const before = labelState(object, canonical);
-    if (signature(before) !== signature(expected)) throw conflict();
+    if (signature(before) !== signature({ text: expected.text, format: expected.format })) throw conflict();
     if (before.text !== next.text && hasRichTextLinks(canonical)) {
       throw new RequestError(409, 'visitor_rich_text_read_only', 'Ce texte contient un lien : seul son style peut changer pendant la visite.');
     }
     const format = restoreEditableLabelLinks(canonical, next.format, next.text);
-    const patch = before.text === next.text ? {} : { text: next.text };
+    const { h } = next;
+    // Une hauteur changée depuis par quelqu’un d’autre reste la sienne ; hors du canevas, le texte passe sans elle.
+    const grows = object.type === 'text' && h !== undefined && h !== object.h && (expected.h ?? object.h) === object.h
+      && (fits(boardId, { ...object, h }) || !fits(boardId, object));
+    if (grows) before.h = object.h;
+    const patch = { ...(before.text !== next.text && { text: next.text }), ...(grows && { h }) };
     const written = commit(session, revision, { id, kind: 'update', objectId: object.id, patch }, createdRevision, before, {
       richTextEdit: true, noteFormatChanged: signature(canonical ?? null) !== signature(format ?? null), visitorRichTextReset: patch.text === null }, format);
     return { ...written, operation: { ...written.operation, visitorText: next }, textFormat: format ?? null };
@@ -368,9 +346,9 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       }
       const object = target(boardId, operation.objectId, operation.createdRevision);
       if (operation.kind === 'update') {
-        const allowed = editableFields.get(object.type);
+        const allowed = visitorEditableFields.get(object.type);
         for (const field of Object.keys(operation.patch)) {
-          if (!allowed.has(field) && !(appearance && object.type === 'sticky' && stickyAppearance.has(field))) throw refusedField();
+          if (!allowed.has(field) && !(appearance && object.type === 'sticky' && visitorStickyAppearanceFields.has(field))) throw refusedField();
           if (signature(object[field] ?? null) !== signature(operation.expected[field])) throw changed();
         }
       }
@@ -379,10 +357,10 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     requireWholeAreas(boardId, plan.filter(({ kind }) => kind === 'update'));
     const groups = plan.filter(({ kind, object }) => kind === 'create' && object.groupId).map(({ object }) => object.groupId);
     const shared = new Set(groups.filter((group, index) => groups.indexOf(group) !== index && !groupTaken.get(boardId, group)));
-    return plan.map(({ kind, object, createdRevision, patch, frameParentId, expected, next }, index) => {
+    return plan.map(({ kind, object, format, createdRevision, patch, frameParentId, expected, next }, index) => {
       const revision = session.revision + index + 1;
       const operationId = visitorEditOperationId(id, index);
-      if (kind === 'create') return create(session, revision, operationId, object, { shared });
+      if (kind === 'create') return create(session, revision, operationId, object, { shared, format: format ?? undefined });
       if (kind === 'update') return update(session, revision, operationId, object, createdRevision, patch, frameParentId);
       if (kind === 'text') return write(session, revision, operationId, object, createdRevision, expected, next);
       return remove(session, revision, operationId, object, createdRevision);
@@ -415,11 +393,12 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       const row = objectById.get(boardId, objectId);
       if (!row?.deleted || row.created_revision !== createdRevision) throw historyConflict();
       const { groupId } = source.object;
-      return create(session, revision, id, source.object, { shared: new Set(groupId ? [groupId] : []) });
+      return create(session, revision, id, source.object, { shared: new Set(groupId ? [groupId] : []), format: source.visitorFormat ?? undefined });
     }
     const object = target(boardId, objectId, createdRevision);
     if (source.kind === 'create') {
-      if (signature(object) !== signature(source.object)) throw historyConflict();
+      const format = boardRichText.read(boardId, objectId, createdRevision) ?? null;
+      if (signature(object) !== signature(source.object) || signature(format) !== signature(source.visitorFormat ?? null)) throw historyConflict();
       return remove(session, revision, id, object, createdRevision);
     }
     if (source.visitorText) {

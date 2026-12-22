@@ -109,6 +109,16 @@ test('an object enters the area that contains it, leaves it, and an area moves o
   await accepted(guest.history('undo', shifted.history.undo));
   assert.deepEqual([pick(await current(zone.id), ['x', 'y']), pick(await current(inside.id), ['x', 'y', 'frameParentId'])],
     [{ x: 0, y: 0 }, { x: 40, y: 60, frameParentId: zone.id }]);
+
+  // Une zone posée autour d’un objet le prend dans le même geste, et le rend quand on annule.
+  const free = sticky(1200, 100);
+  await accepted(guest.edit([create(free)]));
+  const around = { id: randomUUID(), type: 'frame', x: 1100, y: 0, w: 560, h: 340, text: 'Zone', fontSize: 24, fontWeight: 'bold' };
+  const placed = await accepted(guest.edit([create(around), await update(free, { x: 1200, y: 100 }, { frameParentId: around.id })]));
+  assert.equal((await current(free.id)).frameParentId, around.id);
+  assert.deepEqual(pick(await current(around.id), ['fontSize', 'fontWeight']), { fontSize: 24, fontWeight: 'bold' });
+  await accepted(guest.history('undo', placed.history.undo));
+  assert.deepEqual([(await current(free.id)).frameParentId ?? null, await current(around.id)], [null, undefined]);
 });
 
 test('the server refuses every guest edit outside its closed list, one reason at a time', async t => {
@@ -355,4 +365,63 @@ test('a guest writes text and its format together, and never moves or reveals a 
   const visible = await shown();
   assert.equal(JSON.stringify(await guest.read()).includes('links.example.test'), false);
   assert.equal((await write({ text: 'Après', format: visible }, 'Après tout', null)).data.code, 'visitor_rich_text_read_only');
+});
+
+test('a formatted copy is created, undone and given back with its style, and never carries a link', async t => {
+  const { guest, scene, current } = await workshop(t);
+  const bold = text => ({ version: 1, label: { basis: text, runs: [{ start: 0, end: text.length, bold: true }] } });
+  const shown = async id => (await guest.read()).textFormats?.find(({ objectId }) => objectId === id)?.format ?? null;
+  const note = sticky(0, 0, { text: 'Copie' });
+  const copied = await accepted(guest.edit([{ kind: 'create', object: note, format: bold('Copie') }]));
+  assert.deepEqual(await shown(note.id), bold('Copie'));
+  const undone = await accepted(guest.history('undo', copied.history.undo));
+  assert.equal(await current(note.id), undefined);
+  await accepted(guest.history('redo', undone.history.redo));
+  assert.deepEqual(await shown(note.id), bold('Copie'));
+
+  // Un style ajouté depuis par quelqu’un d’autre n’est pas effacé par l’annulation de la création.
+  const other = sticky(300, 0, { text: 'Seul' });
+  const plain = await accepted(guest.edit([{ kind: 'create', object: other, format: null }]));
+  assert.equal(await shown(other.id), null);
+  await accepted(guest.edit([{ kind: 'text', objectId: other.id, createdRevision: await guest.generation(other.id), expected: { text: 'Seul', format: null }, text: 'Seul', format: bold('Seul') }]));
+  assert.equal((await guest.history('undo', plain.history.undo)).status, 409);
+  assert.deepEqual(await shown(other.id), bold('Seul'));
+
+  const { revision } = await scene();
+  const area = { id: randomUUID(), type: 'frame', x: 0, y: 400, w: 300, h: 200, text: 'Zone' };
+  const refusals = [
+    [{ kind: 'create', object: area, format: bold('Zone') }, 403, 'visitor_edit_refused'],
+    [{ kind: 'create', object: sticky(0, 700, { text: 'Lien' }), format: { version: 1, label: { basis: 'Lien', runs: [{ start: 0, end: 4, link: 'https://links.example.test/' }] } } }, 400],
+    [{ kind: 'create', object: sticky(0, 700, { text: 'Autre' }), format: bold('Un autre texte') }, 400],
+  ];
+  for (const [operation, status, code] of refusals) {
+    const response = await guest.edit([operation]);
+    assert.equal(response.status, status, JSON.stringify(response.data));
+    if (code) assert.equal(response.data.code, code);
+  }
+  assert.equal((await scene()).revision, revision);
+});
+
+test('the height of a text follows what the guest types, in the same step, and never replaces someone else’s size', async t => {
+  const text = { id: randomUUID(), type: 'text', text: 'Une ligne', x: 0, y: 0, w: 200, h: 36, fontSize: 18 };
+  const note = sticky(400, 0, { text: 'Une ligne' });
+  const { guest, current, server, link } = await workshop(t, [text, note]);
+  const write = async (object, before, next, extra = {}) => guest.edit([{ kind: 'text', objectId: object.id, createdRevision: await guest.generation(object.id),
+    expected: { text: before, format: null }, text: next, format: null, ...extra }]);
+  const shown = async id => pick(await current(id), ['text', 'h']);
+  const grown = await accepted(write(text, 'Une ligne', 'Une ligne\nDeux', { h: 64 }));
+  assert.deepEqual(await shown(text.id), { text: 'Une ligne\nDeux', h: 64 });
+  const undone = await accepted(guest.history('undo', grown.history.undo));
+  assert.deepEqual(await shown(text.id), { text: 'Une ligne', h: 36 });
+
+  const peer = await server.guest(link);
+  await accepted(peer.edit([{ kind: 'update', objectId: text.id, createdRevision: await peer.generation(text.id), expected: { h: 36 }, patch: { h: 120 } }]));
+  // Rétablir le texte garde la hauteur choisie entre-temps par quelqu’un d’autre.
+  await accepted(guest.history('redo', undone.history.redo));
+  assert.deepEqual(await shown(text.id), { text: 'Une ligne\nDeux', h: 120 });
+
+  await accepted(write(note, 'Une ligne', 'Un post-it garde son format', { h: 400 }));
+  assert.deepEqual(await shown(note.id), { text: 'Un post-it garde son format', h: 160 });
+  for (const h of ['64', -4, null]) assert.equal((await write(text, 'Une ligne\nDeux', 'Non', { h })).status, 400);
+  assert.deepEqual(await shown(text.id), { text: 'Une ligne\nDeux', h: 120 });
 });

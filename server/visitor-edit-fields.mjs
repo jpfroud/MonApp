@@ -1,0 +1,41 @@
+/** Types et champs ouverts aux invités. Le serveur les impose ; le navigateur s’en sert pour ne proposer que ce qui passera. */
+const geometry = ['x', 'y', 'w', 'h'];
+const common = [...geometry, 'layer'];
+const label = ['text', 'fontSize', 'fontWeight', 'fontStyle', 'textColor', 'textAlign'];
+const shape = [...common, ...label, 'shape', 'color', 'fill', 'stroke', 'strokeWidth'];
+const line = [...common, ...label, 'points', 'fromId', 'toId', 'color', 'stroke', 'strokeWidth',
+  'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow'];
+
+export const visitorGeometryFields = geometry;
+/** Réservés à l’option V13 sur un post-it existant. */
+export const visitorStickyAppearanceFields = new Set(['tags', 'stroke', 'strokeWidth', 'shape']);
+
+// Les étiquettes, la bordure et le format d’un post-it existant gardent leur propre commande, derrière son option.
+export const visitorEditableFields = new Map(Object.entries({
+  sticky: [...common, ...label, 'color', 'fill'],
+  text: [...common, ...label],
+  rect: shape,
+  ellipse: shape,
+  connector: line,
+  line,
+  arrow: line,
+  pen: [...common, 'color', 'stroke', 'strokeWidth'],
+  image: [...common, 'text', 'imageAlt', 'textColor'],
+  frame: [...common, 'text', 'fontSize', 'fontWeight', 'color', 'fill', 'stroke', 'strokeWidth', 'linePattern', 'frameTitleHidden'],
+  table: [...common, ...label, 'points', 'color', 'fill', 'stroke', 'strokeWidth'],
+}).map(([type, fields]) => [type, new Set(fields)]));
+
+const creationExtras = {
+  sticky: ['shape', 'stroke', 'strokeWidth', 'tags'],
+  rect: ['mindMapParentId'],
+  pen: ['points', 'opacity'],
+  image: ['url', 'color', 'fill', 'stroke', 'strokeWidth', 'opacity'],
+};
+export const visitorCreationFields = new Map([...visitorEditableFields].map(([type, fields]) => [type, new Set([...fields, 'id', 'type',
+  'frameParentId', 'groupId', 'rotation', 'rotationActive', 'opacity', ...(creationExtras[type] ?? [])])]));
+
+export const visitorRemovableFields = new Set(['layer', ...label, 'shape', 'color', 'fill', 'stroke', 'strokeWidth', 'points', 'fromId', 'toId',
+  'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'imageAlt', 'frameTitleHidden']);
+
+/** Objets dont le texte peut porter une mise en forme par passage. */
+export const visitorFormattedTypes = new Set(['sticky', 'text', 'rect', 'ellipse']);
