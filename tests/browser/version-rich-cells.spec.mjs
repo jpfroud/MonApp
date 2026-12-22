@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { openBoardHistory, registerByApi } from './support.mjs';
+import { openBoardHistory, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const liveStatus = page => page.locator('#connection-status');
@@ -49,6 +49,7 @@ test('a private version shows and compares confirmed cell styles, then restores 
   await page.goto(`/?board=${board.id}#object=${table.id}`);
   await expect(liveStatus(page)).toContainText('En direct');
   const liveGrid = page.getByRole('region', { name: 'Données du tableau', exact: true });
+  await showObjectProperties(page);
   await expect(liveGrid.getByText(cellName, { exact: true })).toHaveCSS('color', savedColor);
   await openBoardHistory(page);
   await button(page, 'Enregistrer une version').click();

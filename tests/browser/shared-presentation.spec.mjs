@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const controls = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
@@ -185,7 +185,7 @@ test('a folded branch is repainted in the common presentation and stays folded o
     await expect(leafRow).toBeVisible();
     await expect.poll(visibleFills).toEqual({ branch: true, leaf: true });
     await branchRow.click();
-    await button(reader, 'Replier la branche').click();
+    await button(await showObjectProperties(reader), 'Replier la branche').click();
     await expect(button(reader, 'Déplier la branche (1 nœud masqué)')).toHaveAttribute('aria-expanded', 'false');
     await openBoardSearch(reader);
     await expect(branchRow).toBeVisible();
@@ -204,6 +204,7 @@ test('a folded branch is repainted in the common presentation and stays folded o
     await expect(leafRow).toHaveCount(0);
     await expect.poll(visibleFills).toEqual({ branch: true, leaf: false });
     await branchRow.click();
+    await showObjectProperties(reader);
     await expect(button(reader, 'Déplier la branche (1 nœud masqué)')).toHaveAttribute('aria-expanded', 'false');
     await button(page, 'Arrêter la présentation commune').click();
   } finally { await readerContext.close(); }

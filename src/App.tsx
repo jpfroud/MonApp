@@ -15172,7 +15172,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       {quickDestinationTarget?.id === image.id && <BarAction label={image.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} expanded={false}
         icon={<Link2 size={17} aria-hidden="true"/>} className={image.linkUrl ? 'object-bar__button--set' : ''} busy={sync.pendingByObject.has(image.id)}
         run={() => openQuickDestination(image)}/>}
-      {canEdit && !linkedCopyIds.has(image.id) && <BarPanel key={image.id} id="caption" label={hasImageCaption(image) ? 'Modifier la légende' : 'Ajouter une légende'}
+      {canEdit && !linkedCopyIds.has(image.id) && <BarPanel key={`caption:${image.id}`} id="caption" label={hasImageCaption(image) ? 'Modifier la légende' : 'Ajouter une légende'}
         icon={<Captions size={17} aria-hidden="true"/>} className={hasImageCaption(image) ? 'object-bar__button--set' : ''}>
         {close => <ImageCaption key={image.id} image={image} close={() => close(true)} save={saveImageCaption}/>}
       </BarPanel>}
@@ -17091,7 +17091,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(canEdit && selectedIds.length ? [{ icon: 'copy' as const, label: 'Dupliquer la sélection', action: duplicateSelection }] : []),
       ]),
       ...commandGroup('Ajouter', [
-      ...(canEdit && workshopImagesAllowed && !presenting ? [{ icon: 'rectangle' as const, label: 'Pictogrammes', action: () => {
+      ...(canEdit && workshopImagesAllowed && !presenting ? [{ icon: 'rectangle' as const, label: 'Icônes', action: () => {
         setPlacingNote(null);
         setTool('select');
         toolPanelTrigger.current = null;

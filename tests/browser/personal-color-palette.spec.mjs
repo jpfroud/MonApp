@@ -139,7 +139,7 @@ test('personal colors are account scoped, independent of board edits and conflic
     const canvasBox = await page.getByTestId('board-canvas').boundingBox();
     await page.mouse.move(swatchBox.x + swatchBox.width / 2, swatchBox.y + swatchBox.height / 2);
     await page.mouse.down();
-    await page.mouse.move(canvasBox.x + canvasBox.width / 4, canvasBox.y + 180, { steps: 6 });
+    await page.mouse.move(canvasBox.x + canvasBox.width / 2, canvasBox.y + 180, { steps: 6 });
     await expect(page.locator('.placement-preview')).toBeVisible();
     await page.mouse.up();
     await page.getByTestId('canvas-text-editor').press('Escape');
@@ -149,7 +149,7 @@ test('personal colors are account scoped, independent of board edits and conflic
     await select(other, first);
     await button(toolbar(other), 'Couleur du post-it').press('Enter');
     await expect.poll(() => seen.filter(entry => entry.account === otherId && entry.method === 'GET').length).toBe(1);
-    await expect(personal(toolbar(other))).toHaveCount(0);
+    await expect(personal(toolbar(other)).getByRole('button', { name: /couleur #/u })).toHaveCount(0);
     await open(reader, firstBoard);
     await select(reader, first);
     await expect(button(properties(reader), 'Couleur')).toBeDisabled();
@@ -164,7 +164,7 @@ test('personal colors are account scoped, independent of board edits and conflic
     const secondAfterUndo = await snapshot(page, secondBoard);
     await button(personal(toolbar(page)), 'Sélectionner la couleur #112233').click();
     await button(personal(toolbar(page)), 'Retirer la couleur #112233').click();
-    await expect(personal(toolbar(page))).toHaveCount(0);
+    await expect(personal(toolbar(page)).getByRole('button', { name: /couleur #/u })).toHaveCount(0);
     expect(palettes.get(ownerId)).toEqual({ colors: [], revision: 3 });
     expect((await snapshot(second, firstBoard)).objects).toEqual(firstAfterApply.objects);
     expect((await snapshot(page, secondBoard)).objects).toEqual(secondAfterUndo.objects);

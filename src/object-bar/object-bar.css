@@ -192,7 +192,7 @@
 .shape-switch__types { margin-block-start: 8px; padding-block-start: 8px; border-block-start: 1px solid #e6ebf0; }
 
 @media (pointer: coarse), (max-width: 839px) {
-  .object-bar__button { min-width: 42px; height: 42px; }
+  .object-bar__button { min-width: 44px; height: 44px; }
   .object-bar__button--split { min-width: 34px; }
   .tag-picker__option { min-height: 44px; }
   .object-bar__size .object-bar__button { min-width: 38px; }

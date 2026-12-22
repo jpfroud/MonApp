@@ -123,7 +123,7 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
     const { outlinePath, scene, plan, before, order, summary, note, paragraph, frame } = await fixture(page, reader);
     const initial = await plan();
     await keyboardMenu(reader);
-    await expect(item(reader, add)).toHaveCount(0);
+    await expect(await item(reader, toOutline)).toHaveCount(0);
     await reader.keyboard.press('Escape');
     const remote = await openPlan(reader);
     await expectOrder(remote, order);
@@ -143,11 +143,11 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
     await (await item(page, toOutline)).click();
     const form = await preview(page);
     await expect(form).toContainText('2 objets');
-    await expect(form).toContainText('1 repère ne sera plus affiché séparément.');
+    await expect(form).toContainText('Tous les repères actuels resteront visibles.');
     await expect(form).not.toContainText(instruction);
     await confirm(form).click();
     await expect(form).toHaveCount(0);
-    await expect(button(page, 'Apparence de la zone')).toBeVisible();
+    await expect(button(page, 'Couleur du fond de la zone')).toBeVisible();
     const grouped = await scene();
     const area = grouped.objects.find(object => object.text === title);
     expect(area).toMatchObject({ type: 'frame', x: -212, y: -80, w: 364, h: 160 });
@@ -155,8 +155,9 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
     for (const object of [note, paragraph]) {
       expect(grouped.objects.find(item => item.id === object.id)).toMatchObject({ ...object, frameParentId: area.id });
     }
-    await expectOrder(remote, [summary, frame, area]);
-    await expect(remote).not.toContainText(instruction);
+    // Une note groupée garde son repère et sa consigne ; seule une zone incluse perd le sien.
+    await expectOrder(remote, [summary, note, frame, area]);
+    await expect(remote).toContainText(instruction);
     const readerActions = await openOutlineActions(remote, title);
     await expect(readerActions.getByRole('menuitem', { name: 'Copier le lien', exact: true })).toBeVisible();
     await expect(readerActions.getByRole('menuitem', { name: 'Retirer du plan', exact: true })).toHaveCount(0);
@@ -181,8 +182,8 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
     await button(conflict, 'Fermer').click();
     const panel = await openPlan(page);
     await chooseOutlineAction(panel, title, 'Retirer du plan');
-    await expectOrder(panel, [summary, frame]);
-    await expectOrder(remote, [summary, frame]);
+    await expectOrder(panel, order);
+    await expectOrder(remote, order);
     expect(await scene()).toEqual(grouped);
     await page.keyboard.press('Escape');
     await expect(panel).toHaveCount(0);
@@ -201,8 +202,8 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
     await expect.poll(async () => (await scene()).objects.find(item => item.text === title)?.id).toEqual(expect.any(String));
     const restored = (await scene()).objects.find(item => item.text === title);
     expect(restored.id).not.toBe(area.id);
-    await expectOrder(remote, [summary, frame]);
-    expect((await plan()).steps.map(step => step.id)).toEqual([summary.id, frame.id]);
+    await expectOrder(remote, order);
+    expect((await plan()).steps.map(step => step.id)).toEqual(order.map(({ id }) => id));
   } finally { await reader.close(); }
 });
 
@@ -212,7 +213,7 @@ test('Maj + F10 donne un aperçu de la zone et des repères concernés que l’o
   const form = await previewAll(page);
   await expect(form).toContainText('4 objets');
   await expect(form).toContainText('pages indépendantes');
-  await expect(form).toContainText('3 repères ne seront plus affichés séparément.');
+  await expect(form).toContainText('1 repère ne sera plus affiché séparément.');
   const region = form.getByRole('region', { name: 'Aperçu de la zone' });
   await expect(region).toContainText('714 unités');
   await expect(region).toContainText('160 unités');
@@ -250,7 +251,7 @@ test('une suppression pendant l’appui ne transforme pas le regroupement en ajo
     const changed = await plan();
     await page.keyboard.up('Space');
     await page.keyboard.press('Escape');
-    await expect(await item(page, toOutline)).toHaveCount(0);
+    await expect(actions(page)).toHaveCount(0);
     const panel = await openPlan(page);
     await expect(button(panel, 'Cadrer ' + paragraph.text)).toHaveCount(0);
     expect(writes).toEqual([]);
@@ -281,7 +282,7 @@ test.describe('Confirmation interrompue', () => {
   test.use({ serviceWorkers: 'block' });
 
   test('après deux réponses perdues la même confirmation retrouve la zone et son unique repère', async ({ page }) => {
-    const { path, plan, scene, before } = await fixture(page);
+    const { path, plan, scene, before, summary, note } = await fixture(page);
     const form = await previewAll(page);
     const requests = [];
     await page.route('**' + path + '/note-clusters', async route => {
@@ -300,10 +301,10 @@ test.describe('Confirmation interrompue', () => {
     expect(committed.objects).toHaveLength(before.objects.length + 1);
     expect(area).toMatchObject({ type: 'frame', id: requests[0].requestId });
     const pinned = await plan();
-    expect(pinned.steps).toMatchObject([{ kind: 'frame', id: area.id }]);
+    expect(pinned.steps).toMatchObject([{ id: summary.id }, { id: note.id }, { kind: 'frame', id: area.id }]);
     await confirm(form).press('Enter');
     await expect(form).toHaveCount(0);
-    await expect(button(page, 'Apparence de la zone')).toBeVisible();
+    await expect(button(page, 'Couleur du fond de la zone')).toBeVisible();
     expect(requests).toEqual([requests[0], requests[0], requests[0]]);
     expect(await scene()).toEqual(committed);
     expect(await plan()).toEqual(pinned);

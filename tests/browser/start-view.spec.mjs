@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, registerByApi, share, showBoardOptionsGroup, openBoardSearch, showObjectProperties } from './support.mjs';
+import { freeAreaCenter, openBoardSearch, register, registerByApi, share, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 test('a saved starting view opens for readers while a direct object link still targets its object', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
@@ -101,11 +101,12 @@ test('a direct object link centers the first drawing of board objects', async ({
   const paint = await page.evaluate(() => window.firstBoardObjectPaint);
   expect(paint.color).toBe(target.color);
   expect(paint.zoom).toBeCloseTo(1);
-  expect(paint.targetCenterX).toBeCloseTo(0.5);
-  expect(paint.targetCenterY).toBeCloseTo(0.5);
+  const center = await freeAreaCenter(page);
+  expect(paint.targetCenterX).toBeCloseTo(center.x / center.width);
+  expect(paint.targetCenterY).toBeCloseTo(center.y / center.height);
   await page.evaluate(() => window.releaseDraftRecovery());
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(target.text);
+  await expect((await showObjectProperties(page)).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(target.text);
 
   await page.goto('/');
   await page.goto(`/?board=${board.id}#object=${randomUUID()}`);

@@ -120,7 +120,7 @@ test('real account palettes synchronize across sessions and boards without editi
     await button(personal(toolbar(page)), 'Gérer mes couleurs').click();
     await button(personal(toolbar(page)), 'Sélectionner la couleur #112233').click();
     await button(personal(toolbar(page)), 'Retirer la couleur #112233').click();
-    await expect(personal(toolbar(page))).toHaveCount(0);
+    await expect(personal(toolbar(page)).getByRole('button', { name: /couleur #/u })).toHaveCount(0);
     expect(await readPalette(page)).toEqual({ colors: [], revision: 3 });
     expect(await boardState(page, first)).toEqual(stableFirst);
     expect(await boardState(partner, second)).toEqual(stableSecond);

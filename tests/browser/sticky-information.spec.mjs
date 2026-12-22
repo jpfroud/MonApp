@@ -4,6 +4,7 @@ import { contextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const label = 'Informations du post-it';
 const command = 'Auteur et modifications';
+const objectCommand = 'Auteur et dimensions';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const live = page => expect(page.locator('#connection-status')).toContainText('En direct');
 
@@ -46,10 +47,10 @@ test('a reader inspects one post-it, sees only its confirmed attribution, and re
     await expect(dialog).toBeHidden();
     await expect(canvas).toBeFocused();
 
-    await button(page, 'Modifier le texte').click();
+    await page.getByTestId('board-canvas').press('Enter');
     const input = page.getByTestId('canvas-text-editor');
     await input.fill('Intitulé confirmé');
-    await button(page, 'Terminer').click();
+    await input.press('Control+Enter');
     await expect(input).toHaveCount(0);
     await expect.poll(async () => {
       const read = await page.request.get('/api/boards/' + board.id);
@@ -95,7 +96,7 @@ test('native text and shape information is targeted, refreshed and closed for re
     const dialog = reader.getByRole('dialog', { name: label, exact: true });
     async function inspect() {
       await canvas.press('Shift+F10');
-      await (await contextCommand(reader.getByRole('menu', { name: 'Actions de la sélection', exact: true }), command)).press('Enter');
+      await (await contextCommand(reader.getByRole('menu', { name: 'Actions de la sélection', exact: true }), objectCommand)).press('Enter');
       await expect(dialog).toBeVisible();
     }
     await inspect();

@@ -53,7 +53,7 @@ test('recherche, clavier, clic et annulations successives de la couleur', async 
   await button(palette(page), 'Ampoule').scrollIntoViewIfNeeded();
   await expect(button(palette(page), 'Ampoule')).toBeVisible();
   await search(page).fill('zzzzzz');
-  await expect(palette(page)).toContainText('Aucun pictogramme');
+  await expect(palette(page)).toContainText('Aucune icône trouvée.');
   await search(page).press('Enter');
   expect((await scene()).objects).toHaveLength(0);
   await button(palette(page), 'Effacer la recherche').click();
@@ -97,7 +97,8 @@ test('déposer un pictogramme en couleur sur un tableau à 150 % ou abandonner a
   await drag(page, 'Ampoule', drop);
   await page.keyboard.press('Escape');
   await page.mouse.up();
-  await expect(canvas(page)).toBeFocused();
+  // Le panneau fermé rend le focus à l’outil qui l’a ouvert.
+  await expect(button(page, 'Icônes')).toBeFocused();
   await expect(palette(page)).toHaveCount(0);
   expect((await scene()).objects).toHaveLength(0);
   await show(page);
@@ -172,7 +173,7 @@ test('une nouvelle couleur distante est préservée et le retrait des droits ann
     expect((await scene()).objects).toEqual(before.objects);
     await show(other);
     const bounds = await canvas(other).boundingBox();
-    await drag(other, 'Ampoule', { x: bounds.x + 250, y: bounds.y + 170 });
+    await drag(other, 'Ampoule', { x: bounds.x + 850, y: bounds.y + 170 });
     await grantByApi(page, id, email, 'viewer');
     await expect(palette(other)).toHaveCount(0);
     await other.mouse.up();
@@ -256,7 +257,7 @@ test('Suppr et Retour arrière laissent intacte la sélection derrière la reche
   await page.keyboard.press('Backspace');
   await expect(button(palette(page), 'Cœur')).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(canvas(page)).toBeFocused();
+  await expect(button(page, 'Icônes')).toBeFocused();
   await expect(colors(page)).toBeVisible();
   expect((await scene()).revision).toBe(before.revision);
 });

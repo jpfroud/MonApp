@@ -82,12 +82,12 @@ test('a board owner authors a prototype link and readers navigate without changi
         box.width / container.width * 100, box.height / container.height * 100];
     });
     for (const [index, value] of [12.5, 25, 25, 35].entries()) expect(placement[index]).toBeCloseTo(value, 1);
-    // A broad color range allows the JPEG encoder used by each browser to vary.
+    // À côté du texte, dans le coin du bouton. A broad color range allows the JPEG encoder used by each browser to vary.
     const painted = await image.evaluate(element => {
       const canvas = document.createElement('canvas');
       canvas.width = canvas.height = 1;
       const context = canvas.getContext('2d');
-      context.drawImage(element, element.naturalWidth / 4, element.naturalHeight / 2, 1, 1, 0, 0, 1, 1);
+      context.drawImage(element, element.naturalWidth * 0.14, element.naturalHeight * 0.28, 1, 1, 0, 0, 1, 1);
       const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
       return red < 65 && green > 145 && blue < 155 && alpha === 255;
     });
@@ -98,6 +98,7 @@ test('a board owner authors a prototype link and readers navigate without changi
     await actualScreen(readPlayer, first);
 
     await reader.goto(linkedObject);
+    await showObjectProperties(reader);
     const readProperties = reader.getByRole('group', { name: 'Interaction du prototype', exact: true });
     await expect(readProperties.getByText(last.text, { exact: true })).toBeVisible();
     await expect(reader.getByRole('combobox', { name: 'Écran cible du prototype', exact: true })).toHaveCount(0);

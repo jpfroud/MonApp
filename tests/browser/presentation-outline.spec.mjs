@@ -1,11 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, contextCommand, freeAreaCenter, grantByApi, openOutlineActions, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 import { connectBoard } from '../product/support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const actions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-const addToOutline = page => actions(page).getByRole('menuitem', { name: 'Ajouter au plan de présentation', exact: true });
+/** Écart à l’écran entre un objet et le centre de la surface visible. */
+async function cameraError(page, { x, y, zoom }, center) {
+  const free = await freeAreaCenter(page);
+  return Math.hypot(x + (free.x - free.width / 2) / zoom - center.x, y + (free.y - free.height / 2) / zoom - center.y) * zoom;
+}
+const addToOutline = page => contextCommand(actions(page), 'Plan de présentation');
 const emptyPlan = 'Aucun repère dans le plan de présentation.';
 
 async function openPlan(page) {
@@ -269,13 +274,13 @@ test('a native paragraph joins a sticky note in the outline and can be framed fr
     await rightClickNote(owner, ownership.view(), center);
     const [added] = await Promise.all([
       owner.waitForResponse(response => response.request().method() === 'PATCH' && new URL(response.url()).pathname === outlinePath),
-      addToOutline(owner).click(),
+      addToOutline(owner).then(command => command.click()),
     ]);
     expect(added.status()).toBe(200);
     expect(added.request().postDataJSON().kind).toBe('text');
     expect((await added.json()).outline.steps.at(-1)).toMatchObject({ id: paragraph.id, kind: 'text' });
     await rightClickNote(reader, reading.view(), center);
-    await expect(addToOutline(reader)).toHaveCount(0);
+    await expect(await addToOutline(reader)).toHaveCount(0);
     await reader.keyboard.press('Escape');
 
     const [editorPlan, readerPlan] = await Promise.all([openPlan(owner), openPlan(reader)]);
@@ -297,10 +302,7 @@ test('a native paragraph joins a sticky note in the outline and can be framed fr
     await tile.press('Enter');
     await expect(readerPlan).toBeVisible();
     await expect(tile).toBeFocused();
-    await expect.poll(() => {
-      const { x, y, zoom } = reading.view();
-      return Math.hypot(x - center.x, y - center.y) * zoom;
-    }).toBeLessThan(32);
+    await expect.poll(() => cameraError(reader, reading.view(), center)).toBeLessThan(32);
     expect(await scene()).toEqual(before);
     expect(reading.writes).toEqual([]);
   } finally { await readerContext.close(); }
@@ -342,7 +344,7 @@ test('a reader can frame a pinned sticky note without changing the board', async
     const [added] = await Promise.all([
       owner.waitForResponse(response => response.request().method() === 'PATCH'
         && new URL(response.url()).pathname === path + '/presentation-outline', { timeout: 8000 }),
-      addToOutline(owner).click(),
+      addToOutline(owner).then(command => command.click()),
     ]);
     expect(added.status()).toBe(200);
     expect((await added.json()).outline.steps).toEqual([{ id: note.id, generation: expect.any(Number) }]);
@@ -352,7 +354,7 @@ test('a reader can frame a pinned sticky note without changing the board', async
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect.poll(reading.view).toMatchObject({ x: 0, y: 0, zoom: 1 });
     await rightClickNote(reader, reading.view(), center);
-    await expect(addToOutline(reader)).toHaveCount(0);
+    await expect(await addToOutline(reader)).toHaveCount(0);
     await reader.keyboard.press('Escape');
     const panel = await openPlan(reader);
     const listActions = await openOutlineActions(panel, note.text);
@@ -387,10 +389,7 @@ test('a reader can frame a pinned sticky note without changing the board', async
     await expect(panel).toBeVisible();
     await expect(frame).toBeFocused();
     await expect.poll(() => reading.view().zoom).toBeGreaterThan(1.2);
-    await expect.poll(() => {
-      const { x, y, zoom } = reading.view();
-      return Math.hypot(x - center.x, y - center.y) * zoom;
-    }).toBeLessThan(32);
+    await expect.poll(() => cameraError(reader, reading.view(), center)).toBeLessThan(32);
     expect(reading.writes).toEqual([]);
     expect(await scene()).toEqual(initial);
 
@@ -572,7 +571,7 @@ test('un lecteur zone toute une zone depuis son unique repère et le retrait pr�
     await canvas.press('Control+a');
     await canvas.press('Shift+F10');
     const create = 'Créer une zone autour de la sélection';
-    await actions(page).getByRole('menuitem', { name: create }).press('Enter');
+    await (await contextCommand(actions(page), 'Nouvelle zone')).press('Enter');
     const form = page.getByRole('dialog', { name: create });
     await form.getByLabel('Titre de la zone').fill('Trajet du visiteur');
     await button(form, 'Prévisualiser la zone').click();
@@ -586,12 +585,12 @@ test('un lecteur zone toute une zone depuis son unique repère et le retrait pr�
     const initial = await snapshot();
     const area = initial.objects.find(object => object.type === 'frame');
     expect(initial.objects.filter(object => object.frameParentId === area.id)).toHaveLength(2);
-    await expect(button(page, 'Apparence de la zone')).toBeVisible();
+    await expect(button(page, 'Couleur du fond de la zone')).toBeVisible();
     await canvas.press('Shift+F10');
-    await expect(addToOutline(page)).toBeVisible();
+    await expect(await addToOutline(page)).toBeVisible();
     const [response] = await Promise.all([
       page.waitForResponse(r => r.request().method() === 'PATCH' && new URL(r.url()).pathname === path + '/presentation-outline'),
-      addToOutline(page).press('Enter'),
+      addToOutline(page).then(command => command.press('Enter')),
     ]);
     expect(response.status()).toBe(200);
     expect(response.request().headers()['x-monapp-outline-frames']).toBe('1');
@@ -619,10 +618,7 @@ test('un lecteur zone toute une zone depuis son unique repère et le retrait pr�
     if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('plan-zone.png') });
     await target.press('Enter');
     await expect(target).toBeFocused();
-    await expect.poll(() => {
-      const { x, y, zoom } = reading.view();
-      return Math.hypot(x - area.x - area.w / 2, y - area.y - area.h / 2) * zoom;
-    }).toBeLessThan(32);
+    await expect.poll(() => cameraError(reader, reading.view(), { x: area.x + area.w / 2, y: area.y + area.h / 2 })).toBeLessThan(32);
     const box = await reader.getByTestId('board-canvas').boundingBox();
     expect(area.w * reading.view().zoom).toBeLessThanOrEqual(box.width);
     expect(area.h * reading.view().zoom).toBeLessThanOrEqual(box.height);

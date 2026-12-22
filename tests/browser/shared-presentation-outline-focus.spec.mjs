@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openFacilitation, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { freeAreaCenter, grantByApi, openFacilitation, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 // La barre du haut garde le sien, désactivé pendant une présentation commune.
@@ -148,9 +148,13 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     expect(hosting.focusCommands).toEqual([{ type: command,
       id: reading.presentation.id, step: reading.presentation.step - 1, generation: expect.any(Number), objectId: note.id,
       draftScope: hosting.snapshot.draftScope }]);
-    const cameraError = live => live.view && Math.hypot(live.view.x - center.x, live.view.y - center.y) * live.view.zoom;
-    await expect.poll(() => cameraError(reading)).toBeLessThan(32);
-    await expect.poll(() => cameraError(hosting)).toBeLessThan(32);
+    async function cameraError(live, page) {
+      const { x, y, width, height } = await freeAreaCenter(page);
+      return live.view && Math.hypot(live.view.x + (x - width / 2) / live.view.zoom - center.x,
+        live.view.y + (y - height / 2) / live.view.zoom - center.y) * live.view.zoom;
+    }
+    await expect.poll(() => cameraError(reading, reader)).toBeLessThan(32);
+    await expect.poll(() => cameraError(hosting, owner)).toBeLessThan(32);
     if (kind === 'frame') {
       const viewport = await reader.getByTestId('board-canvas').boundingBox();
       expect(note.w * reading.view.zoom).toBeLessThanOrEqual(viewport.width);
@@ -171,7 +175,7 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     }
     if (testInfo.project.name === 'chromium') await reader.screenshot({ path: testInfo.outputPath('repere-cadre-en-direct.png') });
     await button(observer, 'Rejoindre la présentation').click();
-    if (capableObserver) await expect.poll(() => cameraError(observing)).toBeLessThan(32);
+    if (capableObserver) await expect.poll(() => cameraError(observing, observer)).toBeLessThan(32);
     else {
       await expect(button(observer, 'Quitter la présentation')).toBeVisible();
       expect(observing.snapshot.presentationOutlineFocus).toBe(true);

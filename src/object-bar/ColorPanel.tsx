@@ -4,6 +4,7 @@ import { personalColorLimit, useAccountColorPalette } from '../AccountColorPalet
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import { colorContrast } from '../canvas-object-style';
 import { colorGrid } from '../color-grid';
+import { usePressAction } from '../use-press-action';
 import ColorEditor from './ColorEditor';
 import './color-panel.css';
 
@@ -17,10 +18,12 @@ function Swatch({ value, label, active, disabled, choose, manage }: {
   choose: () => void;
   manage?: () => void;
 }) {
+  // La couleur vise l’état vu à l’appui : un autre membre peut la changer avant le relâchement.
+  const bindPress = usePressAction();
   const clear = value === transparentColor;
   const mark = !clear && (colorContrast('#ffffff', value) ?? 1) > 2.6 ? '#ffffff' : '#1d2a35';
   return <button type="button" className={`color-swatch${clear ? ' color-swatch--clear' : ''}`} aria-label={label} title={label} aria-pressed={active}
-    disabled={disabled} style={{ '--swatch': value, '--swatch-mark': mark } as CSSProperties} onClick={choose}
+    disabled={disabled} style={{ '--swatch': value, '--swatch-mark': mark } as CSSProperties} {...bindPress(choose, disabled)}
     onContextMenu={manage && (event => { event.preventDefault(); manage(); })}>
     {active && <Check size={14} strokeWidth={3} aria-hidden="true"/>}
   </button>;
