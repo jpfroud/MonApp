@@ -8,7 +8,7 @@ arrow-big-right|Grosse flèche vers la droite|suivant, avancer, est, direction, 
 arrow-big-right-dash|Grosse flèche droite avec trait|suivant, avancer, est, direction, accélérer
 arrow-big-up|Grosse flèche vers le haut|monter, nord, hausse, direction, majuscule
 arrow-big-up-dash|Grosse flèche haute avec trait|monter, hausse rapide, nord, direction, envoyer
-arrow-down|Flèche basse|descendre, bas, sud, baisse, direction, bas descendre direction baisse bottom decrease
+arrow-down|Flèche vers le bas|descendre, bas, flèche basse, sud, baisse, direction, bas descendre direction baisse bottom decrease
 arrow-down-0-1|Tri de 0 à 1 vers le bas|tri numérique, ordre croissant, chiffres, classer, trier
 arrow-down-1-0|Tri de 1 à 0 vers le bas|tri numérique, ordre décroissant, chiffres, classer, trier
 arrow-down-a-z|Tri de A à Z vers le bas|ordre alphabétique, trier, classer, lettres, croissant
@@ -21,15 +21,15 @@ arrow-down-to-line|Flèche vers le bas jusqu’à une ligne|télécharger, tout 
 arrow-down-up|Flèches vers le bas et le haut|échanger, inverser, trier, transfert, va-et-vient
 arrow-down-wide-narrow|Tri décroissant vers le bas|trier, classer, du plus grand au plus petit, ordre
 arrow-down-z-a|Tri de Z à A vers le bas|ordre alphabétique inverse, trier, classer, lettres, décroissant
-arrow-left|Flèche gauche|retour, précédent, ouest, reculer, direction, retour précédent reculer direction previous back
+arrow-left|Flèche vers la gauche|retour, précédent, ouest, reculer, direction, retour précédent reculer direction previous back
 arrow-left-from-line|Flèche quittant une ligne vers la gauche|sortir, déplier, étendre, direction, ouest
 arrow-left-right|Flèches gauche et droite|échanger, permuter, comparer, transfert, aller-retour
 arrow-left-to-line|Flèche vers la gauche jusqu’à une ligne|début, tout à gauche, replier, direction, ouest
-arrow-right|Flèche droite|suivant, avancer, est, continuer, direction, suite suivant avancer aller étape direction next forward
+arrow-right|Flèche vers la droite|suivant, avancer, est, continuer, direction, suite suivant avancer aller étape direction next forward
 arrow-right-from-line|Flèche quittant une ligne vers la droite|sortir, déplier, étendre, exporter, direction
 arrow-right-left|Flèches droite et gauche|échange, inverser, transaction, transfert, aller-retour
 arrow-right-to-line|Flèche vers la droite jusqu’à une ligne|fin, tout à droite, tabulation, direction, est
-arrow-up|Flèche haute|monter, haut, nord, hausse, direction, haut monter direction hausse top increase
+arrow-up|Flèche vers le haut|monter, haut, flèche haute, nord, hausse, direction, haut monter direction hausse top increase
 arrow-up-0-1|Tri de 0 à 1 vers le haut|tri numérique, chiffres, classer, trier, ordre
 arrow-up-1-0|Tri de 1 à 0 vers le haut|tri numérique, chiffres, classer, trier, ordre
 arrow-up-a-z|Tri de A à Z vers le haut|ordre alphabétique, trier, classer, lettres

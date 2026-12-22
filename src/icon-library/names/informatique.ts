@@ -19,7 +19,7 @@ brackets|Crochets|code, tableau de données, liste, syntaxe, programmation
 bug|Bogue|insecte, erreur, anomalie, défaut, débogage, problème, dysfonctionnement
 bug-off|Bogue barré|corrigé, sans erreur, ignorer
 bug-play|Bogue avec bouton lecture|déboguer, lancer un test, exécuter
-cloud|Cloud|nuage, météo, en ligne, hébergement, ciel, nuage météo hébergement weather hosting
+cloud|Nuage|cloud, météo, en ligne, hébergement, ciel, nuage météo hébergement weather hosting
 cloud-backup|Sauvegarde dans le nuage|archivage, stockage, serveur, restauration, synchroniser
 cloud-check|Nuage avec coche|synchronisé, sauvegardé, en ligne, réussi
 cloud-cog|Nuage avec engrenage|réglage, configuration, administration, paramètre

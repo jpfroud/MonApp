@@ -55,6 +55,8 @@ export default function IconsPanel({ place, surface, close }: {
 }) {
   const list = useRef<IconList>(null);
   const [query, setQuery] = useState('');
+  /** Entrée demande la première icône trouvée. Elle se pose à l’arrivée de son tracé, sauf si la recherche change avant. */
+  const [entered, setEntered] = useState(false);
   const [color, setColor] = useState(swatches[0][1]);
   /** La bibliothèque se charge à l’ouverture : `undefined` pendant ce temps, `null` en cas d’échec. */
   const [IconBrowser, setIconBrowser] = useState<typeof Browser | null>();
@@ -68,14 +70,17 @@ export default function IconsPanel({ place, surface, close }: {
   return <ToolPanel id="icons-panel" title="Icônes" label="Pictogrammes" className="icons-panel" closeLabel="Fermer les pictogrammes" close={close}
     hint={<><span className="icons-panel__mouse">Cherchez une icône, puis glissez-la ou cliquez dessus.</span>
       <span className="icons-panel__touch">Touchez une icône pour l’ajouter. Maintenez-la pour la glisser.</span></>}>
-    <PanelSearch label="Rechercher un pictogramme" placeholder="Idée, équipe, risque…" value={query} change={setQuery} onKeyDown={event => {
+    <PanelSearch label="Rechercher un pictogramme" placeholder="Idée, équipe, risque…" value={query} change={value => {
+      setQuery(value);
+      setEntered(false);
+    }} onKeyDown={event => {
       if (event.key !== 'Enter' && event.key !== 'ArrowDown') return;
       event.preventDefault();
       if (event.key === 'ArrowDown') list.current?.focusFirst();
-      else if (!event.repeat) list.current?.placeFirst();
+      else if (!event.repeat) setEntered(true);
     }}/>
     <Swatches color={color} change={setColor}/>
-    {IconBrowser ? <IconBrowser ref={list} query={query} color={color} place={place} surface={surface}/>
+    {IconBrowser ? <IconBrowser ref={list} query={query} entered={entered} settle={() => setEntered(false)} color={color} place={place} surface={surface}/>
       : <div className="tool-panel__body"><p className="tool-panel__empty" role="status">
         {IconBrowser === null ? 'Catalogue indisponible. Rouvrez les icônes ou rechargez la page.' : 'Chargement…'}</p></div>}
   </ToolPanel>;

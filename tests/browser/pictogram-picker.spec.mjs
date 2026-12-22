@@ -128,8 +128,7 @@ test('changer la couleur, déplacer et annuler les deux actions dans le bon ordr
   const field = page.getByRole('searchbox', { name: 'Rechercher une action' });
   await field.fill('Icônes');
   await field.press('Enter');
-  await expect(search(page)).toBeVisible();
-  await expect(page.locator(':focus')).toHaveCount(1);
+  await expect(search(page)).toBeFocused();
   await button(palette(page), 'Ampoule').click();
   await expect(colors(page)).toBeVisible();
   const original = (await scene()).objects[0];

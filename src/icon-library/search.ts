@@ -1,10 +1,12 @@
 import { commonIcons, iconCategories, type LibraryIcon } from './catalog.ts';
 
-type Entry = { icon: LibraryIcon; rank: number };
+/** Une icône, son nom réduit aux mots utiles et son rang à score égal. */
+type Entry = { icon: LibraryIcon; name: string; rank: number };
 
 // Poids d’un mot selon l’endroit où il se trouve.
 const weights = { label: 10, synonym: 7, id: 4, family: 3, category: 2 };
-const small = new Set('a à au aux avec d dans de des du en et l la le les ou par pour sans sur un une'.split(' '));
+const small = new Set(('a à au aux avec d dans de des du en entre et l la le les ou par pour que qui sans se sur un une vers '
+  + 'ce ces cette leur leurs ma mes mon nos notre sa ses ta tes ton vos votre').split(' '));
 
 /** Sans casse, accent, ligature ni ponctuation : « Cœur brisé » devient « coeur brise ». */
 function plain(text: string) {
@@ -36,8 +38,8 @@ function buildIndex() {
   };
   for (const icon of icons) {
     const label = wordsOf(icon.label);
-    // Une icône courante passe devant ses variantes. À score égal, le nom le plus court d’abord.
-    const entry = { icon, rank: (commonIcons.includes(icon) ? 5 : 0) - label.length / 4 };
+    // Une icône courante passe devant ses variantes. À score égal, le nom le plus simple d’abord, puis le plus court.
+    const entry = { icon, name: plain(label.join(' ')), rank: (commonIcons.includes(icon) ? 5 : 0) - label.length / 4 - icon.label.length / 1000 };
     const add = (words: readonly string[], weight: number) => {
       for (const word of words) {
         const owners = index.get(word);
@@ -69,9 +71,9 @@ export const prepareSearch = () => { index ??= buildIndex(); };
  */
 export function searchIcons(query: string): { icons: readonly LibraryIcon[]; near: boolean } {
   const words = index ??= buildIndex();
-  const phrase = plain(query);
   const useful = wordsOf(query.normalize('NFC'));
-  const terms = new Set(useful.length ? useful : phrase.split(' ').filter(Boolean));
+  const terms = new Set(useful.length ? useful : plain(query).split(' ').filter(Boolean));
+  const phrase = plain([...terms].join(' '));
   const found = new Map<Entry, { terms: number; score: number }>();
   for (const typed of terms) {
     const term = plain(typed), key = singular(term);
@@ -90,9 +92,8 @@ export function searchIcons(query: string): { icons: readonly LibraryIcon[]; nea
     }
   }
   const most = Math.max(0, ...Array.from(found.values(), match => match.terms));
-  const icons = Array.from(found).filter(([, match]) => match.terms === most).map(([{ icon, rank }, { score }]) => {
-    const label = plain(icon.label);
-    return { icon, score: score + rank + (label === phrase ? 12 : label.startsWith(phrase + ' ') ? 1.5 : 0) };
-  }).sort((a, b) => b.score - a.score).map(match => match.icon);
+  const icons = Array.from(found).filter(([, match]) => match.terms === most)
+    .map(([{ icon, name, rank }, { score }]) => ({ icon, score: score + rank + (name === phrase ? 12 : name.startsWith(phrase + ' ') ? 1.5 : 0) }))
+    .sort((a, b) => b.score - a.score).map(match => match.icon);
   return { icons, near: most < terms.size };
 }

@@ -5,7 +5,7 @@ type Press = { x: number; y: number; timer: number; held: boolean };
 type ButtonPointer = PointerEvent<HTMLButtonElement>;
 
 /**
- * Glisser une icône hors d’une liste qui défile. À la souris, le geste commun aux panneaux. Au doigt ou au stylet,
+ * Glisser une icône hors d’une liste qui défile. À la souris ou au stylet, le geste commun aux panneaux. Au doigt,
  * un balayage fait défiler, un toucher pose l’icône, et la tenir un instant permet de la glisser.
  */
 export function useIconDrag<T>(list: RefObject<HTMLElement | null>, place: PlaceChoice<T>) {
@@ -40,7 +40,7 @@ export function useIconDrag<T>(list: RefObject<HTMLElement | null>, place: Place
       ...shared,
       onPointerDown(event: ButtonPointer) {
         shared.onPointerDown(event);
-        if (event.pointerType === 'mouse' || !event.isPrimary) return;
+        if (event.pointerType !== 'touch' || !event.isPrimary) return;
         release();
         const started: Press = { x: event.clientX, y: event.clientY, held: false, timer: window.setTimeout(() => {
           started.held = true;

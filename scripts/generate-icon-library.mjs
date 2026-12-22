@@ -116,7 +116,9 @@ function shape(tag, attributes) {
   if (tag === 'polyline' || tag === 'polygon') return 'M' + attributes.points + (tag === 'polygon' ? 'Z' : '');
   if (tag === 'circle' || tag === 'ellipse') {
     const rx = get(tag === 'circle' ? 'r' : 'rx'), ry = get(tag === 'circle' ? 'r' : 'ry'), left = get('cx') - rx;
-    return `M${left} ${get('cy')}a${rx} ${ry} 0 0 1 ${2 * rx} 0a${rx} ${ry} 0 0 1 ${-2 * rx} 0z`;
+    // Plus petit que le demi-trait, un cercle est un point plein : sans ce segment nul, les navigateurs y laissent un trou.
+    const center = Math.max(rx, ry) < 1 ? `M${get('cx')} ${get('cy')}h0` : '';
+    return `M${left} ${get('cy')}a${rx} ${ry} 0 0 1 ${2 * rx} 0a${rx} ${ry} 0 0 1 ${-2 * rx} 0z${center}`;
   }
   if (tag !== 'rect') throw new Error('Forme inconnue : ' + tag);
   const x = get('x'), y = get('y'), w = get('width'), h = get('height');
@@ -173,6 +175,8 @@ function compact(list) {
   for (const [kind, ...raw] of list) {
     if (kind === 'Z') { text += 'z'; last = 'z'; x = startX; y = startY; handle = undefined; continue; }
     const values = raw.map(round), [toX, toY] = values.slice(-2);
+    // WebKit dessine mal la suite d’un tracé fermé qui ne redit pas son départ.
+    if (last === 'z' && kind !== 'M') { emit('M', [x, y]); last = ''; }
     if (kind === 'M') { emit('M', values); startX = toX; startY = toY; handle = undefined; last = ''; }
     else if (kind === 'L') {
       // Un segment nul reste : avec ses bouts ronds, c’est un point.

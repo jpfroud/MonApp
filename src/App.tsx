@@ -32,6 +32,7 @@ import BoardToolbar, { type BoardTool } from './board-shell/BoardToolbar';
 import DrawBar from './board-shell/DrawBar';
 import { emojiImage } from './board-shell/emojis';
 import IconsPanel, { PictogramColors, type PictogramChoice } from './board-shell/IconsPanel';
+import { pictogramPrefix } from '../server/icons/color.mjs';
 import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
 import NavigationBar from './board-shell/NavigationBar';
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
@@ -14127,7 +14128,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     focusToolPanel.current = false;
     // Le contenu d’abord : le bouton de fermeture le précède dans le document.
     const host = toolPanelHost.current;
-    (host?.querySelector<HTMLElement>('.tool-panel__body button:enabled') ?? host?.querySelector<HTMLElement>('.tool-panel button:enabled'))?.focus({ preventScroll: true });
+    (host?.querySelector<HTMLElement>('.tool-panel__body button:enabled') ?? host?.querySelector<HTMLElement>('.tool-panel__search input')
+      ?? host?.querySelector<HTMLElement>('.tool-panel button:enabled'))?.focus({ preventScroll: true });
   }, [toolPanel]);
 
   const closeToolPanel = useCallback((restoreFocus = false) => {
@@ -15294,7 +15296,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const toolbarReactionSource = confirmedProjectedObject(sync, toolbarReactionNote);
   const cropToolbarImage = canCropImage(selected) ? selected : undefined;
   const pictogramTarget = cropToolbarImage && canRecolorPictogram(cropToolbarImage)
-    && cropToolbarImage.url.startsWith('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAMAAAADABAMAAACg8nE0') ? cropToolbarImage : undefined;
+    && cropToolbarImage.url.startsWith(pictogramPrefix) ? cropToolbarImage : undefined;
   const labelEditingAvailable = status === 'live' && sync.ready && sync.writeAllowed && socket.current?.readyState === WebSocket.OPEN;
 
   /** Recalcule un libellé entier depuis son dernier état confirmé ; les demandes successives s’exécutent dans l’ordre. */
@@ -17490,6 +17492,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setPlacingNote(null);
         setTool('select');
         toolPanelTrigger.current = null;
+        focusToolPanel.current = true;
         setToolPanel('icons');
       } }] : []),
       ...(canEdit && workshopImagesAllowed ? [{ icon: 'rectangle' as const, label: 'Importer une image', action: () => chooseLocalImage() }] : []),

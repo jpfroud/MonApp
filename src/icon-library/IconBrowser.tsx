@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import { encodeIcon } from '../../server/icons/png.mjs';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import PlacementPreview from '../board-shell/PlacementPreview';
+import { colorContrast } from '../canvas-object-style';
 import type { PlaceChoice } from '../use-placement-drag';
 import { commonIcons, iconCategories, type LibraryIcon } from './catalog';
 import { iconPath, loadedPaths, loadPaths, onPathsLoaded } from './paths';
@@ -12,8 +13,10 @@ import { useIconDrag } from './use-icon-drag';
 
 export type PictogramChoice = { url: string; label: string };
 /** Ce que le champ de recherche commande à la liste. */
-export type IconList = { placeFirst: () => void; focusFirst: () => void };
+export type IconList = { focusFirst: () => void };
 const pageSize = 60;
+/** Fonds possibles des boutons d’icônes. */
+const tiles = { light: '#f4f7fa', dark: '#526a7a' };
 
 function IconDrawing({ id }: { id: string }) {
   return <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -37,8 +40,11 @@ function IconGrid({ label, icons, held, handlers }: {
 }
 
 /** Icônes courantes et catégories, ou résultats de la recherche. Chargé à l’ouverture du panneau ; les tracés suivent, une catégorie à la fois. */
-export default function IconBrowser({ query, color, place, surface, ref }: {
+export default function IconBrowser({ query, entered, settle, color, place, surface, ref }: {
   query: string;
+  /** Vrai quand Entrée demande la première icône ; `settle` retire cette demande. */
+  entered: boolean;
+  settle: () => void;
   color: string;
   place: PlaceChoice<PictogramChoice>;
   surface: HTMLElement | null;
@@ -59,7 +65,10 @@ export default function IconBrowser({ query, color, place, surface, ref }: {
     let active = true;
     const timer = setTimeout(async () => {
       const results = await Promise.allSettled(shards.split(' ').map(loadPaths));
-      if (active) setIncomplete(results.some(result => result.status === 'rejected'));
+      if (!active) return;
+      const failed = results.some(result => result.status === 'rejected');
+      setIncomplete(failed);
+      if (failed) settle();
     }, query ? 120 : 0);
     return () => {
       active = false;
@@ -78,31 +87,32 @@ export default function IconBrowser({ query, color, place, surface, ref }: {
     return path && place({ label: icon.label, url: commit ? encodeIcon(icon.id, path, color) : '' }, position, commit) || undefined;
   };
   const { preview, held, handlers } = useIconDrag(body, placeIcon);
-  const buttons = () => body.current!.querySelectorAll<HTMLButtonElement>('.icons-panel__grid button');
+  const first = found?.icons[0];
+  const requested = entered && first && iconPath(first.id) ? first : undefined;
+  useEffect(() => {
+    if (!requested) return;
+    settle();
+    placeIcon(requested, undefined, true);
+  }, [requested]);
 
-  useImperativeHandle(ref, () => ({
-    async placeFirst() {
-      const icon = found?.icons[0];
-      if (!icon) return;
-      if (!iconPath(icon.id)) {
-        try { await Promise.all([loadPaths('courantes'), loadPaths(icon.category)]); } catch { setIncomplete(true); }
-        if (!body.current) return; // Panneau fermé entre-temps.
-      }
-      placeIcon(icon, undefined, true);
-    },
-    focusFirst: () => buttons()[0]?.focus(),
-  }));
+  const buttons = () => body.current!.querySelectorAll<HTMLButtonElement>('.icons-panel__grid button');
+  useImperativeHandle(ref, () => ({ focusFirst: () => buttons()[0]?.focus() }));
   function showMore() {
     flushSync(() => setPage({ query, limit: limit + pageSize }));
     buttons()[limit]?.focus();
   }
 
+  const count = found?.icons.length;
+  const answer = !found ? '' : !count ? 'Aucune icône trouvée.' : found.near ? 'Aucune icône ne réunit tous ces mots. Voici les plus proches.'
+    : count === 1 ? '1 résultat' : count + ' résultats';
+  // Une couleur claire se voit mieux sur le fond foncé des boutons.
+  const light = colorContrast(color, tiles.dark)! > colorContrast(color, tiles.light)!;
   return <>
-    {incomplete && <p className="icons-panel__missing" role="status">Des icônes n’ont pas pu être chargées. Rouvrez le panneau ou rechargez la page.</p>}
-    <div ref={body} className="tool-panel__body" style={{ '--pigment': color } as CSSProperties} data-light={color === '#ffffff' || undefined}>
+    {incomplete && <p className="icons-panel__missing" role="alert">Des icônes n’ont pas pu être chargées. Rouvrez le panneau ou rechargez la page.</p>}
+    <div ref={body} className="tool-panel__body" style={{ '--pigment': color, '--tile': light ? tiles.dark : tiles.light } as CSSProperties}>
+      {/* Toujours présent : un lecteur d’écran n’annonce que ce qui change dans une zone déjà là. */}
+      <p role="status" className={!found || count && !found.near ? 'sr-only' : count ? 'icons-panel__near' : 'tool-panel__empty'}>{answer}</p>
       {found ? <>
-        {!found.icons.length && <p className="tool-panel__empty" role="status">Aucune icône trouvée.</p>}
-        {found.near && found.icons.length > 0 && <p className="icons-panel__near">Aucune icône ne réunit tous ces mots. Voici les plus proches.</p>}
         {shown!.length > 0 && <IconGrid label="Résultats" icons={shown!} held={held} handlers={handlers}/>}
         {found.icons.length > limit && <button type="button" className="icons-panel__more" onClick={showMore}>Afficher plus d’icônes</button>}
       </> : <>
@@ -116,8 +126,6 @@ export default function IconBrowser({ query, color, place, surface, ref }: {
         </details>)}
       </>}
     </div>
-    <span className="sr-only" role="status">{!found?.icons.length ? ''
-      : `${found.near ? 'Aucune icône ne réunit tous ces mots. ' : ''}${found.icons.length === 1 ? '1 résultat' : found.icons.length + ' résultats'}`}</span>
     <PlacementPreview surface={surface} box={preview} className="placement-preview--icon" style={{ color }}>
       {preview && <IconDrawing id={preview.choice.id}/>}
     </PlacementPreview>

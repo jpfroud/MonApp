@@ -37,6 +37,16 @@ test('les images qui ont quitté l’écran libèrent la mémoire, celles d’un
   draw(images, urls(0, 1));
   assert.equal(loads.length, 1, 'celles d’avant sont parties');
 
+  // Une image nouvelle ne prend que la place d’une ancienne : revenir en arrière en recharge le moins possible.
+  const visited = createCanvasImages();
+  for (const from of [0, 40]) for (let turn = 0; turn < 3; turn++) draw(visited, urls(from, 40));
+  for (let turn = 0; turn < 3; turn++) draw(visited, urls(40, 41));
+  loads = [];
+  draw(visited, urls(17, 23));
+  assert.equal(loads.length, 0);
+  draw(visited, urls(0, 17));
+  assert.equal(loads.length, 17);
+
   const small = createCanvasImages();
   draw(small, urls(0, 20));
   for (let turn = 0; turn < 5; turn++) draw(small, urls(100, 20));

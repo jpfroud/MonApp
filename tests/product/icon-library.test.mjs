@@ -65,14 +65,9 @@ test('la bibliothèque ne contient aucune marque', () => {
   assert.deepEqual(icons.filter(icon => brands.test(icon.id)).map(icon => icon.id), []);
 });
 
-test('les tracés publiés ne changent plus : une icône posée ne serait plus reconnue', () => {
-  // Une icône redessinée reçoit un nouvel identifiant. Ajouter une icône change cette empreinte, pas les tracés existants.
-  const digest = createHash('sha256').update([...iconPaths].map(entry => entry.join(' ')).sort().join('\n')).digest('hex');
-  assert.equal(digest, '93d472f93a3ae883889379cf812e390585496e55843e21717501156f0c5f2686');
-});
-
-test('chaque icône donne un PNG lisible, que le serveur reconnaît et recolore', () => {
-  for (const { id } of icons) {
+test('chaque icône donne un PNG lisible, au dessin fixé une fois pour toutes, que le serveur reconnaît et recolore', () => {
+  const pictures = createHash('sha256');
+  for (const id of [...iconPaths.keys()].sort()) {
     const url = libraryIcon(id, '#09eAf0');
     assert.ok(url.length <= maxIconLength, id);
     const [header, palette, opacities, name, pixels, end, ...rest] = blocks(url);
@@ -85,12 +80,16 @@ test('chaque icône donne un PNG lisible, que le serveur reconnaît et recolore'
     const rows = inflateSync(pixels.data);
     assert.equal(rows.length, 192 * 97);
     assert.ok(rows.includes(0xff), id);
+    pictures.update(rows);
     assert.equal(pictogramColor(url), '#09eaf0');
     assert.equal(namesItsIcon(url), true);
     const next = recolorPictogram(url, '#d03a54');
     assert.equal(next.slice(drawingOffset), url.slice(drawingOffset));
     assert.equal(recolorsPictogram(url, next), true, id);
   }
+  // Une icône déjà posée ne se recolore que si ses pixels restent ceux-ci. Ajouter une icône change l’empreinte, pas les dessins existants :
+  // une icône redessinée reçoit donc un nouvel identifiant.
+  assert.equal(pictures.digest('hex'), '68e77802f67436fa52cca0f99f28e6a81f5bee7b1e5bdecbdbae55f0093c4717');
 });
 
 test('le serveur refuse un identifiant inconnu, un dessin retouché et tout ce qui n’est pas ce PNG', () => {
@@ -176,7 +175,9 @@ test('la recherche ignore accents, majuscules, ligatures et pluriel', () => {
 test('les synonymes, l’anglais et plusieurs mots se combinent, les meilleurs résultats d’abord', () => {
   for (const [query, label] of [['idée', 'Ampoule'], ['light-bulb', 'Ampoule'], ['  IDEE   light bulb ', 'Ampoule'], ['remue-méninges', 'Ampoule'],
     ['team', 'Équipe'], ['fusée', 'Fusée'], ['maison', 'Maison'], ['voiture', 'Voiture'], ['vélo', 'Vélo'], ['éolienne', 'Éolienne'],
-    ['feu tricolore', 'Feux de circulation'], ['calendrier validé', 'Calendrier avec coche'], ['réunion d’équipe', 'Équipe']]) {
+    ['feu tricolore', 'Feux de circulation'], ['calendrier validé', 'Calendrier avec coche'], ['réunion d’équipe', 'Équipe'],
+    // Les mots de liaison ne comptent pas.
+    ['flèche vers la droite', 'Flèche vers la droite'], ['flèche gauche', 'Flèche vers la gauche'], ['notre équipe', 'Équipe'], ['nuage', 'Nuage']]) {
     assert.equal(labels(query)[0], label, query);
   }
   // Un mot entier passe devant les mots qui commencent par lui, même parmi les icônes courantes.

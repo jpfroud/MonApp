@@ -1,8 +1,8 @@
 const reserve = 64;
 
 /**
- * Images du tableau prêtes à dessiner. Au-delà de la réserve, seules partent celles que les deux derniers dessins n’ont
- * pas montrées : retirer une image visible la ferait recharger, donc redessiner, sans fin.
+ * Images du tableau prêtes à dessiner, la dernière montrée en dernier. Quand la réserve est pleine, les plus anciennes
+ * partent, mais jamais celles des deux derniers dessins : une image visible retirée se rechargerait, donc se redessinerait, sans fin.
  */
 export function createCanvasImages() {
   const images = new Map<string, { picture: HTMLImageElement; shown: number }>();
@@ -13,10 +13,13 @@ export function createCanvasImages() {
       const known = images.get(url);
       if (known) {
         known.shown = drawing;
+        images.delete(url);
+        images.set(url, known);
         return known.picture;
       }
-      if (images.size >= reserve) {
-        for (const [other, { shown }] of images) if (shown < drawing - 1) images.delete(other);
+      for (const [other, { shown }] of images) {
+        if (images.size < reserve || shown >= drawing - 1) break;
+        images.delete(other);
       }
       const picture = new Image();
       picture.referrerPolicy = 'no-referrer';

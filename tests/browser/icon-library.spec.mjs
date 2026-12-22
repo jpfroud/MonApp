@@ -5,6 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { iconPaths } from '../../server/icons/library.mjs';
+import { iconCategories } from '../../src/icon-library/catalog.ts';
 import { temporaryDatabase } from '../product/support.mjs';
 import { firstIcon, libraryIcon } from '../support/icons.mjs';
 import { createBoardByApi, openAtStartView, registerByApi } from './support.mjs';
@@ -31,6 +32,13 @@ async function open(page, objects) {
   await openAtStartView(page, id);
   return async () => (await (await page.request.get('/api/boards/' + id)).json()).objects;
 }
+/** Retient les scripts de ce nom jusqu’à l’appel rendu. Demande une page sans service worker : sous WebKit, il chargerait les scripts à sa place. */
+async function hold(page, name) {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route(new RegExp('/assets/' + name + '-[^/]+[.]js$', 'u'), async route => { await gate; await route.continue(); });
+  return release;
+}
 async function show(page) {
   await button(page, 'Icônes').click();
   await expect(button(grid(page, 'Courantes'), 'Ampoule')).toBeEnabled();
@@ -53,6 +61,9 @@ test('ouvrir un tableau et recolorer une icône ne charge pas la bibliothèque, 
   await category(page, 'Transports').click();
   await expect(button(grid(page, 'Transports'), 'Voiture')).toBeEnabled();
   expect((await icons()).sort()).toEqual(['IconBrowser', 'courantes', 'transports']);
+  const { length } = iconCategories.find(({ id }) => id === 'transports').icons;
+  await expect(category(page, 'Transports')).toContainText(length + ' icônes');
+  await expect(grid(page, 'Transports').getByRole('button')).toHaveCount(length);
 });
 
 test('une icône posée depuis une catégorie ou la recherche a exactement les octets que le serveur attend', async ({ page }) => {
@@ -94,12 +105,68 @@ test('la recherche classe, prolonge à la demande, propose les plus proches et p
   await expect.poll(async () => (await scene()).map(object => object.imageAlt)).toEqual(['Éolienne']);
 });
 
-test('au clavier, chaque grille compte un seul arrêt de tabulation et les flèches la parcourent', async ({ page }) => {
+test('Entrée pose une seule fois la première icône dès qu’elle arrive, jamais celle d’une recherche abandonnée', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    const scene = await open(page);
+    const labels = async () => (await scene()).map(object => object.imageAlt);
+    const deliverLibrary = await hold(page, 'IconBrowser');
+    await button(page, 'Icônes').click();
+    await expect(panel(page)).toContainText('Chargement…');
+    await search(page).fill('moulin à vent');
+    await search(page).press('Enter');
+    await search(page).press('Enter');
+    deliverLibrary();
+    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(labels).toEqual(['Moulin à vent']);
+
+    // Une recherche abandonnée avant l’arrivée de son tracé ne pose rien.
+    const deliverCars = await hold(page, 'transports');
+    const asked = page.waitForRequest(/\/assets\/transports-/u);
+    await show(page);
+    await search(page).fill('voiture');
+    await search(page).press('Enter');
+    await asked;
+    await search(page).fill('');
+    deliverCars();
+    await category(page, 'Transports').click();
+    await expect(button(grid(page, 'Transports'), 'Voiture')).toBeEnabled();
+    expect(await labels()).toEqual(['Moulin à vent']);
+    await search(page).fill('voiture');
+    await search(page).press('Enter');
+    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(labels).toEqual(['Moulin à vent', 'Voiture']);
+  } finally { await context.close(); }
+});
+
+test('devant un serveur plus ancien, seules les 81 premières icônes proposent leur couleur', async ({ page }) => {
+  let announced;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
+    route.connectToServer().onMessage(raw => {
+      const { iconLibrary, ...message } = JSON.parse(String(raw));
+      if (message.type === 'snapshot') announced = iconLibrary;
+      route.send(JSON.stringify(message));
+    });
+  });
+  await open(page, [image('nouvelle', libraryIcon('rocket', '#243e52'), -200), image('ancienne', firstIcon('star', '#243e52'), 80)]);
+  const box = await canvas(page).boundingBox();
+  const select = x => page.mouse.click(box.x + box.width / 2 + x, box.y + box.height / 2);
+  await select(-140);
+  await expect(button(page, 'Recadrer l’image')).toBeVisible();
+  await expect(button(page, 'Couleur du pictogramme')).toHaveCount(0);
+  await select(140);
+  await expect(button(page, 'Couleur du pictogramme')).toBeVisible();
+  expect(announced).toBe(true);
+});
+
+test('au clavier, la recherche a le focus, chaque grille compte un arrêt de tabulation et les flèches la parcourent', async ({ page }) => {
   await open(page);
-  await show(page);
-  await search(page).focus();
-  await page.keyboard.press('ArrowDown');
+  await button(page, 'Icônes').press('Enter');
+  await expect(search(page)).toBeFocused();
   const common = grid(page, 'Courantes');
+  await expect(button(common, 'Ampoule')).toBeEnabled();
+  await page.keyboard.press('ArrowDown');
   await expect(button(common, 'Ampoule')).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(button(common, 'Étoile')).toBeFocused();
@@ -161,7 +228,40 @@ test('une bibliothèque ou une catégorie qui ne se charge pas le dit', async ({
   } finally { await context.close(); }
 });
 
-test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet de glisser', async ({ browser, baseURL }) => {
+// Playwright ne donne de vrais contacts que par le protocole DevTools de Chromium.
+async function verifyRealTouch(page, scene) {
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+  await button(page, 'Icônes').tap();
+  const flag = button(grid(page, 'Courantes'), 'Drapeau');
+  await expect(flag).toBeEnabled();
+  const box = await flag.boundingBox();
+  const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const slide = async step => { for (let turn = 1; turn <= 10; turn++) await send('touchMove', { x: start.x, y: start.y - turn * step }); };
+  const scrolled = () => panel(page).locator('.tool-panel__body').evaluate(element => element.scrollTop);
+  const { length } = await scene();
+  // Icône en main : la liste ne défile plus.
+  await send('touchStart', start);
+  await expect(flag).toHaveAttribute('data-held', 'true');
+  await slide(30);
+  await expect(page.locator('.placement-preview')).toBeVisible();
+  expect(await scrolled()).toBe(0);
+  await send('touchEnd');
+  await expect(panel(page)).toHaveCount(0);
+  await expect.poll(async () => (await scene()).slice(length).map(object => object.imageAlt)).toEqual(['Drapeau']);
+  // Balayage : la liste défile, et rien n’est posé.
+  await button(page, 'Icônes').tap();
+  await expect(flag).toBeEnabled();
+  await send('touchStart', start);
+  await slide(12);
+  await send('touchEnd');
+  await expect.poll(scrolled).toBeGreaterThan(40);
+  await expect(panel(page)).toBeVisible();
+  expect(await scene()).toHaveLength(length + 1);
+  await cdp.detach();
+}
+
+test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet de glisser', async ({ browser, baseURL, browserName }) => {
   const context = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 390, height: 844 } });
   try {
     const page = await context.newPage();
@@ -176,7 +276,7 @@ test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet d
     const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
     // Un pointeur simulé ne peut pas être capturé par le navigateur.
     await star.evaluate(element => { element.setPointerCapture = () => {}; });
-    const touch = (type, { x, y }) => star.dispatchEvent(type, { pointerType: 'touch', pointerId: 41, isPrimary: true,
+    const touch = (type, { x, y }, pointerType = 'touch') => star.dispatchEvent(type, { pointerType, pointerId: 41, isPrimary: true,
       button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y });
     const preview = page.locator('.placement-preview');
 
@@ -186,6 +286,14 @@ test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet d
     await expect(preview).toHaveCount(0);
     await touch('pointerup', { x: start.x, y: start.y - 250 });
     await expect(panel(page)).toBeVisible();
+    expect(await scene()).toEqual([]);
+
+    // Au stylet comme à la souris, le glisser part sans attendre.
+    await touch('pointerdown', start, 'pen');
+    await touch('pointermove', { x: 120, y: 200 }, 'pen');
+    await expect(preview).toBeVisible();
+    await touch('pointercancel', { x: 120, y: 200 }, 'pen');
+    await expect(preview).toHaveCount(0);
     expect(await scene()).toEqual([]);
 
     // Appui maintenu, puis glisser jusqu’au tableau.
@@ -208,6 +316,7 @@ test('sur téléphone, balayer fait défiler, toucher pose et maintenir permet d
     await button(grid(page, 'Courantes'), 'Cœur').tap();
     await expect(panel(page)).toHaveCount(0);
     await expect.poll(async () => (await scene()).map(object => object.imageAlt)).toEqual(['Étoile', 'Cœur']);
+    if (browserName === 'chromium') await verifyRealTouch(page, scene);
   } finally { await context.close(); }
 });
 
