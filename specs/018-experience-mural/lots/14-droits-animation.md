@@ -50,7 +50,8 @@ Règle à appeler au serveur, pour ce lot et les suivants : `facilitation.canFac
 | Proposer sa vue, à tous ou à une personne | non | non | oui = | oui | oui |
 | Pointeur laser | non | non | **non, retiré** | oui | oui |
 | Plan de présentation : ajouter, retirer, déplacer, renommer, consignes, ordre des zones présentées | non | non | **non, retiré** | oui | oui |
-| Présenter, présentation commune, activités, enregistrer l’écran | selon la commande = | = | oui = | oui | oui |
+| Présenter, activités, enregistrer l’écran | selon la commande = | = | oui = | oui | oui |
+| Présentation commune : lancer | non | non | oui = ; **non** pendant que l’animation retient la vue du groupe | oui | oui |
 | Suivre quelqu’un, réagir, voter, lire les résultats publiés et le plan | selon son lien | oui = | oui = | oui | oui |
 | Menu « Animer » | non | **non, retiré** | **non, retiré** | oui | oui |
 | Classement public d’un quiz, lien d’activité sans compte | non | non | non | non | oui = |
@@ -161,6 +162,15 @@ Mêmes relecteurs, 22 décembre 2026, en lecture seule. Aucun point bloquant ; o
 
 Seconde passe de sécurité après ces corrections : aucun point bloquant ni important, huit points mineurs. Six sont corrigés ou couverts par un nouvel essai : conduite des groupes relue en base, rassemblement après un retrait, dessin copié avec un autre tracé, regroupement refusé sans le plan, fenêtre « Quitter » face à un serveur ancien ou à un accès retiré, ordre de présentation ouvert aux éditeurs. Un tenait à la rédaction de l’ADR sur la transmission du tableau. Le dernier est accepté et écrit dans l’ADR : une manche privée ouverte avant la mise à jour par un simple éditeur.
 
+Troisième lecture de sécurité, limitée au suivi de vue, à l’ordre des zones et aux copies : rien de bloquant ni d’important, six points mineurs. Quatre sont corrigés, chacun avec son essai :
+
+- un éditeur pouvait mettre fin à la vue retenue en lançant une présentation commune ;
+- une simple proposition de suivi déplaçait d’office les pages restées sur l’ancienne version ;
+- les curseurs restaient masqués quand la seule personne présente qui anime était sur une telle page ;
+- la copie liée d’un post-it à croquis n’était contrôlée que sur « Post-it ».
+
+Deux sont acceptés, avec leur raison dans les décisions : la zone écartée puis remise, et la forme d’un nœud changée après coup.
+
 ### Décisions prises en autonomie
 
 | Choix | Autres options | Raison | Revenir en arrière |
@@ -172,6 +182,10 @@ Seconde passe de sécurité après ces corrections : aucun point bloquant ni imp
 | Qui a lancé une manche privée ne la conduit plus s’il n’anime pas ; une manche ouverte avant la mise à jour par un simple éditeur se termine par le propriétaire ou un animateur | lui laisser sa manche | un rôle retiré doit s’arrêter à la commande suivante | rétablir l’auteur de la manche dans `moderator`, `server/private-workshop.mjs` |
 | Un éditeur propose sa vue, à tous ou à une personne ; seul un animateur amène, retient la vue ou masque les curseurs. Le lot 08 a écrit ces commandes pour le propriétaire ; ce lot les ouvre à l’animateur | les garder au propriétaire | règle de l’aide de Mural | `requireAnimator` dans `server/follow-control.mjs` |
 | L’ordre des zones présentées suit la règle du plan | le laisser aux éditeurs | écarter une zone change ce que la prochaine présentation montre ; un éditeur pouvait même la vider | contrôle dans `server/presentation-sequence.mjs`, `facilitating` de la fenêtre « Ordre de présentation » dans `src/App.tsx` |
+| Une zone écartée de la présentation, supprimée puis remise par un éditeur, revient en dernier et visible | lui rendre son rang et son exclusion | règle déjà en place et testée ; une zone neuve, qu’un éditeur peut toujours poser, y entre de la même façon | comparer l’identifiant sans la génération dans `authoritativeOrder`, `server/presentation-sequence.mjs` |
+| Changer la forme d’un objet déjà posé reste permis sans « Formes et connecteurs », nœud de carte mentale compris | le refuser | c’est un réglage de style ; seule la création suit les outils | contrôler `shape` dans `createdObject`, `server/workshop-tools.mjs` |
+| Une zone liée montre tout son contenu, traits compris, même si « Dessiner » est retiré | relire chaque objet de la zone d’origine | elle suit en direct un autre tableau, où l’on peut dessiner après l’avoir liée : le contrôle ne tiendrait pas. La case « Tableaux et zones » la retire | contrôler le contenu dans `server/store.mjs`, création d’une copie liée |
+| Au collage d’un texte, une forme dont l’outil est retiré garde sa place, grisée, avec sa raison | la faire disparaître | la fenêtre du lot 16 le fait déjà pour les formes que le texte dépasse | retirer `offeredPaste` dans `src/App.tsx` |
 | Un croquis dans un post-it suit la case « Dessiner » ; les composants de maquette suivent « Formes et connecteurs » | les rattacher à « Post-it » et « Autres contenus » | c’est le même geste et le même objet que l’outil retiré | `creationTools` dans `server/participant-tools.mjs`, `wireframeChoices` dans `src/App.tsx` |
 | Annuler une conversion et doubler une grille restent permis quand leur outil est retiré | les refuser comme une création | le serveur vérifie lui-même la preuve de l’opération d’origine ; rien de nouveau n’entre | retirer `verifiedRepeat` dans `server/store.mjs` |
 | Copie à l’identique permise pour un outil masqué | tout refuser | c’est ce que fait Mural ; la copie n’ajoute aucun contenu nouveau | retirer l’exception dans `server/workshop-tools.mjs` |
