@@ -17,7 +17,7 @@ Pages de `https://support.mural.co/en/articles/` et du blog, lues le 22 décembr
 | Nommer une zone neuve | `create-a-new-area`, 8 août 2023 | « Click or drag and drop a Freeform area or a Grid area onto your canvas. » puis « Type a name for the area. » |
 | Renommer une zone | `Customize-an-area`, 12 mai 2026 | « To rename an area, double-click the title and enter a new name. » |
 | Écrire dans un tableau | `Add-content-to-your-table`, 19 novembre 2025 | « Just click or double-click on a cell and start typing! » |
-| Poser un tableau | `Add-a-table`, 22 octobre 2026 | « Click and drag the table onto your canvas. » |
+| Poser un tableau | `Add-a-table`, 22 octobre 2026 | « Click and drag the table onto your canvas. » « Quickly add a customized table directly to your canvas. » Rien sur le contenu d’un tableau neuf ni sur sa première cellule |
 | Glisser depuis la barre | notes de version, 28 mai 2025 | « You can now add content to your mural faster by dragging objects directly from the left visual thinking tool bar. » « Give it a try: add a sticky note from the tool bar, then drag another one out! » « This quick-add method remembers your last-used object. » |
 | Post-it au téléphone | `Using-Mural-on-a-mobile-device`, 7 février 2025 | « simply tap the sticky note icon at the bottom of the screen. » « The screen zooms in on the newly added sticky note and opens your keyboard. Tap away to add your thoughts! » |
 | Dessin au téléphone | même page | « Tap the pencil icon in the bottom right corner of the screen. » « Tap Done when you’re done drawing. » |
@@ -54,10 +54,10 @@ La [référence](../reference-mural.md) dit la même chose : section 2 (« On cl
 
 ## Plan court
 
-1. `src/typing/` : un champ discret prend le curseur quand la souris sélectionne un objet inscriptible. Sans lui, les touches mortes et la saisie composée sont perdues : le canevas n’est pas un champ de texte. Ce champ est l’éditeur lui-même, invisible tant que rien n’est tapé. Branchement dans `Canvas.tsx`, aucun changement dans les commandes envoyées.
-2. Ouvrir le titre ou la première cellule par le chemin existant (`nodeToEdit`, `openTableCell`).
-3. Réutiliser `usePlacementDrag` et `PlacementPreview` sur les boutons de `BoardToolbar`.
-4. Barre du téléphone : pose directe de la note, crayon et photo visibles.
+1. `src/typing/use-typing-field.ts` : un champ discret prend le curseur quand la souris sélectionne un objet inscriptible. Sans lui, les touches mortes et la saisie composée sont perdues : le canevas n’est pas un champ de texte. Ce champ est l’éditeur lui-même, invisible tant que rien n’est tapé. Branchement dans `Canvas.tsx`, aucun changement dans les commandes envoyées.
+2. Ouvrir le titre ou la première cellule par le chemin existant (`nodeToEdit`, `openNewTable`).
+3. Réutiliser `usePlacementDrag` et `PlacementPreview` sur les boutons de `BoardToolbar` ; ce que pose chaque outil est décrit dans `src/board-shell/quick-place.tsx`.
+4. Barre du téléphone : pose directe de la note (`writeSticky`, `src/typing/use-close-up.ts`), crayon et photo visibles.
 
 Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 px, commit local.
 
@@ -67,11 +67,19 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 
 | Choix | Autres options | Raison | Retour en arrière |
 |---|---|---|---|
-| La frappe complète le texte, curseur à la fin | Remplacer tout le texte | L’aide dit « add text ». Une touche par erreur ne détruit rien | `openTyping` dans `Canvas.tsx` : sélectionner au lieu de placer le curseur |
+| La frappe complète le texte, curseur à la fin | Remplacer tout le texte | L’aide dit « add text ». Une touche par erreur ne détruit rien | `beginEditing(objet, true)` dans `Canvas.tsx` : sélectionner au lieu de placer le curseur |
 | Avec un objet inscriptible, chiffres et signes (`0 + - ? / ,`) s’écrivent aussi | Garder ces raccourcis | Une note commence souvent par un chiffre ou un signe | `isTypedKey` dans `src/typing/` |
-| `C`, `H`, `X`, `Z` tapés s’écrivent, maintenus ils font leur geste | Les réserver toujours au geste | L’aide documente les deux | Même fichier |
+| `C`, `H`, `X`, `Z` tapés s’écrivent ; tenus une demi-seconde, ou tenus en appuyant sur le tableau, ils font leur geste | Les réserver toujours au geste | L’aide documente les deux | `holdDelay` dans `src/typing/use-typing-field.ts` |
 | Une ligne ou un connecteur garde double-clic ou Entrée pour son texte | Écrire dès la première lettre | Page de l’aide non lue. Un connecteur neuf reste sélectionné : `C` doit pouvoir en tracer un autre | `writesOnType` dans `Canvas.tsx` |
 | Une zone existante se renomme par double-clic ; un tableau choisi par sa bordure ne reçoit pas la frappe | Écrire dans le titre ou la première cellule | C’est ce que dit l’aide. Cliquer dans une zone la sélectionne : une lettre la renommerait par accident | Même fonction |
+| Une icône glissée avant tout choix pose un sourire ; « Images » sans image déjà posée ouvre son panneau | Ne rien faire | Un outil qui se glisse doit toujours répondre. L’aide ne dit que « last-used object » | `toolDrags` dans `App.tsx` |
+| Dessiner et Importer ne se glissent pas | Activer le crayon là où on lâche | Ce ne sont pas des objets | Même endroit |
+| Le dernier objet choisi se retient le temps de la visite | Le garder d’une visite à l’autre | L’aide n’en dit pas plus ; rien à stocker | `lastChoices` dans `App.tsx` |
+| Pendant un glisser, la barre de l’objet sélectionné s’efface | La laisser | Elle empêchait de lâcher à cet endroit | Une règle de `board-shell.css` |
+| Barre du bas : la note se pose dès que les outils passent en bas (839 px et moins) | Seulement au doigt, ou sous 600 px | Une seule règle par disposition. Une tablette en paysage garde les panneaux | `stickyTool` dans `App.tsx` |
+| Terminer la note rend la vue d’avant, sauf si elle a bougé entre-temps | Rester sur la note | On retrouve le tableau pour la suite ; l’aide ne dit que l’approche | `use-close-up.ts` |
+| Couleurs et formats du post-it au téléphone : appui long, ou « Plus d’outils » | Les retirer du téléphone | Rien ne se perd ; l’entrée du menu sert au clavier et aux lecteurs d’écran | `stickyTool`, `moreToolGroups` |
+| Ordre au téléphone : Post-it, Dessiner, Photo, Texte, Formes, puis le reste sous « … » ; cibles de 44 px | Garder l’ordre du grand écran | Les trois gestes de l’aide restent visibles dès 320 px | `creationTools` dans `App.tsx` |
 | Plusieurs objets, ou un objet hors de la vue : raccourcis inchangés | Écrire dans tous, ou recentrer | L’aide n’en parle pas ; on n’écrit que là où on voit | Même fonction |
 
 ## Résultat
