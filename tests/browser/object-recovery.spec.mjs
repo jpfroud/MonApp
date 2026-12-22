@@ -25,6 +25,7 @@ test('history restores one deleted object on the active board with other content
     await expect(reader.locator('#connection-status')).toContainText('En direct');
 
     const noteLink = view => view.locator('.outline-list').getByRole('button', { name: /^Note à retrouver/ });
+    await openBoardSearch(page);
     await noteLink(page).click();
     const properties = await showObjectProperties(page, 'Étiquettes, liens et actions');
     await properties.getByRole('button', { name: 'Supprimer', exact: true }).click();
@@ -52,6 +53,7 @@ test('history restores one deleted object on the active board with other content
     });
     await page.getByRole('button', { name: `Récupérer l’objet de la révision ${before.revision}`, exact: true }).click();
     await expect(page.getByText('Aucune suppression récupérable.')).toBeVisible();
+    await openBoardSearch(reader);
     await expect(noteLink(reader)).toBeVisible();
     const restored = await (await page.request.get(boardApi)).json();
     expect(new Set(recoveryRequests).size).toBe(1);
@@ -62,19 +64,22 @@ test('history restores one deleted object on the active board with other content
     await filter(page).selectOption('recent');
     await expect(page.getByText('Objet récupéré', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: `Voir l’objet de la révision ${restored.revision}`, exact: true }).click();
-    await page.getByRole('button', { name: 'Propriétés', exact: true }).click();
+    await showObjectProperties(page);
     await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(memo.text);
 
     await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
     await expect(noteLink(reader)).toHaveCount(0);
     await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
+    await openBoardSearch(reader);
     await expect(noteLink(reader)).toBeVisible();
     await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
     await expect(noteLink(reader)).toHaveCount(0);
     await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
+    await openBoardSearch(reader);
     await expect(noteLink(reader)).toBeVisible();
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await openBoardSearch(reader);
     await expect(noteLink(reader)).toBeVisible();
   } finally { await context.close(); }
 });

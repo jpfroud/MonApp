@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, registerByApi } from './support.mjs';
+import { armTool, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 // Request interception must reach the simulated API on all three engines.
 test.use({ serviceWorkers: 'block' });
@@ -30,6 +30,7 @@ async function select(page, object) {
   await page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill(object.text);
   await page.getByRole('complementary', { name: 'Rechercher', exact: true })
     .getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
+  await showObjectProperties(page);
   await expect(properties(page).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
 }
 

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, registerByApi, share, showBoardOptionsGroup } from './support.mjs';
+import { register, registerByApi, share, showBoardOptionsGroup, openBoardSearch, showObjectProperties } from './support.mjs';
 
 test('a saved starting view opens for readers while a direct object link still targets its object', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
@@ -18,6 +18,7 @@ test('a saved starting view opens for readers while a direct object link still t
     await page.goto(link);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await share(page, email, 'viewer');
+    await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: /^Zone de travail distante/ }).click();
     await expect(page.locator('.zoom-percent')).toHaveText('100%');
     await page.getByRole('button', { name: 'Augmenter le zoom', exact: true }).click();
@@ -38,6 +39,7 @@ test('a saved starting view opens for readers while a direct object link still t
     await expect(reader.locator('.zoom-percent')).toHaveText('120%');
     await reader.goto('/');
     await reader.goto(`${link}#object=${first.id}`);
+    await showObjectProperties(reader);
     await expect(reader.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(first.text);
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
 

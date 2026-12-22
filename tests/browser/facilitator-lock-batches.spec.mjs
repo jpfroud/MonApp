@@ -48,7 +48,7 @@ async function fixture(page, types = ['sticky', 'text'], ordinary = -1) {
       expect((await response.json()).mode).toBe(modes[i]);
     }
   }
-  return { id, path, objects, before, read, isBatch, calls, check };
+  return { id, path, headers, objects, before, read, isBatch, calls, check };
 }
 
 async function selectAll(page, { id, objects }) {
@@ -379,3 +379,22 @@ for (const disconnect of [false, true]) {
     await expect(undo(page)).toBeDisabled();
   });
 }
+
+test('annuler « Seuls les animateurs » rend les verrous ordinaires remplacés, puis rétablir les reprend', async ({ page }) => {
+  const board = await fixture(page, ['sticky', 'text', 'ellipse', 'sticky'], 3);
+  const canvas = await selectAll(page, board);
+  const before = ['open', 'open', 'open', 'ordinary'];
+  const reserved = ['facilitator', 'facilitator', 'facilitator', 'facilitator'];
+  const modes = expected => expect.poll(async () => Promise.all(board.objects.map(async object => {
+    const response = await page.request.get(board.path + '/object-lock/' + object.id, { headers: board.headers });
+    return (await response.json()).mode;
+  }))).toEqual(expected);
+  await canvas.press('Control+Shift+s');
+  await modes(reserved);
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(undo(page)).toBeEnabled();
+  await undo(page).click();
+  await modes(before);
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await modes(reserved);
+});

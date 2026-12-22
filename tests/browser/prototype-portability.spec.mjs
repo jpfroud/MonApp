@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const boardUrl = id => `/?board=${id}`;
@@ -149,6 +149,7 @@ async function assertPortableRules(page, baseURL, compound) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const inspector = page.getByRole('group', { name: 'Interaction du prototype', exact: true });
   const shown = compound ? 'Cases · Départ · Case conservée et Départ · Case à retirer' : 'Case · Départ · Case à retirer';
+  await showObjectProperties(page);
   await expect(inspector.getByText(shown, { exact: true })).toBeVisible();
 
   const cookies = (await page.context().cookies(baseURL)).map(({ name, value }) => `${name}=${value}`).join('; ');

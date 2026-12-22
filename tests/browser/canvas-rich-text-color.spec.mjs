@@ -400,11 +400,25 @@ for (const mode of ['passage', 'libellé']) {
       await expect(palette).toHaveCount(0);
       await expect(button(formatPanel(page), 'Plus de couleurs')).toBeFocused();
       if (partial) await finishEditing(page);
-      await expect.poll(() => readPaintedInk(reader, '#abcdef')).toBe('');
+      await expect.poll(() => readPaintedInk(reader, '#29263d')).toBe(label.replace(/\s/gu, ''));
+      expect(await readPaintedInk(reader, '#abcdef')).toBe('');
       const [stored] = (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects;
       if (partial) expect(stored).not.toHaveProperty('textColor');
       else expect(stored.textColor).toBe('#29263d');
-      expect(formats.at(-1)?.label.runs?.some(run => run.color) ?? false).toBe(false);
+      if (partial) expect(formats.length).toBeGreaterThan(0);
+      expect((formats.at(-1)?.label.runs ?? []).some(run => run.color)).toBe(false);
+      if (partial) {
+        // Une couleur portée par toute la note ne doit pas reparaître sous le passage remis à l’origine.
+        await (await textFormat(page, 'Plus de couleurs')).click();
+        await button(palette, 'Appliquer ma couleur #345678').click();
+        await expect.poll(() => readPaintedInk(reader, '#345678')).toBe(label.replace(/\s/gu, ''));
+        await editFromMenu(page);
+        await selectPassage(field, label, 'guide');
+        await (await textFormat(page, 'Plus de couleurs')).click();
+        await button(palette, 'Couleur d’origine').click();
+        await finishEditing(page);
+        await expect.poll(() => readPaintedInk(reader, '#29263d')).toBe('guide');
+      }
     } finally { await readerContext.close(); }
   });
 }

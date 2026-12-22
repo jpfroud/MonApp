@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const toolbar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -32,6 +32,7 @@ async function setBackground(page, board, background) {
 async function open(page, id, object) {
   await page.goto(`/?board=${id}#object=${object.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   await expect(properties(page).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
 }
 

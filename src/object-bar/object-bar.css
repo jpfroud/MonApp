@@ -135,6 +135,7 @@
   .text-format { display: flex; width: 300px; max-width: calc(100vw - 16px); flex-wrap: wrap; justify-content: space-between; }
   .text-format > :not(.text-format__marks) { flex: 1 0 100%; }
   .text-format > .text-format__marks { flex: 0 0 auto; }
+  .text-format > * + * { margin-block-start: 4px; padding-block-start: 4px; }
 }
 .text-link { display: grid; width: 280px; gap: 10px; padding: 12px; }
 .text-link label { display: grid; gap: 5px; font-size: 12px; font-weight: 620; }

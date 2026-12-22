@@ -594,6 +594,9 @@ test('a concurrent plain edit keeps the formatted draft local until its author d
     await home.click();
     await expect(editor(page)).toHaveValue(original);
     await expect(page).toHaveURL(new RegExp(`board=${boardId}`));
+    // Saisir la poignée n’abandonne pas le brouillon en conflit.
+    await button(objectBar(page), 'Déplacer la note').click({ force: true });
+    await expect(editor(page)).toHaveValue(original);
     // La version a changé : son auteur abandonne le brouillon.
     await editor(page).press('Escape');
     await expect(editor(page)).toHaveCount(0);

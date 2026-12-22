@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, register, registerByApi, share, showObjectProperties } from './support.mjs';
+import { grantByApi, register, registerByApi, share, showObjectProperties, openBoardSearch } from './support.mjs';
 
 test('a board object stores a deliberate external link and its reader follows it in a separate tab', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -17,6 +17,7 @@ test('a board object stores a deliberate external link and its reader follows it
     await page.goto(boardUrl);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await share(page, email, 'viewer');
+    await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: /^Référence de chantier/ }).click();
     const actionSection = 'Étiquettes, liens et actions';
     const ownerProperties = await showObjectProperties(page, actionSection);

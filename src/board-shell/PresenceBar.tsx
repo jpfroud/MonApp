@@ -37,6 +37,7 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
   const shown = people.slice(0, limit);
   const more = total - shown.length;
   const person = shown.find(({ id }) => id === menu?.id);
+  if (menu && !person) setMenu(undefined);
   const onlineLabel = `${total} participants en ligne`;
   const closeMenu = useCallback((restoreFocus: boolean) => {
     if (restoreFocus) menu?.anchor.focus({ preventScroll: true });

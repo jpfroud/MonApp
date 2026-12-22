@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const select = (view, name) => view.getByRole('combobox', { name, exact: true });
@@ -100,6 +100,7 @@ test('an author saves both cases once and each reader plays the four combination
     for (const email of [readerEmail, otherEmail]) await grantByApi(page, setup.id, email, 'viewer');
     await openBoard(page, setup.id, '#object=' + setup.source.id);
     const group = inspector(page);
+    await showObjectProperties(page);
     await expect(group).toBeVisible();
     const before = await routing(page, setup);
     expect(before.branch).toEqual(setup.singleBranch);

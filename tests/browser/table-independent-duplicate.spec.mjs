@@ -296,7 +296,7 @@ test('duplicates a selection of grids atomically, retries a lost confirmation an
   } finally { try { await readerSocket?.close(); } finally { await viewerContext.close(); } }
 });
 
-test('a real grid drag during the opening properties panel keeps the intended pointer displacement', async ({ page }) => {
+test('a real grid drag leaves the properties closed and keeps the intended pointer displacement', async ({ page }) => {
   await registerByApi(page, 'Anne Déplacement précis');
   const grid = { id: randomUUID(), type: 'table', x: -170, y: -90, w: 340, h: 170,
     text: serializeTableText([['Projet', 'Coût'], ['Alpha', '2']]) };
