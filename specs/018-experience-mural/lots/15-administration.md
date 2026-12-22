@@ -15,6 +15,14 @@
 3. **Membres** : une vraie table avec recherche, tri, filtre par rôle, invitation, changement de rôle et retrait avec confirmation, qui dit ce que deviennent les contenus.
 4. Chaque rubrique existante garde toutes ses fonctions et ses refus. États vides, chargement, erreurs, clavier, 390 px.
 
+## Miniatures des tableaux chargés
+
+Demande du propriétaire, 22 décembre 2026 : « la miniature d’un tableau dans mural c’est ce qu’il y a dans le tableau en miniature, pas un dessin générique ». Le lot 10 le fait déjà (vu à 1440 px par la session parente). Reste un cas : au-delà de 1 200 objets, 4 Mo lus ou 6 Mo de dessin (`src/home/board-previews.ts`), la tuile reste un fond à points, comme un tableau vide.
+
+- Montrer une vraie miniature aussi pour ces tableaux : lecture allégée côté serveur, avec les mêmes droits que l’ouverture du tableau, et dessin simplifié des petits objets. Sans changement de schéma.
+- Vérifier les images importées, les zones, les connecteurs et les tracés dans la miniature, et sa mise à jour après une modification.
+- Aucun texte d’une note privée ni auteur anonyme dans cette réponse. Mesurer le coût avec 50 tableaux.
+
 ## À proposer, sans le développer
 
 Lister, avec ce que chaque point demande en droits ou en données, ce que Mural offre et qui manque ici. À examiner : plusieurs administrateurs, désactiver puis réactiver un compte, distinguer membres et invités, transférer les contenus d’une personne qui part, administrer plusieurs espaces ensemble. Le propriétaire choisit ensuite. La facturation est hors sujet.
