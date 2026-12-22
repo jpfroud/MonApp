@@ -133,3 +133,30 @@ test('un objet tourné, une forme et une note suivent le même geste ; verrouill
     await expect(editor(reader)).toHaveCount(0);
   } finally { await context.close(); }
 });
+
+test('double-clic sur une note écrite puis Tab : la note suivante s’ouvre, autant de fois que voulu', async ({ page }) => {
+  const note = { id: 'depart', type: 'sticky', x: -300, y: -80, w: 160, h: 160, text: 'Une idée', fontSize: 24, color: '#bde9e1' };
+  const { id, at } = await open(page, [note]);
+  const notes = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.sort((a, b) => a.x - b.x);
+  const texts = async () => (await notes()).map(object => object.text ?? '');
+  await page.mouse.dblclick(...at(-220, 0));
+  await expect(editor(page)).toBeFocused();
+  expect(['Une', 'idée']).toContain(await picked(page));
+  await page.keyboard.press('Tab');
+  await expect(editor(page)).toHaveValue('');
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.type('Deux');
+  // Le curseur n’a pas besoin d’être à la fin.
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Tab');
+  await expect(editor(page)).toHaveValue('');
+  await page.keyboard.type('Trois');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Une idée', 'Deux', 'Trois']);
+  for (const object of await notes()) expect(object).toMatchObject({ type: 'sticky', y: note.y, w: note.w, h: note.h, color: note.color });
+
+  // Échap rend la main au tableau : Tab n’ajoute alors plus rien.
+  await page.keyboard.press('Tab');
+  await expect(editor(page)).toHaveCount(0);
+  expect(await texts()).toHaveLength(3);
+});

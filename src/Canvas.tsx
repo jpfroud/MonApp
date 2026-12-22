@@ -8203,7 +8203,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>
         {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un nœud frère ou valide le nœud racine. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
-        {stickySequence && <span className="sr-only" id="sticky-editor-keys">En fin de note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab change le niveau. Maj et Tab permettent de sortir du champ.</span>}
+        {stickySequence && <span className="sr-only" id="sticky-editor-keys">Dans une note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab change le niveau. Maj et Tab permettent de sortir du champ.</span>}
         <textarea
           key={field.object.id}
           {...(!edit && { [restingField]: true, tabIndex: -1 })}
@@ -8328,9 +8328,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             }
             if (key === 'Tab' && !shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
               if (stickyContinuation.current) { event.preventDefault(); return; }
-              const { selectionStart, selectionEnd, readOnly } = event.currentTarget;
-              if (stickySequence && !readOnly && active?.value.trim()
-                && selectionStart === active.value.length && selectionEnd === selectionStart) {
+              if (stickySequence && !event.currentTarget.readOnly && active?.value.trim()) {
                 event.preventDefault();
                 if (!event.repeat) void saveAndContinueSticky();
                 return;
