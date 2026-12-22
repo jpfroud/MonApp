@@ -4,14 +4,16 @@ Demande du propriétaire (22 décembre 2026) : économiser le quota. Une session
 
 ## Session parente
 
-Elle coordonne et ne développe pas.
+Elle coordonne et ne développe pas. Un message du propriétaire passe avant tout le reste : corriger la fiche du lot concerné, ou en écrire une nouvelle.
 
 1. Lire le haut de `docs/plans/current.md` et le tableau des lots de `specs/018-experience-mural/tasks.md`. Ne pas ouvrir `src/App.tsx`, `src/Canvas.tsx` ni `server/store.mjs`.
-2. Ouvrir une sous-session par lot prêt, depuis la branche `codex/canevif-suite-v3`, titre `Canevif · lot NN · …`. Deux lots en parallèle au plus, jamais deux qui réécrivent la même partie de l’interface.
-3. La consigne tient en quelques lignes : le fichier du lot, cette page, et ce qui a changé depuis. Tout le reste est dans le dépôt.
-4. Au retour : vérifier le commit poussé, le résultat inscrit dans le fichier du lot et une capture ou un test au choix. Si le lot est bon, l’archiver ; sinon, renvoyer une correction précise à la même sous-session.
-5. Mettre à jour `docs/plans/current.md`, dire au propriétaire en deux ou trois phrases ce qu’il peut voir de nouveau, puis lancer le lot suivant.
-6. Quand son propre contexte dépasse environ 150 000 jetons : écrire l’état, ouvrir une nouvelle session parente avec la même consigne, et s’arrêter.
+2. S’abonner à la [PR nº 5](https://github.com/jpfroud/MonApp/pull/5) (`subscribe_pr_activity`). Une seule session à la fois en reçoit les événements.
+3. Ouvrir une sous-session par lot prêt avec `create_session` : `source_url` de ce dépôt, `source_revision` et `outcome_branch` à `codex/canevif-suite-v3`, titre `Canevif · lot NN · …`, sans `effort` ni `model`. Deux lots en parallèle au plus, jamais deux qui réécrivent la même partie de l’interface.
+4. La consigne tient en quelques lignes : le fichier du lot, cette page, l’identifiant de la session parente (`get_session` sans argument) et ce qui a changé depuis. Tout le reste est dans le dépôt.
+5. Terminer son tour. La sous-session rend compte par `send_message`. Une fin normale peut rester muette : prévoir un rappel `send_later` toutes les deux heures, puis lire `get_session` et le dernier résultat (`list_events`, `kinds: ["result"]`).
+6. Au retour : vérifier le commit poussé, le résultat inscrit dans le fichier du lot et une capture ou un test au choix. Si le lot est bon, archiver la sous-session (`archive_session`), le propriétaire l’a demandé ; sinon, lui renvoyer une correction précise.
+7. Mettre à jour `docs/plans/current.md` et l’état du lot, dire au propriétaire en deux ou trois phrases ce qu’il peut voir de nouveau, puis lancer le lot suivant.
+8. Quand son propre contexte dépasse environ 150 000 jetons : écrire l’état, se désabonner de la PR, ouvrir une nouvelle session parente avec la même consigne, et s’arrêter.
 
 ## Sous-session
 
@@ -21,6 +23,7 @@ Elle coordonne et ne développe pas.
 4. Remplir « Résultat » dans le fichier du lot : ce qui est fait, les contrôles réellement passés, les écarts qui restent. Cocher les tâches dans `tasks.md`.
 5. Intégrer `origin/codex/canevif-suite-v3`, pousser sur cette branche. La [PR nº 5](https://github.com/jpfroud/MonApp/pull/5) existe déjà : ne pas en ouvrir d’autre.
 6. Envoyer à la session parente un message de quinze lignes au plus : commit, fait, contrôles, écarts, questions.
+7. Au-delà d’environ 200 000 jetons de contexte, livrer ce qui est prêt, écrire ce qui reste dans le fichier du lot et rendre la main. Une nouvelle sous-session finira.
 
 ## Ce qui coûte
 

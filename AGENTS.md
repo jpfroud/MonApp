@@ -16,6 +16,7 @@
 | `docs/engineering/constitution.md` | Bootstrap, arbitrages techniques, exigences non négociables |
 | `docs/engineering/bootstrap.md` | Installation/mise à jour GStack et Spec Kit |
 | `docs/engineering/workflow.md` | Nouvelle fonctionnalité, bug, livraison, reprise |
+| `docs/engineering/cloud-sessions.md` | Toute session Claude Code : une sous-session par lot, sous une session parente légère |
 | `docs/engineering/ci-contract.md` | Configuration de CI, dépendances, tests, packaging |
 | `docs/engineering/profiles.md` | Choix explicite du niveau de rigueur |
 | `docs/engineering/reuse.md` | Capitalisation et évolution du socle |

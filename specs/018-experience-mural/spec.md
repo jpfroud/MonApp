@@ -73,6 +73,17 @@ Constat : écran et barre d’outils propres aux visiteurs.
 
 Attendu : même coquille et mêmes gestes que les membres, avec les seules commandes autorisées.
 
+## Retours de recette du propriétaire, toujours valables
+
+Donnés sur les versions précédentes, à titre d’exemples ; la vérification doit couvrir le reste d’elle-même.
+
+- Déplacement sans clignotement. Double-clic sur le fond : un post-it. Molette : zoom.
+- Texte centré qui remplit le post-it. Poignées et curseurs de redimensionnement clairs.
+- La taille du dernier objet créé est reprise pour le suivant.
+- Clic droit riche. Barre directe : couleur, taille automatique ou manuelle, police, gras, italique, soulignement, listes, lien, verrou, déplacement.
+- Volet droit compact, outils faciles à atteindre.
+- Invités sans compte, connexion unique OIDC générique et mise à jour sans interruption doivent continuer de fonctionner.
+
 ## Fonctions propres à Canevif
 
 Appels, enregistrement, Kanban, chronologie, prototypes, cartes, documents, code, graphiques et importations restent disponibles. Elles se rangent dans les panneaux d’outils, le menu du tableau et la palette Actions, sans occuper la barre principale.
