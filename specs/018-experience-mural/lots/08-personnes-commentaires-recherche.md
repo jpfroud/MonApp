@@ -55,6 +55,12 @@
 | Un post-it révélé sans auteur garde ses nombres, sans aucun nom | Nommer comme ailleurs | Dans un petit groupe, la seule personne absente des réactions serait celle qui a écrit | `anonymousNote` dans `server/sticky-reactions.mjs` |
 | Une personne partie, suspendue ou devenue lectrice est comptée, pas nommée | Nommer tous ceux qui ont réagi | Elle ne pourrait plus retirer sa réaction | Jointure `board_members` de la requête `names`, même fichier |
 | Les visiteurs ne sont ni rassemblés ni comptés ici | Les inclure | Leur canal est à part et son option reste fermée | Lot 11 |
+| Rechercher : un choix par famille, les familles se combinent, un second clic enlève | Plusieurs choix dans une famille | Le nombre affiché est celui des objets que ce choix montre à lui seul | `BoardSearch` et `findObjects` dans `search-filters.ts` |
+| Entrée sur un résultat unique le montre et garde Rechercher ouvert ; sur un écran étroit, le volet se ferme sur lui | Ouvrir Propriétés, comme avant | Mural amène la vue sur l’objet et laisse chercher | `enterOutlineResult` dans `App.tsx` : passer `'properties'` à `selectAndCenter` |
+| Les nombres suivent le type choisi, pas le texte saisi | Les recalculer à chaque lettre | On lit ce que le tableau contient avant de filtrer ; la saisie reste fluide | Passer `outlineObjects` aux calculs de `SearchPanel` |
+| « Dernière modification par » disparaît tant qu’aucun auteur n’est connu, et pendant une manche privée | Montrer « Attribution indisponible » seule | Une famille sans vrai choix n’aide pas ; rien ne se déduit d’un nombre | `editorChoices` dans `search-filters.ts` |
+| « Remplacer » réécrit toutes les occurrences du résultat montré, puis passe au suivant ; il montre d’abord le premier | Réécrire le premier résultat sans le montrer | Rien ne change sans avoir été vu | `replaceMatchingText` dans `App.tsx` |
+| « Vérifier l’accessibilité » quitte Rechercher et reste dans Options › Affichage | Garder les deux entrées | Mural n’a que la recherche dans ce volet | Remettre le bouton dans `SearchPanel` |
 
 ## Résultat
 

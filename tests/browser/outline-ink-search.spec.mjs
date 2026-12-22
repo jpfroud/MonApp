@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, searchChoice, searchFamily } from './support.mjs';
 
 const exact = { exact: true };
 const button = (where, name) => where.getByRole('button', { name, ...exact });
@@ -19,10 +19,14 @@ async function openSearch(page, boardId) {
   await page.bringToFront();
   await page.getByTestId('board-canvas').press('ControlOrMeta+f');
   const outline = page.getByRole('complementary', { name: 'Rechercher', ...exact });
-  await button(outline, 'Filtres').click();
-  await outline.getByRole('combobox', { name: 'Partie colorée', ...exact }).selectOption('ink');
+  const ink = outline.getByRole('radio', { name: 'Encre', ...exact });
+  await ink.click();
+  await expect(ink).toBeChecked();
   return outline;
 }
+const color = (outline, value) => searchChoice(outline, 'Couleur', value);
+/** Couleurs montrées, sans leur nombre d’objets. */
+const shownColors = outline => searchFamily(outline, 'Couleur').locator('button[aria-pressed]');
 
 test('text color search counts visible rich ranges once, inherited ink and confirmed changes', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -49,28 +53,19 @@ test('text color search counts visible rich ranges once, inherited ink and confi
     const { board } = await imported.json();
     await grantByApi(page, board.id, email, 'viewer');
     const outline = await openSearch(reader, board.id);
-    const ink = outline.getByRole('combobox', { name: 'Couleur du texte', ...exact });
-    const option = color => ink.locator(`option[value="${color}"]`);
     const rows = outline.locator('.outline-list li');
-    await expect(option('#ff0000')).toHaveText('#ff0000 · 2');
-    await expect(option('#112233')).toHaveText('#112233 · 1');
-    await expect(option('#232323')).toHaveCount(0);
-    await expect(option('#00ff00')).toHaveCount(0);
-    await expect(option('rgba(255,0,0,0)')).toHaveCount(0);
-    await expect(option('rgb(255 0 0 / 0%)')).toHaveCount(0);
-    await expect(option('#29263d')).toHaveCount(1);
-    await expect(option('#123456')).toHaveText('#123456 · 1');
-    await ink.selectOption('#ff0000');
+    await expect(color(outline, '#ff0000')).toHaveAccessibleName('#ff0000, 2 objets');
+    // Ni #232323, recouvert en entier, ni un titre masqué, un texte vide ou une encre transparente.
+    await expect(shownColors(outline)).toHaveCount(5);
+    for (const value of ['#112233', '#0000ff', '#29263d', '#123456']) await expect(color(outline, value)).toHaveAccessibleName(`${value}, 1 objet`);
+    await color(outline, '#ff0000').click();
     await expect(rows).toHaveCount(2);
     await expect(rows.filter({ hasText: full.text })).toHaveCount(1);
-    await button(outline, 'Filtres').click();
-    await expect(rows).toHaveCount(2);
-    await expect(outline.getByRole('list', { name: 'Filtres actifs', ...exact })).toContainText('Texte #ff0000');
-    await button(outline, 'Filtres').click();
-    const type = outline.getByRole('combobox', { name: 'Type d’objet', ...exact });
-    await type.selectOption('text');
+    await expect(color(outline, '#ff0000')).toHaveAttribute('aria-pressed', 'true');
+    await searchChoice(outline, 'Type', 'Textes').click();
     await expect(rows).toHaveCount(0);
-    await ink.selectOption('#0000ff');
+    await expect(color(outline, '#ff0000')).toHaveAccessibleName('#ff0000, 0 objet');
+    await color(outline, '#0000ff').click();
     await expect(rows.first()).toContainText(paragraph.text);
     const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
     live = connectBoard(baseURL, board.id, `${session.name}=${session.value}`);
@@ -79,9 +74,9 @@ test('text color search counts visible rich ranges once, inherited ink and confi
     const op = { id: randomUUID(), kind: 'update', objectId: paragraph.id, patch: { textColor: '#00aa88' } };
     live.send({ type: 'op', draftScope, op });
     expect((await live.next(frame => frame.op?.id === op.id || frame.opId === op.id)).revision).toBe(revision + 1);
-    await expect(option('#0000ff')).toHaveText('#0000ff · 0');
+    await expect(color(outline, '#0000ff')).toHaveAccessibleName('#0000ff, 0 objet');
     await expect(rows).toHaveCount(0);
-    await ink.selectOption('#00aa88');
+    await color(outline, '#00aa88').click();
     await expect(rows.first()).toContainText(paragraph.text);
   } finally { await Promise.all([live?.close(), context.close()]); }
 });
@@ -115,13 +110,11 @@ test('linked rich ink and inherited paragraph ink follow their current permissio
     } });
     expect(copied.status()).toBe(201);
     const outline = await openSearch(reader, target.id);
-    const ink = outline.getByRole('combobox', { name: 'Couleur du texte', ...exact });
-    const option = color => ink.locator(`option[value="${color}"]`);
-    await expect(option('#bbaacc')).toHaveText('#bbaacc · 1');
-    await expect(option('#29263d')).toHaveCount(1);
+    await expect(color(outline, '#bbaacc')).toHaveAccessibleName('#bbaacc, 1 objet');
+    await expect(color(outline, '#29263d')).toHaveCount(1);
     expect((await page.request.patch(`${targetPath}/appearance`, { headers, data: { background: 'night', draftScope: scope } })).ok()).toBe(true);
-    await expect(option('#f2f6fc')).toHaveCount(1);
-    await expect(option('#29263d')).toHaveCount(0);
+    await expect(color(outline, '#f2f6fc')).toHaveCount(1);
+    await expect(color(outline, '#29263d')).toHaveCount(0);
     await page.goto(`/?board=${target.id}#object=${label.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await page.bringToFront();
@@ -129,10 +122,10 @@ test('linked rich ink and inherited paragraph ink follow their current permissio
     await bar.getByRole('button', { name: 'Arrière-plan du texte', ...exact }).click();
     await bar.getByRole('button', { name: 'Appliquer la couleur Menthe', ...exact }).click();
     await reader.bringToFront();
-    await expect(option('#29263d')).toHaveCount(1);
-    await expect(option('#f2f6fc')).toHaveCount(0);
+    await expect(color(outline, '#29263d')).toHaveCount(1);
+    await expect(color(outline, '#f2f6fc')).toHaveCount(0);
     expect((await page.request.delete(`/api/boards/${source.id}/share?email=${encodeURIComponent(email)}`)).ok()).toBe(true);
-    await expect(option('#bbaacc')).toHaveCount(0, { timeout: 20_000 });
+    await expect(color(outline, '#bbaacc')).toHaveCount(0, { timeout: 20_000 });
   } finally { await context.close(); }
 });
 
@@ -150,20 +143,21 @@ test('color catalogue remains bounded and the exact color can be selected beyond
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
   const outline = await openSearch(page, board.id);
-  const ink = outline.getByRole('combobox', { name: 'Couleur du texte', ...exact });
-  await expect(ink.locator('option')).toHaveCount(202);
-  const color = colorAt(299);
-  await expect(ink.locator(`option[value="${color}"]`)).toHaveCount(0);
-  await ink.selectOption('action:manual');
-  const input = outline.getByRole('textbox', { name: 'Couleur exacte', ...exact });
-  await expect(input).toBeFocused();
-  await input.fill(color);
-  await expect(ink.locator(`option[value="${color}"]`)).toHaveText(`${color} · 1`);
+  const colors = searchFamily(outline, 'Couleur');
+  await expect(shownColors(outline)).toHaveCount(14);
+  await button(colors, 'Voir tout').click();
+  await expect(shownColors(outline)).toHaveCount(200);
+  const last = colorAt(299);
+  await expect(color(outline, last)).toHaveCount(0);
+  const find = colors.getByRole('searchbox', { name: 'Chercher une couleur', ...exact });
+  await find.fill(last);
+  await expect(shownColors(outline)).toHaveCount(1);
+  await expect(color(outline, last)).toHaveAccessibleName(`${last}, 1 objet`);
+  await color(outline, last).click();
   await expect(outline.locator('.outline-list li')).toHaveCount(1);
-  await ink.selectOption(color);
-  await expect(input).toHaveCount(0);
-  await expect(ink).toHaveValue(color);
-  await expect(ink.locator('option')).toHaveCount(202);
+  await find.fill('');
+  await expect(shownColors(outline)).toHaveCount(200);
+  await expect(color(outline, last)).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('plain replacement skips rich labels and searches actual table cells', async ({ page }) => {
@@ -184,11 +178,11 @@ test('plain replacement skips rich labels and searches actual table cells', asyn
   await query.fill('monapp-table/1');
   await expect(outline.locator('.outline-list li')).toHaveCount(0);
   await query.fill('A remplacer');
-  await outline.getByRole('combobox', { name: 'Couleur du texte', ...exact }).selectOption('#ff0000');
+  await color(outline, '#ff0000').click();
   await expect(outline.locator('.outline-list li')).toHaveCount(2);
   await button(outline, 'Remplacer du texte').click();
   await outline.getByRole('textbox', { name: 'Remplacer par', ...exact }).fill('Corrigé');
-  await expect(outline.getByText('1 résultat(s) en lecture seule.', exact)).toBeVisible();
+  await expect(outline.getByText('1 résultat en lecture seule.', exact)).toBeVisible();
   await button(outline, 'Tout remplacer').click();
   await expect(outline.locator('.outline-list li')).toHaveCount(1);
   const snapshot = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects;

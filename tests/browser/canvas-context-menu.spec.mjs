@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { armTool, contextCommand, createBoardByApi, expectBoardFocused, expectedDownloadFilename, grantByApi, openBoardHistory, openBoardSearch, registerByApi, showObjectProperties, undoReady } from './support.mjs';
+import { armTool, contextCommand, createBoardByApi, expectBoardFocused, expectedDownloadFilename, grantByApi, openBoardHistory, openBoardSearch, registerByApi, searchChoice, showObjectProperties, undoReady } from './support.mjs';
 
 const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
 const objectActions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -1821,9 +1821,9 @@ test('a reader returns to the canvas from the outline and pans without writing',
     await expect(search).toBeFocused();
     await search.press('Alt+Equal');
     await expect(search).toBeFocused();
-    const filters = reader.getByRole('button', { name: 'Filtres', exact: true });
-    await filters.focus();
-    await filters.press('Alt+Equal');
+    const filter = searchChoice(reader, 'Type', 'Formes');
+    await filter.focus();
+    await filter.press('Alt+Equal');
     await expect(canvas).toBeFocused();
     await openShortcuts(reader);
     const shortcutsDialog = reader.getByRole('dialog', { name: 'Raccourcis clavier', exact: true });
