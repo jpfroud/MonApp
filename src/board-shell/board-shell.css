@@ -281,7 +281,10 @@
   .board-header { gap: 6px; }
   .board-title button { max-width: 26vw; }
   .board-title:not(:has(button)) { max-width: 30vw; }
-  .board-identity > :is(.board-access-mode, .board-status, .board-classification), .bar-wide { display: none; }
+  .board-identity > :is(.board-status, .board-classification), .bar-wide { display: none; }
+  /* Sans outils ni annulation, la barre d’un lecteur a la place de rappeler son accès. */
+  .board-access-mode { margin-inline: 0; padding: 2px 6px; }
+  .board-identity:has(.board-access-mode) .board-bar__divider { display: none; }
   .board-actions .bar-button--share { padding-inline: 10px; }
   .board-actions .bar-button--share .bar-button__text { display: none; }
   .board-tools { inset: auto var(--shell-gap) calc(var(--shell-gap) + env(safe-area-inset-bottom)); flex-direction: column-reverse; align-items: center; gap: 8px; }
@@ -297,6 +300,9 @@
 }
 @media (max-width: 420px) {
   .board-app { --tool-size: 38px; }
+  .board-identity:has(.board-access-mode) { gap: 0; }
+  .board-identity:has(.board-access-mode) .board-title { min-width: 0; max-width: 20vw; padding-inline: 6px 0; }
+  .board-identity:has(.board-access-mode) .connection-status { flex: none; }
   .board-identity .bar-narrow-hidden { display: none; }
 }
 

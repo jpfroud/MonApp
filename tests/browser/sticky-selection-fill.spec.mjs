@@ -127,7 +127,7 @@ test('one palette changes compatible notes together and restores their exact mix
   const canvas = page.getByTestId('board-canvas');
   const palette = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
   const lilac = button(palette, 'Appliquer la couleur Lilas');
-  const mixed = 'Les post-it sélectionnés ont des couleurs de fond différentes.';
+  const mixed = 'Plusieurs couleurs sont sélectionnées.';
   async function pick(object, add = false) {
     const box = await canvas.boundingBox();
     const position = {
@@ -142,7 +142,7 @@ test('one palette changes compatible notes together and restores their exact mix
   await pick(first);
   await pick(other, true);
   const colors = button(palette, 'Couleur des post-it');
-  await expect(palette).toHaveAttribute('aria-description', mixed);
+  await expect(colors).toHaveAccessibleDescription(mixed);
   await colors.press('Enter');
   await expect(palette.getByRole('button', { name: /^Appliquer la couleur /u, pressed: true })).toHaveCount(0);
   await lilac.press('Enter');
@@ -151,23 +151,23 @@ test('one palette changes compatible notes together and restores their exact mix
   await colors.click();
   await expect(lilac).toHaveAttribute('aria-pressed', 'true');
   await button(palette, 'Couleur personnalisée').click();
-  await palette.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#335577');
+  const hexField = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
+  await hexField.fill('#335577');
   holdCustom = true;
-  await button(palette, 'Appliquer').click();
+  await button(palette, 'Ajouter').click();
   await expect.poll(() => heldOperations).toBe(2);
-  await expect(colors).toBeDisabled();
+  await expect(hexField).toHaveCount(0);
   await expect(colors).toBeFocused();
   holdCustom = false;
   heldReceipts.forEach(deliver => deliver());
-  await expect(colors).toBeEnabled();
-  await expect(colors).toHaveAccessibleDescription('Couleur personnalisée.');
+  await expect(colors).toHaveAccessibleDescription('Couleur actuelle #335577.');
   await expect.poll(scene).toEqual(fills('#335577', 4));
   const undo = button(page, 'Annuler (Ctrl+Z)');
   await undo.click();
   await expect.poll(scene).toEqual(fills('#d8d2fc', 6));
   await undo.click();
   await expect.poll(scene).toEqual({ revision: before.revision + 8, objects: before.objects });
-  await expect(palette).toHaveAttribute('aria-description', mixed);
+  await expect(colors).toHaveAccessibleDescription(mixed);
   const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
   await redo.click();
   await expect.poll(scene).toEqual(fills('#d8d2fc', 10));

@@ -32,7 +32,8 @@ test('a rotated sticky keeps its sketch, editable text and handle geometry', asy
   const readNote = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(item => item.id === note.id);
   await page.goto(`/?board=${board.id}#object=${note.id}`);
   const surface = page.getByTestId('board-canvas');
-  await button(page, 'Plus d’actions pour la note').press('Enter');
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toBeVisible();
+  await surface.press('Shift+F10');
   const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
   await (await contextCommand(menu, 'Rotation du post-it')).press('Enter');
   const angle = page.getByRole('dialog', { name: 'Rotation du post-it' }).getByLabel('Angle en degrés');
@@ -96,14 +97,22 @@ test('a keyboard command rotates a shape for both roles and preserves it in SVG 
     await Promise.all([watchCanvas(page), watchCanvas(reader)]);
     const url = `/?board=${board.id}#object=${shape.id}`;
     await Promise.all([page.goto(url), reader.goto(url)]);
-    const command = tab => button(tab, 'Rotation de la forme');
+    const selection = tab => tab.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    const command = async tab => {
+      await expect(async () => {
+        await tab.getByTestId('board-canvas').press('Shift+F10');
+        await expect(selection(tab)).toBeVisible({ timeout: 1000 });
+      }).toPass();
+      return contextCommand(selection(tab), 'Rotation de la forme');
+    };
     const painting = tab => tab.evaluate(() => window.__rotationPaint);
     const readShape = async () => (await (await reader.request.get(`/api/boards/${board.id}`)).json()).objects
       .find(object => object.id === shape.id);
-    await expect(command(page)).toBeVisible();
-    await expect(command(reader)).toHaveCount(0);
+    const rotate = await command(page);
+    await expect(rotate).toBeVisible();
+    await expect(await command(reader)).toHaveCount(0);
     await expect.poll(async () => (await painting(reader))?.b).toBe(0);
-    await command(page).press('Enter');
+    await rotate.press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Rotation de la forme' });
     const input = dialog.getByLabel('Angle en degrés');
     await expect(input).toBeFocused();
@@ -125,9 +134,13 @@ test('a keyboard command rotates a shape for both roles and preserves it in SVG 
     });
     const corner = bodyPoint(shape.x + 23, shape.y + shape.h / 2);
     await page.mouse.click(frame.x + 20, frame.y + frame.height - 70);
-    await expect(command(page)).toHaveCount(0);
+    const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    await expect(toolbar).toHaveCount(0);
     await page.mouse.click(frame.x + corner.x, frame.y + corner.y);
-    await expect(command(page)).toBeVisible();
+    await expect(toolbar).toBeVisible();
+    await expect(await command(page)).toBeVisible();
+    for (let level = 0; level < 2; level++) await page.keyboard.press('Escape');
+    await expect(selection(page)).toHaveCount(0);
     await page.screenshot({ path: testInfo.outputPath('rotation-rectangle.png') });
 
     const download = async name => {

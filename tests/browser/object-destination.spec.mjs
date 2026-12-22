@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, register, registerByApi, share, showObjectProperties, openBoardSearch } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, register, registerByApi, share, showObjectProperties, openBoardSearch } from './support.mjs';
 
 test('a board object stores a deliberate external link and its reader follows it in a separate tab', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -166,14 +166,27 @@ test('native text and shape offer their associated link directly with concurrent
       await expect(actor.locator('#connection-status')).toContainText('En direct');
     };
     await Promise.all([view(page, text), view(editor, text), view(reader, text)]);
-    const add = 'Ajouter un lien associé', modify = 'Modifier le lien associé';
-    const control = (actor, label) => actor.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }).getByRole('button', { name: label, exact: true });
+    const add = 'Lien associé', modify = 'Modifier le lien associé';
+    // La commande vit dans le menu de la sélection, sous « Ajouter du contenu ».
+    const menu = actor => actor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    const openMenu = async actor => {
+      await actor.getByTestId('board-canvas').press('Shift+F10');
+      await expect(menu(actor)).toBeVisible();
+    };
+    const offers = async (actor, label, count = 1) => {
+      await openMenu(actor);
+      await expect(await contextCommand(menu(actor), label)).toHaveCount(count);
+      await actor.keyboard.press('Escape');
+      if (await menu(actor).count()) await actor.keyboard.press('Escape');
+      await expect(menu(actor)).toHaveCount(0);
+    };
+    const edit = async (actor, label) => { await openMenu(actor); await chooseContextCommand(menu(actor), label); };
     const dialog = actor => actor.getByRole('dialog', { name: 'Lien associé à l’objet', exact: true });
     const input = actor => dialog(actor).getByRole('textbox', { name: 'Lien associé', exact: true });
     const save = actor => dialog(actor).getByRole('button', { name: 'Enregistrer le lien', exact: true });
     const persisted = async object => (await (await page.request.get(path)).json()).objects.find(item => item.id === object.id)?.linkUrl;
-    await expect(control(reader, add)).toHaveCount(0);
-    await control(page, add).click();
+    await offers(reader, add, 0);
+    await edit(page, add);
     await expect(input(page)).toBeFocused();
     await input(page).fill('javascript:alert(1)');
     await save(page).click();
@@ -182,11 +195,11 @@ test('native text and shape offer their associated link directly with concurrent
     await input(page).fill(first);
     await save(page).click();
     await expect.poll(() => persisted(text)).toBe(first);
-    await expect(control(page, modify)).toBeVisible();
-    await expect(control(editor, modify)).toBeVisible();
-    await control(page, modify).click();
+    await offers(page, modify);
+    await offers(editor, modify);
+    await edit(page, modify);
     await input(page).fill('https://links.example.test/brouillon');
-    await control(editor, modify).click();
+    await edit(editor, modify);
     const remote = 'https://links.example.test/concurrent';
     await input(editor).fill(remote);
     await save(editor).click();
@@ -199,15 +212,15 @@ test('native text and shape offer their associated link directly with concurrent
     await expect(page.getByTestId('board-canvas')).toBeFocused();
 
     await Promise.all([view(page, shape), view(editor, shape), view(reader, shape)]);
-    await expect(control(reader, add)).toHaveCount(0);
-    await control(page, add).click();
+    await offers(reader, add, 0);
+    await edit(page, add);
     await input(page).fill(first);
     await save(page).click();
     await expect.poll(() => persisted(shape)).toBe(first);
     await page.getByTestId('board-canvas').press('Control+z');
     await expect.poll(() => persisted(shape)).toBeNull();
-    await expect(control(page, add)).toBeVisible();
-    await control(page, add).click();
+    await offers(page, add);
+    await edit(page, add);
     await input(page).fill(first);
     await editor.getByTestId('board-canvas').press('Delete');
     await expect(dialog(page)).toBeHidden();
@@ -245,8 +258,8 @@ test('a resynchronized board closes a link draft after a removal and restoration
     await Promise.all([page.goto(url), editor.goto(url)]);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await expect(editor.locator('#connection-status')).toContainText('En direct');
-    await page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })
-      .getByRole('button', { name: 'Ajouter un lien associé', exact: true }).click();
+    await page.getByTestId('board-canvas').press('Shift+F10');
+    await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Lien associé');
     const dialog = page.getByRole('dialog', { name: 'Lien associé à l’objet', exact: true });
     await dialog.getByRole('textbox', { name: 'Lien associé' }).fill('https://links.example.test/brouillon');
     const read = async () => (await (await page.request.get(path)).json());

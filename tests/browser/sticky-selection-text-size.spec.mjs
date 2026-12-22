@@ -57,17 +57,25 @@ async function openSelection(page) {
 
   const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
   const size = toolbar.getByRole('spinbutton', { name: 'Taille du texte des post-it sélectionnés', exact: true });
-  const auto = button(toolbar, 'Ajuster automatiquement la taille du texte');
+  // « Auto » est le premier choix de la liste des tailles.
+  const auto = toolbar.getByRole('menuitemradio', { name: 'Ajuster automatiquement la taille du texte', exact: true });
+  async function expectAuto(checked) {
+    await size.click();
+    await expect(auto).toHaveAttribute('aria-checked', String(checked));
+    await page.keyboard.press('Escape');
+    await expect(auto).toHaveCount(0);
+  }
   const undo = button(page, 'Annuler (Ctrl+Z)');
-  return { pick, first, second, before, undo, canvas, scene, toolbar, size, auto, writes };
+  return { pick, first, second, before, undo, canvas, scene, toolbar, size, auto, expectAuto, writes };
 }
 
 test('sticky typography reports mixed styles, aligns text separately and undoes the entire selection', async ({ page }) => {
   const { pick, first, second, before, undo, canvas, scene, toolbar, writes } = await openSelection(page);
   await pick(first);
   await pick(second, true);
-  const bold = button(toolbar, 'Mettre la sélection en gras');
-  const italic = button(toolbar, 'Mettre la sélection en italique');
+  const bold = button(toolbar, 'Gras');
+  const format = button(toolbar, 'Format du texte');
+  const italic = button(toolbar.getByRole('group', { name: 'Format du texte', exact: true }), 'Italique');
   const align = button(toolbar, 'Alignement du texte');
   const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
   const menu = page.getByRole('menu', { name: 'Alignement du texte', exact: true });
@@ -75,7 +83,10 @@ test('sticky typography reports mixed styles, aligns text separately and undoes 
   const expected = (delta, patch = {}) => ({ revision: before.revision + delta,
     objects: before.objects.map(source => ({ ...source, ...patch })) });
   await expect(bold).toHaveAttribute('aria-pressed', 'mixed');
+  await format.press('Enter');
   await expect(italic).toHaveAttribute('aria-pressed', 'mixed');
+  await page.keyboard.press('Escape');
+  await expect(format).toBeFocused();
   await bold.press('Enter');
   await expect.poll(scene).toEqual(expected(2, { fontWeight: 'bold' }));
   await expect(bold).toHaveAttribute('aria-pressed', 'true');
@@ -87,6 +98,7 @@ test('sticky typography reports mixed styles, aligns text separately and undoes 
   await undo.click();
   await expect.poll(scene).toEqual(expected(8));
   await expect(bold).toHaveAttribute('aria-pressed', 'mixed');
+  await format.click();
   await italic.click();
   await expect.poll(scene).toEqual(expected(10, { fontStyle: 'italic' }));
   await undo.click();
@@ -99,9 +111,9 @@ test('sticky typography reports mixed styles, aligns text separately and undoes 
   await option('Aligner le texte à droite').press('Enter');
   await expect.poll(scene).toEqual(expected(16, { fontStyle: 'italic', textAlign: 'right' }));
   await expect(align).toBeFocused();
-  await canvas.press('Shift+F10');
-  await page.getByRole('menuitem', { name: 'Alignement du texte', exact: true }).click();
+  await align.press('Enter');
   await expect(option('Aligner le texte à droite')).toHaveAttribute('aria-checked', 'true');
+  // Le choix déjà en place ne réécrit rien.
   await option('Aligner le texte à droite').click();
   await undo.click();
   await expect.poll(scene).toEqual(expected(18, { fontStyle: 'italic' }));
@@ -117,7 +129,7 @@ test('a remote style change during a pointer press cannot reverse the intended b
   const { pick, first, second, before, canvas, scene, toolbar, writes } = await openSelection(page);
   await pick(first);
   await pick(second, true);
-  const bold = button(toolbar, 'Mettre la sélection en gras');
+  const bold = button(toolbar, 'Gras');
   await expect(bold).toHaveAttribute('aria-pressed', 'mixed');
   const other = await page.context().newPage();
   try {
@@ -128,7 +140,7 @@ test('a remote style change during a pointer press cannot reverse the intended b
     const remoteCanvas = other.getByTestId('board-canvas');
     const box = await remoteCanvas.boundingBox();
     await remoteCanvas.click({ position: { x: box.width / 2 + second.x + second.w / 2, y: box.height / 2 + second.y + second.h / 2 } });
-    const remoteBold = button(other, 'Mettre la sélection en gras');
+    const remoteBold = button(other, 'Gras');
     await expect(remoteBold).toHaveAttribute('aria-pressed', 'false');
     await page.bringToFront();
     await bold.hover();
@@ -145,7 +157,7 @@ test('a remote style change during a pointer press cannot reverse the intended b
 });
 
 test('changes selected sticky text sizes together and restores their mixed automatic and fixed sizes on undo', async ({ page }) => {
-  const { pick, first, second, before, undo, scene, size, auto, writes } = await openSelection(page);
+  const { pick, first, second, before, undo, scene, size, auto, expectAuto, writes } = await openSelection(page);
   await page.evaluate(() => {
     window.toolbarVisibilityTransitions = 0;
     document.addEventListener('transitionrun', event => {
@@ -164,25 +176,28 @@ test('changes selected sticky text sizes together and restores their mixed autom
   await pick(first);
   const singleSize = page.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
   await expect(singleSize).toHaveValue('');
-  await expect(singleSize).toHaveAttribute('placeholder', /^\d+$/u);
-  await expect(button(page, 'Ajuster automatiquement la taille du texte')).toHaveAttribute('aria-pressed', 'true');
+  await expect(singleSize).toHaveAttribute('placeholder', 'Auto');
+  await singleSize.click();
+  await expect(page.getByRole('menuitemradio', { name: 'Ajuster automatiquement la taille du texte', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
   await pick(second, true);
   await expect(size).toHaveValue('');
-  await expect(size).toHaveAttribute('placeholder', 'Mixte');
-  await expect(auto).toHaveAttribute('aria-pressed', 'false');
+  await expect(size).toHaveAttribute('placeholder', '–');
+  await expectAuto(false);
   await expect(undo).toBeDisabled();
 
   await size.fill('42');
   await size.press('Enter');
   await expect.poll(scene).toEqual(sizes(42, 2));
   await expect(size).toHaveValue('42');
-  await expect(auto).toHaveAttribute('aria-pressed', 'false');
+  await expectAuto(false);
 
+  await size.click();
   await auto.click();
   await expect.poll(scene).toEqual(sizes(null, 4));
   await expect(size).toHaveValue('');
   await expect(size).toHaveAttribute('placeholder', 'Auto');
-  await expect(auto).toHaveAttribute('aria-pressed', 'true');
+  await expectAuto(true);
 
   await undo.click();
   await expect.poll(scene).toEqual(sizes(42, 6));
@@ -190,7 +205,7 @@ test('changes selected sticky text sizes together and restores their mixed autom
   await undo.click();
   await expect.poll(scene).toEqual({ revision: before.revision + 8, objects: before.objects });
   await expect(size).toHaveValue('');
-  await expect(size).toHaveAttribute('placeholder', 'Mixte');
+  await expect(size).toHaveAttribute('placeholder', '–');
 
   // A delayed visibility transition on the input can blur it after typing and before Enter in WebKit.
   expect(await page.evaluate(() => window.toolbarVisibilityTransitions)).toBe(0);
@@ -217,8 +232,8 @@ test('reducing the text on a densely filled note never increases its automatic s
   await page.goto('/?board=' + board.id + '#object=' + note.id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const size = page.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
-  await expect(size).toHaveAttribute('placeholder', /^[4-7]$/u);
-  await expect(button(page, 'Réduire la taille du texte')).toBeDisabled();
+  await expect(size).toHaveAttribute('placeholder', 'Auto');
+  await expect(button(page, 'Réduire la taille du texte')).toHaveAttribute('aria-disabled', 'true');
   await button(page, 'Augmenter la taille du texte').click();
   await expect(size).toHaveValue('8');
 });

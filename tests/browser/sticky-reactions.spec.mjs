@@ -218,7 +218,8 @@ test('the compact selection picker stays near the trigger and supports touch, ou
     await expect(love).toHaveAttribute('aria-pressed', 'true');
     await love.tap();
     await expect(panel.getByRole('status')).toHaveText('0 réactions');
-    await panel.getByRole('button', { name: 'Fermer' }).tap();
+    // Le panneau de la barre n’a pas de croix : son bouton le referme.
+    await trigger.tap();
     await expect(panel).toHaveCount(0);
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
   } finally { await context.close(); }

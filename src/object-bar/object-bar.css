@@ -193,11 +193,19 @@
 
 @media (pointer: coarse), (max-width: 839px) {
   .object-bar__button { min-width: 44px; height: 44px; }
-  .object-bar__button--split { min-width: 34px; }
+  /* Deux cibles voisines sans recouvrement : le doigt ne doit pas hésiter entre le verrou et ses options. */
+  .object-bar__button:not(.object-bar__button--split) + .object-bar__button--split { margin-inline-start: -2px; }
   .tag-picker__option { min-height: 44px; }
   .object-bar__size .object-bar__button { min-width: 38px; }
   .object-bar__size-field { height: 40px; }
   .object-bar__choice, .text-format__font { min-height: 44px; }
+}
+
+/* Écran étroit : un libellé long passe à la ligne et le raccourci, sans clavier, lui laisse la place. */
+@media (max-width: 599px) {
+  .object-bar__menu { max-width: calc(100vw - 16px); }
+  .object-bar__choice { white-space: normal; }
+  .object-bar__choice kbd { display: none; }
 }
 
 .table-fill-scope {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { contextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -76,8 +76,16 @@ test('the rotation handle previews locally, survives a delayed receipt and cance
       await expect.poll(async () => (await paint(owner))?.angle).toBe(0);
       await expect.poll(async () => (await paint(page))?.angle).toBe(0);
       const baseRevision = (await readScene()).revision;
-      const toolbarRotation = button(page, 'Rotation de la forme');
-      await expect(toolbarRotation).toBeVisible();
+      const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+      await expect(toolbar).toBeVisible();
+      const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+      const expectCommand = async available => {
+        await page.getByTestId('board-canvas').press('Shift+F10');
+        await expect(await contextCommand(menu, 'Rotation de la forme')).toHaveCount(available ? 1 : 0);
+        for (let level = 0; level < 2; level++) await page.keyboard.press('Escape');
+        await expect(menu).toHaveCount(0);
+      };
+      await expectCommand(true);
       const surface = page.getByTestId('board-canvas');
       const { x, y } = await surface.boundingBox();
       const transform = await paint(page);
@@ -87,7 +95,7 @@ test('the rotation handle previews locally, survives a delayed receipt and cance
       const handle = project(transform, { x: shape.x - 18 / zoom, y: shape.y + shape.h + 18 / zoom });
       const drag = async degrees => {
         await page.mouse.move(x + handle.x, y + handle.y);
-        await expect(surface).toHaveCSS('cursor', 'grab');
+        await expect(surface).toHaveCSS('cursor', /^url\("data:image\/svg\+xml/);
         await page.mouse.down();
         await expect(surface).toHaveCSS('cursor', 'grabbing');
         const target = around(center, handle, degrees);
@@ -131,7 +139,8 @@ test('the rotation handle previews locally, survives a delayed receipt and cance
       await page.keyboard.press('Escape');
       await page.mouse.up();
       await expect.poll(async () => (await paint(page))?.angle).toBe(0);
-      await expect(toolbarRotation).toBeVisible();
+      await expect(toolbar).toBeVisible();
+      await expectCommand(true);
       expect((await readScene()).revision).toBe(baseRevision + 2);
       expect(writes).toHaveLength(2);
 
@@ -139,7 +148,8 @@ test('the rotation handle previews locally, survives a delayed receipt and cance
       await grantByApi(owner, board.id, editorEmail, 'viewer');
       await expect.poll(async () => (await paint(page))?.angle).toBe(0);
       await page.mouse.up();
-      await expect(toolbarRotation).toHaveCount(0);
+      await expect(toolbar).toHaveCount(0);
+      await expectCommand(false);
       expect((await readScene()).revision).toBe(baseRevision + 2);
       expect(writes).toHaveLength(2);
     } finally { await ownerContext.close(); }
