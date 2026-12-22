@@ -2310,7 +2310,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const stickyContinuation = useRef<AbortController | null>(null);
   const paletteGeometry = useRef<StickyGeometry>(null);
   const shapeRichTextSave = useRef<AbortController | null>(null);
-  const stickyToOpen = useRef<{ id: string; receipt?: { revision: number; consume: () => boolean } } | null>(null);
+  const stickyToOpen = useRef<{ id: string; from: string; receipt?: { revision: number; consume: () => boolean } } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   current.current = props;
   const typedObject = useMemo(() => {
@@ -2321,7 +2321,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, [props.canEdit, props.tool, props.selectedIds, props.objects, props.linkedCopyIds]);
   const typing = useTypingField({
     canvas: surface, field: editor, target: () => typingTarget()?.id, next: () => nextTypingTarget()?.id,
-    edited: () => editing.current ? { id: editing.current.object.id, saving: Boolean(editing.current.rich?.saving) } : undefined,
+    edited: () => {
+      if (editing.current) return { id: editing.current.object.id, saving: Boolean(editing.current.rich?.saving) };
+      const { selectedIds } = current.current;
+      const next = stickyToOpen.current;
+      return next && selectedIds.length === 1 && selectedIds[0] === next.id ? { id: next.from, saving: true } : undefined;
+    },
     open: () => {
       const object = typingTarget();
       if (object) beginEditing(object, { typed: true });
@@ -4182,8 +4187,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (isMindMapNode(object) && camera.zoom < 0.6 || topLeft.x < 16 || topLeft.y < 16
         || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(object);
     }
-    if (object.type === 'table') openNewTable(object);
-    else beginEditing(object);
+    openAtOnce(() => object.type === 'table' ? openNewTable(object) : beginEditing(object));
   }, [props.nodeToEdit, props.objects, props.canEdit, edit?.rich?.session]);
 
   useEffect(() => {
@@ -4196,10 +4200,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     stickyToOpen.current = null;
     if (receipt && (!receipt.consume() || !note)) {
       current.current.onInteractionError?.('La note suivante a été confirmée. Ouvrez-la dans la grille si elle est encore disponible.');
+      catchFocus();
       return;
     }
     if (!note || !props.canEdit || !props.appendSticky || note.type !== 'sticky' || note.locked
-      || (note.text ?? '') !== '' || props.richTextFormats?.has(id)) return;
+      || (note.text ?? '') !== '' || props.richTextFormats?.has(id)) { catchFocus(); return; }
     const ownerDocument = surface.current?.ownerDocument;
     if (ownerDocument && ownerDocument.activeElement !== ownerDocument.body && ownerDocument.activeElement !== surface.current
       && ownerDocument.activeElement !== editor.current) return;
@@ -4207,7 +4212,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const topLeft = toScreen(note, viewport.current);
     const bottomRight = toScreen({ x: note.x + note.w, y: note.y + note.h }, viewport.current);
     if (topLeft.x < 16 || topLeft.y < 16 || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(note);
-    beginEditing(note);
+    openAtOnce(() => beginEditing(note));
   }, [props.appendSticky, props.canEdit, props.gridAreaControls?.observedRevision, props.objects, props.selectedIds]);
 
   useLayoutEffect(() => {
@@ -5918,15 +5923,25 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (!sameDraft()) return;
     const cancelled = task.signal.aborted;
-    stopEditing(false);
-    if (cancelled) return;
-    if (!next) {
-      surface.current?.focus({ preventScroll: true });
-      current.current.onInteractionError?.(failure);
-      return;
-    }
-    stickyToOpen.current = { id: next.id, receipt };
-    current.current.onSelection([next.id]);
+    flushSync(() => {
+      stopEditing(false);
+      if (cancelled || !next) return;
+      stickyToOpen.current = { id: next.id, from: object.id, receipt };
+      current.current.onSelection([next.id]);
+    });
+    if (next && !cancelled) return;
+    catchFocus();
+    if (!cancelled) current.current.onInteractionError?.(failure);
+  }
+
+  /** Un champ qui se ferme laisse le curseur sur la page : le tableau le reprend. */
+  function catchFocus() {
+    if (document.activeElement === document.body) surface.current?.focus({ preventScroll: true });
+  }
+
+  /** Affiche la saisie et lui donne le curseur avant la prochaine touche, qui se perdrait entre deux rendus. */
+  function openAtOnce(open: () => void) {
+    queueMicrotask(() => flushSync(open));
   }
 
   /** Quitte la saisie en gardant le texte. Un brouillon que l’on ne peut plus enregistrer reste abandonnable. */
@@ -5981,12 +5996,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         const settle = (result: Awaited<ReturnType<typeof session.submit>>) => {
           if (task?.signal.aborted || editing.current?.rich?.session !== session || current.current.richTextScope !== session.scope) return;
           if (task) shapeRichTextSave.current = null;
-          if (result === true) {
+          if (result === true) flushSync(() => {
             stopEditing(false);
             // Une frappe déjà commencée peut rouvrir cet objet aussitôt : elle doit partir du texte confirmé.
             current.current.onTextFinished?.();
             afterSave?.();
-          } else if (!editing.current.rich.conflicted) {
+          });
+          else if (!editing.current.rich.conflicted) {
             if (result === 'conflict') updateRichEdit({ saving: false, conflicted: true,
               error: shape ? 'Le libellé a changé. Vous pouvez copier votre brouillon avant de le fermer.'
                 : object.type === 'text' ? 'La zone de texte a changé. Vous pouvez copier votre brouillon avant de la fermer.'
@@ -8578,7 +8594,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             const { key, shiftKey } = event;
             if (active?.rich && movePaintedCaret(event)) return;
             const { onUndo } = current.current;
-            const undoing = !editorChanged.current && (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'z';
+            const undoing = !editorChanged.current && !event.currentTarget.readOnly
+              && (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'z';
+            if (undoing && active?.rich?.typing) {
+              // Gras choisi pour la frappe à venir.
+              event.preventDefault();
+              updateRichEdit({ typing: undefined });
+              return;
+            }
             if (undoing && active?.rich && richDraftChanged(active, active.rich)) {
               // Mise en forme, liste ou collage, sans frappe : le champ n’en garde pas trace, le texte revient tel qu’à l’ouverture.
               event.preventDefault();

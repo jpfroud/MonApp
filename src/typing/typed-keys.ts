@@ -40,12 +40,12 @@ export function isTypedKey(event: PressedKey, mac = /mac/iu.test(navigator.platf
 
 /**
  * Frappe gardée pendant que la saisie précédente s’enregistre, une touche plus tard. `text` est absent tant que rien n’est écrit.
- * Tab et Échap y restent des touches, à rejouer ; Annuler efface tout. Rend undefined si la touche n’en fait pas partie.
+ * Tab, Entrée et Échap y restent des touches, à rejouer ; Annuler efface tout. Rend undefined si la touche n’en fait pas partie.
  */
 export function typedAhead(text: string | undefined, event: PressedKey & { repeat: boolean }, mac?: boolean) {
-  const { key, altKey, ctrlKey, metaKey } = event;
+  const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
   if (isTypedKey(event, mac)) return event.repeat ? text : (text ?? '') + key;
-  if (text === undefined || !text && key === 'Escape' || startsComposition(event)) return;
+  if (text === undefined || !text && key === 'Escape' || shiftKey && key === 'Tab' || startsComposition(event)) return;
   if ((ctrlKey || metaKey) && !altKey && key.toLowerCase() === 'z') return '';
   if (altKey || ctrlKey || metaKey) return;
   const closed = /[\t\x1b]$/u.test(text);
@@ -58,13 +58,14 @@ export function typedAhead(text: string | undefined, event: PressedKey & { repea
 
 /** Ctrl+F depuis un texte ouvert sur le tableau : la recherche du navigateur n’y trouverait rien. */
 export function searchesFromBoardText({ target, key, altKey, ctrlKey, metaKey, shiftKey }: Pick<KeyboardEvent, 'target' | 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>) {
-  return ctrlKey !== metaKey && !altKey && !shiftKey && key.toLowerCase() === 'f'
+  // Sur Mac, Ctrl+F avance le curseur d’une lettre : seul Cmd+F cherche.
+  return (/mac/iu.test(navigator.platform) ? metaKey && !ctrlKey : ctrlKey && !metaKey) && !altKey && !shiftKey && key.toLowerCase() === 'f'
     && target instanceof Element && target.matches('.monapp-canvas__editor, .table-cells__field');
 }
 
 /** Aller d’objet en objet au clavier : le champ invisible ferait parler un lecteur d’écran à chaque pas. */
-export function browsesByKey({ key, altKey }: Pick<PressedKey, 'key' | 'altKey'>) {
-  return key === 'Tab' || altKey && /^(?:Arrow|Home$|End$)/u.test(key);
+export function browsesByKey({ key, code, altKey }: Pick<PressedKey, 'key' | 'code' | 'altKey'>) {
+  return key === 'Tab' || altKey && (/^(?:Arrow|Home$|End$)/u.test(key) || code === 'KeyH');
 }
 
 export function holdsGesture({ key, altKey, ctrlKey, metaKey, shiftKey }: PressedKey) {

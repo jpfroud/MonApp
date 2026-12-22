@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { browsesByKey, holdsGesture, isModifierKey, isTypedKey, startsComposition, typedAhead } from './typed-keys';
+import { browsesByKey, holdsGesture, isModifierKey, isTypedKey, restingField, startsComposition, typedAhead } from './typed-keys';
 
 /** Au-delà, une lettre encore enfoncée est un geste. macOS ne répète pas une lettre tenue dans un champ de texte. */
 const holdDelay = 500;
@@ -10,7 +10,7 @@ type TypingSurface = {
   field: RefObject<HTMLTextAreaElement | null>;
   /** Objet où la première touche écrit, si aucune saisie ni aucun geste n’est en cours. */
   target: () => string | undefined;
-  /** Saisie ouverte. `saving` : le serveur ne l’a pas encore confirmée. */
+  /** Saisie ouverte. `saving` : le serveur ne l’a pas encore confirmée, ou la note suivante va s’ouvrir. */
   edited: () => { id: string; saving: boolean } | undefined;
   /** Objet choisi pendant que cette saisie est encore ouverte. */
   next: () => string | undefined;
@@ -24,6 +24,9 @@ type TypingSurface = {
 
 /** Frappe gardée pendant que la saisie `from` s’enregistre. `open` ouvre la suivante ; absent si elle s’ouvre d’elle-même. */
 type Ahead = { from: string; to?: string; text?: string; open?: () => boolean };
+
+/** Touches gardées avec la frappe, puis rejouées dans la saisie qui suit. */
+const replayedKeys = new Map([['\t', 'Tab'], ['\n', 'Enter'], ['\x1b', 'Escape']]);
 
 type TypingControl = {
   rest: () => void;
@@ -71,7 +74,11 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     let ahead: Ahead | undefined;
 
     const focusCanvas = () => latest.current.canvas.current?.focus({ preventScroll: true });
-    const resting = (target: EventTarget | null) => target !== null && target === latest.current.field.current && !latest.current.edited();
+    // Une saisie qui vient de finir reste un instant à l’écran : y taper rouvrirait l’objet avec son ancien texte.
+    const resting = (target: EventTarget | null) => {
+      const { field, edited } = latest.current;
+      return target !== null && target === field.current && field.current.hasAttribute(restingField) && !edited();
+    };
     const handBack = () => { if (resting(document.activeElement)) focusCanvas(); };
     /** Rejoue une touche sur le canevas ; faux si une commande l’a prise. */
     const relay = (event: KeyboardEvent, type?: string) => {
@@ -91,7 +98,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     const reopen = (id: string) => () => latest.current.target() === id && open();
     /** Rien n’a pu recevoir la frappe gardée : le dire plutôt que la perdre en silence. */
     const lose = () => {
-      if (ahead?.text) latest.current.refuse(true);
+      if (ahead?.text || ahead?.open && !ahead.to) latest.current.refuse(Boolean(ahead.text));
       ahead = undefined;
     };
     /** Garde la touche pour la saisie suivante ; faux si c’est une commande. */
@@ -111,7 +118,9 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
         return true;
       }
       if (!started) lose();
-      ahead = { ...(started ?? { from: edited.id, to, open: to ? reopen(to) : undefined }), text };
+      const next: Ahead = started ?? { from: edited.id, to, open: to ? reopen(to) : undefined };
+      // Tout effacé : l’objet choisi n’a plus à s’ouvrir.
+      ahead = text || !next.to ? { ...next, text: text || undefined } : undefined;
       return true;
     };
     const insert = (text: string) => {
@@ -122,17 +131,24 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
         if (text) latest.current.refuse(true);
         return;
       }
-      const end = text.search(/[\t\x1b]/u);
+      const end = text.search(/[\t\n\x1b]/u);
       const now = end < 0 ? text : text.slice(0, end);
       // La saisie garde ainsi sa mise en forme, et « Annuler » efface ce texte d’un coup.
       if (now) document.execCommand('insertText', false, now);
       if (end < 0) return;
-      const key = text[end] === '\t' ? 'Tab' : 'Escape';
-      const pressed = new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true });
-      copies.add(pressed);
-      input.dispatchEvent(pressed);
+      const key = replayedKeys.get(text[end]);
+      const replayed = new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true });
+      copies.add(replayed);
+      // Un texte refermé doit être à jour partout avant de se rouvrir : le rendu suit aussitôt.
+      flushSync(() => { input.dispatchEvent(replayed); });
+      if (key === 'Enter' && !replayed.defaultPrevented) document.execCommand('insertText', false, '\n');
       const later = text.slice(end + 1);
       if (!later) return;
+      const still = edited();
+      if (key === 'Enter' && still?.id === id && !still.saving) {
+        insert(later);
+        return;
+      }
       // Échap laisse l’objet sélectionné : la suite s’y écrit encore.
       ahead = { from: id, text: later, ...(key === 'Escape' && { to: id, open: reopen(id) }) };
       release();
@@ -145,7 +161,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       if (edited?.saving || !edited && !openNext) return;
       ahead = undefined;
       if (edited ? edited.id !== from && (!to || to === edited.id) : openNext?.()) insert(text);
-      else if (edited || text) latest.current.refuse(Boolean(text));
+      else if (text || openNext && !to) latest.current.refuse(Boolean(text));
     };
     const afterSave = (openNext: () => boolean) => {
       const edited = latest.current.edited();
@@ -189,7 +205,8 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       if (!id) return;
       flushSync(() => setWaiting(id));
       const input = field.current;
-      if (!input || edited()) return;
+      // Ce rendu a pu ouvrir une saisie, ou un panneau qui a pris le curseur.
+      if (!input || edited() || document.activeElement !== canvas.current) return;
       input.focus({ preventScroll: true });
       input.setSelectionRange(input.value.length, input.value.length);
     };
@@ -231,8 +248,8 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       const { canvas, field, edited } = latest.current;
       const atRest = resting(event.target);
       if (event.defaultPrevented) return;
-      if (event.target === field.current && edited()?.saving) {
-        // Après Tab, le champ garde le curseur jusqu’à la note suivante.
+      // Après Tab, le champ garde le curseur jusqu’à la note suivante ; dans une grille, il passe entre-temps par la page.
+      if ((event.target === field.current || event.target === document.body) && edited()?.saving) {
         if (keep(event)) event.stopImmediatePropagation();
         return;
       }

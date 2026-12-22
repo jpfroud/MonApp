@@ -374,7 +374,9 @@ export async function freeAreaCenter(page) {
 export async function slowReceipts(page) {
   const late = [];
   let slow = false;
+  let live;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    live = socket;
     const server = socket.connectToServer();
     server.onMessage(wire => {
       if (slow) late.push(() => socket.send(wire));
@@ -382,7 +384,19 @@ export async function slowReceipts(page) {
     });
   });
   const confirm = () => late.splice(0).forEach(deliver => deliver());
-  return { hold: () => { slow = true; }, waiting: () => late.length, confirm, resume: () => { slow = false; confirm(); } };
+  return { hold: () => { slow = true; }, waiting: () => late.length, confirm, resume: () => { slow = false; confirm(); }, cut: () => live.close() };
+}
+
+/** Range des notes déjà créées dans une zone en grille. */
+export async function gridAreaByApi(page, boardId, noteIds, area) {
+  const path = `/api/boards/${boardId}`;
+  const { board, draftScope, revision, objects } = await (await page.request.get(path)).json();
+  const response = await page.request.post(`${path}/grid-areas`, { headers: { 'X-MonApp-Account': board.ownerId }, data: {
+    id: randomUUID(), draftScope, observedRevision: revision,
+    areas: [{ id: randomUUID(), expected: null, next: { ...area, noteIds } }],
+    notes: objects.filter(({ id }) => noteIds.includes(id)).map(({ id, x, y, w, h }) => ({ id, expected: { x, y, w, h, parentId: null } })),
+  } });
+  expect(response.status()).toBe(200);
 }
 
 /** Une autre personne écrit sur le tableau, sans passer par l’écran testé. */

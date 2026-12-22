@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openAtStartView, registerByApi, undoReady } from './support.mjs';
+import { openAtStartView, registerByApi, undoReady, writeAs } from './support.mjs';
 
 const surface = page => page.getByTestId('board-canvas');
 const editor = page => page.getByTestId('canvas-text-editor');
@@ -29,7 +29,18 @@ async function openMovedNote(page) {
   await page.mouse.dblclick(...at(-60, 0));
   await expect(editor(page)).toBeFocused();
   await page.keyboard.press('Control+a');
-  return note;
+  return { id: board.id, note };
+}
+
+/** Colle le mot de la note en gras : ce collage passe par l’application, le champ n’en garde pas trace. */
+async function pasteBoldWord(page) {
+  await page.keyboard.press('Control+b');
+  await page.keyboard.press('Control+c');
+  await page.keyboard.press('Control+z');
+  await expect(button(page, 'Gras')).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Control+v');
+  await expect(editor(page)).toHaveValue('PremièrePremière');
 }
 
 const gestures = {
@@ -47,18 +58,17 @@ const gestures = {
     undone: page => expect(button(page, 'Liste à puces')).toHaveAttribute('aria-pressed', 'false'),
   },
   'coller': {
-    make: async page => {
-      await page.keyboard.press('Control+c');
-      await page.keyboard.press('Control+End');
-      await page.keyboard.press('Control+v');
+    make: pasteBoldWord,
+    done: async page => {
+      await editor(page).evaluate(field => field.setSelectionRange(10, 14));
+      await expect(button(page, 'Gras')).toHaveAttribute('aria-pressed', 'true');
     },
-    done: page => expect(editor(page)).toHaveValue('PremièrePremière'),
     undone: page => expect(editor(page)).toHaveValue('Première'),
   },
 };
 for (const [name, { make, done, undone }] of Object.entries(gestures)) {
   test(`${name} dans un texte ouvert : Annuler revient sur ce geste, et sur lui seul`, async ({ page }) => {
-    const note = await openMovedNote(page);
+    const { note } = await openMovedNote(page);
     await make(page);
     await done(page);
     await editor(page).press('Control+z');
@@ -69,11 +79,41 @@ for (const [name, { make, done, undone }] of Object.entries(gestures)) {
 }
 
 test('Annuler une seconde fois, texte revenu à l’identique, revient sur le geste d’avant', async ({ page }) => {
-  const note = await openMovedNote(page);
+  const { note } = await openMovedNote(page);
   await page.keyboard.press('Control+b');
   await editor(page).press('Control+z');
   await expect(button(page, 'Gras')).toHaveAttribute('aria-pressed', 'false');
   await editor(page).press('Control+z');
   await expect(editor(page)).toHaveCount(0);
   await expect.poll(note).toEqual({ x: -260, text: 'Première' });
+});
+
+test('gras choisi pour la frappe à venir : Annuler l’ôte, et la note à peine posée reste', async ({ page }) => {
+  await openMovedNote(page);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  const area = await surface(page).boundingBox();
+  await page.keyboard.press('n');
+  await page.mouse.click(area.x + area.width / 2 + 260, area.y + area.height / 2);
+  await expect(editor(page)).toHaveValue('');
+  await undoReady(page);
+  await page.keyboard.press('Control+b');
+  await expect(button(page, 'Gras')).toHaveAttribute('aria-pressed', 'true');
+  await editor(page).press('Control+z');
+  await expect(button(page, 'Gras')).toHaveAttribute('aria-pressed', 'false');
+  await expect(editor(page)).toBeFocused();
+  await editor(page).press('Control+z');
+  await expect(editor(page)).toHaveCount(0);
+});
+
+test('un brouillon en conflit, à copier avant de le fermer, n’est pas effacé par Annuler', async ({ page }) => {
+  const { id, note } = await openMovedNote(page);
+  await pasteBoldWord(page);
+  await writeAs(page, id, { kind: 'update', objectId: 'note', patch: { text: 'Écrit ailleurs' } });
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Fermer le brouillon').first()).toBeVisible();
+  await editor(page).press('Control+z');
+  await expect(editor(page)).toHaveValue('PremièrePremière');
+  await expect(button(page, 'Fermer le brouillon').first()).toBeVisible();
+  expect(await note()).toEqual({ x: -160, text: 'Écrit ailleurs' });
 });

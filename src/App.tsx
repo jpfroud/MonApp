@@ -13258,7 +13258,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!editGridArea({ kind: 'create', id: crypto.randomUUID(),
       placement: { x, y, w: width, text: 'Zone en grille', noteIds: notes.map(note => note.id) } })) return false;
     // Son titre s’ouvre à la réponse du serveur : d’ici là, la frappe ne doit pas aller à l’objet choisi avant.
-    if (!notes.length) onSelection([]);
+    if (notes.length < 2) onSelection([]);
     setTool('select');
     focusBoardSurface();
     return true;

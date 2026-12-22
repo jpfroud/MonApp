@@ -59,11 +59,14 @@ test('Tab et Échap restent des touches à rejouer, Annuler efface tout, une aut
   assert.equal(ahead('a', 'b', press('z', { ctrlKey: true })), '');
   assert.equal(ahead('a', press('z', { ctrlKey: true }), 'Escape'), undefined);
   assert.equal(ahead('a', press('c', { ctrlKey: true })), undefined);
-  // Bloquer « ^ » ferait perdre l’accent de la lettre suivante, qui arrive toute composée.
+  // « ^ » n’est pas une lettre, et Maj+Tab quitte le champ au lieu d’ajouter une note.
   assert.equal(ahead('a', press('Dead', { code: 'BracketLeft' })), undefined);
+  assert.equal(ahead('a', press('Tab', { shiftKey: true })), undefined);
 });
 
-test('parcourir les objets au clavier se reconnaît à Tab, ou à Alt avec une flèche, Début ou Fin', () => {
-  for (const [key, altKey] of [['Tab', false], ['ArrowLeft', true], ['Home', true], ['End', true]]) assert.equal(browsesByKey({ key, altKey }), true, key);
-  for (const [key, altKey] of [['ArrowLeft', false], ['n', true], ['Home', false], ['Enter', true]]) assert.equal(browsesByKey({ key, altKey }), false, key);
+test('parcourir les objets au clavier se reconnaît à Tab, ou à Alt avec une flèche, Début, Fin ou H', () => {
+  const code = key => /^[a-z]$/u.test(key) ? `Key${key.toUpperCase()}` : key;
+  const browses = (key, altKey) => browsesByKey({ key, code: code(key), altKey });
+  for (const [key, altKey] of [['Tab', false], ['ArrowLeft', true], ['Home', true], ['End', true], ['h', true]]) assert.equal(browses(key, altKey), true, key);
+  for (const [key, altKey] of [['ArrowLeft', false], ['n', true], ['Home', false], ['Enter', true], ['h', false]]) assert.equal(browses(key, altKey), false, key);
 });

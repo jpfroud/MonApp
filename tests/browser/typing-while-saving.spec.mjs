@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
-import { openAtStartView, openBoardSearch, registerByApi, slowReceipts, undoReady } from './support.mjs';
+import { expectBoardFocused, openAtStartView, openBoardSearch, registerByApi, slowReceipts, undoReady } from './support.mjs';
 
 const surface = page => page.getByTestId('board-canvas');
 const editor = page => page.getByTestId('canvas-text-editor');
 const waiting = page => page.getByTestId('canvas-typing-field');
+const lost = page => page.getByText('Frappe non gardée : la saisie précédente s’enregistrait encore. Recommencez.', { exact: true });
 const note = (id, fields) => ({ id, type: 'sticky', x: -260, y: -100, w: 200, h: 200, text: 'Première', color: '#ffeb84', fontSize: 26, ...fields });
 const pair = [note('a'), note('b', { x: 40, text: 'Seconde ' })];
 /** Touche accentuée d’un clavier français : Playwright insère ces lettres sans appuyer sur une touche. */
@@ -96,6 +97,61 @@ test('Échap puis une lettre sur la même note : la suite s’ajoute au texte à
   await expect.poll(texts).toEqual(['Première idéeet suite']);
 });
 
+test('des lettres après Échap, puis une ligne : tout s’ajoute à la même note, rien n’est remplacé', async ({ page }) => {
+  const { network, at, texts, embolden, saving } = await open(page, pair);
+  await embolden();
+  await page.mouse.click(...at(140, 64));
+  await saving();
+  await page.keyboard.type('un');
+  await page.keyboard.press('Escape');
+  await page.keyboard.type('deux');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('trois');
+  network.resume();
+  await expect(editor(page)).toHaveValue('Seconde undeux\ntrois');
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.type(' fois');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Première', 'Seconde undeux\ntrois fois']);
+});
+
+test('dans une carte mentale, Entrée tapée d’avance ajoute une branche, pas une ligne', async ({ page }) => {
+  const root = { id: 'racine', type: 'rect', shape: 'rounded-rectangle', text: 'Stratégie', x: -90, y: -40, w: 180, h: 80, mindMapParentId: null };
+  const { network, at, texts, saving } = await open(page, [root]);
+  await page.mouse.dblclick(...at(0, 0));
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press('Control+b');
+  network.hold();
+  await page.keyboard.press('Tab');
+  await saving();
+  await page.keyboard.type('Un');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Deux');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Trois');
+  network.resume();
+  await expect(editor(page)).toHaveValue('Trois');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Stratégie', 'Un', 'Deux', 'Trois']);
+});
+
+test('connexion coupée avant l’ouverture de la note suivante : la frappe perdue est signalée, le tableau garde le clavier', async ({ page }) => {
+  const { network, at, saving } = await open(page, [note('a')]);
+  await page.mouse.dblclick(...at(-160, 0));
+  await expect(editor(page)).toBeFocused();
+  network.hold();
+  await page.keyboard.press('Tab');
+  await saving();
+  await page.keyboard.type('suite');
+  // La première note est confirmée ; la réponse qui apporte la suivante n’arrivera pas.
+  network.confirm();
+  await expect.poll(network.waiting).toBeGreaterThan(0);
+  network.cut();
+  await expect(lost(page)).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  await expectBoardFocused(page);
+});
+
 test('une frappe qui n’a plus d’objet où aller est signalée, et ne s’écrit nulle part ailleurs', async ({ page }) => {
   const { network, at, texts, embolden, saving } = await open(page, pair);
   await embolden();
@@ -104,7 +160,7 @@ test('une frappe qui n’a plus d’objet où aller est signalée, et ne s’éc
   await page.keyboard.type('note');
   await page.mouse.click(...at(0, 260));
   network.resume();
-  await expect(page.getByText('Frappe non gardée : la saisie précédente s’enregistrait encore. Recommencez.', { exact: true })).toBeVisible();
+  await expect(lost(page)).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
   expect(await texts()).toEqual(['Première', 'Seconde ']);
   // Le tableau répond de nouveau comme d’habitude.
@@ -126,7 +182,7 @@ test('passer dans un autre champ pendant l’enregistrement : l’objet choisi n
   await expect(search).toBeFocused();
   await page.keyboard.type('mot');
   network.resume();
-  await expect(page.getByText('Frappe non gardée : la saisie précédente s’enregistrait encore. Recommencez.', { exact: true })).toBeVisible();
+  await expect(lost(page)).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('mot');

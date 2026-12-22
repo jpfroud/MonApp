@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, openAtStartView, registerByApi, slowReceipts, undoReady } from './support.mjs';
+import { createBoardByApi, gridAreaByApi, openAtStartView, registerByApi, showObjectProperties, slowReceipts, undoReady } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const title = page => page.getByTestId('canvas-text-editor');
@@ -116,6 +116,61 @@ test('une zone en grille posée alors qu’une note est choisie : la frappe ne v
   await page.keyboard.type('Suite');
   await page.keyboard.press('Escape');
   await expect.poll(async () => (await texts()).sort()).toEqual(['Avant', 'Suite']);
+});
+
+test('une zone en grille créée autour de la note choisie : la frappe va au titre, pas à la note', async ({ page }) => {
+  const network = await slowReceipts(page);
+  const { texts } = await open(page);
+  await page.keyboard.press('n');
+  await page.mouse.click(420, 640);
+  await page.keyboard.type('Avant');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Avant']);
+  await undoReady(page);
+  const properties = await showObjectProperties(page, 'Disposition et position');
+  network.hold();
+  await button(properties, 'Créer une zone en grille avec la sélection').click();
+  await expect.poll(network.waiting).toBeGreaterThan(0);
+  await expect(page.getByTestId('canvas-typing-field')).toHaveCount(0);
+  await page.keyboard.type('q');
+  await expect(title(page)).toHaveCount(0);
+  network.resume();
+  await expect(title(page)).toHaveValue('Zone en grille');
+  await page.keyboard.type('Suite');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await texts()).sort()).toEqual(['Avant', 'Suite']);
+});
+
+test('une note glissée dans une zone en grille alors qu’une autre est choisie : la frappe ne va pas à l’autre', async ({ page }) => {
+  const network = await slowReceipts(page);
+  await registerByApi(page, 'Anne Grille');
+  const note = (id, x, text) => ({ id, type: 'sticky', x, y: -100, w: 200, h: 200, text, color: '#ffeb84', fontSize: 26 });
+  const response = await page.request.post('/api/boards/import', { data: { name: 'Note en grille', objects: [note('placed', -500, 'Rangée'), note('chosen', 330, 'Choisie')] } });
+  expect(response.status()).toBe(201);
+  const { board } = await response.json();
+  await gridAreaByApi(page, board.id, ['placed'], { x: -520, y: -160, w: 700, text: 'Zone' });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openAtStartView(page, board.id);
+  const area = await page.getByTestId('board-canvas').boundingBox();
+  const at = (x, y) => [area.x + area.width / 2 + x, area.y + area.height / 2 + y];
+  await page.mouse.click(...at(430, 64));
+  await expect(page.getByTestId('canvas-typing-field')).toBeFocused();
+  const tool = await button(page, 'Post-it (N)').boundingBox();
+  await page.mouse.move(tool.x + tool.width / 2, tool.y + tool.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(...at(-100, 0), { steps: 6 });
+  network.hold();
+  await page.mouse.up();
+  await expect.poll(network.waiting).toBeGreaterThan(0);
+  await expect(page.getByTestId('canvas-typing-field')).toHaveCount(0);
+  await page.keyboard.type('q');
+  await expect(title(page)).toHaveCount(0);
+  network.resume();
+  await expect(title(page)).toHaveValue('');
+  await page.keyboard.type('Suite');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects
+    .filter(({ type }) => type === 'sticky').map(({ text }) => text).sort()).toEqual(['Choisie', 'Rangée', 'Suite']);
 });
 
 test('une zone tracée ou posée en glissant s’ouvre par son titre, et Échap le garde tel quel', async ({ page }) => {
