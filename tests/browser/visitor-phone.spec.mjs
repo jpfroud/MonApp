@@ -12,7 +12,7 @@ async function visit(browser, options, run) {
   const board = await visitorBoard(browser, options);
   try {
     const { address } = await board.link(options.link);
-    const guest = await board.open(phoneContext);
+    const guest = await board.open({ ...phoneContext, ...options.phone });
     const writes = board.watchWrites(guest);
     await enterVisit(guest, address, { name: 'Ana' });
     await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
@@ -110,7 +110,8 @@ test('on a phone the panels open above the tools, close with their own button, a
 });
 
 test('on a phone touching the note tool writes at once, and a long press opens the colours', async ({ browser }) => {
-  await visit(browser, {}, async ({ guest, objects, stage, writes }) => {
+  // Sous Firefox, l’émulation complète d’un téléphone ne transmet pas la souris qui tient l’appui long.
+  await visit(browser, { phone: { isMobile: false } }, async ({ guest, objects, stage, writes }) => {
     const zoom = guest.locator('.zoom-percent');
     const colours = guest.getByRole('group', { name: 'Créer un post-it', exact: true });
     await visitorTool(guest, 'sticky').tap();

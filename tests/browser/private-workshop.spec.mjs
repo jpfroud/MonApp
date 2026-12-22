@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
 import { armTool, openBoardHistory, openBoardSearch, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
-import { tapVisitorNote } from './visitor-board.mjs';
+import { visitorTool } from './visitor-board.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -513,7 +513,7 @@ test('a table cell and a visitor’s note survive the start of a round while som
     const texts = async type => (await read(owner)).objects.filter(object => object.type === type).map(object => object.text);
     const editor = visitor.page.getByTestId('canvas-text-editor');
     const write = async text => {
-      await tapVisitorNote(visitor.page);
+      await visitorTool(visitor.page, 'sticky').tap();
       await expect(editor).toBeFocused();
       await visitor.page.keyboard.type(text);
     };

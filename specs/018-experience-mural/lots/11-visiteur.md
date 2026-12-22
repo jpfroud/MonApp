@@ -13,6 +13,7 @@
 - **Entrer** : nom facultatif et avatar d’animal, puis « Entrer en visiteur ». Le clavier agit sur le tableau dès l’ouverture. Changer de nom et « Fermer la visite » sont dans le menu de l’avatar.
 - **Travailler** : même coquille que les membres, à 1440 et 390 px. Barre d’outils, barre d’objet, menus du clic droit et de `Maj`+`F10`, zoom, carte, mode concentration, raccourcis.
 - **Créer et modifier** : post-it, textes, formes, connecteurs, lignes, dessins, icônes, images, tableaux, zones, cartes mentales. Déplacer, redimensionner, copier, coller, dupliquer, ordonner, supprimer, annuler, rétablir. Un geste sur plusieurs objets s’enregistre et s’annule en une fois.
+- **Gestes récents des membres** : taper sur un objet sélectionné écrit dedans, glisser un outil de la barre pose son dernier choix, toucher « Post-it » au téléphone écrit tout de suite, un collage de plusieurs lignes ouvre « Options de collage », « Coller ici » lit le presse-papiers de l’appareil.
 - **Écrire** : polices, styles et listes des membres. La hauteur d’un texte s’enregistre pendant la frappe.
 - **Zones** : un objet créé ou déposé dans une zone y entre. La page propose la zone, le serveur vérifie qu’elle contient l’objet et qu’elle est ouverte.
 - **À plusieurs** : les changements arrivent en direct, en lecture seule aussi. Un texte n’est jamais écrasé en silence ; un brouillon refusé reste à l’écran, prêt à être copié.
@@ -61,4 +62,15 @@ Les règles d’en-têtes négociés et les pages antérieures restent couvertes
 - `src/model.ts`, `src/AccountColorPalette.tsx`, `src/object-bar/ColorPanel.tsx`, `src/board-shell/PresenceBar.tsx`, `src/SelectionColorSwatches.tsx` : options neutres pour les membres.
 - `server/live.mjs`, `server/store.mjs`, `server/index.mjs`, `server/validation.mjs` : le branchement de la commande et sa diffusion.
 
-@@RESTE@@
+## Reste à faire
+
+Du plus visible au moins visible. Les deux premiers points viennent de l’audit des écarts (lot 17) ; ils demandent une relecture de sécurité.
+
+1. **Présence.** Un membre ne voit pas les visiteurs, un visiteur ne voit ni les noms ni les curseurs des autres, personne ne peut suivre un visiteur. La salle des membres (`server/live.mjs`, message `presence`) et celle des visiteurs (`server/visitor-live.mjs`) sont séparées. Piste : une liste fermée de messages qui passe de l’une à l’autre, avec un nom affiché, une couleur et un identifiant propre à la visite, jamais un compte ni une adresse. Le nom choisi à l’entrée partirait alors au serveur, en mémoire seulement. Une manche privée et un vote continuent de tout suspendre. Côté page, `VisitorWorkspace` passe aujourd’hui `peers={[]}` et `showCursors={false}`, et `PresenceBar` ne montre que soi.
+2. **Séance.** Minuteur, laser, réactions en direct, présentation commune et vue rassemblée ne parviennent pas aux visiteurs. À ouvrir message par message, en lecture.
+3. **Objets.** Poser un lien, réagir à un post-it, tourner, grouper, convertir une forme, fond de texte, styles de carte mentale, connecteur lâché dans le vide, post-it inséré dans une grille automatique, « Changer le collage ».
+4. **Outils absents.** Rechercher, importer un fichier autre qu’une image, et dans « Plus d’outils » : Carte, Document, Bloc de code, Graphique, maquette, copie liée, post-it en série.
+5. **Commentaires.** Le nom choisi à l’entrée n’y paraît pas : les messages gardent un pseudonyme.
+6. **Thème d’avatars** au choix de qui partage. Demande un réglage du tableau, donc une décision sur le schéma.
+
+Points pour d’autres lots : la coquille commune demande 360 px de haut, donc une fenêtre de 414 × 320 fait défiler la page, pour les membres aussi ; « Relier à un autre objet » pourrait servir au clavier des membres ; les chemins `notePermissions` de `src/Canvas.tsx` ne servent plus à aucune page et peuvent partir.
