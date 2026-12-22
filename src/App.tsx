@@ -11527,13 +11527,24 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
     }
 
+    // Sous Linux, relâcher le bouton du milieu colle le dernier texte sélectionné, même après un simple déplacement de la vue.
+    // Chromium y renonce au relâchement du pointeur, Firefox au clic qui suit. Un champ garde ce collage, un lien son nouvel onglet.
+    function keepSelectedText(event: MouseEvent) {
+      const element = event.target;
+      if (event.button === 1 && !(element instanceof Element && element.closest('input,textarea,[contenteditable]:not([contenteditable="false"]),a[href]'))) event.preventDefault();
+    }
+
     window.addEventListener('copy', copy);
     window.addEventListener('cut', copy);
     window.addEventListener('paste', paste);
+    window.addEventListener('pointerup', keepSelectedText, true);
+    window.addEventListener('auxclick', keepSelectedText, true);
     return () => {
       window.removeEventListener('copy', copy);
       window.removeEventListener('cut', copy);
       window.removeEventListener('paste', paste);
+      window.removeEventListener('pointerup', keepSelectedText, true);
+      window.removeEventListener('auxclick', keepSelectedText, true);
     };
   }, [authorizeTextClipboardCopy, canEdit, coverPicking, cutGridSelection, cutRichSelection, desktopOutlineOpen, dialog, getSelection, pasteBoardContent,
     presenting, removeSelected, sync, workshopToolAllowed, writeBoardSelection]);

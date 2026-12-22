@@ -616,6 +616,38 @@ test('the corner button hides while the view moves, then comes back at the corne
   }).toEqual([60, -40]);
 });
 
+test('the middle button moves the view and never pastes the last selected text', async ({ page }) => {
+  await registerByApi(page, 'Clara Molette');
+  const { id, canvas } = await openEmptyBoard(page, 'Vue au bouton du milieu');
+  // Sous Linux, ce bouton colle le dernier texte sélectionné, d’où qu’il vienne.
+  await page.keyboard.press('Control+f');
+  const search = page.getByRole('searchbox').first();
+  await search.fill('Zone');
+  await search.dblclick({ position: { x: 14, y: 12 } });
+  await expect.poll(() => search.evaluate(field => field.value.slice(field.selectionStart, field.selectionEnd))).toBe('Zone');
+  await page.getByRole('button', { name: 'Fermer le volet', exact: true }).press('Enter');
+  await expect(search).toHaveCount(0);
+
+  const box = await canvas.boundingBox();
+  const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(start.x + 60, start.y - 40, { steps: 3 });
+  await page.mouse.up({ button: 'middle' });
+  const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
+  await expect(undo, 'déplacer la vue n’ajoute rien').toBeDisabled();
+  await page.getByRole('button', { name: 'Post-it (N)', exact: true }).click({ button: 'middle' });
+  await expect(undo, 'un bouton des barres n’ajoute rien').toBeDisabled();
+
+  await canvas.focus();
+  await page.keyboard.press('t');
+  await page.mouse.click(start.x, start.y);
+  await page.keyboard.type('Écrit ensuite');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await objectsOf(page, id)).map(({ text }) => text)).toContain('Écrit ensuite');
+  expect((await objectsOf(page, id)).map(({ text }) => text)).toEqual(['Écrit ensuite']);
+});
+
 test('the corner button leaves for good once the paste is edited, by anyone, or unselected', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
