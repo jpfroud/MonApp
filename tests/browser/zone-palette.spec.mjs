@@ -3,7 +3,7 @@ import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const trigger = page => button(page, 'Tableaux et zones');
-const palette = page => page.locator('#tables-panel');
+const palette = page => page.getByRole('group', { name: 'Tableaux et zones', exact: true });
 const choice = (page, name) => button(palette(page), name);
 const canvas = page => page.getByTestId('board-canvas');
 const preview = page => page.getByTestId('placement-preview');

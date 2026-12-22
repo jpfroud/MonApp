@@ -83,7 +83,7 @@ test('paragraph text color uses the visible implicit ink, opens a compact palett
     await expect(trigger).toHaveAccessibleDescription('Couleur actuelle #f2f6fc.');
     await expect(propertyTrigger).toHaveAccessibleDescription('Couleur actuelle #f2f6fc.');
     await expect(textColor(properties(reader))).toHaveAccessibleDescription('Couleur actuelle #f2f6fc.');
-    await expect(trigger.locator('.color-ink')).toHaveCSS('--swatch', '#f2f6fc');
+    await expect.poll(() => trigger.locator('.color-ink').evaluate(node => getComputedStyle(node, '::after').backgroundColor)).toBe('rgb(242, 246, 252)');
     await expect.poll(() => inkFor(reader, '#f2f6fc')).toContain('Paragraphe');
     const beforeSame = (await (await page.request.get(board.path)).json()).revision;
     await trigger.press('Enter');
@@ -98,7 +98,7 @@ test('paragraph text color uses the visible implicit ink, opens a compact palett
     await trigger.press('Enter');
     const palette = toolbar(page).getByRole('group', { name: 'Couleur du texte', exact: true });
     await expect(palette.getByRole('button', { name: /^Appliquer la couleur /u })).toHaveCount(48);
-    await expect(palette.locator('button:focus')).toHaveCount(1);
+    await expect(button(palette, 'Appliquer la couleur Blanc')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
     await expect(palette).toHaveCount(0);
@@ -141,10 +141,12 @@ test('changing global paragraph ink preserves the rich color range and uses the 
   const trigger = textColor(toolbar(page));
   // Un mot garde sa propre couleur : la barre annonce plusieurs couleurs, sur tout fond.
   await expect(trigger).toHaveAccessibleDescription('Plusieurs couleurs sont sélectionnées.');
+  await expect(textColor(properties(page))).toHaveAccessibleDescription('Couleur actuelle #f2f6fc.');
   await expect.poll(() => inkFor(page, '#f2f6fc')).toContain('témoin');
   await button(toolbar(page), 'Arrière-plan du texte').click();
   await button(toolbar(page), 'Appliquer la couleur Menthe').click();
   await expect(trigger).toHaveAccessibleDescription('Plusieurs couleurs sont sélectionnées.');
+  await expect(textColor(properties(page))).toHaveAccessibleDescription('Couleur actuelle #29263d.');
   await expect.poll(() => inkFor(page, '#29263d')).toContain('témoin');
   await expect.poll(() => inkFor(page, '#b04a62')).toContain('guide');
   const archive = async () => {

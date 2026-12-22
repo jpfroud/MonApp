@@ -120,7 +120,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
 
     await editor.keyboard.press('Escape');
     await editor.keyboard.press('Escape');
-    await expect(editor.getByRole('menu')).toHaveCount(0);
+    await expect(editor.locator('#board-options-panel')).toHaveCount(0);
     await openCommandPalette(editor);
     const editorPalette = palette(editor);
     await query(editorPalette).fill('Exporter');
