@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { contextCommand, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { armTool, contextCommand, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const card = (view, name) => view.getByRole('dialog', { name, exact: true });
@@ -90,6 +90,47 @@ test('a tool withdrawn or a lost network never closes the window where someone i
   });
 });
 
+test('a pasted text keeps the shapes whose tool remains, and says why the others are missing', async ({ browser, baseURL, page }) => {
+  await limited({ browser, baseURL, page }, [], async ({ guest, hide, read }) => {
+    const removed = 'Outil retiré par l’animateur';
+    const shapes = card(guest, 'Options de collage');
+    const paste = async text => {
+      await canvas(guest).focus();
+      await canvas(guest).evaluate((element, value) => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData('text/plain', value);
+        const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+        if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+        element.dispatchEvent(event);
+      }, text);
+    };
+    await hide('text');
+    await expect(button(guest, 'Texte (T)')).toHaveCount(0);
+    await paste('Accueil\nRepas');
+    for (const name of ['Coller en paragraphes', 'Coller en un paragraphe']) {
+      await expect(button(shapes, name)).toBeDisabled();
+      await expect(button(shapes, name)).toHaveAccessibleDescription(removed);
+    }
+    await button(shapes, 'Coller en post-it').click();
+    await expect.poll(async () => (await read('sticky')).map(({ text }) => text).sort()).toEqual(['Accueil', 'Repas']);
+
+    await button(guest, 'Changer le collage').click();
+    const change = guest.getByRole('menu', { name: 'Changer le collage', exact: true });
+    await expect(change.getByRole('menuitemradio', { name: 'Plusieurs post-it', exact: true })).toBeChecked();
+    for (const name of ['Un seul paragraphe', 'Plusieurs paragraphes']) {
+      await expect(change.getByRole('menuitemradio', { name: `${name} (${removed})`, exact: true })).toBeDisabled();
+    }
+    await guest.keyboard.press('Escape');
+    await expect(change).toHaveCount(0);
+
+    await hide('sticky', 'text', 'tables');
+    await expect(button(guest, 'Post-it (N)')).toHaveCount(0);
+    await paste('Accueil\nRepas');
+    await expect(guest.getByText(retired, { exact: true })).toBeVisible();
+    await expect(shapes).toHaveCount(0);
+  });
+});
+
 test('withdrawn tools leave the board: their commands disappear and what exists can still be duplicated', async ({ browser, baseURL, page }) => {
   const at = (type, text, x, y, fields) => ({ id: randomUUID(), type, text, x, y, w: 160, h: 120, ...fields });
   const shape = at('rect', 'Départ', -420, -60, { shape: 'rectangle', fill: '#eaddca', stroke: '#564824', strokeWidth: 3 });
@@ -121,8 +162,7 @@ test('withdrawn tools leave the board: their commands disappear and what exists 
     await close(menu);
 
     // Un trait tiré dans le vide propose de quoi le prolonger, sans l’outil retiré.
-    await canvas(guest).click({ position: spot(shape) });
-    await canvas(guest).press('l');
+    await armTool(guest, 'l');
     const from = spot(shape);
     await guest.mouse.move(box.x + from.x, box.y + from.y);
     await guest.mouse.down();
