@@ -8578,8 +8578,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             const { key, shiftKey } = event;
             if (active?.rich && movePaintedCaret(event)) return;
             const { onUndo } = current.current;
-            if (onUndo && !editorChanged.current && !(active?.rich && richDraftChanged(active, active.rich))
-                && (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'z') {
+            const undoing = !editorChanged.current && (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'z';
+            if (undoing && active?.rich && richDraftChanged(active, active.rich)) {
+              // Mise en forme, liste ou collage, sans frappe : le champ n’en garde pas trace, le texte revient tel qu’à l’ouverture.
+              event.preventDefault();
+              const value = active.object.text ?? '';
+              applyRichInputChange({ value, format: active.rich.session.expectedFormat,
+                selection: value === active.value ? textSelection(event.currentTarget) : { start: value.length, end: value.length } });
+              return;
+            }
+            if (onUndo && undoing) {
               event.preventDefault();
               leaveEditing();
               surface.current?.focus({ preventScroll: true });

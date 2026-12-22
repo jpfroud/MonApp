@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, openAtStartView, registerByApi, undoReady } from './support.mjs';
+import { createBoardByApi, openAtStartView, registerByApi, slowReceipts, undoReady } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const title = page => page.getByTestId('canvas-text-editor');
@@ -47,6 +47,50 @@ test('la première cellule d’un tableau neuf reçoit la frappe, puis Tab passe
   await expect(cell(page)).toHaveValue('échéance');
   await page.keyboard.press('Escape');
   await expect.poll(firstCells).toEqual([['note', 'échéance', '']]);
+});
+
+test('Annuler, sans avoir rien écrit, retire le tableau à peine posé ; après une frappe, il revient sur la frappe', async ({ page }) => {
+  const { firstCells } = await open(page);
+  const add = async () => {
+    await button(page, 'Tableaux et zones').click();
+    await button(panel(page), 'Tableau').click();
+    await expect(cell(page)).toBeFocused();
+    await undoReady(page);
+  };
+  await add();
+  await page.keyboard.press('Control+z');
+  await expect(cell(page)).toHaveCount(0);
+  await expect.poll(firstCells).toEqual([]);
+  await add();
+  await page.keyboard.type('note');
+  await page.keyboard.press('Control+z');
+  await expect(cell(page)).toBeFocused();
+  await expect(cell(page)).not.toHaveValue('note');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await firstCells()).length).toBe(1);
+});
+
+test('une zone en grille posée alors qu’une note est choisie : la frappe ne va pas à la note', async ({ page }) => {
+  const network = await slowReceipts(page);
+  const { texts } = await open(page);
+  await page.keyboard.press('n');
+  await page.mouse.click(420, 640);
+  await page.keyboard.type('Avant');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Avant']);
+  await undoReady(page);
+  await button(page, 'Tableaux et zones').click();
+  network.hold();
+  await button(panel(page), 'Zone en grille').click();
+  await expect.poll(network.waiting).toBeGreaterThan(0);
+  await expect(page.getByTestId('canvas-typing-field')).toHaveCount(0);
+  await page.keyboard.type('q');
+  await expect(title(page)).toHaveCount(0);
+  network.resume();
+  await expect(title(page)).toHaveValue('Zone en grille');
+  await page.keyboard.type('Suite');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await texts()).sort()).toEqual(['Avant', 'Suite']);
 });
 
 test('une zone tracée ou posée en glissant s’ouvre par son titre, et Échap le garde tel quel', async ({ page }) => {

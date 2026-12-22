@@ -1,0 +1,79 @@
+import { expect, test } from '@playwright/test';
+import { openAtStartView, registerByApi, undoReady } from './support.mjs';
+
+const surface = page => page.getByTestId('board-canvas');
+const editor = page => page.getByTestId('canvas-text-editor');
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+
+/** Une note déplacée de 100 px, puis ouverte sans rien y écrire. */
+async function openMovedNote(page) {
+  await registerByApi(page, 'Anne Retour');
+  const objects = [{ id: 'note', type: 'sticky', x: -260, y: -100, w: 200, h: 200, text: 'Première', color: '#ffeb84', fontSize: 26 }];
+  const response = await page.request.post('/api/boards/import', { data: { name: 'Annuler dans un texte ouvert', objects } });
+  expect(response.status()).toBe(201);
+  const { board } = await response.json();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openAtStartView(page, board.id);
+  const area = await surface(page).boundingBox();
+  const at = (x, y) => [area.x + area.width / 2 + x, area.y + area.height / 2 + y];
+  const note = async () => {
+    const { x, text } = (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects[0];
+    return { x, text };
+  };
+  await page.mouse.move(...at(-160, 60));
+  await page.mouse.down();
+  await page.mouse.move(...at(-60, 60), { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(note).toEqual({ x: -160, text: 'Première' });
+  await undoReady(page);
+  await page.mouse.dblclick(...at(-60, 0));
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.press('Control+a');
+  return note;
+}
+
+const gestures = {
+  'mettre en gras': {
+    make: page => page.keyboard.press('Control+b'),
+    done: page => expect(button(page, 'Gras')).toHaveAttribute('aria-pressed', 'true'),
+    undone: page => expect(button(page, 'Gras')).toHaveAttribute('aria-pressed', 'false'),
+  },
+  'faire une liste': {
+    make: async page => {
+      await button(page, 'Format du texte').click();
+      await button(page, 'Liste à puces').click();
+    },
+    done: page => expect(button(page, 'Liste à puces')).toHaveAttribute('aria-pressed', 'true'),
+    undone: page => expect(button(page, 'Liste à puces')).toHaveAttribute('aria-pressed', 'false'),
+  },
+  'coller': {
+    make: async page => {
+      await page.keyboard.press('Control+c');
+      await page.keyboard.press('Control+End');
+      await page.keyboard.press('Control+v');
+    },
+    done: page => expect(editor(page)).toHaveValue('PremièrePremière'),
+    undone: page => expect(editor(page)).toHaveValue('Première'),
+  },
+};
+for (const [name, { make, done, undone }] of Object.entries(gestures)) {
+  test(`${name} dans un texte ouvert : Annuler revient sur ce geste, et sur lui seul`, async ({ page }) => {
+    const note = await openMovedNote(page);
+    await make(page);
+    await done(page);
+    await editor(page).press('Control+z');
+    await undone(page);
+    await expect(editor(page)).toBeVisible();
+    expect(await note()).toEqual({ x: -160, text: 'Première' });
+  });
+}
+
+test('Annuler une seconde fois, texte revenu à l’identique, revient sur le geste d’avant', async ({ page }) => {
+  const note = await openMovedNote(page);
+  await page.keyboard.press('Control+b');
+  await editor(page).press('Control+z');
+  await expect(button(page, 'Gras')).toHaveAttribute('aria-pressed', 'false');
+  await editor(page).press('Control+z');
+  await expect(editor(page)).toHaveCount(0);
+  await expect.poll(note).toEqual({ x: -260, text: 'Première' });
+});

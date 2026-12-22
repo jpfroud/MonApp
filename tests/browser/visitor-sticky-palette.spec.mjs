@@ -716,8 +716,45 @@ test('a guest can dismiss the palette, tap a color on a phone and cannot complet
   });
 });
 
+/** Deux notes du membre, à 140 px de part et d’autre du centre : la vue du visiteur se cadre sur elles. */
+const memberNotes = async (owner, path, scene) => {
+  await owner.goto('/?board=' + path.split('/').at(-1));
+  await expect(owner.locator('#connection-status')).toContainText('En direct');
+  const canvas = owner.getByTestId('board-canvas');
+  const box = await canvas.boundingBox();
+  for (const [offset, text] of [[-140, 'Matin'], [140, 'Soir']]) {
+    await canvas.dblclick({ position: { x: box.width / 2 + offset, y: box.height / 2 } });
+    await owner.getByTestId('canvas-text-editor').fill(text);
+    await owner.getByTestId('canvas-text-editor').press('Control+Enter');
+  }
+  await expect.poll(async () => (await scene()).objects.map(item => item.text)).toEqual(['Matin', 'Soir']);
+};
+
+test('a guest types on a chosen note, then places the caret where the text is clicked', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ guest, canvas, scene, field }) => {
+    const texts = async () => (await scene()).objects.map(item => item.text);
+    const box = await canvas.boundingBox();
+    const at = (dx, dy) => ({ x: box.width / 2 + dx, y: box.height / 2 + dy });
+    await canvas.click({ position: at(-140, 0) });
+    await expect(guest.getByTestId('canvas-typing-field')).toBeFocused();
+    await guest.keyboard.type('note');
+    await expect(field).toHaveValue('Matinnote');
+    await guest.keyboard.press('Escape');
+    await expect.poll(texts).toEqual(['Matinnote', 'Soir']);
+
+    await canvas.click({ position: at(140, 0) });
+    await expect(guest.getByTestId('canvas-typing-field')).toBeFocused();
+    await canvas.click({ position: at(140, 0) });
+    await expect(field).toBeFocused();
+    const caret = await field.evaluate(input => [input.selectionStart, input.selectionEnd]);
+    expect(caret[0]).toBe(caret[1]);
+    expect(caret[0]).toBeGreaterThan(0);
+    expect(caret[0]).toBeLessThan(4);
+  }, memberNotes);
+});
+
 test('a read-only guest never receives the palette or writes a note', async ({ browser }) => {
-  await visit(browser, 'read', false, async ({ guest, canvas, scene, palette, writes, paletteRequests }) => {
+  await visit(browser, 'read', false, async ({ guest, canvas, scene, palette, writes, paletteRequests, field }) => {
     const before = (await scene()).objects;
     expect(before).toHaveLength(1);
     await expect(button(guest, 'Post-it')).toHaveCount(0);
@@ -726,6 +763,11 @@ test('a read-only guest never receives the palette or writes a note', async ({ b
     await canvas.click();
     await expect(button(guest, 'Format du texte du post-it')).toHaveCount(0);
     await expect(button(guest, 'Couleur du texte')).toHaveCount(0);
+    // La note est sous le clic : ni la frappe, ni un second clic dans son texte n’ouvrent rien.
+    await guest.keyboard.type('note');
+    await canvas.click();
+    await expect(guest.getByTestId('canvas-typing-field')).toHaveCount(0);
+    await expect(field).toHaveCount(0);
     await canvas.dblclick({ position: { x: 350, y: 170 } });
     expect(writes).toHaveLength(0);
     expect(paletteRequests).toEqual([]);
