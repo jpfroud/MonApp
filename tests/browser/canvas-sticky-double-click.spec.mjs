@@ -239,10 +239,9 @@ test('sticky text fits the draft and painted note at the same size, while manual
   expect(noteBox).not.toBeNull();
   await editor.press('Control+Enter');
   await expectPaintedText(phrase);
-  for (const line of await paint()) {
-    expect(line.align).toBe('center');
-    expect(line.size).toBeCloseTo(zoomed.size / scale, 1);
-  }
+  // Pendant la saisie, le même texte est déjà peint, morceau par morceau et aligné à gauche : attendre la note elle-même.
+  await expect.poll(async () => [...new Set((await paint()).map(line => line.align))]).toEqual(['center']);
+  for (const line of await paint()) expect(line.size).toBeCloseTo(zoomed.size / scale, 1);
   expectCenteredInk(await textInkBounds(canvas, { box: noteBox }));
   await expect.poll(async () => (await objects(page, board.id)).find(item => item.id === automatic.id)?.text).toBe(phrase);
   const saved = (await objects(page, board.id)).find(item => item.id === automatic.id);

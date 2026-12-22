@@ -174,11 +174,11 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       MONAPP_ALL_BROWSERS: '1'
       MONAPP_BROWSER: ${{ matrix.browser }}
-      MONAPP_BROWSER_SHARD: ${{ matrix.shard }}/3
+      MONAPP_BROWSER_SHARD: ${{ matrix.shard }}/6
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -195,6 +195,16 @@ jobs:
           $null = & ./tests/support/new-oidc-test-cert.ps1 -Directory $fixture
           "MONAPP_OIDC_BROWSER_CERTS=$fixture" | Add-Content -LiteralPath $env:GITHUB_ENV
           "NODE_EXTRA_CA_CERTS=$(Join-Path $fixture 'ca.pem')" | Add-Content -LiteralPath $env:GITHUB_ENV
+      # Le premier miroir Ubuntu des runners descend parfois à 100 ko/s : les 221 Mo de WebKit prendraient 40 minutes.
+      # Téléchargement borné, puis passage au miroir suivant. L’installation reprend les paquets déjà reçus.
+      - name: Bibliothèques du navigateur, sans attendre un miroir trop lent
+        run: |
+          receive() {
+            sudo timeout 60 apt-get update -q || return
+            packages=$(pnpm exec playwright install-deps --dry-run "$MONAPP_BROWSER" | sed -n 's/^  //p')
+            sudo timeout 120 apt-get install -yq --download-only --no-install-recommends $packages
+          }
+          receive || sudo sed -i 1d /etc/apt/apt-mirrors.txt
       - run: pnpm exec playwright install --with-deps "$MONAPP_BROWSER"
       - run: pnpm test:e2e --project "$MONAPP_BROWSER" --shard "$MONAPP_BROWSER_SHARD"
       - if: failure()

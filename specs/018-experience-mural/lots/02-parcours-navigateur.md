@@ -85,10 +85,11 @@ Chaque ligne nomme les parcours qui portent la tâche, tous verts dans la passe 
 
 ### Outils
 
-- `scripts/agent/browser-suite.sh nom1 nom2` : fichiers en parallèle (`JOBS`, `PORT_BASE` à 4400, `MONAPP_ACTION_TIMEOUT=5000`), une ligne par échec. Sans nom, toute la suite, environ 20 minutes. Une plage qui contient un port refusé par Chromium (5060, 5061, 6000…) est refusée.
+- `scripts/agent/browser-suite.sh nom1 nom2` : fichiers en parallèle (`JOBS`, `PORT_BASE` à 7000, `MONAPP_ACTION_TIMEOUT=5000`), une ligne par échec. Sans nom, toute la suite, environ 20 minutes. Une plage qui contient un port refusé par Chromium (5060, 5061, 6000…) est refusée.
 - `scripts/agent/browser-suite.sh nom:ligne` rejoue un seul scénario : un gros fichier se découpe ainsi en parallèle.
 - `scripts/agent/tls-certs.sh` : certificats jetables dans `.local/tls`, avec `openssl`. La suite les prépare seule, donc les parcours visiteurs, TLS et OIDC ne sont plus ignorés.
 - Un échec qui passe seul se prouve en ralentissant : dans une copie du parcours, `context.routeWebSocket` livre les messages du direct 250 ms plus tard, ou quatre exécutions tournent ensemble avec `--repeat-each`. Un parcours agit dès que le serveur a répondu, avant que la page ne le montre ; l’échec ne dit donc pas à lui seul que l’application a tort.
+- Un échec propre à la CI peut venir de ses polices : `FONTCONFIG_FILE` vers une configuration sans Inter les reproduit ici. C’est ainsi que `zone-title-edit` a été compris, après une première explication fausse.
 - Une passe complète se lance depuis un arbre séparé (`git worktree add`), sur une construction que le travail en cours ne change pas.
 - Aides dans `tests/browser/support.mjs` : `contextCommand`, `openBoardSearch`, `selectFromSearch`, `showObjectProperties`, `showSelectionProperties`, `openCommandPalette`, `openFacilitation`, `openActivity`, `armTool`, `freeAreaCenter`, `openAtStartView`, `undoReady`, `redoReady`, `slowReceipts` (réponses du serveur retenues puis livrées), `droppedCommand`.
 
@@ -109,9 +110,11 @@ Chaque ligne nomme les parcours qui portent la tâche, tous verts dans la passe 
 - **`read ECONNRESET`** (`private-workshop:123`, une fois) : le serveur ferme une connexion inactive après 6 secondes, réglage par défaut de Node ; une requête du test partie à cet instant échoue. Reproduit hors de l’application, jamais avec `maxRetries`. Un navigateur reprend seul une lecture.
 - **Molette puis clic** (`canvas-selection-formatting`) : la vue glisse 72 ms ; un clic l’arrête où elle est, voulu. Attendre que la barre ait retrouvé sa place.
 - **Vue de départ** (`touch-navigation:67`) : la page annonce d’abord la vue d’un canevas vide, puis celle du contenu, 30 px plus loin, centré dans la surface libre. Rien ne bouge à l’écran, car les objets ne sont pas encore là.
+  `eraser:16` visait aussi avec cette première vue ; il part maintenant d’une vue fixée.
 - **Mode dessin** (`touch-navigation:111` et `139`) : la barre d’outils y est masquée ; lire « Crayon » dans « Outils de dessin ».
-- **Attentes sans effet** : `object-recovery` attendait la disparition d’une note dans une liste que le lecteur n’avait pas ouverte ; `identity-invitation:122` quittait les réglages du salon avant la lecture de ses membres.
-- **Type d’objet** (`object-conversion:134`) : après une conversion, la barre montre le nouveau type 23 ms plus tard en médiane, mesuré 32 fois ; le menu ouvert dans l’intervalle se referme, car sa cible a changé. Attendre le nom du nouveau type.
+- **Attentes sans effet** : `object-recovery` attendait la disparition d’une note dans une liste que le lecteur n’avait pas ouverte ; `identity-invitation:122` quittait les réglages du salon avant la lecture de ses membres ; `sticky-tag-manager` cherchait l’étiquette supprimée hors de la liste, donc `Échap` ne fermait pas le volet et `Ctrl+Z` allait dans le champ ; `canvas-sticky-double-click:173` lisait l’alignement alors que le brouillon montrait déjà le même texte.
+- **Type d’objet** (`object-conversion:134`) : après une conversion, la barre montre le nouveau type 23 ms plus tard en médiane, mesuré 32 fois. La liste des types reste ouverte dans l’intervalle depuis `e4fc46d5` ; les autres panneaux se referment, car leur cible a changé.
+- **Niveau de verrou** (`facilitator-lock-batches`) : « Seuls les animateurs » demandé 19 ms après « Verrouiller » est refusé, avec un message, tant que la page n’a pas traité la réponse. Attendre `undoReady`.
 
 Familles utiles : `#object=` et `reload` n’ouvrent plus `Propriétés`, appeler `showObjectProperties` ; « 2 objets » ne se lit que dans ce volet ; pour une sélection multiple, la palette n’a pas « Propriétés de l’objet » : passer par le menu contextuel, Informations › Propriétés ; commandes de menu par `contextCommand` ; « Ajouter » dans la barre du bas → « Plus d’outils » ou « Icônes » ; un panneau d’outil s’ouvre sans prendre le focus.
 
@@ -119,8 +122,9 @@ Familles utiles : `#object=` et `reload` n’ouvrent plus `Propriétés`, appele
 
 - Une liaison qui part du bas d’un symbole BPMN traverse son libellé.
 - Un libellé BPMN de plus de six lignes est coupé sans signe, comme dans toute forme.
-- **`Ctrl+Z` pendant un enregistrement est ignoré sans message.** Le bouton est grisé, sauf pendant un changement de type d’objet, où il reste actif sans effet : sur une connexion lente, une personne rapide croit avoir annulé. Conseil : retenir l’annulation comme les réglages de la barre. Non changé ici, car cela touche le cœur de l’historique.
+- **`Ctrl+Z` pendant un enregistrement est ignoré sans message.** Le bouton est grisé, sauf pendant un changement de type d’objet, où il reste actif sans effet : sur une connexion lente, une personne rapide croit avoir annulé. Conseil : retenir l’annulation comme les réglages de la barre, dans un petit lot à part, car cela touche le cœur de l’historique (`performUndo`, `performRedo`). C’est aussi la première cause des échecs isolés de la CI : quand les messages du direct arrivent 250 ms plus tard, la suite donne 1 197 réussis et 72 échecs, presque tous une touche ignorée. Ces parcours en seront la preuve : `alignment-guides` · `area-content` · `area-layout` · `auto-grid-area` · `auto-grid-next` · `board` · `board-plain-text` · `board-recording` · `board-rich-text-copy` · `board-style-clipboard` · `canvas-clusters-direct` · `canvas-context-menu` (3) · `canvas-image-crop` · `canvas-rich-text-color` · `canvas-rich-text-shape-copy` · `canvas-shape-proportions` · `canvas-sticky-appearance` · `canvas-sticky-multi-resize` · `connector-drop` (4) · `connector-step` · `diagram-frame-move` · `drawio-import` · `facilitator-lock` (6) · `facilitator-lock-batches` (7) · `mind-map` · `mind-map-style-selection` (3) · `note-author-clusters` · `note-color-clusters` · `note-keyword-clusters` · `note-tag-clusters` · `parent-area` · `pictogram-picker` · `shared-presentation` (2) · `sticky-clear` · `sticky-frame-drop` (3) · `sticky-palette` · `sticky-quick-actions` (5) · `table-cells` · `table-rich-cell` (2) · `text-resize` (2) · `workshop-live-timer` · `workshop-lock-families` (3).
 - Mineur : un réglage de plusieurs notes est refusé sans message si un autre membre change l’une d’elles entre l’appui et le relâchement du bouton.
+- Mineur : dans la barre, un second choix fait dans les quelques millisecondes où le premier, retenu, part enfin passe avant lui ; la première valeur reste. Déduit du code, jamais observé.
 - Mineur : « Fusionner les cellules » demandé deux fois pendant une réponse lente bloque les réglages suivants 8 secondes, puis l’annonce.
 - Remettre à l’origine une note colorée en entier et par passages écrit l’encre `#29263d` sur le texte : la couleur de l’objet, masquée, reparaîtrait si tout le texte était effacé puis ressaisi. Non vérifié.
 
@@ -129,10 +133,11 @@ Familles utiles : `#object=` et `reload` n’ouvrent plus `Propriétés`, appele
 Session de clôture, avec un test :
 
 - **Libellé BPMN sous le symbole** : chaque ligne peinte se choisit au clic, et elle seule ; une liaison atteint la forme posée dessous ; le champ de saisie grandit avec le texte ; « Tout afficher », l’aperçu et l’export d’une sélection ne le coupent plus. Vérifié à l’œil à l’écran, en PNG et en SVG.
-- **Réglages demandés pendant un enregistrement lent** : ils partent un à un, dans l’ordre. Avant, trois « + » pendant l’attente n’en faisaient qu’un, une police effaçait « Italique », et une couleur choisie après une taille se perdait en silence. Revenir à la valeur encore affichée compte aussi. Un trait au bas de la barre montre l’attente ; un réglage abandonné, après 8 secondes ou un changement de sélection ou de cellule, est annoncé.
+- **Réglages demandés pendant un enregistrement lent** : ils partent un à un, dans l’ordre. Avant, trois « + » pendant l’attente n’en faisaient qu’un, une police effaçait « Italique », et une couleur choisie après une taille se perdait en silence. Revenir à la valeur encore affichée compte aussi, comme un réglage demandé avant que l’écran ne montre l’écriture en cours : une couleur ou une ligne de menu choisie juste après « Annuler » se perdait sans un mot. Un trait au bas de la barre montre l’attente ; un réglage abandonné, après 8 secondes ou un changement de sélection ou de cellule, est annoncé.
 - **Tableau pendant un enregistrement lent** : « Supprimer la ligne », puis un clic dans une autre cellule, supprimait la ligne de cette autre cellule (vérifié sur l’ancienne construction) ; la commande est maintenant abandonnée et annoncée. Deux « Ajouter une ligne » de suite en ajoutent deux. Un fond garde la portée choisie avec lui.
 - **Barre stable à la fin d’une saisie** : au premier texte d’un post-it ou d’une zone de texte, « Lien du texte » quittait la barre puis y revenait, ce qui déplaçait les autres boutons de 18 px sous le pointeur ; la barre disparaissait aussi le temps d’une image.
-- **Curseur partagé** : la dernière position d’un geste n’était pas envoyée si elle suivait la précédente de moins de 42 ms. Les autres voyaient le curseur s’arrêter avant l’endroit montré (62 px à côté dans un essai), ou ne pas revenir s’il venait d’être masqué. Elle part maintenant à la fin de ce délai ; quitter le tableau, masquer son curseur ou voter en privé l’annule.
+- **Curseur partagé** : la dernière position d’un geste n’était pas envoyée si elle suivait la précédente de moins de 42 ms. Les autres voyaient le curseur s’arrêter avant l’endroit montré (62 px à côté dans un essai), ou ne pas revenir s’il venait d’être masqué. Elle part maintenant à la fin de ce délai ; quitter le tableau, masquer son curseur, voter en privé ou présenter l’annule. Au lancement d’une présentation, un dernier mouvement pouvait laisser le curseur figé chez les autres jusqu’à 55 secondes ; le retrait part une fois la présentation affichée, et même si l’envoi est saturé.
+- **Police du champ de saisie** : pour un titre de zone et le libellé d’une ligne, le champ prenait la police du système et le texte peint « Inter, Segoe UI ». Sur un ordinateur où les deux diffèrent, comme un Mac, le texte changeait de police et bougeait de deux pixels au début de la saisie.
 - **Taille du texte** : « Réduire » n’agrandit plus une note dense, dont la taille automatique est sous 8 ; depuis 23,7, « Augmenter » passe par 24. Une sélection de tailles différentes l’annonce au lecteur d’écran.
 - **Mouvement réduit** : le contenu d’un volet remplacé restait visible quelques images, le temps de s’effacer niveau par niveau ; il disparaît tout de suite. La gomme cachait ainsi mal les autres barres, et un sous-menu recouvrait la liste sur téléphone.
 - **Propriétés au doigt** : case « Verrouiller l’objet » carrée dans une ligne de 40 px ; pastilles de couleur rondes à toute largeur.
@@ -167,7 +172,12 @@ Premières sessions :
 - Couleur personnelle : un enregistrement tardif ne s’applique plus après « Annuler » ou une nouvelle saisie ; le focus revient au bouton « Modifier ».
 - Sessions précédentes : brouillon en conflit impossible à abandonner, focus du formulaire de lien, Tab au niveau de liste maximal, vue qui saute à la première pose, ancien tracé au lâcher d’une extrémité, verrou du menu interrompu sans message, avatars et menu de présence, Suppr sur un avatar, visionneuse de diagramme recouverte, premier centrage, « Annuler le croquis », verrou de groupe périmé, sous-menu au clavier, focus des panneaux, barre d’un lecteur.
 
-### Décisions à faire valider par le propriétaire à sa recette
+### Décisions prises en autonomie
+
+À relire par le propriétaire à sa recette.
+
+- **Réglage demandé pendant un enregistrement** : retenu puis appliqué, abandonné et annoncé après 8 secondes ou si la sélection change. Autre option : griser la barre à chaque enregistrement, qui clignoterait. Retour en arrière : `useWhenReady` dans `src/object-bar/ObjectBar.tsx`.
+- **Curseur partagé** : la dernière position d’un geste part jusqu’à 42 ms après lui. Autre option : la perdre, comme avant.
 
 - **Téléphone** : un doigt déplace la vue, sans sélection multiple au doigt.
 - La barre colore tout un texte, passages colorés compris ; Propriétés garde les passages.
