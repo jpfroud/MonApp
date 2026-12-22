@@ -290,3 +290,77 @@ test('a grid never holds more notes than its limit', { timeout: 20_000 }, async 
   assert.equal((await author.operate({ kind: 'create', object: { ...extra, id: 'n201' } })).code, undefined);
   await expectOrder([...ids(199).filter(id => id !== 'n100'), 'n201']);
 });
+
+test('no facilitator lock can freeze a grid through one of its notes', { timeout: 12_000 }, async t => {
+  const { open, owner, call, path } = await board(t, ids(3).map(id => sticky(id)), { others: [sticky('libre', { x: 2000 })] });
+  const { snapshot } = await open(owner);
+  const lock = async (id, expectedGeneration) => call(owner, `${path}/object-lock/${id}`, 'PUT',
+    { operationId: randomUUID(), draftScope: snapshot.draftScope, expectedGeneration, expectedToken: null, mode: 'facilitator' });
+  const { data: { generation } } = await call(owner, `${path}/object-lock/libre`);
+  assert.equal((await lock('libre', generation)).status, 200);
+  assert.equal((await lock('n2', generation)).data.code, 'facilitator_lock_target_unavailable');
+});
+
+test('a grid note loses and recovers its comments and votes exactly like a free note', { timeout: 15_000 }, async t => {
+  const { open, owner, call, path, read } = await board(t, ids(3).map(id => sticky(id)), { others: [sticky('libre', { x: 2000 })] });
+  const author = await open(owner);
+  for (const objectId of ['n2', 'libre']) {
+    assert.equal((await call(owner, `${path}/comments`, 'POST', { text: `À revoir ${objectId}`, objectId })).status, 201);
+  }
+  const id = randomUUID();
+  assert.equal((await call(owner, `${path}/voting`, 'POST', { action: 'start', id, name: 'Priorités', votes: 2, closers: 'owner', kinds: ['sticky'], objectIds: null })).status, 200);
+  assert.equal((await call(owner, `${path}/voting`, 'POST', { action: 'vote', id, expectedVersion: 0, votes: ['n2', 'libre'] })).status, 200);
+  const around = async () => {
+    const [{ data: voting }, { data: snapshot }] = await Promise.all([call(owner, `${path}/voting`), call(owner, path)]);
+    const about = objectId => ({
+      votes: JSON.stringify(voting).split(`"${objectId}"`).length - 1,
+      comments: (snapshot.comments ?? author.snapshot.comments ?? []).filter(comment => comment.objectId === objectId).length,
+    });
+    return { grid: about('n2'), free: about('libre') };
+  };
+  const start = await around();
+  assert.ok(start.grid.votes > 0);
+  assert.deepEqual(start.grid, start.free);
+  const { byId } = await read();
+  for (const objectId of ['n2', 'libre']) assert.equal((await author.operate({ kind: 'delete', objectId })).code, undefined);
+  const removed = await around();
+  assert.deepEqual(removed.grid, removed.free);
+  assert.equal((await author.operate({ kind: 'create', object: byId.get('n2'), gridPlace: place('n1', 1) })).code, undefined);
+  assert.equal((await author.operate({ kind: 'create', object: byId.get('libre') })).code, undefined);
+  const returned = await around();
+  assert.deepEqual(returned.grid, returned.free);
+  assert.deepEqual((await read()).byId, byId);
+});
+
+test('a published grid note can still be deleted and restored during a private round', { timeout: 12_000 }, async t => {
+  const { open, owner, editor, call, path, expectOrder, read } = await board(t, ids(3).map(id => sticky(id)));
+  const round = await call(owner, `${path}/private-workshop`, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(round.status, 200);
+  const author = await open(editor);
+  const before = (await read()).byId.get('n2');
+  assert.equal((await author.operate({ kind: 'delete', objectId: 'n2' })).code, undefined);
+  await expectOrder(['n1', 'n3']);
+  assert.equal((await author.operate({ kind: 'create', object: before, gridPlace: place('n1', 1) })).code, undefined);
+  await expectOrder(['n1', 'n2', 'n3']);
+  // Un post-it neuf resterait privé hors d’une grille : il ne passe pas davantage par elle.
+  const { code } = await author.operate({ kind: 'create', object: sticky('neuf', { frameParentId: 'grille' }) });
+  assert.equal(code, (await author.operate({ kind: 'create', object: sticky('neuf') })).code);
+  await expectOrder(['n1', 'n2', 'n3']);
+});
+
+test('a rearrangement prepared before someone else’s deletion is refused without touching the grid', { timeout: 12_000 }, async t => {
+  const { open, owner, editor, call, path, read, organize, expectOrder } = await board(t, ids(5).map(id => sticky(id)));
+  const author = await open(editor);
+  const stale = await read(owner);
+  const grid = stale.byId.get('grille');
+  const observed = id => { const { x, y, w, h } = stale.byId.get(id); return { id, expected: { x, y, w, h, parentId: 'grille' } }; };
+  assert.equal((await author.operate({ kind: 'delete', objectId: 'n3' })).code, undefined);
+  const order = ['n5', 'n1', 'n2', 'n3', 'n4'];
+  const refused = await call(owner, `${path}/grid-areas`, 'POST', { id: randomUUID(), draftScope: stale.draftScope, observedRevision: stale.revision,
+    areas: [{ id: 'grille', expected: { x: grid.x, y: grid.y, w: grid.w, h: grid.h, text: grid.text, noteIds: grid.gridArea.noteIds },
+      next: { x: grid.x, y: grid.y, w: grid.w, text: grid.text, noteIds: order } }], notes: order.map(observed) });
+  assert.equal(refused.data.code, 'grid_area_changed');
+  await expectOrder(['n1', 'n2', 'n4', 'n5']);
+  assert.equal((await organize(owner, { x: grid.x, y: grid.y, w: grid.w, text: grid.text }, ['n5', 'n1', 'n2', 'n4'])).status, 200);
+  await expectOrder(['n5', 'n1', 'n2', 'n4']);
+});

@@ -1,6 +1,6 @@
 import type { BoardObject, BoardOperation } from './model';
 import type { GridPlace } from '../server/grid-area-settle.mjs';
-import { isGridArea, type GridAreaObject, type GridAreaPlan } from './grid-area';
+import { isGridArea, type GridAreaObject, type GridAreaPlan } from './grid-area.ts';
 
 type ReadObject = (id: string) => BoardObject | undefined;
 
