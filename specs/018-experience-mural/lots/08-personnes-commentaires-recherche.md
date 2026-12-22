@@ -61,6 +61,7 @@
 | Tranche | État | Preuves |
 |---|---|---|
 | A. Personnes, suivi, rassemblement, curseurs (T17) | livrée | `people-follow` (8 parcours à deux ou trois comptes), `board:723`, `canvas-remote-presence`, `tests/product/follow-control.test.mjs` |
+| Noms au survol d’une réaction de post-it | livrée | `sticky-reactions` sous les trois moteurs, `sticky-reactions.test.mjs`, `sticky-reaction-names-access.test.mjs` |
 | B. Commentaires (moitié de T18) | en cours | |
 | C. Recherche et remplacement (moitié de T18) | en cours | |
 
