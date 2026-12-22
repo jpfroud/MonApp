@@ -4,7 +4,7 @@ import { attachNativeGridAreas, normalizeNativeGridAreas } from './board-native-
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { atomicLifecycleOperations, boardObjectInput, identifier, invalid, requireRecord, signature } from './validation.mjs';
 
-const createKeys = ['id', 'kind', 'object', 'prototypeBranchVersion'];
+const createKeys = ['id', 'kind', 'object', 'prototypeBranchVersion', 'gridPlace'];
 const deleteKeys = ['id', 'kind', 'objectId', 'expectedCreatedRevision'];
 
 export function richCopyBatchInput(input, id, kind, gridMode,
