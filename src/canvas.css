@@ -298,9 +298,6 @@
   outline: 1px solid #53677b80;
 }
 
-.sticky-color-chip--transparent {
-  background-image: linear-gradient(135deg, transparent 44%, #bd5260 46%, #bd5260 54%, transparent 56%);
-}
 
 /* Expanded controls wrap at the width of the commands above them. */
 .selection-formatting--note :is(.sticky-colors-panel, .sticky-appearance, .selection-text-format) {
@@ -381,12 +378,6 @@
 .sticky-color-more[aria-expanded='true'] svg { rotate: 180deg; }
 .extended-color-palette { align-self: flex-start; flex: 1 1 100%; min-width: 0; max-width: 360px; border-top: 1px solid #e3eaf0; padding-block-start: 4px; }
 .extended-color-palette .selection-formatting__colors { flex-wrap: wrap; max-height: 132px; overflow-y: auto; }
-.personal-color-palette { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; align-self: flex-start; flex: 1 1 100%; min-width: 0; max-width: 330px; border-top: 1px solid #e3eaf0; padding-block: 4px; }
-.personal-color-heading, .personal-color-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-.personal-color-heading { justify-content: flex-start; gap: 8px; font-size: 12px; color: var(--ink); }
-.personal-color-palette .personal-color-swatches { flex: 0 1 auto; min-width: 0; max-width: 100%; flex-wrap: wrap; max-height: 100px; overflow-y: auto; gap: 3px; }
-.personal-color-actions { flex: 1 1 100%; }
-.personal-color-message { flex: 1 1 100%; margin: 3px 0; color: var(--ink); font-size: 12px; }
 .sticky-color-custom-form { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: end; gap: 5px; }
 .sticky-color-custom-form label { display: grid; gap: 3px; color: var(--ink); font-size: 11px; }
 .sticky-color-custom-form input { height: 32px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }

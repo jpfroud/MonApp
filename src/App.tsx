@@ -66,7 +66,8 @@ import type { BreakoutAction, BreakoutSession } from './BreakoutFrames';
 import type { DiagramBatchSubmission } from './DiagramBatchImport';
 import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameViewer';
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
-import { boardColorName, boardColorSwatches as swatches, PropertyColorControl } from './SelectionColorSwatches';
+import { gridColorName } from './color-grid';
+import { boardColorSwatches as swatches, PropertyColorControl } from './SelectionColorSwatches';
 import { AccountColorPaletteProvider } from './AccountColorPalette';
 import CommentMentionField, { type CommentMention } from './CommentMentionField';
 import type { CommentFollowPreferences } from './CommentNotificationPreferences';
@@ -2802,7 +2803,7 @@ const outlinePageSize = 48;
 const outlineTagOptionLimit = 200;
 const outlineColorOptionLimit = 200;
 const outlineTagCollator = new Intl.Collator('fr');
-const outlineColorName = (value: string) => boardColorName(value) ?? value;
+const outlineColorName = (value: string) => gridColorName(value) ?? value;
 function outlineObjectLabel(object: BoardObject) {
   const type = objectLabel(object);
   return object.type === 'image' && object.imageAlt != null ? object.imageAlt || 'Image décorative'
