@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, registerByApi } from './support.mjs';
+import { register, registerByApi, showObjectProperties } from './support.mjs';
 
 test('library content search limits results to readable boards and opens the exact object or comment', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -35,7 +35,11 @@ test('library content search limits results to readable boards and opens the exa
     await results.getByRole('button', { name: /Sas de l’écluse/ }).click();
     await expect(reader.getByRole('heading', { name: 'Plan fluvial' })).toBeVisible();
     expect(new URL(reader.url()).hash).toBe(`#object=${note.id}`);
-    await expect(reader.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(note.text);
+    const properties = reader.getByRole('complementary', { name: 'Propriétés', exact: true });
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await expect(properties).toHaveCount(0);
+    await showObjectProperties(reader);
+    await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(note.text);
 
     await reader.locator('.home-mark').click();
     await search();

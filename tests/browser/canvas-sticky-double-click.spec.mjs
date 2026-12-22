@@ -135,7 +135,7 @@ test('note creation shortcuts use distinct presets and leave the double-click si
   }, { userId: user.id, boardId: board });
   expect((await page.request.put(`/api/boards/${board}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
   const canvas = await openBoard(page, board);
-  await page.getByRole('button', { name: 'Fermer le volet', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Fermer le volet', exact: true })).toHaveCount(0);
   const editor = page.getByTestId('canvas-text-editor');
   await canvas.focus();
   await canvas.dispatchEvent('keydown', { key: ',', code: 'KeyM', ctrlKey: true, altKey: true });
@@ -188,7 +188,7 @@ test('sticky text fits the draft and painted note at the same size, while manual
   const { board } = await imported.json();
   expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
   const canvas = await openBoard(page, board.id);
-  await page.getByRole('button', { name: 'Fermer le volet', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Fermer le volet', exact: true })).toHaveCount(0);
   const editor = page.getByTestId('canvas-text-editor');
   await expect(page.locator('.zoom-percent')).toHaveText('100%');
   await page.evaluate(async () => { await document.fonts.ready; });

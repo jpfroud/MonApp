@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, registerByApi, selectFromSearch, showObjectProperties } from './support.mjs';
 
 test('select all separates editable objects from explicitly included locks', async ({ page }) => {
   await registerByApi(page, 'Malo Sélection');
@@ -32,6 +32,7 @@ test('select all separates editable objects from explicitly included locks', asy
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const canvas = page.getByTestId('board-canvas');
+  await selectFromSearch(page, /Proposition/);
   const properties = await showObjectProperties(page);
   await canvas.press('Control+a');
   await expect(properties.getByText('2 objets', { exact: true })).toBeVisible();
@@ -64,8 +65,16 @@ test('Ctrl and Command toggle complete groups and extend a marquee without impli
   await page.goto('/?board=' + board.id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const canvas = page.getByTestId('board-canvas');
-  const properties = await showObjectProperties(page);
-  const count = n => expect(properties.getByText(n + ' objets', { exact: true })).toBeVisible();
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const count = async n => {
+    if (!await properties.isVisible()) {
+      // Un pointeur resté sous le menu ouvrirait un autre sous-menu.
+      await page.mouse.move(700, 150);
+      await canvas.press('Shift+F10');
+      await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+    }
+    await expect(properties.getByText(n + ' objets', { exact: true })).toBeVisible();
+  };
   const center = async () => {
     const box = await canvas.boundingBox();
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -88,6 +97,7 @@ test('Ctrl and Command toggle complete groups and extend a marquee without impli
   });
 
   await click(0);
+  await showObjectProperties(page);
   await click(1, ['Control']);
   await count(2);
   await modified(['Control'], async () => {
@@ -122,4 +132,29 @@ test('Ctrl and Command toggle complete groups and extend a marquee without impli
   const after = await snapshot();
   expect(after.revision).toBe(before.revision);
   expect(after.objects).toEqual(before.objects);
+});
+
+test('un survol en attente ne referme pas le sous-menu ouvert au clavier', async ({ page }) => {
+  await registerByApi(page, 'Lou Menu');
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Sous-menu au clavier',
+    objects: [{ id: randomUUID(), type: 'sticky', text: 'Consigne', x: 0, y: 0, w: 160, h: 160 }] } });
+  expect(imported.status()).toBe(201);
+  await page.goto(`/?board=${(await imported.json()).board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await selectFromSearch(page, /Consigne/);
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  const folder = menu.getByRole('menuitem', { name: 'Organiser', exact: true });
+  // Le survol et la touche partent dans la même tâche : le délai du survol est encore en attente.
+  await folder.evaluate(element => {
+    const link = [...element.closest('[role=menu]').querySelectorAll('button')].find(button => button.getAttribute('aria-label') === 'Copier le lien');
+    link.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }));
+    element.focus();
+    element.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+  });
+  const submenu = menu.getByRole('menu', { name: 'Organiser', exact: true });
+  await expect(submenu).toBeVisible();
+  // Au-delà des 260 ms du survol.
+  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 400)));
+  await expect(submenu).toBeVisible();
 });

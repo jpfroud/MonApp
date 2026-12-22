@@ -14,7 +14,7 @@ for (const width of [390, 1280]) {
       const canvas = page.getByTestId('board-canvas');
       const dock = page.getByRole('toolbar', { name: 'Outils de tableau', exact: true });
       await expect(dock).toHaveAttribute('aria-orientation', width === 390 ? 'horizontal' : 'vertical');
-      await expect(page.locator('#board-app > main > .side-panel')).toHaveCount(0);
+      await expect(page.locator('#board-app .side-panel')).toHaveCount(0);
       const freshPreferences = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('monapp.canvas-dock-placement.') || key.startsWith('monapp.canvas-startup-panel.')));
       expect(freshPreferences).toEqual([]);
 
@@ -30,9 +30,10 @@ for (const width of [390, 1280]) {
       await note.press('Control+Enter');
 
       await page.getByRole('toolbar', { name: 'Outils de tableau', exact: true })
-        .getByRole('button', { name: 'Ajouter', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'Carte', exact: true }).click();
-      await canvas.click({ position: await canvasPoint(.44, .68) });
+        .getByRole('button', { name: 'Plus d’outils', exact: true }).click();
+      const moreTools = page.getByRole('group', { name: 'Plus d’outils', exact: true });
+      await moreTools.getByRole('region', { name: 'Contenus', exact: true }).getByRole('button', { name: /^Carte/u }).click();
+      await expect(moreTools).toHaveCount(0);
       if (width === 390) {
         await page.keyboard.press('ControlOrMeta+f');
         const search = page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
@@ -56,9 +57,11 @@ for (const width of [390, 1280]) {
 
       await reader.goto(`/?board=${boardId}`);
       await expect(reader.locator('#connection-status')).toContainText('En direct');
-      await expect(reader.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
+      const access = reader.getByRole('banner').getByText('Lecture seule', { exact: true });
+      if (width === 390) await expect(access).toBeHidden();
+      else await expect(access).toBeVisible();
       await expect(reader.getByRole('toolbar', { name: 'Outils de tableau', exact: true })).toHaveAttribute('aria-orientation', width === 390 ? 'horizontal' : 'vertical');
-      await expect(reader.locator('#board-app > main > .side-panel')).toHaveCount(0);
+      await expect(reader.locator('#board-app .side-panel')).toHaveCount(0);
       const readerHeader = await reader.getByRole('banner').boundingBox();
       const readerShare = await reader.locator('#share-board').boundingBox();
       expect(readerHeader && readerShare).toBeTruthy();
@@ -67,8 +70,10 @@ for (const width of [390, 1280]) {
       const permissions = reader.getByRole('dialog', { name: 'Partager le tableau' });
       await expect(permissions.getByText('Votre rôle Lecteur', { exact: true })).toBeVisible();
       await expect(permissions.getByRole('button', { name: 'Donner accès', exact: true })).toHaveCount(0);
-      await expect(reader.getByRole('toolbar', { name: 'Outils de tableau', exact: true })
-        .getByRole('button', { name: 'Ajouter', exact: true })).toHaveCount(0);
+      const readerTools = reader.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button');
+      await expect(readerTools).toHaveCount(2);
+      await expect(readerTools.first()).toHaveAccessibleName('Sélection (V)');
+      await expect(readerTools.last()).toHaveAccessibleName('Déplacer la vue (H)');
       await expect.poll(async () => {
         const response = await reader.request.get(`/api/boards/${boardId}`);
         expect(response.ok()).toBe(true);

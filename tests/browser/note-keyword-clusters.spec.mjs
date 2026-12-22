@@ -1,8 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+
+async function showSelectionProperties(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties).toBeVisible();
+  return properties;
+}
 
 test('groups notes sharing a keyword and restores their original identities and positions', async ({ page: owner, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
@@ -58,12 +66,12 @@ test('groups notes sharing a keyword and restores their original identities and 
     await Promise.all([owner.goto(open), reader.goto(open)]);
     for (const page of [owner, reader]) await expect(page.locator('#connection-status')).toContainText('En direct');
     const outline = reader.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
+    await openBoardSearch(reader);
     await expect(outline.getByText(notes[0].text, { exact: true })).toBeVisible();
     const original = await scene();
 
     await owner.getByTestId('board-canvas').press('Control+a');
-    await showObjectProperties(owner);
-    await button(owner.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Regrouper dans un cadre').click();
+    await button(await showSelectionProperties(owner), 'Regrouper dans un cadre').click();
     const dialog = owner.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
     const mode = dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true });
     await expect(mode).toHaveValue('manual');
@@ -119,8 +127,9 @@ test('groups notes sharing a keyword and restores their original identities and 
     expect(detached.objects.map(({ frameParentId, ...object }) => object)).toEqual(original.objects);
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await expect(outline.getByText('Aucun mot-clé commun', { exact: true })).toHaveCount(0);
+    await openBoardSearch(reader);
     await expect(outline.getByText(notes[0].text, { exact: true })).toBeVisible();
+    await expect(outline.getByText('Aucun mot-clé commun', { exact: true })).toHaveCount(0);
     expect(await scene()).toEqual(detached);
   } finally {
     await readerContext.close();

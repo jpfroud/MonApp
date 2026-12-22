@@ -101,6 +101,8 @@
   background: #1d2a35;
   color: #fff;
   content: attr(data-tooltip);
+  /* L’infobulle ne s’ajoute pas au nom annoncé. */
+  content: attr(data-tooltip) / "";
   font-size: 12px;
   font-weight: 600;
   line-height: 1.25;

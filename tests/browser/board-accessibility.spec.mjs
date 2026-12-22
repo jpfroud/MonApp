@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const reportButton = 'Vérifier l’accessibilité';
@@ -65,8 +65,9 @@ test('a reader can check supported findings, refresh a stale report and select a
     await locate.press('Enter');
     await expect(dialog).toHaveCount(0);
 
-    const properties = reader.getByRole('complementary', { name: 'Propriétés', exact: true });
-    await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
+    await expect(button(reader, 'Options du tableau')).toBeFocused();
+    await expect(reader.getByRole('complementary')).toHaveCount(0);
+    const properties = await showObjectProperties(reader);
     const selected = properties.getByRole('textbox', { name: 'Texte', exact: true });
     await expect(selected).toHaveValue(note.text);
     await expect(selected).toHaveAttribute('readonly', '');

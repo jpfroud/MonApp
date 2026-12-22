@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { inspectDocumentPdf } from '../support/document-pdf.mjs';
-import { grantByApi, registerByApi, expectedDownloadFilename } from './support.mjs';
+import { grantByApi, registerByApi, expectedDownloadFilename, showObjectProperties } from './support.mjs';
 
 const exportLabel = 'Exporter le document publié en PDF';
 const titleField = dialog => dialog.getByRole('textbox', { name: 'Titre du document', exact: true });
@@ -23,7 +23,7 @@ async function seed(owner, title, source) {
 async function documentDialog(page, mode, url) {
   if (url) await page.goto(url);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const properties = await showObjectProperties(page);
   await properties.getByRole('button', { name: mode + ' le document', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Document', exact: true });
   await expect(dialog).toBeVisible();

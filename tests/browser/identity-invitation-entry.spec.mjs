@@ -67,8 +67,8 @@ test('logging out of a board keeps manual login after a reload and history trave
   const id = await createBoardByApi(page, 'Atelier de navigation');
   await page.goto(`/?board=${id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-  await page.getByRole('button', { name: 'Se déconnecter', exact: true }).click();
+  await page.getByRole('button', { name: 'Mon compte', exact: true }).click();
+  await page.getByRole('menu', { name: 'Mon compte', exact: true }).getByRole('menuitem', { name: 'Se déconnecter', exact: true }).click();
   await expect(signIn(page)).toBeEnabled();
   expect(new URL(page.url()).search).toBe('');
   await page.reload();

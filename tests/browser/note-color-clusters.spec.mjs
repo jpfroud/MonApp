@@ -1,11 +1,19 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi as registerApiOnly, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, grantByApi, openBoardSearch, registerByApi as registerApiOnly, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const outline = page => page.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
 const turquoise = '#bde9e1';
 const yellow = '#fff1a5';
+
+async function showSelectionProperties(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties).toBeVisible();
+  return properties;
+}
 
 function observeCommits(page, path) {
   const events = [];
@@ -71,12 +79,12 @@ test('groups selected notes by fill, broadcasts one batch and restores them thro
     await Promise.all([editor.emulateMedia({ reducedMotion: 'reduce' }), viewer.goto(open)]);
     await editor.goto(open);
     for (const page of [editor, viewer]) await expect(page.locator('#connection-status')).toContainText('En direct');
+    await openBoardSearch(viewer);
     await expect(outline(viewer).getByText(notes[0].text, { exact: true })).toBeVisible();
     const original = await scene();
 
     await editor.getByTestId('board-canvas').press('Control+a');
-    await showObjectProperties(editor);
-    await button(editor.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Regrouper dans un cadre').click();
+    await button(await showSelectionProperties(editor), 'Regrouper dans un cadre').click();
     const dialog = editor.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
     const mode = dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true });
     const previewButton = button(dialog, 'Prévisualiser le regroupement');
@@ -153,6 +161,7 @@ test('groups selected notes by fill, broadcasts one batch and restores them thro
     })));
     await viewer.reload();
     await expect(viewer.locator('#connection-status')).toContainText('En direct');
+    await openBoardSearch(viewer);
     for (const title of names.values()) await expect(outline(viewer).getByText(title, { exact: true })).toBeVisible();
     expect(await scene()).toEqual(restored);
   } finally {

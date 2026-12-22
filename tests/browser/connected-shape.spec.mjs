@@ -7,9 +7,10 @@ const button = (view, name) => view.getByRole('button', { name, exact: true });
 const shapeActions = view => view.getByRole('group', { name: 'Ajouter une forme connectée', exact: true });
 
 async function select(view, label) {
-  const plan = view.getByRole('complementary', { name: 'Rechercher', exact: true });
-  if (!await plan.isVisible()) await openBoardSearch(view, 'keyboard');
-  await plan.getByRole('button').filter({ hasText: label }).press('Enter');
+  const plan = await openBoardSearch(view, 'keyboard');
+  const query = plan.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+  await query.fill(label);
+  await query.press('Enter');
   const properties = view.getByRole('complementary', { name: 'Propriétés', exact: true });
   await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
   const connections = properties.locator('details:not([open]) > summary').filter({ hasText: /^Formes connectées$/u });

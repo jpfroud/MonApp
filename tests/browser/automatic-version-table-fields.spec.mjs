@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const combo = (scope, name) => scope.getByRole('combobox', { name, exact: true });
@@ -20,6 +20,7 @@ async function readJson(page, path) {
 async function openGrid(page, boardId, gridId) {
   await page.goto('/?board=' + boardId + '#object=' + gridId);
   await expect(live(page)).toContainText('En direct');
+  await showObjectProperties(page);
   const panel = page.getByRole('region', { name: 'Données du tableau', exact: true });
   await expect(table(panel)).toBeVisible();
   return panel;

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseLibraryImport, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseLibraryImport, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const editor = page => page.getByTestId('canvas-text-editor');
@@ -84,6 +84,7 @@ async function navigateToNote(page, board, note) {
   await page.goto(`/?board=${board.id}#object=${note.id}`);
   await page.reload();
   await online(page);
+  await showObjectProperties(page, 'Disposition et position');
   await expect(button(page, 'Retirer de la zone')).toBeEnabled();
 }
 

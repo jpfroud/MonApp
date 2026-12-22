@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dialogFor = view => view.getByRole('dialog', { name: 'Bloc de code', exact: true });
@@ -14,7 +14,7 @@ async function openBoard(view, boardId, objectId) {
 }
 
 async function openFromProperties(view, label = 'Modifier le code') {
-  await button(view.getByRole('complementary', { name: 'Propriétés', exact: true }), label).click();
+  await button(await showObjectProperties(view), label).click();
   const dialog = dialogFor(view);
   await expect(code(dialog)).toBeFocused();
   return dialog;

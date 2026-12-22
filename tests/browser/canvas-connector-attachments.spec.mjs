@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { contextCommand, registerByApi } from './support.mjs';
 
 const center = object => ({ x: object.x + object.w / 2, y: object.y + object.h / 2 });
 const shape = (text, x, y, w, h, type = 'rect') => ({ id: randomUUID(), type, text, x, y, w, h });
@@ -30,21 +30,6 @@ test('reattaches a member connector with a grip or the keyboard and restores the
   const confirmedEdge = async () => (await snapshot()).objects.find(object => object.id === edge.id);
   const original = await confirmedEdge();
 
-  await page.addInitScript(routePath => {
-    const fetch = window.fetch.bind(window);
-    window.fetch = async (...args) => {
-      const response = await fetch(...args);
-      if (!response.url || new URL(response.url).pathname !== routePath || !response.ok) return response;
-      const read = response.json.bind(response);
-      response.json = async () => {
-        const payload = await read();
-        // Wait for the app to consume the receipt and render its HTTP completion.
-        requestAnimationFrame(() => requestAnimationFrame(() => { window.__attachmentHttpRevision = payload.receipt.revision; }));
-        return payload;
-      };
-      return response;
-    };
-  }, path + '/connector-attachments');
   let view;
   let observedRevision = 0;
   const delayed = new Map();
@@ -83,8 +68,8 @@ test('reattaches a member connector with a grip or the keyboard and restores the
       y: (screen ? box.y : 0) + box.height / 2 + (point.y - view.y) * view.zoom };
   };
   await canvas.click({ position: await coordinates({ x: -25, y: -79 }) });
-  const editAttachment = page.getByRole('button', { name: 'Raccorder une extrémité', exact: true });
-  await expect(editAttachment).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })
+    .getByRole('button', { name: 'Trajet', exact: true })).toBeVisible();
   const moveTo = async point => {
     const position = await coordinates(point, true);
     await page.mouse.move(position.x, position.y, { steps: 4 });
@@ -131,10 +116,10 @@ test('reattaches a member connector with a grip or the keyboard and restores the
     await ink.evaluate(sampler => { sampler.frames.length = 0; });
     await page.mouse.up();
     await expect.poll(() => delayed.get('drag')?.revision).not.toBeUndefined();
-    await expect.poll(() => page.evaluate(() => window.__attachmentHttpRevision)).toBe(delayed.get('drag').revision);
+    // Le tracé local reste en place tant que la confirmation est retenue.
+    await expect.poll(() => ink.evaluate(sampler => sampler.frames.length)).toBeGreaterThan(10);
     expect(observedRevision).toBeLessThan(delayed.get('drag').revision);
     const frames = await ink.evaluate(sampler => sampler.frames);
-    expect(frames.length).toBeGreaterThan(0);
     expect(frames.every(([oldPosition, newPosition]) => !oldPosition && newPosition)).toBe(true);
   } finally {
     await ink.evaluate(sampler => { sampler.active = false; });
@@ -142,20 +127,22 @@ test('reattaches a member connector with a grip or the keyboard and restores the
     delayed.get('drag')?.release();
   }
   await expect.poll(confirmedEdge).toMatchObject({ ...original, x: expect.any(Number), y: expect.any(Number), w: expect.any(Number),
-    h: expect.any(Number), points: expect.any(Array), toId: alternativeFinish.id });
+    h: expect.any(Number), points: expect.any(Array), toId: alternativeFinish.id, lineAnchors: 'outline' });
 
-  await editAttachment.press('Enter');
+  await canvas.press('Control+Enter');
+  await (await contextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Raccorder une extrémité')).press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Raccorder une extrémité', exact: true });
   await dialog.getByRole('combobox', { name: 'Extrémité', exact: true }).selectOption('from');
-  await dialog.getByRole('combobox', { name: 'Nouvelle forme', exact: true }).selectOption(alternativeStart.id);
+  await dialog.getByRole('combobox', { name: 'Objet raccordé', exact: true }).selectOption(alternativeStart.id);
   const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
   await expect(undo).toBeEnabled();
   await dialog.getByRole('button', { name: 'Raccorder', exact: true }).press('Enter');
   try {
     await expect.poll(() => delayed.get('keyboard')?.revision).not.toBeUndefined();
-    await expect.poll(() => page.evaluate(() => window.__attachmentHttpRevision)).toBe(delayed.get('keyboard').revision);
+    await expect(dialog).toHaveCount(0);
     expect(observedRevision).toBeLessThan(delayed.get('keyboard').revision);
-    await expect(undo).toBeDisabled();
+    // Une opération ordinaire en attente laisse déjà revenir en arrière.
+    await expect(undo).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true })).toBeDisabled();
   } finally { delayed.get('keyboard')?.release(); }
   await expect(dialog).toHaveCount(0);
@@ -170,7 +157,8 @@ test('reattaches a member connector with a grip or the keyboard and restores the
   await historyShortcut('Annuler (Ctrl+Z)', 'Control+z');
   await expect.poll(confirmedEdge).toMatchObject({ fromId: start.id, toId: alternativeFinish.id });
   await historyShortcut('Annuler (Ctrl+Z)', 'Control+z');
-  await expect.poll(confirmedEdge).toEqual(original);
+  // Les propriétés ajoutées au raccordement reviennent à leur valeur par défaut explicite.
+  await expect.poll(confirmedEdge).toEqual({ ...original, lineAnchors: 'center' });
   await historyShortcut('Rétablir (Ctrl+Maj+Z)', 'Control+Shift+z');
   await expect.poll(confirmedEdge).toMatchObject({ fromId: start.id, toId: alternativeFinish.id });
 });

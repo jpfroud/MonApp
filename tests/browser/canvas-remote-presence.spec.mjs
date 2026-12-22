@@ -29,6 +29,19 @@ function sampleCursor(surface) {
   });
 }
 
+async function setDisplayOption(page, name, shown) {
+  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
+  const option = (await showBoardOptionsGroup(page, 'Affichage')).getByRole('button', { name, exact: true });
+  await expect(option).toHaveAttribute('aria-pressed', String(!shown));
+  await option.click();
+  await expect(option).toHaveAttribute('aria-pressed', String(shown));
+  const options = page.locator('#board-options-panel');
+  await page.keyboard.press('Escape');
+  // Échap referme d’abord le groupe ouvert.
+  if (await options.isVisible()) await page.keyboard.press('Escape');
+  await expect(options).toHaveCount(0);
+}
+
 async function settledPaint(page) {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
@@ -60,7 +73,7 @@ test('remote cursor positions update only the cursor layer and keep the particip
     await reader.goto('/?board=' + board.id);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect(reader.locator('.zoom-percent')).toHaveText('100%');
-    const roster = count => reader.getByRole('button', { name: `${count} ${count === 1 ? 'participant' : 'participants'} en ligne`, exact: true });
+    const roster = count => reader.getByRole('group', { name: `Présence : ${count} ${count === 1 ? 'personne' : 'personnes'}`, exact: true });
     const main = reader.getByTestId('board-canvas');
     const cursor = reader.locator('canvas.monapp-canvas__surface[aria-hidden="true"]');
     await expect(main).toBeVisible();
@@ -85,15 +98,11 @@ test('remote cursor positions update only the cursor layer and keep the particip
 
     writer.send({ type: 'presence', x: -150, y: 0, active: true });
     await expect.poll(() => sampleCursor(cursor)).toEqual([true, false]);
-    const toggleCursors = async name => {
-      await reader.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-      const options = await showBoardOptionsGroup(reader, 'Affichage');
-      await options.getByRole('button', { name, exact: true }).click();
-    };
-    await toggleCursors('Masquer les curseurs');
+    const toggleCursors = shown => setDisplayOption(reader, 'Afficher les curseurs', shown);
+    await toggleCursors(false);
     await expect.poll(() => sampleCursor(cursor)).toEqual([false, false]);
     writer.send({ type: 'presence', x: 100, y: 0, active: true });
-    await toggleCursors('Afficher les curseurs');
+    await toggleCursors(true);
     await expect.poll(() => sampleCursor(cursor)).toEqual([false, true]);
     await writer.close();
     writer = undefined;
@@ -154,25 +163,33 @@ test('hiding my cursor clears its location and chat, survives reconnection and k
       await actor.mouse.move(surface.x + surface.width / 2 + offset, surface.y + surface.height / 2);
       await settledPaint(actor);
     };
-    const toggle = async name => {
-      await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-      const options = await showBoardOptionsGroup(page, 'Affichage');
-      await options.getByRole('button', { name, exact: true }).click();
+    const toggle = shared => setDisplayOption(page, 'Partager mon curseur', shared);
+    const ownPresence = page.getByRole('menu', { name: 'Vos options de présence', exact: true });
+    const openOwnPresence = async () => {
+      await page.getByRole('button', { name: 'Anne Curseur masqué (vous)', exact: true }).click();
+      await expect(ownPresence).toBeVisible();
     };
-    await expect(reader.getByRole('button', { name: '2 participants en ligne', exact: true })).toBeVisible();
+    const closeOwnPresence = async () => {
+      await page.keyboard.press('Escape');
+      await expect(ownPresence).toHaveCount(0);
+    };
+    await expect(reader.getByRole('group', { name: 'Présence : 2 personnes', exact: true })).toBeVisible();
     await move(page, -150);
     await expect.poll(() => sampleCursor(cursor(reader))).toEqual([true, false]);
 
-    const chat = page.getByRole('button', { name: 'Chat du curseur', exact: true });
+    const chat = ownPresence.getByRole('menuitem', { name: 'Chat du curseur', exact: true });
+    await openOwnPresence();
     await chat.click();
     const field = page.getByRole('textbox', { name: 'Message temporaire', exact: true });
     await field.fill('Message avant de masquer');
     await expect(reader.getByText('Message avant de masquer', { exact: true })).toBeVisible();
-    await toggle('Masquer mon curseur');
+    await toggle(false);
     await expect.poll(() => sampleCursor(cursor(reader))).toEqual([false, false]);
     await expect(reader.getByText('Message avant de masquer', { exact: true })).toHaveCount(0);
     await expect(field).toHaveCount(0);
+    await openOwnPresence();
     await expect(chat).toHaveCount(0);
+    await closeOwnPresence();
     await expect.poll(() => frames.filter(item => item.type === 'presence').at(-1)).toMatchObject({ active: false, x: 0, y: 0 });
     expect(frames.filter(item => item.type === 'cursor-chat').at(-1)).toMatchObject({ text: '' });
     expect(frames.filter(item => item.type === 'cursor-chat').at(-1)).not.toHaveProperty('x');
@@ -193,10 +210,12 @@ test('hiding my cursor clears its location and chat, survives reconnection and k
     await move(page, -150);
     await expect.poll(() => sampleCursor(cursor(reader))).toEqual([false, false]);
     expect(frames.slice(hiddenFrom).filter(item => item.type === 'presence' && item.active)).toEqual([]);
-    await expect(reader.getByRole('button', { name: '2 participants en ligne', exact: true })).toBeVisible();
+    await expect(reader.getByRole('group', { name: 'Présence : 2 personnes', exact: true })).toBeVisible();
 
-    await toggle('Afficher mon curseur');
+    await toggle(true);
+    await openOwnPresence();
     await expect(chat).toBeVisible();
+    await closeOwnPresence();
     await move(page, 100);
     await expect.poll(() => sampleCursor(cursor(reader))).toEqual([false, true]);
     expect(await (await page.request.get(path)).json()).toMatchObject({ revision: before.revision, objects: before.objects });

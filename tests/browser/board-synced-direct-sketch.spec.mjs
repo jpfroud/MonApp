@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const sketchInk = '#23475a';
 const neutral = 'Copie liée';
@@ -116,6 +116,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       const canvas = reader.getByTestId('board-canvas');
       const property = reader.locator('.property-object');
       await expectPaint(canvas, original.text, [[[-35, -140], [35, -80]]]);
+      await showObjectProperties(reader);
       await expect(button(reader, 'Ouvrir l’original')).toBeVisible();
       await expect(property.getByText('Note', { exact: true })).toBeVisible();
       await expect(property.getByText('Copie liée', { exact: true })).toBeVisible();
@@ -140,6 +141,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await expect(button(reader, 'Tout remplacer')).toBeDisabled();
       await button(reader, 'Remplacer du texte').click();
       await button(result, `${original.text} Note`).click({ timeout: 5000 });
+      await showObjectProperties(reader);
       await expect(button(reader, 'Ouvrir l’original')).toBeVisible();
 
       const cookie = (await owner.context().cookies(baseURL)).find(item => item.name === 'monapp_session');
@@ -191,6 +193,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await expect(reader.locator('.outline-row')).toHaveCount(0);
       await type.selectOption('all');
       await button(reader.locator('.outline-row'), neutral).click({ timeout: 5000 });
+      await showObjectProperties(reader);
       await expect(button(reader, 'Ouvrir l’original')).toHaveCount(0);
       await expect(property.getByText('Note', { exact: true })).toHaveCount(0);
       await expect(property.getByText('Copie liée', { exact: true })).toBeVisible();

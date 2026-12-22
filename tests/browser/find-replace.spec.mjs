@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openBoardSearch, register, share } from './support.mjs';
+import { openBoardSearch, register, selectFromSearch, share } from './support.mjs';
 
 test('word and type filters support atomic text replacement and keep a concurrent edit', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -59,7 +59,7 @@ test('word and type filters support atomic text replacement and keep a concurren
     const replaceAll = outline.getByRole('button', { name: 'Tout remplacer', exact: true });
     await replaceAll.click();
     await expect.poll(() => Boolean(sendHeld)).toBe(true);
-    await peer.locator('.outline-list').getByRole('button', { name: /^Un plan de secours/ }).click();
+    await selectFromSearch(peer, /^Un plan de secours/, { properties: true });
     const peerText = peer.getByRole('textbox', { name: 'Texte', exact: true });
     await peerText.fill('Un plan urgent');
     await peerText.blur();

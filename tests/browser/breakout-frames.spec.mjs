@@ -1,10 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
+import { armTool, grantByApi, openBoardSearch, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 
 const groupsLabel = 'Groupes d’atelier';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const groupsButton = scope => button(scope, groupsLabel);
+async function expectNoGroups(view) {
+  await button(view, 'Animer').click();
+  const menu = view.getByRole('menu', { name: 'Animer', exact: true });
+  await expect(menu.getByRole('menuitem', { name: 'Minuteur', exact: true })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: groupsLabel, exact: true })).toHaveCount(0);
+  await menu.press('Escape');
+  await expect(menu).toHaveCount(0);
+}
 const groupsDialog = scope => scope.getByRole('dialog', { name: groupsLabel, exact: true });
 const objectText = scope => scope.getByRole('complementary', { name: 'Propriétés', exact: true })
   .getByRole('textbox', { name: 'Texte', exact: true });
@@ -103,10 +110,10 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
       return response.json();
     };
     await expect.poll(() => zoom(firstEditor)).toBeLessThan(20);
-    await expect(groupsButton(firstEditor)).toHaveCount(0);
-    await expect(groupsButton(viewer)).toHaveCount(0);
+    await expectNoGroups(firstEditor);
+    await expectNoGroups(viewer);
 
-    await groupsButton(page).click();
+    await openFacilitation(page, groupsLabel);
     const host = groupsDialog(page);
     const start = button(host, 'Démarrer les groupes');
     await expect(start).toBeDisabled();
@@ -136,8 +143,9 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
     await expect.poll(() => firstWire.errors).toContain('breakout_owner_required');
     await expect.poll(() => viewerWire.errors).toContain('breakout_forbidden');
     await expect(button(host, 'Terminer les groupes')).toBeVisible();
-    await expect(groupsButton(viewer)).toHaveCount(0);
-    await expect(button(viewer, 'Formes et connecteurs')).toBeDisabled();
+    await expectNoGroups(viewer);
+    await expect(button(viewer, 'Sélection (V)')).toBeVisible();
+    await expect(button(viewer, 'Formes et connecteurs')).toHaveCount(0);
     expect(viewerWire.states).toEqual([]);
     expect((await readBoard()).revision).toBe(0);
 
@@ -149,7 +157,7 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
     await expect.poll(() => zoom(otherTab)).toBeGreaterThan(70);
     expect(tabWire.latest().rooms.map(room => room.count)).toEqual([1, 1]);
 
-    await groupsButton(firstEditor).click();
+    await openFacilitation(firstEditor, groupsLabel);
     const firstDialog = groupsDialog(firstEditor);
     await expect(firstDialog.getByRole('status')).toHaveText('Vous êtes dans « Idées ».');
     await expect(button(firstDialog, 'Terminer les groupes')).toHaveCount(0);
@@ -168,12 +176,13 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
     await firstEditor.getByRole('complementary', { name: 'Rechercher', exact: true })
       .getByRole('button', { name: /^Repère hors groupe/u }).click();
     const outsideText = 'Repère modifié hors groupe';
+    await showObjectProperties(firstEditor);
     await objectText(firstEditor).fill(outsideText);
     await objectText(firstEditor).blur();
     await expect.poll(async () => (await readBoard()).objects.find(object => object.id === outside.id)?.text).toBe(outsideText);
     expect(firstWire.latest().frameId).toBe(frames[1].id);
 
-    await groupsButton(firstEditor).click();
+    await openFacilitation(firstEditor, groupsLabel);
     await expect(firstDialog.getByRole('status')).toHaveText('Vous êtes dans « Décisions ».');
     await button(firstDialog, 'Quitter mon groupe').click();
     await expect(firstDialog.getByRole('status')).toHaveText('Nora Animation a ouvert les groupes.');
@@ -191,8 +200,8 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
     }
     await button(host, 'Terminer les groupes').click();
     for (const [view, wire] of [[firstEditor, firstWire], [secondEditor, secondWire], [otherTab, tabWire]]) {
-      await expect(groupsButton(view)).toHaveCount(0);
       await expect.poll(wire.latest).toBeNull();
+      await expectNoGroups(view);
     }
     await expect(button(host, 'Démarrer les groupes')).toBeVisible();
     expect(viewerWire.states).toEqual([]);

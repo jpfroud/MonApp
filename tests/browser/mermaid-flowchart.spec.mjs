@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseLibraryImport, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseLibraryImport, grantByApi, openBoardSearch, registerByApi, selectFromSearch, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const plan = view => view.getByRole('complementary', { name: 'Rechercher', exact: true });
@@ -91,19 +91,21 @@ test('a Mermaid preview imports one private editable board and keeps its links a
     await grantByApi(page, board.id, readerEmail, 'viewer');
     await reader.goto(relative);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await expect(button(reader, 'Post-it (N)')).toBeDisabled();
+    await expect(reader.getByRole('toolbar', { name: 'Outils de tableau', exact: true })).toBeVisible();
+    await expect(button(reader, 'Post-it (N)')).toHaveCount(0);
     const shape = view => plan(view).getByRole('button', { name: /^Décision prête/u });
+    await openBoardSearch(reader);
     await expect(shape(reader)).toBeVisible();
     const before = await connectorLabels(reader);
     expect(before.arrow).not.toBeNull();
     expect(before.loop).not.toBeNull();
 
-    await shape(page).click();
+    await selectFromSearch(page, /^Décision prête/u, { properties: true });
     const nextX = decision.x + 96;
     await position(page).fill(String(nextX));
     await position(page).blur();
     await expect.poll(async () => (await (await reader.request.get(path)).json()).revision).toBe(1);
-    await shape(reader).click();
+    await selectFromSearch(reader, /^Décision prête/u, { properties: true });
     await expect(position(reader)).toHaveValue(String(nextX));
     await expect(position(reader)).toBeDisabled();
     const after = await connectorLabels(reader);

@@ -3733,6 +3733,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const boardToolbar = useRef<HTMLDivElement>(null);
   const bottomBars = useRef<HTMLDivElement>(null);
   const sidePanelColumn = useRef<HTMLDivElement>(null);
+  const [canvasBars, setCanvasBars] = useState<{ bottom: HTMLElement | null; side: HTMLElement | null }>({ bottom: null, side: null });
+  // Le canevas est monté avant ces barres : il doit être prévenu lorsqu’elles arrivent ou sont remplacées.
+  useLayoutEffect(() => {
+    const bottom = bottomBars.current;
+    const side = boardToolbar.current;
+    setCanvasBars(previous => previous.bottom === bottom && previous.side === side ? previous : { bottom, side });
+  });
   const toolPanelHost = useRef<HTMLDivElement>(null);
   const canvasPlacement = useRef<CanvasPlacementSurface>(null);
   const [diagramSession, setDiagramSession] = useState<DiagramSession | null>(null);
@@ -13362,7 +13369,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useLayoutEffect(() => {
     if (!toolPanel || !focusToolPanel.current) return;
     focusToolPanel.current = false;
-    toolPanelHost.current?.querySelector<HTMLElement>('.tool-panel__body button:enabled, .tool-panel button:enabled')?.focus({ preventScroll: true });
+    // Le contenu d’abord : le bouton de fermeture le précède dans le document.
+    const host = toolPanelHost.current;
+    (host?.querySelector<HTMLElement>('.tool-panel__body button:enabled') ?? host?.querySelector<HTMLElement>('.tool-panel button:enabled'))?.focus({ preventScroll: true });
   }, [toolPanel]);
 
   const closeToolPanel = useCallback((restoreFocus = false) => {
@@ -14124,8 +14133,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const locked = allLocked;
       const toggle = menuItem('Contenu', locked ? 'Déverrouiller' : 'Verrouiller', locked ? 'unlock' : 'lock', toggleSelectedLock, { captureOnPress: true });
       if (chooseLockLevel && !locked) locks.push(...menuFolder('Contenu', 'Verrouiller', 'lock', [
-        menuItem('Verrou', 'Seuls les animateurs peuvent déverrouiller', 'shield', () => chooseLockLevel('facilitator'), { shortcut: 'Control+Shift+S Meta+Shift+S' }),
-        menuItem('Verrou', 'Tout membre peut déverrouiller', 'lock', () => chooseLockLevel('member'), { shortcut: 'Control+Shift+L Meta+Shift+L' }),
+        menuItem('Verrou', 'Seuls les animateurs peuvent déverrouiller', 'shield', () => chooseLockLevel('facilitator'), { shortcut: 'Control+Shift+S Meta+Shift+S', captureOnPress: true }),
+        menuItem('Verrou', 'Tout membre peut déverrouiller', 'lock', () => chooseLockLevel('member'), { shortcut: 'Control+Shift+L Meta+Shift+L', captureOnPress: true }),
       ]));
       else locks.push(toggle);
     }
@@ -14409,27 +14418,36 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const lockLevel = useLockLevel({ id: lockTarget?.id, transport: facilitatorTransport, setLocked: locked => updateObject({ locked }), report: setNotice });
   const groupLockLevels = ownerLocks && groupSelection && sync.facilitatorLockBatches && canLockTogether(groupSelection) && groupSelection.every(hasLockLevels);
   const chooseLockLevel = lockTarget && ownerLocks && hasLockLevels(lockTarget) ? lockLevel.change
-    : groupLockLevels ? (level: 'member' | 'facilitator') => setSelectionLevel({ ids: selectedIds, level }) : undefined;
+    : groupLockLevels ? (level: 'member' | 'facilitator') => {
+      if (lockSelection.some(object => sync.objects.get(object.id) !== object)) setNotice('La sélection a changé. Rouvrez le verrou d’animation.');
+      else setSelectionLevel({ ids: selectedIds, level });
+    } : undefined;
   const canToggleLock = Boolean(lockTarget && !sync.pendingByObject.has(lockTarget.id) || groupSelection && !groupBusy);
+  // Relevé à l’affichage : si un pair change la sélection pendant l’appui, le serveur refuse le geste et l’explique.
+  const observedGroupLock = !lockTarget && groupSelection ? selectionLockAction(groupSelection, !allLocked) : undefined;
   function toggleSelectedLock() {
     if (lockTarget) {
       if (lockTarget.type === 'sticky' || lockTarget === singleObjectLock) void toggleObjectLock(lockTarget);
       else updateObject({ locked: !lockTarget.locked });
     } else if (groupSelection) {
       const locked = !allLocked;
-      const changeOrdinaryLocks = () => {
-        if (canLockTogether(groupSelection)) { selectionLockAction(groupSelection, locked)?.run(); return; }
+      const changeOrdinaryLocks = (observed = selectionLockAction(groupSelection, locked)) => {
+        if (canLockTogether(groupSelection)) { observed?.run(); return; }
         const operations = groupSelection.filter(object => Boolean(object.locked) !== locked)
           .map(object => newOperation({ kind: 'update', objectId: object.id, patch: { locked } }));
         if (operations.length) enqueueOperations(operations, true);
       };
-      if (!locked && groupLockLevels && protectionTargets) void changeSelectionProtection('open', changeOrdinaryLocks);
-      else changeOrdinaryLocks();
+      if (!locked && groupLockLevels && protectionTargets) void changeSelectionProtection('open', () => changeOrdinaryLocks());
+      else changeOrdinaryLocks(observedGroupLock);
     }
   }
   useEffect(() => {
     if (!selectionLevel) return;
-    if (selectionLevel.ids !== selectedIds) { setSelectionLevel(undefined); return; }
+    if (selectionLevel.ids !== selectedIds) {
+      setSelectionLevel(undefined);
+      setNotice('La sélection a changé. Rouvrez le verrou d’animation.');
+      return;
+    }
     // Chaque étape repart d’une sélection confirmée : lever les verrous en place, puis poser celui demandé.
     if (!protectionTargets || applyingProtection || pendingSelectionLock) return;
     const { level, seen } = selectionLevel;
@@ -14845,7 +14863,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
   const barControls = selectionToolbarEnabled && (!boardContext || boardContext.anchor) ? selectionControls() : undefined;
   const selectionToolbar = barControls && <ObjectBar focusCanvas={focusBoardSurface} request={barRequest}
-    label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection' : 'Mise en forme de la sélection'}
+    label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
+      : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
     owner={JSON.stringify([board.id, sync.draftScope, selectedIds, selected?.type, allLocked, mindMapBranchFormatting?.request])}>{barControls}</ObjectBar>;
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
 
@@ -15100,7 +15119,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         ]] },
         { label: 'Discussion du tableau', icon: <MessageSquareText size={16}/>, run: () => setPanel('discussion'),
           badge: roomChatUnread && <span className="board-menu__unread">Nouveaux messages</span> },
-        { label: 'Historique', icon: <History size={16}/>, run: () => setPanel('history') },
+        { label: 'Historique', icon: <History size={16}/>, run: () => {
+          setPanel('history');
+          requestAnimationFrame(() => boardHistoryHeading.current?.focus({ preventScroll: true }));
+        } },
       ],
       [
         boardOwner && { label: 'Renommer', icon: <Pencil size={16}/>, opensDialog: true, run: () => setDialog('rename') },
@@ -15281,7 +15303,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <BarButton ref={boardOptionsButton} label="Options du tableau" className="board-menu-trigger" icon={<ChevronDown size={18} aria-hidden="true"/>}
           expanded={menu} controls={menu ? 'board-options-panel' : undefined} describedBy={roomChatUnread ? 'room-chat-unread' : undefined}
           badge={roomChatUnread && <><i className="bar-dot" aria-hidden="true"/><span className="sr-only" id="room-chat-unread">Nouveaux messages</span></>}
-          onClick={() => { setBarMenu(undefined); setMenu(!menu); }}/>
+          onClick={() => { setBarMenu(undefined); setToolPanel(null); setMenu(!menu); }}/>
         {menu && <BoardMenu sections={boardMenuSections()} dismiss={restoreFocus => {
           setMenu(false);
           if (restoreFocus) boardOptionsButton.current?.focus({ preventScroll: true });
@@ -15426,6 +15448,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           selectionToolbarTopBoundary={headerBars}
           selectionToolbarRightBoundary={compactBoard ? undefined : sidePanelColumn}
           selectionToolbarBottomBoundary={bottomBars}
+          selectionToolbarBars={canvasBars}
           selectionToolbarSideBoundary={compactBoard ? undefined : boardToolbar}
           wheelMode={canvasWheelMode} dragPans={canvasDragPans} touchPans={compactBoard}
           keyboardPan={!presenting && !sharedCanvas && !coverPicking && !dialog && !accessLost && !loggingOut}

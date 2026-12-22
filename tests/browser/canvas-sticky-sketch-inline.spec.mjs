@@ -66,7 +66,10 @@ test('draws and erases on a rotated sticky with explicit confirmation and cancel
       const y = box.top + box.height / 2;
       return [box.left + 5, box.right - 5].every(x => element.contains(document.elementFromPoint(x, y)));
     })).toBe(true);
-    await expect.poll(() => view?.x).toBeCloseTo(source.x + source.w / 2, 0);
+    // La note vient au milieu de l’espace laissé libre à droite du bandeau d’outils.
+    const [area, dock] = await Promise.all([canvas.boundingBox(), page.locator('.board-toolbar').boundingBox()]);
+    const shift = (dock.x + dock.width - area.x) / 2;
+    await expect.poll(() => view.x + shift / view.zoom).toBeCloseTo(source.x + source.w / 2, 0);
     await expect.poll(() => view?.zoom).toBeGreaterThan(1);
   }
 
@@ -95,9 +98,10 @@ test('draws and erases on a rotated sticky with explicit confirmation and cancel
     }, { x: point.x - box.x, y: point.y - box.y });
   }
 
+  // Le texte ajusté remplit la note et passe devant le trait : les traits suivent les marges.
   await openSketch();
-  await draw([200, 300], [720, 300]);
-  await expect.poll(() => hasInk(460, 300)).toBe(true);
+  await draw([200, 90], [720, 90]);
+  await expect.poll(() => hasInk(460, 90)).toBe(true);
   await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
   expect(await scene()).toEqual(initial);
   if (testInfo.project.name === 'chromium') {
@@ -105,7 +109,7 @@ test('draws and erases on a rotated sticky with explicit confirmation and cancel
   }
 
   const outside = await canvas.boundingBox();
-  await page.mouse.click(outside.x + 42, outside.y + outside.height * 0.64);
+  await page.mouse.click(outside.x + 110, outside.y + outside.height * 0.64);
   await expect(tools).toHaveCount(0);
   await expect.poll(async () => (await scene()).revision).toBe(initial.revision + 1);
   const { objects: [drawnNote] } = await scene();
@@ -113,16 +117,16 @@ test('draws and erases on a rotated sticky with explicit confirmation and cancel
   expect(visibleNote).toEqual(source);
   expect(sketch).toHaveLength(1);
   expect(sketch[0].length).toBeGreaterThan(2);
-  for (const [actual, expected] of [[sketch[0][0], [200, 300]], [sketch[0].at(-1), [720, 300]]]) {
+  for (const [actual, expected] of [[sketch[0][0], [200, 90]], [sketch[0].at(-1), [720, 90]]]) {
     expect(Math.abs(actual[0] - expected[0])).toBeLessThan(12);
     expect(Math.abs(actual[1] - expected[1])).toBeLessThan(12);
   }
 
   await openSketch();
   await button(tools, 'Gomme').click();
-  const strokeCenter = await position(460, 300);
+  const strokeCenter = await position(460, 90);
   await page.mouse.click(strokeCenter.x, strokeCenter.y);
-  await expect.poll(() => hasInk(460, 300)).toBe(false);
+  await expect.poll(() => hasInk(460, 90)).toBe(false);
   await button(tools, 'Terminer le croquis').click();
   await expect(tools).toHaveCount(0);
   await expect.poll(scene).toEqual({ revision: initial.revision + 2, objects: [source] });
@@ -133,11 +137,11 @@ test('draws and erases on a rotated sticky with explicit confirmation and cancel
   await expect.poll(scene).toEqual(restored);
 
   await openSketch();
-  await draw([200, 760], [720, 760]);
-  await expect.poll(() => hasInk(460, 760)).toBe(true);
+  await draw([200, 930], [720, 930]);
+  await expect.poll(() => hasInk(460, 930)).toBe(true);
   await page.keyboard.press('Escape');
   await expect(tools).toHaveCount(0);
-  await expect.poll(() => hasInk(460, 760)).toBe(false);
+  await expect.poll(() => hasInk(460, 930)).toBe(false);
   expect(await scene()).toEqual(restored);
   view = undefined;
   await page.reload();
@@ -146,8 +150,8 @@ test('draws and erases on a rotated sticky with explicit confirmation and cancel
   expect(await scene()).toEqual(restored);
 
   await openSketch();
-  await draw([200, 760], [720, 760]);
-  await expect.poll(() => hasInk(460, 760)).toBe(true);
+  await draw([200, 930], [720, 930]);
+  await expect.poll(() => hasInk(460, 930)).toBe(true);
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const { draftScope } = await (await page.request.get(path)).json();
   const lockPath = path + '/object-lock/' + source.id;
@@ -160,6 +164,6 @@ test('draws and erases on a rotated sticky with explicit confirmation and cancel
   });
   expect(changed.status()).toBe(200);
   await expect(tools).toHaveCount(0);
-  await expect.poll(() => hasInk(460, 760)).toBe(false);
+  await expect.poll(() => hasInk(460, 930)).toBe(false);
   await expect.poll(scene).toEqual({ revision: restored.revision + 1, objects: [{ ...drawnNote, locked: true }] });
 });

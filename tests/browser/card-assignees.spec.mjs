@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 test('a card assignee follows membership and remains private across portable exports', async ({ page, browser, baseURL }) => {
   const readers = await Promise.all([browser.newContext({ baseURL }), browser.newContext({ baseURL })]);
@@ -48,7 +48,7 @@ test('a card assignee follows membership and remains private across portable exp
     await expect(readCard.getByText(assigneeName, { exact: true })).toBeVisible();
     await ownKanban.getByRole('button', { name: card.text, exact: true }).click();
 
-    const property = page.getByRole('complementary', { name: 'Propriétés' });
+    const property = await showObjectProperties(page);
     const propertyPicker = property.getByRole('combobox', { name: 'Responsable', exact: true });
     await expect(propertyPicker).toHaveValue(assigneeId);
     await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();

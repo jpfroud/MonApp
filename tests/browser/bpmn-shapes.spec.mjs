@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { armTool, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
@@ -18,9 +18,7 @@ async function draw(page, bounds, start, end) {
 
 async function showOutline(view) {
   if (await outline(view).isVisible()) return;
-  const tabs = view.getByRole('group', { name: 'Vues du tableau', exact: true });
-  if (await tabs.isVisible()) await button(tabs, 'Rechercher').click();
-  else await openBoardSearch(view);
+  await openBoardSearch(view);
   await expect(outline(view)).toBeVisible();
 }
 
@@ -93,20 +91,25 @@ test('a BPMN symbol keeps its label and outlined connection on the board and in 
     };
     await showOutline(page);
     await showOutline(reader);
-    await button(page, 'Choisir une forme').click();
-    const picker = page.getByRole('dialog', { name: 'Choisir une forme', exact: true });
+    await button(page, 'Formes et connecteurs').click();
+    const picker = page.getByRole('group', { name: 'Formes et connecteurs', exact: true });
+    await picker.locator('summary').getByText('Processus BPMN', { exact: true }).click();
     const symbols = picker.getByRole('group', { name: 'Processus BPMN', exact: true });
     await expect(symbols.getByRole('button')).toHaveCount(8);
-    await button(symbols, symbolLabel).click();
-    await expect(picker).toHaveCount(0);
     const bounds = await canvas.boundingBox();
     expect(bounds).toBeTruthy();
     const x = Math.round(bounds.width / 2);
     const y = Math.round(bounds.height / 2);
-    await draw(page, bounds, { x: x - 235, y: y - 110 }, { x: x - 65, y: y });
+    await button(symbols, symbolLabel).scrollIntoViewIfNeeded();
+    const source = await button(symbols, symbolLabel).boundingBox();
+    await draw(page, { x: 0, y: 0 }, { x: source.x + source.width / 2, y: source.y + source.height / 2 },
+      { x: bounds.x + x - 150, y: bounds.y + y - 55 });
+    await expect(picker).toHaveCount(0);
     await expect.poll(async () => (await snapshot(page)).revision).toBe(1);
     const [symbol] = (await snapshot(page)).objects;
-    expect(symbol).toMatchObject({ type: 'rect', shape: 'bpmn-intermediate' });
+    expect(symbol).toMatchObject({ type: 'rect', shape: 'bpmn-intermediate', w: 88, h: 88 });
+    await expect(canvas).toBeFocused();
+    await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
     await expect(outline(reader).getByRole('button', { name: /^Événement intermédiaire/u })).toBeVisible();
 
     await armTool(page, 'r');
@@ -122,16 +125,16 @@ test('a BPMN symbol keeps its label and outlined connection on the board and in 
 
     await showOutline(page);
     await outline(page).getByRole('button', { name: /^Événement intermédiaire/u }).click();
-    const field = properties(page).getByRole('textbox', { name: 'Texte', exact: true });
+    const field = (await showObjectProperties(page)).getByRole('textbox', { name: 'Texte', exact: true });
     await field.fill(stepLabel);
     await field.blur();
     await expect.poll(async () => (await snapshot(reader)).objects.find(object => object.id === symbol.id)).toMatchObject({
       id: symbol.id, shape: 'bpmn-intermediate', text: stepLabel,
     });
-    await expect(button(reader, 'Choisir une forme')).toHaveCount(0);
-    await expect(button(reader, 'Formes et connecteurs')).toBeDisabled();
+    await expect(button(reader, 'Sélection (V)')).toBeVisible();
+    await expect(button(reader, 'Formes et connecteurs')).toHaveCount(0);
     await outline(reader).getByRole('button', { name: /^Revu & signé/u }).click();
-    const viewerText = properties(reader).getByRole('textbox', { name: 'Texte', exact: true });
+    const viewerText = (await showObjectProperties(reader)).getByRole('textbox', { name: 'Texte', exact: true });
     await expect(viewerText).toHaveValue(stepLabel);
     await expect(viewerText).not.toBeEditable();
     await expect(position(reader)).toBeDisabled();

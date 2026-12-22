@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const timelineName = 'Chronologie du tableau';
 const timelineRegion = view => view.getByRole('region', { name: 'Dépendances', exact: true });
@@ -88,7 +88,7 @@ test('timeline dependencies reach readers, reject a cycle and remain complete in
 
     await linkTo(readerRegion, first).click();
     await expect(readerTimeline).toBeHidden();
-    const properties = reader.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const properties = await showObjectProperties(reader);
     await expect(properties.getByText('Dépendance de carte', { exact: true })).toBeVisible();
 
     const secondOutgoing = await chooseDependency(ownerTimeline, second, third);

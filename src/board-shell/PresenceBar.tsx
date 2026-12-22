@@ -45,7 +45,7 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
     setReacting(undefined);
   }, [reacting]);
 
-  return <div className="board-bar board-presence" role="group" aria-label={total === 1 ? 'Présence : 1 personne' : `Présence : ${total} personnes`}>
+  return <div className="board-bar board-presence" role="group" data-block-canvas-shortcuts aria-label={total === 1 ? 'Présence : 1 personne' : `Présence : ${total} personnes`}>
     {reactions && <BarButton label="Réagir" icon={<SmilePlus size={20} aria-hidden="true"/>} popup="dialog" expanded={Boolean(reacting)}
       disabled={reactions.disabled} onClick={event => setReacting(reacting ? undefined : event.currentTarget)}/>}
     {reacting && reactions && <Popover anchor={reacting} label="Réagir" className="reaction-popover" close={closeReactions}>

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { choosePaletteCommand, registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
@@ -114,7 +114,13 @@ test('keyboard resizing preserves the center, aspect ratio and confirmed post-it
     headers: { 'X-MonApp-Account': user.id }, data: { expectedVersion: 0, bounds: { width: 360, height: 360 }, draftScope },
   });
   expect(fixed.status()).toBe(200);
-  await expect(page.getByText('360 × 360', { exact: true })).toBeVisible();
+  // Les dimensions partagées se lisent dans l’apparence du tableau, plus en permanence sur le canevas.
+  await choosePaletteCommand(page, 'Apparence du tableau');
+  const appearance = page.getByRole('dialog', { name: 'Apparence du tableau', exact: true });
+  await expect(appearance.getByRole('spinbutton', { name: 'Largeur du canevas', exact: true })).toHaveValue('360');
+  await expect(appearance.getByRole('spinbutton', { name: 'Hauteur du canevas', exact: true })).toHaveValue('360');
+  await appearance.getByRole('button', { name: 'Fermer', exact: true }).click();
+  await expect(appearance).toHaveCount(0);
   const beforeBounded = writes.length;
   await canvas.press('Control+Alt+Shift+Equal');
   expect(writes).toHaveLength(beforeBounded);
@@ -226,7 +232,7 @@ test('Shift keeps free shape proportions around the opposite corner through prev
   expect((await snapshot(ellipse.id)).object).toEqual(resized);
 });
 
-test('an image corner shows the resize cursor and Shift keeps its proportions', async ({ page }) => {
+test('an image corner shows the resize cursor, keeps its proportions and Shift frees them', async ({ page }) => {
   await registerByApi(page, 'Anne Image');
   const image = { id: randomUUID(), type: 'image', x: -110, y: -79, w: 168, h: 96, imageAlt: 'Image de recette',
     url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQWlb/HwAEnAJP5k9yaQAAAABJRU5ErkJggg==' };
@@ -247,6 +253,19 @@ test('an image corner shows the resize cursor and Shift keeps its proportions', 
   await page.mouse.click(x + image.w / 2, y + image.h / 2);
   await page.mouse.move(x + image.w, y + image.h);
   await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
+  await page.mouse.down();
+  try { await page.mouse.move(x + image.w + 100, y + image.h + 12, { steps: 4 }); }
+  finally { await page.mouse.up(); }
+  await expect.poll(async () => (await read()).w).toBeGreaterThan(image.w);
+  const resized = await read();
+  expect(resized).toMatchObject({ x: image.x, y: image.y, url: image.url, imageAlt: image.imageAlt });
+  expect(resized.w / resized.h).toBeCloseTo(image.w / image.h, 8);
+  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
+  await expect.poll(read).toEqual(image);
+
+  await page.mouse.click(x + image.w / 2, y + image.h / 2);
+  await page.mouse.move(x + image.w, y + image.h);
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
   await page.keyboard.down('Shift');
   await page.mouse.down();
   try { await page.mouse.move(x + image.w + 100, y + image.h + 12, { steps: 4 }); }
@@ -254,12 +273,10 @@ test('an image corner shows the resize cursor and Shift keeps its proportions', 
     await page.mouse.up();
     await page.keyboard.up('Shift');
   }
-  await expect.poll(async () => (await read()).w).toBeGreaterThan(image.w);
-  const resized = await read();
-  expect(resized).toMatchObject({ x: image.x, y: image.y, url: image.url, imageAlt: image.imageAlt });
-  expect(resized.w / resized.h).toBeCloseTo(image.w / image.h, 8);
-  await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
-  await expect.poll(read).toEqual(image);
+  await expect.poll(async () => (await read()).w).toBeCloseTo(image.w + 100, 0);
+  const freed = await read();
+  expect(freed).toMatchObject({ x: image.x, y: image.y });
+  expect(freed.h).toBeCloseTo(image.h + 12, 0);
 });
 
 test('Shift resizes a freeform frame without moving or detaching its note', async ({ page }) => {
@@ -272,16 +289,26 @@ test('Shift resizes a freeform frame without moving or detaching its note', asyn
   const path = `/api/boards/${board.id}`;
   const center = { x: frame.x + frame.w / 2, y: frame.y + frame.h / 2 };
   expect((await page.request.put(path + '/start-view', { data: { ...center, zoom: 1 } })).status()).toBe(200);
+  let view;
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    const message = JSON.parse(String(payload));
+    if (message.type === 'view') view = message.view;
+  }));
   await page.goto(`/?board=${board.id}#object=${frame.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect(page.locator('.zoom-percent')).toHaveText('100%');
-  await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('320');
+  const properties = await showObjectProperties(page, 'Disposition et position');
+  await expect(properties.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('320');
+  await properties.getByRole('button', { name: 'Fermer le volet', exact: true }).click();
+  await expect(properties).toHaveCount(0);
 
   const canvas = page.getByTestId('board-canvas');
   const box = await canvas.boundingBox();
   expect(box).toBeTruthy();
-  const x = box.x + (box.width - frame.w) / 2;
-  const y = box.y + (box.height - frame.h) / 2;
+  // Le lien direct place le cadre dans l’espace laissé libre par les barres flottantes.
+  await expect.poll(() => view?.zoom).toBe(1);
+  const x = box.x + box.width / 2 + frame.x - view.x;
+  const y = box.y + box.height / 2 + frame.y - view.y;
   const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
   const redo = page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true });
   async function snapshot() {

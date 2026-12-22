@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, openBoardSearch, registerByApi } from './support.mjs';
+import { contextCommand, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const initialNote = { type: 'sticky', text: 'Préparer l’atelier', x: -118, y: -56, w: 192, h: 140, fill: '#f9e1a9' };
 const formatting = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -99,26 +99,25 @@ for (const width of [390, 1280]) {
     await expect(mint).toHaveCount(0);
     await colors.press('Enter');
     await expect(mint).toBeFocused();
-    await mint.press('Shift+Tab');
+    await mint.press('ArrowRight');
+    await expect(toolbar.getByRole('button', { name: 'Appliquer la couleur Citron', exact: true })).toBeFocused();
+    const first = toolbar.getByRole('button', { name: 'Appliquer la couleur Blanc', exact: true });
+    await first.focus();
+    await first.press('Shift+Tab');
     await expect(colors).toBeFocused();
-    await colors.press('Escape');
     await expect(colors).toHaveAttribute('aria-expanded', 'false');
-    await expect(colors).toBeFocused();
     await colors.press('Enter');
-    const gray = toolbar.getByRole('button', { name: 'Appliquer la couleur Gris', exact: true });
     const custom = toolbar.getByRole('button', { name: 'Couleur personnalisée', exact: true });
     const hex = toolbar.getByRole('textbox', { name: 'Hexadécimal', exact: true });
-    await gray.focus();
-    await gray.press('Tab');
-    const more = toolbar.getByRole('button', { name: 'Plus de couleurs', exact: true });
-    await expect(more).toBeFocused();
-    await more.press('Tab');
+    const last = toolbar.getByRole('button', { name: 'Appliquer la couleur Sapin', exact: true });
+    await last.focus();
+    await last.press('Tab');
     await expect(custom).toBeFocused();
     await custom.press('Tab');
     await expect(colors).toHaveAttribute('aria-expanded', 'false');
-    await expect(toolbar.getByRole('button', { name: 'Bordure du post-it', exact: true })).toBeFocused();
+    await expect(colors).toBeFocused();
     await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#bde9e1' });
-    await toolbar.getByRole('button', { name: 'Mettre la sélection en gras', exact: true }).press('Enter');
+    await toolbar.getByRole('button', { name: 'Gras', exact: true }).press('Enter');
     await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#bde9e1', fontWeight: 'bold' });
     await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(async () => (await persistedObject(page, boardId, note.id)).fontWeight).not.toBe('bold');
@@ -129,9 +128,12 @@ for (const width of [390, 1280]) {
     await custom.press('Enter');
     await expect(hex).toBeFocused();
     await hex.fill('#xyz');
-    await expect(toolbar.getByRole('button', { name: 'Appliquer', exact: true })).toBeDisabled();
+    const add = toolbar.getByRole('button', { name: 'Ajouter', exact: true });
+    await expect(add).toBeDisabled();
     await hex.fill('#345');
-    await expect(toolbar.getByLabel('Sélecteur de couleur', { exact: true })).toHaveValue('#334455');
+    await expect(add).toBeEnabled();
+    await expect(toolbar.getByRole('slider', { name: 'Teinte', exact: true })).toHaveValue('210');
+    await expect(toolbar.getByRole('slider', { name: 'Saturation et luminosité', exact: true })).toHaveAttribute('aria-valuetext', 'Saturation 40 %, luminosité 33 %');
     await hex.press('Escape');
     await expect(custom).toBeFocused();
     await expect(hex).toHaveCount(0);
@@ -145,7 +147,7 @@ for (const width of [390, 1280]) {
     await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
     await expect.poll(async () => (await persistedObject(page, boardId, note.id)).fill).toBe(initialNote.fill);
 
-    await toolbar.getByRole('button', { name: 'Mettre la sélection en italique', exact: true }).focus();
+    await toolbar.getByRole('button', { name: 'Gras', exact: true }).focus();
     await page.keyboard.press('Escape');
     await expect(canvas).toBeFocused();
     await expect(toolbar).toBeVisible();
@@ -189,25 +191,31 @@ test('formatting follows the painted selection and stays out of inline editing a
   expect(before && paintedBefore).toBeTruthy();
   expect(before.x).toBe(toolbarLeft(paintedBefore, before, surface));
 
-  const more = toolbar.getByRole('button', { name: 'Plus d’actions pour la note', exact: true });
-  const lockLabel = 'Options de verrouillage du post-it';
+  const lockLabel = 'Options de verrouillage';
   const lockOptions = toolbar.getByRole('button', { name: lockLabel, exact: true });
   const lockMenu = page.getByRole('menu', { name: lockLabel, exact: true });
-  const lockDialog = page.getByRole('dialog', { name: 'Verrou d’animation', exact: true });
   const place = toolbar.getByRole('button', { name: 'Déplacer la note', exact: true });
   const cancelPlacement = page.getByRole('button', { name: 'Annuler le déplacement', exact: true });
   await expect(lockOptions).toBeEnabled();
   const commands = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
   async function checkTransforms(available) {
-    await more.press('Enter');
+    await canvas.press('Shift+F10');
     await expect(commands).toBeVisible();
-    for (const name of ['Rotation du post-it', 'Convertir en paragraphe', 'Convertir en forme']) {
-      const control = commands.getByRole('menuitem', { name, exact: true });
-      if (available) await expect(control).toBeEnabled();
-      else await expect(control).toHaveCount(0);
-    }
+    const rotation = await contextCommand(commands, 'Rotation du post-it');
+    if (available) await expect(rotation).toBeEnabled();
+    else await expect(rotation).toHaveCount(0);
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await expect(commands).toHaveCount(0);
+  }
+  async function checkLockMenu() {
+    await expect(lockOptions).toBeEnabled();
+    await lockOptions.press('Enter');
+    await expect(lockMenu.getByRole('menuitemradio', { name: 'Seuls les animateurs peuvent déverrouiller', exact: true })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(lockMenu).toHaveCount(0);
+    await expect(lockOptions).toBeFocused();
+    expect(await persistedObject(page, boardId, note.id)).not.toHaveProperty('locked');
   }
   await checkTransforms(true);
   hold = true;
@@ -215,17 +223,15 @@ test('formatting follows the painted selection and stays out of inline editing a
   await page.mouse.move(origin.x, origin.y);
   await page.mouse.down();
   await page.mouse.move(origin.x + shift.x, origin.y + shift.y, { steps: 6 });
-  await expect(toolbar).toBeHidden();
+  const dimmed = page.locator('[data-dimmed]').filter({ has: toolbar });
+  await expect(dimmed).toHaveCount(1);
+  await expect(toolbar).toHaveCSS('pointer-events', 'none');
   await page.mouse.up();
+  await expect(dimmed).toHaveCount(0);
   await expect(toolbar).toBeVisible();
-  await expect(lockOptions).toBeDisabled();
   await expect(place).toBeDisabled();
-  await lockOptions.press('Enter');
-  await expect(lockOptions).toBeFocused();
-  await expect(lockMenu).toHaveCount(0);
-  await lockOptions.press('Space');
-  await expect(lockMenu).toHaveCount(0);
-  await expect(lockDialog).toHaveCount(0);
+  // Les autres commandes restent accessibles pendant l’enregistrement.
+  await checkLockMenu();
   const after = await toolbar.boundingBox();
   const paintedAfter = await paintedNoteBounds(canvas, note.fill);
   expect(after && paintedAfter).toBeTruthy();
@@ -243,11 +249,7 @@ test('formatting follows the painted selection and stays out of inline editing a
   await expect(lockOptions).toBeEnabled();
   await expect.poll(() => toolbar.boundingBox()).toEqual(after);
   expect(await paintedNoteBounds(canvas, note.fill)).toEqual(paintedAfter);
-  await lockOptions.press('Enter');
-  await lockMenu.getByRole('menuitem', { name: 'Verrouiller pour l’animation', exact: true }).press('Enter');
-  await expect(lockDialog.getByRole('button', { name: 'Confirmer le verrouillage', exact: true })).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(lockDialog).toHaveCount(0);
+  await checkLockMenu();
 
   async function placeAt(position, width) {
     await place.click();
@@ -262,13 +264,15 @@ test('formatting follows the painted selection and stays out of inline editing a
   const moved = { x: note.x + shift.x, y: note.y + shift.y };
   const intermediate = { x: moved.x - 24, y: moved.y + 32 };
   await placeAt(intermediate, note.w);
-  const appearance = toolbar.getByRole('button', { name: 'Apparence du post-it', exact: true });
+  const appearance = toolbar.getByRole('button', { name: 'Changer de type', exact: true });
   await appearance.press('Enter');
-  const appearanceControls = toolbar.getByRole('group', { name: 'Apparence du post-it', exact: true });
-  const square = appearanceControls.getByRole('button', { name: 'Carré', exact: true });
+  const square = toolbar.getByRole('menu', { name: 'Changer de type', exact: true }).getByRole('menuitemradio', { name: 'Post-it carré', exact: true });
   await square.click();
-  await expect(square).toHaveAttribute('aria-pressed', 'true');
+  await expect(square).toHaveCount(0);
   await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ ...intermediate, w: note.h, h: note.h });
+  await expect(appearance).toBeFocused();
+  await appearance.press('Enter');
+  await expect(square).toHaveAttribute('aria-checked', 'true');
   await square.press('Escape');
   await expect(appearance).toBeFocused();
   await placeAt(moved, note.h);
@@ -279,8 +283,12 @@ test('formatting follows the painted selection and stays out of inline editing a
 
   await page.mouse.dblclick(origin.x + shift.x, origin.y + shift.y);
   await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
-  await expect(toolbar).toBeHidden();
+  // La même barre reste en place pendant la saisie.
+  const beforeEditing = await toolbar.boundingBox();
+  await expect(toolbar).toBeVisible();
+  expect(beforeEditing).toEqual(await toolbar.boundingBox());
   await page.keyboard.press('Escape');
+  await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
   await expect(toolbar).toBeVisible();
 
   await canvas.hover({ position: { x: surface.width / 4, y: surface.height / 2 } });
@@ -299,7 +307,8 @@ test('formatting follows the painted selection and stays out of inline editing a
 
   const lockedPoint = await screenPoint(canvas, { x: locked.x + 64, y: locked.y + 52 });
   await page.mouse.click(lockedPoint.x, lockedPoint.y);
-  await expect(toolbar).toBeHidden();
+  await expect(page.getByRole('group', { name: 'Actions de la note verrouillée', exact: true })).toBeVisible();
+  await expect(toolbar).toHaveCount(0);
 
   const readerContext = await browser.newContext({ baseURL });
   try {
@@ -364,7 +373,7 @@ test('formatting stays between compact canvas controls near both edges', async (
   await page.setViewportSize({ width: 390, height: 844 });
   await registerByApi(page, 'Camille Mise en forme');
   const note = { ...initialNote, id: randomUUID(), x: -130, y: 282, w: 42, h: 33 };
-  const top = { ...initialNote, id: randomUUID(), x: -169, y: -387, w: 42, h: 24 };
+  const top = { ...initialNote, id: randomUUID(), x: -169, y: -358, w: 42, h: 24 };
   const boardId = await importedBoard(page, [note, top]);
   const canvas = await openBoard(page, boardId);
   const atNote = await screenPoint(canvas, { x: note.x + note.w / 2, y: note.y + 9 });
@@ -373,9 +382,11 @@ test('formatting stays between compact canvas controls near both edges', async (
   const toolbar = formatting(page);
   await expect(toolbar).toBeVisible();
   const box = await toolbar.boundingBox();
-  const controls = await page.locator('.canvas-bottom').boundingBox();
-  expect(box && controls).toBeTruthy();
-  expect(box.y + box.height).toBeLessThanOrEqual(controls.y - 7);
+  for (const bar of [page.locator('.board-bottom'), page.getByRole('toolbar', { name: 'Outils de tableau', exact: true })]) {
+    const controls = await bar.boundingBox();
+    expect(box && controls).toBeTruthy();
+    expect(box.y + box.height).toBeLessThanOrEqual(controls.y - 7);
+  }
   await toolbar.getByRole('button', { name: 'Couleur du post-it', exact: true }).click();
   await toolbar.getByRole('button', { name: 'Appliquer la couleur Gris', exact: true }).click();
   await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: '#c9d3e1' });
@@ -384,7 +395,7 @@ test('formatting stays between compact canvas controls near both edges', async (
   await page.mouse.click(atTop.x, atTop.y);
   await expect(toolbar).toBeVisible();
   const topToolbar = await toolbar.boundingBox();
-  const actionRow = await page.locator('.canvas-action-row').boundingBox();
+  const actionRow = await page.locator('.board-identity').boundingBox();
   expect(topToolbar && actionRow).toBeTruthy();
   expect(topToolbar.y).toBeGreaterThanOrEqual(actionRow.y + actionRow.height + 7);
   await toolbar.getByRole('button', { name: 'Couleur du post-it', exact: true }).click();
@@ -415,13 +426,20 @@ test('a change to read-only moves focus from a formatting control back to the ca
 
     await grantByApi(page, boardId, address, 'viewer');
     await expect(formatting(editor)).toHaveCount(0);
-    await expect(editor.getByRole('group', { name: 'Commandes de la sélection', exact: true })
-      .getByRole('button', { name: 'Ajuster à la sélection', exact: true })).toBeVisible();
+    await expect(canvas).toBeFocused();
+    // La sélection reste en place pour les commandes de lecture.
+    await canvas.press('Shift+F10');
+    const reading = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    await expect(await contextCommand(reading, 'Zoomer sur la sélection')).toBeVisible();
+    await editor.keyboard.press('Escape');
+    await editor.keyboard.press('Escape');
+    await expect(reading).toHaveCount(0);
     await expect(canvas).toBeFocused();
     await expect(editor.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
     await grantByApi(page, boardId, address, 'commenter');
     await expect(editor.getByRole('banner').getByText('Commentaire', { exact: true })).toBeVisible();
-    await expect(formatting(editor)).toHaveCount(0);
     await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ fill: initialNote.fill });
+    await expect(editor.getByRole('button', { name: 'Couleur du post-it', exact: true })).toHaveCount(0);
+    await expect(formatting(editor)).toHaveCount(0);
   } finally { await editorContext.close(); }
 });

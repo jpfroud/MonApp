@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseLibraryImport, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseLibraryImport, openBoardSearch, registerByApi, selectFromSearch, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 import { connectionGeometry, connectionLineBounds, isConnectionLine } from '../../src/connection-line.ts';
 import { connectBoard } from '../product/support.mjs';
 
@@ -79,8 +79,7 @@ test('a Mermaid state file previews and creates editable states, markers and an 
 
   const previous = await svgLabelPosition(page, 'À revoir');
   expect(previous).not.toBeNull();
-  const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
-  await plan.getByRole('button', { name: /^Vérification & relecture/u }).click();
+  await selectFromSearch(page, /^Vérification & relecture/u, { properties: true });
   const position = page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
   await position.fill(String(state.x + 96));
   await position.blur();
@@ -110,12 +109,20 @@ async function hitTransition(page, objects, name) {
   const left = Math.min(...bounds.map(box => box.x)), top = Math.min(...bounds.map(box => box.y));
   const right = Math.max(...bounds.map(box => box.x + box.w)), bottom = Math.max(...bounds.map(box => box.y + box.h));
   const canvas = page.getByTestId('board-canvas');
+  // Le volet flottant recouvre une partie du canevas.
+  const close = button(page, 'Fermer le volet');
+  if (await close.isVisible()) await close.click();
   await button(page, 'Tout afficher (0)').click();
-  const { width, height } = await canvas.evaluate(element => ({ width: element.clientWidth, height: element.clientHeight }));
-  const zoom = Math.max(.12, Math.min(1, (width - 160) / Math.max(1, right - left), (height - 150) / Math.max(1, bottom - top)));
+  const free = await page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const canvas = box('[data-testid="board-canvas"]');
+    const x = Math.ceil(box('.board-toolbar').right) - canvas.left, y = box('.board-header').bottom - canvas.top;
+    return { x, y, width: canvas.width - x, height: box('.board-bottom').top - canvas.top - y };
+  });
+  const zoom = Math.max(.12, Math.min(1, (free.width - 64) / Math.max(1, right - left), (free.height - 64) / Math.max(1, bottom - top)));
   const { x, y } = geometry.labelCenter;
-  await canvas.click({ position: { x: width / 2 + (x - (left + right) / 2) * zoom, y: height / 2 + (y - (top + bottom) / 2) * zoom } });
-  await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(name);
+  await canvas.click({ position: { x: free.x + free.width / 2 + (x - (left + right) / 2) * zoom, y: free.y + free.height / 2 + (y - (top + bottom) / 2) * zoom } });
+  await expect((await showObjectProperties(page)).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(name);
 }
 
 test('parallel transitions and loops are selectable and follow remote geometry and topology changes', async ({ page, baseURL }) => {

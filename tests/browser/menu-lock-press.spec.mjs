@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, registerByApi } from './support.mjs';
+import { chooseContextCommand, grantByApi, openBoardHistory, registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -27,12 +27,14 @@ for (const input of ['Espace', 'souris']) {
     await expect(page.locator('#connection-status')).toContainText('En direct');
     const canvas = page.getByTestId('board-canvas');
     await canvas.press('Control+Shift+a');
-    await expect(page.getByText('3 objets', { exact: true })).toBeVisible();
+    await canvas.press('Shift+F10');
+    await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+    await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByText('3 objets', { exact: true })).toBeVisible();
     await openBoardHistory(page);
     const activity = value => page.getByRole('heading', { name: 'Activité · Révision ' + value, exact: true });
     await expect(activity(revision)).toBeVisible();
     await canvas.press('Shift+F10');
-    const lock = page.getByRole('menuitem', { name: 'Verrouiller la sélection', exact: true });
+    const lock = page.getByRole('menuitem', { name: 'Verrouiller', exact: true });
     if (input === 'Espace') {
       await page.keyboard.press('v');
       await expect(lock).toBeFocused();

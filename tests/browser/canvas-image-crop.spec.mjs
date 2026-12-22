@@ -94,7 +94,10 @@ test('crops a native image with local pixels, exact history, and a visible-only 
       return page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
     };
     const dialog = page.getByRole('dialog', { name: cropTitle, exact: true });
-    await (await openEditorMenu(before)).getByRole('menuitem', { name: cropTitle, exact: true }).click();
+    const cropFromSelection = viewer => viewer.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })
+      .getByRole('button', { name: cropTitle, exact: true });
+    await editorBoard.canvas.click({ position: await editorBoard.point(before) });
+    await cropFromSelection(page).click();
     await expect(dialog.getByTestId('image-crop-preview').locator('img')).toHaveAttribute('src', original);
     await dialog.getByRole('spinbutton', { name: 'Largeur', exact: true }).fill('20');
     await dialog.getByRole('spinbutton', { name: 'Gauche', exact: true }).fill('20');
@@ -120,9 +123,8 @@ test('crops a native image with local pixels, exact history, and a visible-only 
     expect(pixels).toEqual({ w: 20, h: 40, top: [24, 192, 72, 255], bottom: [0, 0, 0, 0] });
 
     const menu = await openEditorMenu(cropped);
-    await chooseContextCommand(menu, 'Image PNG');
     const download = page.waitForEvent('download');
-    await page.getByRole('menu', { name: 'Exporter la sélection en image' }).getByRole('menuitem', { name: 'Télécharger en SVG', exact: true }).click();
+    await chooseContextCommand(menu, 'Image SVG');
     const svg = await readFile(await (await download).path(), 'utf8');
     expect(svg).toContain(cropped.url);
     expect(svg).not.toContain(original);
@@ -143,9 +145,8 @@ test('crops a native image with local pixels, exact history, and a visible-only 
     await editorBoard.canvas.press('Control+Shift+z');
     await expect.poll(() => liveObject()).toEqual(cropped);
     await editorBoard.canvas.click({ position: await editorBoard.point(cropped) });
-    const cropFromSelection = page.getByRole('button', { name: cropTitle, exact: true });
-    await expect(cropFromSelection).toBeVisible();
-    await cropFromSelection.click();
+    await expect(cropFromSelection(page)).toBeVisible();
+    await cropFromSelection(page).click();
     await expect(dialog.getByRole('spinbutton', { name: 'Gauche', exact: true })).toHaveValue('20');
     await expect(dialog.getByTestId('image-crop-preview').locator('img')).toHaveAttribute('src', original);
     await dialog.getByRole('button', { name: 'Restaurer l’image entière', exact: true }).click();
@@ -155,9 +156,11 @@ test('crops a native image with local pixels, exact history, and a visible-only 
     await readerBoard.canvas.click({ position: await readerBoard.point(await liveObject(reader)), button: 'right' });
     await expect(reader.getByRole('menu', { name: 'Actions de la sélection', exact: true })).toBeVisible();
     await expect(reader.getByRole('menuitem', { name: cropTitle, exact: true })).toHaveCount(0);
+    await reader.keyboard.press('Escape');
+    await expect(reader.getByRole('button', { name: cropTitle, exact: true })).toHaveCount(0);
 
     await grantByApi(page, boardId, email, 'editor');
-    await reader.getByRole('menuitem', { name: cropTitle, exact: true }).click({ timeout: 7_500 });
+    await cropFromSelection(reader).click({ timeout: 7_500 });
     const editorDialog = reader.getByRole('dialog', { name: cropTitle, exact: true });
     await expect(editorDialog.getByTestId('image-crop-preview').locator('img')).toHaveAttribute('src', original);
     await grantByApi(page, boardId, email, 'viewer');

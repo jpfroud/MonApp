@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardSearch, openCommandPalette, registerByApi as registerApiOnly, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, grantByApi, openBoardSearch, openCommandPalette, registerByApi as registerApiOnly, registerByApi } from './support.mjs';
 
 const actionLabel = 'Regrouper dans un cadre';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -17,6 +17,14 @@ const sceneNotes = () => [
   { id: randomUUID(), type: 'sticky', x: -240, y: -110, w: 150, h: 90, text: 'Écouter les retours', color: '#fff1a5', tags: ['Atelier'] },
   { id: randomUUID(), type: 'sticky', x: 35, y: -44, w: 165, h: 112, text: 'Comparer les idées', color: '#bde9e1' },
 ];
+
+async function showSelectionProperties(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties).toBeVisible();
+  return properties;
+}
 
 async function seedBoard(owner, peers) {
   const notes = sceneNotes();
@@ -37,6 +45,7 @@ async function ready(page) {
 async function enter(page, board) {
   await page.goto(`/?board=${board.id}`);
   await ready(page);
+  await openBoardSearch(page);
   await expect(outlineOf(page).getByText(board.notes[0].text, { exact: true })).toBeVisible();
 }
 
@@ -123,15 +132,13 @@ test('an editor groups notes in one native frame, undoes and redoes it, and drag
     expect(original.objects).toEqual(board.notes);
 
     await canvasOf(reader).press('Control+a');
-    await showObjectProperties(reader);
-    const readerProperties = reader.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const readerProperties = await showSelectionProperties(reader);
     await expect(readerProperties.getByText('2 objets', { exact: true })).toBeVisible();
     await expect(button(readerProperties, actionLabel)).toHaveCount(0);
     await openBoardSearch(reader);
 
     await canvasOf(editor).press('Control+a');
-    await showObjectProperties(editor);
-    await button(editor.getByRole('complementary', { name: 'Propriétés', exact: true }), actionLabel).click();
+    await button(await showSelectionProperties(editor), actionLabel).click();
     const dialog = dialogOf(editor);
     const title = titleOf(dialog);
     await expect(title).toHaveValue('Notes regroupées');
@@ -183,6 +190,7 @@ test('an editor groups notes in one native frame, undoes and redoes it, and drag
     // Reload restores the pinned view without moving any objects.
     await editor.reload();
     await ready(editor);
+    await openBoardSearch(editor);
     await expect(outlineOf(editor).getByText(name.trim(), { exact: true })).toBeVisible();
     const delta = { x: 76, y: 48 };
     await dragAtFixedView(editor, { x: frame.x + frame.w / 2, y: frame.y + 2 }, delta);

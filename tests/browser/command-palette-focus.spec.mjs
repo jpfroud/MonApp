@@ -21,9 +21,9 @@ test('keyboard shortcuts focus the command search and Escape restores the opener
     await expect(opener).toBeFocused();
     await page.keyboard.press(key);
     await expect(search).toBeFocused();
-    await page.keyboard.type('Plan du tableau');
-    await expect(search).toHaveValue('Plan du tableau');
-    await expect(button(palette, 'Plan du tableau')).toBeVisible();
+    await page.keyboard.type('Rechercher un objet');
+    await expect(search).toHaveValue('Rechercher un objet');
+    await expect(button(palette, 'Rechercher un objet')).toBeVisible();
     // Chromium and Firefox can consume Escape to clear a nonempty search field.
     await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.press('Backspace');

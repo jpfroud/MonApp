@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
+import { contextCommand, grantByApi, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const item = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
@@ -92,7 +92,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
         async contextAction(label) {
           await canvas.press('Control+Enter');
           const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-          const action = menu.getByRole('menuitem', { name: label, exact: true });
+          const action = await contextCommand(menu, label);
           await expect(action).toBeVisible();
           return action;
         },
@@ -102,8 +102,10 @@ test('enters nested frames and groups without moving objects or escaping the vis
     const editor = surface(owner);
     await editor.choose(root);
     const zoomBeforeFrame = editing.view().zoom;
-    await editor.contextAction('Entrer dans le cadre');
+    await editor.contextAction('Entrer dans la zone');
     await owner.keyboard.press('Escape');
+    await owner.keyboard.press('Escape');
+    await expect(owner.getByRole('menu', { name: 'Actions de la sélection', exact: true })).toHaveCount(0);
     await editor.canvas.press('Alt+KeyH');
     await expect(editor.announce).toHaveText('Dans le cadre « Atelier Azur ».');
     await editor.selected(nested);

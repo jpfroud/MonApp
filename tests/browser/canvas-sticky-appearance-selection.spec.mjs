@@ -6,7 +6,8 @@ test.use({ viewport: { width: 1360, height: 860 } });
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const note = (x, text, fields = {}) => ({ id: randomUUID(), type: 'sticky', text, x, y: -110, w: 188, h: 160, ...fields });
 const style = object => ({ w: object.w, h: object.h, shape: object.shape ?? 'rounded-rectangle', strokeWidth: object.strokeWidth ?? 1 });
-const appearanceLabel = 'Apparence des post-it';
+const typeLabel = 'Changer de type';
+const resizeLabel = 'Redimensionner';
 const borderLabel = 'Bordure des post-it';
 
 async function fixture(page, objects) {
@@ -47,8 +48,11 @@ test('a sticky selection exposes mixed appearances, grouped undo and redo, and k
   const canvas = await open(page, board);
   await select(page, canvas, first, second);
   const border = button(page, borderLabel);
-  const appearance = button(page, appearanceLabel);
-  const panel = page.getByRole('group', { name: appearanceLabel, exact: true });
+  const type = button(page, typeLabel);
+  const types = page.getByRole('menu', { name: typeLabel, exact: true });
+  const format = name => types.getByRole('menuitemradio', { name, exact: true });
+  const resize = button(page, resizeLabel);
+  const sizes = page.getByRole('menu', { name: resizeLabel, exact: true });
   const undo = button(page, 'Annuler (Ctrl+Z)');
   const redo = button(page, 'Rétablir (Ctrl+Maj+Z)');
   await expect(border).toHaveAttribute('aria-pressed', 'mixed');
@@ -60,21 +64,25 @@ test('a sticky selection exposes mixed appearances, grouped undo and redo, and k
   await expect.poll(styles).toEqual(initial);
   await redo.click();
   await expect.poll(styles).toEqual(bordered);
-  await appearance.press('Enter');
-  await expect(panel).toBeVisible();
-  await expect(button(panel, 'Rectangle')).toHaveAttribute('aria-pressed', 'mixed');
-  await expect(button(panel, 'Rond')).toHaveAttribute('aria-pressed', 'mixed');
-  await button(panel, 'Rond').press('Enter');
+  await type.press('Enter');
+  await expect(types.getByRole('menuitemradio')).toHaveCount(3);
+  await expect(types.locator('[aria-checked="true"]')).toHaveCount(0);
+  await format('Post-it rond').press('Enter');
+  await expect(types).toHaveCount(0);
   const rounded = [{ w: 160, h: 160, shape: 'ellipse', strokeWidth: 2 }, bordered[1]];
   await expect.poll(styles).toEqual(rounded);
-  await expect(button(panel, 'Rond')).toHaveAttribute('aria-pressed', 'true');
-  await button(panel, 'Grand').click();
-  const large = rounded.map(value => ({ ...value, w: 240, h: 240 }));
-  await expect.poll(styles).toEqual(large);
-  await expect(button(panel, 'Grand')).toHaveAttribute('aria-pressed', 'true');
+  await type.press('Enter');
+  await expect(format('Post-it rond')).toHaveAttribute('aria-checked', 'true');
+  await expect(types.locator('[aria-checked="true"]')).toHaveCount(1);
   await page.keyboard.press('Escape');
-  await expect(panel).toHaveCount(0);
-  await expect(appearance).toBeFocused();
+  await expect(types).toHaveCount(0);
+  await expect(type).toBeFocused();
+  await resize.press('Enter');
+  await sizes.getByRole('menuitem', { name: 'Comme le plus grand', exact: true }).press('Enter');
+  const large = rounded.map(value => ({ ...value, w: 160, h: 160 }));
+  await expect.poll(styles).toEqual(large);
+  await expect(sizes).toHaveCount(0);
+  await expect(resize).toBeFocused();
   await undo.click();
   await expect.poll(styles).toEqual(rounded);
   await undo.click();
@@ -91,8 +99,8 @@ test('a sticky selection exposes mixed appearances, grouped undo and redo, and k
     const peerCanvas = await open(peer, board);
     await select(peer, peerCanvas, { ...first, ...large[0] }, { ...second, ...large[1] });
     await expect(button(peer, borderLabel)).toHaveAttribute('aria-pressed', 'true');
-    await button(peer, appearanceLabel).click();
-    await expect(button(peer.getByRole('group', { name: appearanceLabel }), 'Grand')).toHaveAttribute('aria-pressed', 'true');
+    await button(peer, typeLabel).click();
+    await expect(peer.getByRole('menu', { name: typeLabel, exact: true }).getByRole('menuitemradio', { name: 'Post-it rond', exact: true })).toHaveAttribute('aria-checked', 'true');
   } finally { await context.close(); }
   await canvas.press('Escape');
   const bounds = await canvas.boundingBox();
@@ -102,7 +110,7 @@ test('a sticky selection exposes mixed appearances, grouped undo and redo, and k
   await editor.fill('Nouvelle note individuelle');
   await editor.press('Control+Enter');
   await expect.poll(async () => (await snapshot()).objects.find(object => object.text === 'Nouvelle note individuelle'))
-    .toMatchObject({ w: 188, h: 160 });
+    .toMatchObject({ w: 160, h: 160 });
 });
 
 test('a historical connection and an incomplete selection retain only permitted individual appearance controls', async ({ page }) => {
@@ -123,17 +131,21 @@ test('a historical connection and an incomplete selection retain only permitted 
   const canvas = await open(page, board);
   await select(page, canvas, first, second);
   await expect(page.getByRole('group', { name: 'Mise en forme de la sélection' })).toBeVisible();
-  await expect(button(page, appearanceLabel)).toHaveCount(0);
-  await expect(button(page, borderLabel)).toHaveCount(0);
+  for (const label of [typeLabel, resizeLabel, borderLabel]) await expect(button(page, label)).toHaveCount(0);
   const singleCanvas = await open(page, board);
   await select(page, singleCanvas, first);
-  await expect(button(page, 'Apparence du post-it')).toBeVisible();
+  await expect(button(page, typeLabel)).toBeVisible();
+  await expect(button(page, resizeLabel)).toBeVisible();
   await expect(button(page, 'Bordure du post-it')).toBeVisible();
   legacy = false;
   const currentCanvas = await open(page, board);
+  await select(page, currentCanvas, first, second);
+  for (const label of [typeLabel, resizeLabel, borderLabel]) await expect(button(page, label)).toBeVisible();
   await select(page, currentCanvas, first, locked);
-  await expect(button(page, appearanceLabel)).toHaveCount(0);
-  await expect(button(page, borderLabel)).toHaveCount(0);
+  await expect(button(page, 'Déplacer la sélection')).toHaveCount(0);
+  await expect(button(page, 'Filtrer par type')).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection' })).toBeVisible();
+  for (const label of [typeLabel, resizeLabel, borderLabel]) await expect(button(page, label)).toHaveCount(0);
 });
 
 test('a selection containing a grid note keeps its dimensions and disables incompatible format choices', async ({ page }) => {
@@ -156,12 +168,17 @@ test('a selection containing a grid note keeps its dimensions and disables incom
   expect(placed.w).not.toBe(placed.h);
   const canvas = await open(page, board);
   await select(page, canvas, placed, outside);
-  const appearance = button(page, appearanceLabel);
-  await appearance.click();
-  const panel = page.getByRole('group', { name: appearanceLabel });
-  await expect(button(panel, 'Rond')).toBeDisabled();
-  await expect(button(panel, 'Grand')).toHaveCount(0);
-  await expect(panel.getByText('La zone en grille gère les dimensions.')).toBeVisible();
+  await button(page, typeLabel).click();
+  const types = page.getByRole('menu', { name: typeLabel, exact: true });
+  await expect(types.getByRole('menuitemradio', { name: 'Post-it rond', exact: true })).toBeDisabled();
+  await expect(types.getByRole('menuitemradio', { name: 'Post-it carré', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  const resize = button(page, resizeLabel);
+  await expect(resize).toBeDisabled();
+  await expect(resize).toHaveAccessibleDescription('La zone en grille gère les dimensions.');
+  await resize.press('Enter');
+  await expect(resize).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('menu', { name: resizeLabel, exact: true })).toHaveCount(0);
   const initialGrid = (await snapshot()).objects.find(object => object.id === areaId);
   await button(page, borderLabel).click();
   await expect.poll(async () => (await snapshot()).objects.find(object => object.id === inside.id).strokeWidth).toBe(2);
@@ -176,11 +193,14 @@ test('a concurrent border change rejects the complete batch and keeps the select
   const { board, snapshot } = await fixture(page, [first, second]);
   let release;
   let hold = true;
+  let batches = 0;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
     const socket = route.connectToServer();
     route.onMessage(message => {
       const data = JSON.parse(String(message));
-      if (hold && data.type === 'op-batch' && data.operations[0]?.expectedFrameLayout?.stickyAppearance) {
+      const appearance = data.type === 'op-batch' && data.operations[0]?.expectedFrameLayout?.stickyAppearance;
+      if (appearance) batches++;
+      if (hold && appearance) {
         release = () => { hold = false; socket.send(message); };
       } else socket.send(message);
     });
@@ -197,7 +217,9 @@ test('a concurrent border change rejects the complete batch and keeps the select
     const border = button(page, borderLabel);
     await border.click();
     await expect.poll(() => !!release).toBe(true);
-    await expect(border).toHaveAttribute('aria-disabled', 'true');
+    await expect(border).toBeEnabled();
+    expect(batches).toBe(1);
+    expect((await snapshot()).objects).toEqual(initial.objects);
     await select(peer, peerCanvas, second);
     await button(peer, 'Bordure du post-it').click();
     const edited = [initial.objects[0], { ...initial.objects[1], strokeWidth: 2 }];
@@ -206,6 +228,7 @@ test('a concurrent border change rejects the complete batch and keeps the select
     await expect(page.getByText('Un objet ou son rattachement a changé. Vérifiez la disposition avant de réessayer.', { exact: true })).toBeVisible();
     await expect(border).toHaveAttribute('aria-pressed', 'mixed');
     expect((await snapshot()).objects).toEqual(edited);
+    expect(batches).toBe(1);
     await border.click();
     await expect.poll(async () => (await snapshot()).objects).toEqual(edited.map(object => ({ ...object, strokeWidth: 2 })));
     await expect(border).toHaveAttribute('aria-pressed', 'true');

@@ -6,8 +6,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import {
-  armTool, chooseLibraryImport, grantByApi, makeBoard, openBoardSearch,
-  register, registerByApi, share, showBoardOptionsGroup, showObjectProperties,
+  armTool, chooseContextCommand, chooseLibraryImport, grantByApi, makeBoard, openBoardSearch, openFacilitation,
+  register, registerByApi, selectFromSearch, share, showBoardOptionsGroup, showObjectProperties,
 } from './support.mjs';
 
 async function boardObjects(page, id) {
@@ -15,6 +15,27 @@ async function boardObjects(page, id) {
   expect(response.ok()).toBeTruthy();
   const { objects } = await response.json();
   return objects;
+}
+
+// Le centrage vise la surface que les barres et le volet laissent libre, pas le milieu du canevas.
+async function freeCentreOffset(page) {
+  return page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const compact = window.innerWidth < 840;
+    const canvas = box('[data-testid="board-canvas"]');
+    const panel = box('.side-panel-column');
+    const left = compact ? canvas.left : Math.ceil(box('.board-toolbar').right);
+    const right = compact || !panel.width ? canvas.right : Math.floor(panel.left);
+    const top = box('.board-header').bottom;
+    const bottom = box('.board-bottom').top;
+    return { x: (left + right) / 2 - (canvas.left + canvas.right) / 2, y: (top + bottom) / 2 - (canvas.top + canvas.bottom) / 2 };
+  });
+}
+
+async function showSelectionProperties(page) {
+  await page.mouse.move(720, 30);
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
 }
 
 test('two editors see each other and retained work through the normal browser interface', async ({ page, browser, baseURL }) => {
@@ -58,7 +79,8 @@ test('two editors see each other and retained work through the normal browser in
       await viewer.goto(page.url());
       await expect(viewer.locator('#connection-status')).toContainText('En direct');
       const notes = viewer.getByRole('button', { name: 'Post-it (N)', exact: true });
-      if (await notes.count()) await expect(notes).toBeDisabled();
+      await expect(viewer.getByRole('button', { name: 'Sélection (V)', exact: true })).toBeVisible();
+      await expect(notes).toHaveCount(0);
       expect(await boardObjects(viewer, board)).toHaveLength(2);
     } finally {
       await viewerContext.close();
@@ -158,12 +180,14 @@ test('two participants share a timer and only see vote counts after closure', as
     await share(page, email, 'viewer');
     await audience.goto(page.url());
     await expect(audience.locator('#connection-status')).toContainText('En direct');
-    await page.getByRole('button', { name: 'Atelier', exact: true }).click();
-    await audience.getByRole('button', { name: 'Atelier', exact: true }).click();
+    await openFacilitation(page, 'Minuteur');
+    await openFacilitation(audience, 'Minuteur');
     await page.getByLabel('Durée (en secondes)').fill('60');
     await page.getByRole('button', { name: 'Démarrer le minuteur' }).click();
     await expect(audience.getByLabel('Temps restant')).toBeVisible();
     await page.getByRole('button', { name: 'Arrêter le minuteur' }).click();
+    await openFacilitation(page, 'Vote');
+    await openFacilitation(audience, 'Vote');
     await page.getByRole('button', { name: 'Créer un vote' }).click();
     await page.getByLabel('Question', { exact: true }).fill('Quel parcours examiner ?');
     await page.getByLabel('Option 1', { exact: true }).fill('Navigation');
@@ -222,7 +246,7 @@ test('a grid persists edited cells and exports spreadsheet-safe CSV', async ({ p
   const { board } = await fixture.json();
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.locator('.outline-list button').first().click();
+  await selectFromSearch(page, /^(?!Afficher )/u, { properties: true });
   await page.getByLabel('Cellule A2', { exact: true }).fill('=2+2');
   await page.getByLabel('Cellule B2', { exact: true }).fill('À revoir');
   await page.getByRole('button', { name: 'Enregistrer les cellules', exact: true }).click();
@@ -297,8 +321,9 @@ test('finds accented board text, centers the object and opens its link for a vie
     await expect(viewer.getByRole('alert')).toBeVisible();
     await share(page, email, 'viewer');
     await viewer.reload();
-    await expect(viewer.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue('Échéance à vérifier');
+    await expect(viewer.locator('#connection-status')).toContainText('En direct');
     const viewerProperties = await showObjectProperties(viewer, 'Disposition et position');
+    await expect(viewerProperties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue('Échéance à vérifier');
     await expect(viewerProperties.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toBeDisabled();
     // The page opens off-origin content without first adjusting it manually.
     await expect.poll(() => viewer.getByTestId('board-canvas').evaluate((canvas) => {
@@ -352,7 +377,8 @@ test('a reader steps through outline matches with arrow keys and buttons across 
     const selectedText = await selected.textContent();
     const last = samples.find(note => note.text === selectedText);
     expect(last).toBeDefined();
-    await expect.poll(() => view?.x).toBeCloseTo(last.x + last.w / 2, 1);
+    const offset = await freeCentreOffset(reader);
+    await expect.poll(() => view?.x).toBeCloseTo(last.x + last.w / 2 - offset.x, 1);
 
     await results.getByRole('button', { name: 'Résultat suivant' }).click();
     await expect(results).toContainText('Résultat 1 sur 50');
@@ -368,7 +394,8 @@ test('a reader steps through outline matches with arrow keys and buttons across 
     await expect(selectResults).toHaveCount(0);
     await search.fill('echeance');
     await selectResults.press('Enter');
-    await expect(reader.getByRole('heading', { name: 'Propriétés' })).toBeFocused();
+    await expect(selectResults).toBeFocused();
+    await showSelectionProperties(reader);
     await expect(reader.getByText('50 objets', { exact: true })).toBeVisible();
     await expect(reader.getByRole('group', { name: 'Ranger la sélection' })).toHaveCount(0);
     expect(await boardObjects(page, board.id)).toEqual(before);
@@ -409,7 +436,8 @@ test('selects matching objects across outline pages and packs them only after a 
   await expect(page.getByRole('navigation', { name: 'Pages des objets' })).toContainText('Page 1 / 2');
   await expect(page.getByRole('navigation', { name: 'Résultats de recherche' })).toContainText('52 résultats');
   await selectResults.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Propriétés' })).toBeFocused();
+  await expect(selectResults).toBeFocused();
+  await showSelectionProperties(page);
   await expect(page.getByText('50 objets', { exact: true })).toBeVisible();
   expect((await snapshot()).revision).toBe(before.revision);
 
@@ -428,15 +456,14 @@ test('selects matching objects across outline pages and packs them only after a 
 test('creates a diagram shape and persists its edited styles through reload and undo', async ({ page }) => {
   await register(page, 'Lina');
   const id = await makeBoard(page, 'Diagramme de service');
-  await page.getByRole('button', { name: 'Choisir une forme', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Losange', exact: true }).click();
-  await page.getByTestId('board-canvas').click({ position: { x: 400, y: 280 } });
+  await page.getByRole('button', { name: 'Formes et connecteurs', exact: true }).click();
+  await page.getByRole('group', { name: 'Formes et connecteurs', exact: true }).getByRole('button', { name: 'Losange', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, id))[0]?.shape).toBe('diamond');
   await showObjectProperties(page, 'Apparence et format du texte');
   const shape = page.getByRole('combobox', { name: 'Forme', exact: true });
   await shape.selectOption('hexagon');
   await page.getByRole('combobox', { name: 'Alignement', exact: true }).selectOption('center');
-  await page.getByRole('button', { name: 'Gras', exact: true }).click();
+  await page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByRole('button', { name: 'Gras', exact: true }).click();
   const opacity = page.getByLabel('Opacité (%)', { exact: true });
   await opacity.fill('65');
   await opacity.press('Tab');
@@ -445,10 +472,10 @@ test('creates a diagram shape and persists its edited styles through reload and 
   await expect.poll(async () => (await boardObjects(page, id))[0].opacity).toBe(1);
   await page.reload();
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByRole('button', { name: /^Hexagone/ }).click();
+  await selectFromSearch(page, /^Hexagone/);
   await showObjectProperties(page, 'Apparence et format du texte');
   await expect(shape).toHaveValue('hexagon');
-  await expect(page.getByRole('button', { name: 'Gras', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByRole('button', { name: 'Gras', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 async function clipboard(target, action, entries = []) {
@@ -476,6 +503,7 @@ test('copies connected objects between boards and tracks a group as a single und
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const canvas = page.getByTestId('board-canvas');
   await canvas.press('Control+a');
+  await showSelectionProperties(page);
   await expect(page.getByText('3 objets', { exact: true })).toBeVisible();
   const copy = await clipboard(canvas, 'copy');
   expect(copy.handled).toBe(true);
@@ -502,6 +530,8 @@ test('copies connected objects between boards and tracks a group as a single und
   await expect(page.getByRole('status').filter({ hasText: 'Style d’objet inconnu.' })).toBeVisible();
   expect(await boardObjects(page, target)).toHaveLength(3);
 
+  await showSelectionProperties(page);
+  await expect(page.getByText('3 objets', { exact: true })).toBeVisible();
   const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
   await undo.click();
   await expect.poll(async () => (await boardObjects(page, target)).length).toBe(0);
@@ -509,8 +539,10 @@ test('copies connected objects between boards and tracks a group as a single und
   await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, target)).length).toBe(3);
   // The server acknowledges the redo independently of the visible client projection.
+  await openBoardSearch(page);
   await expect(page.locator('.outline-count')).toHaveText('3 éléments');
   await canvas.press('Control+a');
+  await showSelectionProperties(page);
   await expect(page.getByText('3 objets', { exact: true })).toBeVisible();
   await canvas.press('Delete');
   await expect.poll(async () => (await boardObjects(page, target)).length).toBe(0);
@@ -527,8 +559,9 @@ test('detaches an external connector, cuts safely and keeps normal clipboard com
   const { board } = await response.json();
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.locator('.outline-list').getByRole('button', { name: /^Connecteur/ }).click();
-  await page.getByRole('button', { name: 'Dupliquer', exact: true }).click();
+  await selectFromSearch(page, /^Connecteur/);
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Dupliquer');
   await expect.poll(async () => (await boardObjects(page, board.id)).length).toBe(3);
   const cloned = (await boardObjects(page, board.id)).find(object => object.type === 'connector' && object.id !== line.id);
   expect(cloned.fromId).toBeUndefined();
@@ -543,6 +576,7 @@ test('detaches an external connector, cuts safely and keeps normal clipboard com
   expect((await clipboard(canvas, 'paste', [['text/plain', 'Retour de séance\nÀ compléter']])).handled).toBe(true);
   await page.getByRole('menuitem', { name: 'Un bloc de texte', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, board.id)).find(object => object.type === 'text')?.text).toBe('Retour de séance\nÀ compléter');
+  await showObjectProperties(page, 'Disposition et position');
   const editor = page.getByRole('textbox', { name: 'Texte', exact: true });
   await expect(editor).toBeVisible();
   expect((await clipboard(editor, 'paste', [['text/plain', 'Champ ordinaire']])).handled).toBe(false);
@@ -617,6 +651,7 @@ test('keeps a board open until a large cut is confirmed by the server', async ({
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const canvas = page.getByTestId('board-canvas');
   await canvas.press('Control+a');
+  await showSelectionProperties(page);
   await expect(page.getByText('40 objets', { exact: true })).toBeVisible();
   pauseWrites = true;
   expect((await clipboard(canvas, 'cut')).handled).toBe(true);
@@ -671,13 +706,14 @@ async function importBoard(page, name, objects) {
   return (await response.json()).board;
 }
 
-async function boardCenterShows(page, rgb) {
-  return page.getByTestId('board-canvas').evaluate((canvas, color) => {
-    const cx = Math.floor(canvas.width / 2);
-    const cy = Math.floor(canvas.height / 2);
+async function boardCenterShows(page, rgb, offset) {
+  return page.getByTestId('board-canvas').evaluate((canvas, { color, offset }) => {
+    const ratio = canvas.width / canvas.getBoundingClientRect().width;
+    const cx = Math.floor(canvas.width / 2 + offset.x * ratio);
+    const cy = Math.floor(canvas.height / 2 + offset.y * ratio);
     const pixels = canvas.getContext('2d').getImageData(cx - 10, cy - 10, 20, 20).data;
     return Array.from(pixels).some((value, index) => index % 4 === 0 && value === color[0] && pixels[index + 1] === color[1] && pixels[index + 2] === color[2]);
-  }, rgb);
+  }, { color: rgb, offset });
 }
 
 test('a reader follows a live view, resumes navigation and joins a targeted gathering', async ({ page, browser, baseURL }) => {
@@ -697,20 +733,32 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     await viewer.goto(page.url());
     await expect(viewer.locator('#connection-status')).toContainText('En direct');
 
-    const participants = '2 participants en ligne';
-    const avatar = viewer.getByRole('button', { name: 'Suivre la vue de Camille', exact: true });
-    const roster = viewer.getByRole('button', { name: participants });
+    const avatar = viewer.getByRole('button', { name: 'Camille', exact: true });
+    const options = viewer.getByRole('menu', { name: 'Options pour Camille', exact: true });
+    const follow = options.getByRole('menuitem', { name: 'Suivre la vue de Camille', exact: true });
+    const stopFollowing = options.getByRole('menuitem', { name: 'Arrêter de suivre Camille', exact: true });
     const viewerDialog = viewer.getByRole('dialog', { name: 'Participants en ligne' });
     const following = viewer.getByRole('status').filter({ hasText: 'Suivi de Camille' });
+    async function expectFollowOption(item) {
+      await avatar.press('Enter');
+      await expect(item).toBeVisible();
+      await viewer.keyboard.press('Escape');
+      await expect(options).toHaveCount(0);
+      await expect(avatar).toBeFocused();
+    }
     await avatar.press('Enter');
-    await expect(avatar).toHaveAttribute('aria-pressed', 'true');
+    await expect(follow).toBeFocused();
+    await viewer.keyboard.press('Enter');
     await expect(viewerDialog).toHaveCount(0);
     await expect(following).toBeVisible();
+    await expectFollowOption(stopFollowing);
+    await openBoardSearch(page);
+    const offset = await freeCentreOffset(page);
     await page.locator('.outline-list').getByRole('button', { name: 'Destination Note', exact: true }).click();
-    await expect.poll(() => boardCenterShows(viewer, [247, 220, 147])).toBe(true);
+    await expect.poll(() => boardCenterShows(viewer, [247, 220, 147], offset)).toBe(true);
     const formatting = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
     await expect(formatting).toBeVisible();
-    const ownerAvatar = page.getByRole('button', { name: 'Suivre la vue de Céleste', exact: true });
+    const ownerAvatar = page.getByRole('button', { name: 'Céleste', exact: true });
     await ownerAvatar.press('Delete');
     await expect(ownerAvatar).toBeFocused();
     await expect(formatting).toBeVisible();
@@ -722,56 +770,64 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
 
     await viewer.getByTestId('board-canvas').click({ position: { x: 85, y: 105 } });
     await expect(following).toHaveCount(0);
-    await expect(avatar).toHaveAttribute('aria-pressed', 'false');
-    await openBoardSearch(page);
+    await expectFollowOption(follow);
     await page.locator('.outline-list').getByRole('button', { name: 'Départ Note', exact: true }).click();
-    await expect.poll(() => boardCenterShows(page, [189, 233, 225])).toBe(true);
-    expect(await boardCenterShows(viewer, [247, 220, 147])).toBe(true);
+    await expect.poll(() => boardCenterShows(page, [189, 233, 225], offset)).toBe(true);
+    expect(await boardCenterShows(viewer, [247, 220, 147], offset)).toBe(true);
 
     await avatar.click();
+    await follow.click();
     await expect(following).toBeVisible();
     await avatar.click();
+    await stopFollowing.click();
     await expect(following).toHaveCount(0);
-    await expect(avatar).toHaveAttribute('aria-pressed', 'false');
+    await expectFollowOption(follow);
 
     const desktop = viewer.viewportSize();
     const shareButton = viewer.getByRole('button', { name: 'Partager', exact: true });
+    const overflow = viewer.getByRole('button', { name: 'Plus de commandes', exact: true });
+    const people = viewer.getByRole('menu', { name: 'Plus de commandes', exact: true }).getByRole('menuitem', { name: 'Personnes', exact: true });
     await avatar.focus();
     for (const width of [390, 360]) {
       await viewer.setViewportSize({ width, height: 760 });
-      await expect(avatar).toBeHidden();
-      await expect(roster).toBeInViewport({ ratio: 1 });
-      await expect(roster).toHaveCount(1);
-      await expect(roster).toBeFocused();
-      await expect(shareButton.getByText('Partager')).toBeVisible();
-      await roster.click({ trial: true });
-      await shareButton.click({ trial: true });
+      for (const control of [avatar, shareButton, overflow]) {
+        await expect(control).toHaveCount(1);
+        await expect(control).toBeInViewport({ ratio: 1 });
+        await control.click({ trial: true });
+      }
+      await expect(avatar).toBeFocused();
     }
-    await roster.click();
+    await overflow.click();
+    await people.click();
+    await expect(viewerDialog.getByRole('button', { name: 'Suivre Camille', exact: true })).toBeVisible();
     await expect(viewerDialog.getByRole('button', { name: 'Rassembler tout le monde' })).toHaveCount(0);
     await viewerDialog.getByRole('searchbox').fill('Camille');
     await viewerDialog.getByRole('button', { name: 'Suivre Camille', exact: true }).click();
     await expect(following).toBeVisible();
-    await expect(roster).toBeFocused();
-    await roster.press('Enter');
+    await expect(overflow).toBeFocused();
+    await overflow.press('Enter');
+    await people.press('Enter');
     await viewerDialog.getByRole('button', { name: 'Arrêter de suivre Camille', exact: true }).click();
     await expect(following).toHaveCount(0);
     await viewer.setViewportSize(desktop);
 
-    await viewer.getByRole('searchbox', { name: 'Rechercher un objet' }).focus();
-    await page.getByRole('button', { name: participants }).click();
+    await openBoardSearch(viewer);
+    const viewerSearch = viewer.getByRole('searchbox', { name: 'Rechercher un objet' });
+    await viewerSearch.focus();
+    await page.getByRole('button', { name: 'Personnes', exact: true }).click();
     await page.getByRole('dialog', { name: 'Participants en ligne' }).getByRole('button', { name: 'Rassembler Céleste sur ma vue' }).click();
     await expect(viewer.getByRole('status').filter({ hasText: 'Camille vous invite à suivre sa vue' })).toBeVisible();
-    await expect(viewer.getByRole('searchbox', { name: 'Rechercher un objet' })).toBeFocused();
+    await expect(viewerSearch).toBeFocused();
     await viewer.getByRole('button', { name: 'Suivre', exact: true }).click();
     await expect(following).toBeVisible();
-    await expect.poll(() => boardCenterShows(viewer, [189, 233, 225])).toBe(true);
+    await expect.poll(() => boardCenterShows(viewer, [189, 233, 225], offset)).toBe(true);
     await avatar.focus();
     await page.locator('.home-mark').click();
     await expect(following).toHaveCount(0);
     await expect(avatar).toHaveCount(0);
-    await expect(viewer.getByRole('button', { name: '1 participant en ligne', exact: true })).toBeFocused();
+    await expect(viewer.getByRole('group', { name: 'Présence : 1 personne', exact: true })).toBeVisible();
     await expect(viewer.getByRole('status').filter({ hasText: 'Cette vue n’est plus disponible' })).toBeVisible();
+    await expect(viewer.getByRole('button', { name: 'Céleste (vous)', exact: true })).toBeFocused();
   } finally { await guest.close(); }
 });
 
@@ -843,7 +899,8 @@ async function boardSnapshot(page, id) {
 }
 
 async function renameNote(page, name, text) {
-  await page.locator('.outline-list').getByRole('button', { name: `${name} Note`, exact: true }).click();
+  await (await openBoardSearch(page)).locator('.outline-list').getByRole('button', { name: `${name} Note`, exact: true }).click();
+  await showObjectProperties(page);
   const input = page.getByRole('textbox', { name: 'Texte', exact: true });
   await input.fill(text);
   await input.press('Tab');
@@ -911,10 +968,12 @@ test('recovers an acknowledged-on-server edit once and waits for the draft key o
     await expect.poll(() => unavailableResponses, { message: 'Le serveur de test doit avoir émis un HTTP 503 pour la clé.' }).toBeGreaterThan(0);
     await testInfo.attach('draft-key-gateway', { body: JSON.stringify({ status: 503, responses: unavailableResponses }), contentType: 'application/json' });
     await expect(status).toContainText('Récupération des brouillons');
-    await expect(page.getByRole('button', { name: 'Post-it (N)', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Sélection (V)', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Post-it (N)', exact: true })).toHaveCount(0);
     expect(writes).toHaveLength(1);
     withholdKey = false;
     await expect(status).toContainText('En direct');
+    await expect(page.getByRole('button', { name: 'Post-it (N)', exact: true })).toBeEnabled();
     await expect.poll(() => draftRecords(page, board.id, marker)).toEqual([]);
     expect(writes).toHaveLength(2);
     expect(writes[1]).toEqual(writes[0]);
@@ -952,6 +1011,7 @@ test('replays an unsent arrangement as a single intact batch after reloading', a
   await expect(status).toContainText('En direct');
   const baseRevision = (await boardSnapshot(page, board.id)).revision;
   await page.getByTestId('board-canvas').press('Control+a');
+  await showSelectionProperties(page);
   await page.getByRole('button', { name: 'Grouper', exact: true }).click();
   await expect(status).toContainText('Synchronisation');
   await expect.poll(() => writes.length).toBe(1);
@@ -1035,6 +1095,7 @@ test('groups, moves and ungroups objects across two editors and a reload', async
 
     const canvas = page.getByTestId('board-canvas');
     await canvas.press('Control+a');
+    await showSelectionProperties(page);
     await page.getByRole('button', { name: 'Grouper', exact: true }).click();
     await expect.poll(async () => (await boardObjects(page, board.id)).every(object => typeof object.groupId === 'string')).toBe(true);
     const grouped = await boardObjects(page, board.id);
@@ -1044,11 +1105,14 @@ test('groups, moves and ungroups objects across two editors and a reload', async
     await expect(page.locator('#connection-status')).toContainText('En direct');
     expect((await boardObjects(page, board.id)).map(object => object.groupId)).toEqual(grouped.map(object => object.groupId));
 
-    await other.locator('.outline-list').getByRole('button', { name: /^Première note/ }).click();
-    await expect(other.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
+    await selectFromSearch(other, /^Première note/);
+    await expect(other.locator('.outline-list').getByRole('button', { name: /^Première note/ })).toBeFocused();
+    await expect(other.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
     const peerCanvas = other.getByTestId('board-canvas');
     const bounds = await peerCanvas.boundingBox();
-    await peerCanvas.click({ position: { x: Math.floor(bounds.width / 2), y: Math.floor(bounds.height / 2) } });
+    const offset = await freeCentreOffset(other);
+    await peerCanvas.click({ position: { x: Math.floor(bounds.width / 2 + offset.x), y: Math.floor(bounds.height / 2 + offset.y) } });
+    await showSelectionProperties(other);
     await expect(other.getByText('2 objets', { exact: true })).toBeVisible();
     await peerCanvas.press('ArrowRight');
     await expect.poll(async () => (await boardObjects(page, board.id)).map(object => object.x)).toEqual([noteA.x + 1, noteB.x + 1]);
@@ -1068,6 +1132,7 @@ test('aligns and distributes objects, then persists the front and back order', a
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.getByTestId('board-canvas').press('Control+a');
+  await showSelectionProperties(page);
   await page.getByRole('button', { name: 'En haut', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, board.id)).map(object => object.y)).toEqual([80, 80, 80]);
   await page.getByRole('button', { name: 'Espacer horizontalement', exact: true }).click();
@@ -1076,6 +1141,7 @@ test('aligns and distributes objects, then persists the front and back order', a
 
   await openBoardSearch(page);
   await page.locator('.outline-list').getByRole('button', { name: /^Bloc 1/ }).click();
+  await showObjectProperties(page);
   await page.getByRole('complementary', { name: 'Propriétés', exact: true }).locator('summary').filter({ hasText: /^Disposition$/u }).click();
   await page.getByRole('button', { name: 'Premier plan', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, board.id)).find(object => object.id === objects[0].id)?.layer).toBe(1);
@@ -1111,6 +1177,7 @@ test('retries a rate-limited arrangement unchanged and rolls back a definitive r
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.getByTestId('board-canvas').press('Control+a');
+  await showSelectionProperties(page);
   await page.getByRole('button', { name: 'Grouper', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, board.id)).every(object => !!object.groupId)).toBe(true);
   expect(transmissions).toHaveLength(2);
@@ -1144,6 +1211,7 @@ test('imports a CSV as an editable grid and rejects a malformed second file', as
   ]);
   const input = page.getByTestId('board-csv-file');
   await picker.setFiles({ name: 'tâches.csv', mimeType: 'text/csv', buffer: Buffer.from('\uFEFFNom;Statut\r\n"Ana";"À revoir"\r\n"=2+2";"Prêt"\r\n') });
+  await showObjectProperties(page);
   await expect(page.getByLabel('Cellule A2', { exact: true })).toHaveValue('Ana');
   await expect(page.getByLabel('Cellule A3', { exact: true })).toHaveValue('=2+2');
   await page.getByLabel('Cellule B2', { exact: true }).fill('Terminé');

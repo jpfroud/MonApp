@@ -1,13 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, selectFromSearch, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const preparation = 'Préparer une révélation';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const note = (view, number) => view.getByRole('textbox', { name: `Note ${number}`, exact: true });
 const reveal = view => button(view, 'Révéler sur le tableau');
-const plan = view => button(view, 'Rechercher');
 const outlineText = (view, text) => view.locator('.outline-list').getByText(text, { exact: true });
 
 async function seedFrame(owner) {
@@ -26,9 +25,7 @@ async function json(response, status = 200) {
 
 async function selectFrame(view, frame) {
   await expect(view.locator('#connection-status')).toContainText('En direct');
-  await plan(view).click();
-  await outlineText(view, frame.text).click();
-  const properties = view.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const properties = await selectFromSearch(view, frame.text, { properties: true });
   await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(frame.text);
   return properties;
 }
@@ -65,7 +62,8 @@ test('preparation is private until an owner reveals notes inside the frame', asy
     await Promise.all([page.goto(url), reader.goto(url)]);
     const [dialog, readerProperties] = await Promise.all([openPreparation(page, frame), selectFrame(reader, frame)]);
     await expect(button(readerProperties, preparation)).toHaveCount(0);
-    await plan(reader).click();
+    await openBoardSearch(reader);
+    await expect(outlineText(reader, frame.text)).toBeVisible();
     const before = await json(await page.request.get(boardPath));
     const texts = ['Jacinthes du laboratoire', 'Mésanges du catalogue'];
     const query = 'jacinthes laboratoire';

@@ -1,17 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { armTool, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dock = page => page.getByRole('toolbar', { name: 'Outils de tableau', exact: true });
 
-async function openNavigation(page) {
-  await button(page, 'Options du tableau').click();
-  await button(page, 'Navigation du canevas').click();
-  return page.getByRole('dialog', { name: 'Navigation du canevas', exact: true });
+// La place de la barre ne se règle plus : à gauche sur ordinateur, en bas sur un écran compact.
+async function expectNoDockChoice(page) {
+  const navigation = await showBoardOptionsGroup(page, 'Navigation');
+  await expect(button(navigation, 'Cliquer et glisser pour déplacer la vue')).toBeVisible();
+  await expect(navigation.getByRole('combobox')).toHaveCount(0);
+  await expect(navigation.getByText(/barre d’outils/iu)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(navigation).toHaveCount(0);
 }
 
-test('a member can dock the creation toolbar on the left, use it and keep the preference across boards and viewport sizes', async ({ browser, page, baseURL }) => {
+test('the creation toolbar stays on the left for every account, board and desktop size, and moves to the bottom on a compact screen', async ({ browser, page, baseURL }) => {
   await page.setViewportSize({ width: 1280, height: 820 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Disposition des outils');
@@ -30,19 +35,7 @@ test('a member can dock the creation toolbar on the left, use it and keep the pr
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await expect(dock(page)).toHaveAttribute('aria-orientation', 'vertical');
     await expect(button(page, 'Fermer le volet')).toHaveCount(0);
-    const navigation = await openNavigation(page);
-    const placement = navigation.getByRole('combobox', { name: 'Barre d’outils sur ordinateur', exact: true });
-    await expect(placement).toHaveValue('left');
-    await placement.selectOption('bottom');
-    await button(navigation, 'Terminé').click();
-    await expect(dock(page)).toHaveAttribute('aria-orientation', 'horizontal');
-    await openNavigation(page);
-    await expect(placement).toHaveValue('bottom');
-    await placement.selectOption('left');
-    await button(navigation, 'Terminé').click();
-    await expect(dock(page)).toHaveAttribute('aria-orientation', 'vertical');
-    const panel = button(page, 'Fermer le volet');
-    if (await panel.isVisible()) await panel.click();
+    await expectNoDockChoice(page);
     const bounds = await dock(page).boundingBox();
     expect(bounds.height).toBeGreaterThan(bounds.width * 4);
     expect(bounds.x).toBeLessThan(30);
@@ -67,7 +60,7 @@ test('a member can dock the creation toolbar on the left, use it and keep the pr
     await expect(palette).toBeVisible();
     const paletteBounds = await palette.boundingBox();
     expect(paletteBounds.x).toBeGreaterThanOrEqual(bounds.x + bounds.width + 2);
-    await button(palette, 'Post-it Menthe').click();
+    await button(palette, 'Post-it Turquoise').click();
     await page.getByTestId('canvas-text-editor').press('Escape');
     await expect.poll(async () => (await (await page.request.get(path)).json()).objects.length).toBe(2);
 
@@ -84,7 +77,7 @@ test('a member can dock the creation toolbar on the left, use it and keep the pr
     await page.reload();
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await expect(dock(page)).toHaveAttribute('aria-orientation', 'vertical');
-    if (await panel.isVisible()) await panel.click();
+    await expect(button(page, 'Fermer le volet')).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(dock(page)).toHaveAttribute('aria-orientation', 'horizontal');
     const compact = await dock(page).boundingBox();
@@ -94,12 +87,12 @@ test('a member can dock the creation toolbar on the left, use it and keep the pr
 
     await page.setViewportSize({ width: 1280, height: 640 });
     await expect(dock(page)).toHaveAttribute('aria-orientation', 'vertical');
-    await button(dock(page), 'Formes et connecteurs').click();
+    await armTool(page, 'r');
     const lens = page.locator('.board-lens');
     await expect(lens).toBeVisible();
     const lensBounds = await lens.boundingBox();
     const shortDock = await dock(page).boundingBox();
-    expect(shortDock.y).toBeGreaterThanOrEqual(lensBounds.y + lensBounds.height);
+    expect(lensBounds.x).toBeGreaterThanOrEqual(shortDock.x + shortDock.width);
     await button(dock(page), 'Sélection (V)').click();
     await page.setViewportSize({ width: 1280, height: 820 });
 
@@ -112,15 +105,10 @@ test('a member can dock the creation toolbar on the left, use it and keep the pr
     await reader.goto(`/?board=${board.id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect(dock(reader)).toHaveAttribute('aria-orientation', 'vertical');
-    const readerNavigation = await openNavigation(reader);
-    const readerPlacement = readerNavigation.getByRole('combobox', { name: 'Barre d’outils sur ordinateur', exact: true });
-    await expect(readerPlacement).toHaveValue('left');
-    await readerPlacement.selectOption('bottom');
-    await button(readerNavigation, 'Terminé').click();
-    await expect(dock(reader)).toHaveAttribute('aria-orientation', 'horizontal');
+    await expectNoDockChoice(reader);
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await expect(dock(reader)).toHaveAttribute('aria-orientation', 'horizontal');
+    await expect(dock(reader)).toHaveAttribute('aria-orientation', 'vertical');
     await expect(dock(page)).toHaveAttribute('aria-orientation', 'vertical');
   } finally { await readerContext.close(); }
 });
@@ -133,9 +121,6 @@ test('a comment pin near the left edge stays available outside the dock', async 
   expect(created.status()).toBe(201);
   await page.goto(`/?board=${(await created.json()).board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  const settings = await openNavigation(page);
-  await settings.getByRole('combobox', { name: 'Barre d’outils sur ordinateur', exact: true }).selectOption('left');
-  await button(settings, 'Terminé').click();
   await expect(dock(page)).toHaveAttribute('aria-orientation', 'vertical');
   const closePanel = button(page, 'Fermer le volet');
   if (await closePanel.isVisible()) await closePanel.click();

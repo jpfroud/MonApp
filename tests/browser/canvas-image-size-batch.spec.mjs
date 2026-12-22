@@ -5,7 +5,7 @@ import { registerByApi } from './support.mjs';
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQWlb/HwAEnAJP5k9yaQAAAABJRU5ErkJggg==';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
-test('matches dimensions using the first selected image or the image under the context menu', async ({ page }) => {
+test('matches dimensions using the first selected image', async ({ page }) => {
   await page.setViewportSize({ width: 1300, height: 840 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Anne Dimensions');
@@ -49,8 +49,11 @@ test('matches dimensions using the first selected image or the image under the c
     };
     await canvas.click({ position, ...options });
   }
-  const action = 'Ajuster les images';
-  const option = name => page.getByRole('menuitem', { name }).or(page.getByRole('button', { name }));
+  const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  const resize = async name => {
+    await button(bar, 'Redimensionner').click();
+    await page.getByRole('menu', { name: 'Redimensionner', exact: true }).getByRole('menuitem', { name }).click();
+  };
   const before = await scene();
   const expected = (delta, dimensions) => ({
     revision: before.revision + delta,
@@ -62,13 +65,13 @@ test('matches dimensions using the first selected image or the image under the c
 
   await pick(first);
   await pick(second, { modifiers: ['Shift'] });
-  await button(page, action).click();
-  await option(/^Même largeur.*160/u).click();
+  await resize(/^Même largeur.*160/u);
   await expect.poll(scene).toEqual(expected(1, wide));
 
-  await pick(sizedSecond, { button: 'right' });
-  await page.getByRole('menuitem', { name: action, exact: true }).click();
-  await option(/^Même hauteur.*240/u).click();
+  await canvas.press('Escape');
+  await pick(sizedSecond);
+  await pick(first, { modifiers: ['Shift'] });
+  await resize(/^Même hauteur.*240/u);
   await expect.poll(scene).toEqual(expected(2, high));
 
   await button(page, 'Annuler (Ctrl+Z)').click();
@@ -77,9 +80,10 @@ test('matches dimensions using the first selected image or the image under the c
   const after = expected(4, high);
   await expect.poll(scene).toEqual(after);
 
-  await pick(sizedSecond, { button: 'right' });
-  await page.getByRole('menuitem', { name: action, exact: true }).click();
-  await option(/^Même hauteur.*240/u).click();
+  await canvas.press('Escape');
+  await pick(sizedSecond);
+  await pick(first, { modifiers: ['Shift'] });
+  await resize(/^Même hauteur.*240/u);
   await expect(page.getByText('Les images ont déjà cette dimension.', { exact: true })).toBeVisible();
   expect(await scene()).toEqual(after);
   expect(commands.map(command => command.type)).toEqual(Array(4).fill('op-batch-image-size'));

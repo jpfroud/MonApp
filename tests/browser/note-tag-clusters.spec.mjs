@@ -1,9 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const byId = objects => new Map(objects.map(object => [object.id, object]));
+
+async function showSelectionProperties(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties).toBeVisible();
+  return properties;
+}
 
 test('groups a multi-tag note with one copy and restores both original notes through history', async ({ page: owner, browser, baseURL }) => {
   test.setTimeout(95_000);
@@ -63,12 +71,12 @@ test('groups a multi-tag note with one copy and restores both original notes thr
     await Promise.all([owner.goto(open), viewer.goto(open)]);
     for (const page of [owner, viewer]) await expect(page.locator('#connection-status')).toContainText('En direct');
     const viewerOutline = viewer.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
+    await openBoardSearch(viewer);
     await expect(viewerOutline.getByText(tagged.text, { exact: true })).toBeVisible();
     const original = await scene();
 
     await owner.getByTestId('board-canvas').press('Control+a');
-    await showObjectProperties(owner);
-    await button(owner.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Regrouper dans un cadre').click();
+    await button(await showSelectionProperties(owner), 'Regrouper dans un cadre').click();
     const dialog = owner.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
     await dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true }).selectOption({ label: 'Par étiquette' });
     const confirm = button(dialog, 'Créer les cadres et les copies');
@@ -141,6 +149,7 @@ test('groups a multi-tag note with one copy and restores both original notes thr
       ...(object.frameParentId && { frameParentId: remapped.get(object.frameParentId) }) }))));
     await viewer.reload();
     await expect(viewer.locator('#connection-status')).toContainText('En direct');
+    await openBoardSearch(viewer);
     await expect(viewerOutline.getByText('Sans étiquette', { exact: true })).toBeVisible();
     expect(await scene()).toEqual(restored);
   } finally {

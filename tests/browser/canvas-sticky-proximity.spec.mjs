@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
@@ -68,7 +68,7 @@ test('double-click reuses only the nearby paper, with immediate editing and no c
   expect(next.id).not.toBe(originals[0].id);
   for (const field of ['tags', 'fontSize', 'textColor', 'strokeWidth', 'fill']) expect(next[field]).toBeUndefined();
   const far = await create(-320, 95, 'Autre');
-  expect(far).toMatchObject({ type: 'sticky', w: 188, h: 160 });
+  expect(far).toMatchObject({ type: 'sticky', w: 160, h: 160 });
   expect(far.shape).toBeUndefined();
   expect(far.color).not.toBe(source.fill);
   const { objects } = await json(await page.request.get(path));
@@ -89,7 +89,7 @@ test('confirmed size wins over the adjacent round paper and is not changed by pr
   const create = await open(page, board.id, 1);
   const next = await create(-20, -60, 'Suite');
   expect(next).toMatchObject({ color: source.color, shape: 'ellipse', ...size });
-  expect(await create(-350, 130, 'Autre')).toMatchObject({ color: '#bde9e1', ...size });
+  expect(await create(-350, 130, 'Autre')).toMatchObject({ color: '#fff1a5', ...size });
 });
 
 test('a double-click can follow a round grid note only within its own grid', async ({ page }) => {
@@ -97,8 +97,9 @@ test('a double-click can follow a round grid note only within its own grid', asy
   const id = await createBoardByApi(page, 'Apparence en grille');
   await json(await page.request.put(`/api/boards/${id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
   const create = await open(page, id, 1);
-  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Zone en grille', exact: true }).click();
+  await page.getByRole('button', { name: 'Tableaux et zones', exact: true }).click();
+  await page.getByRole('button', { name: 'Zone en grille', exact: true }).click();
+  await showObjectProperties(page, 'Disposition et position');
   await expect(page.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
   await page.getByTestId('board-canvas').press('Control+Alt+KeyX');
   const field = page.getByTestId('canvas-text-editor');
@@ -110,7 +111,7 @@ test('a double-click can follow a round grid note only within its own grid', asy
   const next = await create(first.x + 200, first.y + 75, 'Dans la grille');
   expect(next).toMatchObject({ shape: 'ellipse', w: 160, h: 160, frameParentId: first.frameParentId });
   const free = await create(first.x - 55, first.y + 95, 'Libre');
-  expect(free).toMatchObject({ w: 188, h: 160 });
+  expect(free).toMatchObject({ w: 160, h: 160 });
   expect(free.frameParentId).toBeUndefined();
   expect(free.shape).toBeUndefined();
 });
@@ -153,7 +154,7 @@ test('a live replication restriction stops automatic paper reuse without blockin
     } }));
     await expect(member.getByRole('banner').locator('.board-classification')).toHaveText('Restreint');
     const after = await create(-30, 120, 'Restreint');
-    expect(after).toMatchObject({ w: 188, h: 160 });
+    expect(after).toMatchObject({ w: 160, h: 160 });
     expect(after.shape).toBeUndefined();
   } finally { await context.close(); }
 });

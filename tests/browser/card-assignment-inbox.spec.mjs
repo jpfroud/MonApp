@@ -1,9 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const activity = page => page.getByRole('button', { name: /^Activité(?:$| \()/u });
+const account = page => page.getByRole('button', { name: /^Mon compte(?:$| \()/u });
+/** « Activité » se trouve dans le menu du compte, dont le bouton porte le nombre de notifications non lues. */
+const openActivity = async page => {
+  await account(page).click();
+  await page.getByRole('menu', { name: 'Mon compte', exact: true }).getByRole('menuitem', { name: /^Activité(?:$| \()/u }).click();
+};
 const inbox = page => page.getByRole('dialog', { name: 'Activité', exact: true });
 const cards = view => view.getByRole('table', { name: 'Cartes du tableau', exact: true });
 
@@ -66,8 +71,8 @@ test('assigning a card from the card table notifies only its assignee and opens 
       peer.onMessage(message => route.send(message));
     });
     await Promise.all([openBoard(page, board.id), openBoard(observer, board.id), openBoard(assignee, personalBoard)]);
-    await expect(activity(assignee)).toHaveAccessibleName('Activité');
-    await expect(activity(observer)).toHaveAccessibleName('Activité');
+    await expect(account(assignee)).toHaveAccessibleName('Mon compte');
+    await expect(account(observer)).toHaveAccessibleName('Mon compte');
     const [editorTable, observerTable] = await Promise.all([openCards(page), openCards(observer)]);
     const editLabel = 'Modifier le responsable de ' + target.text;
     await expect(cards(editorTable).getByRole('columnheader', { name: 'Responsable', exact: true })).toBeVisible();
@@ -84,9 +89,9 @@ test('assigning a card from the card table notifies only its assignee and opens 
       .toBe(user.id);
     await expect(observerRow.getByRole('cell', { name: assigneeName, exact: true })).toBeVisible();
 
-    await expect(activity(assignee)).toHaveAccessibleName('Activité (1 notification non lue)');
+    await expect(account(assignee)).toHaveAccessibleName('Mon compte (1 notification non lue)');
     expect(new URL(assignee.url()).searchParams.get('board')).toBe(personalBoard);
-    await activity(assignee).click();
+    await openActivity(assignee);
     const recipientInbox = inbox(assignee);
     await button(recipientInbox, 'Non lues').click();
     const entry = recipientInbox.getByRole('button', { name: /Lina Dumas vous a attribué une carte/u });
@@ -98,20 +103,27 @@ test('assigning a card from the card table notifies only its assignee and opens 
       return [destination.searchParams.get('board'), new URLSearchParams(destination.hash.slice(1)).get('object')];
     }).toEqual([board.id, target.id]);
     await expect(assignee.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
-    const properties = assignee.getByRole('complementary', { name: 'Propriétés', exact: true });
+    // La carte arrive au centre de l’espace laissé libre par les barres flottantes.
+    const shift = await assignee.getByTestId('board-canvas').evaluate(canvas => {
+      const area = canvas.getBoundingClientRect();
+      const [header, tools, bottom] = ['.board-header', '.board-toolbar', '.board-bottom']
+        .map(selector => document.querySelector(selector).getBoundingClientRect());
+      return { x: (tools.right - area.left) / 2, y: ((header.bottom - area.top) - (area.bottom - bottom.top)) / 2 };
+    });
+    const properties = await showObjectProperties(assignee);
     await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(target.text);
     await expect(properties.getByText(target.cardDescription, { exact: true })).toBeVisible();
     await expect.poll(() => sharedViews.some(({ x, y }) =>
-      Math.abs(x - (target.x + target.w / 2)) < 1 && Math.abs(y - (target.y + target.h / 2)) < 1)).toBe(true);
+      Math.abs(x - (target.x + target.w / 2 - shift.x)) < 1 && Math.abs(y - (target.y + target.h / 2 - shift.y)) < 1)).toBe(true);
 
-    await expect(activity(assignee)).toHaveAccessibleName('Activité');
+    await expect(account(assignee)).toHaveAccessibleName('Mon compte');
     await expect.poll(() => readJson(assignee, '/api/notifications')).toMatchObject({
       unreadCount: 0, notifications: [{ kind: 'card-assignment', boardId: board.id, objectId: target.id, read: true }],
     });
     expect(await readJson(page, '/api/notifications')).toMatchObject({ unreadCount: 0, notifications: [] });
     await button(observerTable, 'Fermer').click();
-    await expect(activity(observer)).toHaveAccessibleName('Activité');
-    await activity(observer).click();
+    await expect(account(observer)).toHaveAccessibleName('Mon compte');
+    await openActivity(observer);
     await expect(inbox(observer).getByText('Vous n’avez aucune notification.', { exact: true })).toBeVisible();
     expect(await readJson(observer, '/api/notifications')).toMatchObject({ unreadCount: 0, notifications: [] });
   } finally {

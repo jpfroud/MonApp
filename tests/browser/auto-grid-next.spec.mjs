@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const viewport = { width: 1440, height: 900 };
 const startView = { x: 360, y: 240, zoom: 1 };
 const color = '#bde9e1';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
-const nextNote = page => button(page, 'Enregistrer et ajouter le suivant');
 const editor = page => page.getByTestId('canvas-text-editor');
 const centre = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
 
@@ -106,7 +105,7 @@ async function expectGrid({ grid, snapshot }, texts) {
   return current;
 }
 
-test('Tab and the next-note button insert into the grid order and wrap with the same sticky size and color', async ({ page, browser, baseURL }) => {
+test('Tab inserts twice into the grid order and wrap with the same sticky size and color', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
   try {
     const reader = await context.newPage();
@@ -132,18 +131,17 @@ test('Tab and the next-note button insert into the grid order and wrap with the 
       return event.defaultPrevented;
     });
     expect(composingTab).toBe(false);
-    await expect(nextNote(page)).toBeDisabled();
+    await expect(field).toHaveValue(second);
     expect((await f.snapshot()).revision).toBe(afterTab.revision);
     await field.evaluate(input => input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })));
-    await expect(nextNote(page)).toBeEnabled();
-    await nextNote(page).click();
-    const afterButton = await expectGrid(f, [first, second, '', f.tail.text]);
-    expect(afterButton.ordered[1].id).toBe(successor.id);
-    expect(afterButton.ordered[3].id).toBe(f.tail.id);
+    await field.press('Tab');
+    const afterSecondTab = await expectGrid(f, [first, second, '', f.tail.text]);
+    expect(afterSecondTab.ordered[1].id).toBe(successor.id);
+    expect(afterSecondTab.ordered[3].id).toBe(f.tail.id);
     await expect(field).toBeFocused();
     await expect(field).toHaveValue('');
 
-    const peerPoint = await pointOnCanvas(f.collaborator, centre(afterButton.ordered[1]));
+    const peerPoint = await pointOnCanvas(f.collaborator, centre(afterSecondTab.ordered[1]));
     await reader.mouse.click(peerPoint.x, peerPoint.y);
     await f.collaborator.canvas.press('Shift+F10');
     await chooseContextCommand(reader.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
@@ -334,7 +332,7 @@ test('locking the grid in another session during continuation prevents both a gr
 
     const peerPoint = await pointOnCanvas(f.collaborator, { x: f.grid.x + 335, y: f.grid.y + 2 });
     await peer.mouse.click(peerPoint.x, peerPoint.y);
-    await peer.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
+    await (await showObjectProperties(peer)).getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true }).click();
     await expect.poll(async () => (await f.snapshot()).objects.find(item => item.id === f.grid.id)?.locked).toBe(true);
     const locked = await expectGrid(f, [text, f.tail.text]);
     release.resolve();

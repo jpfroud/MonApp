@@ -6,10 +6,12 @@ import { createStore } from '../../server/store.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { migrateFacilitatorLockV3 } from '../../scripts/migrate-facilitator-lock-v3.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const dialog = page => page.getByRole('dialog', { name: 'Verrou d’animation', exact: true });
+const animatorsOnly = 'Seuls les animateurs peuvent déverrouiller';
+const levels = page => button(page, 'Options de verrouillage');
 const rect = fields => ({ id: randomUUID(), type: 'rect', shape: 'diamond', text: 'Repère', x: -80, y: -70, w: 160, h: 140, ...fields });
 const versioned = (url, objectId) => url.pathname.endsWith(`/object-lock/${objectId}`) && url.searchParams.get('v3') === '1';
 
@@ -65,35 +67,36 @@ test('a V3 owner protects a rectangle from the floating control, context menu an
     if (await closePanel.isVisible()) await closePanel.click();
     await chooseAt(owner, shape);
     const toolbar = owner.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-    const shield = button(toolbar, 'Verrouiller pour l’animation');
-    await expect(shield).toBeVisible();
-    await shield.click();
-    await button(dialog(owner), 'Confirmer le verrouillage').click();
-    await expect(dialog(owner)).toHaveCount(0);
+    await levels(toolbar).click();
+    await owner.getByRole('menu', { name: 'Options de verrouillage', exact: true })
+      .getByRole('menuitemradio', { name: animatorsOnly, exact: true }).click();
     await expect.poll(async () => (await f.read()).objects[0].locked).toBe(true);
     expect(calls).toHaveLength(1);
     expect(calls[0].mode).toBe('facilitator');
     await open(editor, f.board.id, shape);
-    const props = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const props = await showObjectProperties(editor);
     await expect(props.getByText('Déverrouillage ordinaire indisponible.', { exact: true })).toBeVisible();
     await expect(props.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true })).toBeDisabled();
     await expect(button(editor, 'Verrouiller pour l’animation')).toHaveCount(0);
+    await expect(levels(editor)).toHaveCount(0);
     await button(editor, 'Vérifier le verrou de la forme').click();
     await expect(props.getByText('Déverrouillage ordinaire indisponible.', { exact: true })).toBeVisible();
     expect((await f.read()).objects[0].locked).toBe(true);
 
     const canvas = owner.getByTestId('board-canvas');
-    await canvas.press('Control+Shift+s');
-    await button(dialog(owner), 'Confirmer le déverrouillage').click();
+    await button(owner, 'Déverrouiller la forme').click();
     await expect.poll(async () => (await f.read()).objects[0].locked).toBe(false);
     await chooseAt(owner, shape, 'right');
     const menu = owner.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    const protect = menu.getByRole('menuitem', { name: 'Verrouiller pour l’animation', exact: true });
-    await expect(protect).toBeVisible();
-    await protect.click();
-    await button(dialog(owner), 'Confirmer le verrouillage').press('Enter');
+    await chooseContextCommand(menu, animatorsOnly);
     await expect.poll(async () => (await f.read()).objects[0].locked).toBe(true);
-    expect(calls).toHaveLength(2);
+    expect(calls.map(({ mode }) => mode)).toEqual(['facilitator', 'facilitator']);
+    await button(owner, 'Déverrouiller la forme').click();
+    await expect.poll(async () => (await f.read()).objects[0].locked).toBe(false);
+    await expect(button(owner, 'Verrouiller la forme')).toBeVisible();
+    await canvas.press('Control+Shift+s');
+    await expect.poll(async () => (await f.read()).objects[0].locked).toBe(true);
+    expect(calls.map(({ mode }) => mode)).toEqual(['facilitator', 'facilitator', 'facilitator']);
   } finally { try { await Promise.all([editorContext.close(), ownerContext.close()]); } finally { await app.close(); } }
 });
 
@@ -121,8 +124,7 @@ test('V3 workshop families protect rectangle and note together and resume a lost
       else await route.continue();
     });
     await open(owner, f.board.id);
-    await button(owner, 'Atelier').click();
-    await owner.getByText('Verrouillage par type', { exact: true }).click();
+    await openFacilitation(owner, 'Verrouillage');
     const families = owner.getByRole('group', { name: 'Objets à sélectionner', exact: true });
     await button(families, 'Sélectionner 3 objets').click();
     await button(families, 'Verrou d’animation').click();
@@ -142,10 +144,7 @@ test('V3 workshop families protect rectangle and note together and resume a lost
     expect(placed.objects.every(item => item.locked)).toBe(true);
     const canvas = owner.getByTestId('board-canvas');
     await canvas.press('Control+Shift+a');
-    await canvas.press('Control+Shift+s');
-    await expect(dialog(owner).locator('dl dd')).toHaveText(['0', '1', '2']);
-    await button(dialog(owner), 'Retirer la protection (2)').press('Enter');
-    await expect(dialog(owner)).toHaveCount(0);
+    await button(owner, 'Déverrouiller la sélection').press('Enter');
     await expect.poll(async () => (await f.read()).objects.map(item => Boolean(item.locked))).toEqual([false, false, true]);
     expect((await f.read()).revision).toBe(before.revision + 4);
   } finally { try { await context.close(); } finally { await app.close(); } }
@@ -159,11 +158,14 @@ test('a V2 board keeps ordinary rectangle locks and hides the individual animati
   if (await closePanel.isVisible()) await closePanel.click();
   await chooseAt(page, shape);
   await expect(button(page, 'Verrouiller la forme')).toBeVisible();
-  await expect(button(page, 'Verrouiller pour l’animation')).toHaveCount(0);
+  await expect(levels(page)).toHaveCount(0);
   await page.getByTestId('board-canvas').press('Control+Shift+s');
   await expect(dialog(page)).toHaveCount(0);
   await chooseAt(page, shape, 'right');
-  await expect(page.getByRole('menuitem', { name: 'Verrouiller pour l’animation', exact: true })).toHaveCount(0);
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await expect(await contextCommand(menu, 'Verrouiller')).toBeVisible();
+  await expect(await contextCommand(menu, animatorsOnly)).toHaveCount(0);
+  expect((await f.read()).objects[0].locked).toBeFalsy();
 });
 
 
@@ -205,7 +207,6 @@ test('an unconfirmed V3 batch survives reconnection through a release-only bridg
     const canvas = owner.getByTestId('board-canvas');
     await canvas.press('Control+Shift+a');
     await canvas.press('Control+Shift+s');
-    await button(dialog(owner), 'Protéger (2)').click();
     await expect.poll(() => snapshots.length).toBe(2);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
     expect(snapshots[1]).toEqual({ revision: before.revision + 2, v3: false });

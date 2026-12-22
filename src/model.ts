@@ -666,6 +666,8 @@ export interface CanvasProps {
   /** Colonne du volet flottant de droite, présente même quand elle est vide. */
   selectionToolbarRightBoundary?: RefObject<HTMLElement | null>;
   selectionToolbarBottomBoundary?: RefObject<HTMLElement | null>;
+  /** Change lorsque l’une des barres mesurées est montée, remplacée ou retirée. */
+  selectionToolbarBars?: object;
   selectionToolbarSideBoundary?: RefObject<HTMLElement | null>;
   tool: Tool;
   shape?: ShapeKind;

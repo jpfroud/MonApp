@@ -1,8 +1,23 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { openBoardHistory, registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
+
+// Le centrage vise la surface que les barres et le volet laissent libre, pas le milieu du canevas.
+async function freeCentreOffset(page) {
+  return page.evaluate(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const compact = window.innerWidth < 840;
+    const canvas = box('[data-testid="board-canvas"]');
+    const panel = box('.side-panel-column');
+    const left = compact ? canvas.left : Math.ceil(box('.board-toolbar').right);
+    const right = compact || !panel.width ? canvas.right : Math.floor(panel.left);
+    const top = box('.board-header').bottom;
+    const bottom = box('.board-bottom').top;
+    return { x: (left + right) / 2 - (canvas.left + canvas.right) / 2, y: (top + bottom) / 2 - (canvas.top + canvas.bottom) / 2 };
+  });
+}
 
 for (const navigateWhileWaiting of [false, true]) {
   test(navigateWhileWaiting ? 'history recovery respects a newer canvas navigation' : 'history recovery brings the restored object into view',
@@ -27,7 +42,10 @@ for (const navigateWhileWaiting of [false, true]) {
       await expect(page.locator('#connection-status')).toContainText('En direct');
       const canvas = page.getByTestId('board-canvas');
       const bounds = object => ({ x: object.x + object.w / 2, y: object.y + object.h / 2 });
-      const distanceFrom = object => view ? Math.hypot(view.x - bounds(object).x, view.y - bounds(object).y) : Infinity;
+      const distanceFrom = async object => {
+        const offset = await freeCentreOffset(page);
+        return view ? Math.hypot(view.x + offset.x / view.zoom - bounds(object).x, view.y + offset.y / view.zoom - bounds(object).y) : Infinity;
+      };
       await expect.poll(() => distanceFrom(target)).toBeLessThan(12);
       const objectOnBoard = async () => {
         const response = await page.request.get(path);
@@ -39,8 +57,7 @@ for (const navigateWhileWaiting of [false, true]) {
       await canvas.press('Alt+1');
       await expect.poll(() => distanceFrom(keep)).toBeLessThan(36);
 
-      await page.getByRole('button', { name: 'Autres vues', exact: true }).click();
-      await page.getByRole('menuitem', { name: 'Historique', exact: true }).click();
+      await openBoardHistory(page);
       await page.getByRole('combobox', { name: 'Afficher l’activité', exact: true }).selectOption('deleted');
       const recover = page.getByRole('button', { name: /^Récupérer l’objet de la révision /u });
       await expect(recover).toBeEnabled();
@@ -71,6 +88,6 @@ for (const navigateWhileWaiting of [false, true]) {
       } finally { release.resolve(); }
       await expect.poll(objectOnBoard).toMatchObject(target);
       await expect(recover).toHaveCount(0);
-      expect(distanceFrom(target)).toBeGreaterThan(500);
+      expect(await distanceFrom(target)).toBeGreaterThan(500);
     });
 }

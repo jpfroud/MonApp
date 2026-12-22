@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, openBoardSearch, openFacilitation, registerByApi, setCanvasWheelMode } from './support.mjs';
+import { armTool, grantByApi, openBoardSearch, openFacilitation, registerByApi, setCanvasWheelMode, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const lockStatus = page => page.getByText('Navigation limitée au cadre du groupe.', { exact: true });
@@ -38,6 +38,20 @@ async function canvasSize(page) {
   return canvas(page).evaluate(element => ({ width: element.clientWidth, height: element.clientHeight }));
 }
 
+/** Le cadrage place l’objet entre les outils, à gauche, et le volet ouvert, à droite. */
+async function expectFreeCenter(page, wire, frame) {
+  const shift = await canvas(page).evaluate(element => {
+    const surface = element.getBoundingClientRect();
+    const tools = document.querySelector('.board-toolbar').getBoundingClientRect();
+    const panel = document.querySelector('#board-app .side-panel').getBoundingClientRect();
+    return (Math.ceil(tools.right - surface.left) - Math.ceil(surface.right - panel.left)) / 2;
+  });
+  await expect.poll(() => {
+    const view = wire.latest();
+    return view && view.x + shift / view.zoom;
+  }).toBeCloseTo(frame.x + frame.w / 2, 1);
+}
+
 async function lockedMove(page, wire, frame, action, changed) {
   const from = wire.views.length;
   await action();
@@ -56,14 +70,9 @@ async function centerOfCanvas(page) {
 }
 
 async function openFromOutline(page, frame) {
-  const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
-  if (!await plan.isVisible()) {
-    const tabs = page.getByRole('group', { name: 'Vues du tableau', exact: true });
-    if (await tabs.isVisible()) await button(tabs, 'Rechercher').click();
-    else await openBoardSearch(page);
-  }
+  const plan = await openBoardSearch(page);
   await plan.getByRole('button', { name: `${frame.text} Zone`, exact: true }).click();
-  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  const properties = await showObjectProperties(page);
   await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(frame.text);
 }
 
@@ -105,7 +114,8 @@ test('bulk sticky notes and their redo stay attached to the assigned locked work
     const host = await startLockedGroups(page, editorName, frames);
     await expect(lockStatus(editor)).toBeVisible();
 
-    await button(editor, 'Ajouter des notes en série').press('Enter');
+    await button(editor, 'Post-it (N)').press('Enter');
+    await button(editor, 'Ajouter des post-it en série').press('Enter');
     const batch = editor.getByRole('dialog', { name: 'Ajouter des notes en série', exact: true });
     await batch.getByRole('textbox', { name: 'Une idée par ligne', exact: true }).fill('Préparer\nPartager');
     await button(batch, 'Créer les notes').click();
@@ -172,12 +182,16 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     const fitZoom = wire.latest().zoom;
 
     await expect(lockStatus(reader)).toHaveCount(0);
-    await expect(button(reader, 'Groupes d’atelier')).toHaveCount(0);
+    await button(reader, 'Animer').click();
+    const facilitation = reader.getByRole('menu', { name: 'Animer', exact: true });
+    await expect(facilitation.getByRole('menuitem', { name: 'Minuteur', exact: true })).toBeVisible();
+    await expect(facilitation.getByRole('menuitem', { name: 'Groupes d’atelier', exact: true })).toHaveCount(0);
+    await facilitation.press('Escape');
     await openFromOutline(reader, second);
-    await expect.poll(() => readerWire.latest()?.x).toBeCloseTo(second.x + second.w / 2, 1);
+    await expectFreeCenter(reader, readerWire, second);
     expect(readerWire.sessions).toEqual([]);
 
-    const plan = editor.getByRole('complementary', { name: 'Rechercher', exact: true });
+    const plan = await openBoardSearch(editor);
     const assigned = plan.getByRole('button', { name: first.text + ' Zone', exact: true });
     const outside = plan.getByRole('button', { name: second.text + ' Zone', exact: true });
     await canvas(editor).press('Alt+End');
@@ -242,7 +256,7 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     await expect(lockStatus(editor)).toHaveCount(0);
     await expect.poll(() => wire.session()?.frameId).toBeNull();
     await openFromOutline(editor, first);
-    await expect.poll(() => wire.latest()?.x).toBeCloseTo(first.x + first.w / 2, 1);
+    await expectFreeCenter(editor, wire, first);
     expect(viewFits(wire.latest(), second, largerScreen)).toBe(false);
 
     await openFacilitation(editor, 'Groupes d’atelier');
@@ -253,7 +267,7 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     await expect(lockStatus(editor)).toHaveCount(0);
     await expect.poll(wire.session).toBeNull();
     await openFromOutline(editor, first);
-    await expect.poll(() => wire.latest()?.x).toBeCloseTo(first.x + first.w / 2, 1);
+    await expectFreeCenter(editor, wire, first);
     expect(readerWire.sessions).toEqual([]);
     const snapshot = await (await reader.request.get(`/api/boards/${board.id}`)).json();
     expect(snapshot.revision).toBe(0);

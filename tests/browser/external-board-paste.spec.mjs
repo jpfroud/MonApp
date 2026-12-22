@@ -114,6 +114,7 @@ test('contextual external paste stays within a small viewport and disappears whe
     await editor.goto(`/?board=${id}`);
     await expect(editor.locator('#connection-status')).toContainText('En direct');
     await editor.bringToFront();
+    await expect(editor.getByRole('button', { name: 'Post-it (N)', exact: true })).toBeVisible();
     const canvas = canvasOf(editor);
 
     await editor.evaluate(text => {
@@ -130,7 +131,8 @@ test('contextual external paste stays within a small viewport and disappears whe
 
     await grantByApi(page, id, email, 'viewer');
     await expect(chooser).toHaveCount(0);
-    await expect(editor.getByText('Lecture seule', { exact: true }).first()).toBeVisible();
+    await expect(editor.locator('.board-access-mode')).toHaveText('Lecture seule');
+    await expect(editor.getByRole('button', { name: 'Post-it (N)', exact: true })).toHaveCount(0);
     expect(await paste(canvas, sample)).toBe(false);
     expect((await snapshot(page, id)).objects).toEqual([]);
   } finally { await context.close(); }
@@ -181,7 +183,7 @@ test('a sparse or merged Excel range always requires confirmation and is blocked
     await page.keyboard.press('Escape');
     await expect(menuOf(page)).toHaveCount(0);
   }
-  await page.getByRole('button', { name: 'Atelier', exact: true }).click();
+  await openFacilitation(page, 'Mode privé');
   await page.getByRole('button', { name: 'Ouvrir le tour privé', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Clore le tour', exact: true })).toBeVisible();
   expect(await paste(canvas, 'A', { html: merged })).toBe(true);

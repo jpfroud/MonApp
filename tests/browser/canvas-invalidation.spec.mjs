@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 function observeScene() {
   const prototype = CanvasRenderingContext2D.prototype;
@@ -164,6 +164,14 @@ function overviewFiller() {
   })));
 }
 
+async function closeBoardOptions(page) {
+  const options = page.locator('#board-options-panel');
+  await page.keyboard.press('Escape');
+  // Échap referme d’abord le groupe ouvert.
+  if (await options.isVisible()) await page.keyboard.press('Escape');
+  await expect(options).toHaveCount(0);
+}
+
 test('an inter-tile live move clears only the affected overview pixels and matches a full redraw', async ({ page, browser, baseURL }, testInfo) => {
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1.25, reducedMotion: 'reduce' });
   let writer;
@@ -244,7 +252,11 @@ test('an inter-tile live move clears only the affected overview pixels and match
 
     await reader.getByRole('button', { name: 'Options du tableau', exact: true }).click();
     await showBoardOptionsGroup(reader, 'Affichage');
-    await reader.getByRole('button', { name: 'Masquer la grille', exact: true }).click();
+    const grid = reader.getByRole('button', { name: 'Afficher la grille', exact: true });
+    await expect(grid).toHaveAttribute('aria-pressed', 'true');
+    await grid.click();
+    await expect(grid).toHaveAttribute('aria-pressed', 'false');
+    await closeBoardOptions(reader);
     await expect.poll(async () => (await sceneStats(canvas)).full).toBeGreaterThan(reference.full);
     await nextPaintOpportunity(reader);
     expect(await sceneDigest(canvas)).not.toBe(fullDigest);
@@ -290,7 +302,7 @@ test('a selected inter-tile move clears the old outline and handles beyond the t
       x: surface.cssWidth / 2 + (moving.x + moving.w / 2 - view.x) * view.zoom,
       y: surface.cssHeight / 2 + (moving.y + moving.h / 2 - view.y) * view.zoom,
     } });
-    const position = editor.getByRole('spinbutton', { name: 'Position horizontale' });
+    const position = (await showObjectProperties(editor)).getByRole('spinbutton', { name: 'Position horizontale' });
     await expect(position).toHaveValue(String(moving.x));
     await nextPaintOpportunity(editor);
     const baseline = await sceneStats(canvas);
@@ -301,7 +313,7 @@ test('a selected inter-tile move clears the old outline and handles beyond the t
     const points = [{ x: moving.x + moving.w / 2, y: outlineY }, { x: destination + moving.w / 2, y: outlineY },
       { x: witness.x + witness.w / 2, y: witness.y + witness.h / 2 }];
     const before = await scenePixels(canvas, view, points);
-    expect(before[0][1]).toBeGreaterThan(before[0][0] + 60);
+    expect(before[0][2]).toBeGreaterThan(before[0][0] + 60);
     expect(before[2]).toEqual([28, 180, 140, 255]);
 
     async function updateSelection(patch) {
@@ -319,17 +331,19 @@ test('a selected inter-tile move clears the old outline and handles beyond the t
     expect(after.full).toBe(baseline.full);
     expect(after.partialPixels - baseline.partialPixels).toBeLessThan(after.width * after.height / 2);
     expect(pixels[0]).not.toEqual(before[0]);
-    expect(pixels[1][1]).toBeGreaterThan(pixels[1][0] + 60);
+    expect(pixels[1][2]).toBeGreaterThan(pixels[1][0] + 60);
     expect(pixels[2]).toEqual(before[2]);
     const partial = await sceneDigest(canvas);
 
     // Redraw at the exact same camera without losing selection or its handles.
     const options = editor.getByRole('button', { name: 'Options du tableau', exact: true });
     let full = after.full;
-    for (const name of ['Masquer la grille', 'Afficher la grille']) {
-      await options.click();
-      await showBoardOptionsGroup(editor, 'Affichage');
-      await editor.getByRole('button', { name, exact: true }).click();
+    const grid = editor.getByRole('button', { name: 'Afficher la grille', exact: true });
+    await options.click();
+    await showBoardOptionsGroup(editor, 'Affichage');
+    for (const shown of ['false', 'true']) {
+      await grid.click();
+      await expect(grid).toHaveAttribute('aria-pressed', shown);
       await expect.poll(async () => (await sceneStats(canvas)).full).toBeGreaterThan(full);
       full = (await sceneStats(canvas)).full;
     }

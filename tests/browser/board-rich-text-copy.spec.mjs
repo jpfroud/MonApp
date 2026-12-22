@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
-const menuAction = (page, menu, name) => page.getByRole('menu', { name: menu, exact: true })
-  .getByRole('menuitem', { name, exact: true });
 
 function richLabels() {
   const sticky = { id: randomUUID(), type: 'sticky', text: 'Projet alpha\nÉtape suivante', x: -252, y: -82, w: 188, h: 160 };
@@ -110,7 +108,7 @@ test('contextual and keyboard duplication preserve native rich labels through un
   const [sticky, text] = labels;
   const { canvas } = await openBoard(page, boardId);
   await at(canvas, center(sticky.object), { button: 'right' });
-  await menuAction(page, 'Actions de la sélection', 'Dupliquer').click();
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Dupliquer');
   const stickyCopy = await assertCopy(page, boardId, headers, sticky, 2);
 
   await at(canvas, center(text.object));
@@ -197,7 +195,7 @@ test('a session without a complete format snapshot cannot silently flatten a ric
   for (const action of ['Dupliquer', 'Copier', 'Couper']) {
     const { canvas } = await openBoard(page, boardId);
     await at(canvas, target, { button: 'right' });
-    await menuAction(page, 'Actions de la sélection', action).click();
+    await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), action);
     await expect(page.getByText('Rouvrez le tableau avec une version compatible pour vérifier la mise en forme de la sélection.',
       { exact: true })).toBeVisible();
     const current = await archive(page, boardId, headers);
@@ -215,7 +213,7 @@ test('undo of a contextual cut restores the original rich label', async ({ page,
   const original = await archive(page, boardId, headers);
   const { canvas } = await openBoard(page, boardId);
   await at(canvas, center(sticky.object), { button: 'right' });
-  await menuAction(page, 'Actions de la sélection', 'Couper').click();
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Couper');
   await expect.poll(async () => (await archive(page, boardId, headers)).objects.map(object => object.id)).toEqual([text.object.id]);
   expect((await archive(page, boardId, headers)).textFormats).toEqual([mark(text)]);
   await button(page, 'Annuler (Ctrl+Z)').click();
@@ -231,6 +229,16 @@ test('undo of a contextual cut restores the original rich label', async ({ page,
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(contents).toEqual(restored);
 });
+
+/** Échap referme le panneau du format, puis termine la saisie en gardant le texte. */
+async function finishEditing(page) {
+  const panel = page.getByRole('group', { name: 'Format du texte', exact: true });
+  if (await panel.isVisible()) {
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+  }
+  await page.getByTestId('canvas-text-editor').press('Escape');
+}
 
 test('a concurrent rich format edit leaves a pending contextual cut as a clipboard copy', async ({ page, context, browser, browserName, baseURL }) => {
   test.skip(browserName !== 'chromium', 'Cette recette utilise les permissions de presse-papiers de Chromium.');
@@ -262,7 +270,7 @@ test('a concurrent rich format edit leaves a pending contextual cut as a clipboa
       } });
     });
     await at(canvas, center(sticky.object), { button: 'right' });
-    await menuAction(page, 'Actions de la sélection', 'Couper').click();
+    await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Couper');
     await expect.poll(() => page.evaluate(() => window.syntheticCutWrite.started)).toBe(true);
 
     await peer.bringToFront();
@@ -275,7 +283,8 @@ test('a concurrent rich format edit leaves a pending contextual cut as a clipboa
     await expect(field).toHaveValue(sticky.object.text);
     await field.evaluate(input => input.setSelectionRange(7, 12));
     await field.press('Shift');
-    await button(peer, 'Italique').click();
+    await button(peer, 'Format du texte').click();
+    await button(peer.getByRole('group', { name: 'Format du texte', exact: true }), 'Italique').click();
 
     const changed = structuredClone(sticky.format);
     changed.label.runs[1].italic = true;
@@ -283,7 +292,7 @@ test('a concurrent rich format edit leaves a pending contextual cut as a clipboa
       const frame = JSON.parse(String(payload));
       return frame.type === 'op' && frame.op?.objectId === sticky.object.id && Boolean(frame.textFormat);
     } });
-    await button(peer, 'Terminer').click();
+    await finishEditing(peer);
     const frame = JSON.parse(String((await delivered).payload));
     expect(frame).toMatchObject({ revision: initial.revision + 1, op: { patch: {} }, textFormat: changed });
     const confirmed = await archive(page, boardId, headers);

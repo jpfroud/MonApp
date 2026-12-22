@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const label = 'Synthétiser la sélection';
 const title = 'Synthèse de la sélection';
@@ -37,12 +37,20 @@ async function open(page, id) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
 }
 
+async function showSelectionProperties(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties).toBeVisible();
+  return properties;
+}
+
 async function openSummary(page, command = false) {
   await canvas(page).press('Control+a');
   if (command) {
     await canvas(page).press('/');
   } else {
-    await showObjectProperties(page);
+    await showSelectionProperties(page);
   }
   const host = command ? palette(page) : page.getByRole('complementary', { name: 'Propriétés', exact: true });
   await button(host, label).click();

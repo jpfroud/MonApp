@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const label = 'Activité de l’objet';
 test.use({ serviceWorkers: 'block' });
@@ -57,7 +57,7 @@ test('a reader opens only the selected object activity, paginates and explicitly
   try {
     const { board, note, revision, unrelated } = await seed(page, baseURL, viewer, 51);
     const menu = await openContext(viewer, board, note, true);
-    await menu.getByRole('menuitem', { name: label, exact: true }).click();
+    await chooseContextCommand(menu, label);
     const panel = viewer.getByRole('complementary', { name: label, exact: true });
     await expect(panel).toBeVisible();
     await expect(panel.getByRole('heading', { name: label, exact: true })).toBeFocused();
@@ -78,7 +78,7 @@ test('a reader opens only the selected object activity, paginates and explicitly
     const canvas = viewer.getByTestId('board-canvas');
     await canvas.focus();
     await canvas.press('Shift+F10');
-    await viewer.getByRole('menu', { name: 'Actions de la sélection', exact: true }).getByRole('menuitem', { name: label, exact: true }).click();
+    await chooseContextCommand(viewer.getByRole('menu', { name: 'Actions de la sélection', exact: true }), label);
     await expect(panel.locator('.history-list li')).toHaveCount(50);
     const { user } = await (await page.request.get('/api/auth/me')).json();
     const started = await page.request.post(`/api/boards/${board.id}/private-workshop`, { headers: { 'X-MonApp-Account': user.id },
@@ -109,7 +109,8 @@ test('a predecessor cannot advertise the object command or substitute global his
     const menu = await openContext(viewer, board, note);
     await expect(menu).toBeVisible();
     expect(removed).toBe(true);
-    await expect(menu.getByRole('menuitem', { name: label, exact: true })).toHaveCount(0);
+    await expect(await contextCommand(menu, 'Propriétés')).toBeVisible();
+    await expect(await contextCommand(menu, label)).toHaveCount(0);
     const historyPath = `/api/boards/${board.id}/object-history/${note.id}`;
     let limited = true;
     await page.route(url => url.pathname === historyPath, route => limited
@@ -118,7 +119,7 @@ test('a predecessor cannot advertise the object command or substitute global his
       history: [{ revision: 1, kind: 'update', objectId: 'unrelated', authorName: 'HISTORIQUE GLOBAL', createdAt: new Date().toISOString() }],
     } }));
     const capable = await openContext(page, board, note);
-    await capable.getByRole('menuitem', { name: label, exact: true }).click();
+    await chooseContextCommand(capable, label);
     const panel = page.getByRole('complementary', { name: label, exact: true });
     await expect(panel.getByRole('alert')).toHaveText('Patientez avant de consulter à nouveau l’activité de l’objet.');
     await expect(panel.locator('.history-list')).toHaveCount(0);
@@ -148,7 +149,7 @@ test('a delayed object activity page cannot reappear after board access is revok
       completed = true;
     });
     const menu = await openContext(viewer, board, note);
-    await menu.getByRole('menuitem', { name: label, exact: true }).click();
+    await chooseContextCommand(menu, label);
     await expect.poll(() => responseHeld).toBe(true);
     const revoked = await page.request.delete(`/api/boards/${board.id}/share?email=${encodeURIComponent(email)}`);
     expect(revoked.status()).toBe(200);

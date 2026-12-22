@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardSearch, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 import { connectBoard } from '../product/support.mjs';
 
 test.use({ serviceWorkers: 'block' });
@@ -28,16 +28,20 @@ async function install(page, objects) {
 async function open(page, id, object) {
   await page.goto('/?board=' + id + (object ? '#object=' + object : ''));
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  if (object) await showObjectProperties(page);
 }
 
 async function showOutline(page) {
-  if (!await outline(page).isVisible()) await openBoardSearch(page, 'keyboard');
-  return outline(page);
+  const plan = await openBoardSearch(page, 'keyboard');
+  await plan.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill('');
+  return plan;
 }
 
 async function selectConnectionFromPlan(page) {
   const plan = await showOutline(page);
-  await plan.getByRole('button').filter({ hasText: 'Connecteur' }).press('Enter');
+  const query = plan.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+  await query.fill('Connecteur');
+  await query.press('Enter');
   await expect(properties(page).getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
 }
 
@@ -364,7 +368,11 @@ for (const withdrawal of ['classification', 'viewer role']) {
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
       expect(await editor.evaluate(() => window.heldConnectorStep.delivered)).toBe(true);
-      await expect(button(editor, 'Annuler (Ctrl+Z)')).toBeDisabled();
+      if (withdrawal === 'classification') await expect(button(editor, 'Annuler (Ctrl+Z)')).toBeDisabled();
+      else {
+        await expect(editor.locator('.board-access-mode')).toHaveText('Lecture seule');
+        await expect(button(editor, 'Annuler (Ctrl+Z)')).toHaveCount(0);
+      }
       await button(editor, 'Mes tableaux').first().press('Enter');
       await expect(editor.getByRole('heading', { name: 'Mes tableaux', exact: true })).toBeVisible();
       expect(calls).toHaveLength(1);

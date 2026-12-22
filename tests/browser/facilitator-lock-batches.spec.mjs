@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, registerByApi as registerApiOnly, registerByApi } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, openBoardHistory, openFacilitation, registerByApi as registerApiOnly, registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -8,7 +8,9 @@ const label = 'Verrou d’animation';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dialog = page => page.getByRole('dialog', { name: label, exact: true });
 const menu = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-const action = page => menu(page).getByRole('menuitem', { name: label, exact: true });
+const animatorsOnly = 'Seuls les animateurs peuvent déverrouiller';
+const levels = page => button(page, 'Options de verrouillage');
+const level = page => page.getByRole('menu', { name: 'Options de verrouillage', exact: true }).getByRole('menuitemradio', { name: animatorsOnly, exact: true });
 const undo = page => button(page, 'Annuler (Ctrl+Z)');
 
 async function fixture(page, types = ['sticky', 'text'], ordinary = -1) {
@@ -55,6 +57,8 @@ async function selectAll(page, { id, objects }) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const canvas = page.getByTestId('board-canvas');
   await canvas.press('Control+Shift+a');
+  await canvas.press('Shift+F10');
+  await chooseContextCommand(menu(page), 'Propriétés');
   await expect(page.getByRole('complementary', { name: 'Propriétés' })
     .getByText(objects.length + ' objets', { exact: true })).toBeVisible();
   return canvas;
@@ -78,22 +82,21 @@ async function preview(page, free, ordinary, protectedCount) {
 
 async function checkOrdinaryOnly(page, canvas) {
   await expect(button(page, 'Verrouiller la sélection')).toBeVisible();
-  await expect(button(page, label)).toHaveCount(0);
+  await expect(levels(page)).toHaveCount(0);
   await canvas.press('Shift+F10');
-  await expect(menu(page)).toBeVisible();
-  await expect(action(page)).toHaveCount(0);
+  await expect(await contextCommand(menu(page), 'Verrouiller')).toBeVisible();
+  await expect(await contextCommand(menu(page), animatorsOnly)).toHaveCount(0);
   await page.keyboard.press('Escape');
   await canvas.press('Control+Shift+s');
   await expect(dialog(page)).toHaveCount(0);
 }
 
 async function families(page) {
-  await button(page, 'Atelier').click();
-  await page.getByText('Verrouillage par type', { exact: true }).click();
+  await openFacilitation(page, 'Verrouillage');
   return page.getByRole('group', { name: 'Objets à sélectionner', exact: true });
 }
 
-test('barre, menu et clavier protègent trois types sans modifier le verrou ordinaire ni l’historique', async ({ page, browser, baseURL }, testInfo) => {
+test('barre, menu et clavier réservent aux animateurs les verrous de trois types, verrou ordinaire compris', async ({ page, browser, baseURL }, testInfo) => {
   const board = await fixture(page, ['sticky', 'text', 'ellipse', 'sticky'], 3);
   const editor = await browser.newPage({ baseURL, serviceWorkers: 'block' });
   try {
@@ -102,38 +105,48 @@ test('barre, menu et clavier protègent trois types sans modifier le verrou ordi
     await checkOrdinaryOnly(editor, remote);
     await page.bringToFront();
     const canvas = await selectAll(page, board);
-    const toolbar = button(page, label);
-    await expect(toolbar).toHaveAttribute('title', label);
-    await expect(toolbar).toHaveAttribute('aria-label', label);
-    await toolbar.click();
-    await preview(page, 3, 1, 0);
-    await button(dialog(page), 'Annuler').click();
-    await expect(dialog(page)).toHaveCount(0);
+    const revision = async delta => {
+      await expect.poll(async () => (await board.read()).revision).toBe(board.before.revision + delta);
+    };
+    const open = ['open', 'open', 'open', 'open'];
+    const reserved = ['facilitator', 'facilitator', 'facilitator', 'facilitator'];
+    await levels(page).click();
+    await expect(level(page)).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(level(page)).toHaveCount(0);
     await board.check(0, ['open', 'open', 'open', 'ordinary']);
-    expect(board.calls.map(call => call.method)).toEqual(['POST']);
+    expect(board.calls).toEqual([]);
 
     await clickFirst(canvas, board, 'right');
-    await action(page).click();
-    await preview(page, 3, 1, 0);
+    await expect(await contextCommand(menu(page), animatorsOnly)).toBeVisible();
     if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('protection-selection.png') });
-    await button(dialog(page), 'Protéger (3)').press('Enter');
-    await expect(dialog(page)).toHaveCount(0);
+    await (await contextCommand(menu(page), animatorsOnly)).press('Enter');
+    await revision(5);
     const release = button(editor, 'Déverrouiller la sélection');
     await expect(release).toBeVisible();
-    await expect(button(editor, label)).toHaveCount(0);
+    await expect(levels(editor)).toHaveCount(0);
     await release.click();
     await expect(editor.getByText('Le propriétaire doit lever le verrou d’animation dans les propriétés de l’objet.', { exact: true })).toBeVisible();
-    await board.check(3, ['facilitator', 'facilitator', 'facilitator', 'ordinary']);
-    await expect(undo(page)).toBeDisabled();
+    await board.check(5, reserved);
 
-    await canvas.press('Meta+Shift+s');
-    await preview(page, 0, 1, 3);
-    await button(dialog(page), 'Retirer la protection (3)').click();
-    await expect(dialog(page)).toHaveCount(0);
+    await button(page, 'Déverrouiller la sélection').click();
     await expect(button(editor, 'Verrouiller la sélection')).toBeVisible();
-    await board.check(6, ['open', 'open', 'open', 'ordinary']);
-    await expect(undo(page)).toBeDisabled();
-    expect(board.calls.map(({ method, data }) => data.mode ?? method)).toEqual(['POST', 'POST', 'facilitator', 'POST', 'open']);
+    await revision(9);
+    await board.check(9, open);
+    await canvas.press('Meta+Shift+s');
+    await expect(button(page, 'Déverrouiller la sélection')).toBeVisible();
+    await revision(13);
+    await board.check(13, reserved);
+    await button(page, 'Déverrouiller la sélection').click();
+    await expect(button(page, 'Verrouiller la sélection')).toBeVisible();
+    await revision(17);
+    await levels(page).click();
+    await level(page).click();
+    await revision(21);
+    await board.check(21, reserved);
+    await expect(dialog(page)).toHaveCount(0);
+    expect(board.calls.map(({ method, data }) => data.mode ?? method)).toEqual(['POST', 'POST', 'facilitator', 'POST', 'open',
+      'POST', 'facilitator', 'POST', 'open', 'POST', 'facilitator']);
   } finally { await editor.close(); }
 });
 
@@ -144,8 +157,6 @@ test('la famille complète exclut la commande si un rectangle reste sélectionn�
   await canvas.press('Escape');
   await clickFirst(canvas, board);
   await canvas.press('Control+Shift+s');
-  await button(dialog(page), 'Confirmer le verrouillage').click();
-  await expect(dialog(page)).toHaveCount(0);
   await expect(button(page, 'Déverrouiller la note')).toBeVisible();
 
   const group = await families(page);
@@ -220,7 +231,8 @@ test('un serveur antérieur garde le verrou ordinaire dans la sélection et dans
 test('la sélection de 33 objets reste entière et le filtre permet de protéger les 32 textes', async ({ page }) => {
   const board = await fixture(page, ['sticky', ...Array(32).fill('text')]);
   const canvas = await selectAll(page, board);
-  await expect(button(page, label)).toHaveCount(0);
+  await expect(button(page, 'Verrouiller la sélection')).toBeVisible();
+  await expect(levels(page)).toHaveCount(0);
   await canvas.press('Control+Shift+s');
   await expect(dialog(page)).toHaveCount(0);
   const group = await families(page);
@@ -261,7 +273,8 @@ for (const source of ['barre', 'menu']) {
     const activity = delta => page.getByRole('heading', { name: 'Activité · Révision ' + (board.before.revision + delta), exact: true });
     await expect(activity(0)).toBeVisible();
     if (source === 'menu') await canvas.press('Shift+F10');
-    const control = source === 'menu' ? action(page) : button(page, label);
+    else await levels(page).click();
+    const control = source === 'menu' ? await contextCommand(menu(page), animatorsOnly) : level(page);
     await control.hover();
     await page.mouse.down();
     try {
@@ -269,14 +282,19 @@ for (const source of ['barre', 'menu']) {
       await expect(activity(2)).toBeVisible();
       await change(false);
       await expect(activity(4)).toBeVisible();
-      await expect(control).toBeVisible();
+      if (source === 'menu') await expect(control).toBeVisible();
+      else {
+        await expect(control).toHaveCount(0);
+        await expect(levels(page)).toBeVisible();
+      }
     } finally { await page.mouse.up(); }
-    await expect(page.getByText('La sélection a changé. Rouvrez le verrou d’animation.', { exact: true })).toBeVisible();
+    if (source === 'menu') await expect(page.getByText('La sélection a changé. Rouvrez le verrou d’animation.', { exact: true })).toBeVisible();
     await expect(dialog(page)).toHaveCount(0);
     expect(board.calls).toEqual([]);
     await board.check(4, ['open', 'open']);
     await canvas.press('Control+Shift+s');
-    await preview(page, 2, 0, 0);
+    await expect.poll(async () => (await board.read()).revision).toBe(board.before.revision + 6);
+    await board.check(6, ['facilitator', 'facilitator']);
     expect(board.calls[0].data.observedRevision).toBe(board.before.revision + 4);
   });
 }
@@ -285,8 +303,6 @@ test('la confirmation refuse une cible modifiée puis rétablie après l’aper�
   const board = await fixture(page);
   const change = await prepareEditor(page, request, board);
   const canvas = await selectAll(page, board);
-  await canvas.press('Control+Shift+s');
-  await preview(page, 2, 0, 0);
   await page.route(board.isBatch, async route => {
     if (route.request().method() === 'PUT') {
       await change(true);
@@ -295,7 +311,7 @@ test('la confirmation refuse une cible modifiée puis rétablie après l’aper�
     await route.continue();
   });
   const result = page.waitForResponse(response => board.isBatch(new URL(response.url())) && response.request().method() === 'PUT');
-  await button(dialog(page), 'Protéger (2)').click();
+  await canvas.press('Control+Shift+s');
   expect((await result).status()).toBe(409);
   expect(board.calls.map(call => call.method)).toEqual(['POST', 'PUT']);
   expect(board.calls[1].data.observedRevision).toBe(board.before.revision);
@@ -336,8 +352,6 @@ for (const disconnect of [false, true]) {
     });
     const canvas = await selectAll(page, board);
     await canvas.press('Control+Shift+s');
-    await preview(page, 2, 0, 0);
-    await button(dialog(page), 'Protéger (2)').click();
     if (disconnect) {
       await expect.poll(() => snapshots).toHaveLength(2);
       expect(snapshots[1]).toEqual({ revision: board.before.revision + 2, role: 'owner', scope: snapshots[0].scope });

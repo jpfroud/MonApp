@@ -1,12 +1,35 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const editor = page => page.getByTestId('canvas-text-editor');
 const button = (where, name) => where.getByRole('button', { name, exact: true });
-const toolbar = page => page.getByRole('group', { name: 'Mise en forme du texte', exact: true });
-const color = page => toolbar(page).getByRole('combobox', { name: 'Couleur du texte', exact: true });
+const objectBar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+const formatPanel = page => objectBar(page).getByRole('group', { name: 'Format du texte', exact: true });
+const inkButton = page => button(objectBar(page), 'Couleur du texte');
+const inkPalette = page => objectBar(page).getByRole('group', { name: 'Couleur du texte', exact: true });
 const live = page => expect(page.locator('#connection-status')).toContainText('En direct');
+
+/** Commande du panneau « Format du texte », ouvert au besoin. */
+async function textFormat(page, name) {
+  const panel = formatPanel(page);
+  if (!await panel.isVisible()) await button(objectBar(page), 'Format du texte').click();
+  return button(panel, name);
+}
+
+/** Échap referme un panneau ouvert, puis termine la saisie en gardant le texte. */
+async function finishEditing(page) {
+  if (await formatPanel(page).isVisible()) {
+    await page.keyboard.press('Escape');
+    await expect(formatPanel(page)).toHaveCount(0);
+  }
+  await editor(page).press('Escape');
+}
+
+async function editFromMenu(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Modifier le texte');
+}
 
 async function observeFormatting(page, boardId, objectId) {
   const formats = [];
@@ -64,9 +87,9 @@ function readPaintedInk(page, expectedInk) {
 }
 
 const stickyPalettes = [
-  { name: 'light', fill: '#fff3a5', blueInk: '#174b86' },
-  { name: 'dark', fill: '#282d37', blueInk: '#aad0ff' },
-  { name: 'translucent dark', fill: 'rgba(27, 30, 40, .92)', blueInk: '#aad0ff' },
+  { name: 'light', fill: '#fff3a5', blueInk: '#174b86', slateInk: '#29263d' },
+  { name: 'dark', fill: '#282d37', blueInk: '#aad0ff', slateInk: '#ffffff' },
+  { name: 'translucent dark', fill: 'rgba(27, 30, 40, .92)', blueInk: '#aad0ff', slateInk: '#ffffff' },
 ];
 
 for (const mode of ['passage', 'libellé']) {
@@ -83,7 +106,7 @@ for (const mode of ['passage', 'libellé']) {
         headers: { 'X-MonApp-Account': user.id }, data: { colors: [ink], revision: 0 },
       })).ok()).toBe(true);
       const label = 'Lire le guide';
-      const note = { id: randomUUID(), type: 'sticky', text: label, x: -145, y: -70, w: 290, h: 140, fill: '#fff3a5' };
+      const note = { id: randomUUID(), type: 'rect', text: label, x: -145, y: -70, w: 290, h: 140, fill: '#fff3a5' };
       const created = await page.request.post('/api/boards/import', { data: { name: 'Palette de texte enrichi', objects: [note] } });
       expect(created.status()).toBe(201);
       const { board } = await created.json();
@@ -91,22 +114,19 @@ for (const mode of ['passage', 'libellé']) {
       const formats = await observeFormatting(reader, board.id, note.id);
       await Promise.all([page.goto(`/?board=${board.id}#object=${note.id}`), reader.goto(`/?board=${board.id}`)]);
       await Promise.all([live(page), live(reader)]);
-      await button(page.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
-      const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-      await button(selection, 'Format du texte').click();
       const field = editor(page);
       const partial = mode === 'passage';
       if (partial) {
-        await button(selection, 'Modifier le texte').click();
+        await editFromMenu(page);
         await expect(field).toBeFocused();
         await selectPassage(field, label, 'guide');
       }
-      await button(toolbar(page), 'Souligner').click();
-      await expect(button(toolbar(page), 'Souligner')).toHaveAttribute('aria-pressed', 'true');
-      if (!partial) await expect(color(page)).not.toHaveAttribute('aria-disabled', 'true');
+      const underline = await textFormat(page, 'Souligner');
+      await underline.click();
+      await expect(underline).toHaveAttribute('aria-pressed', 'true');
 
-      await color(page).selectOption('palette');
-      const palette = toolbar(page).getByRole('group', { name: 'Couleur du texte', exact: true });
+      await inkButton(page).click();
+      const palette = inkPalette(page);
       const personal = button(palette, 'Appliquer ma couleur #345678');
       await expect(personal).toBeVisible();
       if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath(`palette-${mode}.png`) });
@@ -116,60 +136,57 @@ for (const mode of ['passage', 'libellé']) {
       expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
       await personal.click();
       await expect(palette).toHaveCount(0);
-      await expect(color(page)).toBeFocused();
-      await expect(color(page)).toHaveValue('current');
-      await expect(color(page).locator('option[value="current"]')).toHaveText('Couleur #345678');
-      if (!partial) await expect(color(page)).not.toHaveAttribute('aria-disabled', 'true');
+      await expect(partial ? field : page.getByTestId('board-canvas')).toBeFocused();
+      await expect(inkButton(page)).toHaveAccessibleDescription('Couleur actuelle #345678.');
 
-      await color(page).selectOption('palette');
-      await color(page).focus();
-      await color(page).press('Escape');
+      await inkButton(page).press('Enter');
+      await expect(personal).toHaveAttribute('aria-pressed', 'true');
+      await expect(palette.locator('button:focus')).toHaveCount(1);
+      await page.keyboard.press('Escape');
       await expect(palette).toHaveCount(0);
-      await expect(color(page)).toBeFocused();
-      await color(page).selectOption('palette');
-      await color(page).focus();
-      await color(page).press('Tab');
+      await expect(inkButton(page)).toBeFocused();
+      await inkButton(page).press('Enter');
+      await button(palette, 'Appliquer ma couleur #345678').press('Tab');
       await expect(palette).toHaveCount(0);
-      await color(page).selectOption('palette');
-      await button(palette, 'Plus de couleurs').click();
+      await expect(inkButton(page)).toBeFocused();
+      await inkButton(page).click();
       await expect(button(palette, 'Appliquer la couleur Glacier')).toBeVisible();
       await button(palette, 'Couleur personnalisée').click();
       const hex = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
       await expect(hex).toBeFocused();
       await hex.fill('not-a-color');
-      await expect(button(palette, 'Appliquer')).toBeDisabled();
+      await expect(button(palette, 'Ajouter')).toBeDisabled();
       await hex.fill('#abc');
-      if (partial) await button(palette, 'Appliquer').click();
-      else {
-        await button(palette, 'Mémoriser dans mes couleurs').click();
-        await expect(button(palette, 'Appliquer ma couleur #aabbcc')).toBeVisible();
-        await expect(color(page).locator('option[value="current"]')).toHaveText('Couleur #345678');
-        await button(palette, 'Appliquer ma couleur #aabbcc').click();
-      }
+      await expect(inkButton(page)).toHaveAccessibleDescription('Couleur actuelle #345678.');
+      await button(palette, 'Ajouter').click();
       await expect(palette).toHaveCount(0);
-      await expect(color(page).locator('option[value="current"]')).toHaveText('Couleur #aabbcc');
+      await expect(inkButton(page)).toHaveAccessibleDescription('Couleur actuelle #aabbcc.');
       if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath(`encre-${mode}.png`) });
       if (partial) {
         await expect.poll(() => field.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe('guide');
-        await button(toolbar(page), 'Terminer').click();
+        await finishEditing(page);
       }
       const expected = { version: 1, label: { basis: label, runs: [{ start: partial ? label.indexOf('guide') : 0,
-        end: label.length, underline: true, color: '#aabbcc' }] } };
+        end: label.length, underline: true, ...(partial && { color: '#aabbcc' }) }] } };
       await expect.poll(() => formats.at(-1)).toEqual(expected);
+      // Sans passage choisi, la couleur reste sur l’objet.
+      const stored = (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects[0];
+      if (partial) expect(stored).not.toHaveProperty('textColor');
+      else expect(stored.textColor).toBe('#aabbcc');
       await expect.poll(() => readPaintedInk(reader, '#aabbcc')).toBe((partial ? 'guide' : label).replace(/\s/gu, ''));
       const paletteResponse = await page.request.get('/api/account/color-palette', { headers: { 'X-MonApp-Account': user.id } });
-      expect((await paletteResponse.json()).colors).toEqual(partial ? [ink] : [ink, '#aabbcc']);
+      expect((await paletteResponse.json()).colors).toEqual([ink, '#aabbcc']);
     } finally { await readerContext.close(); }
   });
 }
 
-test('a rich palette opened before a concurrent formatting edit cannot overwrite it', async ({ page, browser, baseURL }) => {
+test('a palette opened before a concurrent formatting edit applies without overwriting it', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
     const partner = await context.newPage();
     await registerByApi(page, 'Encre de la sélection');
     const email = await registerByApi(partner, 'Format concurrent');
-    const note = { id: randomUUID(), type: 'sticky', text: 'Lire le guide', x: -145, y: -70, w: 290, h: 140 };
+    const note = { id: randomUUID(), type: 'rect', text: 'Lire le guide', x: -145, y: -70, w: 290, h: 140 };
     const created = await page.request.post('/api/boards/import', { data: { name: 'Concurrence de la palette', objects: [note] } });
     expect(created.status()).toBe(201);
     const { board } = await created.json();
@@ -180,24 +197,22 @@ test('a rich palette opened before a concurrent formatting edit cannot overwrite
     const entry = `/?board=${board.id}#object=${note.id}`;
     await Promise.all([page.goto(entry), partner.goto(entry)]);
     await Promise.all([live(page), live(partner)]);
-    for (const actor of [page, partner]) {
-      await button(actor.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
-      await button(actor.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }), 'Format du texte').click();
-    }
-    await color(page).selectOption('palette');
-    const palette = toolbar(page).getByRole('group', { name: 'Couleur du texte', exact: true });
+    await inkButton(page).click();
+    const palette = inkPalette(page);
     await button(palette, 'Couleur personnalisée').click();
     await palette.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#345678');
-    await button(toolbar(partner), 'Souligner').click();
-    await expect(button(toolbar(page), 'Souligner')).toHaveAttribute('aria-pressed', 'true');
-    await button(palette, 'Appliquer').click();
+    await (await textFormat(partner, 'Souligner')).click();
+    await expect.poll(async () => (await snapshot()).revision).toBe(before.revision + 1);
+    await expect(palette.getByRole('textbox', { name: 'Hexadécimal', exact: true })).toHaveValue('#345678');
+    await button(palette, 'Ajouter').click();
     await expect(palette).toHaveCount(0);
-    await expect(toolbar(page).getByRole('status')).toHaveText('La sélection ou le texte a changé. Sélectionnez de nouveau le passage.');
-    expect(await snapshot()).toMatchObject({ revision: before.revision + 1, objects: before.objects });
-    await color(page).selectOption('palette');
+    const [object] = before.objects;
+    await expect.poll(snapshot).toMatchObject({ revision: before.revision + 2, objects: [{ ...object, textColor: '#345678' }] });
+    for (const actor of [page, partner]) await expect(await textFormat(actor, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
+    await inkButton(page).click();
     await button(palette, 'Appliquer la couleur Menthe').click();
-    await expect(button(toolbar(page), 'Souligner')).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(async () => (await snapshot()).revision).toBe(before.revision + 2);
+    await expect.poll(snapshot).toMatchObject({ revision: before.revision + 3, objects: [{ ...object, textColor: '#bde9e1' }] });
+    for (const actor of [page, partner]) await expect(await textFormat(actor, 'Souligner')).toHaveAttribute('aria-pressed', 'true');
   } finally { await context.close(); }
 });
 
@@ -213,21 +228,17 @@ test.describe('a shallow touch viewport', () => {
       expect((await page.request.put('/api/account/color-palette', {
         headers: { 'X-MonApp-Account': user.id }, data: { colors, revision: 0 },
       })).ok()).toBe(true);
-      const note = { id: randomUUID(), type: 'sticky', text: 'Lire le guide', x: -90, y: -50, w: 180, h: 100 };
+      const note = { id: randomUUID(), type: 'rect', text: 'Lire le guide', x: -90, y: -50, w: 180, h: 100 };
       const created = await page.request.post('/api/boards/import', { data: { name: 'Palette sur petit écran', objects: [note] } });
       expect(created.status()).toBe(201);
       await page.goto(`/?board=${(await created.json()).board.id}#object=${note.id}`);
       await live(page);
-      await button(page.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Fermer le volet').click();
-      const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-      await button(selection, 'Format du texte').tap();
       if (compose) {
-        await button(selection, 'Modifier le texte').tap();
-        await expect(editor(page)).toBeFocused();
+        await editFromMenu(page);
+        await selectPassage(editor(page), note.text, 'guide');
       }
-      await color(page).selectOption('palette');
-      const palette = toolbar(page).getByRole('group', { name: 'Couleur du texte', exact: true });
-      await button(palette, 'Plus de couleurs').tap();
+      await inkButton(page).tap();
+      const palette = inkPalette(page);
       await button(palette, 'Couleur personnalisée').tap();
       const hex = palette.getByRole('textbox', { name: 'Hexadécimal', exact: true });
       await expect(hex).toBeFocused();
@@ -241,16 +252,17 @@ test.describe('a shallow touch viewport', () => {
         return input.ownerDocument.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2) === input;
       })).toBe(true);
       await hex.fill('#345678');
+      // Le compte garde déjà 24 couleurs : la nuance s’applique sans être mémorisée.
       await button(palette, 'Appliquer').tap();
       await expect(palette).toHaveCount(0);
-      await expect(color(page).locator('option[value="current"]')).toHaveText('Couleur #345678');
+      await expect(inkButton(page)).toHaveAccessibleDescription('Couleur actuelle #345678.');
       if (compose) await expect(editor(page)).toBeVisible();
     });
   }
 });
 
-for (const { name, fill, blueInk } of stickyPalettes) {
-  test('sets and clears the ink of a selected passage on a ' + name + ' sticky while preserving emphasis and link', async ({ page, browser, baseURL }, testInfo) => {
+for (const { name, fill, blueInk, slateInk } of stickyPalettes) {
+  test('sets and resets the ink of a selected passage on a ' + name + ' sticky while preserving emphasis and link', async ({ page, browser, baseURL }, testInfo) => {
     const readerContext = await browser.newContext({ baseURL });
     try {
       const reader = await readerContext.newPage();
@@ -274,31 +286,33 @@ for (const { name, fill, blueInk } of stickyPalettes) {
       const field = editor(page);
 
       async function openEditor() {
-        const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
-        if (await properties.isVisible()) await button(properties, 'Fermer le volet').click();
-        const selected = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-        await button(selected, 'Format du texte').press('Enter');
-        await button(selected, 'Modifier le texte').click();
+        await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
+        await editFromMenu(page);
         await expect(field).toBeFocused();
       }
 
       await openEditor();
       const range = await selectPassage(field, label, 'guide');
-      await button(toolbar(page), 'Gras').click();
-      await button(toolbar(page), 'Lien du texte').click();
+      const bold = button(objectBar(page), 'Gras');
+      await bold.click();
+      await button(objectBar(page), 'Lien du texte').click();
       const link = 'https://example.test/guide';
       await page.getByRole('textbox', { name: 'Adresse du lien', exact: true }).fill(link);
-      await button(toolbar(page), 'Appliquer le lien').click();
-      await expect(button(toolbar(page), 'Gras')).toHaveAttribute('aria-pressed', 'true');
-      await expect(color(page)).toHaveValue('');
-      await color(page).selectOption({ label: 'Bleu' });
-      await expect(color(page)).toHaveValue(blueInk);
-      await expect(button(toolbar(page), 'Gras')).toHaveAttribute('aria-pressed', 'true');
+      await button(objectBar(page), 'Appliquer').click();
+      await expect(bold).toHaveAttribute('aria-pressed', 'true');
+      const blue = await textFormat(page, 'Appliquer la couleur Bleu');
+      const slate = button(formatPanel(page), 'Appliquer la couleur Ardoise');
+      // Sur un fond sombre, l’encre d’origine n’est pas l’une des encres proposées.
+      await expect(slate).toHaveAttribute('aria-pressed', String(name === 'light'));
+      await blue.click();
+      await expect(blue).toHaveAttribute('aria-pressed', 'true');
+      await expect(slate).toHaveAttribute('aria-pressed', 'false');
+      await expect(bold).toHaveAttribute('aria-pressed', 'true');
       await expect.poll(() => field.evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd))).toBe('guide');
       if (name === 'light' && testInfo.project.name === 'chromium') {
         await page.screenshot({ path: testInfo.outputPath('couleur-texte-selection.png') });
       }
-      await button(toolbar(page), 'Terminer').click();
+      await finishEditing(page);
       await expect(field).toHaveCount(0);
 
       const marks = { ...range, bold: true, link };
@@ -312,13 +326,13 @@ for (const { name, fill, blueInk } of stickyPalettes) {
       await expect.poll(() => formats.slice(beforeReload)).toContainEqual(format);
       await openEditor();
       await selectPassage(field, label, 'guide');
-      await expect(color(page)).toHaveValue(blueInk);
-      await color(page).selectOption({ label: 'Par défaut' });
-      await expect(color(page)).toHaveValue('');
-      await button(toolbar(page), 'Terminer').click();
+      await expect(await textFormat(page, 'Appliquer la couleur Bleu')).toHaveAttribute('aria-pressed', 'true');
+      await slate.click();
+      await expect(slate).toHaveAttribute('aria-pressed', 'true');
+      await finishEditing(page);
       await expect(field).toHaveCount(0);
 
-      await expect.poll(() => formats.at(-1)).toEqual({ version: 1, label: { basis: label, runs: [marks] } });
+      await expect.poll(() => formats.at(-1)).toEqual({ version: 1, label: { basis: label, runs: [{ ...marks, color: slateInk }] } });
       await expect.poll(() => readPaintedInk(reader, blueInk)).toBe('');
       await expect.poll(() => reader.evaluate(() => window.__canevifInk.map(draw => draw.text).join(''))).toContain('guide');
     } finally { await readerContext.close(); }

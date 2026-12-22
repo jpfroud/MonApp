@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { deflateRawSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 import { drawioPage as xmlPage, drawioDocumentationUrl, linkedGroupedDrawioFixture, cyclicDrawioFixture } from './fixtures/drawio.mjs';
-import { chooseLibraryImport, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseContextCommand, chooseLibraryImport, openBoardSearch, registerByApi, selectFromSearch, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const fixture = '<mxfile host="preuve-drawio-original">'
@@ -86,10 +86,8 @@ test('Draw.io previews ordered pages, creates one private board, and keeps text 
     const payload = JSON.stringify(imports[0].postDataJSON());
     expect(payload).not.toMatch(/preuve-drawio-original|id-(rect|ellipse|connector|page)-source|lien\.drawio|<mxCell/u);
 
-    const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
-    if (!await plan.isVisible()) await openBoardSearch(page);
-    await plan.getByRole('button', { name: /^Littéral/u }).click();
-    const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+    await selectFromSearch(page, /^Littéral/u);
+    const properties = await showObjectProperties(page);
     const position = properties.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await position.fill(String(rectangle.x + 24));
     await position.blur();
@@ -163,7 +161,7 @@ test('Draw.io imports linked shapes with native movement, ungrouping and links a
     await expect(preview).toBeVisible();
     await expect.poll(() => preview.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
     const svg = await preview.evaluate(node => window.drawioPreviews.get(node.getAttribute('src')).text());
-    expect(svg).toContain('Forme');
+    expect(svg).toContain('>For</tspan>');
     expect(svg).not.toContain(drawioDocumentationUrl);
     expect(svg).not.toMatch(/<a[\s>]/u);
     expect(imports).toHaveLength(0);
@@ -197,17 +195,31 @@ test('Draw.io imports linked shapes with native movement, ungrouping and links a
     expect(across).toMatchObject({ type: 'connector', fromId: a.id, toId: d.id });
     expect(across.groupId).toBeUndefined();
 
-    const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
+    let camera;
+    page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+      const frame = JSON.parse(String(payload));
+      if (frame.type === 'view') camera = frame.view;
+    }));
+    await page.reload();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
     const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
     const selectA = async () => {
-      if (!(await plan.isVisible())) await openBoardSearch(page);
-      await plan.getByRole('button', { name: /^Forme A/u }).click();
+      const query = (await openBoardSearch(page)).getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+      await query.fill('Forme A');
+      await query.press('Enter');
       await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
     };
     await selectA();
     const canvas = page.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
-    await canvas.click({ position: { x: Math.floor(bounds.width / 2), y: Math.floor(bounds.height / 2) } });
+    const centerOf = object => camera && {
+      x: Math.floor(bounds.width / 2 + (object.x + object.w / 2 - camera.x) * camera.zoom),
+      y: Math.floor(bounds.height / 2 + (object.y + object.h / 2 - camera.y) * camera.zoom),
+    };
+    await expect.poll(() => Math.abs((centerOf(a)?.x ?? 0) - bounds.width / 2)).toBeLessThan(400);
+    await canvas.click({ position: centerOf(a) });
+    await canvas.press('Shift+F10');
+    await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
     await expect(properties.getByText('4 objets', { exact: true })).toBeVisible();
     const firstGroup = [a, b, c, inside];
     const firstGroupIds = firstGroup.map(object => object.id);

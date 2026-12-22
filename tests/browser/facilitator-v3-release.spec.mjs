@@ -7,7 +7,7 @@ import { createMonAppServer } from '../../server/index.mjs';
 import { facilitatorLockClaimSchema } from '../../server/facilitator-locks.mjs';
 import { facilitatorLockV3 } from '../../server/facilitator-lock-contract.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
 
 const label = 'Protections d’animation des formes';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -73,7 +73,7 @@ test('V3 rollback UI releases an outside shape with the same receipt and protect
     });
     await editor.goto(`/?board=${board.id}#object=${visible.id}`);
     await expect(editor.locator('#connection-status')).toContainText('En direct');
-    const properties = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const properties = await showObjectProperties(editor);
     await expect(properties.getByText('Déverrouillage ordinaire indisponible.', { exact: true })).toBeVisible();
     await expect(properties.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true })).toBeDisabled();
     await expect(button(editor, 'Déverrouiller la forme')).toHaveCount(0);
@@ -94,8 +94,8 @@ test('V3 rollback UI releases an outside shape with the same receipt and protect
     });
     await owner.goto(`/?board=${board.id}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
-    await button(owner, 'Atelier').click();
-    const workshop = owner.getByRole('complementary', { name: 'Atelier', exact: true });
+    await openFacilitation(owner, 'Verrouillage');
+    const workshop = owner.getByRole('complementary', { name: 'Verrouillage', exact: true });
     await workshop.getByText(label, { exact: true }).click();
     await expect(workshop.getByText('Hors des limites du canevas', { exact: true })).toBeVisible();
     await button(workshop, `Lever la protection de ${distant.text} · ${distant.x}, ${distant.y}`).click();
@@ -116,7 +116,7 @@ test('V3 rollback UI releases an outside shape with the same receipt and protect
 
     await owner.goto(`/?board=${board.id}#object=${visible.id}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
-    const ownerProperties = owner.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const ownerProperties = await showObjectProperties(owner);
     await expect(ownerProperties.getByText('Verrou d’animation actif.', { exact: true })).toBeVisible();
     await button(ownerProperties, 'Lever le verrou d’animation').click();
     await button(ownerProperties, 'Confirmer le déverrouillage').click();
@@ -133,8 +133,8 @@ test('a standard V2 database shows no release-only management panel', async ({ p
   const { board } = await created.json();
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await button(page, 'Atelier').click();
-  const workshop = page.getByRole('complementary', { name: 'Atelier', exact: true });
-  await expect(workshop.getByText('Outils des participants', { exact: true })).toBeVisible();
+  await openFacilitation(page, 'Verrouillage');
+  const workshop = page.getByRole('complementary', { name: 'Verrouillage', exact: true });
+  await expect(workshop.getByRole('group', { name: 'Objets à sélectionner', exact: true })).toBeVisible();
   await expect(workshop.getByText(label, { exact: true })).toHaveCount(0);
 });

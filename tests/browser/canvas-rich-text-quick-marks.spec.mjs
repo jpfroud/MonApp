@@ -1,8 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { chooseContextCommand, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
+
+async function editFromMenu(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Modifier le texte');
+}
 
 test('whole-label quick marks and the detailed format menu agree with inherited and mixed rich text', async ({ page }) => {
   await registerByApi(page, 'Anne Format cohérent');
@@ -31,15 +36,15 @@ test('whole-label quick marks and the detailed format menu agree with inherited 
   await page.goto(`/?board=${board.id}#object=${note.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-  const quickBold = button(toolbar, 'Mettre la sélection en gras');
-  const quickItalic = button(toolbar, 'Mettre la sélection en italique');
+  const format = button(toolbar, 'Format du texte');
+  const quickBold = button(toolbar, 'Gras');
+  const panel = toolbar.getByRole('group', { name: 'Format du texte', exact: true });
+  const italic = button(panel, 'Italique');
   await expect(quickBold).toHaveAttribute('aria-pressed', 'mixed');
-  await expect(quickItalic).toHaveAttribute('aria-pressed', 'mixed');
-  await button(toolbar, 'Format du texte').click();
-  const panel = page.locator('.selection-text-format');
+  await format.click();
   await expect(button(panel, 'Souligner')).toHaveAttribute('aria-pressed', 'mixed');
   await expect(quickBold).toHaveAttribute('aria-pressed', 'mixed');
-  await expect(quickItalic).toHaveAttribute('aria-pressed', 'mixed');
+  await expect(italic).toHaveAttribute('aria-pressed', 'mixed');
   await quickBold.press('Enter');
   const bold = { version: 1, label: { basis: note.text, runs: original.label.runs.map(run => ({ ...run, bold: true })) } };
   await expect.poll(rich).toEqual(bold);
@@ -49,13 +54,15 @@ test('whole-label quick marks and the detailed format menu agree with inherited 
   const regular = { version: 1, label: { basis: note.text, runs: original.label.runs.map(run => ({ ...run, bold: false })) } };
   await expect.poll(rich).toEqual(regular);
   await expect(quickBold).toHaveAttribute('aria-pressed', 'false');
-  await button(panel, 'Modifier le texte').click();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await editFromMenu(page);
   const editor = page.getByTestId('canvas-text-editor');
   await expect(editor).toBeFocused();
   await editor.press('Control+a');
-  const editToolbar = page.locator('.monapp-rich-text-toolbar');
-  await expect(button(editToolbar, 'Gras')).toHaveAttribute('aria-pressed', 'false');
-  await expect(button(editToolbar, 'Italique')).toHaveAttribute('aria-pressed', 'mixed');
+  await expect(quickBold).toHaveAttribute('aria-pressed', 'false');
+  await format.click();
+  await expect(italic).toHaveAttribute('aria-pressed', 'mixed');
   await editor.press('Control+Enter');
   const undo = button(page, 'Annuler (Ctrl+Z)');
   await undo.click();
@@ -69,11 +76,14 @@ test('whole-label quick marks and the detailed format menu agree with inherited 
   await page.reload();
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect(quickBold).toHaveAttribute('aria-pressed', 'true');
-  await expect(quickItalic).toHaveAttribute('aria-pressed', 'true');
-  await button(toolbar, 'Format du texte').click();
-  await button(panel, 'Modifier le texte').click();
+  await format.click();
+  await expect(italic).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await editFromMenu(page);
   await expect(editor).toBeFocused();
   await editor.press('Control+a');
-  await expect(button(editToolbar, 'Gras')).toHaveAttribute('aria-pressed', 'true');
-  await expect(button(editToolbar, 'Italique')).toHaveAttribute('aria-pressed', 'true');
+  await expect(quickBold).toHaveAttribute('aria-pressed', 'true');
+  await format.click();
+  await expect(italic).toHaveAttribute('aria-pressed', 'true');
 });

@@ -148,6 +148,8 @@ export async function contextCommand(menu, name, folder = contextFolder(name)) {
   const submenu = menu.getByRole('menu', { name: folder, exact: true });
   if (!await entry.count()) return command(menu);
   if (!await submenu.isVisible()) {
+    // Un pointeur resté sur une autre entrée ouvrirait son sous-menu à la place.
+    await menu.page().mouse.move(0, 0);
     await entry.press('ArrowRight');
     await expect(submenu).toBeVisible();
   }
@@ -175,6 +177,13 @@ export async function openFacilitation(view, section) {
     await view.getByRole('button', { name: /^Plus de commandes/u }).click();
     await chooseContextCommand(view.getByRole('menu', { name: 'Plus de commandes', exact: true }), section, 'Animer');
   }
+}
+
+/** Ouvre « Activité », rangée dans le menu du compte (ou « Plus de commandes » sur un écran étroit). */
+export async function openActivity(view) {
+  const account = view.getByRole('button', { name: /^Mon compte/u });
+  await (await account.isVisible() ? account : view.getByRole('button', { name: /^Plus de commandes/u })).click();
+  await view.getByRole('menuitem', { name: /^Activité/u }).click();
 }
 
 /** Arme un outil comme le fait sa touche, sans passer par le panneau. */

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
 import { registerByApi } from './support.mjs';
 
-test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block', hasTouch: true });
+test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
 async function selectRange(editor, start, end) {
   await editor.focus();
@@ -11,7 +11,7 @@ async function selectRange(editor, start, end) {
   await editor.press('Shift');
 }
 
-for (const activation of ['click', 'tap']) test(`copying a text style by ${activation} preserves the target text, link, and neighboring marks`, async ({ page, baseURL }) => {
+for (const modifier of ['Control', 'Meta']) test(`copying a text style with ${modifier} preserves the target text, link, and neighboring marks`, async ({ page, baseURL }) => {
   await registerByApi(page, 'Anne Style de plage');
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const headers = { 'X-MonApp-Account': user.id };
@@ -57,8 +57,6 @@ for (const activation of ['click', 'tap']) test(`copying a text style by ${activ
   await expect.poll(() => view).toMatchObject(startView);
   const canvas = page.getByTestId('board-canvas');
   const editor = page.getByTestId('canvas-text-editor');
-  const toolbar = page.getByRole('group', { name: 'Mise en forme du texte', exact: true });
-  const finish = toolbar.getByRole('button', { name: 'Terminer', exact: true });
   const { width, height } = await canvas.boundingBox();
   const edit = async object => {
     await canvas.dblclick({ position: { x: width / 2 + object.x + object.w / 2, y: height / 2 + object.y + object.h / 2 } });
@@ -76,19 +74,23 @@ for (const activation of ['click', 'tap']) test(`copying a text style by ${activ
     peer.send({ type: 'op', op, draftScope });
     expect(await peer.next(message => message.op?.id === op.id || message.opId === op.id)).toMatchObject({ type: 'op' });
   } finally { peer.close(); }
-  await expect(editor).toHaveCSS('color', 'rgb(154, 38, 71)');
+  await expect.poll(() => canvas.evaluate(surface => {
+    const { data } = surface.getContext('2d').getImageData(0, 0, surface.width, surface.height);
+    let painted = 0;
+    for (let index = 0; index < data.length; index += 4) if (data[index] === 154 && data[index + 1] === 38 && data[index + 2] === 71) painted++;
+    return painted;
+  })).toBeGreaterThan(0);
   await selectRange(editor, 4, 8);
-  const copy = toolbar.getByRole('button', { name: 'Copier le style du texte', exact: true });
-  await expect(copy).toBeEnabled();
-  await copy[activation]();
-  await finish.click();
+  await editor.press(`${modifier}+Alt+c`);
+  await expect(page.getByText('Style du texte copié.', { exact: true })).toBeVisible();
+  await editor.press('Escape');
   await expect(editor).toHaveCount(0);
 
   await edit(target);
   await selectRange(editor, 6, 11);
-  await toolbar.getByRole('button', { name: 'Appliquer le style du texte', exact: true })[activation]();
+  await editor.press(`${modifier}+Alt+v`);
   await expect(editor).toHaveValue(target.text);
-  await finish.click();
+  await editor.press('Escape');
   await expect(editor).toHaveCount(0);
   await expect.poll(() => updates.length).toBe(1);
   const { basis, runs } = updates[0].label;

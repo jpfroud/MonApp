@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { chromium, expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { armTool, createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const noCapture = 'camera=(), microphone=(), display-capture=()';
 const sameOriginCapture = 'camera=(self), microphone=(self), display-capture=(self)';
@@ -246,20 +246,20 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const closeCall = call.getByRole('button', { name: 'Fermer l’appel', exact: true });
       await expect(closeCall).toBeVisible();
       if (viewport.width >= 840) {
-        await page.getByRole('button', { name: 'Atelier', exact: true }).click({ trial: true });
+        await page.getByRole('button', { name: 'Animer', exact: true }).click({ trial: true });
         await page.getByRole('button', { name: /^Niveau de zoom/u }).click({ trial: true });
       }
       const [planBounds, callBounds] = await Promise.all([plan.boundingBox(), call.boundingBox()]);
 
       await row.click();
-      const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+      const properties = await showObjectProperties(page);
       const noteText = properties.getByRole('textbox', { name: 'Texte', exact: true });
       await expect(noteText).toHaveValue(initialText);
       await noteText.click();
       const editedText = 'Point de coordination actualisé';
       await noteText.fill(editedText);
       await noteText.press('Tab');
-      await properties.getByRole('button', { name: 'Rechercher', exact: true }).click();
+      await openBoardSearch(page);
       await expect(plan.getByRole('button', { name: `${editedText} Note`, exact: true })).toBeVisible();
       await expect(closeCall).toBeVisible();
       await expect.poll(async () => {

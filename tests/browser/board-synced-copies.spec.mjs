@@ -271,6 +271,7 @@ test('a live linked copy shows the source only while the target member can read 
 
     await openBoard(editor, objectRoute(targetId, copyId));
     await expectCurrentLabel(editor, updated);
+    await showObjectProperties(editor);
     const horizontal = editor.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     await expect(horizontal).toBeEnabled();
     await expect(button(editor, 'Ouvrir l’original')).toBeVisible();

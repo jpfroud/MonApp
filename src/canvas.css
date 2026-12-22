@@ -24,7 +24,8 @@
 .monapp-canvas__sticky-sketch {
   position: absolute;
   z-index: 3;
-  top: 8px;
+  /* Sous les barres flottantes du haut. */
+  top: calc(var(--shell-gap, 12px) * 2 + var(--shell-bar, 48px));
   left: 50%;
   translate: -50% 0;
   display: flex;

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, registerByApi, openBoardMenu } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dialog = (page, name) => page.getByRole('dialog', { name, exact: true });
@@ -66,14 +66,32 @@ async function proveRename(page, width, open) {
   await expectSavedName(page, boardId, after);
 }
 
-test('rename from the desktop title button focuses the existing name', async ({ page }) => {
-  await proveRename(page, 1280, view => button(view, 'Renommer le tableau').press('Enter'));
+test('rename in place from the desktop title selects the existing name and returns to the title', async ({ page }) => {
+  const before = 'Tableau de depart';
+  const after = 'Tableau renomme au clavier';
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await registerByApi(page, 'Camille Navigation');
+  const boardId = await createBoardByApi(page, before);
+  await page.goto(`/?board=${boardId}`);
+  await connected(page);
+  await button(page.getByRole('heading', { name: before, exact: true }), before).press('Enter');
+
+  const name = nameField(page);
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue(before);
+  expect(await name.evaluate(field => field.value.slice(field.selectionStart, field.selectionEnd))).toBe(before);
+  await page.keyboard.type(after);
+  await expect(name).toHaveValue(after);
+  await page.keyboard.press('Enter');
+
+  await expect(name).toHaveCount(0);
+  await expectSavedName(page, boardId, after);
+  await expect(button(page, after)).toBeFocused();
 });
 
 test('rename from the compact board menu focuses the existing name', async ({ page }) => {
   await proveRename(page, 390, async view => {
-    await button(view, 'Options du tableau').press('Enter');
-    await showBoardOptionsGroup(view, 'Gérer le tableau', 'keyboard');
+    await openBoardMenu(view, 'keyboard');
     await button(view, 'Renommer').press('Enter');
   });
 });

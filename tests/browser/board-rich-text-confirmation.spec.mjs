@@ -4,6 +4,16 @@ import { registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
+/** Échap referme le panneau du format, puis termine la saisie en gardant le texte. */
+async function finishEditing(page) {
+  const panel = page.getByRole('group', { name: 'Format du texte', exact: true });
+  if (await panel.isVisible()) {
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
+  }
+  await page.getByTestId('canvas-text-editor').press('Escape');
+}
+
 test('an explicit rich text retry after losing confirmation reuses its receipt and restores undo', async ({ page }) => {
   await registerByApi(page, 'Anne Confirmation');
   const text = 'Review the draft';
@@ -71,10 +81,10 @@ test('an explicit rich text retry after losing confirmation reuses its receipt a
   const existingEditor = await field.elementHandle();
   await field.evaluate(input => input.setSelectionRange(0, 6));
   await field.press('Shift');
-  await button(page, 'Souligner').click();
-  const finish = button(page, 'Terminer');
+  await button(page, 'Format du texte').click();
+  await button(page.getByRole('group', { name: 'Format du texte', exact: true }), 'Souligner').click();
   const undo = button(page, 'Annuler (Ctrl+Z)');
-  await finish.click();
+  await finishEditing(page);
   const format = { version: 1, label: { basis: text, runs: [{ start: 0, end: 6, underline: true }] } };
   await expect.poll(() => withheld).toMatchObject({ revision: before.revision + 1, textFormat: format });
   expect(writes).toHaveLength(1);
@@ -95,13 +105,13 @@ test('an explicit rich text retry after losing confirmation reuses its receipt a
   await field.focus();
   await page.getByRole('button', { name: 'Options du tableau', exact: true }).focus();
   await expect(field).toHaveValue(text);
-  await expect(finish).toBeEnabled();
+  await expect(field).toBeEditable();
   await expect(undo).toBeDisabled();
   // The replacement socket has applied its snapshot without replaying the draft.
   expect(writes).toEqual([first]);
   expect(acknowledgements).toEqual([]);
 
-  await finish.click();
+  await finishEditing(page);
   await expect.poll(() => acknowledgements).toEqual([{ connection: 2, opId: first.message.op.id, revision: committed.revision,
     richTextTargetCurrent: true }]);
   await expect(field).toHaveCount(0);

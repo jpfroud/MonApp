@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { contextCommand, grantByApi, registerByApi } from './support.mjs';
 
-const item = (page, name = 'Copier le texte') => page.getByRole('menu', { name: 'Actions de la sélection', exact: true })
-  .getByRole('menuitem', { name, exact: true });
+const item = (page, name = 'Copier le texte') => contextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), name);
 const note = (text, x = -80, y = -50) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 160, h: 100 });
 const writes = page => page.evaluate(() => window.plainTextWrites);
 
@@ -56,13 +55,13 @@ test('right-click exports only visible labels in reading order and keeps the nat
   const canvas = await open(page, path);
   await canvas.press('ControlOrMeta+a');
   await rightClick(canvas, paragraph);
-  await item(page).click();
+  await (await item(page)).click();
   await expect(page.getByText('Texte copié.', { exact: true })).toBeVisible();
   await expect(canvas).toBeFocused();
   expect(await writes(page)).toEqual(["Décisions\nProjet alpha\n'=1+2"]);
 
   await canvas.press('Shift+F10');
-  await item(page, 'Copier').click();
+  await (await item(page, 'Copier')).click();
   const [, native] = await writes(page);
   expect(native).toMatch(/^MonApp\/1\n/u);
   expect(native).toContain(sticky.id);
@@ -77,14 +76,14 @@ test('right-click exports only visible labels in reading order and keeps the nat
   expect(after.objects).toEqual(before.objects);
 });
 
-test('a single sticky works from keyboard and toolbar, refuses clipboard denial and keeps private rounds out', async ({ page }) => {
+test('a single sticky works from keyboard and pointer, refuses clipboard denial and keeps private rounds out', async ({ page }) => {
   await registerByApi(page, 'Anne Clavier');
   const sticky = note('À retenir');
   const path = await importBoard(page, [sticky]);
   const canvas = await open(page, path);
   await canvas.press('ControlOrMeta+a');
   await canvas.press('Shift+F10');
-  const copyText = item(page);
+  const copyText = await item(page);
   await expect(copyText).toBeVisible();
   const index = await copyText.evaluate(target => Array.from(target.closest('[role="menu"]')
     .querySelectorAll('button[role^="menuitem"]:not(:disabled):not([aria-disabled="true"])')).indexOf(target));
@@ -96,17 +95,18 @@ test('a single sticky works from keyboard and toolbar, refuses clipboard denial 
   await expect(canvas).toBeFocused();
   expect(await writes(page)).toEqual([sticky.text]);
   await page.evaluate(() => { navigator.clipboard.writeText = async () => { throw new Error('Détail privé'); }; });
-  await page.getByRole('button', { name: 'Plus d’actions pour la note', exact: true }).click();
-  await item(page).click();
+  await rightClick(canvas, sticky);
+  await (await item(page)).click();
   await expect(page.getByText(/Impossible de copier le texte/)).toBeVisible();
   await expect(page.getByText('Détail privé')).toHaveCount(0);
   await rightClick(canvas, sticky);
-  await expect(item(page)).toBeVisible();
+  const shown = await item(page);
+  await expect(shown).toBeVisible();
   const { user } = await json(await page.request.get('/api/auth/me'));
   await json(await page.request.post(path + '/private-workshop', { headers: { 'X-MonApp-Account': user.id },
     data: { action: 'start', anonymous: true, allowOthersToClose: false },
   }));
-  await expect(item(page)).toHaveCount(0);
+  await expect(shown).toHaveCount(0);
   expect(await writes(page)).toEqual([sticky.text]);
 });
 
@@ -122,7 +122,7 @@ test('pasting the labels in an outside field leaves undo and redo on the precedi
   await expect.poll(count).toBe(2);
   await canvas.press('ControlOrMeta+a');
   await canvas.press('Shift+F10');
-  await item(page).click();
+  await (await item(page)).click();
   await expect(page.getByText('Texte copié.', { exact: true })).toBeVisible();
   const expected = 'Idée à tester\nIdée à tester';
   if (nativeClipboard) {
@@ -161,26 +161,26 @@ test('a reader cannot export stale, mixed or linked content from an open menu', 
     const [canvas] = await Promise.all([open(reader, path), reader.waitForResponse(response =>
       new URL(response.url()).pathname === projection && response.status() === 200)]);
     await rightClick(canvas, linked);
-    await expect(item(reader, 'Propriétés')).toBeVisible();
-    await expect(item(reader)).toHaveCount(0);
+    await expect(await item(reader, 'Propriétés')).toBeVisible();
+    await expect(await item(reader)).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await canvas.press('ControlOrMeta+a');
     await canvas.press('Shift+F10');
-    await expect(item(reader, 'Propriétés')).toBeVisible();
-    await expect(item(reader)).toHaveCount(0);
+    await expect(await item(reader, 'Propriétés')).toBeVisible();
+    await expect(await item(reader)).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await canvas.press('Escape');
     await rightClick(canvas, sticky);
-    await item(reader).click();
+    await (await item(reader)).click();
     expect(await writes(reader)).toEqual([sticky.text]);
 
     const owner = await open(page, path);
     await rightClick(canvas, sticky);
-    await expect(item(reader)).toBeVisible();
+    await expect(await item(reader)).toBeVisible();
     await rightClick(owner, sticky);
-    await item(page, 'Mettre au premier plan').click();
-    await expect(item(reader)).toHaveCount(0);
-    await expect(item(reader, 'Propriétés')).toBeVisible();
+    await (await item(page, 'Mettre au premier plan')).click();
+    await expect(await item(reader)).toHaveCount(0);
+    await expect(await item(reader, 'Propriétés')).toBeVisible();
     expect(await writes(reader)).toEqual([sticky.text]);
   } finally { await context.close(); }
 });
@@ -218,16 +218,16 @@ test('a live classification change removes plain text and object copy together f
     const canvas = await open(reader, path);
     await canvas.press('ControlOrMeta+a');
     await canvas.press('Shift+F10');
-    await expect(item(reader)).toBeVisible();
+    await expect(await item(reader)).toBeVisible();
     await publish(true);
-    await expect(item(reader)).toHaveCount(0);
-    await expect(item(reader, 'Copier')).toHaveCount(0);
-    await expect(item(reader, 'Propriétés')).toBeVisible();
+    await expect(await item(reader)).toHaveCount(0);
+    await expect(await item(reader, 'Copier')).toHaveCount(0);
+    await expect(await item(reader, 'Propriétés')).toBeVisible();
     expect(await writes(reader)).toEqual([]);
     const owner = await open(page, path);
     await owner.press('ControlOrMeta+a');
     await owner.press('Shift+F10');
-    await item(page).click();
+    await (await item(page)).click();
     expect(await writes(page)).toEqual(['Décision']);
   } finally { await context.close(); }
 });
@@ -248,12 +248,12 @@ test('a reader copies native shape labels together with notes and texts from the
     const canvas = await open(reader, path);
     await canvas.press('ControlOrMeta+a');
     await rightClick(canvas, rectangle);
-    await item(reader).click();
+    await (await item(reader)).click();
     await expect(reader.getByText('Texte copié.', { exact: true })).toBeVisible();
     await expect(canvas).toBeFocused();
     expect(await writes(reader)).toEqual(["Décision à prendre\n'=1+2\nRésumé\nÀ retenir"]);
     await canvas.press('Shift+F10');
-    await item(reader, 'Copier').click();
+    await (await item(reader, 'Copier')).click();
     const [, native] = await writes(reader);
     expect(native).toContain(rectangle.id);
     expect(native).toContain('https://example.test/secret');

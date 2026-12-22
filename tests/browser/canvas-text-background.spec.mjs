@@ -19,8 +19,13 @@ test('a member chooses and removes a text background with undo, redo, and a sele
     await grantByApi(page, board.id, email, 'viewer');
     const url = '/?board=' + board.id + '#object=' + label.id;
     await Promise.all([page.goto(url), reader.goto(url)]);
-    const backgrounds = view => view.getByRole('combobox', { name: 'Arrière-plan du texte', exact: true });
+    const backgrounds = view => view.getByRole('button', { name: 'Arrière-plan du texte', exact: true });
     const choose = backgrounds(page);
+    const pick = async color => {
+      await choose.click();
+      await page.getByRole('group', { name: 'Arrière-plan du texte', exact: true }).getByRole('button', { name: color, exact: true }).click();
+      await expect(choose).toHaveAttribute('aria-expanded', 'false');
+    };
     const undo = page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true });
     const redo = page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true });
     const readCanvas = reader.getByTestId('board-canvas');
@@ -34,29 +39,27 @@ test('a member chooses and removes a text background with undo, redo, and a sele
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await expect(backgrounds(reader)).toHaveCount(0);
 
-    await choose.selectOption('#bde9e1');
+    await pick('Appliquer la couleur Menthe');
     await expect.poll(paint).toBe(true);
-    await expect(choose).toHaveValue('#bde9e1');
+    await expect(choose).toHaveAccessibleDescription('Couleur actuelle menthe.');
     await undo.click();
     await expect.poll(paint).toBe(false);
-    await expect(choose).toHaveValue('');
+    await expect(choose).toHaveAccessibleDescription('Sans couleur.');
     await redo.click();
     await expect.poll(paint).toBe(true);
-    await expect(choose).toHaveValue('#bde9e1');
-    await choose.selectOption('');
+    await expect(choose).toHaveAccessibleDescription('Couleur actuelle menthe.');
+    await pick('Transparent');
     await expect.poll(paint).toBe(false);
     await undo.click();
     await expect.poll(paint).toBe(true);
-    await expect(choose).toHaveValue('#bde9e1');
+    await expect(choose).toHaveAccessibleDescription('Couleur actuelle menthe.');
     const canonical = await (await page.request.get('/api/boards/' + board.id)).json();
     expect(canonical.objects).toEqual(expect.arrayContaining([label, excluded]));
 
     await readCanvas.press('Shift+F10');
     const actions = reader.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    await chooseContextCommand(actions, 'Image PNG');
-    const formats = reader.getByRole('menu', { name: 'Exporter la sélection en image', exact: true });
-    const [download] = await Promise.all([reader.waitForEvent('download'),
-      (await contextCommand(formats, 'Image SVG')).click()]);
+    await expect(await contextCommand(actions, 'Image PNG')).toBeVisible();
+    const [download] = await Promise.all([reader.waitForEvent('download'), chooseContextCommand(actions, 'Image SVG')]);
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg).toContain('fill="#bde9e1"');
     expect(svg).toMatch(/rotate\(20 .*<rect[^>]*fill="#bde9e1"/u);

@@ -1,16 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { contextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const zoom = page => page.getByRole('button', { name: /^Niveau de zoom/u });
 const levels = page => page.getByRole('menu', { name: 'Niveaux de zoom', exact: true });
 const level = (page, name) => levels(page).getByRole('menuitemradio', { name, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
 const toolbar = page => page.getByRole('group', { name: /^(Mise en forme|Commandes) de la sélection$/u });
-const fit = page => toolbar(page).getByRole('button', { name: 'Ajuster à la sélection', exact: true });
+const actions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+const fit = page => contextCommand(actions(page), 'Zoomer sur la sélection');
 const ground = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
 const grid = page => ground(page).getByRole('menuitemcheckbox', { name: 'Afficher la grille', exact: true });
-const snap = page => ground(page).getByRole('menuitemcheckbox', { name: 'Aligner les gestes sur la grille', exact: true });
+const snap = page => ground(page).getByRole('menuitemcheckbox', { name: 'Aligner sur la grille', exact: true });
 
 async function boardWithNotes(page) {
   await registerByApi(page, 'Anne Cadrage');
@@ -52,17 +53,18 @@ async function center(page) {
   return { x: bounds.width / 2, y: bounds.height / 2 };
 }
 
-test('la barre du post-it cadre la sélection et le menu choisit un niveau précis au clavier', async ({ page }) => {
+test('le menu du post-it cadre la sélection et celui du zoom choisit un niveau précis au clavier', async ({ page }) => {
   const boardId = await boardWithNotes(page);
   const latestView = await openBoard(page, boardId);
   const before = await scene(page, boardId);
 
   await canvas(page).click({ position: await center(page) });
-  await expect(fit(page)).toBeVisible();
-  await fit(page).press('Enter');
+  await expect(toolbar(page)).toBeVisible();
+  await canvas(page).press('Shift+F10');
+  await (await fit(page)).press('Enter');
   await expect(canvas(page)).toBeFocused();
   await expect.poll(() => latestView().zoom).toBeGreaterThan(1.5);
-  await expect(fit(page)).toBeVisible();
+  await expect(toolbar(page)).toBeVisible();
   const fitted = latestView();
 
   await zoom(page).press('Enter');
@@ -83,7 +85,7 @@ test('la barre du post-it cadre la sélection et le menu choisit un niveau préc
   await expect.poll(() => latestView().zoom).toBe(0.75);
   expect(latestView().x).toBeCloseTo(fitted.x, 3);
   expect(latestView().y).toBeCloseTo(fitted.y, 3);
-  await expect(fit(page)).toBeVisible();
+  await expect(toolbar(page)).toBeVisible();
   await zoom(page).click();
   await expect(level(page, '75 %')).toHaveAttribute('aria-checked', 'true');
   await expect(level(page, '75 %')).toBeFocused();
@@ -102,8 +104,8 @@ test('à 390 pixels un lecteur cadre un post-it au toucher et change le zoom', a
     const view = await openBoard(reader, boardId);
     const before = await scene(page, boardId);
     await canvas(reader).tap({ position: await center(reader) });
-    await expect(fit(reader)).toBeVisible();
-    await fit(reader).tap();
+    await toolbar(reader).getByRole('button', { name: /^Plus d’actions pour la/u }).tap();
+    await (await fit(reader)).tap();
     await expect.poll(() => view().zoom).toBeGreaterThan(1.5);
     await zoom(reader).tap();
     const bounds = await levels(reader).boundingBox();

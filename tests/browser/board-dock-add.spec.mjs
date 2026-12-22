@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test';
 import { createBoardByApi, grantByApi, openCommandPalette, registerByApi } from './support.mjs';
 
 const add = page => page.getByRole('toolbar', { name: 'Outils de tableau', exact: true })
-  .getByRole('button', { name: 'Ajouter', exact: true });
-const menu = page => page.getByRole('menu', { name: 'Ajouter', exact: true });
-const item = (page, name) => menu(page).getByRole('menuitem', { name, exact: true });
+  .getByRole('button', { name: 'Plus d’outils', exact: true });
+const menu = page => page.getByRole('group', { name: 'Plus d’outils', exact: true });
+const item = (page, name) => menu(page).getByRole('region', { name: 'Contenus', exact: true }).getByRole('button', { name: new RegExp(`^${name}`, 'u') });
 const canvas = page => page.getByTestId('board-canvas');
 
 async function snapshot(page, boardId) {
@@ -44,18 +44,18 @@ test('Add exposes native object tools alongside the vertical dock, above the com
 
     await add(page).press('Enter');
     await expect(item(page, 'Carte')).toBeFocused();
-    await expect(menu(page)).toHaveCSS('transition-property', 'none');
+    await expect.poll(() => menu(page).evaluate(panel => panel.getAnimations().length)).toBe(0);
     const trigger = await add(page).boundingBox();
     const popup = await menu(page).boundingBox();
     expect(trigger && popup).toBeTruthy();
     const tools = page.getByRole('toolbar', { name: 'Outils de tableau', exact: true });
     await expect(tools).toHaveAttribute('aria-orientation', 'vertical');
     const dock = await tools.boundingBox();
-    expect(popup.x - dock.x - dock.width).toBeCloseTo(8, 0);
+    expect(popup.x - dock.x - dock.width).toBeCloseTo(10, 0);
     expect(popup.y).toBeGreaterThanOrEqual(8);
     expect(popup.y + popup.height).toBeLessThanOrEqual(page.viewportSize().height - 8);
-    await page.keyboard.press('ArrowDown');
-    await expect(item(page, 'Grille')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(item(page, 'Document')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(menu(page)).toHaveCount(0);
     await expect(add(page)).toBeFocused();
@@ -67,7 +67,7 @@ test('Add exposes native object tools alongside the vertical dock, above the com
     await expect(menu(page)).toHaveCount(0);
 
     await add(page).click();
-    await canvas(page).click({ button: 'right', position: { x: 150, y: 135 } });
+    await canvas(page).click({ button: 'right', position: { x: 520, y: 500 } });
     const boardActions = page.getByRole('menu', { name: 'Actions du tableau', exact: true });
     await expect(boardActions).toBeVisible();
     await expect(menu(page)).toHaveCount(0);
@@ -79,33 +79,34 @@ test('Add exposes native object tools alongside the vertical dock, above the com
     await expect(menu(page)).toHaveCount(0);
     await page.keyboard.press('Escape');
 
-    const points = [
-      { label: 'Carte', type: 'card', x: -300, y: -143 },
-      { label: 'Grille', type: 'table', x: -300, y: 38 },
-      { label: 'Document', type: 'document', x: 145, y: -117 },
+    const choices = [
+      { label: 'Carte', type: 'card', open: () => add(page).click(), choice: () => item(page, 'Carte') },
+      { label: 'Tableau', type: 'table', open: () => page.getByRole('button', { name: 'Tableaux et zones', exact: true }).click(),
+        choice: () => page.getByRole('button', { name: 'Tableau', exact: true }) },
+      { label: 'Document', type: 'document', open: () => add(page).click(), choice: () => item(page, 'Document') },
     ];
-    for (const [index, point] of points.entries()) {
-      await add(page).click();
-      await item(page, point.label).press('Enter');
+    for (const [index, { type, open, choice }] of choices.entries()) {
+      await open();
+      await choice().press('Enter');
+      await expect(choice()).toHaveCount(0);
       await expect(menu(page)).toHaveCount(0);
-      await expect(canvas(page)).toBeFocused();
-      const bounds = await canvas(page).boundingBox();
-      expect(bounds).toBeTruthy();
-      const view = owner.view();
-      await canvas(page).click({ position: {
-        x: Math.round(bounds.width / 2 + (point.x - view.x) * view.zoom),
-        y: Math.round(bounds.height / 2 + (point.y - view.y) * view.zoom),
-      } });
+      if (type !== 'document') await expect(canvas(page)).toBeFocused();
       await expect.poll(async () => (await snapshot(reader, boardId)).objects).toHaveLength(index + 1);
-      const placed = (await snapshot(reader, boardId)).objects.find(object => object.type === point.type);
+      const placed = (await snapshot(reader, boardId)).objects.find(object => object.type === type);
       expect(placed).toBeTruthy();
-      expect(Math.abs(placed.x - point.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(placed.y - point.y)).toBeLessThanOrEqual(1);
+      const view = owner.view();
+      expect(Math.abs(placed.x + placed.w / 2 - view.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(placed.y + placed.h / 2 - view.y)).toBeLessThanOrEqual(1);
     }
     const document = page.getByRole('dialog', { name: 'Document', exact: true });
     await expect(document).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(document).toHaveCount(0);
+
+    const ownerPalette = await openCommandPalette(page);
+    for (const { label } of choices) await expect(ownerPalette.getByRole('button', { name: label, exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(ownerPalette).toHaveCount(0);
 
     const before = await snapshot(reader, boardId);
     await expect(add(reader)).toHaveCount(0);
@@ -113,14 +114,13 @@ test('Add exposes native object tools alongside the vertical dock, above the com
     const palette = reader.getByRole('dialog', { name: 'Palette de commandes', exact: true });
     await expect(palette).toBeVisible();
     await expect(palette.getByRole('button', { name: 'Sélection', exact: true })).toBeVisible();
-    for (const { label } of points) await expect(palette.getByRole('button', { name: label, exact: true })).toHaveCount(0);
+    for (const { label } of choices) await expect(palette.getByRole('button', { name: label, exact: true })).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await canvas(reader).click({ position: { x: 150, y: 135 } });
     expect(await snapshot(reader, boardId)).toEqual(before);
     expect(invited.writes).toEqual([]);
 
-    await page.getByRole('complementary', { name: 'Propriétés', exact: true })
-      .getByRole('button', { name: 'Fermer le volet', exact: true }).click();
+    await expect(page.getByRole('complementary')).toHaveCount(0);
     await page.setViewportSize({ width: 390, height: 750 });
     await add(page).click({ timeout: 5000 });
     await expect(menu(page)).toBeVisible();

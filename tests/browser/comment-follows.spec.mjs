@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { makeBoard, register, share } from './support.mjs';
 
+const account = page => page.getByRole('button', { name: /^Mon compte(?:$| \()/u });
+/** « Activité » se trouve dans le menu du compte, dont le bouton porte le nombre de notifications non lues. */
+const openActivity = async page => {
+  await account(page).click();
+  await page.getByRole('menu', { name: 'Mon compte', exact: true }).getByRole('menuitem', { name: /^Activité(?:$| \()/u }).click();
+};
+
 test('a reader follows a discussion, opens its reply from activity and stops following across tabs', async ({ page, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL });
   try {
@@ -31,17 +38,16 @@ test('a reader follows a discussion, opens its reply from activity and stops fol
     }
 
     await reply('Commençons par le scénario du vendredi.');
-    const activity = reader.getByRole('button', { name: /^Activité/ });
-    await expect(activity).toHaveAccessibleName('Activité (1 notification non lue)');
+    await expect(account(reader)).toHaveAccessibleName('Mon compte (1 notification non lue)');
     await reader.reload();
-    await activity.click();
+    await openActivity(reader);
     const inbox = reader.getByRole('dialog', { name: 'Activité' });
     await inbox.getByRole('button', { name: /Léa Bernard a répondu à un fil que vous suivez/ }).click();
     const linked = reader.locator('.comment-linked');
     await expect(linked).toContainText('Commençons par le scénario du vendredi.');
     await expect(linked).toBeFocused();
     await expect(unfollow).toHaveAttribute('aria-pressed', 'true');
-    await expect(activity).toHaveAccessibleName('Activité');
+    await expect(account(reader)).toHaveAccessibleName('Mon compte');
 
     const secondTab = await readerContext.newPage();
     await secondTab.goto(`/?board=${boardId}`);

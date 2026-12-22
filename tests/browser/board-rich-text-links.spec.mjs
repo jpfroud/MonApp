@@ -79,7 +79,7 @@ test('a reader opens a linked passage deliberately and removing it keeps the oth
     await expect(objectLink).toHaveAttribute('href', linkToNote);
 
     const field = page.getByTestId('canvas-text-editor');
-    const textToolbar = page.getByRole('group', { name: 'Mise en forme du texte', exact: true });
+    const textToolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
     await button(page, 'Modifier le texte').click();
     await expect(field).toBeFocused();
     async function apply(passage, url) {
@@ -87,13 +87,13 @@ test('a reader opens a linked passage deliberately and removing it keeps the oth
       await button(textToolbar, 'Lien du texte').click();
       await page.getByRole('textbox', { name: 'Adresse du lien', exact: true }).fill(url);
       if (capture && passage === 'bilan') await page.screenshot({ path: testInfo.outputPath('lien-de-selection.png') });
-      await button(page, 'Appliquer le lien').click();
+      await button(textToolbar, 'Appliquer').click();
       await expect(page.getByRole('textbox', { name: 'Adresse du lien', exact: true })).toHaveCount(0);
       return { ...range, link: url };
     }
     const first = await apply('guide', guide);
     const second = await apply('bilan', minutes);
-    await button(textToolbar, 'Terminer').click();
+    await field.press('Escape');
     await expect(field).toHaveCount(0);
     await expect.poll(() => formats.at(-1)).toEqual({ version: 1, label: { basis: text, runs: [first, second] } });
     expect(requested).toEqual([]);
@@ -124,7 +124,7 @@ test('a reader opens a linked passage deliberately and removing it keeps the oth
     await button(textToolbar, 'Lien du texte').click();
     // The properties panel owns a separate, similarly named removal button for the object's link.
     await button(textToolbar, 'Retirer le lien').click();
-    await button(textToolbar, 'Terminer').click();
+    await field.press('Escape');
     await expect(field).toHaveCount(0);
     await expect.poll(() => formats.at(-1)).toEqual({ version: 1, label: { basis: text, runs: [second] } });
     if (!(await minutesLink.isVisible())) await openLinks.press('Enter');

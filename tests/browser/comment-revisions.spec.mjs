@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test';
 import { makeBoard, register, share } from './support.mjs';
 
+const account = page => page.getByRole('button', { name: /^Mon compte(?:$| \()/u });
+/** « Activité » se trouve dans le menu du compte, dont le bouton porte le nombre de notifications non lues. */
+const openActivity = async page => {
+  await account(page).click();
+  await page.getByRole('menu', { name: 'Mon compte', exact: true }).getByRole('menuitem', { name: /^Activité(?:$| \()/u }).click();
+};
+
 test('editing preserves a draft on conflict, and deleting hides only the original message', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
@@ -38,8 +45,7 @@ test('editing preserves a draft on conflict, and deleting hides only the origina
     await expect(reader.getByText('Conclusion après relecture', { exact: true })).toBeVisible();
     await expect(reader.getByText('Modifié', { exact: true })).toBeVisible();
 
-    const activity = reader.getByRole('button', { name: /^Activité/ });
-    await activity.click();
+    await openActivity(reader);
     const inbox = reader.getByRole('dialog', { name: 'Activité' });
     await expect(inbox.getByText('Conclusion après relecture', { exact: true })).toBeVisible();
     await inbox.getByRole('button', { name: 'Fermer', exact: true }).click();
@@ -52,7 +58,7 @@ test('editing preserves a draft on conflict, and deleting hides only the origina
     await expect(reader.getByText('Commentaire supprimé', { exact: true })).toBeVisible();
     await expect(reader.getByText('Message de suivi', { exact: true })).toBeVisible();
     await expect(reader.getByText('Conclusion après relecture', { exact: true })).toHaveCount(0);
-    await activity.click();
+    await openActivity(reader);
     await expect(inbox.getByText('Vous n’avez aucune notification.', { exact: true })).toBeVisible();
   } finally { await context.close(); }
 });
