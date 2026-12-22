@@ -134,8 +134,9 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     expect(await page.evaluate(() => visualViewport.scale)).toBe(environment.scale);
     await noMutation(fixture, boardWire.operations, initial, 0);
 
-    // Le bouton ouvre le panneau sans armer d’outil : la note tirée du panneau se pose sous le doigt.
-    await button(page, note).tap();
+    // « Plus d’outils » ouvre le panneau sans armer d’outil : la note tirée du panneau se pose sous le doigt.
+    await button(page, 'Plus d’outils').tap();
+    await button(page, 'Post-it : couleurs et formats').tap();
     await expect(button(page, note)).toHaveAttribute('aria-expanded', 'true');
     const panel = await notePalette(page).boundingBox();
     const yellow = await button(notePalette(page), 'Post-it Jaune').boundingBox();
@@ -143,7 +144,7 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     await touch.start({ x: yellow.x + yellow.width / 2, y: yellow.y + yellow.height / 2, id: 1 });
     await touch.move({ ...insertion, id: 1 });
     await touch.end();
-    await expect(button(page, note)).toHaveAttribute('aria-expanded', 'false');
+    await expect(notePalette(page)).toHaveCount(0);
     const text = page.getByRole('textbox', { name: 'Texte de l’objet' });
     await expect(text).toBeFocused();
     await page.keyboard.insertText(original);
@@ -223,12 +224,16 @@ test('keyboard reaches the canvas and tools, edits a note and restores focus wit
   await expect(button(page, hand)).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(button(page, note)).toBeFocused();
+  const more = button(page, 'Plus d’outils');
+  await tabTo(page, more, 'ArrowRight');
+  await page.keyboard.press('Enter');
+  await tabTo(page, button(page, 'Post-it : couleurs et formats'));
   await page.keyboard.press('Enter');
   await expect(button(page, note)).toHaveAttribute('aria-expanded', 'true');
   await expect(button(notePalette(page), 'Post-it Jaune')).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(button(page, note)).toHaveAttribute('aria-expanded', 'false');
-  await expect(button(page, note)).toBeFocused();
+  await expect(notePalette(page)).toHaveCount(0);
+  await expect(more).toBeFocused();
 
   // Sur cette largeur, la recherche se trouve dans le menu du titre.
   await tabTo(page, button(page, 'Options du tableau'));
