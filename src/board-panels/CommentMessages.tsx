@@ -15,7 +15,7 @@ const exactDate = (value: string) => {
 };
 
 /** Messages d’un fil, avec la coche et le menu ⋮ ; les mêmes dans la carte et dans le volet. */
-export default function CommentMessages({ thread, comments, linkedId, linked, resolved, closeButton }: {
+export default function CommentMessages({ thread, comments, linkedId, linked, resolved, card }: {
   thread: CommentThread;
   comments: BoardComments;
   /** Message désigné par un lien : il est souligné et reçoit le clavier. */
@@ -23,7 +23,8 @@ export default function CommentMessages({ thread, comments, linkedId, linked, re
   linked?: Ref<HTMLDivElement>;
   /** Appelé après une résolution ou une réouverture. */
   resolved?: () => void;
-  closeButton?: ReactNode;
+  /** Dans la carte, l’auteur, la coche, ⋮ et ✕ restent au-dessus des messages qui défilent. */
+  card?: { closeButton: ReactNode; list: Ref<HTMLDivElement> };
 }) {
   const { root, replies } = thread;
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
@@ -70,10 +71,8 @@ export default function CommentMessages({ thread, comments, linkedId, linked, re
     ];
   }
 
-  function message(comment: Comment, buttons?: { before: ReactNode; after: ReactNode }) {
-    const { id, authorName, userId, createdAt, editedAt, deletedAt, text } = comment;
-    const revised = revision?.id === id ? revision : undefined;
-    return <div className={`comment-message${id === linkedId ? ' comment-linked' : ''}`} key={id} tabIndex={id === linkedId ? -1 : undefined} ref={id === linkedId ? linked : undefined}>
+  function head({ id, authorName, userId, createdAt, editedAt, deletedAt }: Comment, buttons?: { before: ReactNode; after: ReactNode }) {
+    return <>
       <Avatar name={authorName} color={memberColor(userId)} small decorative/>
       <div className="comment-message__head">
         <strong>{authorName}</strong>
@@ -90,6 +89,13 @@ export default function CommentMessages({ thread, comments, linkedId, linked, re
           onClick={event => setMenu(menu?.id === id ? undefined : { id, anchor: event.currentTarget })}><MoreVertical size={18} aria-hidden="true"/></button>
         {buttons?.after}
       </div>
+    </>;
+  }
+
+  function body(comment: Comment) {
+    const { id, deletedAt, text } = comment;
+    const revised = revision?.id === id ? revision : undefined;
+    return <>
       {revised?.mode !== 'edit' && <p className={deletedAt ? 'comment-removed' : undefined}>{deletedAt ? 'Commentaire supprimé' : text}</p>}
       {revised && <CommentRevisionForm comment={comment} mode={revised.mode} request={comments.request} onComment={comments.accept} close={() => {
         setRevision(undefined);
@@ -98,16 +104,26 @@ export default function CommentMessages({ thread, comments, linkedId, linked, re
       {manualLink?.id === id && <label className="comment-link">Lien à copier
         <input value={manualLink.href} readOnly autoFocus onFocus={event => event.currentTarget.select()} onBlur={() => setManualLink(undefined)}/></label>}
       {menu?.id === id && <BoardContextMenu anchor={menu.anchor} align="end" downward label="Options du commentaire" actions={actions(comment)} close={closeMenu}/>}
-    </div>;
+    </>;
   }
 
-  return <>
-    {message(root, {
-      before: comments.canResolve(thread) && <IconButton icon="check" label={root.resolved ? 'Rouvrir le fil' : 'Résoudre le fil'} className={root.resolved ? 'is-active' : ''}
-        disabled={resolving} onClick={() => void toggleResolved()}/>,
-      after: closeButton,
-    })}
+  const message = (comment: Comment, content: ReactNode) => <div className={`comment-message${comment.id === linkedId ? ' comment-linked' : ''}`}
+    tabIndex={comment.id === linkedId ? -1 : undefined} ref={comment.id === linkedId ? linked : undefined}>{content}</div>;
+  const rootHead = head(root, {
+    before: comments.canResolve(thread) && <IconButton icon="check" label={root.resolved ? 'Rouvrir le fil' : 'Résoudre le fil'} className={root.resolved ? 'is-active' : ''}
+      disabled={resolving} onClick={() => void toggleResolved()}/>,
+    after: card?.closeButton,
+  });
+  const following = <>
     {root.resolved && <p className="comment-resolved"><Icon name="check" size={13}/> Résolu</p>}
-    {replies.map(reply => <div className="comment-reply" key={reply.id}>{message(reply)}</div>)}
+    {replies.map(reply => <div className="comment-reply" key={reply.id}>{message(reply, <>{head(reply)}{body(reply)}</>)}</div>)}
+  </>;
+  if (!card) return <>{message(root, <>{rootHead}{body(root)}</>)}{following}</>;
+  return <>
+    <div className="comment-message comment-card__head">{rootHead}</div>
+    <div className="comment-card__thread" ref={card.list} onScroll={event => event.currentTarget.toggleAttribute('data-scrolled', event.currentTarget.scrollTop > 0)}>
+      <div className="comment-message comment-card__text">{body(root)}</div>
+      {following}
+    </div>
   </>;
 }

@@ -67,9 +67,12 @@
   max-height: min(60dvh, 460px);
 }
 .comment-card:focus-visible, .comment-thread:focus-visible { outline: 2px solid #007c78; outline-offset: -2px; }
-.comment-card__thread { display: grid; min-height: 0; flex: 0 1 auto; align-content: start; gap: 12px; padding: 12px 8px 14px 14px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-.comment-card__head { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 8px 8px 0 14px; }
-.comment-card__head h2 { color: #233442; font-size: 14px; }
+.comment-card .comment-card__head { flex: none; padding: 12px 8px 3px 14px; }
+.comment-card__thread { display: grid; min-height: 0; flex: 0 1 auto; align-content: start; gap: 12px; padding: 0 8px 14px 14px; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.comment-card__thread[data-scrolled] { box-shadow: inset 0 1px #e6edf3; }
+.comment-card .comment-message.comment-card__text { display: block; padding: 0 6px 0 36px; }
+.comment-card__title { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 8px 8px 0 14px; }
+.comment-card__title h2 { color: #233442; font-size: 14px; }
 .comment-card__thread + .comment-form { border-top: 1px solid #e6edf3; }
 
 /* Messages d’un fil. */

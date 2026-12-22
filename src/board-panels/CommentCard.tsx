@@ -88,11 +88,11 @@ export default function CommentCard({ comments, members, sheet, objectName }: {
   return <div ref={element} className="comment-card" role="dialog" tabIndex={-1} data-block-canvas-shortcuts data-sheet={sheet ? '' : undefined}
     aria-label={(openThread ? `Fil de ${openThread.root.authorName}` : 'Nouveau commentaire') + (object ? ` sur « ${object} »` : '')} onKeyDown={keyDown}>
     {openThread ? <>
-      <div className="comment-card__thread" ref={list} key={id}><CommentMessages thread={openThread} comments={comments} closeButton={close}/></div>
+      <CommentMessages key={id} thread={openThread} comments={comments} card={{ closeButton: close, list }}/>
       {canComment && <CommentForm key={`reply:${id}`} name={id} drafts={drafts} label="Votre réponse" placeholder="Répondre…" members={members} allowBoard={canEdit}
         focus={!touch} send={async draft => { await comments.send({ parentId: id }, draft); }}/>}
     </> : <>
-      <div className="comment-card__head"><h2>Nouveau commentaire</h2>{close}</div>
+      <div className="comment-card__title"><h2>Nouveau commentaire</h2>{close}</div>
       <CommentForm key={newComment} name={newComment} drafts={drafts} label="Commentaire" placeholder="Écrivez un commentaire…" members={members} allowBoard={canEdit}
         focus send={comments.sendNew}/>
     </>}
