@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openBoard, redoOf, undoOf, viewport, writeFrom } from './slow-support.mjs';
+import { button, everythingConfirmed, openBoard, redoOf, undoOf, viewport, writeFrom } from './slow-support.mjs';
 import { droppedCommand, registerByApi } from './support.mjs';
 
 test('trois annulations rapides pendant un enregistrement défont trois étapes, puis les boutons les rétablissent', async ({ page }) => {
@@ -237,6 +237,39 @@ test('« Annuler » garde son aspect pendant les enregistrements', async ({ page
   receipts.resume();
   await expect(undoOf(page)).toBeEnabled();
   expect(await page.evaluate(() => [...window.undoLooks])).toHaveLength(1);
+});
+
+test('le niveau de verrou choisi pendant que le verrou s’enregistre est appliqué, et son menu reste ouvert', async ({ page }) => {
+  const { apart, canvas, id, noted, pick, receipts, settle } = await openBoard(page);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const mode = async () => (await (await page.request.get(`/api/boards/${id}/object-lock/${apart.id}`, { headers: { 'X-MonApp-Account': user.id } })).json()).mode;
+  const level = name => page.getByRole('menu', { name: 'Options de verrouillage', exact: true }).getByRole('menuitemradio', { name, exact: true });
+  await pick(apart);
+  receipts.hold();
+  await canvas.press('Control+Shift+l');
+  await expect.poll(async () => (await noted('À part')).locked).toBe(true);
+  // La page montre encore une note libre : le choix attend le verrou.
+  await button(page, 'Options de verrouillage').click();
+  await level('Seuls les animateurs peuvent déverrouiller').click();
+  await settle(mode, 'facilitator');
+  receipts.resume();
+  await expect(undoOf(page)).toBeEnabled();
+  await canvas.press('Control+z');
+  await expect.poll(mode).toBe('ordinary');
+  await canvas.press('Control+z');
+  await expect.poll(mode).toBe('open');
+  await expect(button(page, 'Verrouiller la note')).toBeVisible();
+  await everythingConfirmed(page);
+
+  receipts.hold();
+  await canvas.press('Control+Shift+l');
+  await expect.poll(mode).toBe('ordinary');
+  await button(page, 'Options de verrouillage').click();
+  await expect(level('Tout membre peut déverrouiller')).toBeVisible();
+  receipts.resume();
+  await expect(button(page, 'Déverrouiller la note')).toBeVisible();
+  await level('Seuls les animateurs peuvent déverrouiller').click();
+  await expect.poll(mode).toBe('facilitator');
 });
 
 test('couper puis coller pendant un enregistrement gardent leur ordre', async ({ page }) => {

@@ -5,6 +5,8 @@ import { grantByApi, openAtStartView, registerByApi, slowReceipts } from './supp
 export const button = (where, name) => where.getByRole('button', { name, exact: true });
 export const undoOf = page => button(page, 'Annuler (Ctrl+Z)');
 export const redoOf = page => button(page, 'Rétablir (Ctrl+Maj+Z)');
+/** Plus aucune écriture de cette page n’est en route. À lire après l’affichage de la dernière. */
+export const everythingConfirmed = page => expect(page.locator('#connection-status')).toContainText('En direct');
 export const viewport = { width: 1300, height: 840 };
 const group = ['Gauche', 'Droite'];
 

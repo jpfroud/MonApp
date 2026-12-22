@@ -10,11 +10,12 @@ import './object-bar.css';
 /** Liste des types : toutes les natures d’objet l’ont, elle reste donc ouverte quand l’objet en change. */
 export const typePanel = 'type';
 
-type OpenPanel = { owner: string; kind: string; id: string; keyboard: boolean };
+type OpenPanel = { owner: string; kind: string; locked: boolean; id: string; keyboard: boolean; lost?: QueuedCommand['lost'] };
 type Bar = {
   open?: OpenPanel;
   host: HTMLElement | null;
-  show: (id: string, keyboard: boolean) => void;
+  /** `lost` : relevé à l’ouverture, il dit si la cible n’est plus celle que la personne a vue. */
+  show: (id: string, keyboard: boolean, lost?: QueuedCommand['lost']) => void;
   close: (restoreFocus?: boolean) => void;
   /** Rend la main au texte en cours de saisie, sinon au canevas. */
   leave: () => void;
@@ -53,6 +54,8 @@ type Readiness = {
   endsText?: boolean;
   /** Ne laisse pas d’étape à annuler : ouvre une fenêtre, change la sélection ou l’affichage. */
   aside?: boolean;
+  /** Relevé à l’appui : motif d’abandon propre à la commande. */
+  guard?: () => QueuedCommand['lost'];
 };
 
 /**
@@ -61,7 +64,7 @@ type Readiness = {
  * les abandonne, en le disant.
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unknown,
-  { busy, disabled = false, endsText = false, aside = false, view = false }: Readiness & { view?: boolean }) {
+  { busy, disabled = false, endsText = false, aside = false, view = false, guard }: Readiness & { view?: boolean }) {
   const { request, settled } = useObjectBar();
   const editing = useContext(TextEditingContext);
   const mounted = useRef(true);
@@ -78,9 +81,10 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unk
     // Le texte est demandé avant la commande qui le termine.
     if (endsText) editing?.commit();
     let waited = false;
+    const lost = guard?.();
     request({ kind: view ? 'view' : aside ? 'aside' : undefined, ready: () => latest.current.ready(),
       run: () => (waited ? latest.current.run : run)(...args),
-      lost: () => mounted.current ? undefined : 'late' });
+      lost: step => mounted.current ? lost?.(step) : 'late' });
     waited = true;
   };
 }
@@ -89,13 +93,15 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unk
  * Barre flottante d’une sélection, identique pendant la saisie du texte.
  * Un seul panneau s’ouvre à la fois, sous son icône, sans déplacer la barre.
  */
-export default function ObjectBar({ label, description, owner, kind = '', request, focusCanvas, queue, settled, children }: {
+export default function ObjectBar({ label, description, owner, kind = '', locked = false, request, focusCanvas, queue, settled, children }: {
   label: string;
   description?: string;
   /** Identité de la cible : un panneau se ferme lorsqu’elle change. */
   owner: string;
   /** Nature de la cible : son changement ferme aussi les panneaux, sauf la liste des types. */
   kind?: string;
+  /** Un verrou qui change ferme les panneaux, sauf le sien quand la personne l’a posé elle-même. Une commande retenue garde sa cible. */
+  locked?: boolean;
   /** Panneau demandé depuis le canevas ou un menu ; il s’ouvre une seule fois. */
   request?: { id: string; done: () => void };
   focusCanvas: () => void;
@@ -111,7 +117,8 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [panel, setPanel] = useState<OpenPanel>();
   const [scrolls, setScrolls] = useState(false);
-  const open = panel?.owner === owner && (panel.kind === kind || panel.id === typePanel) ? panel : undefined;
+  const open = panel?.owner === owner && (panel.kind === kind || panel.id === typePanel) && (panel.locked === locked || panel.lost && !panel.lost(0))
+    ? panel : undefined;
   const editor = useRef(editing);
   editor.current = editing;
 
@@ -127,7 +134,7 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
     }
     setPanel(undefined);
   }, []);
-  const show = useCallback((id: string, keyboard: boolean) => setPanel({ owner, kind, id, keyboard }), [owner, kind]);
+  const show = useCallback<Bar['show']>((id, keyboard, lost) => setPanel({ owner, kind, locked, id, keyboard, lost }), [owner, kind, locked]);
   const own = useCommandQueue(alone);
   const commands = queue ?? own;
   const latest = useRef({ target: '', settled });
@@ -146,9 +153,9 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   }, [panel, open]);
   useLayoutEffect(() => {
     if (!request) return;
-    setPanel({ owner, kind, id: request.id, keyboard: true });
+    setPanel({ owner, kind, locked, id: request.id, keyboard: true });
     request.done();
-  }, [request, owner, kind]);
+  }, [request, owner, kind, locked]);
 
   useEffect(() => {
     if (!open) return;
@@ -250,13 +257,13 @@ type ButtonProps = Readiness & {
   ref?: RefObject<HTMLButtonElement | null>;
 };
 
-export function BarAction({ label, hint, icon, text, pressed, expanded, busy, disabled, description, className = '', shortcut, endsText, aside, id, ref, run }: ButtonProps & {
+export function BarAction({ label, hint, icon, text, pressed, expanded, busy, disabled, description, className = '', shortcut, endsText, aside, guard, id, ref, run }: ButtonProps & {
   /** Fenêtre ouverte par la commande, si elle en a une. */
   expanded?: boolean;
   run: () => unknown;
 }) {
   const press = usePressAction();
-  const start = useWhenReady(() => run(), { busy, disabled, endsText, aside: aside ?? expanded !== undefined });
+  const start = useWhenReady(() => run(), { busy, disabled, endsText, aside: aside ?? expanded !== undefined, guard });
   return <button ref={ref} id={id} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''} ${className}`.trimEnd()}
     aria-label={label} aria-pressed={pressed} aria-haspopup={expanded === undefined ? undefined : 'dialog'} aria-expanded={expanded}
     aria-disabled={disabled || undefined} aria-description={description} aria-keyshortcuts={shortcut}
@@ -469,7 +476,7 @@ export function ChoiceList({ choices, done }: { choices: readonly BarChoice[]; d
 }
 
 /** Bouton ouvrant une liste de choix ; `inline` les aligne en icônes, comme l’alignement du texte. */
-export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, description, className = '', endsText, aside, menuLabel, inline, align, chevron, choices }: ButtonProps & {
+export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, description, className = '', endsText, aside, guard, menuLabel, inline, align, chevron, choices }: ButtonProps & {
   id: string;
   menuLabel?: string;
   inline?: boolean;
@@ -482,13 +489,13 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
   const press = usePressAction();
   const panelId = useId();
   const expanded = bar.open?.id === id && !disabled;
-  const show = useWhenReady((keyboard: boolean) => bar.show(id, keyboard), { disabled, endsText, view: true });
+  const show = useWhenReady((keyboard: boolean) => bar.show(id, keyboard, guard?.()), { disabled, endsText, view: true });
   const done = () => bar.close(true);
   const choose = useWhenReady((name: string) => {
     const choice = choices.find(({ label: named, disabled: refused }) => named === name && !refused);
     if (choice) choice.run();
     else bar.drop();
-  }, { busy, disabled, aside });
+  }, { busy, disabled, aside, guard });
   return <>
     <button ref={trigger} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''}${chevron ? ' object-bar__button--menu' : ''} ${className}`.trimEnd()}
       aria-label={label} aria-haspopup="menu" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} aria-pressed={pressed}

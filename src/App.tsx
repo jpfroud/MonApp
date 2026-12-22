@@ -3876,7 +3876,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, []);
   const facilitateButton = useRef<HTMLButtonElement>(null);
   const [barMenu, setBarMenu] = useState<{ id: 'facilitate' | 'help' | 'account' | 'overflow'; anchor: HTMLButtonElement }>();
-  const [placingNote, setPlacingNote] = useState<{ id: string; type: BoardObject['type']; scope: string | undefined; revision: number } | null>(null);
+  const [placingNote, setPlacingNote] = useState<{ id: string; type: BoardObject['type']; scope: string | undefined; revision: number; confirmed: BoardObject | undefined } | null>(null);
   const [quickDestination, setQuickDestination] = useState<{ id: string; scope: string; invalidated?: true } | null>(null);
   const quickDestinationInput = useRef<HTMLInputElement>(null);
   const [quickNoteTags, setQuickNoteTags] = useState<NoteTagsDialog>();
@@ -6606,6 +6606,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const gridSettled = useRef(true);
   /** Le verrou que cette personne vient de changer n’est pas encore visible. */
   const lockSettling = () => Boolean(stickyLockFlight.current || unlockAllFlight.current || lockLevelChanging.current || noteLockRequest.current) || receiptAhead();
+  const noteSettled = (id: string) => !requestInFlight() && !receiptAhead() && settledObjects([id], true);
   /** Gestes du canevas : retenus tant que les écritures précédentes de la personne occupent leurs objets, sinon appliqués tout de suite. */
   const ownWrites: OwnWrites = {
     awaits: id => !settledObjects([id], false),
@@ -13139,7 +13140,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting;
   // Un enregistrement en cours donnera son étape : les deux boutons gardent leur aspect et prennent l’appui, qui attendra son tour.
   const historyAwaited = historyBusy || commands.size > 0 || commands.acting || commands.undoing
-    || [...undoHistory, ...redoHistory].some(({ afterRevision }) => afterRevision !== undefined && afterRevision > revision);
+    || receiptAhead();
   const canUndo = undoHistory.length > 0 || commands.acting;
   const canRedo = redoHistory.length > 0 || commands.undoing;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
@@ -13826,12 +13827,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...frameLayoutGuard(frame), frameAppearance: { observedRevision, style: observed },
     } })]);
   }
-  // Le canevas suit l’objet peint. Les écritures de la personne n’arrêtent pas ce déplacement, celles d’une autre si.
+  // Commencé pendant un enregistrement de la personne, ce déplacement admet sa confirmation. Ensuite, tout changement de l’objet l’arrête.
   const liveNotePlacement = useCallback((source: BoardObject) => placingNote?.id === source.id && placingNote.type === source.type
     && canPlaceNote && sync.ready && sync.writeAllowed && !sync.terminal && sync.draftScope === placingNote.scope
     && !source.locked && !source.groupId && !linkedCopyIds.has(source.id)
     && (source.type === 'sticky' || nativeMoveTarget?.id === source.id)
-    && !sync.others.since([source.id], placingNote.revision), [placingNote, canPlaceNote, linkedCopyIds, nativeMoveTarget, sync]);
+    && (placingNote.confirmed ? sync.objects.get(source.id) === placingNote.confirmed && !sync.pendingByObject.has(source.id)
+      : !sync.others.since([source.id], placingNote.revision)), [placingNote, canPlaceNote, linkedCopyIds, nativeMoveTarget, sync]);
   const notePlacement = placingNote && !boardContext && tool === 'select' && selected && liveNotePlacement(selected) ? selected : undefined;
   const selectionToolbarEnabled = contextMenuEnabled && tool === 'select' && selectedIds.length > 0
     && !notePlacement && !menu && !(compactBoard && (showBoardPanel || chosenToolPanel));
@@ -14505,8 +14507,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return current;
   }, [liveNotePlacement]);
   useLayoutEffect(() => {
-    if (placingNote && !notePlacement) setPlacingNote(null);
-  }, [notePlacement, placingNote]);
+    if (!placingNote) return;
+    if (!notePlacement) setPlacingNote(null);
+    else if (!placingNote.confirmed && noteSettled(placingNote.id)) setPlacingNote({ ...placingNote, confirmed: sync.objects.get(placingNote.id) });
+  });
   useEffect(() => {
     if (quickDestination && !destinationObject) {
       setQuickDestination(null);
@@ -14718,7 +14722,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || activeSelection.length !== 1 || activeSelection[0] !== note.id
       || (note.type !== 'sticky' && nativeMoveTarget !== shown) || selected !== shown) return;
     setTool('select');
-    setPlacingNote({ id: note.id, type: note.type, scope: sync.draftScope, revision: scene.observedRevision ?? sync.revision });
+    setPlacingNote({ id: note.id, type: note.type, scope: sync.draftScope, revision: shownRevision(),
+      confirmed: noteSettled(note.id) ? sync.objects.get(note.id) : undefined });
     focusBoardSurface();
   }
 
@@ -15987,12 +15992,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const { line, change, pending } = mindMapBranchFormatting;
       return <ConnectorControls line={line} branch={{ reset: () => { change(null); } }} busy={pending} change={patch => change(patch as Partial<MindMapBranchStyle>)}/>;
     }
-    const lock = lockTarget ? <LockControl locked={Boolean(lockTarget.locked)} toggle={toggleSelectedLock}
+    const untouched = () => untouchedRule().lost;
+    const lock = lockTarget ? <LockControl locked={Boolean(lockTarget.locked)} toggle={toggleSelectedLock} guard={untouched}
       busy={sync.pendingByObject.has(lockTarget.id) || lockLevel.pending}
       label={lockTarget.type === 'sticky' ? lockTarget.locked ? 'Déverrouiller la note' : 'Verrouiller la note' : lockTarget === singleObjectLock ? objectLockLabel
         : `${lockTarget.locked ? 'Déverrouiller' : 'Verrouiller'} ${lockTarget.type === 'frame' ? 'la zone' : 'l’objet'}`}
       levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption, read: facilitatorTransport && (signal => facilitatorTransport.read(signal).then(readLockLevel)) }}/>
-      : groupSelection && <LockControl locked={allLocked} toggle={toggleSelectedLock} busy={groupBusy || applyingProtection || Boolean(selectionLevel || pendingSelectionLock)}
+      : groupSelection && <LockControl locked={allLocked} toggle={toggleSelectedLock} guard={untouched} busy={groupBusy || applyingProtection || Boolean(selectionLevel || pendingSelectionLock)}
         label={`${allLocked ? 'Déverrouiller' : 'Verrouiller'} ${groupSelection.every(object => object.type === 'sticky') ? 'les post-it' : 'la sélection'}`}
         levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption }}/>;
     const lead = (toolbarMoveTarget || lock) && <BarGroup key="lead">
@@ -16027,7 +16033,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     queue={commands} settled={confirmed => !confirmed && !canSendNow() || !selectionSettling() && settledObjects(selectedIds, confirmed)}
     label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
-    owner={JSON.stringify([board.id, sync.draftScope, selectionName, allLocked, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type}>{barControls}</ObjectBar>;
+    owner={JSON.stringify([board.id, sync.draftScope, selectionName, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type} locked={allLocked}>{barControls}</ObjectBar>;
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
 
   if (diagramProjection) {

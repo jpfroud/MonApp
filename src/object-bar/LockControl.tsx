@@ -13,7 +13,9 @@ export type LockLevels = {
 
 const shortcuts = { facilitator: ['Control+Shift+S Meta+Shift+S', 'Ctrl+Maj+S'], member: ['Control+Shift+L Meta+Shift+L', 'Ctrl+Maj+L'] } as const;
 
-function LockMenu({ locked, busy, levels }: { locked: boolean; busy?: boolean; levels: LockLevels }) {
+type Guard = Parameters<typeof BarAction>[0]['guard'];
+
+function LockMenu({ locked, busy, guard, levels }: { locked: boolean; busy?: boolean; guard?: Guard; levels: LockLevels }) {
   const open = useObjectBar().open?.id === 'lock';
   const [level, setLevel] = useState<LockLevel>();
   const { read } = levels;
@@ -26,7 +28,7 @@ function LockMenu({ locked, busy, levels }: { locked: boolean; busy?: boolean; l
   // La lecture suit l’ouverture du menu, pas chaque rendu du tableau.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, locked, Boolean(read)]);
-  return <BarMenu id="lock" label="Options de verrouillage" className="object-bar__button--split" endsText busy={busy} align="start"
+  return <BarMenu id="lock" label="Options de verrouillage" className="object-bar__button--split" endsText busy={busy} guard={guard} align="start"
     icon={<ChevronDown size={12} strokeWidth={2.6} aria-hidden="true"/>}
     choices={([['facilitator', 'Seuls les animateurs peuvent déverrouiller'], ['member', 'Tout membre peut déverrouiller']] as const).map(([value, label]) => ({
       label, checked: level === value, shortcut: shortcuts[value][0], shortcutText: shortcuts[value][1], interrupted: levels.interrupted,
@@ -35,17 +37,18 @@ function LockMenu({ locked, busy, levels }: { locked: boolean; busy?: boolean; l
 }
 
 /** Verrou de la sélection ; l’animateur choisit en plus qui pourra le lever. */
-export default function LockControl({ locked, label, busy, description, toggle, levels }: {
+export default function LockControl({ locked, label, busy, guard, description, toggle, levels }: {
   locked: boolean;
   label: string;
   busy?: boolean;
+  guard?: Guard;
   description?: string;
   toggle: () => void;
   levels?: LockLevels;
 }) {
   return <>
     <BarAction label={label} icon={<Lock size={17} aria-hidden="true"/>} className={locked ? 'object-bar__button--on' : ''}
-      endsText busy={busy} description={description} run={toggle}/>
-    {levels && <LockMenu locked={locked} busy={busy} levels={levels}/>}
+      endsText busy={busy} guard={guard} description={description} run={toggle}/>
+    {levels && <LockMenu locked={locked} busy={busy} guard={guard} levels={levels}/>}
   </>;
 }
