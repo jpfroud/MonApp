@@ -294,9 +294,7 @@ test('the whole board stays in view when the screen changes size, until someone 
   const { y } = await painted();
   expect(Math.abs(y[1] - y[0] - (whole.y[1] - whole.y[0]))).toBeLessThan(3);
   await page.setViewportSize({ width: 1100, height: 700 });
-  await expect.poll(async () => (await painted()).screen).toBe(1100);
-  const moved = await painted();
-  expect(Math.abs(moved.y[1] - moved.y[0] - (y[1] - y[0]))).toBeLessThan(3);
+  await expect.poll(async () => { const moved = await painted(); return moved.screen === 1100 && Math.abs(moved.y[1] - moved.y[0] - (y[1] - y[0])) < 3; }).toBe(true);
 });
 
 test('up and down go from step to step in the plan, and the view follows', async ({ page }) => {
