@@ -11,7 +11,7 @@ const documentTitle = 'Compte rendu éditable';
 const copyType = 'application/x-monapp-selection';
 const svgCommand = 'Exporter en SVG';
 const csvCommand = 'Exporter en CSV';
-const jpegCommand = 'Exporter le cadre en JPEG';
+const jpegCommand = 'Exporter la zone en JPEG';
 const exportNotice = 'La classification réserve les exports au propriétaire du tableau.';
 const copyNotice = 'La classification réserve la copie du contenu au propriétaire du tableau.';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -233,7 +233,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     expect(fresh.suggestedFilename()).toBe(expectedDownloadFilename(`${boardName}.csv`, browserName));
     expect(await readFile(await fresh.path(), 'utf8')).toContain(marker);
 
-    const frame = { id: 'fixture-jpeg-frame', type: 'frame', text: 'Cadre de diffusion', x: -120, y: -80, w: 240, h: 160 };
+    const frame = { id: 'fixture-jpeg-frame', type: 'frame', text: 'Zone de diffusion', x: -120, y: -80, w: 240, h: 160 };
     const pastedFrame = await clipboard(canvas, 'paste', [[copyType, `MonApp/1\n${JSON.stringify([frame])}`]]);
     expect(pastedFrame.handled).toBe(true);
     await expect.poll(async () => (await snapshot()).objects.some(object => object.type === 'frame' && object.text === frame.text)).toBe(true);

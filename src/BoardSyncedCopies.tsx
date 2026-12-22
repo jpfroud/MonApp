@@ -102,12 +102,12 @@ function readTextFormat(value: unknown, anchor: Pick<SyncedFrameItem, 'type' | '
 }
 
 function readFrameTextFormats(value: SyncedFramePreview['textFormats'], nodes: SyncedFrameItem[]) {
-  if (!Array.isArray(value) || !value.length || value.length > nodes.length) throw new Error('Formats du cadre liés invalides.');
+  if (!Array.isArray(value) || !value.length || value.length > nodes.length) throw new Error('Formats de la zone liés invalides.');
   const seen = new Set<number>();
   return value.map(entry => {
     if (!entry || Object.keys(entry).length !== 2 || !Object.hasOwn(entry, 'index') || !Object.hasOwn(entry, 'format')
       || !Number.isSafeInteger(entry.index) || !nodes[entry.index] || seen.has(entry.index)) {
-      throw new Error('Libellé du cadre lié invalide.');
+      throw new Error('Libellé de la zone liée invalide.');
     }
     seen.add(entry.index);
     return { index: entry.index, format: readTextFormat(entry.format, nodes[entry.index]) };

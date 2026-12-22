@@ -100,7 +100,7 @@ async function addInstruction(editor) {
   await expect(outlineActionsTrigger(editor, 'Vote')).toBeFocused();
 }
 
-test('le lecteur déplie les trois niveaux, lit la consigne et cadre la zone intérieure', async ({ browser, baseURL, page, board }) => {
+test('le lecteur déplie les trois niveaux, lit la consigne et zone la zone intérieure', async ({ browser, baseURL, page, board }) => {
   const reader = await browser.newPage({ baseURL, reducedMotion: 'reduce', viewport: { width: 340, height: 760 } });
   try {
     await grantByApi(page, board.id, await registerByApi(reader, 'Camille Lecture'), 'viewer');

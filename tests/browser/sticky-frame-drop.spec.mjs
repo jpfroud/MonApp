@@ -7,7 +7,7 @@ const horizontal = page => page.getByRole('spinbutton', { name: 'Position horizo
 const object = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
 
 async function importBoard(page, objects) {
-  const imported = await page.request.post('/api/boards/import', { data: { name: 'Dépôt dans les cadres', objects } });
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Dépôt dans les zones', objects } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
   const view = await page.request.put(`/api/boards/${board.id}/start-view`, { data: startView });
@@ -89,7 +89,7 @@ test('a sticky and rectangle in one group join and leave a frame together with u
   try {
     const reader = await readerContext.newPage();
     const [, readerEmail] = await Promise.all([registerByApi(page, 'Anne Groupe'), registerByApi(reader, 'Camille Lecture')]);
-    const frame = object('frame', 'Cadre de tri', 320, 80, 360, 270);
+    const frame = object('frame', 'Zone de tri', 320, 80, 360, 270);
     const groupId = randomUUID();
     const note = object('sticky', 'Post-it groupé', 72, 160, 90, 62, { groupId });
     const rectangle = object('rect', 'Rectangle groupé', 183, 197, 100, 58, { shape: 'rectangle', groupId });
@@ -116,7 +116,7 @@ test('a sticky and rectangle in one group join and leave a frame together with u
     const start = centre(note);
     await drag(page, canvas, start, { x: start.x + 260, y: start.y });
     const attached = await expectTranslation(reader, board, members, 260, 0);
-    expect(attached.map(item => [item.groupId, item.frameParentId]), 'Le même cadre doit être enregistré pour les deux membres du groupe')
+    expect(attached.map(item => [item.groupId, item.frameParentId]), 'La même zone doit être enregistré pour les deux membres du groupe')
       .toEqual([[groupId, frame.id], [groupId, frame.id]]);
     await expect.poll(() => attached.map(item => seen.get(item.id))).toMatchObject(
       attached.map(item => ({ x: item.x, y: item.y, frameParentId: frame.id })));
@@ -154,8 +154,8 @@ test('a sticky and rectangle in one group join and leave a frame together with u
 
 test('a mixed selection moves the group as one unit and preserves every parent with Ctrl or Cmd', async ({ page }) => {
   await registerByApi(page, 'Anne Sélection groupée');
-  const frame = object('frame', 'Cadre de tri', 320, 80, 360, 270);
-  const secondFrame = object('frame', 'Cadre individuel', 160, 248, 135, 90);
+  const frame = object('frame', 'Zone de tri', 320, 80, 360, 270);
+  const secondFrame = object('frame', 'Zone individuel', 160, 248, 135, 90);
   const groupId = randomUUID();
   const note = object('sticky', 'Post-it groupé', 72, 160, 90, 62, { groupId });
   const rectangle = object('rect', 'Rectangle groupé', 183, 195, 100, 58, { shape: 'rectangle', groupId });
@@ -187,10 +187,10 @@ test('a mixed selection moves the group as one unit and preserves every parent w
 });
 
 test('a group across two source frames joins one destination and undo restores its individual parents', async ({ page }) => {
-  await registerByApi(page, 'Anne Plusieurs cadres');
+  await registerByApi(page, 'Anne Plusieurs zones');
   const left = object('frame', 'Origine gauche', 35, 95, 125, 130);
   const right = object('frame', 'Origine droite', 174, 100, 135, 155);
-  const target = object('frame', 'Cadre commun', 340, 85, 350, 275);
+  const target = object('frame', 'Zone commun', 340, 85, 350, 275);
   const groupId = randomUUID();
   const note = object('sticky', 'Post-it lié', 55, 150, 70, 52, { groupId, frameParentId: left.id });
   const rectangle = object('rect', 'Rectangle lié', 195, 165, 85, 55, { groupId, frameParentId: right.id });
@@ -228,8 +228,8 @@ test('a sticky joins a frame on drop, travels with it, then detaches and can be 
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
   try {
     const reader = await readerContext.newPage();
-    const [, readerEmail] = await Promise.all([registerByApi(page, 'Anne Cadres'), registerByApi(reader, 'Camille Lecture')]);
-    const frame = object('frame', 'Cadre de tri', 300, 80, 360, 270);
+    const [, readerEmail] = await Promise.all([registerByApi(page, 'Anne Zones'), registerByApi(reader, 'Camille Lecture')]);
+    const frame = object('frame', 'Zone de tri', 300, 80, 360, 270);
     const note = object('sticky', 'Post-it à ranger', 72, 160, 112, 80);
     const overlay = object('sticky', 'Post-it superposé', 500, 101, 80, 54);
     const board = await importBoard(page, [note, overlay, frame]);
@@ -250,7 +250,7 @@ test('a sticky joins a frame on drop, travels with it, then detaches and can be 
     const destination = { ...note, x: 397, y: 168 };
     await drag(page, canvas, centre(note), centre(destination));
     const attached = await expectPosition(reader, board, note.id, destination.x, destination.y);
-    expect(attached.frameParentId, 'Le dépôt entièrement dans le cadre doit enregistrer son identifiant parent').toBe(frame.id);
+    expect(attached.frameParentId, 'Le dépôt entièrement dans la zone doit enregistrer son identifiant parent').toBe(frame.id);
     await expect(horizontal(reader)).toHaveValue(String(Math.round(attached.x * 10) / 10));
 
     canvas = await openBoard(page, board);
@@ -295,9 +295,9 @@ test('a sticky joins a frame on drop, travels with it, then detaches and can be 
 });
 
 test('a rectangle dropped into equal-area frames chooses the first in durable scene order again after reload', async ({ page }) => {
-  await registerByApi(page, 'Anne Cadres superposés');
-  const left = object('frame', 'Cadre gauche', 300, 85, 270, 250);
-  const right = object('frame', 'Cadre droit', 395, 100, 250, 270);
+  await registerByApi(page, 'Anne Zones superposés');
+  const left = object('frame', 'Zone gauche', 300, 85, 270, 250);
+  const right = object('frame', 'Zone droit', 395, 100, 250, 270);
   const rectangle = object('rect', 'Rectangle à ranger', 72, 160, 90, 62, { shape: 'rectangle' });
   const board = await importBoard(page, [rectangle, right, left]);
   let canvas = await openBoard(page, board);
@@ -319,10 +319,10 @@ test('a rectangle dropped into equal-area frames chooses the first in durable sc
 });
 
 test('a sticky stays free over a locked frame and joins the innermost fully containing frame', async ({ page }) => {
-  await registerByApi(page, 'Anne Cadres imbriqués');
-  const outer = object('frame', 'Cadre extérieur', 300, 80, 360, 270);
-  const inner = object('frame', 'Cadre intérieur', 415, 150, 155, 140, { frameParentId: outer.id });
-  const locked = object('frame', 'Cadre verrouillé', -150, 95, 190, 195, { locked: true });
+  await registerByApi(page, 'Anne Zones imbriquées');
+  const outer = object('frame', 'Zone extérieur', 300, 80, 360, 270);
+  const inner = object('frame', 'Zone intérieur', 415, 150, 155, 140, { frameParentId: outer.id });
+  const locked = object('frame', 'Zone verrouillée', -150, 95, 190, 195, { locked: true });
   const note = object('sticky', 'Post-it de passage', 72, 160, 90, 62);
   const board = await importBoard(page, [note, inner, outer, locked]);
   const canvas = await openBoard(page, board);
@@ -344,8 +344,8 @@ test('a sticky stays free over a locked frame and joins the innermost fully cont
 
 test('cancelled motion restores the visible note and a partial inner drop joins the outer frame', async ({ page }) => {
   await registerByApi(page, 'Anne Dépôt interrompu');
-  const outer = object('frame', 'Cadre extérieur', 300, 80, 360, 270);
-  const inner = object('frame', 'Cadre intérieur', 415, 150, 155, 140, { frameParentId: outer.id });
+  const outer = object('frame', 'Zone extérieur', 300, 80, 360, 270);
+  const inner = object('frame', 'Zone intérieur', 415, 150, 155, 140, { frameParentId: outer.id });
   const note = object('sticky', 'P', 440, 175, 90, 62, { frameParentId: inner.id, fill: '#bde9e1', fontSize: 12 });
   const destination = { ...note, x: 525, y: 181 };
   const board = await importBoard(page, [note, inner, outer]);
@@ -420,7 +420,7 @@ test('undo of a frame drop remains available after another editor unlocks the no
   try {
     const peer = await editorContext.newPage();
     const [, email] = await Promise.all([registerByApi(page, 'Anne Historique'), registerByApi(peer, 'Lou Verrouillage')]);
-    const frame = object('frame', 'Cadre de tri', 300, 80, 360, 270);
+    const frame = object('frame', 'Zone de tri', 300, 80, 360, 270);
     const note = object('sticky', 'Post-it à ranger', 72, 160, 112, 80);
     const board = await importBoard(page, [note, frame]);
     await grantByApi(page, board, email, 'editor');
@@ -468,12 +468,12 @@ test('undo of a frame drop remains available after another editor unlocks the no
 });
 
 test('a group drops into the larger available frame when an overlapping smaller frame is full', async ({ page }) => {
-  await registerByApi(page, 'Anne Cadres pleins');
+  await registerByApi(page, 'Anne Zones pleins');
   const groupId = randomUUID();
   const note = object('sticky', 'Post-it groupé', 72, 160, 90, 62, { groupId });
   const rectangle = object('rect', 'Rectangle groupé', 183, 197, 100, 58, { shape: 'rectangle', groupId });
-  const full = object('frame', 'Petit cadre plein', 345, -1200, 280, 1560);
-  const roomy = object('frame', 'Grand cadre disponible', 295, -1300, 445, 1770);
+  const full = object('frame', 'Petite zone plein', 345, -1200, 280, 1560);
+  const roomy = object('frame', 'Grande zone disponible', 295, -1300, 445, 1770);
   const witness = object('sticky', 'Post-it indépendant', 695, 325, 82, 50);
   const occupants = Array.from({ length: 599 }, (_, index) => object('sticky', 'Occupant',
     355 + index % 11 * 24, -1105 + Math.floor(index / 11) * 20, 17, 14, { frameParentId: full.id }));
@@ -512,7 +512,7 @@ test('a group drops into the larger available frame when an overlapping smaller 
 
 test('a partially confirmed frame drop replays the whole lot once and adds a single undo', async ({ page }) => {
   await registerByApi(page, 'Anne Rejeu du groupe');
-  const frame = object('frame', 'Cadre de tri', 320, 80, 360, 270);
+  const frame = object('frame', 'Zone de tri', 320, 80, 360, 270);
   const groupId = randomUUID();
   const note = object('sticky', 'Post-it groupé', 72, 160, 90, 62, { groupId });
   const rectangle = object('rect', 'Rectangle groupé', 183, 197, 100, 58, { shape: 'rectangle', groupId });

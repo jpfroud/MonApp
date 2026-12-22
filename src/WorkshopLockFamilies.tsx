@@ -72,7 +72,7 @@ function LockForm({ read, selected, select, apply, protect }: LockFamiliesProps)
         {label}<span>{count}</span>
       </label>;
     })}
-    <p className="field-hint">Objets autonomes et visibles du tableau. Les groupes et le contenu des cadres sont exclus.</p>
+    <p className="field-hint">Objets autonomes et visibles du tableau. Les groupes et le contenu des zones sont exclus.</p>
     {tooMany && <p className="field-hint" role="status">{stickyLockBatchLimit} objets maximum. Affinez le choix des types.</p>}
     {active && prepared ? <div className="workshop-lock-families__actions">
       <p className="field-hint" role="status">{quantity(items.length)} dans la sélection. Tout membre éditeur peut retirer un verrou ordinaire.</p>

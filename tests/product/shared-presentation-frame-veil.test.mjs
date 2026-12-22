@@ -62,7 +62,7 @@ async function fixture(t, launch = startServer) {
     id: randomUUID(), type: 'frame', text, x: index * 480, y: 0, w: 420, h: 270,
   }));
   const { board } = await response(call('/api/boards/import', 'POST', {
-    name: 'Cadre sous voile', objects: [start, reveal, omitted],
+    name: 'Zone sous voile', objects: [start, reveal, omitted],
     presentationSequence: [start, reveal, omitted].map(({ id }) => ({ id, omitted: id === omitted.id })),
   }), 201);
   const path = `/api/boards/${board.id}`;

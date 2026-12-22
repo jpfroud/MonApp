@@ -223,7 +223,7 @@ export function createPresentationQuizTiming(db) {
 }
 
 const conflict = (message) => new RequestError(409, 'presentation_quiz_changed', message);
-export const presentationQuizUnavailable = () => conflict('Ce cadre de présentation n’est plus disponible.');
+export const presentationQuizUnavailable = () => conflict('Cette zone de présentation n’est plus disponible.');
 
 function runId(value) {
   if (typeof value !== 'string' || !uuid.test(value)) throw invalid('Identifiant de classement invalide.');
@@ -261,12 +261,12 @@ export function presentationQuizAction(value) {
   if (action === 'create') {
     exact(input, 'action', 'id', 'frames', 'finalFrame');
     if (!Array.isArray(input.frames) || input.frames.length < 2 || input.frames.length > roundLimit) {
-      throw invalid('Choisissez entre 2 et 20 cadres de quiz.');
+      throw invalid('Choisissez entre 2 et 20 zones de quiz.');
     }
     const frames = input.frames.map(frame => identifier(frame));
     const finalFrame = identifier(input.finalFrame);
     if (new Set([...frames, finalFrame]).size !== frames.length + 1) {
-      throw invalid('Choisissez des cadres distincts pour les quiz et les résultats.');
+      throw invalid('Choisissez des zones distinctes pour les quiz et les résultats.');
     }
     return { action, id, frames, finalFrame };
   }
@@ -446,7 +446,7 @@ export function createPresentationQuizzes(db, {
 
   function publicationBasis(boardId, context, run, assigned) {
     if (context.frame.id !== run.finalFrame || context.frame.generation !== run.finalGeneration) {
-      throw conflict('Ouvrez le cadre des résultats pour publier le classement.');
+      throw conflict('Ouvrez la zone des résultats pour publier le classement.');
     }
     const liveFrames = validFrames(boardId, context, [...assigned.map(row => row.frameId), run.finalFrame]);
     if (assigned.length < 2 || assigned.length > roundLimit || assigned.some((row, index) =>
@@ -465,7 +465,7 @@ export function createPresentationQuizzes(db, {
     const run = getRun.get(boardId, id);
     if (!run || run.status === 'abandoned') throw conflict('Ce classement a changé.');
     if (context.frame.id !== run.finalFrame || context.frame.generation !== run.finalGeneration) {
-      throw conflict('Ouvrez le cadre des résultats pour publier le classement.');
+      throw conflict('Ouvrez la zone des résultats pour publier le classement.');
     }
     const final = () => project(boardId, userId, canModerate(board.role), context, { run: null, after: 0 });
     if (run.status === 'published') return { done: true, final };
@@ -540,7 +540,7 @@ export function createPresentationQuizzes(db, {
     const round = assigned.find(row => row.frameId === context.frame.id && row.generation === context.frame.generation);
     if (command.action === 'join') return joinRun(boardId, userId, run, round);
     if (command.action === 'open') {
-      if (!round || (round.activityId && round.activityId !== command.activity.id)) throw conflict('Ce cadre a déjà une manche ou ne fait pas partie du classement.');
+      if (!round || (round.activityId && round.activityId !== command.activity.id)) throw conflict('Cette zone a déjà une manche ou ne fait pas partie du classement.');
       if (!round.activityId && priorActivityLink.get(boardId, command.activity.id)) throw conflict('Ce quiz est déjà associé à une manche.');
       const durationSeconds = command.durationSeconds ?? null;
       const speedBonus = Number(command.speedBonus === true);

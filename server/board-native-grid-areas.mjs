@@ -18,7 +18,7 @@ export function normalizeNativeGridAreas(input, objects) {
     const frame = objectsById.get(objectId);
     if (notesByFrame.has(objectId) || frame?.type !== 'frame' || frame.frameParentId != null
       || frame.groupId != null || (frame.rotation ?? 0) !== 0) {
-      throw invalid('Une zone en grille doit désigner un seul cadre autonome de l’archive.');
+      throw invalid('Une zone en grille doit désigner une seule zone autonome de l’archive.');
     }
     const noteIds = entry.noteIds.map(identifier);
     const members = new Set(noteIds);
@@ -27,7 +27,7 @@ export function normalizeNativeGridAreas(input, objects) {
       const note = objectsById.get(id);
       if (note?.type !== 'sticky' || note.frameParentId !== objectId || note.groupId != null || (note.rotation ?? 0) !== 0
         || note.fromId || note.toId || Object.hasOwn(note, 'mindMapParentId')) {
-        throw invalid('Les membres de la zone doivent être des post-it rattachés au cadre correspondant.');
+        throw invalid('Les membres de la zone doivent être des post-it rattachés à la zone correspondante.');
       }
       return note;
     });

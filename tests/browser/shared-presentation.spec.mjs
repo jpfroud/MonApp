@@ -4,7 +4,7 @@ import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } fro
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const controls = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
-const currentFrame = page => controls(page).getByRole('combobox', { name: 'Cadre présenté', exact: true });
+const currentFrame = page => controls(page).getByRole('combobox', { name: 'Zone présentée', exact: true });
 
 async function freshDeck(page) {
   const frames = ['Ouverture commune', 'Décisions', 'Clôture'].map((text, index) => ({
@@ -37,19 +37,19 @@ test('a member opts into a common deck, arrives at the current screen and keeps 
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await expect(currentFrame(page).locator('option')).toHaveText([conclusion.text, decisions.text]);
     await expect(currentFrame(page).locator(`option[value="${opening.id}"]`)).toHaveCount(0);
-    await expect(reader.getByText('Nora Présentation présente les cadres.', { exact: true })).toBeVisible();
+    await expect(reader.getByText('Nora Présentation présente les zones.', { exact: true })).toBeVisible();
     await expect(controls(reader)).toHaveCount(0);
 
     await button(reader, 'Masquer l’invitation à présenter').click();
-    await expect(reader.getByText('Nora Présentation présente les cadres.', { exact: true })).toHaveCount(0);
+    await expect(reader.getByText('Nora Présentation présente les zones.', { exact: true })).toHaveCount(0);
     await button(reader, 'Rejoindre la présentation').click();
     await expect(currentFrame(reader)).toHaveValue(conclusion.id);
     await expect(currentFrame(reader)).toBeDisabled();
-    await expect(button(reader, 'Cadre suivant')).toBeDisabled();
+    await expect(button(reader, 'Zone suivante')).toBeDisabled();
     await expect(button(reader, 'Notes du présentateur')).toHaveCount(0);
-    await button(page, 'Cadre suivant').click();
+    await button(page, 'Zone suivante').click();
     await expect(currentFrame(reader)).toHaveValue(decisions.id);
-    await expect(controls(reader).getByRole('status')).toHaveText(`Cadre 2 sur 2 · ${decisions.text}`);
+    await expect(controls(reader).getByRole('status')).toHaveText(`Zone 2 sur 2 · ${decisions.text}`);
 
     await late.goto(url);
     await expect(late.locator('#connection-status')).toContainText('En direct');
@@ -58,7 +58,7 @@ test('a member opts into a common deck, arrives at the current screen and keeps 
     await expect(currentFrame(late)).toHaveValue(decisions.id);
     await button(reader, 'Quitter la présentation').click();
     await expect(controls(reader)).toHaveCount(0);
-    await button(page, 'Cadre précédent').click();
+    await button(page, 'Zone précédente').click();
     await expect(currentFrame(late)).toHaveValue(conclusion.id);
     await expect(controls(reader)).toHaveCount(0);
     await button(reader, 'Rejoindre la présentation').click();
@@ -92,7 +92,7 @@ test('an editor accepts the host handoff and advances the same deck without rese
     await button(page, 'Lancer une présentation commune').click();
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(viewer, 'Rejoindre la présentation').click();
-    await button(page, 'Cadre suivant').click();
+    await button(page, 'Zone suivante').click();
     await expect(currentFrame(viewer)).toHaveValue(decisions.id);
     await expect(controls(editor)).toHaveCount(0);
     await button(editor, 'Rejoindre la présentation').click();
@@ -124,7 +124,7 @@ test('an editor accepts the host handoff and advances the same deck without rese
     await expect.poll(() => page.getByTestId('board-canvas').evaluate(canvas => canvas.style.cursor)).toBe('grab');
     await expect(currentFrame(page)).toBeDisabled();
     await expect(button(editor, 'Passer la main')).toBeVisible();
-    await button(editor, 'Cadre précédent').click();
+    await button(editor, 'Zone précédente').click();
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await expect(currentFrame(viewer)).toHaveValue(conclusion.id);
     await button(editor, 'Arrêter la présentation commune').click();
@@ -145,7 +145,7 @@ test('a folded branch is repainted in the common presentation and stays folded o
       registerByApi(page, 'Anne Présentation'),
       registerByApi(reader, 'Lou Observation'),
     ]);
-    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de référence', x: 0, y: 0, w: 600, h: 360 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Zone de référence', x: 0, y: 0, w: 600, h: 360 };
     const branch = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Branche de référence',
       x: 85, y: 132, w: 170, h: 64, fill: '#3a7568', mindMapParentId: null, frameParentId: frame.id };
     const leaf = { ...branch, id: randomUUID(), text: 'Nœud de détail', x: 330, fill: '#de1c87', mindMapParentId: branch.id };
@@ -324,7 +324,7 @@ test('a shared projection stays veiled while navigating and handing off, and the
       await expect(currentFrame(view)).toHaveValue(decisions.id);
       await expect(veil(view)).toHaveCount(0);
       await expect(view.getByTestId('board-canvas')).toBeVisible();
-      await expect(status(view)).toHaveText('Cadre 2 sur 2 · ' + decisions.text);
+      await expect(status(view)).toHaveText('Zone 2 sur 2 · ' + decisions.text);
     }
     expect(await snapshot(editor)).toEqual(before);
   } finally {
@@ -338,7 +338,7 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
   try {
     const viewer = await context.newPage();
     const [, email] = await Promise.all([registerByApi(page, 'Alix Animation'), registerByApi(viewer, 'Camille Lecture')]);
-    const [frame, other] = ['Cadre consigne', 'Cadre bilan'].map((text, index) => ({
+    const [frame, other] = ['Zone consigne', 'Zone bilan'].map((text, index) => ({
       id: randomUUID(), type: 'frame', text, x: index * 480, y: 0, w: 360, h: 270,
     }));
     const object = (text, x, frameParentId) => ({
@@ -347,7 +347,7 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
     const nested = object('Support rattaché', 20, frame.id);
     const floating = object('Objet libre en bordure', 170);
     const result = await page.request.post('/api/boards/import', {
-      data: { name: 'Recette commentaires de cadre', objects: [frame, other, nested, floating],
+      data: { name: 'Recette commentaires de zone', objects: [frame, other, nested, floating],
         presentationSequence: [frame, other].map(({ id }) => ({ id, omitted: false })) },
     });
     expect(result.status()).toBe(201);
@@ -358,11 +358,11 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
       expect(response.status()).toBe(201);
       return (await response.json()).comment.id;
     }
-    await comment({ objectId: frame.id, text: 'Repère du cadre courant' });
+    await comment({ objectId: frame.id, text: 'Repère de la zone courante' });
     const root = await comment({ objectId: nested.id, text: 'Fil du support rattaché' });
     await comment({ parentId: root, text: 'Réponse au fil rattaché' });
     await comment({ objectId: other.id, text: 'Commentaire du bilan' });
-    await comment({ objectId: floating.id, text: 'Commentaire sans rattachement au cadre' });
+    await comment({ objectId: floating.id, text: 'Commentaire sans rattachement à la zone' });
     await comment({ text: 'Commentaire général du tableau' });
 
     const follows = [];
@@ -378,17 +378,17 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
     await expect(currentFrame(page)).toHaveValue(frame.id);
     await button(viewer, 'Rejoindre la présentation').click();
     const gate = button(page, 'Commentaires des participants');
-    const open = button(viewer, 'Commentaires du cadre');
-    const panel = viewer.getByRole('region', { name: 'Commentaires du cadre', exact: true });
+    const open = button(viewer, 'Commentaires de la zone');
+    const panel = viewer.getByRole('region', { name: 'Commentaires de la zone', exact: true });
     await expect(button(viewer, 'Commentaires des participants')).toHaveCount(0);
     await expect(open).toHaveCount(0);
     await gate.click();
     await open.click();
     await expect(panel).toBeFocused();
-    for (const text of ['Repère du cadre courant', 'Fil du support rattaché', 'Réponse au fil rattaché']) {
+    for (const text of ['Repère de la zone courante', 'Fil du support rattaché', 'Réponse au fil rattaché']) {
       await expect(panel.getByText(text, { exact: true })).toBeVisible();
     }
-    for (const text of ['Commentaire du bilan', 'Commentaire sans rattachement au cadre', 'Commentaire général du tableau']) {
+    for (const text of ['Commentaire du bilan', 'Commentaire sans rattachement à la zone', 'Commentaire général du tableau']) {
       await expect(panel.getByText(text, { exact: true })).toHaveCount(0);
     }
     await expect(panel.getByRole('textbox')).toHaveCount(0);
@@ -406,7 +406,7 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
     await expect(open).toHaveCount(0);
     await gate.click();
     await open.click();
-    await button(page, 'Cadre suivant').click();
+    await button(page, 'Zone suivante').click();
     await expect(currentFrame(viewer)).toHaveValue(other.id);
     await expect(open).toHaveCount(0);
     await expect(panel).toHaveCount(0);
@@ -437,9 +437,9 @@ test('a participant with comment rights posts to the revealed frame and loses an
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(participant, 'Rejoindre la présentation').click();
     const gate = button(page, 'Commentaires des participants');
-    const open = button(participant, 'Commentaires du cadre');
-    const panel = participant.getByRole('region', { name: 'Commentaires du cadre', exact: true });
-    const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré au cadre' });
+    const open = button(participant, 'Commentaires de la zone');
+    const panel = participant.getByRole('region', { name: 'Commentaires de la zone', exact: true });
+    const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré à la zone' });
 
     await gate.click();
     await open.click();
@@ -501,9 +501,9 @@ test('after losing the frame comment receipt a participant explicitly verifies t
     await button(page, 'Lancer une présentation commune').click();
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     const join = button(participant, 'Rejoindre la présentation');
-    const open = button(participant, 'Commentaires du cadre');
-    const panel = participant.getByRole('region', { name: 'Commentaires du cadre', exact: true });
-    const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré au cadre' });
+    const open = button(participant, 'Commentaires de la zone');
+    const panel = participant.getByRole('region', { name: 'Commentaires de la zone', exact: true });
+    const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré à la zone' });
     await join.click();
     await button(page, 'Commentaires des participants').click();
     await open.click();
@@ -582,9 +582,9 @@ test('changing a participant to viewer and back restores posting without advanci
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     await button(participant, 'Rejoindre la présentation').click();
     await button(page, 'Commentaires des participants').click();
-    await button(participant, 'Commentaires du cadre').click();
-    const panel = participant.getByRole('region', { name: 'Commentaires du cadre', exact: true });
-    const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré au cadre' });
+    await button(participant, 'Commentaires de la zone').click();
+    const panel = participant.getByRole('region', { name: 'Commentaires de la zone', exact: true });
+    const text = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré à la zone' });
     await text.fill(before);
     await button(panel, 'Publier').click();
     await committed;
@@ -665,9 +665,9 @@ test('a failed board sign-out leaves the same frame writable and discards the pr
     await button(page, 'Lancer une présentation commune').click();
     await expect(currentFrame(page)).toHaveValue(conclusion.id);
     const join = button(participant, 'Rejoindre la présentation');
-    const open = button(participant, 'Commentaires du cadre');
-    const panel = participant.getByRole('region', { name: 'Commentaires du cadre', exact: true });
-    const draft = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré au cadre' });
+    const open = button(participant, 'Commentaires de la zone');
+    const panel = participant.getByRole('region', { name: 'Commentaires de la zone', exact: true });
+    const draft = panel.getByRole('textbox', { name: 'Nouveau commentaire ancré à la zone' });
 
     await join.click();
     await button(page, 'Commentaires des participants').click();

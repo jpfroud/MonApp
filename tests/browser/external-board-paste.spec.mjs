@@ -244,10 +244,10 @@ test('Excel paste waits for the assigned workshop frame before creating notes or
     await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of frames) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
-    await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
     await groups.getByRole('combobox', { name: 'Groupe de Lou Tableur', exact: true }).selectOption(frames[0].id);
     await groups.getByRole('button', { name: 'Démarrer les groupes', exact: true }).click();
-    await expect(editor.getByText('Navigation limitée au cadre du groupe.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
     expect(await editor.evaluate(() => window.earlyPaste)).toBe(true);
     const notes = async () => (await snapshot(page, board.id)).objects.filter(object => object.type === 'sticky')
       .map(({ text, frameParentId }) => [text, frameParentId]);

@@ -327,7 +327,7 @@ async function guestConnectorFixture(t, additionalScene = {}) {
   const spare = { id: 'ancre-ellipse', type: 'ellipse', x: 240, y: 210, w: 100, h: 80 };
   const grouped = note('ancre-groupee', { groupId: 'groupe-recette' });
   const locked = note('ancre-verrouillee', { locked: true });
-  const frame = { id: 'cadre-ancre', type: 'frame', x: -240, y: -230, w: 460, h: 310 };
+  const frame = { id: 'zone-ancre', type: 'frame', x: -240, y: -230, w: 460, h: 310 };
   const nested = note('ancre-imbriquee', { frameParentId: frame.id, y: -100 });
   const control = { ...to, id: 'ancre-interactive', x: 350, text: 'Condition de recette', prototypeControl: 'checkbox' };
   async function importBoard(name, objects, textFormats) {

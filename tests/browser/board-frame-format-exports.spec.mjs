@@ -3,16 +3,16 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { expectedDownloadFilename, registerByApi, showObjectProperties } from './support.mjs';
 
-const svgCommand = 'Exporter le cadre en SVG';
-const pdfCommand = 'Exporter les cadres sélectionnés en PDF';
+const svgCommand = 'Exporter la zone en SVG';
+const pdfCommand = 'Exporter les zones sélectionnées en PDF';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
 const panel = page => page.getByRole('complementary', { name: 'Propriétés', exact: true });
 
 function scene() {
-  const left = { id: randomUUID(), type: 'frame', text: 'Cadre paysage', x: -280, y: -100, w: 230, h: 150 };
-  const right = { id: randomUUID(), type: 'frame', text: 'Cadre portrait', x: 70, y: -90, w: 140, h: 220 };
-  const nested = { id: randomUUID(), type: 'frame', text: 'Cadre imbriqué', x: -252, y: -70, w: 96, h: 95, frameParentId: left.id };
+  const left = { id: randomUUID(), type: 'frame', text: 'Zone paysage', x: -280, y: -100, w: 230, h: 150 };
+  const right = { id: randomUUID(), type: 'frame', text: 'Zone portrait', x: 70, y: -90, w: 140, h: 220 };
+  const nested = { id: randomUUID(), type: 'frame', text: 'Zone imbriquée', x: -252, y: -70, w: 96, h: 95, frameParentId: left.id };
   const paint = (x, y, w, h, fill, layer, parent) => ({ id: randomUUID(), type: 'rect', shape: 'rectangle', x, y, w, h, fill, layer,
     strokeWidth: 0, ...(parent && { frameParentId: parent.id }) });
   const green = paint(-239, -57, 65, 49, '#23ac58', 2, nested);
@@ -32,7 +32,7 @@ async function seed(owner, reader, objects) {
   const pinned = { headers: { 'X-MonApp-Account': user.id } };
   const { organization } = await json(await owner.request.post('/api/organizations', { ...pinned, data: { name: 'Atelier des exports' } }), 201);
   const org = `/api/organizations/${organization.id}`;
-  const { space } = await json(await owner.request.post(`${org}/spaces`, { ...pinned, data: { name: 'Cadres' } }), 201);
+  const { space } = await json(await owner.request.post(`${org}/spaces`, { ...pinned, data: { name: 'Zones' } }), 201);
   const { token } = await json(await owner.request.post(`${org}/invites`, pinned), 201);
   await json(await reader.request.post('/api/organization-invites/redeem', { data: { token } }));
   await json(await owner.request.put(`/api/spaces/${space.id}/members/${observer.id}`, { ...pinned, data: { role: 'viewer' } }));
@@ -48,7 +48,7 @@ async function seed(owner, reader, objects) {
   }
   await publish(false);
   const { boards: [board] } = await json(await owner.request.post('/api/boards/import-batch', { ...pinned, data: {
-    importId: randomUUID(), spaceId: space.id, boards: [{ name: 'Recette des cadres', objects }],
+    importId: randomUUID(), spaceId: space.id, boards: [{ name: 'Recette des zones', objects }],
   } }), 201);
   const path = `/api/boards/${board.id}`;
   await json(await owner.request.put(`${path}/start-view`, { data: { x: 0, y: 0, zoom: 1 } }));
@@ -156,7 +156,7 @@ test('a reader downloads a standalone nested SVG and a PDF in frame selection or
   const context = await browser.newContext({ baseURL, acceptDownloads: true, reducedMotion: 'reduce' });
   try {
     const reader = await context.newPage();
-    await Promise.all([registerByApi(owner, 'Lou Cadres'), registerByApi(reader, 'Ari Lecture')]);
+    await Promise.all([registerByApi(owner, 'Lou Zones'), registerByApi(reader, 'Ari Lecture')]);
     const { left, right, nested, green, blue, intruder, objects } = scene();
     const { board, path, publish } = await seed(owner, reader, objects);
     const snapshot = async () => {
@@ -172,11 +172,11 @@ test('a reader downloads a standalone nested SVG and a PDF in frame selection or
     await showObjectProperties(reader, 'Exporter la zone');
     await expect(panel(reader).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(nested.text);
     await expect(button(panel(reader), pdfCommand)).toBeEnabled();
-    const svg = await download(reader, button(panel(reader), svgCommand), testInfo.outputPath('cadre-selection.svg'));
+    const svg = await download(reader, button(panel(reader), svgCommand), testInfo.outputPath('zone-selection.svg'));
     expect(svg.name).toBe(expectedDownloadFilename(`${nested.text}.svg`, browserName));
     const markup = svg.bytes.toString('utf8');
     expect(markup).toContain(`viewBox="${nested.x} ${nested.y} ${nested.w} ${nested.h}"`);
-    expect(markup).not.toMatch(/Cadre paysage|Cadre portrait|Intrus|#e0159e/iu);
+    expect(markup).not.toMatch(/Zone paysage|Zone portrait|Intrus|#e0159e/iu);
     const greenSvg = await readPixels(reader, svg.bytes, 'svg+xml', { x: green.x - nested.x + 14, y: green.y - nested.y + 16 });
     expect(greenSvg.dimensions).toEqual([nested.w, nested.h]);
     expectColor(greenSvg.color, [35, 172, 88]);
@@ -189,8 +189,8 @@ test('a reader downloads a standalone nested SVG and a PDF in frame selection or
     await canvas(reader).press('ControlOrMeta+k');
     const palette = reader.getByRole('dialog', { name: 'Palette de commandes', exact: true });
     await palette.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(pdfCommand);
-    const pdf = await download(reader, button(palette, pdfCommand), testInfo.outputPath('cadres-selection.pdf'));
-    expect(pdf.name).toBe(expectedDownloadFilename(`${board.name}-cadres.pdf`, browserName));
+    const pdf = await download(reader, button(palette, pdfCommand), testInfo.outputPath('zones-selection.pdf'));
+    expect(pdf.name).toBe(expectedDownloadFilename(`${board.name}-zones.pdf`, browserName));
     const decoded = pdfImages(pdf.bytes);
     const selected = [[right, blue, [36, 90, 220]], [left, green, [35, 172, 88]]];
     expect(decoded.pages).toEqual(selected.map(([frame]) => [frame.w * 1.5, frame.h * 1.5]));

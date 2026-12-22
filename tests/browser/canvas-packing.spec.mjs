@@ -142,8 +142,8 @@ test('alignment and spacing are accessible on the canvas and undo as a single ac
 test('packing moves a populated frame without detaching its contents or rewriting external connectors', async ({ page }) => {
   await registerByApi(page, 'Camille Rangement');
   const outside = note('À côté', { x: 0, y: 0 });
-  const frame = note('Cadre lié', { type: 'frame', x: 300, y: 80, w: 200, h: 160 });
-  const child = note('Dans le cadre', { x: 330, y: 100, frameParentId: frame.id });
+  const frame = note('Zone liée', { type: 'frame', x: 300, y: 80, w: 200, h: 160 });
+  const child = note('Dans la zone', { x: 330, y: 100, frameParentId: frame.id });
   const link = note('Trajet', { type: 'connector', x: 45, y: 25, fromId: outside.id, toId: child.id });
   const board = await openBoard(page, [outside, frame, child, link]);
   const before = await snapshot(page, board);

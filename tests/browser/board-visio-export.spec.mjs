@@ -134,7 +134,7 @@ test.describe('Visio module loading', () => {
   test('starting presentation cancels a Visio export waiting for its module', async ({ page }) => {
     const name = 'Présentation et export Visio';
     const [shape] = visioExportSelection(() => randomUUID());
-    const frame = { id: randomUUID(), type: 'frame', x: 375, y: 120, w: 360, h: 220, text: 'Cadre de recette' };
+    const frame = { id: randomUUID(), type: 'frame', x: 375, y: 120, w: 360, h: 220, text: 'Zone de recette' };
     await registerByApi(page, 'Jules');
     const { board } = await json(await page.request.post('/api/boards/import', {
       data: { name, objects: [shape, frame] },
@@ -162,7 +162,7 @@ test.describe('Visio module loading', () => {
       await button(page, exportLabel).click();
       await requested.promise;
       await page.locator('#present-board').click();
-      await expect(page.getByRole('combobox', { name: 'Cadre présenté', exact: true })).toHaveValue(frame.id);
+      await expect(page.getByRole('combobox', { name: 'Zone présentée', exact: true })).toHaveValue(frame.id);
       const outcome = Promise.race([
         page.waitForEvent('download').then(() => 'downloaded'),
         page.getByText('L’export de la sélection est indisponible dans ce mode.', { exact: true })

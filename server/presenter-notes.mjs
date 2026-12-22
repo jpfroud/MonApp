@@ -57,7 +57,7 @@ export function presenterNoteInput(value) {
   }
   if ((expectedVersion !== null && (typeof expectedVersion !== 'string' || !versionFormat.test(expectedVersion)))
     || !Number.isSafeInteger(frameRevision)) {
-    throw invalid('Version de note ou de cadre invalide.');
+    throw invalid('Version de note ou de zone invalide.');
   }
   return { text, expectedVersion, frameRevision };
 }
@@ -92,7 +92,7 @@ export function createPresenterNotes(db, { requireBoard, transaction, now = Date
   function currentNote(boardId, userId, frameId, principal) {
     requireBoard(boardId, userId, undefined, principal);
     const currentFrame = frame.get(boardId, frameId);
-    if (!currentFrame) throw new RequestError(404, 'presenter_frame_not_found', 'Cadre de présentation introuvable.');
+    if (!currentFrame) throw new RequestError(404, 'presenter_frame_not_found', 'Zone de présentation introuvable.');
     const current = read.get(boardId, userId, frameId);
     return { text: current?.text ?? null, version: current?.version ?? null, frameRevision: currentFrame.created_revision };
   }
@@ -103,7 +103,7 @@ export function createPresenterNotes(db, { requireBoard, transaction, now = Date
       return transaction(() => {
         const current = currentNote(boardId, userId, frameId, principal);
         if (current.frameRevision !== frameRevision) {
-          throw new RequestError(409, 'presenter_frame_changed', 'Ce cadre a été recréé. Rouvrez sa note avant de l’enregistrer.');
+          throw new RequestError(409, 'presenter_frame_changed', 'Cette zone a été recréée. Rouvrez sa note avant de l’enregistrer.');
         }
         if (current.version !== expectedVersion) {
           throw new RequestError(409, 'presenter_note_changed', 'Cette note a changé dans un autre onglet. Relisez la version enregistrée.');

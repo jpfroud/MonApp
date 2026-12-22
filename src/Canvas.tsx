@@ -4369,7 +4369,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     keyboardContainers.current.push(next.container);
     const frame = next.container.kind === 'frame';
     const title = next.anchor.text?.trim().replace(/\s+/gu, ' ').slice(0, 100);
-    const announcement = frame ? (title ? `Dans le cadre « ${title} ».` : 'Dans le cadre.')
+    const announcement = frame ? (title ? `Dans la zone « ${title} ».` : 'Dans la zone.')
       : `Dans le groupe de ${next.children.length} ${next.children.length === 1 ? 'objet visible' : 'objets visibles'}.`;
     focusContainerObject(next.children[0], frame ? [next.anchor] : next.children, announcement);
   }

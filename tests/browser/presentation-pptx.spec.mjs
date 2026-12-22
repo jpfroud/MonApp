@@ -117,8 +117,8 @@ test('PowerPoint exports the two ordered root frames as local slides and leaves 
     const frame = (text, x, w, h) => ({ id: randomUUID(), type: 'frame', text, x, y: 20, w, h });
     const first = frame('Ouverture & contexte', 0, 480, 220);
     const second = frame('Décisions <atelier> "finales"', 650, 260, 390);
-    const omitted = frame('Cadre omis de la présentation', 1150, 320, 250);
-    const nested = { ...frame('Cadre secondaire', 30, 88, 60), y: 35, frameParentId: first.id };
+    const omitted = frame('Zone omise de la présentation', 1150, 320, 250);
+    const nested = { ...frame('Zone secondaire', 30, 88, 60), y: 35, frameParentId: first.id };
     const link = 'https://example.test/recette-pptx-externe';
     const row = (parent, fill, fields = {}) => ({
       id: randomUUID(), type: 'rect', frameParentId: parent.id,

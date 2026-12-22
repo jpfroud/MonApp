@@ -28,7 +28,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
   const readerContext = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
   try {
     const reader = await readerContext.newPage();
-    const [, readerEmail] = await Promise.all([registerByApi(owner, 'Sacha Cadres'), registerByApi(reader, 'Camille Groupes')]);
+    const [, readerEmail] = await Promise.all([registerByApi(owner, 'Sacha Zones'), registerByApi(reader, 'Camille Groupes')]);
     const root = item('frame', 'Atelier Azur', -445, -185, 345, 280);
     const nested = item('frame', 'Discussion Quartz', -418, -149, 160, 140, { frameParentId: root.id, layer: 5 });
     const nestedNote = item('sticky', 'Idée imbriquée', -402, -101, 100, 72, { frameParentId: nested.id, layer: 100 });
@@ -107,7 +107,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
     await owner.keyboard.press('Escape');
     await expect(owner.getByRole('menu', { name: 'Actions de la sélection', exact: true })).toHaveCount(0);
     await editor.canvas.press('Alt+KeyH');
-    await expect(editor.announce).toHaveText('Dans le cadre « Atelier Azur ».');
+    await expect(editor.announce).toHaveText('Dans la zone « Atelier Azur ».');
     await editor.selected(nested);
     await expect.poll(() => editing.view().zoom).toBeGreaterThan(zoomBeforeFrame);
     const frameSteps = [['Alt+ArrowRight', first], ['Alt+End', last], ['Alt+ArrowRight', nested],
@@ -117,7 +117,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
       await editor.selected(expected);
     }
     await editor.canvas.press('Alt+KeyH');
-    await expect(editor.announce).toHaveText('Dans le cadre « Discussion Quartz ».');
+    await expect(editor.announce).toHaveText('Dans la zone « Discussion Quartz ».');
     await editor.selected(nestedNote);
     await editor.canvas.press('Alt+Shift+KeyH');
     await expect(editor.announce).toHaveText('Retour au niveau précédent.');
@@ -204,8 +204,8 @@ test('flat and per-level navigation preserve the reading order for a reader on a
   try {
     const reader = await context.newPage();
     const [, email] = await Promise.all([registerByApi(owner, 'Sacha Niveau'), registerByApi(reader, 'Camille Niveau')]);
-    const frame = item('frame', 'Cadre de préparation', -455, -182, 348, 280);
-    const childFrame = item('frame', 'Petit cadre', -421, -145, 161, 130, { frameParentId: frame.id, layer: 5 });
+    const frame = item('frame', 'Zone de préparation', -455, -182, 348, 280);
+    const childFrame = item('frame', 'Petite zone', -421, -145, 161, 130, { frameParentId: frame.id, layer: 5 });
     const insideChild = item('sticky', 'Idée au deuxième niveau', -408, -110, 115, 77, { frameParentId: childFrame.id, layer: 100 });
     const onFirstLevel = item('sticky', 'Idée du premier niveau', -248, -106, 113, 62, { frameParentId: frame.id, layer: -4 });
     const groupId = randomUUID();
@@ -249,7 +249,7 @@ test('flat and per-level navigation preserve the reading order for a reader on a
     await selected('Alt+ArrowRight', loose);
     await selected('Alt+Home', frame);
     await canvas.press('Alt+KeyH');
-    await expect(announcement).toHaveText('Dans le cadre « Cadre de préparation ».');
+    await expect(announcement).toHaveText('Dans la zone « Zone de préparation ».');
     await selected(undefined, childFrame);
     await selected('Alt+ArrowRight', onFirstLevel);
     await selected('Alt+ArrowRight', childFrame);
@@ -286,8 +286,8 @@ test('per-level navigation exposes visible descendants through a hidden frame in
     const [, email] = await Promise.all([registerByApi(owner, 'Nora Animation Niveau'), registerByApi(member, memberName)]);
     const frame = item('frame', 'Groupe des retours', 140, 180, 600, 440);
     const otherFrame = item('frame', 'Autre groupe', 950, 210, 510, 440);
-    const child = item('frame', 'Cadre de synthèse', 185, 220, 251, 198, { frameParentId: frame.id });
-    const hiddenFrame = item('frame', 'Sous-cadre masqué', 192, 230, 215, 164, { frameParentId: child.id, opacity: 0 });
+    const child = item('frame', 'Zone de synthèse', 185, 220, 251, 198, { frameParentId: frame.id });
+    const hiddenFrame = item('frame', 'Sous-zone masqué', 192, 230, 215, 164, { frameParentId: child.id, opacity: 0 });
     const groupId = randomUUID();
     const promoted = item('sticky', 'Post-it de synthèse', 205, 245, 145, 52, { frameParentId: hiddenFrame.id, groupId, layer: 51 });
     const second = item('sticky', 'Autre post-it de synthèse', 205, 310, 142, 58, { frameParentId: hiddenFrame.id, groupId, layer: 99 });
@@ -307,7 +307,7 @@ test('per-level navigation exposes visible descendants through a hidden frame in
     await openFacilitation(owner, 'Groupes d’atelier');
     const settings = owner.getByRole('dialog', { name: 'Groupes d’atelier' });
     for (const room of [frame, otherFrame]) await settings.getByRole('checkbox', { name: room.text, exact: true }).check();
-    await settings.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe' }).check();
+    await settings.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe' }).check();
     await settings.getByRole('combobox', { name: `Groupe de ${memberName}` }).selectOption(frame.id);
     await button(settings, 'Démarrer les groupes').click();
     await expect.poll(activity.workshop).toMatchObject({ frameId: frame.id, lockNavigation: true });
@@ -316,14 +316,14 @@ test('per-level navigation exposes visible descendants through a hidden frame in
     const announcement = member.getByTestId('canvas-object-announcement');
     await canvas.press('Alt+KeyN');
     await expect(announcement).toHaveText('Navigation par niveau.');
-    for (const [key, expected] of [['Alt+Home', 'Zone · Cadre de synthèse'], ['Alt+End', 'Note · Post-it du groupe'],
-      ['Alt+ArrowRight', 'Zone · Cadre de synthèse']]) {
+    for (const [key, expected] of [['Alt+Home', 'Zone · Zone de synthèse'], ['Alt+End', 'Note · Post-it du groupe'],
+      ['Alt+ArrowRight', 'Zone · Zone de synthèse']]) {
       await canvas.press(key);
       await canvas.press('Alt+KeyD');
       await expect(announcement).toHaveText(expected);
     }
     await canvas.press('Alt+KeyH');
-    await expect(announcement).toHaveText('Dans le cadre « Cadre de synthèse ».');
+    await expect(announcement).toHaveText('Dans la zone « Zone de synthèse ».');
     await canvas.press('Alt+KeyD');
     await expect(announcement).toHaveText('Note · Post-it de synthèse');
     await canvas.press('Alt+KeyH');
@@ -339,7 +339,7 @@ test('per-level navigation exposes visible descendants through a hidden frame in
     await expect(announcement).toHaveText('Navigation à plat.');
     await canvas.press('Alt+KeyH');
     await canvas.press('Alt+KeyD');
-    await expect(announcement).toHaveText('Zone · Cadre de synthèse');
+    await expect(announcement).toHaveText('Zone · Zone de synthèse');
     await canvas.press('Alt+End');
     await canvas.press('Alt+KeyD');
     await expect(announcement).toHaveText('Note · Autre post-it de synthèse');

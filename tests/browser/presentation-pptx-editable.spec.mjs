@@ -19,7 +19,7 @@ function scene() {
   const frame = (text, x, w, h) => ({ id: randomUUID(), type: 'frame', text, x, y: 30, w, h });
   const first = frame('Ouverture & contexte', 0, 480, 250);
   const second = frame('Décisions « finales »', 580, 280, 390);
-  const omitted = frame('Cadre écarté', 950, 420, 230);
+  const omitted = frame('Zone écarté', 950, 420, 230);
   const make = (parent, fields = {}) => ({
     id: randomUUID(), type: 'rect', shape: 'rectangle', x: parent.x + 30, y: parent.y + 35,
     w: 150, h: 80, frameParentId: parent.id, fill: '#8065e920', ...fields,
@@ -243,7 +243,7 @@ test('editable PowerPoint refuses a frame with incompatible attached objects and
   const downloads = [];
   page.on('download', file => downloads.push(file));
   await (await exportAction(page)).click();
-  await expect(page.getByText(/Le cadre « Ouverture & contexte » ne peut pas être exporté en PowerPoint modifiable/u)).toBeVisible();
+  await expect(page.getByText(/La zone « Ouverture & contexte » ne peut pas être exportée en PowerPoint modifiable/u)).toBeVisible();
   expect(downloads).toEqual([]);
 
   await button(page, 'Options du tableau').click();

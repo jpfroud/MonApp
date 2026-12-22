@@ -34,7 +34,7 @@ async function fixture(t) {
   }
 
   async function create(name) {
-    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de recette', x: 0, y: 0, w: 320, h: 240 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Zone de recette', x: 0, y: 0, w: 320, h: 240 };
     const { board } = await call('/api/boards/import', { method: 'POST', status: 201,
       body: { name, objects: [frame], presentationSequence: [{ id: frame.id, omitted: false }] } });
     return { id: board.id, frame, draftScope: (await call(boardPath(board.id))).draftScope };

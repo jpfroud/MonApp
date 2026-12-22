@@ -56,7 +56,7 @@ async function drag(page, label, point) {
   await page.mouse.move(point.x, point.y, { steps: 6 });
 }
 
-test('la palette Zones crée au centre au clavier et conserve l’outil Cadre', async ({ page }) => {
+test('la palette Zones crée au centre au clavier et conserve l’outil Zone', async ({ page }) => {
   const boardId = await createBoard(page);
   await open(page, boardId);
   const initial = await scene(page, boardId);

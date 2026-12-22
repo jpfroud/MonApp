@@ -182,7 +182,7 @@ export function inspectBoardAccessibility(objects: readonly BoardObject[], backg
   for (const [order, object] of ordered.entries()) {
     const objectId = object.id;
     if (object.type === 'image' && object.imageAlt == null) report.findings.push({ kind: 'image-alt', objectId, label: 'Image sans description' });
-    if (object.type === 'frame' && !visibleText(object.text)) report.findings.push({ kind: 'frame-title', objectId, label: 'Cadre sans titre' });
+    if (object.type === 'frame' && !visibleText(object.text)) report.findings.push({ kind: 'frame-title', objectId, label: 'Zone sans titre' });
     if (!visibleText(object.text)) continue;
     const check = textContrast(object, appearance, grid, hasMindMap, isCovered, order);
     if (!check) report.unmeasuredText++;

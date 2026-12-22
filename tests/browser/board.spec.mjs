@@ -139,9 +139,9 @@ test('present example frames, export a PNG and import a private JSON copy', asyn
   await page.locator('#present-board').click();
   const presentation = page.getByRole('region', { name: 'Commandes de présentation' });
   await expect(presentation).toBeVisible();
-  const framePicker = presentation.getByRole('combobox', { name: 'Cadre présenté' });
+  const framePicker = presentation.getByRole('combobox', { name: 'Zone présentée' });
   const first = await framePicker.inputValue();
-  await presentation.getByRole('button', { name: 'Cadre suivant' }).click();
+  await presentation.getByRole('button', { name: 'Zone suivante' }).click();
   await expect(framePicker).not.toHaveValue(first);
   await page.keyboard.press('Escape');
   await expect(presentation).toHaveCount(0);

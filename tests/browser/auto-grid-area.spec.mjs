@@ -92,7 +92,7 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
       object('sticky', 'Idée B', -125, 240, 164, 60),
       object('sticky', 'Idée C', -125, 379, 164, 60),
     ];
-    const freeform = object('frame', 'Cadre libre', 670, 320, 175, 140);
+    const freeform = object('frame', 'Zone libre', 670, 320, 175, 140);
     const freeNote = object('sticky', 'Idée sans grille', 630, 67, 110, 53);
     const board = await fixture(page, reader, [...notes, freeNote, freeform]);
     const before = await scene(reader, board);

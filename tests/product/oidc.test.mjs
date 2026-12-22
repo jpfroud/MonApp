@@ -2531,7 +2531,7 @@ test('SSO board contributions protect private reads, receipts and writes after r
   const { socket, snapshot: { draftScope }, waitForFrame } = await contributionSocket(h, owner);
   assert.ok(draftScope);
 
-  const frame = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Cadre de recette' };
+  const frame = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Zone de recette' };
   const docTitle = 'Revue privée';
   const document = { ...frame, id: randomUUID(), type: 'document', text: encodeBoardDocument({ title: docTitle, blocks: [] }) };
   async function addObject(object) {
@@ -2871,7 +2871,7 @@ test('a shared presentation veil rechecks the receiving and presenting SSO proof
   const capability = [['presentationVeil', '1']];
   const sender = await contributionSocket(h, owner, capability);
   const recipient = await contributionSocket(h, member, capability);
-  await workshopFrames(sender, ['Cadre de présentation']);
+  await workshopFrames(sender, ['Zone de présentation']);
   const present = input => sender.socket.send(JSON.stringify({ ...input, draftScope: sender.snapshot.draftScope }));
   present({ type: 'shared-presentation-start' });
   const started = (await sender.waitForFrame(frame => frame.type === 'shared-presentation' && frame.presentation?.step === 0)).presentation;
@@ -2901,7 +2901,7 @@ test('shared presentation comments do not reach members after proof withdrawal a
   const capability = [['presentationComments', '1']];
   const sender = await contributionSocket(h, owner, capability);
   const recipient = await contributionSocket(h, member, capability);
-  await workshopFrames(sender, ['Cadre de présentation']);
+  await workshopFrames(sender, ['Zone de présentation']);
   const present = input => sender.socket.send(JSON.stringify({ ...input, draftScope: sender.snapshot.draftScope }));
   present({ type: 'shared-presentation-start' });
   const started = (await sender.waitForFrame(frame => frame.type === 'shared-presentation' && frame.presentation?.step === 0)).presentation;
@@ -2930,7 +2930,7 @@ test('posting a frame comment rechecks participant and host SSO after the panel 
   const author = await activityParticipant(h, 'commenter');
   const query = [['presentationComments', '1'], ['presentationCommentPosting', '1']];
   const [host, first] = await Promise.all([contributionSocket(h, owner, query), contributionSocket(h, author, query)]);
-  await workshopFrames(host, ['Cadre de présentation']);
+  await workshopFrames(host, ['Zone de présentation']);
   const send = (target, input) => target.socket.send(JSON.stringify(input));
   send(host, { type: 'shared-presentation-start', draftScope: host.snapshot.draftScope });
   const session = (await host.waitForFrame(frame => frame.type === 'shared-presentation' && frame.presentation?.canControl)).presentation;
@@ -2971,7 +2971,7 @@ test('a late authorized viewer cannot inherit comments after the presenter loses
   const capability = [['presentationComments', '1']];
   const host = await contributionSocket(h, owner, capability);
   const observing = await contributionSocket(h, viewer, capability);
-  await workshopFrames(host, ['Cadre de présentation']);
+  await workshopFrames(host, ['Zone de présentation']);
   const present = input => host.socket.send(JSON.stringify({ ...input, draftScope: host.snapshot.draftScope }));
   present({ type: 'shared-presentation-start' });
   const session = (await host.waitForFrame(frame => frame.type === 'shared-presentation' && frame.presentation?.step === 0)).presentation;
@@ -2994,7 +2994,7 @@ test('SSO workshop events recheck receiving proof before shared slides or anonym
   const { owner, boardPath } = h;
   let member = await activityParticipant(h, 'editor');
   const sender = await contributionSocket(h, owner);
-  const [slide] = await workshopFrames(sender, ['Cadre de présentation']);
+  const [slide] = await workshopFrames(sender, ['Zone de présentation']);
   const presenter = input => sender.socket.send(JSON.stringify({ ...input, draftScope: sender.snapshot.draftScope }));
 
   let recipient = await contributionSocket(h, member);
@@ -3034,7 +3034,7 @@ test('SSO private frame preparation and favorites preserve role, transactional p
   assert.ok(editorScope);
 
   const { socket, snapshot: { draftScope }, waitForFrame } = await contributionSocket(h, owner);
-  const frame = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Cadre de recette' };
+  const frame = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 640, h: 400, text: 'Zone de recette' };
   const op = { id: randomUUID(), kind: 'create', object: frame };
   socket.send(JSON.stringify({ type: 'op', draftScope, op }));
   const committed = await waitForFrame(message => message.op?.id === op.id || message.operations?.some(entry => entry.op.id === op.id));
@@ -4279,7 +4279,7 @@ test('SSO guards note grouping previews, receipts and both sides of keyword anal
     return send.call(this, message, ...transfer);
   });
 
-  for (const [section, fields] of [[manual, { title: 'Cadre de recette' }], ['note-color-clusters', { titles: null }],
+  for (const [section, fields] of [[manual, { title: 'Zone de recette' }], ['note-color-clusters', { titles: null }],
     ['note-tag-clusters', {}], ['note-author-clusters', { publishNames: false }], [keywords, {}]]) {
     const request = { ...input(), ...fields };
     expectPrivateDenial(await call(passwordOwner, section, '/preview', request), 403, 'organization_sso_required');
@@ -4289,7 +4289,7 @@ test('SSO guards note grouping previews, receipts and both sides of keyword anal
       previousRequestId: request.requestId, direction: 'undo' }), 403, 'organization_sso_required');
   }
   assert.deepEqual(dispatched, []);
-  const manualInput = { ...input(), title: 'Cadre de recette' };
+  const manualInput = { ...input(), title: 'Zone de recette' };
   const initialRevision = revision();
   expectPrivateDenial(await call(outsider, manual, '/preview', manualInput), 404, 'board_not_found');
   expectPrivateDenial(await call(owner, manual, '/preview', { ...manualInput, draftScope: randomUUID() }), 403, 'write_scope_changed');

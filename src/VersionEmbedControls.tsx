@@ -53,7 +53,7 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
   const path = `/boards/${encodeURIComponent(boardId)}/${live ? 'live-embed' : 'version-embed'}`;
   const expiresAt = publication?.expiresAt;
   const frameChoices = useMemo(() => versionObjects.filter(object => object.type === 'frame' && object.w > 0 && object.h > 0)
-    .map((frame, index) => ({ id: frame.id, label: frame.text?.trim() || `Cadre sans titre ${index + 1}` })), [versionObjects]);
+    .map((frame, index) => ({ id: frame.id, label: frame.text?.trim() || `Zone sans titre ${index + 1}` })), [versionObjects]);
   const selectedFrame = onlyFrame ? frameChoices.find(frame => frame.id === chosenFrameId) : undefined;
   const publishedFrame = publication?.frameId && publication.versionId === versionId
     ? frameChoices.find(frame => frame.id === publication.frameId) : undefined;
@@ -148,8 +148,8 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
     {publication === undefined ? (!error && <p role="status">Chargement de la publication…</p>) : publication ? <>
       <p>{live ? 'Le tableau en direct' : `La version « ${publication.name} »`} est publié{!live && 'e'} pour <strong>{publication.parentOrigin}</strong>.</p>
       {publication.frameId && <p className="field-hint">{publishedFrame
-        ? `Cadre « ${publishedFrame.label} » et ses descendants rattachés.`
-        : 'Un cadre de la version et ses descendants rattachés.'}</p>}
+        ? `Zone « ${publishedFrame.label} » et ses descendants rattachés.`
+        : 'Une zone de la version et ses descendants rattachés.'}</p>}
       <p className="field-hint">Expiration {new Date(publication.expiresAt).toLocaleString('fr-FR')}.</p>
       {code && <><label>Code d’intégration<textarea ref={output} value={code} rows={4} readOnly/></label>
         <button type="button" className="button button-secondary" onClick={() => void copyCode()}>Copier le code</button></>}
@@ -160,15 +160,15 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
       </div> : <button type="button" disabled={busy} className="button button-secondary" onClick={() => setConfirm(publication.id)}>Retirer la publication</button>}
     </> : <form className="stack-form" onSubmit={publish}>
       <p>{live ? 'Les éléments compatibles du tableau et leurs prochaines modifications seront visibles en lecture seule sur le site choisi.' : onlyFrame
-        ? 'Le cadre choisi et ses descendants rattachés seront accessibles sur le site choisi jusqu’au retrait ou à l’expiration.'
-        : 'Tout le contenu de cette version, y compris les cadres omis du diaporama, sera accessible sur le site choisi jusqu’au retrait ou à l’expiration.'}</p>
+        ? 'La zone choisie et ses descendants rattachés seront accessibles sur le site choisi jusqu’au retrait ou à l’expiration.'
+        : 'Tout le contenu de cette version, y compris les zones omises du diaporama, sera accessible sur le site choisi jusqu’au retrait ou à l’expiration.'}</p>
       {frameChoices.length > 0 && <label className="checkbox-field">
         <input type="checkbox" checked={onlyFrame} disabled={busy} onChange={event => setOnlyFrame(event.currentTarget.checked)}/>
-        Publier uniquement ce cadre
+        Publier uniquement cette zone
       </label>}
-      {onlyFrame && <label>Cadre de la version<select value={chosenFrameId} required disabled={busy}
+      {onlyFrame && <label>Zone de la version<select value={chosenFrameId} required disabled={busy}
         onChange={event => setChosenFrameId(event.currentTarget.value)}>
-        <option value="">Choisir un cadre</option>
+        <option value="">Choisir une zone</option>
         {frameChoices.map(frame => <option key={frame.id} value={frame.id}>{frame.label}</option>)}
       </select></label>}
       <label>Origine du site<input type="url" value={site} maxLength={200} required placeholder="https://docs.exemple.fr" disabled={busy} onChange={event => setSite(event.currentTarget.value)}/></label>

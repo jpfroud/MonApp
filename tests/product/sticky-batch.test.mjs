@@ -29,7 +29,7 @@ test('bulk placement stays inside the board edge and keeps order, unique IDs and
 });
 
 test('bulk placement within a locked workshop fits a native frame or rejects the complete batch', () => {
-  const frame = { id: 'cadre-recette', x: 90, y: -400, w: 340, h: 260 };
+  const frame = { id: 'zone-recette', x: 90, y: -400, w: 340, h: 260 };
   const { objects } = stickyBatchPlacement(['Ouvrir', 'Réagir', 'Clore'], { x: -120, y: 10 }, '#f9e1a9', frame);
   assert.equal(objects.length, 3);
   assert.ok(objects.every(note => note.frameParentId === frame.id && note.x >= frame.x && note.y >= frame.y &&
@@ -37,5 +37,5 @@ test('bulk placement within a locked workshop fits a native frame or rejects the
   const recreated = copyObjects(objects, { x: 260, y: -270 }, { restoreExternalFrameParents: true });
   assert.ok(recreated.every((note, index) => note.id !== objects[index].id && note.frameParentId === frame.id));
   assert.ok(copyObjects(objects).every(note => note.frameParentId === null));
-  assert.throws(() => stickyBatchPlacement(['Trop grand'], { x: 0, y: 0 }, '#f9e1a9', { ...frame, w: 40 }), /cadre est trop petit/u);
+  assert.throws(() => stickyBatchPlacement(['Trop grand'], { x: 0, y: 0 }, '#f9e1a9', { ...frame, w: 40 }), /zone est trop petite/u);
 });

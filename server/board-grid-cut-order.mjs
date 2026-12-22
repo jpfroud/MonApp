@@ -19,7 +19,7 @@ export function orderGridCutObjects(objects, { allowExternalFrames = false } = {
     if (included.has(object.id)) return;
     if (visiting.has(object.id)) throw invalid('La sélection contient des dépendances circulaires que la coupe ne peut pas rétablir.');
     if (!allowExternalFrames && object.frameParentId != null && !byId.has(object.frameParentId)) {
-      throw invalid('Sélectionnez aussi le cadre parent des objets à couper.');
+      throw invalid('Sélectionnez aussi la zone parente des objets à couper.');
     }
     visiting.add(object.id);
     for (const id of gridCutDependencies(object)) {

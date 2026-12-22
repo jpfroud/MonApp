@@ -1686,7 +1686,7 @@ type NoteClusterTransport = {
 };
 type NoteClusterEndpoint = keyof NoteClusterTransport;
 const noteClusterNotice: Record<NoteClusterEndpoint, string> = {
-  'note-clusters': 'Notes regroupées dans un cadre.',
+  'note-clusters': 'Notes regroupées dans une zone.',
   'note-color-clusters': 'Notes regroupées par couleur.',
   'note-tag-clusters': 'Notes regroupées par étiquette.',
   'note-author-clusters': 'Notes regroupées par auteur.',
@@ -4324,7 +4324,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const supportsDrop = atomic ? state.frameObjectDropBatches : state.frameObjectDrops;
         if (!supportsDrop || (!state.frameDropsSent.has(op.id)
           && (cursorChatPrivate.current || breakoutNavigation.current || local || shared || offerId))) {
-          const message = 'Le dépôt dans un cadre ne peut pas reprendre dans le contexte actuel.';
+          const message = 'Le dépôt dans une zone ne peut pas reprendre dans le contexte actuel.';
           if (batchId && atomic) rejectBatch(state, batchId, message, 'frame_drop_unavailable');
           else finishPending(state, op.id, undefined, message, 'frame_drop_unavailable');
           setNotice(message);
@@ -6031,8 +6031,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             if (data.opId && isDiagramMove(state.pending.get(data.opId))) {
               const message = data.code === 'frame_layout_changed' || data.code === 'object_replaced'
-                ? 'Le cadre ou la forme a changé. Vérifiez sa position et réessayez.'
-                : data.code === 'object_locked' ? 'Le cadre ou la forme est verrouillé.'
+                ? 'La zone ou la forme a changé. Vérifiez sa position et réessayez.'
+                : data.code === 'object_locked' ? 'La zone ou la forme est verrouillée.'
                 : 'Le déplacement du diagramme a été refusé.';
               finishPending(state, data.opId, undefined, message, data.code);
               if (!activeDiagram.current) setNotice(message);
@@ -6679,7 +6679,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const centerX = bounds.x + bounds.w / 2;
       const centerY = bounds.y + bounds.h / 2;
       if (centerX < frame.x || centerX > frame.x + frame.w || centerY < frame.y || centerY > frame.y + frame.h) {
-        setNotice('Cet objet est en dehors du cadre de votre groupe.');
+        setNotice('Cet objet est en dehors de la zone de votre groupe.');
         return false;
       }
     }
@@ -6883,14 +6883,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   async function startPresentation() {
     if (navigationFrame) {
-      setNotice('Quittez votre groupe pour présenter d’autres cadres.');
+      setNotice('Quittez votre groupe pour présenter d’autres zones.');
       return;
     }
     if (!hasFrames) return;
     try {
       const current = status === 'live' ? await refreshSequence(AbortSignal.timeout(5000)) : presentationSequence;
       if (!orderedPresentationFrames(presentationFrames, current).length) {
-        setNotice('Incluez au moins un cadre dans la présentation.');
+        setNotice('Incluez au moins une zone dans la présentation.');
         return;
       }
     } catch (error) { setNotice(errorText(error)); return; }
@@ -7206,7 +7206,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || !replication.current.allowed || !checkOrganizationProof.current() || sync.pendingByObject.has(id)) return;
     if (sendSharedPresentation({ type: 'shared-presentation-frame-under-veil', id: sharedPresentation.id,
       step: sharedPresentation.step, objectId: id, generation })) setDialog(null);
-    else setNotice('Reconnectez le tableau pour présenter ce cadre sous voile.');
+    else setNotice('Reconnectez le tableau pour présenter cette zone sous voile.');
   }
 
   function focusPresentationOutlineSource(id: string, generation: number) {
@@ -9428,7 +9428,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!canEdit || presenting || sync.terminal) return;
     setWireframeError('');
     if (navigationFrame?.locked) {
-      setWireframeError('Ce cadre d’atelier est verrouillé.');
+      setWireframeError('Cette zone d’atelier est verrouillée.');
       return;
     }
     const screen = kind === 'desktop' || kind === 'tablet' || kind === 'phone';
@@ -9443,7 +9443,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const { objects: inserted, bounds } = wireframeObjects(kind, center, { parentFrameId: parent?.id });
     if (navigationFrame && (bounds.x < navigationFrame.x || bounds.y < navigationFrame.y
       || bounds.x + bounds.w > navigationFrame.x + navigationFrame.w || bounds.y + bounds.h > navigationFrame.y + navigationFrame.h)) {
-      setWireframeError('Choisissez un composant qui tient dans le cadre d’atelier.');
+      setWireframeError('Choisissez un composant qui tient dans la zone d’atelier.');
       return;
     }
     const operations = inserted.map(object => newOperation({ kind: 'create', object }));
@@ -9497,7 +9497,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const assigned = breakoutSession?.lockNavigation && breakoutSession.frameId;
     const parent = navigationFrame && getProjectedObject(sync, navigationFrame.id);
     if (assigned && (!parent || parent.type !== 'frame' || parent.locked || w > parent.w || h > parent.h)) {
-      throw new Error('Le diagramme doit tenir dans le cadre d’atelier déverrouillé.');
+      throw new Error('Le diagramme doit tenir dans la zone d’atelier déverrouillée.');
     }
     const center = parent ? { x: parent.x + parent.w / 2, y: parent.y + parent.h / 2 } : getViewCenter();
     const bounds = { x: center.x - w / 2, y: center.y - h / 2, w, h };
@@ -9531,7 +9531,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const h = 300;
     const parent = navigationFrame && getProjectedObject(sync, navigationFrame.id);
     if (navigationFrame && (!parent || parent.type !== 'frame' || parent.locked || parent.w < w || parent.h < h)) {
-      throw new Error('Le document doit tenir dans le cadre d’atelier déverrouillé.');
+      throw new Error('Le document doit tenir dans la zone d’atelier déverrouillée.');
     }
     const center = parent ? { x: parent.x + parent.w / 2, y: parent.y + parent.h / 2 } : getViewCenter();
     const bounds = { x: center.x - w / 2, y: center.y - h / 2, w, h };
@@ -10135,21 +10135,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const formats = formatted ? selectionWithTextFormats(branch, sync).textFormats : [];
     const { objects: copies, frameIds, textFormats } = buildBreakoutFrameCopies(scene, sourceId, count,
       { textFormats: formats, shapeLabels: supportsShapeLabels(sync) });
-    const names = new Map(copies.map(object => [object.id, object.text ?? 'Cadre sans titre']));
-    const groups = frameIds.map(frameId => ({ frameId, name: names.get(frameId) ?? 'Cadre sans titre' }));
+    const names = new Map(copies.map(object => [object.id, object.text ?? 'Zone sans titre']));
+    const groups = frameIds.map(frameId => ({ frameId, name: names.get(frameId) ?? 'Zone sans titre' }));
     const operations = copies.map(object => newOperation({ kind: 'create', object }));
     const richSelection: RichSelectionBatch | undefined = textFormats.length ? {
       kind: 'create', scene: { objects: copies, textFormats },
     } : undefined;
     const packet = atomicBatchMessage(operations[0].id, operations, sync.draftScope, undefined, richSelection);
     if (new TextEncoder().encode(packet).byteLength > atomicLifecycleMessageLimit) {
-      throw new Error('Les copies dépassent 512 Kio. Réduisez le nombre de copies ou allégez le cadre à copier.');
+      throw new Error('Les copies dépassent 512 Kio. Réduisez le nombre de copies ou allégez la zone à copier.');
     }
     await new Promise<void>((resolve, reject) => {
       if (!enqueueOperations(operations, true, {
         richSelection,
         accept: () => resolve(),
-        reject: message => reject(new Error(message || 'Les cadres n’ont pas pu être créés.')),
+        reject: message => reject(new Error(message || 'Les zones n’ont pas pu être créées.')),
       })) reject(new Error('Attendez la synchronisation du tableau avant de créer les copies.'));
     });
     return groups;
@@ -10598,7 +10598,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         }
         if (cursorChatPrivate.current) throw new Error('Terminez la réflexion privée avant de coller des données dans le tableau.');
         const frame = navigationFrame;
-        if (!isCurrentPasteFrame(frame)) throw new Error('Le cadre d’atelier ne peut pas recevoir ce collage.');
+        if (!isCurrentPasteFrame(frame)) throw new Error('La zone d’atelier ne peut pas recevoir ce collage.');
         if ('kind' in plan) {
           const note = placeExternalBoardPaste({ kind: 'row-notes', texts: [plan.text] }, point, defaultStickyColor, frame);
           createObjects(note.objects);
@@ -11221,7 +11221,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         throw new Error('L’archive enrichie dépasse la limite de 15 Mo.');
       }
       downloadBoardContent(epoch, data, `${board.name}.monapp.json`);
-      if (!gridArchive && objects.some(isGridArea)) setNotice('L’archive conserve la disposition des zones en grille dans des cadres libres.');
+      if (!gridArchive && objects.some(isGridArea)) setNotice('L’archive conserve la disposition des zones en grille dans des zones libres.');
     } catch (error) { setNotice(errorText(error)); }
   }
 
@@ -11277,7 +11277,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         ? await (await import('./board-svg')).renderRichBoardSvg(frameObjects,
           { area: frame, referenceScene: objects, textBackgrounds }, scene.richTextFormats)
         : (await canvasModule.renderBoardPage(frameObjects, frame, objects, scene.richTextFormats, textBackgrounds)).image;
-      const title = Array.from(frame.text?.trim() || 'Cadre').slice(0, 100).join('');
+      const title = Array.from(frame.text?.trim() || 'Zone').slice(0, 100).join('');
       output.download(image, `${title}.${format}`);
     } catch (error) { setNotice(errorText(error)); }
   }
@@ -11414,7 +11414,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       const pdf = await renderSelectedFramesPdf(objects, frames, (page, area, referenceScene) => {
         return canvasModule.renderBoardPage(page, area, referenceScene, scene.richTextFormats, output.textBackgroundsFor(page, area));
       });
-      output.download(pdf, `${board.name}-cadres.pdf`);
+      output.download(pdf, `${board.name}-zones.pdf`);
     } catch (error) { setNotice(errorText(error)); }
     finally { setExportingPdf(false); }
   }
@@ -11489,8 +11489,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ]);
       const { slides: maxSlides, imageBytes: maxImageBytes } = module.boardPresentationPptxLimits;
       const frames = orderedPresentationFrames(exportObjects, sequence);
-      if (!frames.length && orderedPresentationFrames(exportObjects).length) throw new Error('Aucun cadre n’est inclus dans cette présentation.');
-      if (frames.length > maxSlides) throw new Error(`Réduisez la présentation à ${maxSlides} cadres pour l’export PowerPoint.`);
+      if (!frames.length && orderedPresentationFrames(exportObjects).length) throw new Error('Aucune zone n’est incluse dans cette présentation.');
+      if (frames.length > maxSlides) throw new Error(`Réduisez la présentation à ${maxSlides} zones pour l’export PowerPoint.`);
       const areas = frames.length ? frames : [undefined];
       const slides = [];
       let bytes = 0;
@@ -11500,7 +11500,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const rendered = await canvasModule.renderBoardPage(exportObjects, frame, undefined, formats);
         bytes += rendered.image.size;
         if (bytes > maxImageBytes) throw new Error('Les images dépassent la taille disponible pour cet export PowerPoint.');
-        slides.push({ title: frame?.text?.trim() || (frame ? `Cadre ${index + 1}` : board.name), ...rendered });
+        slides.push({ title: frame?.text?.trim() || (frame ? `Zone ${index + 1}` : board.name), ...rendered });
       }
       const file = await module.renderBoardPresentationPptx(slides, controller.signal);
       controller.signal.throwIfAborted();
@@ -11616,7 +11616,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (!stillCurrent()) return;
       const latestBounds = parent ?? declaredCanvasBoundsRef.current;
       if (latestBounds && !canvasBoundsContainTarget(latestBounds, object)) {
-        setNotice(parent ? 'L’image doit tenir entièrement dans le cadre d’atelier.' : 'L’image doit tenir entièrement dans le canevas.');
+        setNotice(parent ? 'L’image doit tenir entièrement dans la zone d’atelier.' : 'L’image doit tenir entièrement dans le canevas.');
         return;
       }
       if (parent) object.frameParentId = parent.id;
@@ -13677,7 +13677,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       && sync.ready && sync.writeAllowed && !cursorChatPrivate.current && checkOrganizationProof.current()
       && isCurrentPasteFrame(draft.frame);
     if (!stillCurrent()) {
-      setNotice('Le tableau ou le cadre a changé. Collez de nouveau après vérification.');
+      setNotice('Le tableau ou la zone a changé. Collez de nouveau après vérification.');
       return;
     }
     try {
@@ -14919,7 +14919,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             || sync.draftScope !== diagramSession.draftScope || !sync.diagramMoves) return unavailable;
           if (sync.revision !== revision || sync.objects.get(object.id) !== object || frame !== diagramProjection.frame
             || !isMovableDiagramShape(frame, object, linkedCopyIds)) {
-            return 'Le cadre ou la forme a changé. Vérifiez sa position et réessayez.';
+            return 'La zone ou la forme a changé. Vérifiez sa position et réessayez.';
           }
           const [dx, dy] = diagramMoveOffsets[direction];
           const x = object.x + dx;
@@ -14939,8 +14939,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const exportCommands: CommandItem[] = canReplicateContent && (dialog === 'commands' || exportCommandMode) ? [
     { icon: 'download' as const, label: 'Exporter en PNG', action: () => void exportImage() },
     ...(exportableFrame ? [
-      { icon: 'download' as const, label: 'Exporter le cadre en JPEG', action: () => void exportFrameImage(exportableFrame) },
-      { icon: 'download' as const, label: 'Exporter le cadre en SVG', action: () => void exportFrameImage(exportableFrame, 'svg') },
+      { icon: 'download' as const, label: 'Exporter la zone en JPEG', action: () => void exportFrameImage(exportableFrame) },
+      { icon: 'download' as const, label: 'Exporter la zone en SVG', action: () => void exportFrameImage(exportableFrame, 'svg') },
     ] : []),
     { icon: 'download' as const, label: 'Exporter en SVG', action: () => void exportSvg() },
     { icon: 'download' as const, label: 'Exporter en CSV', action: () => void exportTextCsv() },
@@ -14949,7 +14949,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter la sélection en Mermaid', action: exportMermaidSelection }] : []),
     ...(canExportDiagramSelection ? [{ icon: 'download' as const, label: 'Exporter la sélection en Visio', action: () => void exportVisioSelection() }] : []),
     ...(!exportingPdf && !exportingPptx ? [
-      ...(exportableFrames.length ? [{ icon: 'download' as const, label: 'Exporter les cadres sélectionnés en PDF', action: () => void exportSelectedFrames(exportableFrames) }] : []),
+      ...(exportableFrames.length ? [{ icon: 'download' as const, label: 'Exporter les zones sélectionnées en PDF', action: () => void exportSelectedFrames(exportableFrames) }] : []),
       { icon: 'download' as const, label: 'Exporter en PDF', action: () => void exportPdf() },
       ...(contentReady ? [{ icon: 'download' as const, label: 'Exporter en PowerPoint', action: () => void exportPptx() }] : []),
       ...(canExportEditablePowerPoint ? [{ icon: 'download' as const, label: 'Exporter en PowerPoint modifiable', action: () => void exportPptx(true) }] : []),
@@ -15142,7 +15142,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               setSequenceRefresh(value => value + 1);
               setDialog('presentation-sequence');
             } },
-            presentationFrames.length > 0 && { label: 'Présenter les cadres', run: () => void startPresentation() },
+            presentationFrames.length > 0 && { label: 'Présenter les zones', run: () => void startPresentation() },
             hasFrames && { label: 'Prévisualiser le prototype', opensDialog: true, run: () => {
               setPrototypeStart(selected?.type === 'frame' ? selected.id : selected?.frameParentId ?? undefined);
               setDialog('prototype');
@@ -15563,7 +15563,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }}>Annuler le déplacement</button>
           </div>}
           {!presenting && navigationFrame && breakoutSession && <div className="board-attention">
-            <Icon name="boards" size={16}/><span role="status">Navigation limitée au cadre du groupe.</span>
+            <Icon name="boards" size={16}/><span role="status">Navigation limitée à la zone du groupe.</span>
             <button type="button" className="button button-secondary" disabled={!canEdit || status !== 'live'}
               onClick={() => sendBreakout({ type: 'breakout-leave', id: breakoutSession.id })}>Quitter mon groupe</button>
           </div>}
@@ -15573,7 +15573,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               : <><span role="status">Suivi de {following?.name}</span><button type="button" className="button button-secondary" onClick={resumeNavigation}>Arrêter le suivi</button></>}
           </div>}
           {!presenting && !sharedMode && sharedPresentation && !presentationOffer && dismissedPresentation !== sharedPresentation.id && <div className="board-attention">
-            <Icon name="play" size={16}/><span role="status">{sharedPresentation.host.name} présente les cadres.</span>
+            <Icon name="play" size={16}/><span role="status">{sharedPresentation.host.name} présente les zones.</span>
             <button type="button" className="button button-primary" onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}>Rejoindre la présentation</button>
             <IconButton icon="close" label="Masquer l’invitation à présenter" onClick={() => setDismissedPresentation(sharedPresentation.id)}/>
           </div>}
@@ -15585,7 +15585,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           {sharedCanvas && activeShared && !presentationOffer && <div className="board-attention presentation-canvas-status">
             <Icon name="boards" size={16}/><span role="status">{activeShared.host.name} a ouvert le canevas.</span>
             {canDriveShared && <>
-              <button type="button" className="button button-primary" onClick={() => switchPresentationMode('frames')}>Revenir aux cadres</button>
+              <button type="button" className="button button-primary" onClick={() => switchPresentationMode('frames')}>Revenir aux zones</button>
               {outlineAvailable && remoteOutline && <button ref={outlineTrigger} type="button" className="button button-secondary"
                 onClick={() => openPresentationOutline()}>Plan de présentation</button>}
               <button type="button" className="button button-secondary" onClick={event => openPresentationHandOff(event.currentTarget)}>Passer la main</button>
@@ -15865,11 +15865,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             </button>}
           frameExportActions={(exportableFrame || exportableFrames.length > 0) && <div className="property-actions">
             {exportableFrame && <>
-              <button type="button" className="button button-secondary" onClick={() => void exportFrameImage(exportableFrame)}><Icon name="download" size={15}/> Exporter le cadre en JPEG</button>
-              <button type="button" className="button button-secondary" onClick={() => void exportFrameImage(exportableFrame, 'svg')}><Icon name="download" size={15}/> Exporter le cadre en SVG</button>
+              <button type="button" className="button button-secondary" onClick={() => void exportFrameImage(exportableFrame)}><Icon name="download" size={15}/> Exporter la zone en JPEG</button>
+              <button type="button" className="button button-secondary" onClick={() => void exportFrameImage(exportableFrame, 'svg')}><Icon name="download" size={15}/> Exporter la zone en SVG</button>
             </>}
             {exportableFrames.length > 0 && <button type="button" className="button button-secondary" disabled={exportingPdf || exportingPptx}
-              onClick={() => void exportSelectedFrames(exportableFrames)}><Icon name="download" size={15}/> Exporter les cadres sélectionnés en PDF</button>}
+              onClick={() => void exportSelectedFrames(exportableFrames)}><Icon name="download" size={15}/> Exporter les zones sélectionnées en PDF</button>}
           </div>}
           styleActions={(canCopySelectionStyle || canApplySelectionStyle) && <div className="property-actions">
             {canCopySelectionStyle && <button type="button" className="button button-secondary" onClick={copySelectionStyle}><Icon name="copy" size={15}/> Copier le style</button>}
@@ -15938,7 +15938,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             {areaRoots && <button type="button" className="button button-secondary" aria-haspopup="dialog"
               onClick={event => openNoteCluster(event.currentTarget, areaRoots)}><Icon name="frame" size={15}/> Créer une zone autour de la sélection</button>}
             {canClusterNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
-              onClick={event => openNoteCluster(event.currentTarget)}><Icon name="frame" size={15}/> Regrouper dans un cadre</button>}
+              onClick={event => openNoteCluster(event.currentTarget)}><Icon name="frame" size={15}/> Regrouper dans une zone</button>}
             {canSummarizeNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
               onClick={event => openNoteSummary(event.currentTarget)}><Icon name="note" size={15}/> Synthétiser la sélection</button>}
             {canCreateTableFromNotes && <button type="button" className="button button-secondary" onClick={createTableFromNotes}>
@@ -16222,7 +16222,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {dialog === 'cover' && board.role === 'owner' && !accessLost && !loggingOut && <Dialog title="Couverture du tableau" icon="rectangle" wide
       restoreFocus={boardOptionsButton.current} dismissible={!coverPublishing} onClose={closeCover}>
       {CoverDialog ? <CoverDialog sourceUrl={boardCoverUrl(board)} coverTag={board.coverTag ?? null} draft={coverDraft} setDraft={setCoverDraft}
-        frames={presentationFrames.filter(frame => frame.w > 0 && frame.h > 0).map(frame => ({ id: frame.id, title: frame.text?.trim() || 'Cadre sans titre' }))}
+        frames={presentationFrames.filter(frame => frame.w > 0 && frame.h > 0).map(frame => ({ id: frame.id, title: frame.text?.trim() || 'Zone sans titre' }))}
         hasArea={!!coverRegion} autoCaptureArea={coverAreaMode === 'preview'} selectArea={beginCoverArea}
         canWrite={canEdit && status === 'live' && Boolean(sync.draftScope)} capture={captureCover} publish={publishCover} close={closeCover}/>
         : coverLoadError ? <p className="form-error" role="alert">Le gestionnaire de couverture n’a pas pu être chargé.</p>
@@ -16582,7 +16582,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setDialog('word-document');
       } }] : []),
       ...(gridAreaAvailable && !gridAreaBusy ? [{ icon: 'boards' as const, label: 'Zone en grille', action: () => createGridArea() }] : []),
-      ...(canClusterNotes ? [{ icon: 'frame' as const, label: 'Regrouper dans un cadre', action: () => openNoteCluster() }] : []),
+      ...(canClusterNotes ? [{ icon: 'frame' as const, label: 'Regrouper dans une zone', action: () => openNoteCluster() }] : []),
       ...(canSummarizeNotes ? [{ icon: 'note' as const, label: 'Synthétiser la sélection', action: () => openNoteSummary() }] : []),
       ...(canCreateTableFromNotes ? [{ icon: 'boards' as const, label: 'Créer une grille à partir des notes', action: createTableFromNotes }] : []),
       ...(canEdit && workshopShapesAllowed ? [{ icon: 'connector' as const, label: 'Créer une carte mentale', action: () => addMindMapNode(createMindMapRoot(crypto.randomUUID(), getViewCenter())) }] : []),
@@ -16623,7 +16623,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(canComment && status === 'live' ? [{ icon: 'spark' as const, label: 'Réagir', action: openReactions }] : []),
       ...(hasFrames ? [{ icon: 'layers' as const, label: 'Ordre de présentation', action: () => { setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); } }] : []),
       ...(outlineAvailable && !remoteOutline ? [{ icon: 'layers' as const, label: 'Plan de présentation', action: openPresentationOutline }] : []),
-      ...(presentationFrames.length ? [{ icon: 'play' as const, label: 'Présenter les cadres', action: startPresentation }] : []),
+      ...(presentationFrames.length ? [{ icon: 'play' as const, label: 'Présenter les zones', action: startPresentation }] : []),
       ...exportCommands,
     ]}/>}
   </div>;
@@ -16814,7 +16814,7 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
 }
 
 function frameChoiceLabel(frame: BoardObject, index = -1) {
-  return frame.text?.trim().replace(/\s+/gu, ' ').slice(0, 120) || (index >= 0 ? `Cadre ${index + 1}` : 'Cadre');
+  return frame.text?.trim().replace(/\s+/gu, ' ').slice(0, 120) || (index >= 0 ? `Zone ${index + 1}` : 'Zone');
 }
 
 function FrameParentControl({ object, objects, frames, limit, editable, update }: {
@@ -17183,7 +17183,7 @@ function PresentationCommentComposer({ connection, id, step, frameId, priorAttem
       setConfirmation(result.accepted ? 'Commentaire publié.' : 'Le fil a déjà été publié et a changé depuis.');
       setError('');
     } else {
-      setError('Impossible de confirmer la publication. Vérifiez le cadre et vos droits.');
+      setError('Impossible de confirmer la publication. Vérifiez la zone et vos droits.');
     }
   }, [attempt, result]);
 
@@ -17200,7 +17200,7 @@ function PresentationCommentComposer({ connection, id, step, frameId, priorAttem
   }
 
   return <form className="comment-compose" onSubmit={post}>
-    <label>Nouveau commentaire ancré au cadre
+    <label>Nouveau commentaire ancré à la zone
       <textarea value={value} maxLength={4000} readOnly={attempt !== undefined} onChange={event => setDraft(event.currentTarget.value)}/>
     </label>
     <div className="comment-compose-actions">
@@ -17251,10 +17251,10 @@ function PresentationFrameComments({ frameId, objects, comments, writer }: {
   }
 
   return <>
-    <h2>Commentaires du cadre</h2>
+    <h2>Commentaires de la zone</h2>
     {writer ? <PresentationCommentComposer key={writer.id + ':' + writer.step + ':' + writer.viewEpoch} {...writer}/>
       : <p>Lecture seule pendant la présentation.</p>}
-    {!threads.length && <p>Aucun commentaire dans ce cadre.</p>}
+    {!threads.length && <p>Aucun commentaire dans cette zone.</p>}
     {threads.map(({ root, replies }) => <article key={root.id} className="comment-thread">
       {message(root)}
       {replies.map(reply => <div key={reply.id} className="comment-reply">{message(reply)}</div>)}
@@ -17999,7 +17999,7 @@ function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipbo
     { label: 'Alterner le parcours à plat et par niveau', key: 'Alt + N' },
     { label: 'Annoncer le nombre et les types d’objets accessibles', key: 'Alt + I' },
     { label: 'Annoncer le contenu du libellé sélectionné', key: 'Alt + C' },
-    { label: 'Entrer dans le cadre ou le groupe sélectionné', key: 'Alt + H' },
+    { label: 'Entrer dans la zone ou le groupe sélectionné', key: 'Alt + H' },
     { label: 'Revenir au niveau précédent', key: 'Alt + Maj + H' },
     { label: 'Sélectionner le premier ou le dernier objet', key: 'Alt + Origine / Fin' },
     { label: 'Sélectionner les objets déverrouillés', key: 'Ctrl / ⌘ + A' },

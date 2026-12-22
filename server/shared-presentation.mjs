@@ -24,8 +24,8 @@ export const sharedPresentationTypes = new Set(commandFields.keys());
 const offerLifetime = 30_000;
 const stopped = JSON.stringify({ type: 'shared-presentation', presentation: null });
 const offerCleared = JSON.stringify({ type: 'shared-presentation-offer', offer: null });
-const changed = () => new RequestError(409, 'shared_presentation_changed', 'Cette présentation a changé. Actualisez le cadre avant de réessayer.');
-const unavailable = () => new RequestError(409, 'shared_presentation_frame_unavailable', 'Ce cadre ne figure plus dans cette présentation.');
+const changed = () => new RequestError(409, 'shared_presentation_changed', 'Cette présentation a changé. Actualisez la zone avant de réessayer.');
+const unavailable = () => new RequestError(409, 'shared_presentation_frame_unavailable', 'Cette zone ne figure plus dans cette présentation.');
 const outlineUnavailable = () => new RequestError(409, 'shared_presentation_outline_unavailable', 'Ce repère ne peut plus être présenté depuis le plan.');
 const offerChanged = () => new RequestError(409, 'shared_presentation_offer_changed', 'Cette invitation au pilotage n’est plus disponible.');
 const veilIncompatible = () => new RequestError(409, 'shared_presentation_veil_incompatible', 'Tous les onglets du tableau doivent prendre en charge le voile.');
@@ -300,7 +300,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     }
     room.sharedPresentationBudget.attempts++;
     const frames = readDeck(boardId);
-    if (!frames.length) throw new RequestError(409, 'shared_presentation_empty', 'Incluez au moins un cadre racine dans la présentation.');
+    if (!frames.length) throw new RequestError(409, 'shared_presentation_empty', 'Incluez au moins une zone racine dans la présentation.');
     room.sharedPresentation = { id: randomUUID(), step: 0, index: 0, mode: 'frames', veiled: false, commentsOpen: false, host: client, scope, frames,
       byId: new Map(frames.map(frame => [frame.id, frame])) };
     publish(room, true);
@@ -313,7 +313,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     if (client.closed || client.accessRevoked || !client.presentationCommentPosting
       || !state?.host.presentationCommentPosting || room.privateRoundActive || !commentsAvailable(state)
       || id !== state.id || step !== state.step || frameId !== frame.id) {
-      throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Les commentaires du cadre sont indisponibles.');
+      throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Les commentaires de la zone sont indisponibles.');
     }
     return { state, frame };
   }
@@ -377,7 +377,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         const { enabled } = input;
         if (typeof enabled !== 'boolean') throw invalid('Ouverture des commentaires invalide.');
         if (!client.presentationComments || state.mode !== 'frames' || state.veiled || room.privateRoundActive) {
-          throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Les commentaires du cadre sont indisponibles.');
+          throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Les commentaires de la zone sont indisponibles.');
         }
         const frame = state.frames[state.index];
         if (!isLiveRootFrame(boardId, frame.id, frame.generation)) {
@@ -395,7 +395,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         if (!client.presentationVeil) throw veilIncompatible();
         if (veiled === state.veiled) return sendState(client, state);
         if (state.mode === 'canvas') {
-          throw new RequestError(409, 'shared_presentation_canvas_active', 'Revenez aux cadres avant de masquer la projection.');
+          throw new RequestError(409, 'shared_presentation_canvas_active', 'Revenez aux zones avant de masquer la projection.');
         }
         if (veiled) requireVeilCompatibility(room);
         state.veiled = veiled;
@@ -424,7 +424,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         return publish(room);
       }
       if (state.mode === 'canvas') {
-        throw new RequestError(409, 'shared_presentation_canvas_active', 'Revenez aux cadres avant de changer de cadre.');
+        throw new RequestError(409, 'shared_presentation_canvas_active', 'Revenez aux zones avant de changer de zone.');
       }
       const frameId = identifier(input.frameId);
       const frame = state.byId.get(frameId);

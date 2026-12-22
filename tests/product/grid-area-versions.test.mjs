@@ -9,7 +9,7 @@ const find = (snapshot, id) => snapshot.objects.find(object => object.id === id)
 const a = { id: 'a', type: 'sticky', text: 'Plan A', x: 10, y: 20, w: 90, h: 65 };
 const styledNote = { objectId: a.id, format: { version: 1, label: { basis: a.text, runs: [{ start: 0, end: 4, bold: true }] } } };
 const b = { id: 'b', type: 'sticky', text: 'Plan B', x: 120, y: 20, w: 100, h: 82 };
-const freeFrame = { id: 'legacy-frame', type: 'frame', text: 'Cadre libre', x: 0, y: 300, w: 320, h: 160 };
+const freeFrame = { id: 'legacy-frame', type: 'frame', text: 'Zone libre', x: 0, y: 300, w: 320, h: 160 };
 const freeNote = { id: 'legacy-note', type: 'sticky', text: '', x: 20, y: 320, w: 90, h: 65, frameParentId: freeFrame.id };
 const grid = { x: 300, y: 100, w: 320, text: 'Zone à restaurer', noteIds: [a.id, b.id] };
 
@@ -66,7 +66,7 @@ for (const kind of ['named', 'automatic']) {
     }
 
     const beforeGrid = await call(path);
-    const legacy = await capture('Cadre libre historique', beforeGrid);
+    const legacy = await capture('Zone libre historique', beforeGrid);
     await edit(source.id, beforeGrid, { id: 'grid', expected: null, next: grid });
     const captured = await call(path);
     const modern = await capture('Grille modifiable', captured);
@@ -98,7 +98,7 @@ for (const kind of ['named', 'automatic']) {
     const legacyPath = `${versions}/${legacy.id}`;
     const historical = await call(legacyPath);
     assert.deepEqual(historical.objects, beforeGrid.objects);
-    const { board: legacyCopy } = await call(legacyPath, { method: 'POST', status: 201, body: { name: 'Ancien cadre libre' } });
+    const { board: legacyCopy } = await call(legacyPath, { method: 'POST', status: 201, body: { name: 'Ancien zone libre' } });
     assert.deepEqual((await call(boardPath(legacyCopy.id))).objects, beforeGrid.objects);
     assert.deepEqual(await call(path), currentSource);
   });

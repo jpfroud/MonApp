@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { armTool, grantByApi, openBoardSearch, openFacilitation, registerByApi, setCanvasWheelMode, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const lockStatus = page => page.getByText('Navigation limitée au cadre du groupe.', { exact: true });
+const lockStatus = page => page.getByText('Navigation limitée à la zone du groupe.', { exact: true });
 const canvas = page => page.getByTestId('board-canvas');
 const dialog = page => page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
 
@@ -87,7 +87,7 @@ async function startLockedGroups(page, editorName, frames) {
   await openFacilitation(page, 'Groupes d’atelier');
   const host = dialog(page);
   for (const frame of frames) await host.getByRole('checkbox', { name: frame.text, exact: true }).check();
-  const lock = host.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true });
+  const lock = host.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true });
   await expect(lock).not.toBeChecked();
   await lock.check();
   await host.getByRole('combobox', { name: `Groupe de ${editorName}`, exact: true }).selectOption(frames[0].id);
@@ -286,7 +286,7 @@ test('compact Plan keeps the assigned camera scope when a result lies outside it
     const [assigned, outside] = frames;
     const inside = { id: randomUUID(), type: 'sticky', text: 'Repère du groupe', frameParentId: assigned.id,
       x: assigned.x + 250, y: assigned.y + 250, w: 200, h: 130 };
-    const created = await page.request.post('/api/boards/import', { data: { name: 'Recherche dans le cadre du groupe', objects: [...frames, inside] } });
+    const created = await page.request.post('/api/boards/import', { data: { name: 'Recherche dans la zone du groupe', objects: [...frames, inside] } });
     expect(created.status()).toBe(201);
     const { board } = await created.json();
     const wire = observeViews(editor, board.id);
@@ -303,13 +303,13 @@ test('compact Plan keeps the assigned camera scope when a result lies outside it
     await openBoardSearch(editor);
     const plan = editor.getByRole('complementary', { name: 'Rechercher', exact: true });
     const search = plan.getByRole('searchbox', { name: 'Rechercher un objet' });
-    await search.fill('cadre');
+    await search.fill('zone');
     await expect(button(plan, 'Sélectionner les résultats')).toHaveCount(0);
     await search.clear();
     const outgoing = wire.views.length;
     await button(plan, `Afficher ${outside.text} sur le canevas`).click();
     await expect(plan).toBeVisible();
-    await expect(editor.getByText('Cet objet est en dehors du cadre de votre groupe.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Cet objet est en dehors de la zone de votre groupe.', { exact: true })).toBeVisible();
 
     await button(plan, `Afficher ${inside.text} sur le canevas`).click();
     await expect(plan).toHaveCount(0);

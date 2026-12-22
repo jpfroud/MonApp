@@ -49,7 +49,7 @@ export function powerPointFixture({ external = false, strict = false, count = 2,
   add('ppt/notesSlides/notesSlide1.xml', `<p:notes ${ns}><p:cSld><p:spTree>${group}${text('Note hors scène', `<a:p>${run('TopazePapyrus, note de présentation ignorée.')}</a:p>`, transform(100000, 100000, 1500000, 200000), '<p:ph type="body"/>')}</p:spTree></p:cSld></p:notes>`);
   add('ppt/notesSlides/_rels/notesSlide1.xml.rels', relationships([['rId1', 'notesMaster', '../notesMasters/notesMaster1.xml'], ['rId2', 'slide', '../slides/slide2.xml']]));
   for (const index of order) {
-    const title = index === 2 ? 'Ordre &amp; décisions' : index === 1 ? null : `Cadre synthétique ${index}`;
+    const title = index === 2 ? 'Ordre &amp; décisions' : index === 1 ? null : `Zone synthétique ${index}`;
     const contents = index === 2
       ? text('Texte modifiable', `<a:p>${run('Décider')}${run(' ensemble')}<a:br/>${run('Première ligne.')}</a:p><a:p>${run('Seconde édition.')}</a:p>`, transform(914400, 1060000, 4100000, 1300000))
       : text('Titre modifiable', `<a:p>${run('Retours d’équipe')}</a:p>`, '', placeholder);

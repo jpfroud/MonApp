@@ -53,12 +53,12 @@ function verifyTls(url, ca) {
 }
 
 function scene() {
-  const root = { id: randomUUID(), type: 'frame', x: 20, y: 20, w: 640, h: 420, text: 'Cadre public · Cobalt' };
-  const child = { id: randomUUID(), type: 'frame', x: 56, y: 88, w: 250, h: 236, text: 'Sous-cadre autorisé', frameParentId: root.id };
+  const root = { id: randomUUID(), type: 'frame', x: 20, y: 20, w: 640, h: 420, text: 'Zone public · Cobalt' };
+  const child = { id: randomUUID(), type: 'frame', x: 56, y: 88, w: 250, h: 236, text: 'Sous-zone autorisé', frameParentId: root.id };
   const leaf = { id: randomUUID(), type: 'sticky', x: 84, y: 149, w: 145, h: 85, text: 'Contenu publié · Roitelet', frameParentId: child.id };
   const hidden = { id: randomUUID(), type: 'sticky', x: 350, y: 160, w: 120, h: 85, text: 'Note libre privée · Calcite' };
-  const sibling = { id: randomUUID(), type: 'frame', x: 760, y: 20, w: 540, h: 420, text: 'Cadre frère · Ambre' };
-  const siblingLeaf = { id: randomUUID(), type: 'sticky', x: 806, y: 150, w: 120, h: 80, text: 'Note du cadre frère · Opale', frameParentId: sibling.id };
+  const sibling = { id: randomUUID(), type: 'frame', x: 760, y: 20, w: 540, h: 420, text: 'Zone frère · Ambre' };
+  const siblingLeaf = { id: randomUUID(), type: 'sticky', x: 806, y: 150, w: 120, h: 80, text: 'Note de la zone frère · Opale', frameParentId: sibling.id };
   const crossing = { id: randomUUID(), type: 'connector', x: 157, y: 192, w: 709, h: 0,
     fromId: leaf.id, toId: siblingLeaf.id, text: 'Connecteur sortant · Quartz', frameParentId: root.id };
   const published = [root, child, leaf];
@@ -161,11 +161,11 @@ test('a scoped HTTPS iframe publishes the saved frame tree and withdraws access 
     const preview = owner.getByRole('dialog', { name: versionName, exact: true });
     await preview.getByText('Intégrer sur un site', { exact: true }).click();
     await preview.getByRole('textbox', { name: 'Origine du site', exact: true }).fill(partnerOrigin);
-    const scope = preview.getByRole('checkbox', { name: 'Publier uniquement ce cadre', exact: true });
+    const scope = preview.getByRole('checkbox', { name: 'Publier uniquement cette zone', exact: true });
     const create = button(preview, 'Créer la publication');
     await expect(scope).not.toBeChecked();
     await scope.check();
-    const select = preview.getByRole('combobox', { name: 'Cadre de la version', exact: true });
+    const select = preview.getByRole('combobox', { name: 'Zone de la version', exact: true });
     await expect(create).toBeDisabled();
     await expect(preview.getByRole('textbox', { name: 'Code d’intégration', exact: true })).toHaveCount(0);
     await select.selectOption(root.id);

@@ -40,7 +40,7 @@ test('a reader hears the kind counts and selected text within the active canvas 
     await expect(announcement).toHaveText('Aucun objet accessible sélectionné.');
     await canvas.press('Alt+Home');
     await canvas.press('Alt+KeyH');
-    await expect(announcement).toHaveText('Dans le cadre « Atelier Azur ».');
+    await expect(announcement).toHaveText('Dans la zone « Atelier Azur ».');
     await canvas.press('Alt+KeyI');
     await expect(announcement).toHaveText('1 objet accessible dans cette vue. Note (1).');
     await canvas.press('Alt+KeyD');

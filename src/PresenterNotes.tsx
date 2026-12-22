@@ -117,12 +117,12 @@ export default function PresenterNotes({ boardId, frameId, frameName, userId, dr
 
   return <form className="presenter-notes" onSubmit={save}>
     {frameName && <p className="presenter-notes-frame">{frameName}</p>}
-    <label>Notes privées du cadre<textarea rows={5} maxLength={2000} value={text} readOnly={!note || busy} onChange={event => edit(event.currentTarget.value)}/></label>
+    <label>Notes privées de la zone<textarea rows={5} maxLength={2000} value={text} readOnly={!note || busy} onChange={event => edit(event.currentTarget.value)}/></label>
     {!note && !error && <p role="status">Chargement des notes…</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {error && !note && <button type="button" className="text-button" onClick={() => setAttempt(current => current + 1)}>Réessayer</button>}
     {changed && <section className="presenter-notes-conflict" aria-label="Version enregistrée">
-      <p role="status">Les notes ou le cadre ont changé dans une autre session. Votre saisie est conservée.</p>
+      <p role="status">Les notes ou la zone ont changé dans une autre session. Votre saisie est conservée.</p>
       <blockquote>{note?.text ?? 'Aucune note enregistrée.'}</blockquote>
       <div className="button-row">
         <button type="button" className="button button-secondary" onClick={() => acceptCurrent(false)}>Charger les notes enregistrées</button>

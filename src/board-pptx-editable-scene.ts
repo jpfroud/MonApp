@@ -47,13 +47,13 @@ function shapeKind(object: BoardObject, richLabels: boolean, refuse: Refuse): Ed
     if (shape === 'rectangle') return 'rect';
     if (shape === 'ellipse' || shape === 'diamond' || shape === 'triangle') return shape;
   }
-  return refuse(object.type === 'frame' ? 'un sous-cadre est rattaché à ce cadre.'
+  return refuse(object.type === 'frame' ? 'une sous-zone est rattachée à cette zone.'
     : 'un objet rattaché n’est pas une forme compatible ni un texte natif.');
 }
 
 function verifyObject(object: BoardObject, linkedCopyIds: ReadonlySet<string>, refuse: Refuse) {
   if (object.stickySketch?.length) refuse('un post-it dessiné exige un export de présentation en image.');
-  if (linkedCopyIds.has(object.id)) refuse('le cadre contient une copie liée ou est lui-même une copie liée.');
+  if (linkedCopyIds.has(object.id)) refuse('la zone contient une copie liée ou est elle-même une copie liée.');
   if (isMindMapNode(object)) refuse('un nœud de carte mentale ne peut pas conserver ses relations.');
   if (object.groupId != null) refuse('un objet est groupé.');
   if ((object.rotation ?? 0) !== 0 || (object.opacity ?? 1) !== 1) refuse('une rotation ou une opacité n’est pas prise en charge.');
@@ -99,7 +99,7 @@ function projectShape(object: BoardObject, frame: BoardObject, linkedCopyIds: Re
   const stroke = strokeWidth === 0 ? null : normalizedColor(sticky ? stickyBorderInk(object) : object.stroke ?? object.color ?? '#8065e9', refuse);
   const border = stroke === null ? 0 : strokeWidth / 2;
   if (x < border || y < border || x + width + border > frame.w || y + height + border > frame.h) {
-    refuse('un objet rattaché dépasse les limites du cadre.');
+    refuse('un objet rattaché dépasse les limites de la zone.');
   }
   if (fill === null && stroke === null && blankText.test(text)) refuse('un objet rattaché est invisible.');
 
@@ -144,16 +144,16 @@ export function buildEditablePowerPointScene(
   if (formats && formats.size !== textFormats?.length) throw new Error('Un format de texte est présent plusieurs fois.');
   // Presentation inherits a permissive root fallback for legacy dangling parents.
   const frames = orderedPresentationFrames(objects.filter(object => object.frameParentId == null), sequence);
-  if (!frames.length) throw new Error('Aucun cadre principal inclus dans la présentation à exporter.');
-  if (frames.length > limits.slides) throw new Error('Réduisez la présentation à ' + limits.slides + ' cadres pour l’export PowerPoint modifiable.');
+  if (!frames.length) throw new Error('Aucune zone principale incluse dans la présentation à exporter.');
+  if (frames.length > limits.slides) throw new Error('Réduisez la présentation à ' + limits.slides + ' zones pour l’export PowerPoint modifiable.');
 
   let count = 0;
   return frames.map((frame, index) => {
-    const fallbackTitle = 'Cadre ' + (index + 1);
+    const fallbackTitle = 'Zone ' + (index + 1);
     const title = frame.text?.trim() || fallbackTitle;
     const label = forbiddenXmlText.test(title) || Array.from(title).length > titleLimit ? fallbackTitle : title;
     const refuse: Refuse = reason => {
-      throw new Error('Le cadre « ' + label + ' » ne peut pas être exporté en PowerPoint modifiable : ' + reason);
+      throw new Error('La zone « ' + label + ' » ne peut pas être exportée en PowerPoint modifiable : ' + reason);
     };
     if (label !== title) refuse('son titre est trop long ou contient un caractère incompatible.');
     verifyObject(frame, linkedCopyIds, refuse);
@@ -162,8 +162,8 @@ export function buildEditablePowerPointScene(
     }
     const branch = frameContentSelection(objects, [frame.id]);
     count += branch.length;
-    if (count > limits.objects) refuse('la présentation dépasse ' + limits.objects + ' objets, cadres compris.');
-    if (new Set(branch.map(object => object.id)).size !== branch.length) refuse('la hiérarchie du cadre est invalide.');
+    if (count > limits.objects) refuse('la présentation dépasse ' + limits.objects + ' objets, zones comprises.');
+    if (new Set(branch.map(object => object.id)).size !== branch.length) refuse('la hiérarchie de la zone est invalide.');
     const shapes = orderObjects(branch.filter(object => object.id !== frame.id))
       .map(object => projectShape(object, frame, linkedCopyIds, formats, refuse));
     return { title, width: frame.w, height: frame.h, shapes };

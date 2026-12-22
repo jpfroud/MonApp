@@ -7,7 +7,7 @@ import { parseTableText, tableToCsv, type TableRows } from './table';
 
 const typeLabels: Record<BoardObject['type'], string> = {
   sticky: 'Note', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Texte', pen: 'Tracé', line: 'Ligne',
-  arrow: 'Flèche', frame: 'Cadre', image: 'Image', connector: 'Connecteur', card: 'Carte',
+  arrow: 'Flèche', frame: 'Zone', image: 'Image', connector: 'Connecteur', card: 'Carte',
   table: 'Grille', code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo',
 };
 

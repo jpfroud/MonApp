@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { chooseContextCommand, grantByApi, openBoardSearch, openCommandPalette, registerByApi as registerApiOnly, registerByApi } from './support.mjs';
 
-const actionLabel = 'Regrouper dans un cadre';
+const actionLabel = 'Regrouper dans une zone';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const dialogOf = page => page.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
-const titleOf = dialog => dialog.getByRole('textbox', { name: 'Titre du cadre', exact: true });
-const previewOf = dialog => dialog.getByRole('region', { name: 'Aperçu du cadre', exact: true });
-const confirmOf = dialog => button(dialog, 'Créer le cadre');
+const titleOf = dialog => dialog.getByRole('textbox', { name: 'Titre de la zone', exact: true });
+const previewOf = dialog => dialog.getByRole('region', { name: 'Aperçu de la zone', exact: true });
+const confirmOf = dialog => button(dialog, 'Créer la zone');
 const canvasOf = page => page.getByTestId('board-canvas');
 const outlineOf = page => page.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
 const undoOf = page => button(page, 'Annuler (Ctrl+Z)');
@@ -153,7 +153,7 @@ test('an editor groups notes in one native frame, undoes and redoes it, and drag
     expect(preview).toMatchObject({ noteCount: 2, frame: { type: 'frame', text: name.trim() } });
     expect(preview.frame.id).toBe(preparation.request.requestId);
     await expect(previewOf(dialog).getByText(name.trim(), { exact: true })).toBeVisible();
-    await expect(previewOf(dialog).getByRole('heading', { name: 'Aperçu du cadre', exact: true })).toBeFocused();
+    await expect(previewOf(dialog).getByRole('heading', { name: 'Aperçu de la zone', exact: true })).toBeFocused();
     expect(await read(reader, board)).toEqual(original);
     expect(events).toEqual([]);
     await expect(outlineOf(reader).getByText(name.trim(), { exact: true })).toHaveCount(0);

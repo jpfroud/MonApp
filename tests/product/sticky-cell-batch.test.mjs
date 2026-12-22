@@ -66,11 +66,11 @@ test('spreadsheet limits independently cap rows, columns, filled cells, cell con
 
 test('the full spreadsheet bounds fit the active workshop frame or reject the lot', () => {
   const grid = spreadsheet('A\t\n\tB');
-  const frame = { id: 'cadre-tableur', x: 300, y: -400, w: 400, h: 350 };
+  const frame = { id: 'zone-tableur', x: 300, y: -400, w: 400, h: 350 };
   const location = { x: 1e8, y: -1e8 };
   const { bounds, objects } = stickyCellBatchPlacement(grid, location, '#fff1a5', frame);
   assert.ok(bounds.x >= frame.x && bounds.y >= frame.y && bounds.x + bounds.w <= frame.x + frame.w && bounds.y + bounds.h <= frame.y + frame.h);
   assert.ok(objects.every(note => note.frameParentId === frame.id));
-  assert.throws(() => stickyCellBatchPlacement(grid, location, '#fff1a5', { ...frame, w: 40 }), /cadre est trop petit/u);
+  assert.throws(() => stickyCellBatchPlacement(grid, location, '#fff1a5', { ...frame, w: 40 }), /zone est trop petite/u);
   assert.throws(() => stickyCellBatchPlacement(spreadsheet('\t'), location, '#fff1a5'), /au moins une cellule/u);
 });

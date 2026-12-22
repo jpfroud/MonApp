@@ -143,7 +143,7 @@ export function placeExternalBoardPaste(mode: ExternalPasteOption, center: Point
   const right = frame ? Math.min(limit, frame.x + frame.w - gap / 2) : limit;
   const bottom = frame ? Math.min(limit, frame.y + frame.h - gap / 2) : limit;
   const scale = Math.min(1, (right - left) / width, (bottom - top) / height);
-  if (scale < 0.5) throw new Error('Le cadre est trop petit pour ce collage. Choisissez un autre format ou répartissez les données.');
+  if (scale < 0.5) throw new Error('La zone est trop petite pour ce collage. Choisissez un autre format ou répartissez les données.');
   const w = width * scale, h = height * scale;
   const x = Math.max(left, Math.min(right - w, center.x - w / 2));
   const y = Math.max(top, Math.min(bottom - h, center.y - h / 2));

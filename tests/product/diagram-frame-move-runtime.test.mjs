@@ -7,7 +7,7 @@ import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } 
 import { createStore } from '../../server/store.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-const frame = { id: 'cadre', type: 'frame', x: 0, y: 0, w: 600, h: 400 };
+const frame = { id: 'zone', type: 'frame', x: 0, y: 0, w: 600, h: 400 };
 const otherFrame = { ...frame, id: 'autre-cadre', x: 800 };
 const shape = { id: 'ellipse', type: 'ellipse', x: 50, y: 60, w: 120, h: 80, frameParentId: frame.id };
 const other = { ...shape, id: 'rectangle', type: 'rect', x: 240 };
@@ -122,7 +122,7 @@ test('diagram moves adjust only the native position and replay one durable recei
 test('only the dedicated envelope can move a current directly attached shape', { timeout: 12_000 }, async t => {
   const grouped = { ...other, id: 'forme-groupee', groupId: 'groupe' };
   const mindMapRoot = { ...other, id: 'noeud-carte-mentale', mindMapParentId: null };
-  const nested = { ...frame, id: 'cadre-enfant', frameParentId: frame.id, x: 20, w: 300, h: 170 };
+  const nested = { ...frame, id: 'zone-enfant', frameParentId: frame.id, x: 20, w: 300, h: 170 };
   const descendant = { ...shape, id: 'forme-descendante', frameParentId: nested.id };
   const f = await fixture(t, [...objects, grouped, mindMapRoot, nested, descendant]);
   const [owner, writer, reader] = await Promise.all([f.open(), f.open(f.editor), f.open(f.reader)]);

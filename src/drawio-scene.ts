@@ -344,7 +344,7 @@ export async function readDrawioPages(index: Element, fileBytes: number, signal:
     if (cells > drawioImportLimits.cells) fail('Le dessin Draw.io contient trop de cellules.');
     const page = projectDrawioPage(model, title);
     objects += 1 + page.objects.length;
-    if (objects > drawioImportLimits.objects) fail('Un import Draw.io accepte jusqu’à 512 objets, cadres inclus.');
+    if (objects > drawioImportLimits.objects) fail('Un import Draw.io accepte jusqu’à 512 objets, zones incluses.');
     pages.push(page);
   }
   return positionPages(pages);

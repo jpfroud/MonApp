@@ -70,7 +70,7 @@ export function planNoteTagClusters(notes, options) {
   const grouped = groupByTag(notes);
   function reserve(prefix, key) {
     const id = `${prefix}-${createHash('sha256').update(JSON.stringify(key)).digest('hex')}`;
-    if (grouped.ids.has(id)) throw invalid('Les cadres, les notes et les copies doivent avoir des identifiants distincts.');
+    if (grouped.ids.has(id)) throw invalid('Les zones, les notes et les copies doivent avoir des identifiants distincts.');
     grouped.ids.add(id);
     return id;
   }

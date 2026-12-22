@@ -11,7 +11,7 @@ const green = '#087065';
 async function openRichBoard(page) {
   await registerByApi(page, 'Anne Exports visuels');
   const { user } = await (await page.request.get('/api/auth/me')).json();
-  const frame = { id: randomUUID(), type: 'frame', text: 'Cadre enrichi', x: -250, y: -170, w: 500, h: 340 };
+  const frame = { id: randomUUID(), type: 'frame', text: 'Zone enrichi', x: -250, y: -170, w: 500, h: 340 };
   const note = { id: randomUUID(), type: 'sticky', text: 'Équipe\nDécision', x: -215, y: -130, w: 200, h: 160, frameParentId: frame.id };
   const free = { id: randomUUID(), type: 'text', text: 'Résumé signé', x: 16, y: 30, w: 195, h: 110, frameParentId: frame.id };
   const outside = { id: randomUUID(), type: 'text', text: 'Note extérieure', x: 800, y: 0, w: 194, h: 105 };
@@ -28,7 +28,7 @@ async function openRichBoard(page) {
   await page.goto(`/?board=${board.id}#object=${frame.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const properties = await showObjectProperties(page, 'Exporter la zone');
-  await expect(button(properties, 'Exporter le cadre en JPEG')).toBeVisible();
+  await expect(button(properties, 'Exporter la zone en JPEG')).toBeVisible();
   return properties;
 }
 
@@ -125,13 +125,13 @@ test('board and selected frame SVG keep rich styles and lists without exporting 
   const full = await boardExport(page, 'Exporter en SVG');
   await assertRichSvg(page, full, true);
   await assertStandaloneFonts(browser, full);
-  await assertRichSvg(page, await download(page, button(properties, 'Exporter le cadre en SVG')), false);
+  await assertRichSvg(page, await download(page, button(properties, 'Exporter la zone en SVG')), false);
 });
 
 test('board and selected frame PDFs embed the rich ink in their actual JPEG pages', async ({ page }) => {
   const properties = await openRichBoard(page);
   const full = await pdfInk(page, await boardExport(page, 'Exporter en PDF'));
-  const frame = await pdfInk(page, await download(page, button(properties, 'Exporter les cadres sélectionnés en PDF')));
+  const frame = await pdfInk(page, await download(page, button(properties, 'Exporter les zones sélectionnées en PDF')));
   for (const result of [full, frame]) {
     expect(result.purple).toBeGreaterThan(200);
     expect(result.green).toBeGreaterThan(200);

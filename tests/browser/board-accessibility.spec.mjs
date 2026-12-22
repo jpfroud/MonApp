@@ -48,7 +48,7 @@ test('a reader can check supported findings, refresh a stale report and select a
     await button(dialog, 'Analyser le tableau').press('Enter');
     await expect(results.getByText('3 points à vérifier', { exact: true })).toBeVisible();
     await expect(results.getByText('Image sans description', { exact: true })).toHaveCount(1);
-    await expect(results.getByText('Cadre sans titre', { exact: true })).toHaveCount(1);
+    await expect(results.getByText('Zone sans titre', { exact: true })).toHaveCount(1);
     await expect(results.getByText('Contrastes non mesurés', { exact: true }).locator('..').locator('dd')).toHaveText('1');
     const contrast = results.getByRole('listitem').filter({ hasText: 'Contraste du texte insuffisant' });
     await expect(contrast.getByText(/Rapport estimé \d,\d+:1 · seuil 4,5:1/u)).toBeVisible();

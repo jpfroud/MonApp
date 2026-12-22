@@ -1377,11 +1377,11 @@ test('holding X magnifies only the hovered object without moving the reader came
 });
 
 test('duplicating a free frame alone keeps its appearance and leaves its child in the source', async ({ page }) => {
-  await registerByApi(page, 'Cadres de recette');
-  const frame = { id: randomUUID(), type: 'frame', x: -145, y: -120, w: 360, h: 230, text: 'Cadre libre',
+  await registerByApi(page, 'Zones de recette');
+  const frame = { id: randomUUID(), type: 'frame', x: -145, y: -120, w: 360, h: 230, text: 'Zone libre',
     stroke: '#345abc', fill: '#deedff', strokeWidth: 3, linePattern: 'dashed' };
-  const child = { ...rectangle('Contenu du cadre', -30), frameParentId: frame.id };
-  const boardId = await makeBoard(page, 'Copier le cadre sans le contenu', [frame, child]);
+  const child = { ...rectangle('Contenu de la zone', -30), frameParentId: frame.id };
+  const boardId = await makeBoard(page, 'Copier la zone sans le contenu', [frame, child]);
   const { canvas, view } = await openBoard(page, boardId);
   const before = await snapshot(page, boardId);
   await rightAt(canvas, view(), { x: frame.x + 1, y: frame.y + 105 });
@@ -1396,10 +1396,10 @@ test('duplicating a free frame alone keeps its appearance and leaves its child i
 });
 
 test('Alt+Shift drag places a free frame shell and Escape cancels the gesture', async ({ page }) => {
-  await registerByApi(page, 'Cadres au pointeur');
-  const frame = { id: randomUUID(), type: 'frame', x: -145, y: -120, w: 360, h: 230, text: 'Cadre libre',
+  await registerByApi(page, 'Zones au pointeur');
+  const frame = { id: randomUUID(), type: 'frame', x: -145, y: -120, w: 360, h: 230, text: 'Zone libre',
     stroke: '#345abc', fill: '#deedff', strokeWidth: 3, linePattern: 'dashed' };
-  const child = { ...rectangle('Contenu du cadre', -30), frameParentId: frame.id };
+  const child = { ...rectangle('Contenu de la zone', -30), frameParentId: frame.id };
   const boardId = await makeBoard(page, 'Déposer une copie vide', [frame, child]);
   const workshopStates = [];
   page.on('websocket', socket => {

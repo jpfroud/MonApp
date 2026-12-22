@@ -8,8 +8,8 @@ import { account, startServer, temporaryDatabase } from './support.mjs';
 const endpoint = '/api/boards/import-batch';
 const boardPath = id => `/api/boards/${id}`;
 const note = { id: 'same-note-id', type: 'sticky', x: -90, y: 60, w: 150, h: 94, text: 'Signal synthétique de recette' };
-const frame = { id: 'frame', type: 'frame', x: 0, y: 0, w: 450, h: 280, text: 'Cadre portable' };
-const nested = { ...note, x: 30, y: 55, text: 'Note rattachée au cadre', frameParentId: frame.id };
+const frame = { id: 'frame', type: 'frame', x: 0, y: 0, w: 450, h: 280, text: 'Zone portable' };
+const nested = { ...note, x: 30, y: 55, text: 'Note rattachée à la zone', frameParentId: frame.id };
 const inputs = [
   { name: 'Première scène', objects: [note] },
   { name: 'Deuxième scène', objects: [frame, nested] },

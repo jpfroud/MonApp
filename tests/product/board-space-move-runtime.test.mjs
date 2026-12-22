@@ -149,7 +149,7 @@ test('moving an organization board commits a fresh access plan atomically and pr
   ];
   let sceneRevision;
   for (const [index, { frameId }] of rooms.entries()) {
-    sceneRevision = await place({ id: frameId, type: 'frame', x: index * 840, y: 200, w: 700, h: 400, text: `Cadre ${index + 1}` });
+    sceneRevision = await place({ id: frameId, type: 'frame', x: index * 840, y: 200, w: 700, h: 400, text: `Zone ${index + 1}` });
   }
 
   const path = boardPath(board);

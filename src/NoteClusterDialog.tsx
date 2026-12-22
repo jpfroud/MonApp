@@ -58,11 +58,11 @@ const dimensions = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 const hexColor = /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/u;
 const importedColor = /^imported-[0-9a-f]{64}$/u;
 const explanations: Record<ClusterMode, (noteCount: number) => string> = {
-  manual: count => `Le cadre entourera les ${count} notes sélectionnées à leurs positions actuelles.`,
-  color: count => `Les ${count} notes sélectionnées seront déplacées dans un cadre par couleur.`,
-  tag: () => 'Une note ayant plusieurs étiquettes est déplacée dans un cadre et copiée dans les autres.',
+  manual: count => `La zone entourera les ${count} notes sélectionnées à leurs positions actuelles.`,
+  color: count => `Les ${count} notes sélectionnées seront déplacées dans une zone par couleur.`,
+  tag: () => 'Une note ayant plusieurs étiquettes est déplacée dans une zone et copiée dans les autres.',
   author: count => `Les ${count} notes sélectionnées seront réparties d’après leur auteur sur ce tableau.`,
-  keyword: () => 'L’aperçu propose des cadres d’après les termes partagés dans les notes sélectionnées.',
+  keyword: () => 'L’aperçu propose des zones d’après les termes partagés dans les notes sélectionnées.',
 };
 
 function errorDetails(error: unknown) {
@@ -208,12 +208,12 @@ function explainFailure(error: unknown, kind: Activity['kind'], mode: ClusterMod
       return 'Vous ne pouvez plus modifier le plan de présentation. Vérifiez vos droits avant de réessayer.';
     }
     if (code === 'parent_area_out_of_bounds') return 'Il manque de la place autour des objets. Laissez au moins 32 unités entre la sélection et chaque bord du canevas.';
-    if (code === 'object_locked') return 'Un objet est verrouillé. Vérifiez aussi le contenu des cadres.';
+    if (code === 'object_locked') return 'Un objet est verrouillé. Vérifiez aussi le contenu des zones.';
     if (code === 'parent_area_workshop') return 'Attendez la fin des sous-groupes ou de la présentation avant de créer une zone.';
     if (code === 'frame_drop_private_workshop') return 'Terminez la réflexion privée avant de créer une zone.';
-    if (code === 'area_selection_changed') return 'Les objets ou leurs cadres ont changé. Fermez la fenêtre et sélectionnez-les à nouveau.';
+    if (code === 'area_selection_changed') return 'Les objets ou leurs zones ont changé. Fermez la fenêtre et sélectionnez-les à nouveau.';
     if (addToOutline && status === 409) return 'Le plan ou la sélection a changé. Vérifiez les objets et prévisualisez à nouveau la zone.';
-    if (status === 409) return 'Les objets ou leurs cadres ont changé. Fermez la fenêtre et sélectionnez-les à nouveau.';
+    if (status === 409) return 'Les objets ou leurs zones ont changé. Fermez la fenêtre et sélectionnez-les à nouveau.';
     if (status === 400 && error instanceof Error) return error.message;
   }
   if (code === 'object_locked') return 'Une note est verrouillée. Déverrouillez-la ou choisissez d’autres notes, puis créez un nouvel aperçu.';
@@ -222,9 +222,9 @@ function explainFailure(error: unknown, kind: Activity['kind'], mode: ClusterMod
   if (status === 401 || status === 403 || status === 404) return 'Le regroupement n’est plus accessible. Rouvrez le tableau avec les droits d’édition.';
   if (mode !== 'manual') {
     if (status === 400 && error instanceof Error) return error.message;
-    return kind === 'preview' ? 'L’aperçu des cadres n’a pas pu être chargé. Réessayez.' : 'La création des cadres a été refusée. Prévisualisez de nouveau le regroupement.';
+    return kind === 'preview' ? 'L’aperçu des zones n’a pas pu être chargé. Réessayez.' : 'La création des zones a été refusée. Prévisualisez de nouveau le regroupement.';
   }
-  return kind === 'preview' ? 'L’aperçu du cadre n’a pas pu être chargé. Réessayez.' : 'La création du cadre a été refusée. Prévisualisez de nouveau le regroupement.';
+  return kind === 'preview' ? 'L’aperçu de la zone n’a pas pu être chargé. Réessayez.' : 'La création de la zone a été refusée. Prévisualisez de nouveau le regroupement.';
 }
 
 export default function NoteClusterDialog({ noteCount, initialMode = 'manual', parentArea, addToOutline, includesFrames, canEdit, onPreview, onApply, onColorPreview, onColorApply,
@@ -375,8 +375,8 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
   const authorPreview = review?.mode === 'author' ? review.preview : null;
   const keywordPreview = review?.mode === 'keyword' ? review.preview : null;
   const groupCount = review && review.mode !== 'manual' ? review.preview.groups.length : 1;
-  const confirmLabel = addToOutline ? 'Créer la zone et ajouter au plan' : parentArea ? 'Créer la zone' : groupCount === 1 ? 'Créer le cadre'
-    : tagPreview?.copies.length ? 'Créer les cadres et les copies' : 'Créer les cadres';
+  const confirmLabel = addToOutline ? 'Créer la zone et ajouter au plan' : parentArea ? 'Créer la zone' : groupCount === 1 ? 'Créer la zone'
+    : tagPreview?.copies.length ? 'Créer les zones et les copies' : 'Créer les zones';
   return <form className="stack-form note-cluster-dialog" onSubmit={event => { event.preventDefault(); void makePreview(); }}>
     {!parentArea && <label>Répartition des notes
       <select ref={modeInput} value={mode} disabled={pending !== null || uncertain} onChange={event => {
@@ -387,7 +387,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
         setPrepared(null);
         setIssue('');
       }}>
-        <option value="manual">Dans un seul cadre</option>
+        <option value="manual">Dans une seule zone</option>
         <option value="color">Par couleur</option>
         <option value="tag">Par étiquette</option>
         <option value="author">Par auteur</option>
@@ -398,7 +398,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       ? `La zone entourera les ${noteCount} objets sélectionnés sans les déplacer.`
       : explanations[mode](noteCount)}</p>
     {addToOutline && <p className="field-hint">La nouvelle zone sera ajoutée à la fin du plan de présentation.</p>}
-    {parentArea && includesFrames && <p className="field-hint">Les cadres inclus conservent leur contenu. Ils ne seront plus des pages indépendantes du plan de présentation.</p>}
+    {parentArea && includesFrames && <p className="field-hint">Les zones incluses conservent leur contenu. Elles ne seront plus des pages indépendantes du plan de présentation.</p>}
     {mode === 'author' && <div className="note-author-options">
       <label className="note-author-publish">
         <input type="checkbox" checked={publishNames} disabled={pending !== null || uncertain} aria-describedby={publishNamesHint}
@@ -411,7 +411,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       </label>
       <p id={publishNamesHint} className="field-hint">Les noms inscrits dans les titres seront visibles dans les exports et les vues de lecture.</p>
     </div>}
-    {mode === 'manual' && <label htmlFor={titleField}>{parentArea ? 'Titre de la zone' : 'Titre du cadre'}
+    {mode === 'manual' && <label htmlFor={titleField}>Titre de la zone
       <input ref={titleInput} id={titleField} autoFocus required maxLength={titleLimit} value={title} readOnly={pending !== null || uncertain} onChange={event => {
         setTitle(event.currentTarget.value);
         setPrepared(null);
@@ -419,7 +419,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       }}/>
     </label>}
     {review?.mode === 'manual' && <section className="note-cluster-preview" aria-labelledby={previewHeadingId}>
-      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>{parentArea ? 'Aperçu de la zone' : 'Aperçu du cadre'}</h3>
+      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu de la zone</h3>
       <strong>{review.preview.frame.text || review.input.title}</strong>
       <dl>
         <div><dt>{parentArea ? 'Objets à rattacher' : 'Notes à rattacher'}</dt><dd>{review.preview.noteCount}</dd></div>
@@ -434,7 +434,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       </>}
     </section>}
     {mode === 'color' && colorGroups.length > 0 && <section className="note-cluster-preview note-color-preview" aria-labelledby={previewHeadingId}>
-      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu des cadres</h3>
+      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu des zones</h3>
       {prepared?.mode === 'color' && <ClusterLayout frames={prepared.preview.groups.map(group => group.frame)} notes={prepared.preview.notes}/>}
       <ul className="note-color-groups" role="list">
         {colorGroups.map(({ color, frame, noteCount: count }, index) => <li key={color}>
@@ -454,7 +454,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
         disabled={pending !== null || uncertain || !canEdit} onClick={() => void makePreview(true)}>Recalculer les couleurs</button>}
     </section>}
     {tagPreview && <section className="note-cluster-preview note-tag-preview" aria-labelledby={previewHeadingId}>
-      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu des cadres par étiquette</h3>
+      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu des zones par étiquette</h3>
       <ClusterLayout frames={tagPreview.groups.map(group => group.frame)} notes={[...tagPreview.notes, ...tagPreview.copies]}/>
       <dl>
         <div><dt><span aria-hidden="true" className="note-cluster-legend"/>Notes d’origine déplacées</dt><dd>{tagPreview.notes.length}</dd></div>
@@ -469,7 +469,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       </ul>
     </section>}
     {authorPreview && <section className="note-cluster-preview note-author-preview" aria-labelledby={previewHeadingId}>
-      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu des cadres par auteur</h3>
+      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu des zones par auteur</h3>
       <ClusterLayout frames={authorPreview.groups.map(group => group.frame)} notes={authorPreview.notes}/>
       <ul className="note-author-groups" role="list">
         {authorPreview.groups.map(({ kind, displayName, frame, noteCount: count }, index) => {
@@ -484,7 +484,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       </ul>
     </section>}
     {keywordPreview && <section className="note-cluster-preview note-keyword-preview" aria-labelledby={previewHeadingId}>
-      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu des cadres par mots-clés</h3>
+      <h3 id={previewHeadingId} ref={previewHeading} tabIndex={-1}>Aperçu des zones par mots-clés</h3>
       <ClusterLayout frames={keywordPreview.groups.map(group => group.frame)} notes={keywordPreview.notes}/>
       <ul className="note-keyword-groups" role="list">
         {keywordPreview.groups.map(({ keyword, frame, noteCount: count }) => <li className="note-keyword-group" key={frame.id}>
@@ -494,7 +494,7 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
       </ul>
     </section>}
     {pending && <p role="status" className="field-hint">{pending === 'preview' ? 'Calcul de l’aperçu…'
-      : mode === 'manual' ? 'Création du cadre en cours…' : 'Création des cadres en cours…'}</p>}
+      : mode === 'manual' ? 'Création de la zone en cours…' : 'Création des zones en cours…'}</p>}
     {!canEdit && <p role="status" className="field-hint">Le regroupement attend que le tableau soit disponible en édition.</p>}
     {issue && <p className="form-error" role="alert">{issue}</p>}
     <div className="dialog-actions">

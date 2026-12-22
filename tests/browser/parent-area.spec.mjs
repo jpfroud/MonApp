@@ -50,7 +50,7 @@ async function begin(page) {
   return form;
 }
 
-test('entourer plusieurs objets et un cadre sans déplacer le contenu, annuler, rétablir et rouvrir', async ({ page, browser, baseURL }) => {
+test('entourer plusieurs objets et une zone sans déplacer le contenu, annuler, rétablir et rouvrir', async ({ page, browser, baseURL }) => {
   const other = await browser.newContext({ baseURL });
   try {
     const peer = await other.newPage();
@@ -142,12 +142,12 @@ test('un enfant déplacé par un collègue pendant l’aperçu protège toute la
     const edited = await scene();
     expect(edited.objects.find(item => item.id === note.id)).toMatchObject({ frameParentId: frame.id, x: note.x + 24 });
     await button(form, 'Créer la zone').click();
-    await expect(form).toContainText('Les objets ou leurs cadres ont changé');
+    await expect(form).toContainText('Les objets ou leurs zones ont changé');
     expect(await scene()).toEqual(edited);
   } finally { await other.close(); }
 });
 
-test('le clic droit offre aussi le cadre unique pour deux objets autonomes sans cadre préexistant', async ({ page }) => {
+test('le clic droit offre aussi la zone unique pour deux objets autonomes sans zone préexistant', async ({ page }) => {
   const { rect, title, scene } = await fixture(page);
   const surface = canvas(page);
   const point = async obj => surface.evaluate((node, object) => ({
@@ -195,7 +195,7 @@ test('un retrait reçu avant l’aperçu ne peut pas exclure en silence un enfan
     const edited = await scene();
     expect(edited.objects.find(item => item.id === note.id).frameParentId).toBeNull();
     await button(form, 'Prévisualiser la zone').click();
-    await expect(form).toContainText('Les objets ou leurs cadres ont changé');
+    await expect(form).toContainText('Les objets ou leurs zones ont changé');
     await expect(button(form, 'Créer la zone')).toHaveCount(0);
     expect(await scene()).toEqual(edited);
   } finally { await other.close(); }

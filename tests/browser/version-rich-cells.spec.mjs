@@ -23,7 +23,7 @@ test('a private version shows and compares confirmed cell styles, then restores 
   const label = { basis: cellName, runs: [{ start: 0, end: cellName.length, color: '#321675' }] };
   const table = { id: randomUUID(), type: 'table', x: 30, y: 80, w: 440, h: 220,
     text: serializeTableText([['Sujet', 'Points'], [cellName, '12']]) };
-  const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de contrôle', x: 0, y: 0, w: 480, h: 350 };
+  const frame = { id: randomUUID(), type: 'frame', text: 'Zone de contrôle', x: 0, y: 0, w: 480, h: 350 };
   const seeded = await page.request.post('/api/boards/import', {
     headers: { ...pins, 'X-MonApp-Native-Archive-Cell-Formats': '1' },
     data: { format: 'canevif-board', version: 2, name: 'Cellules historiques', scene: {

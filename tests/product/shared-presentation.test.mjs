@@ -28,7 +28,7 @@ async function fixture(t) {
   const middle = frame('Milieu', 600);
   const last = frame('Dernier', 1200);
   const omitted = frame('Hors du parcours', 1800);
-  const child = frame('Cadre imbriqué', 30, { y: 30, w: 150, h: 110, frameParentId: first.id });
+  const child = frame('Zone imbriquée', 30, { y: 30, w: 150, h: 110, frameParentId: first.id });
   const objects = [middle, child, omitted, first, last];
   const sequence = [first, child, omitted, middle, last].map(({ id }) => ({ id, omitted: id === omitted.id }));
 

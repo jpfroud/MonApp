@@ -633,7 +633,7 @@ test('only the owner manages the protected lock and rereads it after a conflict 
     ]);
     const { user: owner } = await (await page.request.get('/api/auth/me')).json();
     const note = { id: randomUUID(), type: 'sticky', text: 'Note de l’atelier', x: 60, y: 120, w: 175, h: 90 };
-    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de l’atelier', x: 300, y: 50, w: 360, h: 260 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Zone de l’atelier', x: 300, y: 50, w: 360, h: 260 };
     const framed = { ...note, id: randomUUID(), text: 'Note rattachée', x: 360, frameParentId: frame.id };
     const imported = await page.request.post('/api/boards/import', {
       data: { name: 'Verrouillage de l’atelier', objects: [note, frame, framed] },
@@ -997,7 +997,7 @@ test('a facilitator can protect standalone text and ellipses across both editors
     ]);
     const text = { id: randomUUID(), type: 'text', text: 'Consigne de l’atelier', x: 70, y: 120, w: 175, h: 90 };
     const ellipse = { id: randomUUID(), type: 'ellipse', x: 330, y: 120, w: 175, h: 90 };
-    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de l’atelier', x: 600, y: 50, w: 360, h: 260 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Zone de l’atelier', x: 600, y: 50, w: 360, h: 260 };
     const framed = { ...text, id: randomUUID(), text: 'Consigne rattachée', x: 660, frameParentId: frame.id };
     const imported = await page.request.post('/api/boards/import', {
       data: { name: 'Verrous des formes de l’atelier', objects: [text, ellipse, frame, framed] },

@@ -37,7 +37,7 @@ test('a live deck follows its saved order and omits pages from PDF while JSON pr
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await expect(viewer.locator('#connection-status')).toContainText('En direct');
     await viewer.locator('#present-board').click();
-    const active = viewer.getByRole('combobox', { name: 'Cadre présenté', exact: true });
+    const active = viewer.getByRole('combobox', { name: 'Zone présentée', exact: true });
     await expect(active).toHaveValue(first.id);
 
     const order = await openSequence(page);

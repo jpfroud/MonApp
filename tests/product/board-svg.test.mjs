@@ -72,13 +72,13 @@ test('SVG bounds include the full scene and preserve an empty viewport', async (
 test('SVG draws the frame first, then layers, keeping shape geometry and styles', async () => {
   const svg = await renderBoardSvg([
     object('card', 'front', { text: 'Carte supérieure', layer: 4 }),
-    object('frame', 'frame', { text: 'Cadre', layer: 100, fontSize: 66 }),
+    object('frame', 'frame', { text: 'Zone', layer: 100, fontSize: 66 }),
     object('rect', 'star', { x: 80, y: -50, w: 100, h: 200, shape: 'star', strokeWidth: 4, fill: '#abccdd', stroke: '#155756', opacity: 0.5, layer: -2 }),
     object('ellipse', 'circle', { w: 80, h: 40, fill: 'rgb(10, 20, 30)' }),
     object('sticky', 'sticky', { text: 'Note jaune', fill: '#fff1a5', layer: 1 }),
   ]).text();
   assert.match(svg, /viewBox="-32 -125 264 307"/);
-  assert.ok(svg.indexOf('Cadre</tspan>') < svg.indexOf('<polygon'));
+  assert.ok(svg.indexOf('Zone</tspan>') < svg.indexOf('<polygon'));
   assert.ok(svg.indexOf('<polygon') < svg.indexOf('<ellipse'));
   assert.ok(svg.indexOf('Note jaune</tspan>') < svg.indexOf('Carte supérieure</tspan>'));
   assert.match(svg, /<g opacity="0\.5"><polygon points="130,-50 142,18 180,26 152,74 162,150 130,108 98,150 108,74 80,26 118,18" fill="#abccdd" stroke="#155756" stroke-width="4"/);

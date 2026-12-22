@@ -88,14 +88,14 @@ function nameGroups(groups, publishNames) {
 export function planNoteAuthorClusters(notes, attributions, options) {
   const { requestId: inputId, publishNames = false } = requireRecord(options);
   const requestId = identifier(inputId);
-  if (typeof publishNames !== 'boolean') throw invalid('Indiquez explicitement si les noms doivent figurer dans les cadres.');
+  if (typeof publishNames !== 'boolean') throw invalid('Indiquez explicitement si les noms doivent figurer dans les zones.');
   const classified = collectAuthors(notes, attributions);
   const groups = [];
   const placed = [];
   const layouts = placeClusterFrames(nameGroups(classified.groups, publishNames), ({ ordinal }) => {
     const identity = createHash('sha256').update(JSON.stringify([requestId, ordinal])).digest('hex');
     const id = `author-cluster-${identity}`;
-    if (classified.ids.has(id)) throw invalid('Le cadre et les notes doivent avoir des identifiants distincts.');
+    if (classified.ids.has(id)) throw invalid('La zone et les notes doivent avoir des identifiants distincts.');
     return id;
   }, ({ title }) => title);
   for (const { frame, group, placements } of layouts) {

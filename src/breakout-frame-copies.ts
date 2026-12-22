@@ -59,7 +59,7 @@ function groupGrid(scene: Extents, contents: Extents, count: number) {
 
 function groupTitle(title: string | undefined, number: number) {
   const suffix = ` · Groupe ${number}`;
-  const source = title?.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/gu, ' ').trim() || 'Cadre';
+  const source = title?.replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/gu, ' ').trim() || 'Zone';
   return source.slice(0, maxTitleLength - suffix.length).replace(/[\ud800-\udbff]$/u, '').trimEnd() + suffix;
 }
 
@@ -73,18 +73,18 @@ export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId
   const indexed = new Map(scene.map(object => [object.id, object]));
   const source = indexed.get(sourceId);
   if (source?.type !== 'frame' || source.frameParentId != null) {
-    throw new Error('Sélectionnez un cadre principal du tableau pour créer les groupes.');
+    throw new Error('Sélectionnez une zone principale du tableau pour créer les groupes.');
   }
 
   const branch = frameContentSelection(scene, [source.id]);
   const allowed = Math.min(maxGroups, Math.floor(maxObjects / branch.length));
   if (count > allowed) {
-    const guidance = allowed < 2 ? 'Allégez le contenu du cadre avant de le copier.' : `Choisissez au plus ${allowed} groupes pour ce cadre.`;
-    throw new Error(`La création de groupes accepte au plus ${maxObjects} objets, cadres compris. ${guidance}`);
+    const guidance = allowed < 2 ? 'Allégez le contenu de la zone avant de le copier.' : `Choisissez au plus ${allowed} groupes pour cette zone.`;
+    throw new Error(`La création de groupes accepte au plus ${maxObjects} objets, zones comprises. ${guidance}`);
   }
   const detached = detachExternalLinks(branch, id => indexed.get(id));
   if (detached.some(object => object.w > dimensionLimit || object.h > dimensionLimit)) {
-    throw new Error('Une copie dépasserait la taille autorisée. Rapprochez les extrémités des connexions longues du cadre.');
+    throw new Error('Une copie dépasserait la taille autorisée. Rapprochez les extrémités des connexions longues de la zone.');
   }
   const raw = extents(detached);
   const footprint = extents(detached, new Map(detached.map(object => [object.id, object])));

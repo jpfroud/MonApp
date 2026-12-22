@@ -48,7 +48,7 @@ test('shared outline focus attests one native note without widening legacy state
   const [owner, editor, reader] = await Promise.all(['Lou Origine', 'Jo Édition', 'Ari Lecture'].map(name => account(app.url, name)));
   const call = (actor, path, method = 'GET', body) => request(app.url, path,
     { cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id } });
-  const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de référence', x: -610, y: 120, w: 440, h: 270 };
+  const frame = { id: randomUUID(), type: 'frame', text: 'Zone de référence', x: -610, y: 120, w: 440, h: 270 };
   const note = { id: randomUUID(), type: 'sticky', text: 'Cap indigo', x: 120, y: 60, w: 162, h: 110,
     stickySketch: [[[180, 680], [810, 410]]], linkUrl: 'https://example.test/plan-prive' };
   const unpinned = { ...note, id: randomUUID(), text: 'Sans repère', x: 360 };

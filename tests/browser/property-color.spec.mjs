@@ -100,7 +100,7 @@ test('changing and undoing a shape fill preserves its implicit or inherited outl
       return Reflect.apply(stroke, this, args);
     };
   });
-  const rectangle = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Cadre horaire', x: -120, y: -70, w: 160, h: 110, strokeWidth: 6 };
+  const rectangle = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Zone horaire', x: -120, y: -70, w: 160, h: 110, strokeWidth: 6 };
   const ellipse = { ...rectangle, id: randomUUID(), type: 'ellipse', shape: 'ellipse', text: 'Décision', x: 180, strokeWidth: 7, color: '#157a6e' };
   const boardId = await importBoard(page, [rectangle, ellipse]);
   await openBoard(page, boardId);
@@ -383,7 +383,7 @@ test.describe('touch', () => {
   });
 
   test('a narrow Properties palette changes the rectangle and ellipse and leaves custom fill available', async ({ page }) => {
-    const rectangle = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Cadre horaire', x: -120, y: -70, w: 160, h: 110, fill: '#cbdcfa' };
+    const rectangle = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Zone horaire', x: -120, y: -70, w: 160, h: 110, fill: '#cbdcfa' };
     const ellipse = { ...rectangle, id: randomUUID(), type: 'ellipse', shape: 'ellipse', text: 'Décision', x: 180, fill: '#e1ecb3' };
     const boardId = await importBoard(page, [rectangle, ellipse]);
     await openBoard(page, boardId);

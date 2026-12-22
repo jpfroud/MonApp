@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildBreakoutFrameCopies } from '../../src/breakout-frame-copies.ts';
 
-const root = { id: 'source', type: 'frame', x: 12, y: 24, w: 400, h: 300, text: 'Cadre de travail' };
-const nested = { id: 'nested', type: 'frame', x: 30, y: 70, w: 200, h: 180, text: 'Sous-cadre', frameParentId: root.id };
+const root = { id: 'source', type: 'frame', x: 12, y: 24, w: 400, h: 300, text: 'Zone de travail' };
+const nested = { id: 'nested', type: 'frame', x: 30, y: 70, w: 200, h: 180, text: 'Sous-zone', frameParentId: root.id };
 const left = { id: 'left', type: 'sticky', x: 50, y: 100, w: 50, h: 45, text: 'Début', frameParentId: nested.id, groupId: 'shared' };
 const right = { ...left, id: 'right', x: 190, text: 'Fin', locked: true };
 const outside = { ...left, id: 'outside', x: 1300, text: 'Reste ici', frameParentId: null };
@@ -86,8 +86,8 @@ test('placement is deterministic and switches to available space at the world bo
 });
 
 test('rejects missing and nested sources and bounds the complete atomic object count', () => {
-  assert.throws(() => buildBreakoutFrameCopies([root, nested], 'missing', 2), /cadre principal/u);
-  assert.throws(() => buildBreakoutFrameCopies([root, nested], nested.id, 2), /cadre principal/u);
+  assert.throws(() => buildBreakoutFrameCopies([root, nested], 'missing', 2), /zone principale/u);
+  assert.throws(() => buildBreakoutFrameCopies([root, nested], nested.id, 2), /zone principale/u);
   for (const count of [0, 1, 2.5, 101, Infinity]) {
     assert.throws(() => buildBreakoutFrameCopies([root], root.id, count), /entre 2 et 100/u);
   }

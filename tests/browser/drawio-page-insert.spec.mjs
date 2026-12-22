@@ -192,7 +192,7 @@ test('workshop Draw.io insertion nests a page, then rolls back a full branch wit
     const editor = await editorContext.newPage();
     const editorName = 'Lina Atelier';
     const [, email] = await Promise.all([registerByApi(page, 'Nora Atelier'), registerByApi(editor, editorName)]);
-    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 900, h: 600, text: 'Cadre de livraison' };
+    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 900, h: 600, text: 'Zone de livraison' };
     const other = { id: randomUUID(), type: 'frame', x: 1400, y: 120, w: 530, h: 380, text: 'Groupe voisin' };
     const members = Array.from({ length: 589 }, (_, index) => ({ id: randomUUID(), type: 'sticky', text: `Note ${index + 1}`,
       x: 150 + index % 30 * 28, y: 200 + Math.floor(index / 30) * 28, w: 24, h: 24, frameParentId: assigned.id }));
@@ -204,15 +204,15 @@ test('workshop Draw.io insertion nests a page, then rolls back a full branch wit
     await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of [assigned, other]) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
-    await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
     await groups.getByRole('combobox', { name: 'Groupe de ' + editorName, exact: true }).selectOption(assigned.id);
     await button(groups, 'Démarrer les groupes').click();
-    await expect(editor.getByText('Navigation limitée au cadre du groupe.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
 
     await showDialog(editor);
     await fileInput(editor).setInputFiles(sourceFile(drawioPage(cell('too-wide', 'Trop large', 1_100))));
     await submit(editor).click();
-    await expect(dialog(editor).getByRole('alert')).toContainText('cadre d’atelier déverrouillé');
+    await expect(dialog(editor).getByRole('alert')).toContainText('zone d’atelier déverrouillée');
     expect(writes).toHaveLength(0);
     expect((await snapshot(page, id)).revision).toBe(0);
 

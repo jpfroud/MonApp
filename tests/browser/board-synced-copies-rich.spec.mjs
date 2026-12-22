@@ -261,7 +261,7 @@ test('format-only changes paint linked labels, frame grid lists and direct grid 
   let writer;
   try {
     const shape = { id: randomUUID(), type: 'ellipse', text: 'Repère', x: -340, y: -120, w: 230, h: 150, textColor: '#283057', fontSize: 20 };
-    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre', x: 20, y: -120, w: 340, h: 360 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Zone', x: 20, y: -120, w: 340, h: 360 };
     const inner = { id: randomUUID(), type: 'sticky', text: 'Décision', x: 68, y: -62, w: 200, h: 128,
       frameParentId: frame.id, textColor: '#283057', fontSize: 22 };
     const lines = ['Préparer', 'Relire'];
@@ -389,7 +389,7 @@ test('painted links in a linked grid and inside a linked frame revalidate their 
   const context = await browser.newContext({ baseURL, viewport: { width: 1390, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
   const externalRequests = [];
   const destinationServer = createServer((request, response) => {
-    if (['/grille-liee', '/cadre-lie'].includes(request.url)) externalRequests.push({ path: request.url, referer: request.headers.referer });
+    if (['/grille-liee', '/zone-lie'].includes(request.url)) externalRequests.push({ path: request.url, referer: request.headers.referer });
     response.writeHead(200, { 'Content-Type': 'text/html' });
     response.end('<!doctype html><title>Destination de recette</title>');
   });
@@ -398,12 +398,12 @@ test('painted links in a linked grid and inside a linked frame revalidate their 
     destinationServer.listen(0, '127.0.0.1');
     await once(destinationServer, 'listening');
     const labels = ['GuideDirect', 'GuideCadre'];
-    const destinations = ['/grille-liee', '/cadre-lie'].map(path => `http://127.0.0.1:${destinationServer.address().port}${path}`);
+    const destinations = ['/grille-liee', '/zone-lie'].map(path => `http://127.0.0.1:${destinationServer.address().port}${path}`);
     await context.addInitScript(observeLinkedCellPoints, labels);
     const reader = await context.newPage();
     const [, email] = await Promise.all([registerByApi(owner, 'Autrice des liens'), registerByApi(reader, 'Lectrice des liens')]);
     const { user } = await json(await owner.request.get('/api/auth/me'));
-    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre source', x: 30, y: -160, w: 340, h: 320 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Zone source', x: 30, y: -160, w: 340, h: 320 };
     const direct = { id: randomUUID(), type: 'table', text: serializeTableText([['Ressource'], [labels[0]]]), x: -380, y: -160, w: 280, h: 140, fontSize: 22 };
     const nested = { ...direct, id: randomUUID(), text: serializeTableText([['Ressource'], [labels[1]]]), x: 60, y: -100, frameParentId: frame.id };
     const { board: source } = await json(await owner.request.post('/api/boards/import', { data: { name: 'Source des liens', objects: [frame, direct, nested] } }), 201);

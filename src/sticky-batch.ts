@@ -40,7 +40,7 @@ export function stickyCellBatchPlacement({ rows, columns, cells }: StickyCellLay
   const right = frame ? Math.min(limit, frame.x + frame.w) - gap / 2 : limit;
   const bottom = frame ? Math.min(limit, frame.y + frame.h) - gap / 2 : limit;
   const scale = Math.min(1, (right - left) / widthAtFullSize, (bottom - top) / heightAtFullSize);
-  if (scale < 0.5) throw new Error('Le cadre est trop petit pour ce lot. Répartissez la saisie en plusieurs lots.');
+  if (scale < 0.5) throw new Error('La zone est trop petite pour ce lot. Répartissez la saisie en plusieurs lots.');
   const w = widthAtFullSize * scale;
   const h = heightAtFullSize * scale;
   const x = Math.max(left, Math.min(right - w, center.x - w / 2));

@@ -41,7 +41,7 @@ function Icon({ name }: { name: keyof typeof icons }) {
 }
 
 function frameLabel(frame: BoardObject, index: number) {
-  return frame.text?.trim().replace(/\s+/g, ' ') || `Cadre ${index + 1}`;
+  return frame.text?.trim().replace(/\s+/g, ' ') || `Zone ${index + 1}`;
 }
 
 function frameForKey(frames: BoardObject[], current: string, key: string) {
@@ -224,14 +224,14 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
   return (
     <div className="presentation" ref={controls} role="region" aria-label="Commandes de présentation" tabIndex={-1}>
       <p className="presentation__announcement" role="status" aria-live="polite">
-        {veiled ? 'Projection en pause.' : active ? `Cadre ${position + 1} sur ${frameCount} · ${frameLabel(active, position)}` : shared ? 'Chargement du cadre…' : 'Aucun cadre à présenter.'}
+        {veiled ? 'Projection en pause.' : active ? `Zone ${position + 1} sur ${frameCount} · ${frameLabel(active, position)}` : shared ? 'Chargement de la zone…' : 'Aucune zone à présenter.'}
       </p>
       {!veiled && notesOpen && active && renderNotes && <section ref={notesPanel} className="presentation__notes" aria-label="Notes du présentateur" tabIndex={-1}
         onFocusCapture={event => { if (event.target instanceof HTMLElement) lastNotesFocus.current = event.target; }}>
         {renderNotes(active)}
       </section>}
       {commentsOpen && comments && <section ref={commentsPanel} className="presentation__comments"
-        aria-label="Commentaires du cadre" tabIndex={-1}
+        aria-label="Commentaires de la zone" tabIndex={-1}
         onFocusCapture={event => { if (event.target instanceof HTMLElement) lastCommentsFocus.current = event.target; }}>
         {comments.render()}
       </section>}
@@ -241,17 +241,17 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
         <Suspense fallback={null}><PresentationQuiz key={quizKey} {...quiz} frames={frames}/></Suspense>
       </div>}
       <div className="presentation__controls">
-        <button className="presentation__button" type="button" title="Cadre précédent (←)" aria-label="Cadre précédent" disabled={!canNavigate || !active || activeIndex === 0} onClick={() => chooseFrame(frames[activeIndex - 1].id)}><Icon name="previous"/></button>
+        <button className="presentation__button" type="button" title="Zone précédente (←)" aria-label="Zone précédente" disabled={!canNavigate || !active || activeIndex === 0} onClick={() => chooseFrame(frames[activeIndex - 1].id)}><Icon name="previous"/></button>
         {active ? (
-          <select className="presentation__select" ref={selection} value={active.id} aria-label="Cadre présenté" disabled={!canNavigate} onChange={event => chooseFrame(event.target.value)}>
+          <select className="presentation__select" ref={selection} value={active.id} aria-label="Zone présentée" disabled={!canNavigate} onChange={event => chooseFrame(event.target.value)}>
             {frames.map((frame, index) => {
               const frameIndex = canNavigate ? index : position;
-              return <option key={frame.id} value={frame.id}>{veiled ? `Cadre ${frameIndex + 1}` : frameLabel(frame, frameIndex)}</option>;
+              return <option key={frame.id} value={frame.id}>{veiled ? `Zone ${frameIndex + 1}` : frameLabel(frame, frameIndex)}</option>;
             })}
           </select>
-        ) : <span className="presentation__empty">Aucun cadre</span>}
+        ) : <span className="presentation__empty">Aucune zone</span>}
         {active && <span className="presentation__count" aria-hidden="true">{position + 1} / {frameCount}</span>}
-        <button className="presentation__button" type="button" title="Cadre suivant (→)" aria-label="Cadre suivant" disabled={!canNavigate || !active || activeIndex >= frames.length - 1} onClick={() => chooseFrame(frames[activeIndex + 1].id)}><Icon name="next"/></button>
+        <button className="presentation__button" type="button" title="Zone suivante (→)" aria-label="Zone suivante" disabled={!canNavigate || !active || activeIndex >= frames.length - 1} onClick={() => chooseFrame(frames[activeIndex + 1].id)}><Icon name="next"/></button>
         <span className="presentation__divider" aria-hidden="true"/>
         {onReact && <button className="presentation__button" type="button" title="Réagir" aria-label="Réagir" onClick={event => onReact(event.currentTarget)}><Icon name="react"/></button>}
         {onLaser && <button className="presentation__button" type="button" title="Pointeur laser (maintenir H)" aria-label="Pointeur laser" aria-pressed={laserActive} disabled={veiled} onClick={onLaser}><Icon name="laser"/></button>}
@@ -260,7 +260,7 @@ export default function Presentation({ frames, onFocus, onExit, onReact, laserAc
           title="Commentaires des participants" aria-label="Commentaires des participants" aria-pressed={comments.available}
           onClick={() => comments.onAvailabilityChange?.(!comments.available)}><Icon name="comments"/></button>}
         {commentsKey !== undefined && <button ref={commentsButton} className="presentation__button" type="button"
-          title="Commentaires du cadre" aria-label="Commentaires du cadre" aria-expanded={commentsOpen}
+          title="Commentaires de la zone" aria-label="Commentaires de la zone" aria-expanded={commentsOpen}
           onClick={() => { setNotesOpen(false); setOpenCommentsKey(commentsOpen ? undefined : commentsKey); }}><Icon name="comments"/></button>}
         {onHandOff && <button className="presentation__button" type="button" title="Passer la main" aria-label="Passer la main" onClick={event => onHandOff(event.currentTarget)}><Icon name="handoff"/></button>}
         {onVeil && <button className="presentation__button" type="button" title={veiled ? 'Révéler la projection' : 'Mettre la projection en pause'} aria-label="Voile de projection" aria-pressed={veiled} onClick={() => onVeil(!veiled)}><Icon name="veil"/></button>}

@@ -127,11 +127,11 @@ test('outline order compares its observed manifest across two sessions of the sa
 
 test('a pinned editor registers notes in their own CAS outline without changing the board or its frame sequence', async t => {
   const f = await fixture(t);
-  const firstFrame = object('frame', 'Premier cadre', { x: 430, w: 420, h: 320 });
-  const secondFrame = object('frame', 'Second cadre', { x: 930, w: 420, h: 320 });
+  const firstFrame = object('frame', 'Première zone', { x: 430, w: 420, h: 320 });
+  const secondFrame = object('frame', 'Seconde zone', { x: 930, w: 420, h: 320 });
   const first = object('sticky', 'Idée préparée', { linkUrl: 'https://example.test/plan', color: '#b7e5cd' });
   const second = object('sticky', 'Conclusion', { x: 270 });
-  const nested = object('sticky', 'Dans le cadre', { x: 520, frameParentId: firstFrame.id });
+  const nested = object('sticky', 'Dans la zone', { x: 520, frameParentId: firstFrame.id });
   const grouped = object('sticky', 'Membre d’un groupe', { x: -490, groupId: randomUUID() });
   const concealed = object('sticky', 'Transparente', { x: -720, opacity: 0 });
   const paragraph = object('text', 'Paragraphe libre', { x: -250 });

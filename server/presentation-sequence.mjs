@@ -12,13 +12,13 @@ export const presentationSequenceSchema = `
 `;
 
 export function presentationFramesInput(value) {
-  if (!Array.isArray(value) || value.length > frameLimit) throw invalid('Une séquence accepte jusqu’à 10 000 cadres.');
+  if (!Array.isArray(value) || value.length > frameLimit) throw invalid('Une séquence accepte jusqu’à 10 000 zones.');
   const ids = new Set();
   return value.map(item => {
     const { id: inputId, omitted } = requireRecord(item);
     const id = identifier(inputId);
     if (typeof omitted !== 'boolean' || Object.keys(item).length !== 2 || ids.has(id)) {
-      throw invalid('Chaque cadre de la séquence doit apparaître une seule fois avec son état de visibilité.');
+      throw invalid('Chaque zone de la séquence doit apparaître une seule fois avec son état de visibilité.');
     }
     ids.add(id);
     return { id, omitted };
@@ -46,7 +46,7 @@ export function authoritativeOrder(live, manifest) {
 }
 
 function allLiveFrames(live, requested) {
-  const mismatch = () => invalid('La séquence doit contenir exactement les cadres présents sur le tableau.');
+  const mismatch = () => invalid('La séquence doit contenir exactement les zones présentes sur le tableau.');
   if (live.length !== requested.length) throw mismatch();
   const remaining = new Map(live.map(frame => [frame.id, frame]));
   return requested.map(({ id, omitted }) => {
@@ -94,7 +94,7 @@ export function createPresentationSequences(db, { requireBoard, requireWriteBoar
   function readLiveFrames(boardId, statement = liveRows) {
     const frames = statement.all(boardId);
     if (frames.length > frameLimit) {
-      throw new RequestError(409, 'presentation_sequence_limit', 'La séquence accepte jusqu’à 10 000 cadres actifs.');
+      throw new RequestError(409, 'presentation_sequence_limit', 'La séquence accepte jusqu’à 10 000 zones actives.');
     }
     return frames.map(frame => ({ ...frame, omitted: false }));
   }
@@ -158,7 +158,7 @@ export function createPresentationSequences(db, { requireBoard, requireWriteBoar
         const live = readLiveFrames(boardId);
         const current = publicSequence(boardId, currentFrames(boardId, live));
         if (current.version !== expectedVersion) {
-          throw new RequestError(409, 'presentation_sequence_changed', 'La séquence de présentation a changé. Relisez les cadres avant de réessayer.');
+          throw new RequestError(409, 'presentation_sequence_changed', 'La séquence de présentation a changé. Relisez les zones avant de réessayer.');
         }
         const ordered = allLiveFrames(live, frames);
         const sequence = publicSequence(boardId, ordered);

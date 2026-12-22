@@ -415,19 +415,19 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
   const atEnd = index === frames.length - 1;
   const canGoBack = index > 0;
   const canGoForward = index >= 0 && !atEnd;
-  const label = index < 0 ? 'Lire les cadres' : playback?.playing ? 'Mettre en pause' : atEnd ? 'Relire les cadres' : 'Reprendre la lecture';
+  const label = index < 0 ? 'Lire les zones' : playback?.playing ? 'Mettre en pause' : atEnd ? 'Relire les zones' : 'Reprendre la lecture';
   const frameTitle = activeFrame?.text?.trim().replace(/\s+/gu, ' ').slice(0, 120);
-  const position = activeFrame ? `Cadre ${index + 1} sur ${frames.length}${frameTitle ? ` · ${frameTitle}` : ''}`
-    : `${frames.length} ${frames.length === 1 ? 'cadre' : 'cadres'}`;
+  const position = activeFrame ? `Zone ${index + 1} sur ${frames.length}${frameTitle ? ` · ${frameTitle}` : ''}`
+    : `${frames.length} ${frames.length === 1 ? 'zone' : 'zones'}`;
   return <>
     <p className="dialog-subtitle">Révision {version.revision} · {version.objectCount} {version.objectCount === 1 ? 'objet' : 'objets'} · Lecture seule</p>
     {checkError && <p className="field-hint" role="status">La vérification de l’accès à la relecture est momentanément indisponible.</p>}
     {!!frames.length && <div className="version-preview-playback" ref={controls} role="group" aria-label="Lecture de la version">
       <div className="version-preview-playback-controls">
         <button className="button button-secondary" type="button" aria-disabled={!canGoBack} tabIndex={index < 0 ? -1 : undefined}
-          onClick={() => { if (canGoBack) showFrame(index - 1, false); }}>Cadre précédent</button>
+          onClick={() => { if (canGoBack) showFrame(index - 1, false); }}>Zone précédente</button>
         <button className="button button-secondary" type="button" aria-disabled={!canGoForward} tabIndex={index < 0 ? -1 : undefined}
-          onClick={() => { if (canGoForward) showFrame(index + 1, false); }}>Cadre suivant</button>
+          onClick={() => { if (canGoForward) showFrame(index + 1, false); }}>Zone suivante</button>
         <button className="button button-primary" type="button" onClick={() => {
           if (playback?.playing) pause();
           else showFrame(index < 0 || atEnd ? 0 : index, true);

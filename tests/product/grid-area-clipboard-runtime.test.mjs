@@ -305,7 +305,7 @@ test('cut presenter notes reserve their existing slots and are pruned on expiry'
     const present = sql.prepare('SELECT COUNT(*) AS count FROM board_presenter_note_cuts WHERE board_id = ?');
     assert.equal(present.get(f.board.id).count, 1);
     const free = (await f.call(note(extras[0].id))).data.note;
-    const body = { text: 'Nouvelle note de cadre', expectedVersion: null, frameRevision: free.frameRevision };
+    const body = { text: 'Nouvelle note de zone', expectedVersion: null, frameRevision: free.frameRevision };
     const limited = await f.call(note(extras[0].id), 'PUT', body);
     assert.equal(limited.data.code, 'presenter_note_limit');
 

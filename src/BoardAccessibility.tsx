@@ -25,8 +25,8 @@ const descriptions = {
     suggestion: 'Ajoutez une description dans les propriétés ou indiquez que l’image est décorative.',
   },
   'frame-title': {
-    title: 'Cadre sans titre',
-    suggestion: 'Donnez au cadre un titre qui aide à se repérer dans le tableau.',
+    title: 'Zone sans titre',
+    suggestion: 'Donnez à la zone un titre qui aide à se repérer dans le tableau.',
   },
   'text-contrast': {
     title: 'Contraste du texte insuffisant',
@@ -82,7 +82,7 @@ export default function BoardAccessibility({ objects, background, grid, onSelect
 
   return <div className="board-accessibility">
     <div className="board-accessibility-intro">
-      <p>Repérez les images sans description, les cadres sans titre et certains contrastes de texte faibles.</p>
+      <p>Repérez les images sans description, les zones sans titre et certains contrastes de texte faibles.</p>
       <button type="button" className="button button-primary" onClick={analyze}>
         {report ? 'Actualiser l’analyse' : 'Analyser le tableau'}
       </button>

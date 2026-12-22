@@ -20,7 +20,7 @@ async function fixture(t, names) {
     finally { await database.close(); }
   });
   const [owner, outsider, ...members] = await Promise.all(['Alix Présentation', 'Externe', ...names].map(name => account(app.url, name)));
-  const [first, second, final, omitted, nested] = ['Quiz 1', 'Quiz 2', 'Résultats', 'Cadre omis', 'Cadre imbriqué'].map((text, index) => ({
+  const [first, second, final, omitted, nested] = ['Quiz 1', 'Quiz 2', 'Résultats', 'Zone omise', 'Zone imbriquée'].map((text, index) => ({
     id: randomUUID(), type: 'frame', text, x: index * 480, y: 0, w: 420, h: 270,
   }));
   nested.frameParentId = first.id;
@@ -507,7 +507,7 @@ test('a speed quiz opening cannot be replayed on a recreated frame with the same
 
   await f.select(f.first.id);
   await f.commit({ kind: 'delete', objectId: second.id });
-  const replacement = await f.commit({ kind: 'create', object: { ...second, text: 'Cadre recréé' } });
+  const replacement = await f.commit({ kind: 'create', object: { ...second, text: 'Zone recréée' } });
   const boardId = f.path.split('/').at(-1);
   const reader = new DatabaseSync(f.database.path, { readOnly: true });
   try {

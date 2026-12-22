@@ -5,7 +5,7 @@ import { expectedDownloadFilename, grantByApi, registerByApi, selectFromSearch, 
 
 test.use({ acceptDownloads: true });
 
-const command = 'Exporter le cadre en JPEG';
+const command = 'Exporter la zone en JPEG';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
 test('a reader exports only the selected frame branch as a cropped JPEG from properties and the palette', async ({ page: owner, browser, baseURL, browserName }) => {
@@ -14,7 +14,7 @@ test('a reader exports only the selected frame branch as a cropped JPEG from pro
     const reader = await readerContext.newPage();
     const [, readerEmail] = await Promise.all([registerByApi(owner, 'Lou Responsable'), registerByApi(reader, 'Noa Lecture')]);
     const frame = { id: randomUUID(), type: 'frame', text: 'Synthèse focale', x: 120, y: 220, w: 300, h: 200 };
-    const nested = { id: randomUUID(), type: 'frame', text: 'Cadre intérieur', x: 150, y: 244, w: 140, h: 115, frameParentId: frame.id };
+    const nested = { id: randomUUID(), type: 'frame', text: 'Zone intérieur', x: 150, y: 244, w: 140, h: 115, frameParentId: frame.id };
     const block = (x, y, w, h, fill, layer, parent) => ({ id: randomUUID(), type: 'rect', shape: 'rectangle', x, y, w, h, fill, layer, strokeWidth: 0,
       ...(parent && { frameParentId: parent.id }) });
     const interior = block(165, 265, 75, 45, '#23ac58', 1, nested);

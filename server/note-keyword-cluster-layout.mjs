@@ -52,7 +52,7 @@ export function planNoteKeywordClusters(notes, options) {
   const layouts = placeClusterFrames(partition, ({ ordinal }) => {
     const digest = createHash('sha256').update(JSON.stringify([requestId, ordinal])).digest('hex');
     const id = `keyword-cluster-${digest}`;
-    if (ids.has(id)) throw invalid('Le cadre et les notes doivent avoir des identifiants distincts.');
+    if (ids.has(id)) throw invalid('La zone et les notes doivent avoir des identifiants distincts.');
     return id;
   }, ({ keyword }) => keyword ?? unmatchedTitle);
   for (const { frame, group: { keyword }, placements } of layouts) {

@@ -89,8 +89,8 @@ test('an owner shares a historical replay with a reader and can revoke the open 
     const shared = reader.getByRole('dialog', { name: 'Parcours partagé', exact: true });
     const stage = shared.getByRole('region', { name: 'Canevas de la version', exact: true });
     const playback = shared.getByRole('group', { name: 'Lecture de la version', exact: true });
-    await button(playback, 'Lire les cadres').click();
-    await expect(playback.getByText(`Cadre 1 sur 1 · ${frameTitle}`, { exact: true })).toBeVisible();
+    await button(playback, 'Lire les zones').click();
+    await expect(playback.getByText(`Zone 1 sur 1 · ${frameTitle}`, { exact: true })).toBeVisible();
     await expect(stage.getByTestId('board-canvas')).toBeVisible();
     await expect(button(shared, frameTitle)).toBeVisible();
     await expect(shared.getByText(liveTitle, { exact: true })).toHaveCount(0);
