@@ -1,4 +1,12 @@
 # Plan actif et passage de relais
+## 22 décembre 2026, 17 h 55 UTC · Lot 07 livré, lots 02 et 04 en cours
+
+**Lot 07 (`9fae418`).** Session parente : `private-workshop` rejoué, 10 réussis ; essai à deux comptes, le texte n’atteint pas l’autre navigateur avant la révélation. Un défaut d’affichage sur tableau vide est confié au lot 04.
+
+**Lot 02.** Passe complète Chromium lancée par sa sous-session sur `347a366`. **Lot 04.** Commencé ; la publication attend ce résultat.
+
+**Question ouverte au propriétaire.** Effacer ou publier, à la révélation, les notes privées d’un compte suspendu par l’annuaire pendant la manche (publiées aujourd’hui).
+
 ## 22 décembre 2026, 16 h 10 UTC · Lots 02 et 07 en clôture
 
 **Effort.** `max` pour toutes les sous-sessions, jusqu’à nouvel ordre du propriétaire.
