@@ -1,6 +1,6 @@
 # Lot 18 · Administration avancée
 
-**But.** Donner à l’administration d’un espace de travail ce que Mural offre et qui manque encore : plusieurs administrateurs, comptes désactivés puis réactivés, contenus transmis au départ d’une personne, membres et invités, plusieurs espaces. Tâche T33. Après le lot 15 ; relire aussi le lot 14, qui fait évoluer les droits et le stockage.
+**But.** Donner à l’administration d’un espace de travail ce que Mural offre et qui manque encore : plusieurs administrateurs, comptes désactivés puis réactivés, contenus transmis au départ d’une personne, membres et invités, plusieurs espaces. L’audit des écarts (lot 17) y a ajouté le mot de passe perdu, les fichiers et les couleurs de l’entreprise. Tâche T33. Après le lot 15 ; relire aussi le lot 14, qui fait évoluer les droits et le stockage.
 
 **Accord.** Décision A-004 du [registre](../../../docs/project/decisions.md) : développer ces points dans un lot séparé, donc retirable. Cet accord ne couvre ni une migration de données réelles, ni l’activation d’un stockage nouveau sur une installation, ni un déploiement.
 
@@ -26,13 +26,9 @@
 - **À trancher dans le plan** : un transfert ordinaire est refusé tant que des préparations privées existent (`frame_stage_transfer_blocked`), or la personne n’est plus là pour les effacer. Recommandé : les effacer, en le disant dans la boîte.
 - **Refus à tester** : simple membre, personne extérieure, visiteur ; personne choisie hors de l’espace, désactivée, invitée, ou celle qui part ; retrait du propriétaire de l’espace ; tableau créé ou transmis entre l’ouverture de la boîte et la confirmation (409, puis relecture) ; deux retraits simultanés ; preuve d’identité absente. Les tableaux personnels et ceux des autres espaces ne bougent pas.
 
-## 2. Quitter un espace · sans donnée nouvelle
+## 2. Quitter un espace · au lot 36
 
-- **Mural** : « quitter » dans la liste de ses espaces. Un administrateur seul doit d’abord en nommer un autre.
-- **Choix recommandé** : même boîte de conséquences qu’au retrait. Un membre ne lit pas la liste des autres : ses tableaux reviennent au propriétaire de l’espace, et la boîte le dit.
-- **Droits touchés** : une personne retire son propre accès, sur le modèle de « Quitter un tableau » du lot 14.
-- **Données** : aucune nouvelle. Journal : `organization.member.left`.
-- **Refus à tester** : le propriétaire ; un compte géré par l’annuaire, qui décide pour lui ; double envoi ; tableau ouvert dans un autre onglet pendant le départ.
+La commande est au lot 36. Elle dépend du point 1 : un membre ne lit pas la liste des autres, donc ses tableaux reviennent au propriétaire de l’espace, et la confirmation le dit. Un administrateur peut partir (point 5), le propriétaire non.
 
 ## 3. Voir et administrer plusieurs espaces · sans donnée nouvelle
 
@@ -78,15 +74,45 @@
 - **Refus à tester** : chacune des quatre actions ci-dessus par l’interface et par l’API ; type changé dans le lien ; invité converti pendant une action ; ancienne invitation, qui reste une invitation de membre.
 - **À laisser de côté** : dernier accès et désactivation après inactivité. Ils demandent d’enregistrer l’activité de chaque personne, une donnée personnelle dont le propriétaire doit décider.
 
+## 8. Mot de passe perdu ou à changer · sans donnée nouvelle
+
+- **Mural** : « mot de passe oublié » envoie un lien par e-mail. Une personne connectée le change depuis son profil. Avec Google ou Microsoft, c’est leur affaire.
+- **Aujourd’hui** : ni l’un ni l’autre. Rien n’écrit `users.password_hash` après la création du compte.
+- **Choix recommandé** :
+  1. « Changer le mot de passe » dans « Mon compte », avec le mot de passe actuel. Les autres sessions du compte se ferment.
+  2. Pour un mot de passe perdu, une commande d’exploitation lancée sur le serveur. Elle écrit un mot de passe provisoire, l’affiche une fois et ferme toutes les sessions. La page de connexion dit à qui s’adresser.
+  3. Plus tard, l’envoi par e-mail, quand le propriétaire aura choisi un service.
+- **À écarter** : un lien créé par l’administrateur d’un espace. Le compte vaut pour toute l’installation : en ouvrant lui-même ce lien, il lirait les tableaux personnels de la personne et ceux de ses autres espaces.
+- **Refus à tester** : mot de passe actuel faux, avec la limite d’essais de la connexion ; compte géré par l’annuaire ou créé par un fournisseur d’identité ; ancienne session, connexion en direct et écriture hors ligne après le changement ; même réponse sur la page de connexion, que l’adresse existe ou non.
+
+## 9. Restreindre les fichiers · donnée nouvelle
+
+- **Mural** : un administrateur limite le téléchargement par les personnes extérieures : tout bloquer, bloquer certains types, n’en permettre que certains. La même règle vaut pour la suppression. Une autre case interdit à ses membres d’envoyer des fichiers dans les espaces d’autres entreprises.
+- **Aujourd’hui** : l’envoi n’accepte que PDF, PNG, JPEG, WebP, TXT, CSV, WebM et MP4 (`server/board-attachments.mjs`). Un niveau de classification peut déjà réserver les pièces jointes au propriétaire du tableau.
+- **Choix recommandé** : le premier réglage, dans « Partage et visiteurs », pour les visiteurs et les invités du point 7. Écarter le second : ici, un espace ne décide pas de ce qui se passe dans un autre.
+- **Données** : une règle par espace, avec un numéro de version comme les autres réglages.
+- **Refus à tester** : adresse directe du fichier, export, copie hors ligne et version antérieure qui contiennent un fichier bloqué ; règle durcie pendant un téléchargement ; type déguisé par son nom.
+
+## 10. Couleurs de l’entreprise · donnée nouvelle
+
+- **Mural**, offre Enterprise, janvier 2026 : les administrateurs ajoutent des couleurs et des thèmes, que chacun trouve dans le sélecteur de couleur. Depuis mai 2026, ils en choisissent l’ordre par glisser-déposer.
+- **Aujourd’hui** : 24 couleurs personnelles par compte (`server/account-color-palette.mjs`).
+- **Choix recommandé** : une rubrique « Couleurs » dans l’administration, et une ligne « Couleurs de l’espace » dans tous les sélecteurs, avant les couleurs personnelles. Un tableau montre celles de son espace ; un tableau personnel n’en montre pas.
+- **Données** : une palette par espace, sur le modèle de la palette personnelle, numéro de révision compris.
+- **Droits touchés** : écriture par qui administre l’espace, lecture par toute personne qui peut écrire dans le tableau.
+- **Refus à tester** : écriture par un membre ; révision dépassée ; valeur qui n’est pas une couleur ; palette d’un autre espace lue depuis un tableau.
+
 ## Ordre conseillé
 
-1. **Sans donnée nouvelle** : points 1, 4, 2, 3. Livrables seuls, et utiles tout de suite.
+Trop pour une seule session. Trois, dans cet ordre :
+
+1. **Sans donnée nouvelle** : points 1, 4, 8 et 3. Livrables un par un, et utiles tout de suite.
 2. **Stockage, puis points 5 et 6.**
-3. **Point 7.** Le moins visible, puisque chaque salon est déjà privé.
+3. **Points 7, 9 et 10.** Le moins urgent, puisque chaque salon est déjà privé.
 
 ## Stockage et bascule
 
-- En mode roulant, le serveur compare le schéma exact au démarrage : une table de plus bloque la bascule. Regrouper les tables des points 5 à 7 dans **un seul contrat facultatif**, désactivé par défaut, sur le modèle de la palette personnelle (`docs/operations/rolling.md`) et du mécanisme retenu par le lot 14.
+- En mode roulant, le serveur compare le schéma exact au démarrage : une table de plus bloque la bascule. Regrouper les tables des points 5, 6, 7, 9 et 10 dans **un seul contrat facultatif**, désactivé par défaut, sur le modèle de la palette personnelle (`docs/operations/rolling.md`) et du mécanisme retenu par le lot 14.
 - Sans ce contrat, le serveur ne l’annonce pas et l’interface masque les commandes. Jamais de commande visible qui échoue.
 - **Retour en arrière, le piège du lot** : en mode classique, une image plus ancienne **démarre et ignore les tables qu’elle ne connaît pas** (`server/store.mjs` n’y compare le schéma que si l’un de quatre contrats connus est présent). Chaque donnée doit donc échouer du bon côté : un administrateur redevient simple membre, une personne désactivée reste sans accès. Un invité, lui, redevient membre : l’écrire dans le guide d’exploitation, avec les tableaux possédés du point 6. Le vérifier avec l’image précédente, pas seulement avec le code courant.
 - La sauvegarde et la restauration emportent ces tables.
