@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { reactionChoices } from './BoardReactions';
 import type { ApiRequest, ReactionKind } from './model';
+import { reactionNames, type StickyReaction } from './sticky-reaction-names';
 import './sticky-note-reactions.css';
 
-type State = { createdRevision: number; writable: boolean; reactions: { kind: ReactionKind; count: number; mine?: boolean }[] };
+type State = { createdRevision: number; writable: boolean; reactions: StickyReaction[] };
 type Props = {
   boardId: string;
   accountId: string;
@@ -13,14 +14,17 @@ type Props = {
   request: ApiRequest;
   connection: WebSocket;
   toggleCurrent?: boolean;
+  /** Le serveur nomme les personnes. */
+  named?: boolean;
   compact?: boolean;
 };
 
-export default function StickyNoteReactions({ boardId, accountId, objectId, observedRevision, request, connection, toggleCurrent, compact }: Props) {
+export default function StickyNoteReactions({ boardId, accountId, objectId, observedRevision, request, connection, toggleCurrent, named, compact }: Props) {
   const [state, setState] = useState<State>();
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const id = useId();
   const write = useRef<AbortController | null>(null);
   const path = `/boards/${encodeURIComponent(boardId)}/sticky-reactions/${encodeURIComponent(objectId)}`;
 
@@ -43,7 +47,7 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
     if (busy) return;
     const read = new AbortController();
     const signal = AbortSignal.any([read.signal, AbortSignal.timeout(8_000)]);
-    void request<State>(`${path}?revision=${observedRevision}`, 'GET', undefined, signal, { 'X-MonApp-Account': accountId }).then(next => {
+    void request<State>(`${path}?revision=${observedRevision}${named ? '&names=1' : ''}`, 'GET', undefined, signal, { 'X-MonApp-Account': accountId }).then(next => {
       if (!read.signal.aborted) setState(next);
     }, failure => {
       if (read.signal.aborted) return;
@@ -51,7 +55,7 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
       setError(failure instanceof Error ? failure.message : 'Les réactions de ce post-it sont indisponibles.');
     });
     return () => read.abort();
-  }, [accountId, busy, observedRevision, path, refresh, request]);
+  }, [accountId, busy, named, observedRevision, path, refresh, request]);
 
   async function toggle(kind: ReactionKind, present: boolean) {
     if (!state?.writable || write.current) return;
@@ -79,6 +83,10 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
     }
   }
 
+  const people = reactionChoices.flatMap(({ kind, emoji }) => {
+    const reaction = named && state?.reactions.find(item => item.kind === kind);
+    return reaction && reaction.names ? [{ kind, emoji, id: `${id}-${kind}`, names: reactionNames(reaction, compact ? 4 : undefined) }] : [];
+  });
   const count = state?.reactions.reduce((total, item) => total + item.count, 0) ?? 0;
   return <>
     {error && <p className="form-error" role="alert">{error} <button type="button" className="text-button" onClick={() => {
@@ -93,13 +101,18 @@ export default function StickyNoteReactions({ boardId, accountId, objectId, obse
           const reaction = state.reactions.find(item => item.kind === kind);
           const total = reaction?.count ?? 0;
           if (!state.writable && total === 0) return null;
+          const signed = people.find(item => item.kind === kind);
           const content = <><span className="reaction-choice-emoji" aria-hidden="true">{emoji}</span><span className={compact ? 'sr-only' : undefined}>{label}</span><strong data-empty={total === 0 || undefined}>{total}</strong></>;
           return <li key={kind}>{state.writable
             ? <button className="sticky-note-reaction" type="button" aria-pressed={reaction?.mine === true} aria-disabled={busy}
-              title={compact ? label : undefined} onClick={() => void toggle(kind, reaction?.mine !== true)}>{content}</button>
-            : <span className="sticky-note-reaction">{content}</span>}</li>;
+              aria-describedby={signed?.id} title={compact ? label : undefined} onClick={() => void toggle(kind, reaction?.mine !== true)}>{content}</button>
+            : <span className="sticky-note-reaction">{content}</span>}
+            {!compact && signed && <span id={signed.id} className="sticky-note-reactions__names">{signed.names}</span>}</li>;
         })}
       </ul>
+      {compact && people.length > 0 ? <div className="sticky-note-reactions__people">
+        {people.map(({ kind, emoji, id: rowId, names }) => <p key={kind}><span aria-hidden="true">{emoji}</span> <span id={rowId}>{names}</span></p>)}
+      </div> : named && state.writable && <p className="sticky-note-reactions__names">Les membres du tableau voient qui a réagi.</p>}
     </>}
   </>;
 }

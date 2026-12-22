@@ -1429,11 +1429,12 @@ export function createMonAppServer({
         const objectId = identifier(segment(itemId));
         if (method === 'GET') {
           const revision = url.searchParams.get('revision');
-          if (url.searchParams.size !== 1 || !/^(?:0|[1-9][0-9]*)$/u.test(revision ?? '') || !Number.isSafeInteger(Number(revision))) {
+          const named = url.searchParams.get('names') === '1';
+          if (url.searchParams.size !== (named ? 2 : 1) || !/^(?:0|[1-9][0-9]*)$/u.test(revision ?? '') || !Number.isSafeInteger(Number(revision))) {
             throw invalid('Révision du post-it invalide.');
           }
           limitStickyReactions('read', user.id);
-          return json(response, 200, store.stickyReactions.read(boardId, user.id, principal, objectId, Number(revision)));
+          return json(response, 200, store.stickyReactions.read(boardId, user.id, principal, objectId, Number(revision), named));
         }
         if (url.search) break;
         limitStickyReactions('write', user.id);

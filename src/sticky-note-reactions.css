@@ -83,3 +83,30 @@ button.sticky-note-reaction[aria-pressed='true'] { box-shadow: inset 0 0 0 1px c
 @media (any-pointer: coarse) {
   .sticky-note-reactions--compact .sticky-note-reaction { width: 44px; min-height: 44px; }
 }
+
+.sticky-note-reactions__names, .sticky-note-reactions__people { display: block; margin: 3px 4px 0; color: #4d6070; font-size: .8125rem; overflow-wrap: anywhere; }
+/* Les noms ne changent pas la largeur de la palette. */
+.sticky-reaction-picker :is(.sticky-note-reactions__names, .sticky-note-reactions__people) {
+  width: 0;
+  min-width: max(100%, 176px);
+  max-height: 40dvh;
+  box-sizing: border-box;
+  overflow-y: auto;
+  margin: 2px 0;
+  padding: 0 8px 2px;
+  font-size: 12px;
+}
+.sticky-note-reactions__people p { margin: 2px 0; }
+
+.sticky-reaction-names {
+  position: fixed;
+  z-index: 45;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 6px 9px;
+  border-radius: 7px;
+  background: #1d2a35;
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
