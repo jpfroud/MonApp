@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { openAtStartView, registerByApi, slowReceipts, undoReady } from './support.mjs';
+import { openAtStartView, openBoardSearch, registerByApi, slowReceipts, undoReady } from './support.mjs';
 
 const surface = page => page.getByTestId('board-canvas');
 const editor = page => page.getByTestId('canvas-text-editor');
@@ -113,6 +113,24 @@ test('une frappe qui n’a plus d’objet où aller est signalée, et ne s’éc
   await page.keyboard.type('note');
   await page.keyboard.press('Escape');
   await expect.poll(texts).toEqual(['Première', 'Seconde note']);
+});
+
+test('passer dans un autre champ pendant l’enregistrement : l’objet choisi ne reprend pas le curseur', async ({ page }) => {
+  const { network, at, texts, embolden, saving } = await open(page, pair);
+  await embolden();
+  await page.mouse.click(...at(140, 64));
+  await saving();
+  await page.keyboard.type('note');
+  const search = (await openBoardSearch(page)).getByRole('searchbox');
+  await search.focus();
+  await expect(search).toBeFocused();
+  await page.keyboard.type('mot');
+  network.resume();
+  await expect(page.getByText('Frappe non gardée : la saisie précédente s’enregistrait encore. Recommencez.', { exact: true })).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue('mot');
+  expect(await texts()).toEqual(['Première', 'Seconde ']);
 });
 
 test.describe('au téléphone', () => {

@@ -206,9 +206,11 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
     }, listener);
     for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { pressed = false; rest(); }, listener);
     window.addEventListener('focusin', event => {
-      // La saisie suivante ne s’est pas ouverte.
-      if (event.target !== latest.current.field.current && !ahead?.open) lose();
-      if (event.target === latest.current.canvas.current) rest();
+      const { canvas, field } = latest.current;
+      const onBoard = event.target === canvas.current;
+      // Ailleurs, ouvrir l’objet prendrait le curseur à la personne ; sur le tableau, la note attendue ne s’est pas ouverte.
+      if (event.target !== field.current && !(onBoard && ahead?.open)) lose();
+      if (onBoard) rest();
     }, listener);
     window.addEventListener('blur', event => {
       if (event.target !== window) return;
