@@ -1,4 +1,5 @@
-import type { Comment, CommentPlace, Point } from '../model';
+import { departurePoint } from '../../server/comment-places.mjs';
+import type { BoardObject, Comment, CommentPlace, Point } from '../model';
 
 /** Un fil : le commentaire qui l’ouvre et ses réponses lisibles, dans l’ordre d’envoi. */
 export interface CommentThread {
@@ -47,6 +48,24 @@ export function sameCommentPlace(a: CommentPlace | undefined, b: CommentPlace | 
   if (!a || !b) return a === b;
   if ('objectId' in a) return 'objectId' in b && a.objectId === b.objectId;
   return 'position' in b && a.position.x === b.position.x && a.position.y === b.position.y;
+}
+
+/** Où tient une pastille sur le tableau : à un objet, ou à un point libre. */
+export type CommentAnchor = { object: BoardObject } | { position: Point };
+
+/** Place qu’un objet supprimé laisse à ses fils. */
+export function placeLeftBy(object: BoardObject, objects: ReadonlyMap<string, BoardObject>) {
+  return { position: commentPoint(departurePoint(object, id => objects.get(id))) };
+}
+
+/**
+ * Un objet part ou revient avant ses fils, puis les laisse où il les portait. La pastille garde alors sa dernière attache :
+ * elle ne clignote pas et ne bouge pas, quelle que soit l’échelle de la vue.
+ */
+export function commentAnchor(place: CommentPlace, objects: ReadonlyMap<string, BoardObject>, last?: CommentAnchor): CommentAnchor | undefined {
+  if ('position' in place) return last && 'object' in last && sameCommentPlace(place, placeLeftBy(last.object, objects)) ? last : place;
+  const object = objects.get(place.objectId);
+  return object ? { object } : last;
 }
 
 /** Fil voisin dans la liste affichée ; après le dernier vient le premier. */

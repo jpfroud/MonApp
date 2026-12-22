@@ -31,6 +31,7 @@
 **B. Commentaires** (`CommentsPanel`, `CommentCard`, `server/comment-places.mjs`)
 
 - Un commentaire se pose sur un objet ou à un point libre. Le point tient dans `comments.object_id`, sous la forme `canvas-point_<x>_<y>` ; aucun changement de schéma. L’API l’expose en `position` et laisse `objectId` vide. L’image `856a63a` montre ce commentaire dans son volet, sans place, et sait y répondre. Négocié par `commentPlaces`.
+- Supprimer un objet laisse ses fils au point où leur pastille était dessinée, suivi de l’identifiant de l’objet : annuler les lui rend. Sur la page, la pastille, la carte ouverte et les textes commencés ne bougent pas.
 - Déplacer un fil : son auteur ou un éditeur, avec la version attendue ; les réponses suivent.
 - Bulle sur le canevas avec les initiales ; un clic ouvre le fil sur place, avec réponse, coche et ⋮.
 - Mode commentaire : icône après Texte ou touche C. Aperçu du fil au survol et au clavier. Fil précédent et suivant sur la carte, dans l’ordre du volet.
@@ -59,12 +60,13 @@
 | Une pastille par fil, au bord droit de son objet ; plusieurs fils s’y empilent | Une pastille par objet, comme avant ; la pastille au point exact du clic sur l’objet | Chaque fil se lit et se déplace seul. Un point propre à l’objet demanderait une colonne | `layoutCommentPins` dans `src/board-panels/comment-pin-layout.ts` |
 | Le vide d’une zone est un point libre : le fil ne suit pas la zone | Attacher le fil à la zone | Le clic désigne un endroit, pas la zone entière ; un clic sur le bord ou le titre de la zone l’y attache | `aimComment` dans `src/Canvas.tsx` |
 | C bref, sans tracé ni sélection, passe au mode commentaire ; C tenu avec un tracé relie toujours | Retirer la liaison tenue ; décider selon la durée de l’appui | Mural réserve C au commentaire, l’application avait déjà la liaison. Seule l’absence de tracé compte, sans seuil de temps | `toggleCommentTool` dans `src/Canvas.tsx` |
-| Avec un objet sélectionné, C ne change rien, pour un commentateur aussi ; l’icône reste possible | Commenter aussitôt l’objet sélectionné | La touche servira à écrire dans l’objet (gestes directs) | Condition `selectedIds.length` de `toggleCommentTool` et du raccourci de `src/App.tsx` |
+| Avec un objet sélectionné, C n’entre pas en mode commentaire, pour un commentateur aussi ; l’icône reste possible | Commenter aussitôt l’objet sélectionné | Dans un post-it, une forme ou un texte, la lettre s’écrit (lot 20) | Condition `selectedIds.length` de `toggleCommentTool` et du raccourci de `src/App.tsx` |
 | L’outil rend la sélection dès que la bulle s’ouvre | Rester en mode commentaire | Même règle que les autres outils de création | Effet qui suit `useBoardComments` dans `src/App.tsx` |
 | Entrée envoie un commentaire, Maj+Entrée va à la ligne ; Échap ferme et garde le texte en brouillon | Envoyer avec un bouton seulement | Geste de Mural, sans perte de saisie | `sendWithEnter` dans `src/board-panels/CommentForm.tsx` |
 | L’aperçu d’un fil s’ouvre après un quart de seconde de survol, ou aussitôt au clavier ; un clic dessus ouvre le fil | Garder l’infobulle du navigateur ; ouvrir la carte au survol | Note de version Mural du 3 décembre 2026. Traverser une pastille n’affiche rien | `previewDelay` dans `src/board-panels/CommentPins.tsx` |
 | Depuis le volet et la carte, les touches seules sont retenues ; Annuler, Copier et Rechercher agissent sur le tableau. Un champ garde son propre Annuler | Tout retenir | Même règle que le volet Personnes | `blockShortcuts` dans `src/App.tsx`, `data-block-canvas-shortcuts` dans `CommentCard.tsx` |
 | Au toucher, une pastille se tient un instant avant de se glisser et ⋮ propose « Déplacer » | Glisser aussitôt | Un balayage ne doit pas déplacer un fil | `touchHold` dans `src/board-panels/CommentPins.tsx` |
+| Un objet supprimé laisse ses fils à leur place, réponses et fils résolus compris ; annuler les lui rend, sauf ceux qu’une personne a déplacés entre-temps | Supprimer les fils avec l’objet ; les garder sans place, comme avant | Les pages publiques de Mural ne disent rien de ce cas ; une discussion ne disparaît pas avec un post-it | Retirer l’appel `objectThreads.leave` de `server/store.mjs` |
 | Déplacer un fil n’entre pas dans l’historique d’annulation | L’y ajouter | L’historique ne porte que les objets du tableau ; le fil se replace d’un glisser | Aucune donnée à reprendre |
 
 ## Résultat
@@ -73,7 +75,7 @@
 |---|---|---|
 | A. Personnes, suivi, rassemblement, curseurs (T17) | livrée | `people-follow` (8 parcours à deux ou trois comptes), `board:723`, `canvas-remote-presence`, `tests/product/follow-control.test.mjs` |
 | Noms au survol d’une réaction de post-it | livrée | `sticky-reactions` sous les trois moteurs, `sticky-reactions.test.mjs`, `sticky-reaction-names-access.test.mjs` |
-| B. Commentaires (moitié de T18) | livrée | `canvas-comment-threads` (9 parcours), `comment-mode` (6), `comment-preview` (3), `canvas-comment-pins`, `comment-follows`, `comment-revisions` ; `tests/product/comment-places.test.mjs` (dont la lecture par l’image `856a63a`), `tests/product/comment-threads.test.mjs` |
+| B. Commentaires (moitié de T18) | livrée | `canvas-comment-threads` (9 parcours), `comment-mode` (6), `comment-preview` (3), `comment-deleted-object` (3), `comment-situations` (3), `canvas-comment-pins`, `comment-follows`, `comment-revisions` ; `tests/product/comment-places.test.mjs` (dont la lecture par l’image `856a63a`), `comment-object-threads.test.mjs`, `comment-threads.test.mjs` |
 | C. Recherche et remplacement (moitié de T18) | en cours | |
 
 **Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé ; une proposition reçue au retour de la connexion disparaissait ; un éditeur guidé pouvait mettre fin à la retenue en lançant une présentation commune.

@@ -5,7 +5,6 @@ import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as
 import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, CommentPlace, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
   ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
-import { departurePoint } from '../server/comment-places.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
@@ -50,7 +49,7 @@ import TextPalette, { type TextChoice } from './TextPalette';
 import CommentPins, { type CommentAim, type CommentPinsHandle } from './board-panels/CommentPins';
 import { commentCursor } from './board-panels/comment-cursor';
 import { pointPinSpot } from './board-panels/comment-pin-layout';
-import { commentPoint } from './board-panels/comment-threads';
+import { commentAnchor, commentPoint, placeLeftBy, type CommentAnchor } from './board-panels/comment-threads';
 import type { PlacementPointer } from './use-placement-drag';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
   stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
@@ -2144,8 +2143,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const worldLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
   const commentPinObstacles = useRef<Box[]>([]);
-  /** Dernière attache connue de chaque fil : son objet, ou son point libre. */
-  const commentAnchors = useRef(new Map<string, { object: BoardObject } | { position: Point }>());
+  const commentAnchors = useRef(new Map<string, CommentAnchor>());
   const selectionToolbarBounds = useRef<Box | undefined>(undefined);
   const hasCommentPins = Boolean(props.commentPins);
   // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
@@ -3090,34 +3088,30 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function positionCommentPins(camera: Viewport) {
     const known = commentAnchors.current;
-    const anchors: typeof known = new Map();
-    commentAnchors.current = anchors;
+    commentAnchors.current = new Map();
     if (!commentPins.current) return;
     const { width, height } = dimensions.current;
     const view = sceneView(camera, width, height, 0);
     const index = mappedObjects(interaction.current);
     const area = current.current.navigationFrame ?? activeBoardBounds();
     const toolbar = selectionToolbarBounds.current;
+    const pointVisible = (point: Point) => contains(view, point) && (!area || canvasBoundsContainPoint(area, point));
     commentPins.current.position({
       width, height, free: freeArea(), settled: !cameraMotion.current,
       hidden: Boolean(touchGesture.current.navigating || current.current.stickySketchMode),
       obstacles: toolbar ? [...commentPinObstacles.current, toolbar] : commentPinObstacles.current,
       locate: (id, place) => {
-        // Un objet part ou revient avant ses fils : d’ici là, la pastille reste où elle était.
-        const present = 'objectId' in place ? index.get(place.objectId) : undefined;
-        const anchor = 'position' in place ? place : present ? { object: present } : known.get(id);
+        const anchor = commentAnchor(place, index, known.get(id));
         if (!anchor) return;
-        anchors.set(id, anchor);
-        if ('position' in anchor) return {
-          box: { ...toScreen(anchor.position, camera), width: 0, height: 0 },
-          visible: contains(view, anchor.position) && (!area || canvasBoundsContainPoint(area, anchor.position)),
-        };
+        commentAnchors.current.set(id, anchor);
+        if ('position' in anchor) return { box: { ...toScreen(anchor.position, camera), width: 0, height: 0 }, visible: pointVisible(anchor.position) };
         const { object } = anchor;
         if (!canvasObjectNavigable(object, index)) return;
         const box = commentedBox(object, index, camera);
         return {
           box: lineObject(object) ? { x: box.x + box.width / 2, y: box.y + box.height / 2, width: 0, height: 0 } : box,
-          visible: objectIsVisible(object, view, index, camera.zoom), text: object.text,
+          visible: 'position' in place ? pointVisible(place.position) : objectIsVisible(object, view, index, camera.zoom),
+          text: index.has(object.id) ? object.text : undefined,
         };
       },
     });
@@ -8112,7 +8106,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }, commentPlace: (id, place) => {
     const anchor = commentAnchors.current.get(id);
     if ('position' in place || objectsById.current.has(place.objectId) || !anchor || 'position' in anchor) return place;
-    return { position: commentPoint(departurePoint(anchor.object, linked => objectsById.current.get(linked))) };
+    return placeLeftBy(anchor.object, objectsById.current);
   } }));
 
   const activeRichPermission = edit?.rich && props.notePermissions?.richTextWritable?.(edit.object.id);
