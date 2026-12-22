@@ -86,7 +86,7 @@ test('visitor links are reported only where the server allows them', async t => 
 });
 
 test('members carry their rooms, board counts and the suspension decided by their own directory', { timeout: 15_000 }, async t => {
-  const { database, owner, member, reader, organization, call, post, room, read, people } = await fixture(t);
+  const { database, owner, member, reader, organization, path, call, post, room, read, people } = await fixture(t);
   const [design, research] = [await room('Design'), await room('Recherche')];
   await call(owner, `/api/spaces/${design.id}/members/${member.id}`, { method: 'PUT', body: { role: 'editor' } });
   await call(owner, `/api/spaces/${research.id}/members/${member.id}`, { method: 'PUT', body: { role: 'viewer' } });
@@ -130,6 +130,16 @@ test('members carry their rooms, board counts and the suspension decided by thei
 
   db.prepare('UPDATE boards SET archived = 1 WHERE id = ?').run(board.id);
   assert.equal((await read(owner)).checks.some(({ code }) => code === 'suspended_owners'), false);
+
+  // Un compte suspendu ne lit plus rien, même avec une session encore présente : ni l’espace qu’il possède, ni une miniature.
+  const { board: own } = await post(owner, '/api/boards', { name: 'Tableau à soi' });
+  const paths = [`${path}/overview`, `${path}/members?details=1`, `/api/boards/${own.id}/preview`];
+  for (const target of paths) assert.equal((await call(owner, target)).status, 200, target);
+  db.prepare('INSERT INTO scim_directory_users VALUES (?, ?, NULL, 0, ?, ?)').run(owner.id, scope, '2026-01-01', '2026-01-01');
+  for (const target of paths) {
+    const { status, data } = await call(owner, target);
+    assert.deepEqual([status, data.code], [401, 'unauthorized'], target);
+  }
 });
 
 test('ordinary members, outsiders and visitors reach none of the administration reads', { timeout: 15_000 }, async t => {
