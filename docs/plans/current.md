@@ -1,4 +1,14 @@
 # Plan actif et passage de relais
+## 22 décembre 2026, 21 h 05 UTC · Préversion choisie, audit rendu, sept sessions au plus
+
+**Consignes du propriétaire ce soir.** Sept sessions en parallèle au plus, sans interrompre celles en cours ; pause propre à 95 % du quota, qu’il réinitialise lui-même. Méthode : [sessions](../engineering/cloud-sessions.md#parallélisme).
+
+**Préversion.** Candidat `f71e6d6`, vert sous Chromium et sur les jobs hors navigateur. Le lot 04 construit l’image, la contrôle, vérifie bascule et retour, puis publie `recette-canevif-f71e6d6`. Firefox et WebKit gardent des échecs, écrits dans le guide.
+
+**En cours, dix-sept sessions.** 04, 08, 09, 11, 13, 14, 15, 16, 17, 19, 20, 21, 24, 28, 33, 35 et l’intégration. Chacune va au bout de son lot, sans heure limite. Aucune nouvelle session tant qu’il en reste sept ou plus.
+
+**Audit (lot 17).** 237 écarts avec Mural, dont dix défauts à corriger d’abord : [relevé](../project/ecarts-mural.md). Lots 19 à 42 ajoutés aux [tâches](../../specs/018-experience-mural/tasks.md). Premiers à lancer quand une place se libère : 42 point 1, 30 point 1, 36, 22, 23.
+
 ## 22 décembre 2026, 19 h 25 UTC · Autonomie, onze sessions en parallèle
 
 **Consigne du propriétaire.** Plus aucune question, choix recommandé pris et tracé, continuer jusqu’à terminer l’application, plusieurs sessions en parallèle. Méthode à jour : [sessions](../engineering/cloud-sessions.md#autonomie), registre : [décisions](../project/decisions.md).
