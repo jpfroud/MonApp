@@ -617,10 +617,10 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     await editorBoard.canvas.press('Control+[');
     await expect.poll(layer).toBeLessThan(rear.layer);
     await expect(editorBoard.canvas).toBeFocused();
-    await undoReady(editor);
+    await undoReady(page);
     await editorBoard.canvas.press('Control+z');
     await expect.poll(layer).toBeGreaterThan(front.layer);
-    await undoReady(editor);
+    await undoReady(page);
     await editorBoard.canvas.press('Control+z');
     await expect.poll(layer).toBe(moved.layer);
     expect((await snapshot(page, boardId)).objects).toEqual(initial.objects);

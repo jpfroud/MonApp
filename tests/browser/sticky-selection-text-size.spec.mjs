@@ -268,9 +268,9 @@ test.describe('pendant un enregistrement lent', () => {
     await button(toolbar.getByRole('group', { name: 'Palette', exact: true }), 'Appliquer la couleur Menthe').click();
     expect(writes).toHaveLength(1);
 
-    // Chaque réponse laisse partir la commande suivante, et elle seule.
+    // Chaque réponse laisse partir la commande suivante, et elle seule : celle du dernier envoi compté reste retenue.
     for (const sent of [2, 3, 4, 5, 6]) {
-      await expect.poll(() => { receipts.confirm(); return writes.length; }).toBe(sent);
+      await expect.poll(() => { if (writes.length < sent) receipts.confirm(); return writes.length; }).toBe(sent);
       if (sent < 6) await expect(toolbar).toHaveAttribute('aria-busy', 'true');
     }
     await expect(toolbar).not.toHaveAttribute('aria-busy');

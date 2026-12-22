@@ -7,7 +7,7 @@ import './object-bar.css';
 
 type OpenPanel = { owner: string; id: string; keyboard: boolean };
 /** Commande retenue ; `view` : elle n’ouvre qu’un panneau, l’abandonner ne perd rien. */
-type HeldCommand = { owner: string; view: boolean; ready: (writing: boolean) => boolean; run: () => void };
+type HeldCommand = { owner: string; view: boolean; ready: (unsettled: boolean) => boolean; run: () => void };
 type Bar = {
   owner: string;
   open?: OpenPanel;
@@ -52,13 +52,13 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => voi
   const { owner, hold } = useObjectBar();
   const editing = useContext(TextEditingContext);
   // Sans `busy`, la commande ne dépend d’aucun enregistrement : elle n’attend que la fin de la saisie.
-  const ready = (writing: boolean) => !disabled && !(endsText && editing) && (busy === undefined || !busy && !writing);
+  const ready = (unsettled: boolean) => !disabled && !(endsText && editing) && (busy === undefined || !busy && !unsettled);
   const latest = useRef({ run, ready });
   latest.current = { run, ready };
   return (...args: Args) => {
     const typing = endsText ? editing : undefined;
     if (!busy && !typing) { run(...args); return; }
-    hold({ owner, view, ready: writing => latest.current.ready(writing), run: () => latest.current.run(...args) });
+    hold({ owner, view, ready: unsettled => latest.current.ready(unsettled), run: () => latest.current.run(...args) });
     typing?.commit();
   };
 }
@@ -67,7 +67,7 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => voi
  * Barre flottante d’une sélection, identique pendant la saisie du texte.
  * Un seul panneau s’ouvre à la fois, sous son icône, sans déplacer la barre.
  */
-export default function ObjectBar({ label, description, owner, request, focusCanvas, writing, onDrop, children }: {
+export default function ObjectBar({ label, description, owner, request, focusCanvas, unsettled, onDrop, children }: {
   label: string;
   description?: string;
   /** Identité de la cible : un panneau se ferme lorsqu’elle change. */
@@ -75,8 +75,8 @@ export default function ObjectBar({ label, description, owner, request, focusCan
   /** Panneau demandé depuis le canevas ou un menu ; il s’ouvre une seule fois. */
   request?: { id: string; done: () => void };
   focusCanvas: () => void;
-  /** Enregistrement en cours, lu à l’instant : l’écran ne le montre qu’à l’image suivante. */
-  writing?: () => boolean;
+  /** Un enregistrement est en cours, ou l’écran ne montre pas encore le dernier état : lu à l’instant, car l’affichage suit d’une image. */
+  unsettled?: () => boolean;
   /** Une commande retenue vient d’être abandonnée. */
   onDrop?: () => void;
   children: ReactNode;
@@ -124,7 +124,7 @@ export default function ObjectBar({ label, description, owner, request, focusCan
     if (lost.length) {
       release(lost);
       if (lost.some(command => !command.view)) waiting.current.onDrop?.();
-    } else if (next.ready(Boolean(writing?.()))) {
+    } else if (next.ready(Boolean(unsettled?.()))) {
       release([next]);
       next.run();
     }

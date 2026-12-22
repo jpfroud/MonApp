@@ -16,16 +16,25 @@ test('la barre d’une zone passe d’une disposition libre à une grille, et re
       ? [object.id, object.gridArea?.noteIds.length ?? null] : [object.x, object.y]]));
   };
   const free = await layout();
+  // Dernière révision reçue par la page.
+  let received = 0;
+  page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
+    const message = JSON.parse(String(payload));
+    for (const { revision } of message.operations ?? [message]) if (revision > received) received = revision;
+  }));
   await openAtStartView(page, board.id);
   const box = await page.getByTestId('board-canvas').boundingBox();
   await page.mouse.click(box.x + box.width / 2 + 230, box.y + box.height / 2 + 150);
 
   const disposition = page.getByRole('button', { name: 'Disposition de la zone', exact: true });
   const choice = name => page.getByRole('menuitemradio', { name, exact: true });
-  // Annuler et Rétablir restent grisés jusqu’à la réponse du serveur et l’arrivée des positions : un appui plus tôt est ignoré.
+  // Un appui avant la réponse du serveur ou avant l’arrivée des positions est refusé : attendre les deux, puis la fin du grisé.
   const history = ['Annuler (Ctrl+Z)', 'Rétablir (Ctrl+Maj+Z)'].map(name => page.getByRole('button', { name, exact: true }));
   const answered = async action => {
-    await Promise.all([page.waitForResponse(answer => answer.url().endsWith('/area-layouts')), action()]);
+    const [answer] = await Promise.all([page.waitForResponse(response => response.url().endsWith('/area-layouts')), action()]);
+    const { receipt } = await answer.json();
+    expect(receipt.lastRevision).toBeGreaterThan(0);
+    await expect.poll(() => received).toBeGreaterThanOrEqual(receipt.lastRevision);
     await expect.poll(async () => (await Promise.all(history.map(command => command.isEnabled()))).includes(true)).toBe(true);
   };
   await disposition.click();

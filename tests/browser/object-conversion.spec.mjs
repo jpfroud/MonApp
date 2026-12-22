@@ -184,6 +184,7 @@ for (const [type, target] of [['rect', 'sticky'], ['ellipse', 'sticky'], ['rect'
     expect((await archive()).textFormats).toEqual([{ objectId: object.id, format }]);
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual([converted]);
+    await shownAs(page, target === 'sticky' ? 'la note' : 'le texte');
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
     await shownAs(page, 'la forme');
