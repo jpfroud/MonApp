@@ -2166,6 +2166,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const worldLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
   const commentPinObstacles = useRef<Box[]>([]);
+  /** Dernière attache connue de chaque fil : son objet, ou son point libre. */
+  const commentAnchors = useRef(new Map<string, { object: BoardObject } | { position: Point }>());
   const selectionToolbarBounds = useRef<Box | undefined>(undefined);
   const hasCommentPins = Boolean(props.commentPins);
   // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
@@ -3068,6 +3070,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function positionCommentPins(camera: Viewport) {
+    const known = commentAnchors.current;
+    const anchors: typeof known = new Map();
+    commentAnchors.current = anchors;
     if (!commentPins.current) return;
     const { width, height } = dimensions.current;
     const view = sceneView(camera, width, height, 0);
@@ -3078,13 +3083,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       width, height, free: freeArea(), settled: !cameraMotion.current,
       hidden: Boolean(touchGesture.current.navigating || current.current.stickySketchMode),
       obstacles: toolbar ? [...commentPinObstacles.current, toolbar] : commentPinObstacles.current,
-      locate: place => {
-        if ('position' in place) return {
-          box: { ...toScreen(place.position, camera), width: 0, height: 0 },
-          visible: contains(view, place.position) && (!area || canvasBoundsContainPoint(area, place.position)),
+      locate: (id, place) => {
+        // Un objet part ou revient avant ses fils : d’ici là, la pastille reste où elle était.
+        const present = 'objectId' in place ? index.get(place.objectId) : undefined;
+        const anchor = 'position' in place ? place : present ? { object: present } : known.get(id);
+        if (!anchor) return;
+        anchors.set(id, anchor);
+        if ('position' in anchor) return {
+          box: { ...toScreen(anchor.position, camera), width: 0, height: 0 },
+          visible: contains(view, anchor.position) && (!area || canvasBoundsContainPoint(area, anchor.position)),
         };
-        const object = index.get(place.objectId);
-        if (!object || !canvasObjectNavigable(object, index)) return;
+        const { object } = anchor;
+        if (!canvasObjectNavigable(object, index)) return;
         const box = commentedBox(object, index, camera);
         return {
           box: lineObject(object) ? { x: box.x + box.width / 2, y: box.y + box.height / 2, width: 0, height: 0 } : box,

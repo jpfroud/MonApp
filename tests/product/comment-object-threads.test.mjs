@@ -3,9 +3,18 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { layoutCommentPins } from '../../src/board-panels/comment-pin-layout.ts';
 
 const at = (x, y) => ({ objectId: null, position: { x, y } });
 const placeOf = ({ objectId, position }) => position ? { objectId, position } : { objectId };
+
+/** Où la page dessine la pointe de la pastille d’un objet, à 100 %, loin des bords de la vue. */
+function pinTip({ x, y, w: width, h: height }) {
+  const [size, margin] = [36, 1000];
+  const box = { x: x + margin, y: y + margin, width, height };
+  const spot = layoutCommentPins([{ id: 'fil', box }], { width: 4000, height: 4000, size, spacing: 24, obstacles: [] }).get('fil');
+  return at(spot.x - margin, spot.y + size - margin);
+}
 
 async function fixture(t, objects) {
   const database = await temporaryDatabase();
@@ -72,9 +81,10 @@ test('supprimer un objet laisse ses fils à sa place, et annuler les rattache', 
   await f.remove(object.id);
   const left = await f.comments();
   for (const { id } of [root, reply, resolved]) {
-    assert.deepEqual(placeOf(left.get(id)), at(220, 60), 'le coin où la pastille était posée');
+    assert.deepEqual(placeOf(left.get(id)), at(208, 108), 'la pastille ne bouge pas');
     assert.equal(left.get(id).version, before.get(id).version + 1);
   }
+  assert.deepEqual(pinTip(object), at(208, 108));
   assert.equal(left.get(resolved.id).resolved, true);
   assert.deepEqual(left.get(elsewhere.id), before.get(elsewhere.id));
   assert.deepEqual(f.reader.seen.map(({ type, comment }) => comment?.id ?? type).sort(), [root.id, reply.id, resolved.id, 'op'].sort());
@@ -82,7 +92,7 @@ test('supprimer un objet laisse ses fils à sa place, et annuler les rattache', 
   assert.doesNotMatch(JSON.stringify([...left.values()]), /canvas-point/u);
 
   const late = await f.post(f.member, 'Réponse après la suppression', { parentId: root.id });
-  assert.deepEqual(placeOf(late), at(220, 60));
+  assert.deepEqual(placeOf(late), at(208, 108));
 
   await f.restore(object);
   const back = await f.comments();
@@ -104,19 +114,22 @@ test('un fil déplacé après la suppression garde sa nouvelle place quand l’o
   const comments = await f.comments();
   assert.deepEqual(placeOf(comments.get(moved.id)), at(-30, 900));
   assert.deepEqual(placeOf(comments.get(kept.id)), { objectId: object.id });
-  assert.deepEqual(placeOf(comments.get(neighbour.id)), at(580, 60), 'un identifiant plus long n’est pas confondu');
+  assert.deepEqual(placeOf(comments.get(neighbour.id)), at(568, 108), 'un identifiant plus long n’est pas confondu');
 });
 
-test('la place suit la rotation, et une ligne garde son milieu', { timeout: 20_000 }, async t => {
+test('la place suit la rotation, reste dans un petit objet, et une ligne garde son milieu', { timeout: 20_000 }, async t => {
   const turned = { ...note({ x: 0, y: 0, w: 200, h: 100 }), rotation: 90, rotationActive: true };
   const line = { id: randomUUID(), type: 'arrow', x: 300, y: 300, w: 200, h: 80 };
-  const f = await fixture(t, [note({ x: 900 }), line]);
+  const small = note({ x: 600, y: 600, w: 30, h: 24 });
+  const f = await fixture(t, [small, line]);
   await f.restore(turned);
-  const [onTurned, onLine] = [await f.post(f.owner, 'Tourné', { objectId: turned.id }), await f.post(f.owner, 'Ligne', { objectId: line.id })];
-  await f.remove(turned.id);
-  await f.remove(line.id);
+  const [onTurned, onSmall, onLine] = [await f.post(f.owner, 'Tourné', { objectId: turned.id }), await f.post(f.owner, 'Petit', { objectId: small.id }),
+    await f.post(f.owner, 'Ligne', { objectId: line.id })];
+  for (const { id } of [turned, small, line]) await f.remove(id);
   const comments = await f.comments();
-  assert.deepEqual(placeOf(comments.get(onTurned.id)), at(150, -50));
+  assert.deepEqual(placeOf(comments.get(onTurned.id)), at(138, -2));
+  assert.deepEqual(placeOf(comments.get(onTurned.id)), pinTip({ x: 50, y: -50, w: 100, h: 200 }));
+  assert.deepEqual(placeOf(comments.get(onSmall.id)), at(620, 624));
   assert.deepEqual(placeOf(comments.get(onLine.id)), at(400, 340));
 });
 

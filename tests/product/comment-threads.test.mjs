@@ -56,19 +56,19 @@ test('a date shows the time today, then the day, then the year', () => {
 
 const view = { width: 1000, height: 700, size: 36, spacing: 24, obstacles: [] };
 const point = (id, x, y) => ({ id, box: { x, y, width: 0, height: 0 } });
-const on = (id, objectId, box) => ({ id, objectId, box });
+const on = (id, box) => ({ id, box });
 const apart = (a, b, distance) => Math.abs(a.x - b.x) >= distance || Math.abs(a.y - b.y) >= distance;
 
 test('a pin puts its tip on a free point, and bites the right edge of its object below the corner', () => {
   const box = { x: 200, y: 100, width: 160, height: 120 };
-  const spots = layoutCommentPins([point('free', 500, 400), on('first', 'note', box), on('second', 'note', box),
-    { id: 'line', objectId: 'line', box: { x: 700, y: 300, width: 0, height: 0 } }], view);
+  const spots = layoutCommentPins([point('free', 500, 400), on('first', box), on('second', box), point('line', 700, 300), point('left', 500, 400)], view);
   assert.deepEqual(spots.get('free'), { x: 500, y: 364 });
   assert.deepEqual(spots.get('free'), pointPinSpot({ x: 500, y: 400 }, 36));
   assert.deepEqual(spots.get('first'), { x: 348, y: 112 });
   assert.deepEqual(spots.get('second'), { x: 348, y: 152 }, 'a second thread stands under the first');
+  assert.deepEqual(spots.get('left'), { x: 500, y: 404 }, 'and so it does on a free point');
   assert.deepEqual(spots.get('line'), { x: 700, y: 264 }, 'a line only has its middle');
-  const tiny = layoutCommentPins([on('tiny', 'dot', { x: 200, y: 100, width: 6, height: 6 })], view).get('tiny');
+  const tiny = layoutCommentPins([on('tiny', { x: 200, y: 100, width: 6, height: 6 })], view).get('tiny');
   assert.deepEqual(tiny, { x: 204, y: 102 }, 'a tiny object stays visible beside its pin');
 });
 

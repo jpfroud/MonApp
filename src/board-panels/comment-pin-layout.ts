@@ -8,8 +8,8 @@ const attempts = 24;
 const limit = (value: number, min: number, max: number) => Math.max(min, Math.min(value, max));
 
 /** Une pastille d’objet mord sur son bord droit, sous la poignée du coin et au-dessus du point de connexion. */
-function objectPinSpot(box: ScreenBox, size: number, rank: number): Point {
-  return { x: box.x + box.width - Math.min(12, box.width / 3), y: box.y + Math.min(12, box.height / 3) + rank * (size + stackGap) };
+function objectPinSpot(box: ScreenBox): Point {
+  return { x: box.x + box.width - Math.min(12, box.width / 3), y: box.y + Math.min(12, box.height / 3) };
 }
 
 /** Une pastille de point libre pose sa pointe, en bas à gauche, exactement sur ce point. */
@@ -25,7 +25,7 @@ function overlaps(spot: Point, size: number, box: ScreenBox) {
  * Place chaque pastille au plus près de son attache : hors des barres, et assez loin des autres pour rester visable.
  * Aucune n’est retirée faute de place : elle recouvre alors sa voisine.
  */
-export function layoutCommentPins(pins: readonly { id: string; box: ScreenBox; objectId?: string }[], { width, height, size, spacing, obstacles }: {
+export function layoutCommentPins(pins: readonly { id: string; box: ScreenBox }[], { width, height, size, spacing, obstacles }: {
   width: number;
   height: number;
   size: number;
@@ -77,11 +77,14 @@ export function layoutCommentPins(pins: readonly { id: string; box: ScreenBox; o
     return start;
   }
 
-  for (const { id, box, objectId } of pins) {
-    const rank = objectId ? ranks.get(objectId) ?? 0 : 0;
-    if (objectId) ranks.set(objectId, rank + 1);
+  for (const { id, box } of pins) {
     // Une ligne n’a que son milieu : la pastille y pose sa pointe, comme sur un point libre.
-    const spot = nearest(objectId && box.width + box.height > 0 ? objectPinSpot(box, size, rank) : pointPinSpot(box, size));
+    const { x, y } = box.width + box.height > 0 ? objectPinSpot(box) : pointPinSpot(box, size);
+    // Les fils d’un même objet, ou laissés ensemble au même point, se rangent l’un sous l’autre.
+    const place = `${x} ${y}`;
+    const rank = ranks.get(place) ?? 0;
+    ranks.set(place, rank + 1);
+    const spot = nearest({ x, y: y + rank * (size + stackGap) });
     placed.push(spot);
     spots.set(id, spot);
   }

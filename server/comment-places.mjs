@@ -19,11 +19,11 @@ export function decodeCommentPoint(place) {
   return Math.abs(x) <= pointLimit && Math.abs(y) <= pointLimit ? { x, y } : null;
 }
 
-/** Où un fil reste quand son objet disparaît : le coin de sa pastille, ou le milieu d’une ligne entre les objets qu’elle relie. */
+/** Où un fil reste quand son objet disparaît : sous la pointe de sa pastille à 100 %, ou au milieu d’une ligne entre les objets qu’elle relie. */
 function departurePoint(object, linkedObject) {
   if (!['line', 'arrow', 'connector'].includes(object.type)) {
-    const { x, y, w } = rotatedShapeBounds(object);
-    return { x: x + w, y };
+    const { x, y, w, h } = rotatedShapeBounds(object);
+    return { x: x + w - Math.min(12, w / 3), y: y + Math.min(48, h) };
   }
   const [start = { x: 0, y: 0 }, end = { x: object.w, y: object.h }] = object.points ?? [];
   const [from, to] = [[object.fromId, start], [object.toId, end]].map(([id, point]) => {

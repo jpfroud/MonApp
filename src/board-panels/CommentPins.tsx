@@ -30,7 +30,8 @@ export interface CommentPinScene {
   free: ScreenBox;
   /** Faux tant que la vue est en mouvement vers sa destination. */
   settled: boolean;
-  locate: (place: CommentPlace) => { box: ScreenBox; visible: boolean; text?: string } | undefined;
+  /** Place d’un fil à l’écran ; `id` retrouve la dernière connue si son objet vient de disparaître. */
+  locate: (id: string, place: CommentPlace) => { box: ScreenBox; visible: boolean; text?: string } | undefined;
 }
 
 export interface CommentPinsHandle {
@@ -97,14 +98,14 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
     const size = window.matchMedia('(pointer: coarse)').matches ? 44 : 36;
     if (root.style.getPropertyValue('--comment-pin-size') !== `${size}px`) root.style.setProperty('--comment-pin-size', `${size}px`);
     const located = new Map(pins.flatMap(pin => {
-      const found = scene.locate(pin.place);
+      const found = scene.locate(pin.id, pin.place);
       return found ? [[pin.id, found]] : [];
     }));
     const dragged = drag.current;
     const options = { width: scene.width, height: scene.height, size, spacing: size === 44 ? 44 : 24, obstacles: scene.obstacles };
-    const shown = scene.hidden ? [] : pins.flatMap(({ id, place }) => {
+    const shown = scene.hidden ? [] : pins.flatMap(({ id }) => {
       const found = located.get(id);
-      return found?.visible && id !== dragged?.id ? [{ id, box: found.box, ...('objectId' in place && { objectId: place.objectId }) }] : [];
+      return found?.visible && id !== dragged?.id ? [{ id, box: found.box }] : [];
     });
     const spots = layoutCommentPins(shown, options);
     if (dragged) {
@@ -162,7 +163,7 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
     if (!card || !cardElement) { revealed.current = undefined; return; }
     cardElement.toggleAttribute('data-dragging', card.id === dragged?.id);
     const place = pins.find(pin => pin.id === card.id)?.place ?? card.place;
-    const found = located.get(card.id) ?? (place && scene.locate(place));
+    const found = located.get(card.id) ?? (place && scene.locate(card.id, place));
     const spot = spots.get(card.id) ?? (found && layoutCommentPins([{ id: card.id, box: found.box }], options).get(card.id));
     if (cardElement.dataset.sheet !== undefined) {
       cardElement.style.removeProperty('transform');

@@ -10,7 +10,6 @@ export default function CommentRevisionForm({ comment, mode, request, onComment,
   close: () => void;
 }) {
   const version = comment.version ?? 0;
-  const [expected, setExpected] = useState(version);
   const [text, setText] = useState(comment.text);
   const [original, setOriginal] = useState(comment.text);
   const [busy, setBusy] = useState(false);
@@ -18,7 +17,8 @@ export default function CommentRevisionForm({ comment, mode, request, onComment,
   const field = useRef<HTMLTextAreaElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const pending = useRef<AbortController | null>(null);
-  const changed = expected !== version;
+  // Un fil déplacé, ou dont l’objet disparaît, change de version : seul un autre texte demande une relecture.
+  const changed = comment.text !== original;
   const unsaved = mode === 'edit' && text !== original;
   const path = `/boards/${encodeURIComponent(comment.boardId)}/comments/${encodeURIComponent(comment.id)}`;
 
@@ -39,8 +39,8 @@ export default function CommentRevisionForm({ comment, mode, request, onComment,
     try {
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
       const data = mode === 'edit'
-        ? await request<{ comment: Comment }>(path, 'PATCH', { text: text.trim(), expectedVersion: expected }, signal)
-        : await request<{ comment: Comment }>(`${path}?expectedVersion=${expected}`, 'DELETE', undefined, signal);
+        ? await request<{ comment: Comment }>(path, 'PATCH', { text: text.trim(), expectedVersion: version }, signal)
+        : await request<{ comment: Comment }>(`${path}?expectedVersion=${version}`, 'DELETE', undefined, signal);
       if (!controller.signal.aborted) { onComment(data.comment); close(); }
     } catch (failure) {
       if (!controller.signal.aborted) {
@@ -76,7 +76,7 @@ export default function CommentRevisionForm({ comment, mode, request, onComment,
       ? <label>Modifier le commentaire<textarea ref={field} value={text} maxLength={4000} required disabled={busy} enterKeyHint="send" onChange={event => setText(event.currentTarget.value)}/></label>
       : <p>Supprimer ce commentaire ?</p>}
     {changed && <p className="form-error" role="status">Ce commentaire a changé. Relisez le texte actuel. <button className="text-button" type="button" disabled={busy}
-      onClick={() => { setExpected(version); setOriginal(comment.text); setError(''); }}>Reprendre après relecture</button></p>}
+      onClick={() => { setOriginal(comment.text); setError(''); }}>Reprendre après relecture</button></p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="button-row">
       <button ref={cancel} className="button button-secondary" type="button" disabled={busy} onClick={close}>Annuler</button>
