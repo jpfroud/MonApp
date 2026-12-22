@@ -11,8 +11,10 @@ export type VotingRound = VotingScope & {
 export type VoteTotal = { objectId: string; count: number; voters: number };
 export type VoteEntry = VoteTotal & { label: string; kind: VotableKind };
 export type VotingSummary = { id: string; name: string; openedAt: number; closedAt: number; voters: number | null; voteCount: number | null };
-export type VotingResults = VotingSummary & { votes: number; entries: VoteEntry[] | null; omitted: number };
-export type VisitorVotingResults = { id: string; name: string; voters: number; voteCount: number; entries: VoteTotal[] };
+export type VotingResults = VotingSummary & { votes: number; entries: VoteEntry[] | null; omitted: number;
+  /** Trop peu de votants pour montrer un détail sans révéler un choix. */
+  withheld: boolean };
+export type VisitorVotingResults = { id: string; name: string; voters: number; voteCount: number | null; withheld: boolean; entries: VoteTotal[] };
 export type VotingState = {
   active: VotingRound | null;
   canManage?: boolean;

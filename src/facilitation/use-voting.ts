@@ -9,7 +9,13 @@ type Session = {
   refresh: () => void;
 };
 /** Bulletin voulu par la personne, envoyé un à la fois avec la version que le serveur connaît. */
-type Draft = { roundId: string; votes: string[]; version: number; sending: boolean };
+type Draft = { roundId: string; votes: string[]; version: number; sending: boolean;
+  /** Dernier envoi resté sans réponse : il repart dès que le serveur répond. */
+  unanswered?: string[] };
+
+const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+/** Panne passagère du réseau ou du serveur, à distinguer d’un refus. */
+const passing = (failure: unknown) => !(failure instanceof VotingRequestError) || failure.status >= 500 || failure.status === 429;
 
 const withoutLast = (votes: string[], objectId: string) => {
   const index = votes.lastIndexOf(objectId);
@@ -39,6 +45,9 @@ export function useVoting(access: VotingAccess | null) {
   joined.current = joinedId;
   const lastActive = useRef<{ id: string; name: string } | undefined>(undefined);
 
+  /** Une relecture sans changement ne redessine pas le tableau. */
+  const keepMine = (votes: string[]) => setMine(shown => same(shown, votes) ? shown : votes);
+
   function receive(next: VotingState) {
     const previous = lastActive.current;
     const { active } = next;
@@ -54,13 +63,17 @@ export function useVoting(access: VotingAccess | null) {
       setEnded(undefined);
       setClosed(null);
       const current = draft.current;
-      if (current?.roundId !== active.id || !current.sending) {
+      if (current?.roundId === active.id && current.unanswered && !current.sending) {
+        // L’envoi sans réponse avait peut-être abouti.
+        if (same([...current.unanswered].sort(), [...active.mine.votes].sort())) current.version = active.mine.version;
+        void send();
+      } else if (current?.roundId !== active.id || !current.sending) {
         draft.current = { roundId: active.id, votes: active.mine.votes, version: active.mine.version, sending: false };
-        setMine(active.mine.votes);
+        keepMine(active.mine.votes);
       }
-    } else setMine([]);
+    } else keepMine([]);
     if (next.closed) setClosed(next.closed);
-    setState(next);
+    setState(shown => same(shown, next) ? shown : next);
   }
 
   useEffect(() => {
@@ -103,9 +116,13 @@ export function useVoting(access: VotingAccess | null) {
         if (current.abort.signal.aborted || mutation !== current.mutation) return;
         failures += 1;
         if (failure instanceof VotingRequestError && [401, 403, 404].includes(failure.status)) {
-          setState(null);
-          setJoinedId(undefined);
-          delay = 60_000;
+          // Un serveur en cours de remplacement peut répondre ainsi un instant : un vote ouvert ne s’interrompt pas pour si peu.
+          if (lastActive.current && failures < 3) delay = 2_000;
+          else {
+            setState(null);
+            setJoinedId(undefined);
+            delay = 60_000;
+          }
         } else delay = Math.min(15_000, 2_000 * 2 ** (failures - 1));
       } finally {
         reading = false;
@@ -143,12 +160,17 @@ export function useVoting(access: VotingAccess | null) {
     const ballot = draft.current;
     if (!ballot || ballot.sending) return;
     ballot.sending = true;
+    let lastSent = ballot.votes;
     try {
       for (let sent: string[] | undefined; sent !== ballot.votes;) {
-        sent = ballot.votes;
+        lastSent = sent = ballot.votes;
         const result = await write({ action: 'vote', id: ballot.roundId, expectedVersion: ballot.version, votes: sent });
         if (!result || draft.current !== ballot) return;
         if (result.active) ballot.version = result.active.mine.version;
+        if (ballot.unanswered) {
+          ballot.unanswered = undefined;
+          setError('');
+        }
         if (sent === ballot.votes) {
           ballot.sending = false;
           receive(result);
@@ -156,9 +178,14 @@ export function useVoting(access: VotingAccess | null) {
       }
     } catch (failure) {
       if (draft.current !== ballot) return;
-      // Le bulletin du serveur fait foi : la prochaine lecture le remet à l’écran.
-      draft.current = null;
-      setError(failure instanceof VotingRequestError ? failure.message : 'Votre dernier vote n’est pas parti. Réessayez.');
+      if (passing(failure)) {
+        ballot.unanswered = lastSent;
+        setError('Connexion interrompue. Vos votes partiront dès son retour.');
+      } else {
+        // Refusé : le bulletin du serveur fait foi, la prochaine lecture le remet à l’écran.
+        draft.current = null;
+        setError((failure as VotingRequestError).message);
+      }
       session.current?.refresh();
     } finally { ballot.sending = false; }
   }
@@ -175,8 +202,12 @@ export function useVoting(access: VotingAccess | null) {
     if (votes === ballot.votes) return;
     ballot.votes = votes;
     setMine(votes);
-    setError('');
-    void send();
+    // Après une coupure, une lecture vérifie d’abord ce que le serveur a reçu.
+    if (ballot.unanswered) session.current?.refresh();
+    else {
+      setError('');
+      void send();
+    }
   }
 
   async function perform(action: Exclude<VotingAction, { action: 'vote' }>) {

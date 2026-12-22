@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Download, Eye, Trash2, X } from 'lucide-react';
+import { votersToReveal } from '../../server/voting-objects.mjs';
 import { downloadFile } from '../board-files';
 import { requestVoting, VotingRequestError, type VotingAccess, type VotingResults as Results, type VotingSummary } from './voting-api';
 import { ranked, voteCount, voteKindLabels, voterCount, votingCsv } from './voting-text';
@@ -9,8 +10,10 @@ const dates = new Intl.DateTimeFormat('fr', { dateStyle: 'medium', timeStyle: 's
 const failureText = (error: unknown) => error instanceof VotingRequestError ? error.message : 'Les résultats n’ont pas pu être lus. Réessayez.';
 
 /** Résultats en plein écran : les sessions, puis leurs objets classés. */
-export default function VotingResults({ access, initialId, canManage, exists, close, show, locate, remove }: {
+export default function VotingResults({ access, initialId, canManage, voteOpen, exists, close, show, locate, remove }: {
   access: VotingAccess; initialId?: string; canManage: boolean;
+  /** Un vote en cours cache les totaux des précédents sur le tableau. */
+  voteOpen: boolean;
   exists: (objectId: string) => boolean;
   close: () => void; show: (results: Results) => void; locate: (objectId: string) => void;
   remove: (id: string) => Promise<boolean>;
@@ -75,10 +78,10 @@ export default function VotingResults({ access, initialId, canManage, exists, cl
         <section aria-label="Classement" aria-busy={!results}>
           {results && <>
             <div className="voting-results__heading"><div><h3>{results.name}</h3>
-              <p>{results.entries ? `${voteCount(results.voteCount ?? 0)} · ${voterCount(results.voters ?? 0)} · ${results.votes} par personne` : 'Résultat indisponible'}</p></div>
+              <p>{results.withheld ? voterCount(results.voters ?? 0) : results.entries ? `${voteCount(results.voteCount ?? 0)} · ${voterCount(results.voters ?? 0)} · ${results.votes} par personne` : 'Résultat indisponible'}</p></div>
               <div className="voting-results__actions">
                 {results.entries && results.entries.length > 0 && <>
-                  <button type="button" className="button button-secondary" onClick={() => show(results)}><Eye size={16} aria-hidden="true"/>Afficher sur le tableau</button>
+                  <button type="button" className="button button-secondary" disabled={voteOpen} title={voteOpen ? 'Possible après le vote en cours' : undefined} onClick={() => show(results)}><Eye size={16} aria-hidden="true"/>Afficher sur le tableau</button>
                   <button type="button" className="button button-secondary" onClick={() => downloadFile(new Blob([votingCsv(results)], { type: 'text/csv;charset=utf-8' }), `${results.name} - votes.csv`)}><Download size={16} aria-hidden="true"/>Exporter en CSV</button></>}
                 {canManage && (confirming ? <span className="voting-results__confirm" role="group" aria-label="Supprimer ce vote ?">
                   <button type="button" className="button button-secondary" disabled={busy} onClick={() => setConfirming(false)}>Garder</button>
@@ -86,6 +89,7 @@ export default function VotingResults({ access, initialId, canManage, exists, cl
                   : <button type="button" className="facilitation-icon" aria-label="Supprimer ce vote" title="Supprimer ce vote" onClick={() => setConfirming(true)}><Trash2 size={18} aria-hidden="true"/></button>)}
               </div></div>
             {!results.entries ? <p className="voting-results__empty">Ce vote a été clos pendant une mise à jour de Canevif. Ses totaux ne peuvent pas être affichés.</p>
+              : results.withheld ? <p className="voting-results__empty">Moins de {votersToReveal} personnes ont voté. Le classement révélerait leur choix : il n’a pas été conservé.</p>
               : !entries.length ? <p className="voting-results__empty">Personne n’a voté pendant cette session.</p>
               : <table><thead><tr><th scope="col">Rang</th><th scope="col">Objet</th><th scope="col">Votes</th><th scope="col">Votants</th></tr></thead>
                 <tbody>{entries.map(entry => <tr key={entry.objectId}><td>{entry.rank}</td>

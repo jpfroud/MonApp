@@ -119,8 +119,15 @@ test('a contributing visitor votes without running the session and nobody can tr
 
   const { active, closed } = (await f.call(`${visitorPath}?session=${session.id}`, first)).data;
   assert.equal(active, null);
-  assert.deepEqual(closed, { id: session.id, name: 'Priorités', voters: 3, voteCount: 4,
+  assert.deepEqual(closed, { id: session.id, name: 'Priorités', voters: 3, voteCount: 4, withheld: false,
     entries: [{ objectId: 'beta', count: 2, voters: 2 }, { objectId: 'alpha', count: 2, voters: 1 }] });
+
+  const small = opening();
+  await voting(small);
+  for (const [visitor, choice] of [[first, 'alpha'], [second, 'beta']]) await visit(visitor, ballot(small.id, [choice]));
+  await voting({ action: 'close', id: small.id });
+  assert.deepEqual((await f.call(`${visitorPath}?session=${small.id}`, first)).data.closed,
+    { id: small.id, name: 'Priorités', voters: 2, voteCount: null, withheld: true, entries: [] }, 'deux votants ne se déduisent pas l’un l’autre');
 
   const foreign = await f.visitor(await f.link(other, elsewhere, 'contribute'));
   assert.deepEqual((await f.call(`${visitorPath}?session=${session.id}`, foreign)).data, { active: null, closed: null }, 'un autre tableau n’en voit rien');

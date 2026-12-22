@@ -4230,6 +4230,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   votingPrivately.current = voting.joined;
   const [votingResults, setVotingResults] = useState<{ id?: string }>();
   const [shownVotes, setShownVotes] = useState<{ id: string; name: string; voters: number; counts: ReadonlyMap<string, number> }>();
+  // Un nouveau vote remplace les totaux affichés du précédent.
+  useEffect(() => { if (voting.round?.id) setShownVotes(undefined); }, [voting.round?.id]);
   const voteMarks = useMemo(() => {
     if (!voting.joined) return voting.round ? undefined : shownVotes?.counts;
     const counts = new Map<string, number>();
@@ -16251,7 +16253,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {!loggingOut && !accessLost && !coverPicking && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
           objects={objects} touch={canvasTouchInput || compactBoard} shown={shownVotes}
           openResults={id => setVotingResults({ id })} hideResults={() => { setShownVotes(undefined); voting.dismissEnded(); }}/>}
-        {votingResults && !loggingOut && !accessLost && <VotingResults access={votingAccess} initialId={votingResults.id} canManage={boardOwner}
+        {votingResults && !loggingOut && !accessLost && <VotingResults access={votingAccess} initialId={votingResults.id} canManage={boardOwner} voteOpen={Boolean(voting.round)}
           exists={id => Boolean(getProjectedObject(sync, id))} close={() => { setVotingResults(undefined); voting.dismissEnded(); }}
           show={({ id, name, voters, entries }) => {
             setShownVotes({ id, name, voters: voters ?? 0, counts: new Map(entries?.map(entry => [entry.objectId, entry.count])) });

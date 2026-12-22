@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
@@ -80,6 +81,7 @@ test('members vote within their rights and closure ranks the objects', async t =
   assert.equal((await f.voting(editor, board, ballot(session.id, ['beta']))).data.active.voters, 2);
   await f.voting(owner, board, ballot(session.id, ['alpha']));
   assert.equal((await f.voting(owner, board, ballot(session.id, [], 1))).data.active.voters, 2, 'un bulletin vidé ne compte plus');
+  assert.equal((await f.voting(owner, board, ballot(session.id, ['alpha'], 2))).data.active.voters, 3);
 
   assert.equal((await f.voting(editor, board, { action: 'close', id: session.id })).data.code, 'voting_close_forbidden');
   assert.equal((await f.voting(viewer, board, { action: 'close', id: session.id })).status, 403);
@@ -90,10 +92,10 @@ test('members vote within their rights and closure ranks the objects', async t =
   assert.equal(closed.data.last.id, session.id);
   assert.equal((await f.voting(viewer, board, ballot(session.id, ['gamma'], 1))).data.code, 'voting_closed');
   const { session: results } = (await f.voting(viewer, board, undefined, `/${session.id}`)).data;
-  assert.deepEqual([results.voters, results.voteCount, results.omitted], [2, 4, 0]);
+  assert.deepEqual([results.voters, results.voteCount, results.omitted, results.withheld], [3, 5, 0, false]);
   assert.deepEqual(results.entries, [
     { label: 'beta', count: 3, voters: 2, objectId: 'beta', kind: 'sticky' },
-    { label: 'alpha', count: 1, voters: 1, objectId: 'alpha', kind: 'sticky' },
+    { label: 'alpha', count: 2, voters: 2, objectId: 'alpha', kind: 'sticky' },
   ]);
 
   const shared = opening({ closers: 'editors', objectIds: ['zone'], kinds: [] });
@@ -105,7 +107,7 @@ test('members vote within their rights and closure ranks the objects', async t =
   assert.equal((await f.voting(viewer, board, { action: 'close', id: shared.id })).status, 403);
   assert.equal((await f.voting(editor, board, { action: 'close', id: shared.id })).status, 200);
   assert.deepEqual((await f.voting(viewer, board, undefined, '/history')).data.sessions.map(({ id, voters, voteCount }) => [id, voters, voteCount]),
-    [[shared.id, 1, 1], [session.id, 2, 4]]);
+    [[shared.id, 1, null], [session.id, 3, 5]]);
   assert.equal((await f.voting(editor, board, { action: 'delete', id: session.id })).status, 403);
   assert.equal((await f.voting(owner, board, { action: 'delete', id: session.id })).status, 200);
   assert.equal((await f.voting(owner, board, undefined, `/${session.id}`)).status, 404);
@@ -114,11 +116,13 @@ test('members vote within their rights and closure ranks the objects', async t =
 
 test('a deleted object gives its votes back and never reaches the results', async t => {
   const f = await fixture(t);
-  const owner = await f.account('Nour');
+  const [owner, editor, viewer] = await Promise.all(['Nour', 'Luc', 'Mina'].map(f.account));
   const board = await f.board(owner);
+  for (const user of [editor, viewer]) await f.share(owner, board, user, 'viewer');
   for (const id of ['alpha', 'beta', 'gamma']) f.object(board, id);
   const session = opening({ votes: 2 });
   await f.voting(owner, board, session);
+  for (const user of [editor, viewer]) await f.voting(user, board, ballot(session.id, ['beta', 'gamma']));
   await f.voting(owner, board, ballot(session.id, ['alpha', 'beta']));
   f.remove(board, 'alpha');
   assert.deepEqual((await f.voting(owner, board)).data.active.mine, { version: 1, votes: ['beta'] });
@@ -128,7 +132,7 @@ test('a deleted object gives its votes back and never reaches the results', asyn
   f.remove(board, 'gamma');
   await f.voting(owner, board, { action: 'close', id: session.id });
   const { entries } = (await f.voting(owner, board, undefined, `/${session.id}`)).data.session;
-  assert.deepEqual(entries.map(entry => entry.objectId), ['beta']);
+  assert.deepEqual(entries.map(entry => [entry.objectId, entry.count]), [['beta', 3]]);
 });
 
 test('voting and ordinary activities never overlap nor show each other', async t => {
@@ -197,6 +201,16 @@ test('no member, owner included, can link a voter to a vote through the API, the
   socket.on('message', raw => live.push(raw.toString()));
   t.after(() => socket.terminate());
 
+  const path = `/api/boards/${board}`;
+  const pinned = (target, options = {}) => request(f.url, target, { cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id }, ...options });
+  /** Ce qu’une archive et les versions emportent du tableau : rien ne doit y changer entre avant et après le vote. */
+  async function exported() {
+    const [archive, versions] = await Promise.all([pinned(`${path}/native-archive`), pinned(`${path}/versions`)]);
+    assert.deepEqual([archive.status, versions.status], [200, 200]);
+    const { exportedAt, ...scene } = archive.data;
+    return { scene, versions: versions.data };
+  }
+  const beforeVote = await exported();
   const session = opening();
   await f.voting(owner, board, session);
   const marker = logged.length;
@@ -210,25 +224,87 @@ test('no member, owner included, can link a voter to a vote through the API, the
   assertHidden(during, ['choix-de', editor.id, viewer.id, editor.name, viewer.name, editor.email], 'la session ouverte');
   const refused = await f.voting(owner, board, { ...ballot(session.id, ['choix-neutre']), voterId: viewer.id });
   assert.equal(refused.status, 400, 'personne ne vote au nom d’un autre');
-  for (const path of ['activities', 'activities/history', 'workshop', `activities/${session.id}`, `voting/${session.id}`, 'history', '']) {
-    const response = await request(f.url, `/api/boards/${board}${path && `/${path}`}`, { cookie: owner.cookie, headers: { 'X-MonApp-Account': owner.id } });
+  for (const [target, status] of [[`${path}/activities`, 200], [`${path}/activities/history`, 200], [`${path}/workshop`, 200], [`${path}/activities/${session.id}`, 404],
+    [`${path}/voting/${session.id}`, 404], [`${path}/voting/history`, 200], [`${path}/history`, 200], [path, 200], ['/api/notifications', 200]]) {
+    const response = await pinned(target);
+    assert.equal(response.status, status, target);
     const { objects, events, ...rest } = response.data;
-    assertHidden(rest, ['choix-de'], path || 'le tableau');
+    assertHidden(rest, ['choix-de'], target);
   }
+  assert.deepEqual(await exported(), beforeVote, 'une archive prise pendant le vote ne dit rien des bulletins');
+  const copy = await pinned(`${path}/duplicate`, { method: 'POST', body: {} });
+  assert.equal(copy.status, 201);
+  assert.deepEqual((await f.voting(owner, copy.data.board.id)).data, { active: null, canManage: true, last: null });
+
+  // Une panne pendant un vote laisse une ligne au journal, sans le votant ni son choix.
+  f.db.exec("CREATE TRIGGER panne BEFORE UPDATE ON board_activity_responses BEGIN SELECT RAISE(ABORT, 'panne provoquée'); END");
+  const failed = await f.voting(editor, board, ballot(session.id, ['choix-neutre'], 1));
+  f.db.exec('DROP TRIGGER panne');
+  assert.equal(failed.status, 500);
+  assertHidden(failed.data, ['choix-', editor.id], 'une panne');
+  assert.equal(logged.length, marker + 1, 'la panne est journalisée');
+  await f.voting(owner, board, ballot(session.id, ['choix-neutre']));
 
   await f.voting(owner, board, { action: 'close', id: session.id });
   const { session: results } = (await f.voting(owner, board, undefined, `/${session.id}`)).data;
-  assert.deepEqual(Object.keys(results).sort(), ['closedAt', 'entries', 'id', 'name', 'omitted', 'openedAt', 'voteCount', 'voters', 'votes']);
+  assert.deepEqual(Object.keys(results).sort(), ['closedAt', 'entries', 'id', 'name', 'omitted', 'openedAt', 'voteCount', 'voters', 'votes', 'withheld']);
   for (const entry of results.entries) assert.deepEqual(Object.keys(entry).sort(), ['count', 'kind', 'label', 'objectId', 'voters']);
   assertHidden(results, [editor.id, viewer.id, editor.name, viewer.name, editor.email, viewer.email], 'le résultat');
   // À égalité, l’ordre ne dépend pas de l’ordre d’arrivée des bulletins.
-  assert.deepEqual(results.entries.map(entry => entry.objectId), ['choix-de-luc', 'choix-de-mina', 'choix-neutre']);
+  assert.deepEqual(results.entries.map(entry => entry.objectId), ['choix-neutre', 'choix-de-luc', 'choix-de-mina']);
+  assert.deepEqual(await exported(), beforeVote);
 
   for (const table of ['board_activity_responses', 'board_activity_guest_responses']) {
     assert.equal(f.db.prepare(`SELECT count(*) AS total FROM ${table}`).get().total, 0, `${table} oublie les bulletins`);
   }
+  // La réponse suit sur la même connexion tout message envoyé avant elle.
+  socket.ping();
+  await once(socket, 'pong');
   assertHidden(live.filter(message => !message.includes('"type":"snapshot"')).join('\n'), ['choix-de', session.id], 'le canal en direct');
   assertHidden(logged.slice(marker).join('\n'), ['choix-', editor.id, viewer.id, editor.name, viewer.name, editor.email], 'le journal');
+});
+
+test('fewer than three voters leave no detail that would name a choice', async t => {
+  const f = await fixture(t);
+  const [owner, editor, viewer] = await Promise.all(['Nour', 'Luc', 'Mina'].map(f.account));
+  const board = await f.board(owner);
+  for (const user of [editor, viewer]) await f.share(owner, board, user, 'viewer');
+  for (const id of ['alpha', 'beta']) f.object(board, id);
+  for (const voters of [[viewer], [viewer, owner]]) {
+    const session = opening();
+    await f.voting(owner, board, session);
+    for (const user of voters) await f.voting(user, board, ballot(session.id, ['beta', 'beta']));
+    const closed = await f.voting(owner, board, { action: 'close', id: session.id });
+    const read = await f.voting(owner, board, undefined, `/${session.id}`);
+    assert.deepEqual([read.data.session.voters, read.data.session.voteCount, read.data.session.entries, read.data.session.withheld], [voters.length, null, [], true]);
+    const { sessions } = (await f.voting(owner, board, undefined, '/history')).data;
+    assert.deepEqual([sessions[0].voters, sessions[0].voteCount], [voters.length, null]);
+    assertHidden([closed.data, read.data, sessions, f.db.prepare('SELECT results FROM board_activities WHERE id = ?').get(session.id)], ['alpha', 'beta'], `${voters.length} votant`);
+  }
+  const empty = opening();
+  await f.voting(owner, board, empty);
+  await f.voting(owner, board, { action: 'close', id: empty.id });
+  assert.equal((await f.voting(owner, board, undefined, `/${empty.id}`)).data.session.withheld, false, 'personne n’a voté : rien à cacher');
+});
+
+test('a person who loses access can no longer vote nor read, and excluding people does not isolate a ballot', async t => {
+  const f = await fixture(t);
+  const [owner, editor, viewer] = await Promise.all(['Nour', 'Luc', 'Mina'].map(f.account));
+  const board = await f.board(owner);
+  for (const user of [editor, viewer]) await f.share(owner, board, user, 'viewer');
+  for (const id of ['alpha', 'beta']) f.object(board, id);
+  const session = opening();
+  await f.voting(owner, board, session);
+  await f.voting(owner, board, ballot(session.id, ['alpha']));
+  await f.voting(editor, board, ballot(session.id, ['alpha']));
+  await f.voting(viewer, board, ballot(session.id, ['beta']));
+  const revoked = await request(f.url, `/api/boards/${board}/share?email=${encodeURIComponent(editor.email)}`, { cookie: owner.cookie, method: 'DELETE' });
+  assert.equal(revoked.status, 200);
+  assert.equal((await f.voting(editor, board)).status, 404);
+  assert.equal((await f.voting(editor, board, ballot(session.id, ['beta'], 1))).status, 404);
+  await f.voting(owner, board, { action: 'close', id: session.id });
+  const { session: results } = (await f.voting(owner, board, undefined, `/${session.id}`)).data;
+  assert.deepEqual([results.voters, results.entries.map(entry => [entry.objectId, entry.count])], [3, [['alpha', 2], ['beta', 1]]], 'un vote donné reste compté');
 });
 
 test('one hundred and twenty people vote at the same time without losing a vote', { timeout: 60_000 }, async t => {

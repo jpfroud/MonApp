@@ -2991,9 +2991,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { voting } = current.current;
     const point = toWorld(screen, viewport.current);
     if (!voting || !pointInCanvas(point)) return;
-    const found = hitTest(point);
-    const object = found && voting.accepts(found) ? found : areaAt(point);
-    if (object && voting.accepts(object)) voting.press(object.id, remove);
+    // Un objet hors du vote, posé par-dessus, laisse passer le clic. Le vide d’une zone vaut pour elle, même verrouillée.
+    const candidates = orderedObjects.current.filter(object => canvasObjectNavigable(object) && voting.accepts(object)).reverse();
+    const context = surface.current?.getContext('2d');
+    const object = candidates.find(candidate => hitObject(candidate, point, viewport.current.zoom, objectsById.current, context))
+      ?? candidates.find(candidate => candidate.type === 'frame' && contains(bounds(candidate), point));
+    if (object) voting.press(object.id, remove);
   }
 
   function positionVoteMarks(camera: Viewport) {

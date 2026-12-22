@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ListChecks, Minus, Plus, Vote as VoteIcon, X } from 'lucide-react';
-import { acceptsVote, votableKind, voteText } from '../../server/voting-objects.mjs';
+import { acceptsVote, votableKind, voteText, votersToReveal } from '../../server/voting-objects.mjs';
 import type { BoardObject } from '../model';
 import FacilitationWindow from './FacilitationWindow';
 import type { Voting } from './use-voting';
@@ -39,20 +39,29 @@ function VotingList({ objects, voting }: { objects: readonly BoardObject[]; voti
 export default function VotingBar({ voting, objects, touch, shown, openResults, hideResults }: {
   voting: Voting; objects: readonly BoardObject[]; touch: boolean;
   /** Résultat affiché sur le tableau. */
-  shown?: { id: string; name: string; voters: number };
+  shown?: { id: string; name: string; voters: number; withheld?: boolean };
   openResults?: (id?: string) => void; hideResults: () => void;
 }) {
   const [listAnchor, setListAnchor] = useState<HTMLElement | null>(null);
   const [closeAnchor, setCloseAnchor] = useState<HTMLElement | null>(null);
   const { round, joined, mine, ended, busy, error } = voting;
+  const bar = useRef<HTMLElement>(null);
+  const moveFocus = useRef(false);
+  // La barre change de forme : ses fenêtres se ferment et le clavier ne reste pas sur un bouton devenu un autre.
+  useEffect(() => {
+    setListAnchor(null);
+    setCloseAnchor(null);
+    if (moveFocus.current) bar.current?.focus({ preventScroll: true });
+    moveFocus.current = false;
+  }, [round?.id, joined]);
   const left = round ? round.votes - mine.length : 0;
-  const closing = closeAnchor && round && <FacilitationWindow anchor={closeAnchor} title="Terminer le vote ?" align="center" close={() => setCloseAnchor(null)}>
+  const closing = closeAnchor && round && <FacilitationWindow anchor={closeAnchor} title="Terminer le vote ?" align="center" close={restore => { setCloseAnchor(null); if (restore) closeAnchor.focus(); }}>
     <p className="field-hint">{round.voters ? `${voterCount(round.voters)} jusqu’ici.` : 'Personne n’a encore voté.'} Il ne sera plus possible de voter ensuite.</p>
-    {round.voters === 1 && <p className="field-hint"><strong>Une seule personne a voté : le résultat révèle son choix.</strong></p>}
+    {round.voters > 0 && round.voters < votersToReveal && <p className="field-hint"><strong>Le classement s’affiche à partir de {votersToReveal} votants : en dessous, il révélerait un choix.</strong></p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="facilitation-actions">
-      <button type="button" className="button button-secondary" onClick={() => setCloseAnchor(null)}>Continuer</button>
-      <button type="button" className="button button-primary" data-initial-focus disabled={busy} onClick={() => void voting.perform({ action: 'close', id: round.id }).then(closed => {
+      <button type="button" className="button button-secondary" data-initial-focus onClick={() => { setCloseAnchor(null); closeAnchor.focus(); }}>Continuer</button>
+      <button type="button" className="button button-primary" disabled={busy} onClick={() => void voting.perform({ action: 'close', id: round.id }).then(closed => {
         if (!closed) return;
         setCloseAnchor(null);
         openResults?.(round.id);
@@ -61,33 +70,33 @@ export default function VotingBar({ voting, objects, touch, shown, openResults, 
   </FacilitationWindow>;
   const closeButton = round?.canClose && <button type="button" className="voting-bar__quiet" aria-haspopup="dialog" onClick={event => setCloseAnchor(event.currentTarget)}>Terminer</button>;
 
-  if (round && !joined) return <section className="voting-bar" data-wide={round.canClose || undefined} aria-label="Vote en cours">
+  if (round && !joined) return <section key="invitation" ref={bar} tabIndex={-1} className="voting-bar" data-wide={round.canClose || undefined} aria-label="Vote en cours">
     <VoteIcon size={20} aria-hidden="true"/>
     <p role="status"><strong>{round.name}</strong><span>{voteCount(round.votes)} par personne</span></p>
-    <div>{closeButton}<button type="button" className="voting-bar__main" onClick={() => { hideResults(); voting.join(); }}>{mine.length ? 'Reprendre' : 'Participer'}</button></div>
+    <div>{closeButton}<button type="button" className="voting-bar__main" onClick={() => { moveFocus.current = true; hideResults(); voting.join(); }}>{mine.length ? 'Reprendre' : 'Participer'}</button></div>
     {closing}
   </section>;
-  if (round) return <section className="voting-bar" data-joined data-wide aria-label="Vote en cours">
+  if (round) return <section key="session" ref={bar} tabIndex={-1} className="voting-bar" data-joined data-wide aria-label="Vote en cours">
     <VoteIcon size={20} aria-hidden="true"/>
     <p><strong>{round.name}</strong>
       <span role="status">{left ? `${left} vote${left > 1 ? 's' : ''} restant${left > 1 ? 's' : ''}` : 'Tous vos votes sont placés'} · {voterCount(round.voters)}</span></p>
     <div>
       <button type="button" className="voting-bar__quiet voting-bar__icon" aria-label="Voter depuis une liste" title="Voter depuis une liste" aria-haspopup="dialog" onClick={event => setListAnchor(event.currentTarget)}><ListChecks size={18} aria-hidden="true"/></button>
       {closeButton}
-      <button type="button" className="voting-bar__main" onClick={voting.leave}>Revenir au tableau</button>
+      <button type="button" className="voting-bar__main" onClick={() => { moveFocus.current = true; voting.leave(); }}>Revenir au tableau</button>
     </div>
     {error && !closeAnchor ? <p className="voting-bar__hint" role="alert">{error}</p>
       : <p className="voting-bar__hint">{touch ? 'Touchez un objet pour voter, appuyez longuement pour retirer un vote.' : 'Cliquez un objet pour voter, Maj+clic pour retirer un vote.'}</p>}
     {closing}
     {listAnchor && <FacilitationWindow anchor={listAnchor} title="Mes votes" align="center" close={restore => { setListAnchor(null); if (restore) listAnchor.focus(); }}><VotingList objects={objects} voting={voting}/></FacilitationWindow>}
   </section>;
-  if (shown) return <section className="voting-bar" data-wide={openResults && true} aria-label="Résultat du vote">
+  if (shown) return <section key="shown" className="voting-bar" data-wide={(openResults || shown.withheld) && true} aria-label="Résultat du vote">
     <VoteIcon size={20} aria-hidden="true"/>
-    <p role="status"><strong>{shown.name}</strong><span>Vote terminé · {voterCount(shown.voters)}</span></p>
+    <p role="status"><strong>{shown.name}</strong><span>Vote terminé · {voterCount(shown.voters)}{shown.withheld && ' : trop peu pour un résultat anonyme'}</span></p>
     <div>{openResults && <button type="button" className="voting-bar__quiet" onClick={() => openResults(shown.id)}>Résultats</button>}
       <button type="button" className="voting-bar__main" onClick={hideResults}>Masquer les votes</button></div>
   </section>;
-  if (ended && openResults) return <section className="voting-bar" aria-label="Vote terminé">
+  if (ended && openResults) return <section key="ended" className="voting-bar" aria-label="Vote terminé">
     <VoteIcon size={20} aria-hidden="true"/>
     <p role="status"><strong>{ended.name}</strong><span>Vote terminé</span></p>
     <div><button type="button" className="voting-bar__main" onClick={() => openResults(ended.id)}>Voir les résultats</button>
