@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { WebSocket } from 'ws';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, undoReady } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const defaultSize = { w: 160, h: 160 };
@@ -281,6 +281,41 @@ test('opening sticky details never moves or resizes the toolbar on a desktop', a
     await trigger.press('Escape');
     await expect(canvas).toBeFocused();
   }
+});
+
+for (const { name, key, bold, position } of [
+  { name: 'd’un post-it', key: 'n', position: { x: 410, y: 290 } },
+  { name: 'd’un post-it en gras', key: 'n', bold: true, position: { x: 410, y: 290 } },
+  { name: 'd’un texte', key: 't', position: { x: 410, y: 290 } },
+]) test(`valider le premier texte ${name} ne fait pas bouger sa barre`, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await registerByApi(page, 'Anne Barre');
+  const board = await createBoardByApi(page, 'Barre stable');
+  await page.goto(`/?board=${board}`);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  await page.keyboard.press(key);
+  await page.getByTestId('board-canvas').click({ position });
+  const editor = page.getByTestId('canvas-text-editor');
+  await expect(editor).toBeFocused();
+  if (bold) await page.keyboard.press('Control+b');
+  await page.keyboard.type('Atelier mobile');
+  const toolbar = page.locator('.monapp-canvas__selection-toolbar');
+  await expect(button(toolbar, 'Lien du texte')).toBeVisible();
+  await expect(button(toolbar, 'Gras')).toHaveAttribute('aria-pressed', String(Boolean(bold)));
+  // Chaque largeur peinte compte : un bouton qui part puis revient déplace les autres sous le pointeur.
+  await toolbar.evaluate(bar => {
+    window.barWidths = [];
+    window.barHidden = 0;
+    new ResizeObserver(() => window.barWidths.push(bar.offsetWidth)).observe(bar);
+    new MutationObserver(() => { if (!bar.hasAttribute('data-positioned')) window.barHidden += 1; }).observe(bar, { attributeFilter: ['data-positioned'] });
+  });
+  await expect.poll(() => page.evaluate(() => window.barWidths.length)).toBe(1);
+  await page.keyboard.press('Control+Enter');
+  await expect(editor).toHaveCount(0);
+  await expect.poll(async () => (await (await page.request.get(`/api/boards/${board}`)).json()).objects.map(object => object.text)).toEqual(['Atelier mobile']);
+  await undoReady(page);
+  await expect(button(toolbar, 'Gras')).toHaveAttribute('aria-pressed', String(Boolean(bold)));
+  expect(await page.evaluate(() => ({ widths: window.barWidths.length, hidden: window.barHidden }))).toEqual({ widths: 1, hidden: 0 });
 });
 
 for (const command of ['reaction', 'lock']) test(`creation controls remain in place and a ${command} requested before the receipt waits for it`, async ({ page }) => {

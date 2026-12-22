@@ -282,15 +282,16 @@ test('formatting follows the painted selection and stays out of inline editing a
   await expect(border).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(() => persistedObject(page, boardId, note.id)).toMatchObject({ strokeWidth: 2 });
 
+  // La même barre reste en place avant, pendant et après la saisie.
+  const resting = await toolbar.boundingBox();
   await page.mouse.dblclick(origin.x + shift.x, origin.y + shift.y);
   await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
-  // La même barre reste en place pendant la saisie.
-  const beforeEditing = await toolbar.boundingBox();
   await expect(toolbar).toBeVisible();
-  expect(beforeEditing).toEqual(await toolbar.boundingBox());
+  await expect.poll(() => toolbar.boundingBox()).toEqual(resting);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
   await expect(toolbar).toBeVisible();
+  await expect.poll(() => toolbar.boundingBox()).toEqual(resting);
 
   await canvas.hover({ position: { x: surface.width / 4, y: surface.height / 2 } });
   const zoom = page.getByRole('button', { name: /^Niveau de zoom/ });
@@ -305,6 +306,8 @@ test('formatting follows the painted selection and stays out of inline editing a
   await expect(toolbar).toBeHidden();
   await page.mouse.wheel(-1500, 0);
   await expect(toolbar).toBeVisible();
+  // La molette fait glisser la vue ; un clic l’arrêterait en route.
+  await expect.poll(() => toolbar.boundingBox()).toEqual(resting);
 
   const lockedPoint = await screenPoint(canvas, { x: locked.x + 64, y: locked.y + 52 });
   await page.mouse.click(lockedPoint.x, lockedPoint.y);

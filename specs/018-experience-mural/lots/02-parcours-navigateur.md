@@ -107,6 +107,10 @@ Chaque ligne nomme les parcours qui portent la tâche, tous verts dans la passe 
 - Un clic sur l’outil Post-it ou Texte ouvre le panneau sans armer le pointeur ; `n` et `t` l’arment.
 - **`Ctrl+Z` pressé trop tôt** (`area-layout` et douze autres fichiers) : la réponse du serveur arrive avant que l’application ne l’ait traitée, et la touche est ignorée. Attendre `undoReady` ou `redoReady`.
 - **`read ECONNRESET`** (`private-workshop:123`, une fois) : le serveur ferme une connexion inactive après 6 secondes, réglage par défaut de Node ; une requête du test partie à cet instant échoue. Reproduit hors de l’application, jamais avec `maxRetries`. Un navigateur reprend seul une lecture.
+- **Molette puis clic** (`canvas-selection-formatting`) : la vue glisse 72 ms ; un clic l’arrête où elle est, voulu. Attendre que la barre ait retrouvé sa place.
+- **Vue de départ** (`touch-navigation:67`) : la page annonce d’abord la vue d’un canevas vide, puis celle du contenu, 30 px plus loin, centré dans la surface libre. Rien ne bouge à l’écran, car les objets ne sont pas encore là.
+- **Mode dessin** (`touch-navigation:111` et `139`) : la barre d’outils y est masquée ; lire « Crayon » dans « Outils de dessin ».
+- **Attentes sans effet** : `object-recovery` attendait la disparition d’une note dans une liste que le lecteur n’avait pas ouverte ; `identity-invitation:122` quittait les réglages du salon avant la lecture de ses membres.
 - **Type d’objet** (`object-conversion:134`) : après une conversion, la barre montre le nouveau type 23 ms plus tard en médiane, mesuré 32 fois ; le menu ouvert dans l’intervalle se referme, car sa cible a changé. Attendre le nom du nouveau type.
 
 Familles utiles : `#object=` et `reload` n’ouvrent plus `Propriétés`, appeler `showObjectProperties` ; « 2 objets » ne se lit que dans ce volet ; pour une sélection multiple, la palette n’a pas « Propriétés de l’objet » : passer par le menu contextuel, Informations › Propriétés ; commandes de menu par `contextCommand` ; « Ajouter » dans la barre du bas → « Plus d’outils » ou « Icônes » ; un panneau d’outil s’ouvre sans prendre le focus.
@@ -127,6 +131,7 @@ Session de clôture, avec un test :
 - **Libellé BPMN sous le symbole** : chaque ligne peinte se choisit au clic, et elle seule ; une liaison atteint la forme posée dessous ; le champ de saisie grandit avec le texte ; « Tout afficher », l’aperçu et l’export d’une sélection ne le coupent plus. Vérifié à l’œil à l’écran, en PNG et en SVG.
 - **Réglages demandés pendant un enregistrement lent** : ils partent un à un, dans l’ordre. Avant, trois « + » pendant l’attente n’en faisaient qu’un, une police effaçait « Italique », et une couleur choisie après une taille se perdait en silence. Revenir à la valeur encore affichée compte aussi. Un trait au bas de la barre montre l’attente ; un réglage abandonné, après 8 secondes ou un changement de sélection ou de cellule, est annoncé.
 - **Tableau pendant un enregistrement lent** : « Supprimer la ligne », puis un clic dans une autre cellule, supprimait la ligne de cette autre cellule ; la commande est maintenant abandonnée et annoncée. Deux « Ajouter une ligne » de suite en ajoutent deux. Un fond garde la portée choisie avec lui.
+- **Barre stable à la fin d’une saisie** : au premier texte d’un post-it ou d’une zone de texte, « Lien du texte » quittait la barre puis y revenait, ce qui déplaçait les autres boutons de 18 px sous le pointeur ; la barre disparaissait aussi le temps d’une image.
 - **Taille du texte** : « Réduire » n’agrandit plus une note dense, dont la taille automatique est sous 8 ; depuis 23,7, « Augmenter » passe par 24. Une sélection de tailles différentes l’annonce au lecteur d’écran.
 - **Mouvement réduit** : le contenu d’un volet remplacé restait visible quelques images, le temps de s’effacer niveau par niveau ; il disparaît tout de suite. La gomme cachait ainsi mal les autres barres, et un sous-menu recouvrait la liste sur téléphone.
 - **Propriétés au doigt** : case « Verrouiller l’objet » carrée dans une ligne de 40 px ; pastilles de couleur rondes à toute largeur.
@@ -180,6 +185,6 @@ Premières sessions :
 
 ### Contrôles
 
-- Suite produit : 2 006 tests, 1 948 réussis, 0 échec, 58 ignorés, avant la dernière intégration ; elle est relancée sur `a74244a2` juste avant la passe.
+- Suite produit sur `a74244a2` : 2 007 tests, 1 949 réussis, 0 échec, 58 ignorés.
 - Relectures indépendantes des commits du lot, puis de la file de commandes de la barre : constats corrigés avec un parcours, deux points mineurs gardés dans les défauts ouverts.
 - Reste admis : si un pair retire puis repose un verrou entre-temps, Annuler ne le détecte pas quand l’état final est le même.

@@ -25,6 +25,8 @@ test('history restores one deleted object on the active board with other content
     await expect(reader.locator('#connection-status')).toContainText('En direct');
 
     const noteLink = view => view.locator('.outline-list').getByRole('button', { name: /^Note à retrouver/ });
+    await openBoardSearch(reader);
+    await expect(noteLink(reader)).toBeVisible();
     await openBoardSearch(page);
     await noteLink(page).click();
     const properties = await showObjectProperties(page, 'Étiquettes, liens et actions');

@@ -2179,6 +2179,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
   const selectionToolbarKey = useMemo(() => hasSelectionToolbar ? JSON.stringify(props.selectedIds) : undefined,
     [hasSelectionToolbar, props.selectedIds]);
+  const positionedSelection = useRef<string | undefined>(undefined);
   const setSelectionToolbar = useCallback((element: HTMLDivElement | null) => {
     if (!element && selectionToolbar.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
     selectionToolbar.current = element;
@@ -3766,7 +3767,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const controls = [topControls, rightControls, bottomControls, sideControls];
     if ((!toolbar && !hasCommentPins && !richToolbar.current && !controls.some(Boolean)) || !canvas) return;
     // A wider toolbar at the old coordinates can steal the second click before the next canvas paint.
-    toolbar?.removeAttribute('data-positioned');
+    // Commencer ou finir une saisie garde la sélection : la barre reste alors visible, sans disparaître le temps d’une image.
+    if (positionedSelection.current !== selectionToolbarKey) toolbar?.removeAttribute('data-positioned');
+    positionedSelection.current = selectionToolbarKey;
     const measure = () => {
       const canvasBounds = canvas.getBoundingClientRect();
       const topBounds = topControls?.getBoundingClientRect();

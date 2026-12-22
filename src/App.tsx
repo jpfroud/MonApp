@@ -15305,7 +15305,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function wholeLabel(object: BoardObject): TextTarget {
     const ink = labelInkAppearance(object, boardBackgrounds[background], object.type === 'text' ? scene.textBackgrounds?.get(object.id) : undefined);
-    if (canFormatObjectText(object)) return labelTextTarget({ object, ink, text: normalizeBoardRichTextLines(object.text ?? ''),
+    // Texte le plus récent : juste après une saisie, celui de la scène date d’avant elle, et « Lien du texte » quittait la barre puis y revenait.
+    if (canFormatObjectText(object)) return labelTextTarget({ object, ink, text: normalizeBoardRichTextLines((getProjectedObject(sync, object.id) ?? object).text ?? ''),
       format: sync.richTextFormats.get(object.id) ?? null, lists: sync.richTextLists, links: sync.richTextLinks,
       unavailable: !labelEditingAvailable, report: setNotice, edit: change => editLabel(object, change) }, updateObject);
     return styledTextTarget({ bold: object.fontWeight === 'bold', italic: object.fontStyle === 'italic', color: object.textColor ?? '', ink,
