@@ -4,7 +4,7 @@ Relevé du 22 décembre 2026. Demande du propriétaire : « Que ce soit un vrai 
 
 Ce document relève ce qu’une personne habituée à Mural ferait dans Canevif et qui manque, marche autrement ou surprend. Il complète la [référence Mural](../../specs/018-experience-mural/reference-mural.md) et prépare les lots 19 à 39. Les modèles de tableaux sont hors sujet. Aucun code n’a été modifié.
 
-**236 écarts : 43 se voient dans les dix premières minutes, 118 sont courants, 75 rares.** Le vote, le minuteur, la recherche, les formes et la plupart des raccourcis sont déjà proches de Mural. Ce qui trahit la différence, ce sont les premiers gestes : taper, tirer, coller, relier des idées.
+**235 écarts : 43 se voient dans les dix premières minutes, 117 sont courants, 75 rares.** Le vote, le minuteur, la recherche, les formes et la plupart des raccourcis sont déjà proches de Mural. Ce qui trahit la différence, ce sont les premiers gestes : taper, tirer, coller, relier des idées.
 
 ## Les dix écarts les plus visibles
 
@@ -47,7 +47,7 @@ Fiches prêtes dans [`specs/018-experience-mural/lots/`](../../specs/018-experie
 | 1 | [33 Zones et grilles](../../specs/018-experience-mural/lots/33-zones.md) | 2 / 7 / 4 | rien ; son point 3 débloque le 29 | `high` |
 | 1 | [28 Premiers pas et aide](../../specs/018-experience-mural/lots/28-premiers-pas-aide.md) | 3 / 2 / 9 | rien pour les points 1 à 4 ; 21 et 29 pour le point 5 | `medium` |
 | 1 | [32 Fenêtre Actions](../../specs/018-experience-mural/lots/32-fenetre-actions.md) | 0 / 1 / 0 | rien | `medium` |
-| 2 | [29 Déplacer, dupliquer, aligner](../../specs/018-experience-mural/lots/29-deplacer.md) | 3 / 4 / 0 | 21, et 33 point 3 | `high` |
+| 2 | [29 Déplacer, dupliquer, aligner](../../specs/018-experience-mural/lots/29-deplacer.md) | 3 / 3 / 0 | 21, et 33 point 3 | `high` |
 | 2 | [31 Tableaux](../../specs/018-experience-mural/lots/31-tableaux.md) | 4 / 11 / 3 | 21 | `high` |
 | 2 | [27 Téléphone](../../specs/018-experience-mural/lots/27-telephone.md) | 1 / 7 / 3 | 21 | `medium` |
 | 2 | [36 Accueil et salons](../../specs/018-experience-mural/lots/36-accueil-salons.md) | 3 / 11 / 5 | 15 | `high` |
@@ -190,7 +190,6 @@ Leurs fiches ne disent pas encore ces points, marqués « à compléter » dans 
 | Dupliquer ou coller un post-it dans une grille | La grille s’étend à chaque post-it ajouté. [aide](https://support.mural.co/s/article/change-an-area-s-layout) | Ctrl+D et Ctrl+V posent une copie libre, décalée de 28 px, par-dessus la grille. | 2 | 33 |
 | Passer en grille une zone qui contient autre chose que des post-it | Possible à tout moment ; les objets se rangent. [aide](https://support.mural.co/s/article/change-an-area-s-layout) | Refus : « La grille range seulement des post-it. Sortez les autres objets de la zone. » | 2 | 33 |
 | Texte ou forme lâchés dans une grille | L’aide ne parle que de post-it pour la grille. **Incertain.** [aide](https://support.mural.co/s/article/about-areas) | Le texte n’est pas pris : la grille déplacée de 150 px, il reste sur place. | 2 | 33 |
-| Alt+glisser une zone ou un tableau | Alt duplique ; avec Maj, la zone sans son contenu. [aide](https://support.mural.co/s/article/keyboard-shortcuts) | Alt déplace l’original par le titre et trace un cadre par l’intérieur. Alt+Maj copie la zone vide, mais seulement depuis le titre. | 2 | 29 |
 | Poser une zone en grille par glisser | Elle se dépose où on la lâche. [aide](https://support.mural.co/s/article/create-a-new-area) | La vue saute : lâchée en (1050, 720), la zone s’affiche au milieu de l’écran. Une zone libre ne bouge pas. | 2 | 33 |
 | Ranger une sélection dans une zone neuve | Clic droit, « Ajouter à », puis « Zone ». [aide](https://support.mural.co/s/article/add-objects-into-an-area) | Fenêtre en deux temps ; l’aperçu n’affiche que « 3 objets, 314 × 294 ». Puis la vue se recentre. | 3 | 33 |
 | Borner un canevas déjà rempli | Infini, taille fixe ou taille libre ; effet sur le contenu non précisé. [aide](https://support.mural.co/s/article/change-canvas-size) | Le cadre se centre sur l’origine, pas sur le contenu : trois notes à 2 700 px disparaissent, sans avertissement. | 3 | 33 |
