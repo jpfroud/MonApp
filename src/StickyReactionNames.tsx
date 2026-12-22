@@ -68,7 +68,8 @@ export default function StickyReactionNames({ ref, boardId, accountId, counts, r
       hovered.current = next;
       setTarget(next);
     },
-  }));
+  // Refaite à chaque rendu, elle manquerait au canevas qui annonce la fin du survol pendant ce même rendu.
+  }), []);
 
   useEffect(() => () => window.clearTimeout(closing.current), []);
 
