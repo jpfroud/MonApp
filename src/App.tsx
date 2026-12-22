@@ -40,12 +40,18 @@ import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice,
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
 import { shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
-import { facilitationTitles, workshopTitles, type FacilitationTool, type WorkshopSection } from './workshop-sections';
+import { facilitationTitles, votingTitles, workshopTitles, type FacilitationTool, type WorkshopSection } from './workshop-sections';
 import FacilitationWindow from './facilitation/FacilitationWindow';
 import LockCard, { type BoardLockLevel } from './facilitation/LockCard';
 import { lockQuantity, protectionChunks } from './facilitation/lock-plan';
 import TimerCard from './facilitation/TimerCard';
 import ToolsCard, { type ParticipantTool } from './facilitation/ToolsCard';
+import { useVoting } from './facilitation/use-voting';
+import { memberVoting } from './facilitation/voting-api';
+import VotingBar from './facilitation/VotingBar';
+import VotingResults from './facilitation/VotingResults';
+import VotingSetup from './facilitation/VotingSetup';
+import { acceptsVote } from '../server/voting-objects.mjs';
 import FacilitatorV3ReleasePanel from './FacilitatorV3ReleasePanel';
 import { connectorStepAnchor, connectorStepReason } from '../server/connector-step-layout.mjs';
 import { normalizeTableFieldArchive, normalizeTableFieldState, portableTableFields,
@@ -4217,7 +4223,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       { ...input, draftScope }, AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
   }
 
-  const canEdit = !accessLost && !loggingOut && !renewingSession && contentReady && editingReady && editorRole;
+  const votingAccess = useMemo(() => memberVoting(board.id, user.id), [board.id, user.id]);
+  const voting = useVoting(accessLost || loggingOut ? null : votingAccess);
+  /** Vrai pendant le vote de cette personne : son curseur, son laser et sa vue trahiraient ses choix. */
+  const votingPrivately = useRef(false);
+  votingPrivately.current = voting.joined;
+  const [votingResults, setVotingResults] = useState<{ id?: string }>();
+  const [shownVotes, setShownVotes] = useState<{ id: string; name: string; voters: number; counts: ReadonlyMap<string, number> }>();
+  const voteMarks = useMemo(() => {
+    if (!voting.joined) return voting.round ? undefined : shownVotes?.counts;
+    const counts = new Map<string, number>();
+    for (const id of voting.mine) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return counts;
+  }, [voting.joined, voting.round, voting.mine, shownVotes]);
+  // Pendant son vote, une personne ne modifie rien : un clic désigne un objet, un glisser déplace la vue.
+  const canEdit = !accessLost && !loggingOut && !renewingSession && contentReady && editingReady && editorRole && !voting.joined;
   const nativeEditorSearch = nativeObjectEditors && !breakoutSession && !sharedPresentation;
   const noteEditorFiltersActive = panel === 'outline' && (outlineFilters || outlineEditor) && (outlineType === 'all' || outlineType === 'sticky'
     || nativeEditorSearch && ['text', 'rect', 'ellipse'].includes(outlineType));
@@ -4304,7 +4324,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const canRecord = Boolean(initialSnapshot.recordingAvailable) && canEdit && canReplicateContent && status === 'live';
   useEffect(() => { if (!canRecord) setRecordingOpen(false); }, [canRecord]);
   const canComment = !accessLost && !loggingOut && contentReady && board.role !== 'viewer';
-  const canLaser = !accessLost && !loggingOut && contentReady && editorRole && status === 'live'
+  const canLaser = !voting.joined && !accessLost && !loggingOut && contentReady && editorRole && status === 'live'
     && (!sharedMode || sharedCanvas || (sharedPresentation?.id === sharedMode && Boolean(sharedPresentation.canControl)));
   const canChat = cursorChatAllowed && canEdit && status === 'live' && !privateRoundActive && !presenting && !ownCursorHidden;
   const sequencePath = `/boards/${encodeURIComponent(initialBoard.id)}/presentation-sequence`;
@@ -4809,7 +4829,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [refresh, sync, workshopToolAllowed]);
 
   const publishView = useCallback(function sendView(immediate = false) {
-    if (activeDiagram.current) return;
+    if (activeDiagram.current || votingPrivately.current) return;
     const connection = socket.current;
     if (!sync.ready || connection?.readyState !== WebSocket.OPEN) return;
     const view = viewCenter.current;
@@ -6792,7 +6812,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }, [seedDemo, contentReady, status, enqueue, finishDemo, sync]);
 
   const handlePresence = useCallback((point: Point | null) => {
-    if (activeDiagram.current || (point && ownCursorHiddenRef.current)) return;
+    if (activeDiagram.current || (point && (ownCursorHiddenRef.current || votingPrivately.current))) return;
     if (point) moveCursorChatPointer(point);
     const connection = socket.current;
     if (!sync.ready || connection?.readyState !== WebSocket.OPEN || connection.bufferedAmount > 32_768) return;
@@ -15806,7 +15826,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return [
       { label: 'Minuteur', icon: <Timer size={16}/>, run: () => openFacilitationTool('timer', trigger) },
       { label: 'Mode privé', icon: <VenetianMask size={16}/>, run: () => openWorkshop('private') },
-      { label: 'Vote', icon: <Vote size={16}/>, run: () => openWorkshop('vote') },
+      { label: 'Vote', icon: <Vote size={16}/>, ...(voting.available ? { submenu: [
+        ...(boardOwner ? [{ label: votingTitles.setup, icon: <Vote size={16}/>, run: () => openFacilitationTool('voting', trigger) }] : []),
+        { label: votingTitles.results, icon: <ChartColumn size={16}/>, run: () => setVotingResults({}) },
+        { label: workshopTitles.vote, icon: <MessageCircle size={16}/>, run: () => openWorkshop('vote') },
+      ] } : { run: () => openWorkshop('vote') }) },
       { label: 'Activités', icon: <ChartColumn size={16}/>, run: () => openWorkshop('activities') },
       ...(canLaser ? [{ label: 'Pointeur laser', icon: <Crosshair size={16}/>, shortcut: 'H', run: () => { setTool('laser'); focusBoardSurface(); } }] : []),
       ...(boardOwner ? [
@@ -16036,6 +16060,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               closeFacilitation(false);
               facilitateButton.current?.focus({ preventScroll: true });
             }}/>
+            : facilitation.tool === 'voting' ? <VotingSetup objects={objects} selectedIds={selectedIds} busy={voting.busy} error={voting.error}
+              blocked={voting.round ? 'Un vote est déjà en cours sur ce tableau.' : privateRoundActive ? 'Terminez le mode privé avant de lancer un vote.' : undefined}
+              start={round => void voting.perform(round).then(started => {
+                if (!started) return;
+                handlePresence(null);
+                onSelection([]);
+                setShownVotes(undefined);
+                closeFacilitation(false);
+                focusBoardSurface();
+              })}/>
             : facilitation.tool === 'tools' ? workshopTools ? <ToolsCard state={toolsDraft ?? workshopTools} busy={Boolean(toolsDraft)} tools={participantTools} change={queueWorkshopTools}
               canSet={board.role === 'owner' && canEdit && status === 'live'}/> : <p className="field-hint">Ce réglage n’est pas disponible pour le moment.</p>
               : <>{boardLockScope ? <LockCard key={boardLockScope} locked={facilitation.tool === 'lock'} read={boardLockObjects}
@@ -16066,7 +16100,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           onExitCanvasOnly={canvasOnlyActive ? leaveCanvasOnly : undefined}
           stickyReactionCounts={stickyReactionCounts}
           stickyReactionAction={stickyReactionAction}
-          commentPins={commentPinsAvailable ? commentPins : undefined}
+          voting={voting.joined && voting.round ? { press: voting.press, accepts: object => acceptsVote(voting.round!, object) } : undefined}
+          voteMarks={voteMarks}
+          commentPins={commentPinsAvailable && !voting.joined ? commentPins : undefined}
           onOpenCommentPin={commentPinsAvailable ? openCommentPin : undefined}
           reportStickyReactionViewport={stickyReactionCountsAvailable && stickyReactionConnection && !coverPicking && scene.observedRevision !== undefined
             ? reportStickyReactionViewport : undefined}
@@ -16089,7 +16125,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={workshopShapesAllowed ? addMindMapBranch : undefined} onSelection={onSelection}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting || voting.joined ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={workshopShapesAllowed ? addMindMapBranch : undefined} onSelection={onSelection}
           onMindMapBranchSelection={sync.mindMapBranchStyles && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
           onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onEraseStrokes={eraseStrokes} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined}
@@ -16214,6 +16250,21 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {!loggingOut && workshopTimer && <LiveTimer timer={workshopTimer} open={facilitation?.tool === 'timer' && Boolean(facilitation.live)}
           toggle={anchor => setFacilitation(current => current?.live ? undefined : { tool: 'timer', anchor, live: true })}
           onHide={() => setFacilitation(current => current?.live ? undefined : current)}/>}
+        {!loggingOut && !accessLost && !coverPicking && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
+          objects={objects} touch={canvasTouchInput || compactBoard} shown={shownVotes}
+          openResults={id => setVotingResults({ id })} hideResults={() => { setShownVotes(undefined); voting.dismissEnded(); }}/>}
+        {votingResults && !loggingOut && !accessLost && <VotingResults access={votingAccess} initialId={votingResults.id} canManage={boardOwner}
+          exists={id => Boolean(getProjectedObject(sync, id))} close={() => { setVotingResults(undefined); voting.dismissEnded(); }}
+          show={({ id, name, voters, entries }) => {
+            setShownVotes({ id, name, voters: voters ?? 0, counts: new Map(entries?.map(entry => [entry.objectId, entry.count])) });
+            setVotingResults(undefined);
+            command('fit');
+          }}
+          locate={id => { setVotingResults(undefined); if (selectAndCenter(id)) setTool('select'); }}
+          remove={id => voting.perform({ action: 'delete', id }).then(removed => {
+            if (removed && shownVotes?.id === id) setShownVotes(undefined);
+            return removed;
+          })}/>}
         {coverPicking && CoverPicker && board.role === 'owner' && !accessLost && !loggingOut
           && <CoverPicker currentView={() => viewCenter.current} onSelect={reviewCoverArea} onCancel={() => reviewCoverArea()}/>}
         <div className="board-banners">
@@ -17278,11 +17329,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...commandGroup('Collaborer', [
       { icon: 'comment', label: 'Commentaires', action: () => setPanel('comments') },
       { icon: 'discussion', label: 'Discussion du tableau', action: () => setPanel('discussion') },
-      ...Object.entries(facilitationTitles).filter(([tool]) => boardOwner || tool === 'timer')
+      ...Object.entries(facilitationTitles).filter(([tool]) => (boardOwner || tool === 'timer') && (tool !== 'voting' || voting.available))
         .map(([tool, label]) => ({ icon: tool === 'lock' ? 'lock' as const : tool === 'unlock' ? 'unlock' as const : 'people' as const, label,
           action: () => openFacilitationTool(tool as FacilitationTool) })),
       ...Object.entries(workshopTitles)
-        .map(([section, label]) => ({ icon: 'people' as const, label, action: () => openWorkshop(section as WorkshopSection) })),
+        .map(([section, label]) => ({ icon: 'people' as const, label,
+          action: () => openWorkshop(section as WorkshopSection) })),
+      ...(voting.available ? [{ icon: 'people' as const, label: votingTitles.results, action: () => setVotingResults({}) }] : []),
       { icon: 'people', label: 'Participants en ligne', action: () => setDialog('people') },
       { icon: 'select', label: ownCursorHidden ? 'Afficher mon curseur' : 'Masquer mon curseur', action: toggleOwnCursor },
       ...(canChat ? [{ icon: 'comment' as const, label: 'Chat du curseur', action: openCursorChat }] : []),

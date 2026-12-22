@@ -187,8 +187,11 @@ test('two participants share a timer and only see vote counts after closure', as
     await expect(audience.getByRole('timer', { name: 'Temps restant de l’atelier' })).toBeVisible();
     await page.getByRole('button', { name: 'Régler le minuteur' }).click();
     await page.getByRole('button', { name: 'Arrêter le minuteur' }).click();
-    await openFacilitation(page, 'Vote');
-    await openFacilitation(audience, 'Vote');
+    for (const view of [page, audience]) {
+      await view.getByRole('button', { name: 'Animer', exact: true }).click();
+      await view.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
+      await view.getByRole('menuitem', { name: 'Question à choix', exact: true }).click();
+    }
     await page.getByRole('button', { name: 'Créer un vote' }).click();
     await page.getByLabel('Question', { exact: true }).fill('Quel parcours examiner ?');
     await page.getByLabel('Option 1', { exact: true }).fill('Navigation');

@@ -27,6 +27,10 @@ import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
   type UnchangedVisitorSnapshot, type VisitorBasicShapeType, type VisitorConnectorStyleTarget, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
   type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import { useCompactBoard } from './use-compact-board';
+import { acceptsVote } from '../server/voting-objects.mjs';
+import { useVoting } from './facilitation/use-voting';
+import { visitorVoting } from './facilitation/voting-api';
+import VotingBar from './facilitation/VotingBar';
 import './visitor-board.css';
 
 interface ReadTarget { id: string; boardId: string; linkId: string }
@@ -407,6 +411,16 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   };
   const notes = useVisitorNotes(snapshot, connection, snapshotRead, readyEpoch, refresh, confirmed, closeVisit);
   const connectedScope = connection?.scope;
+  // Une coupure du direct ne fait pas quitter le vote : le lien et sa portée restent les mêmes.
+  const votingScope = connectedScope ?? snapshotRead?.scope;
+  const votingAccess = useMemo(() => contributionLink && votingScope ? visitorVoting(contributionLink, votingScope) : null, [contributionLink, votingScope]);
+  const voting = useVoting(votingAccess);
+  const voteMarks = useMemo(() => {
+    if (!voting.joined) return voting.closed ? new Map(voting.closed.entries.map(entry => [entry.objectId, entry.count])) : undefined;
+    const counts = new Map<string, number>();
+    for (const id of voting.mine) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return counts;
+  }, [voting.joined, voting.closed, voting.mine]);
   const connectionEpoch = connection?.epoch;
   const noteCommentsAvailable = snapshot?.contribution?.noteComments === true;
   const connectorEpoch = notes.writable && notes.connectorsWritable ? connectionEpoch : undefined;
@@ -944,8 +958,10 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             ? (id, value, signal, observed) => selectedIds.length === 1 && selectedIds[0] === id
               ? notes.appendSticky(id, value, signal, observed) : undefined
             : undefined}
-          selectedIds={selectedIds} peers={[]} canEdit={notes.writable} tool={canvasTool}
-          selectionToolbar={selectionToolbar} selectionToolbarFocus={selectionActionsFocus} selectionToolbarTopBoundary={toolsAtTop ? contributionBar : undefined}
+          selectedIds={voting.joined ? [] : selectedIds} peers={[]} canEdit={notes.writable && !voting.joined} tool={canvasTool}
+          voting={voting.joined && voting.round ? { press: voting.press, accepts: object => acceptsVote(voting.round!, object) } : undefined}
+          voteMarks={voteMarks}
+          selectionToolbar={voting.joined ? undefined : selectionToolbar} selectionToolbarFocus={selectionActionsFocus} selectionToolbarTopBoundary={toolsAtTop ? contributionBar : undefined}
           selectionToolbarBottomBoundary={toolsAtTop ? navigationBar : controlsBar}
           notePermissions={contributionLink ? { canMove: notes.canMove, canEditText: notes.canEditText, generation: notes.generation,
             richTextWritable: notes.richTextWritable, freeTextAvailable: notes.freeTextAvailable, freeTextWritable: notes.freeTextWritable,
@@ -975,9 +991,11 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           onContextMenu={!commentTarget && !openedObject && (canOpenComments || canFormatNote || notes.noteRemovalAvailable && notes.writable) ? showNoteMenu : undefined}
           onInteractionError={notes.reportInteractionError}
           onOperation={operation => notes.send(operation)} onPresence={noAction} onCodeRequest={readObject} onDocumentRequest={readObject} onChartRequest={readObject}/>
+        <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); voting.join(); } }} objects={notes.objects} touch={compactBoard}
+          shown={voting.closed ?? undefined} hideResults={voting.dismissEnded}/>
         <div ref={controlsBar} className="visitor-controls" data-contribution={Boolean(contributionLink) || undefined}
           data-shapes={notes.basicShapesAvailable || undefined} data-connectors={notes.connectorsAvailable || undefined}>
-          {contributionLink && <div ref={contributionBar} className="visitor-contribution-tools" role="toolbar" aria-label="Outils de contribution">
+          {contributionLink && !voting.joined && <div ref={contributionBar} className="visitor-contribution-tools" role="toolbar" aria-label="Outils de contribution">
             <button type="button" className="button button-secondary" aria-label="Sélection" title="Sélection"
               aria-pressed={tool === 'select'} onClick={() => setTool('select')}>
               <MousePointer2 className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Sélection</span>

@@ -5,6 +5,7 @@ import { stat } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { accessRequestDecision, accessRequestRole } from './access-requests.mjs';
+import { votingAction, votingSessionId } from './voting.mjs';
 import { activityAction, activityExportInput, activityHistoryQuery } from './activities.mjs';
 import { presentationQuizAction, presentationQuizAudienceAction, presentationQuizQuery, presentationQuizUnavailable } from './presentation-quiz.mjs';
 import { createPresentationQuizPublisher } from './presentation-quiz-publisher.mjs';
@@ -832,6 +833,25 @@ export function createMonAppServer({
         }
         return json(response, 200, receipt);
       }
+      if (path === '/api/visitors/voting' && visitorContributionEnabled) {
+        const linkId = visitorLinkPin(request);
+        const scope = visitorScopePin(request);
+        const address = ingress.clientAddress(request);
+        const sessionHash = visitorSessionHash(request);
+        if (method === 'GET') {
+          const followed = url.searchParams.get('session');
+          limitVisitors('voting', address);
+          return json(response, 200, store.voting.readVisitor(sessionHash, linkId, scope, followed && votingSessionId(followed)));
+        }
+        if (method === 'POST' && !url.search) {
+          requireCanonicalOrigin(request, visitorOrigin);
+          limitVisitors('write', address);
+          const input = votingAction(await readJson(request, false, 4 * 1024));
+          if (response.destroyed) return;
+          return json(response, 200, await activityWrites.write(() => store.voting.voteVisitor(sessionHash, linkId, scope, input)));
+        }
+        return failNotFound();
+      }
       if (path === '/api/visitors/comments' && visitorContributionEnabled) {
         const linkId = visitorLinkPin(request);
         const scope = visitorScopePin(request);
@@ -1365,7 +1385,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|ownership|start-view|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -2537,6 +2557,25 @@ export function createMonAppServer({
           return store.presentationQuizzes.change(boardId, user.id, principal, context, action);
         });
         if (action.action === 'abandon') quizPublisher?.warm();
+        return json(response, 200, snapshot);
+      }
+      case 'voting': {
+        if (method !== 'GET' && (method !== 'POST' || itemId)) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'voting_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour voter.');
+        }
+        if (method === 'GET') {
+          if (!itemId) return json(response, 200, store.voting.read(boardId, user.id, principal));
+          if (itemId === 'history') return json(response, 200, store.voting.history(boardId, user.id, principal));
+          return json(response, 200, store.voting.results(boardId, user.id, votingSessionId(segment(itemId)), principal));
+        }
+        limitActivity('member', user.id);
+        const input = votingAction(await readJson(request, false, 32 * 1024));
+        const snapshot = await activityWrites.write(() => {
+          requirePrincipalSession(request, principal);
+          return store.voting.change(boardId, user.id, input, principal);
+        });
         return json(response, 200, snapshot);
       }
       case 'activities': {

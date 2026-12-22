@@ -1,0 +1,232 @@
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+import { temporaryDatabase } from '../product/support.mjs';
+import { registerByApi } from './support.mjs';
+import { makeVisitorApp } from './visitor-app.mjs';
+
+const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const bar = page => page.getByRole('region', { name: 'Vote en cours', exact: true });
+const mark = (page, object) => page.locator(`[data-testid="canvas-vote-mark"][data-object-id="${object.id}"]`);
+
+test.use({ trace: 'off', screenshot: 'off' });
+
+const sizes = {
+  '1440': { viewport: { width: 1440, height: 900 } },
+  '390': { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
+};
+
+async function openVote(browser, size, cleanup) {
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  const contexts = [];
+  let app;
+  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  cleanup.push(async () => {
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  });
+  const listening = once(tls, 'listening');
+  tls.listen(0, '127.0.0.1');
+  await listening;
+  const origin = `https://127.0.0.1:${tls.address().port}`;
+  app = makeVisitorApp(origin, database.path);
+  tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+  async function page() {
+    const context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', locale: 'fr-FR', acceptDownloads: true, ...sizes[size] });
+    contexts.push(context);
+    return context.newPage();
+  }
+
+  const [owner, member, visitor] = await Promise.all([page(), page(), page()]);
+  const sent = [];
+  member.on('websocket', socket => socket.on('framesent', ({ payload }) => sent.push(JSON.parse(payload.toString()))));
+  await registerByApi(owner, 'Nour Animation');
+  await registerByApi(member, 'Mina Lectrice');
+  const { user } = await (await owner.request.get('/api/auth/me')).json();
+  const account = { 'X-MonApp-Account': user.id, Origin: origin };
+  const note = (text, x, y, color) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 130, h: 130, color });
+  const objects = [note('Simplifier l’accueil', -145, -145, '#fff1a8'), note('Mode hors ligne', 15, -145, '#cfeee0'),
+    note('Export en PDF', -145, 15, '#ffd9cf'), note('Raccourcis clavier', 15, 15, '#d8e6ff')];
+  const imported = await owner.request.post('/api/boards/import', { headers: account, data: { name: 'Priorités du trimestre', objects } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}`;
+  await owner.request.put(`${path}/start-view`, { headers: account, data: { x: 0, y: 0, zoom: 1 } });
+  const invited = await (await owner.request.post(`${path}/invite`, { headers: account, data: { role: 'viewer' } })).json();
+  const joined = await member.request.post('/api/invites/redeem', { headers: { Origin: origin }, data: { token: invited.token } });
+  expect(joined.status()).toBe(200);
+  const issued = await owner.request.post(`${path}/visitor-link`, { headers: account, data: { role: 'contribute', durationHours: 1 } });
+  const { token } = await issued.json();
+  await visitor.goto(`/visiteur#visiteur=${token}&contribution=1`);
+  await button(visitor, 'Ouvrir pour contribuer').click();
+  await expect(visitor.getByTestId('board-canvas')).toBeVisible();
+  for (const view of [owner, member]) {
+    await view.goto(`/?board=${board.id}`);
+    await expect(view.locator('#connection-status')).toContainText('En direct');
+  }
+
+  /** Centre d’un objet à l’écran, déduit de la position que le tableau donne à sa bulle ou du cadrage initial. */
+  async function at(view, object) {
+    const box = await view.getByTestId('board-canvas').boundingBox();
+    return { x: box.x + box.width / 2 + object.x + object.w / 2, y: box.y + box.height / 2 + object.y + object.h / 2 };
+  }
+  async function press(view, object, { remove = false } = {}) {
+    const { x, y } = await at(view, object);
+    if (size === '1440') {
+      if (remove) await view.keyboard.down('Shift');
+      await view.mouse.click(x, y);
+      if (remove) await view.keyboard.up('Shift');
+    } else if (!remove) await view.touchscreen.tap(x, y);
+    else {
+      const session = await view.context().newCDPSession(view);
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      return () => session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    return () => {};
+  }
+  async function openSetup() {
+    if (size === '1440') await button(owner, 'Animer').click();
+    else {
+      await owner.getByRole('button', { name: /^Plus de commandes/u }).click();
+      await owner.getByRole('menuitem', { name: 'Animer', exact: true }).press('ArrowRight');
+    }
+    await owner.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
+    await owner.getByRole('menuitem', { name: 'Lancer un vote', exact: true }).click();
+    return owner.getByRole('dialog', { name: 'Lancer un vote', exact: true });
+  }
+  return { owner, member, visitor, sent, objects, press, openSetup, path, account };
+}
+
+for (const size of Object.keys(sizes)) {
+  test(`a member and a visitor vote on the objects at ${size} px and everyone reads anonymous totals`, async ({ browser }) => {
+    test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
+    test.setTimeout(90_000);
+    const cleanup = [];
+    try {
+      const { owner, member, visitor, sent, objects, press, openSetup } = await openVote(browser, size, cleanup);
+      const [home, offline, pdf] = objects;
+      const setup = await openSetup();
+      await setup.getByLabel('Nom du vote').fill('Que livrer d’abord ?');
+      await button(setup, 'Un vote de moins').click();
+      await button(setup, 'Lancer le vote').click();
+      await expect(bar(owner)).toContainText('2 votes restants');
+
+      for (const view of [member, visitor]) {
+        await expect(bar(view)).toContainText('2 votes par personne');
+        await expect(button(bar(view), 'Terminer')).toHaveCount(0);
+      }
+      for (const view of [member, visitor]) await button(bar(view), 'Participer').click();
+
+      await expect(bar(member)).toContainText('2 votes restants');
+      const joinedAt = sent.length;
+      await press(member, home);
+      await expect(mark(member, home)).toHaveText('1');
+      await press(member, home);
+      await expect(mark(member, home)).toHaveText('2');
+      await expect(bar(member)).toContainText('Tous vos votes sont placés');
+      await press(member, offline);
+      await expect(bar(member).getByRole('alert')).toContainText('utilisé tous vos votes');
+      const release = await press(member, home, { remove: true });
+      await expect(mark(member, home)).toHaveText('1');
+      await release();
+      await expect(bar(member)).toContainText('1 vote restant');
+      await expect(mark(member, home)).toHaveText('1');
+      await press(member, offline);
+      await expect(mark(member, offline)).toHaveText('1');
+
+      await press(visitor, home);
+      await expect(mark(visitor, home)).toHaveText('1');
+      await expect(bar(owner)).toContainText('2 votants');
+      for (const object of objects) await expect(mark(owner, object)).toHaveCount(0);
+
+      // Un curseur, un laser ou une vue suivie désignerait l’objet choisi à toute la salle.
+      const leaks = sent.slice(joinedAt).filter(({ type, active }) => type === 'view' || type.startsWith('laser') || type === 'presence' && active);
+      expect(leaks).toEqual([]);
+
+      // La liste vote sans viser le tableau.
+      await button(bar(visitor), 'Voter depuis une liste').click();
+      const list = visitor.getByRole('dialog', { name: 'Mes votes', exact: true });
+      await button(list, `Voter pour « ${pdf.text} »`).press('Enter');
+      await expect(mark(visitor, pdf)).toHaveText('1');
+      await visitor.keyboard.press('Escape');
+      await expect(bar(visitor)).toContainText('Tous vos votes sont placés · 2 votants');
+
+      await button(bar(owner), 'Terminer').click();
+      const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
+      await expect(closing).toContainText('2 votants jusqu’ici');
+      await button(closing, 'Terminer').click();
+      const results = owner.getByRole('dialog', { name: 'Résultats des votes', exact: true });
+      const rows = results.getByRole('row');
+      await expect(rows).toHaveCount(4);
+      await expect(rows.nth(1)).toContainText(home.text);
+      await expect(rows.nth(1).getByRole('cell').nth(2)).toHaveText('2');
+      await expect(rows.nth(1).getByRole('cell').nth(3)).toHaveText('2');
+      for (const secret of ['Mina', 'Nour']) await expect(results).not.toContainText(secret);
+      const downloading = owner.waitForEvent('download');
+      await button(results, 'Exporter en CSV').click();
+      const csv = await readFile(await (await downloading).path(), 'utf8');
+      expect(csv.split('\r\n').slice(0, 2)).toEqual(['\uFEFF"Rang","Votes","Votants","Texte","Type"', `"1","2","2","${home.text}","Post-it"`]);
+      expect(csv).not.toMatch(/Mina|Nour|visiteur|@/u);
+      await button(results, 'Afficher sur le tableau').click();
+      await expect(mark(owner, home)).toHaveText('2');
+      await button(owner, 'Masquer les votes').click();
+      await expect(mark(owner, home)).toHaveCount(0);
+
+      await expect(mark(visitor, home)).toHaveText('2');
+      await expect(visitor.getByRole('region', { name: 'Résultat du vote', exact: true })).toContainText('Vote terminé · 2 votants');
+      await button(member, 'Voir les résultats').click();
+      const reading = member.getByRole('dialog', { name: 'Résultats des votes', exact: true });
+      await expect(reading.getByRole('row')).toHaveCount(4);
+      await expect(button(reading, 'Supprimer ce vote')).toHaveCount(0);
+    } finally { for (const step of cleanup.reverse()) await step(); }
+  });
+}
+
+test('a vote limited to a selection is replayed, warns about a single voter and disappears once deleted', async ({ browser }) => {
+  test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
+  test.setTimeout(90_000);
+  const cleanup = [];
+  try {
+    const { owner, member, objects, press, openSetup, path, account } = await openVote(browser, '1440', cleanup);
+    const [home, offline, pdf] = objects;
+    await press(owner, home);
+    await owner.keyboard.down('Shift');
+    await owner.mouse.click(...Object.values(await owner.getByTestId('board-canvas').boundingBox().then(box => ({
+      x: box.x + box.width / 2 + offline.x + offline.w / 2, y: box.y + box.height / 2 + offline.y + offline.h / 2 }))));
+    await owner.keyboard.up('Shift');
+    const setup = await openSetup();
+    await expect(setup.getByLabel('La sélection (2)')).toBeChecked();
+    await button(setup, 'Lancer le vote').click();
+    await expect(bar(owner)).toContainText('3 votes restants');
+    await button(bar(member), 'Participer').click();
+    await press(member, pdf);
+    await press(member, offline);
+    await expect(mark(member, offline)).toHaveText('1');
+    await expect(mark(member, pdf)).toHaveCount(0);
+
+    // Revenir au tableau garde le bulletin ; recharger aussi.
+    await button(bar(member), 'Revenir au tableau').click();
+    await member.reload();
+    await button(bar(member), 'Reprendre').click();
+    await expect(mark(member, offline)).toHaveText('1');
+
+    await expect(bar(owner)).toContainText('1 votant');
+    await button(bar(owner), 'Terminer').click();
+    const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
+    await expect(closing).toContainText('Une seule personne a voté : le résultat révèle son choix.');
+    await button(closing, 'Terminer').click();
+    const results = owner.getByRole('dialog', { name: 'Résultats des votes', exact: true });
+    await expect(results.getByRole('row')).toHaveCount(2);
+    await button(results, 'Supprimer ce vote').click();
+    await button(results, 'Supprimer ce vote').click();
+    await expect(results).toContainText('Aucun vote terminé');
+    expect((await (await owner.request.get(`${path}/voting/history`, { headers: account })).json()).sessions).toEqual([]);
+  } finally { for (const step of cleanup.reverse()) await step(); }
+});
