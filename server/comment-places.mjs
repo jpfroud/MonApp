@@ -1,6 +1,7 @@
+import { rotatedShapeBounds } from './shape-rotation.mjs';
 import { coordinate, identifier, invalid, isRecord } from './validation.mjs';
 
-const pointPattern = /^canvas-point_(0|-?[1-9]\d{0,8})_(0|-?[1-9]\d{0,8})$/;
+const pointPattern = /^canvas-point_(0|-?[1-9]\d{0,8})_(0|-?[1-9]\d{0,8})(?::([A-Za-z0-9][A-Za-z0-9_.:-]*))?$/;
 const pointLimit = 1e8;
 const integer = value => Math.round(coordinate(value, pointLimit)) + 0;
 
@@ -16,6 +17,70 @@ export function decodeCommentPoint(place) {
   const x = Number(match[1]);
   const y = Number(match[2]);
   return Math.abs(x) <= pointLimit && Math.abs(y) <= pointLimit ? { x, y } : null;
+}
+
+/** Où un fil reste quand son objet disparaît : le coin de sa pastille, ou le milieu d’une ligne. */
+function departurePoint(object) {
+  if (['line', 'arrow', 'connector'].includes(object.type)) return { x: object.x + object.w / 2, y: object.y + object.h / 2 };
+  const { x, y, w } = rotatedShapeBounds(object);
+  return { x: x + w, y };
+}
+
+/**
+ * Fils d’un objet supprimé. Ils gardent sa place, suivie de son identifiant : si la suppression est annulée,
+ * ils retrouvent l’objet. `move` écrit la nouvelle place d’un commentaire, `publish` part après la transaction.
+ */
+export function createObjectThreads(db, { move, publish }) {
+  const commentPlaces = db.prepare('SELECT id, object_id AS place FROM comments WHERE board_id = ? AND object_id IS NOT NULL');
+  const boards = new Map();
+  const moved = new Map();
+
+  /** Une lecture par tableau et par transaction, quel que soit le nombre d’objets supprimés ou rétablis. */
+  function threadsOf(boardId) {
+    let threads = boards.get(boardId);
+    if (!threads) {
+      threads = { attached: new Map(), left: new Map() };
+      for (const { id, place } of commentPlaces.iterate(boardId)) {
+        const [group, objectId] = decodeCommentPoint(place) ? [threads.left, pointPattern.exec(place)[3]] : [threads.attached, place];
+        if (objectId === undefined) continue;
+        if (!group.has(objectId)) group.set(objectId, []);
+        group.get(objectId).push(id);
+      }
+      boards.set(boardId, threads);
+    }
+    return threads;
+  }
+
+  function transfer(boardId, objectId, from, to, place) {
+    const ids = from.get(objectId);
+    if (!ids) return;
+    from.delete(objectId);
+    to.set(objectId, ids);
+    for (const id of ids) move(boardId, id, place);
+    if (!moved.has(boardId)) moved.set(boardId, new Set());
+    for (const id of ids) moved.get(boardId).add(id);
+  }
+
+  return {
+    begin() {
+      boards.clear();
+      moved.clear();
+    },
+    leave(boardId, object) {
+      const { attached, left } = threadsOf(boardId);
+      if (attached.has(object.id)) transfer(boardId, object.id, attached, left, `${encodeCommentPoint(departurePoint(object))}:${object.id}`);
+    },
+    rejoin(boardId, objectId) {
+      const { attached, left } = threadsOf(boardId);
+      transfer(boardId, objectId, left, attached, objectId);
+    },
+    commit() {
+      boards.clear();
+      const changes = [...moved];
+      moved.clear();
+      for (const [boardId, ids] of changes) publish(boardId, [...ids]);
+    },
+  };
 }
 
 export function commentPlaceInput({ objectId, position }) {
