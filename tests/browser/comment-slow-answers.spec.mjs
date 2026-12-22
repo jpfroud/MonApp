@@ -1,22 +1,26 @@
 import { expect, test } from '@playwright/test';
 import { answer, boardActions, bubble, button, card, field, message, panel, pin, pins, screenPoint, viewport, workshop } from './comment-support.mjs';
-import { chooseContextCommand, commentOption } from './support.mjs';
+import { chooseAccountCommand } from './home-support.mjs';
+import { chooseContextCommand, commentOption, openBoardHistory } from './support.mjs';
 
 test.use({ viewport, reducedMotion: 'reduce' });
 
 const unsure = 'Envoi à confirmer. Réessayez pour vérifier le même commentaire.';
 
-/** Retient ou coupe les réponses aux écritures de commentaires : le serveur, lui, a déjà tout écrit. */
+/** Retient, coupe ou refuse les écritures de commentaires, ou seulement leurs réponses : le serveur, lui, a alors déjà tout écrit. */
 async function slowAnswers(page) {
   await page.addInitScript(() => {
     const { fetch } = window;
     const network = window.commentNetwork = { mode: 'open', sent: [], late: [] };
     window.fetch = async (input, init) => {
       if (!/\/comments(?:[/?]|$)/u.test(String(input)) || !init?.method || init.method === 'GET') return fetch(input, init);
+      const wait = () => new Promise((deliver, lose) => network.late.push({ deliver, lose }));
       if (network.mode === 'offline') throw new TypeError('Réseau coupé');
+      if (network.mode === 'refused') return Response.json({}, { status: 403 });
+      if (network.mode === 'stalled') await wait();
       if (init.method === 'POST') network.sent.push(JSON.parse(init.body));
       const response = await fetch(input, init);
-      if (network.mode === 'held') await new Promise((deliver, lose) => network.late.push({ deliver, lose }));
+      if (network.mode === 'held') await wait();
       if (network.mode === 'cut') throw new TypeError('Réponse perdue');
       return response;
     };
@@ -27,8 +31,8 @@ async function slowAnswers(page) {
     for (const answer of window.commentNetwork.late.splice(0)) answer[name](new TypeError('Réponse perdue'));
   }, way);
   return {
-    hold: () => set('held'), cut: () => set('cut'), unplug: () => set('offline'), mend: () => set('open'),
-    /** Attend que le serveur ait répondu à autant d’écritures, sans que la page le sache. */
+    hold: () => set('held'), stall: () => set('stalled'), cut: () => set('cut'), unplug: () => set('offline'), refuse: () => set('refused'), mend: () => set('open'),
+    /** Attend autant d’écritures en suspens : avec `hold`, le serveur a déjà répondu ; avec `stall`, il n’a rien reçu. */
     held: count => expect.poll(() => page.evaluate(() => window.commentNetwork.late.length)).toBe(count),
     deliver: () => end('deliver'), lose: () => end('lose'),
     sent: () => page.evaluate(() => window.commentNetwork.sent),
@@ -56,6 +60,9 @@ async function liveLink(page) {
     },
   };
 }
+
+/** Vrai quand le navigateur demanderait de confirmer la fermeture de la page. */
+const unloadHeld = page => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
 
 async function compose(page, at) {
   const point = await screenPoint(page, at);
@@ -198,41 +205,111 @@ test('renvoyer pendant que la liaison est coupée n’écrit toujours qu’un co
   expect(again).toEqual(first);
 });
 
-test('quitter le tableau prévient une fois quand un commentaire ou sa modification se perdrait', async ({ page }) => {
+test('un renvoi refusé garde son identifiant : le commentaire déjà écrit ne l’est pas deux fois', async ({ page }) => {
   const network = await slowAnswers(page);
-  const { id, post, open } = await workshop(page);
-  const thread = await post(page, { text: 'Qui s’en charge ?', position: { x: -60, y: 170 } });
+  const { comments, open } = await workshop(page);
   await open(page);
-  const unloadHeld = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  await compose(page, { x: 60, y: 160 });
+  await page.keyboard.type('Garder ce coin libre');
+  await network.cut();
+  await page.keyboard.press('Enter');
+  await expect(bubble(page).getByRole('alert')).toHaveText(unsure);
+  await network.refuse();
+  await page.keyboard.press('Enter');
+  await expect(bubble(page).getByRole('alert')).toHaveText('Vous n’avez pas accès à cette action.');
+  await network.mend();
+  await page.keyboard.press('Enter');
+  await expect(bubble(page)).toHaveCount(0);
+  expect((await comments()).map(({ text }) => text)).toEqual(['Garder ce coin libre']);
+});
+
+test('fermer la carte pendant l’enregistrement d’une modification ne l’interrompt pas', async ({ page }) => {
+  const network = await slowAnswers(page);
+  const { comments, post, open } = await workshop(page);
+  const thread = await post(page, { text: 'Réserver la salle', position: { x: -60, y: 170 } });
+  await open(page);
+  const revision = card(page).getByRole('textbox', { name: 'Modifier le commentaire', exact: true });
+  const revise = async () => {
+    await pin(page, thread).click();
+    await (await commentOption(card(page), 'Modifier')).click();
+  };
+  const saveAndClose = async text => {
+    await revision.fill(text);
+    await network.stall();
+    await page.keyboard.press('Enter');
+    await network.held(1);
+    await button(card(page), 'Fermer').click();
+    await expect(card(page)).toHaveCount(0);
+  };
+
+  // Le serveur n’a rien reçu : un message le dit, et « Modifier » rend le texte.
+  await revise();
+  await saveAndClose('Réserver la grande salle');
+  await expect(page.getByText(/gardée en brouillon/u)).toHaveCount(0);
+  await network.lose();
+  await expect(page.getByText('Le serveur n’a pas confirmé. Réessayez. Votre modification est gardée en brouillon.', { exact: true })).toBeVisible();
+  expect(await unloadHeld(page)).toBe(true);
+  await revise();
+  await expect(revision).toHaveValue('Réserver la grande salle');
+
+  await saveAndClose('Réserver les deux salles');
+  await network.deliver();
+  await pin(page, thread).click();
+  await expect(message(card(page), 'Réserver les deux salles')).toBeVisible();
+  await expect.poll(() => unloadHeld(page)).toBe(false);
+  expect((await comments()).map(({ text }) => text)).toEqual(['Réserver les deux salles']);
+});
+
+test('changer de tableau rend les textes au retour ; fermer la page ou se déconnecter prévient d’abord', async ({ page }) => {
+  const network = await slowAnswers(page);
+  const { id, path, comments, post, open } = await workshop(page);
+  const thread = await post(page, { text: 'Qui s’en charge ?', position: { x: -60, y: 170 } });
+  expect((await page.request.post(`${path}/versions`, { data: { name: 'Avant l’atelier' } })).status()).toBe(201);
+  await open(page);
   await pin(page, thread).click();
   await answer(card(page)).fill('Je m’en occupe.');
-  expect(await unloadHeld()).toBe(false);
-  await answer(card(page)).fill('');
-
-  await (await commentOption(card(page), 'Modifier')).click();
-  const revision = card(page).getByRole('textbox', { name: 'Modifier le commentaire', exact: true });
-  await revision.fill('Qui s’en occupe ?');
-  expect(await unloadHeld()).toBe(true);
-  await button(card(page), 'Annuler').click();
-  await expect(revision).toHaveCount(0);
-  expect(await unloadHeld()).toBe(false);
-
-  await answer(card(page)).fill('Je m’en occupe.');
+  expect(await unloadHeld(page)).toBe(false);
   await network.unplug();
   await page.keyboard.press('Enter');
   await expect(card(page).getByRole('alert')).toHaveText(unsure);
-  expect(await unloadHeld()).toBe(true);
-  await button(page, 'Mes tableaux').click();
-  await expect(page.getByText('Un commentaire n’est pas encore enregistré. Quittez encore une fois pour l’abandonner.', { exact: true })).toBeVisible();
-  await expect(page).toHaveURL(url => url.searchParams.get('board') === id);
-  // Le texte attend dans son fil, avec son message.
-  await expect(card(page)).toHaveCount(0);
-  await pin(page, thread).click();
-  await expect(answer(card(page))).toHaveValue('Je m’en occupe.');
-  await expect(card(page).getByRole('alert')).toHaveText(unsure);
+
+  // L’accueil, puis le même tableau : la réponse attend dans son fil, avec son message.
   await button(page, 'Mes tableaux').click();
   await expect(page).toHaveURL(url => !url.searchParams.has('board'));
   await expect(page.getByTestId('board-canvas')).toHaveCount(0);
+  expect(await unloadHeld(page)).toBe(true);
+  await page.locator('.board-card').filter({ hasText: 'Atelier produit' }).click();
+  await pin(page, thread).click();
+  await expect(answer(card(page))).toHaveValue('Je m’en occupe.');
+  await expect(card(page).getByRole('alert')).toHaveText(unsure);
+  await network.mend();
+  await button(card(page), 'Envoyer').click();
+  await expect(message(card(page), 'Je m’en occupe.')).toBeVisible();
+  expect(await unloadHeld(page)).toBe(false);
+  expect((await comments()).map(({ text }) => text)).toEqual([thread.text, 'Je m’en occupe.']);
+
+  // Une copie d’une version s’ouvre malgré la modification commencée, que le retour en arrière rend.
+  await (await commentOption(card(page), 'Modifier')).click();
+  const revision = card(page).getByRole('textbox', { name: 'Modifier le commentaire', exact: true });
+  await revision.fill('Qui s’en occupe ?');
+  expect(await unloadHeld(page)).toBe(true);
+  await openBoardHistory(page);
+  await button(page, 'Ouvrir la version Avant l’atelier').click();
+  await button(page.getByRole('dialog', { name: 'Restaurer en copie privée', exact: true }), 'Créer la copie privée').click();
+  await expect(page).toHaveURL(url => url.searchParams.has('board') && url.searchParams.get('board') !== id);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await page.goBack();
+  await pin(page, thread).click();
+  await (await commentOption(card(page), 'Modifier')).click();
+  await expect(revision).toHaveValue('Qui s’en occupe ?');
+
+  // Une déconnexion prévient une fois, puis ne laisse rien.
+  await chooseAccountCommand(page, 'Se déconnecter');
+  await expect(page.getByText('Un commentaire n’est pas encore enregistré. Déconnectez-vous encore une fois pour l’abandonner.', { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(url => url.searchParams.get('board') === id);
+  await chooseAccountCommand(page, 'Se déconnecter');
+  await expect(button(page, 'Se connecter')).toBeVisible();
+  expect(await unloadHeld(page)).toBe(false);
 });
 
 test('la réponse à « Résoudre » n’agit que sur le fil qui l’a demandée, sur la carte et dans le volet', async ({ page }) => {

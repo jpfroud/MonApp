@@ -100,7 +100,7 @@ import { boardColorSwatches as swatches, PropertyColorControl } from './Selectio
 import { AccountColorPaletteProvider } from './AccountColorPalette';
 import CommentCard from './board-panels/CommentCard';
 import CommentsPanel from './board-panels/CommentsPanel';
-import { createCommentDrafts, holdsRevision } from './board-panels/comment-drafts';
+import { confirmCommentLoss, forgetCommentDrafts, holdsRevision, keptCommentDrafts } from './board-panels/comment-drafts';
 import { commentPoint } from './board-panels/comment-threads';
 import { useBoardComments } from './board-panels/use-board-comments';
 import MemberVisitorNoteComments from './MemberVisitorNoteComments';
@@ -744,7 +744,7 @@ export default function App() {
   }, []);
 
   const identityUserId = user?.id;
-  useEffect(() => () => { clearBoardPreviews(); clearContentLibrary(); }, [identityUserId]);
+  useEffect(() => () => { clearBoardPreviews(); clearContentLibrary(); forgetCommentDrafts(identityUserId); }, [identityUserId]);
   const identity = identityConfig?.userId === identityUserId ? identityConfig?.config : undefined;
   useEffect(() => {
     if (checking || participation === null || (inParticipation && identityUserId)) return;
@@ -987,6 +987,7 @@ export default function App() {
 
   async function logout(onStarted?: () => void) {
     if (logoutPending.current || boardLeaveGuard.current?.() === false) return;
+    confirmCommentLoss();
     logoutPending.current = true;
     setLoggingOut(true);
     try {
@@ -3540,7 +3541,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const members = memberList ?? emptyMembers;
   const [memberReadFailed, setMemberReadFailed] = useState(false);
   const [comments, setComments] = useState(initialSnapshot.comments);
-  const [commentDrafts] = useState(createCommentDrafts);
+  const [commentDrafts] = useState(() => keptCommentDrafts(user.id, initialBoard.id));
   const commentCache = useRef(comments);
   const publishComments = useCallback((next: Comment[]) => {
     commentCache.current = next;
@@ -4647,8 +4648,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : 'Attendez la synchronisation des modifications avant de quitter le tableau.');
     return false;
   }, [hasConnectorStepWork, hasLocalWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, privateLeaveNotice]);
-  // Enregistrer une version n’abandonne aucun commentaire ; quitter le tableau, si.
-  const mayLeave = useCallback(() => canLeave() && (sync.terminal || commentDrafts.mayLeave(setNotice)), [canLeave, commentDrafts, sync]);
 
   const warnDraftStorage = useCallback(() => {
     if (draftWarningShown.current) return;
@@ -4657,16 +4656,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, []);
 
   useEffect(() => {
-    const unregister = registerLeaveGuard(mayLeave);
+    const unregister = registerLeaveGuard(canLeave);
     function beforeUnload(event: BeforeUnloadEvent) {
-      if (sync.terminal || (!hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !gridAreaWriting.current && !scenePlacementWriting.current && !commentDrafts.atRisk()
+      if (sync.terminal || (!hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !gridAreaWriting.current && !scenePlacementWriting.current
         && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
       event.returnValue = true;
     }
     window.addEventListener('beforeunload', beforeUnload);
     return () => { unregister(); window.removeEventListener('beforeunload', beforeUnload); };
-  }, [commentDrafts, hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, mayLeave, registerLeaveGuard, sync]);
+  }, [canLeave, hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, registerLeaveGuard, sync]);
 
   const readLocalFile = useCallback(async <T,>(load: () => Promise<T>) => {
     fileJobs.current++;
@@ -7471,7 +7470,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     resumeNavigation();
     setCameraCommand(current => ({ action, zoomScale, selectionIds, propertyFocusFrom, keepRevealedBounds, token: (current?.token ?? 0) + 1 }));
   }, [declaredCanvasBounds, publishScene, resumeNavigation, showOutsideCanvas, sync]);
-  const togglePanel = (value: Panel) => setPanel(current => current === value ? null : value);
+  const togglePanel = (value: Panel) => {
+    if (value === 'comments' && panel === value && holdsRevision('.comments-panel')) return;
+    setPanel(current => current === value ? null : value);
+  };
 
   function sendFollowControl(message: FollowControlRequest) {
     const connection = socket.current;
@@ -12751,7 +12753,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   async function duplicateBoard() {
     setMenu(false);
-    if (replication.current.renewingSession || !mayLeave()) return;
+    if (replication.current.renewingSession || !canLeave()) return;
     try {
       const data = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(board.id)}/duplicate`, 'POST', {});
       openBoard(data.board.id);
@@ -17526,7 +17528,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     {dialog === 'reactions' && <Dialog title="Réagir" icon="spark" restoreFocus={reactionOrigin.current} onClose={() => setDialog(null)}><ReactionsPicker onSend={sendReaction} close={() => setDialog(null)}/>{reactionError && <p className="form-error" role="alert">{reactionError}</p>}</Dialog>}
     {dialog === 'inbox' && <InboxDialog inbox={inbox} close={() => setDialog(null)}/>}
     {dialog === 'create' && !loggingOut && <StandaloneCreateBoard request={request} accountId={user.id} roomId={board.spaceId} restoreFocus={boardOptionsButton.current}
-      mayLeave={mayLeave} close={() => setDialog(null)} openBoard={openBoard}/>}
+      mayLeave={canLeave} close={() => setDialog(null)} openBoard={openBoard}/>}
     {dialog === 'rename' && <RenameDialog board={board} close={() => setDialog(null)} onBoard={setBoard}/>}
     {noteFrame && <Dialog title="Notes du présentateur" icon="note" restoreFocus={presenterNotesTrigger.current} onClose={() => setDialog(null)}>{renderPresenterNotes(noteFrame)}</Dialog>}
     {dialog === 'presentation-sequence' && <Dialog title="Ordre de présentation" icon="layers" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
@@ -17604,7 +17606,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : coverLoadError ? <p className="form-error" role="alert">Le gestionnaire de couverture n’a pas pu être chargé.</p>
           : <p className="field-hint" role="status">Chargement de la couverture…</p>}
     </Dialog>}
-    {dialog === 'archive' && <ArchiveDialog board={board} accountId={user.id} close={() => setDialog(null)} onArchive={openLibrary} canArchive={mayLeave}/>}
+    {dialog === 'archive' && <ArchiveDialog board={board} accountId={user.id} close={() => setDialog(null)} onArchive={openLibrary} canArchive={canLeave}/>}
     {dialog === 'preview-version' && selectedVersion && board.role === 'owner' && !loggingOut && <Dialog title={selectedVersion.name} icon="history" wide restoreFocus={versionPreviewButton.current} onClose={() => setDialog(null)}>
       {VersionPreview ? <VersionPreview Canvas={Canvas} boardId={board.id} accountId={user.id} versionId={selectedVersion.id} describe={objectLabel} request={request}
         comparison={{ available: hasVersionComparisonAccess(), liveRevision: revision,

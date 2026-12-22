@@ -55,11 +55,12 @@ test('une modification commencée retient la carte et le volet que l’on demand
   await button(card(page), 'Fermer').click();
   await expect(card(page)).toHaveCount(0);
 
-  // Dans le volet : ✕ et la coche attendent ; changer d’onglet range le texte.
+  // Dans le volet : ✕, le bouton de la barre et la coche attendent ; changer d’onglet range le texte.
   await revise(threadOf(page, second));
   await revision(panel(page)).fill('Prévoir vingt badges');
   const panelStays = gesture => stays(panel(page), 'Prévoir vingt badges', gesture);
   await panelStays(() => button(panel(page), 'Fermer le volet').click());
+  await panelStays(() => button(page, 'Commentaires').click());
   await panelStays(() => button(threadOf(page, second), 'Résoudre le fil').click());
   expect((await comments())[1].resolved).toBe(false);
   // Le message disparaît dès que le texte reprend.

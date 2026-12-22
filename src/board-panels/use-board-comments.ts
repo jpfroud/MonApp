@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiRequest, CanvasCommentPin, Comment, CommentPlace, Point } from '../model';
 import { holdsRevision, refusal, unconfirmed, type CommentDraft, type CommentDrafts } from './comment-drafts';
 import { commentPlace, commentThreads, memberColor, neighbourThread, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
@@ -68,6 +68,8 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
   const [card, setCard] = useState<OpenCard | null>(null);
   const shownCard = useRef(card);
   shownCard.current = card;
+  // Tableau quitté : une réponse tardive ne prend plus le clavier.
+  useEffect(() => () => { shownCard.current = null; }, []);
   const openings = useRef(0);
   const [cardElement, setCardElement] = useState<HTMLElement | null>(null);
   const [active, setActive] = useState<{ id: string; focus: boolean }>();
@@ -212,7 +214,8 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
       return comment;
     } catch (failure) {
       const refused = refusal(failure);
-      drafts.restore(name, { text: written, mentions, ...(!refused && { attempt }) });
+      // Un renvoi refusé ne dit rien du premier envoi, resté sans réponse : le texte garde son identifiant.
+      drafts.restore(name, { text: written, mentions, ...((!refused || attempt === last) && { attempt }) });
       throw new Error(refused ?? unconfirmed);
     }
   }

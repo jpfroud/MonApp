@@ -9,17 +9,15 @@ export interface CommentDraft {
   original?: string;
 }
 
-/** Textes commencés, gardés en mémoire tant que le tableau est ouvert et partagés par la carte et le volet. */
+/** Textes commencés sur un tableau, partagés par la carte et le volet. */
 export function createCommentDrafts() {
   const drafts = new Map<string, CommentDraft>();
   /** Textes dont l’envoi a échoué pendant qu’un autre s’écrivait : chacun revient quand son champ est libre. */
   const waiting: { name: string; draft: CommentDraft }[] = [];
   const listeners = new Set<() => void>();
   let sending = 0;
-  let warned = false;
 
   function set(name: string, draft?: CommentDraft) {
-    warned = false;
     if (draft?.text) drafts.set(name, draft);
     else drafts.delete(name);
     for (const listener of listeners) listener();
@@ -31,9 +29,6 @@ export function createCommentDrafts() {
     if (index >= 0) set(name, waiting.splice(index, 1)[0].draft);
   }
 
-  /** Un envoi en cours ou sans réponse, une modification commencée : quitter la page les perdrait. */
-  const atRisk = () => sending > 0 || waiting.length > 0 || [...drafts.values()].some(({ attempt, original }) => attempt || original !== undefined);
-
   return {
     get: (name: string) => drafts.get(name),
     set,
@@ -42,7 +37,8 @@ export function createCommentDrafts() {
       return () => { listeners.delete(listener); };
     },
     resume,
-    atRisk,
+    /** Un envoi en cours ou sans réponse, une modification commencée : fermer la page les perdrait. */
+    atRisk: () => sending > 0 || waiting.length > 0 || [...drafts.values()].some(({ attempt, original }) => attempt || original !== undefined),
     /** Le texte part avec son envoi, qui finit par `settle` ou `restore`. */
     depart(name: string) {
       sending++;
@@ -58,17 +54,52 @@ export function createCommentDrafts() {
       if (drafts.has(name)) waiting.push({ name, draft });
       else set(name, draft);
     },
-    /** Quitter le tableau perdrait un de ces textes : la première demande le dit, la suivante passe. */
-    mayLeave(notify: (text: string) => void) {
-      if (warned || !atRisk()) return true;
-      warned = true;
-      notify('Un commentaire n’est pas encore enregistré. Quittez encore une fois pour l’abandonner.');
-      return false;
-    },
   };
 }
 
 export type CommentDrafts = ReturnType<typeof createCommentDrafts>;
+
+/** Textes du compte connecté, par tableau : ils vivent autant que l’onglet, et revenir sur un tableau les rend. */
+const kept = new Map<string, CommentDrafts>();
+let owner: string | undefined;
+let warned = false;
+
+const commentsAtRisk = () => [...kept.values()].some(drafts => drafts.atRisk());
+
+function holdUnload(event: BeforeUnloadEvent) {
+  if (!commentsAtRisk()) return;
+  event.preventDefault();
+  event.returnValue = true;
+}
+
+export function keptCommentDrafts(accountId: string, boardId: string) {
+  if (owner !== accountId) forgetCommentDrafts(owner);
+  owner = accountId;
+  let drafts = kept.get(boardId);
+  if (!drafts) {
+    drafts = createCommentDrafts();
+    drafts.subscribe(() => { warned = false; });
+    kept.set(boardId, drafts);
+    window.addEventListener('beforeunload', holdUnload);
+  }
+  return drafts;
+}
+
+/** Une session finie ne laisse rien à la personne suivante. */
+export function forgetCommentDrafts(accountId: string | undefined) {
+  if (accountId !== owner) return;
+  owner = undefined;
+  warned = false;
+  kept.clear();
+  window.removeEventListener('beforeunload', holdUnload);
+}
+
+/** Se déconnecter perdrait un de ces textes : la première demande le dit, la suivante passe. */
+export function confirmCommentLoss() {
+  if (warned || !commentsAtRisk()) return;
+  warned = true;
+  throw new Error('Un commentaire n’est pas encore enregistré. Déconnectez-vous encore une fois pour l’abandonner.');
+}
 
 export const heldRevision = 'heldrevision';
 

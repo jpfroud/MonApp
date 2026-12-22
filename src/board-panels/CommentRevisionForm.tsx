@@ -20,7 +20,7 @@ export default function CommentRevisionForm({ comment, mode, comments: { drafts,
   const form = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
-  const pending = useRef<AbortController | null>(null);
+  const pending = useRef(false);
   const saved = text.trim() === comment.text;
   // Un fil déplacé, ou dont l’objet disparaît, change de version : seul un autre texte demande une relecture.
   const changed = comment.text !== original && !saved;
@@ -37,8 +37,8 @@ export default function CommentRevisionForm({ comment, mode, comments: { drafts,
     element?.focus();
     if (element instanceof HTMLTextAreaElement) element.setSelectionRange(element.value.length, element.value.length);
     return () => {
-      pending.current?.abort();
-      if (mode === 'edit' && drafts.get(name)) notify('Modification gardée en brouillon : elle revient avec « Modifier ».');
+      // Un enregistrement en cours va à son terme, et `commit` dit s’il échoue.
+      if (mode === 'edit' && !pending.current && drafts.get(name)) notify('Modification gardée en brouillon : elle revient avec « Modifier ».');
     };
   }, []);
 
@@ -62,27 +62,31 @@ export default function CommentRevisionForm({ comment, mode, comments: { drafts,
   async function commit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending.current || changed || (mode === 'edit' && !text.trim())) return;
-    const controller = new AbortController();
-    pending.current = controller;
+    pending.current = true;
     setBusy(true);
     setError('');
     try {
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]);
+      const signal = AbortSignal.timeout(8_000);
       const data = mode === 'edit'
         ? await request<{ comment: Comment }>(path, 'PATCH', { text: text.trim(), expectedVersion: version }, signal)
         : await request<{ comment: Comment }>(`${path}?expectedVersion=${version}`, 'DELETE', undefined, signal);
-      if (!controller.signal.aborted) { accept(data.comment); leave(); }
+      accept(data.comment);
+      if (form.current) leave();
+      // Rouvert entre-temps, un autre formulaire a pu continuer ce texte.
+      else if (mode === 'edit' && drafts.get(name)?.text === text) drafts.set(name);
     } catch (failure) {
-      if (!controller.signal.aborted) {
-        if (failure instanceof Error && 'details' in failure) {
-          const latest = (failure.details as { comment?: Comment } | null)?.comment;
-          if (latest?.id === comment.id && latest.boardId === comment.boardId) accept(latest);
-        }
-        setError(refusal(failure) ?? 'Le serveur n’a pas confirmé. Réessayez.');
+      if (failure instanceof Error && 'details' in failure) {
+        const latest = (failure.details as { comment?: Comment } | null)?.comment;
+        if (latest?.id === comment.id && latest.boardId === comment.boardId) accept(latest);
       }
+      const reason = refusal(failure) ?? 'Le serveur n’a pas confirmé. Réessayez.';
+      if (form.current) setError(reason);
+      else if (mode === 'delete') notify(reason);
+      // Sans brouillon, la liaison en direct a déjà montré le texte enregistré.
+      else if (drafts.get(name)) notify(`${reason} Votre modification est gardée en brouillon.`);
     } finally {
-      if (pending.current === controller) pending.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      pending.current = false;
+      setBusy(false);
     }
   }
 

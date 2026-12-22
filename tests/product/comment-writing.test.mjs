@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createCommentDrafts, refusal } from '../../src/board-panels/comment-drafts.ts';
+import { confirmCommentLoss, createCommentDrafts, forgetCommentDrafts, keptCommentDrafts, refusal } from '../../src/board-panels/comment-drafts.ts';
 import { layoutCommentPins } from '../../src/board-panels/comment-pin-layout.ts';
 
 test('hundreds of crowded pins keep a bounded search, all shown inside the view', () => {
@@ -61,26 +61,56 @@ test('a failed text comes back to its own field, or waits for the text being wri
   assert.equal(drafts.get('thread'), second);
 });
 
-test('leaving warns once while a comment could be lost, and again after a change', () => {
+test('only an unanswered send or a started revision is at risk', () => {
   const drafts = createCommentDrafts();
-  const said = [];
-  const mayLeave = () => drafts.mayLeave(text => said.push(text));
   drafts.set('new', { text: 'Commencé', mentions: [] });
-  assert.deepEqual([drafts.atRisk(), mayLeave(), said], [false, true, []], 'a plain draft holds nobody');
+  assert.equal(drafts.atRisk(), false, 'a plain draft');
   drafts.depart('new');
-  assert.deepEqual([drafts.atRisk(), mayLeave(), mayLeave(), said.length], [true, false, true, 1]);
+  assert.equal(drafts.atRisk(), true, 'a send on its way');
   drafts.restore('new', { text: 'Commencé', mentions: [], attempt: { id: 'first', text: 'Commencé' } });
-  assert.deepEqual([mayLeave(), mayLeave(), said.length], [false, true, 2], 'the text came back: this is new');
+  assert.equal(drafts.atRisk(), true, 'a send without an answer');
   drafts.depart('new');
   drafts.settle('new');
-  assert.deepEqual([drafts.atRisk(), mayLeave()], [false, true]);
+  assert.equal(drafts.atRisk(), false);
   drafts.set('edit:one', { text: 'Corrigé', original: '', mentions: [] });
-  assert.deepEqual([drafts.atRisk(), mayLeave(), mayLeave()], [true, false, true]);
+  assert.equal(drafts.atRisk(), true, 'a started revision');
   drafts.set('edit:one');
   assert.equal(drafts.atRisk(), false);
 });
 
-test('only a clear refusal says that nothing was written', () => {
+test('texts stay with their board while the tab lives, for their account only; signing out warns once', () => {
+  const guards = new Set();
+  globalThis.window = { addEventListener: (_, guard) => guards.add(guard), removeEventListener: (_, guard) => guards.delete(guard) };
+  const unloadHeld = () => {
+    let held = false;
+    for (const guard of guards) guard({ preventDefault: () => { held = true; } });
+    return held;
+  };
+  const warning = /Déconnectez-vous encore une fois pour l’abandonner\./u;
+  const first = keptCommentDrafts('camille', 'board-1');
+  first.set('new', { text: 'Commencé', mentions: [] });
+  assert.equal(keptCommentDrafts('camille', 'board-1'), first, 'coming back to the board gives its texts back');
+  assert.equal(keptCommentDrafts('camille', 'board-2').get('new'), undefined);
+  assert.equal(unloadHeld(), false);
+  confirmCommentLoss();
+
+  first.depart('new');
+  assert.equal(unloadHeld(), true, 'whatever board is shown now');
+  assert.throws(confirmCommentLoss, warning);
+  confirmCommentLoss();
+  first.restore('new', { text: 'Commencé', mentions: [], attempt: { id: 'first', text: 'Commencé' } });
+  assert.throws(confirmCommentLoss, warning, 'the text came back: this is new');
+
+  const other = keptCommentDrafts('noa', 'board-1');
+  assert.deepEqual([other.get('new'), unloadHeld()], [undefined, false], 'the next account finds nothing');
+  forgetCommentDrafts('camille');
+  assert.equal(keptCommentDrafts('noa', 'board-1'), other, 'a late cleanup only concerns its own account');
+  forgetCommentDrafts('noa');
+  assert.equal(guards.size, 0);
+  assert.notEqual(keptCommentDrafts('noa', 'board-1'), other);
+});
+
+test('only a clear refusal carries its reason', () => {
   const answer = (status, message) => Object.assign(new Error(message), { status });
   assert.equal(refusal(answer(409, 'Cet objet a été supprimé.')), 'Cet objet a été supprimé.');
   for (const unknown of [answer(500, 'Erreur'), answer(503, 'Occupé'), new TypeError('Failed to fetch'), undefined]) assert.equal(refusal(unknown), undefined);
