@@ -5,7 +5,7 @@ import { stickyTagLimit } from '../../server/sticky-tags.mjs';
 import { boardTagChoices, boardTagLimit, choosesTagColor, crowdsNote, editsTag, leadWithBoardTags, projectBoardTags, readBoardTags, readTagColors, registersTag,
   tagColorsOf } from '../../src/board-tags.ts';
 import { colorContrast } from '../../src/canvas-object-style.ts';
-import { stickyTagBadge, stickyTagChips, tagChipStyle } from '../../src/sticky-tag-badge.ts';
+import { stickyTagBadge, stickyTagChips, stickyTagsAt, tagChipStyle } from '../../src/sticky-tag-badge.ts';
 
 // Le rendu SVG et la palette gardent les imports sans extension de Vite.
 const hook = registerHooks({
@@ -138,4 +138,34 @@ test('an earlier server can record names, never a new colour', () => {
   assert.equal(choosesTagColor({ expected: [coloured], next: [{ label: 'urgent', color: red }] }), false, 'the case of a name is not a colour');
   assert.equal(choosesTagColor({ expected: [coloured], next: [{ label: 'Urgent' }] }), true, 'removing a colour is a choice too');
   assert.equal(choosesTagColor({ expected: [coloured], next: [{ label: 'Pressé', color: red }] }), true);
+});
+
+test('each place of the strip names in full what it shortens or counts', () => {
+  const tags = ['Entretiens avec les clients', 'Urgent', 'Équipe'];
+  const colors = tagColorsOf([{ label: 'Urgent', color: red }, { label: 'Entretiens avec les clients', color: blue }]);
+  const middle = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
+  const names = (note, point, zoom = 1) => stickyTagsAt(note, colors, zoom, point)?.names;
+  const coloured = sticky(tags);
+  const chips = stickyTagChips(coloured, colors);
+  const counter = chips.at(-1);
+  assert.match(counter.label, /^\+\d$/u);
+  assert.deepEqual(chips.flatMap(chip => chip.names), tags, 'no label is left out');
+  for (const chip of chips) assert.deepEqual(names(coloured, middle(chip)), chip.names);
+  assert.equal(names(coloured, { x: counter.x + counter.w + 6, y: counter.y + 4 }), undefined, 'beside the last chip');
+  assert.equal(names(coloured, { x: chips[0].x + 4, y: chips[0].y - 4 }), undefined, 'above the strip');
+
+  // Un post-it étroit ne montre que la première étiquette : elle répond pour toutes.
+  const narrow = sticky(tags, { w: 72 });
+  const [only, ...others] = stickyTagChips(narrow, colors);
+  assert.deepEqual(others, []);
+  assert.deepEqual(names(narrow, middle(only)), tags);
+
+  // Sans couleur, le bandeau est d’un seul tenant. De loin, seules les couleurs se voient encore.
+  const plain = sticky(['Atelier', 'Mardi']);
+  assert.deepEqual(names(plain, middle(stickyTagBadge(plain))), ['Atelier', 'Mardi']);
+  assert.equal(names(plain, middle(stickyTagBadge(plain)), 0.4), undefined);
+  const far = sticky(['Urgent', 'Atelier']);
+  const [urgent, workshop] = stickyTagChips(far, colors);
+  assert.deepEqual(names(far, middle(urgent), 0.4), ['Urgent']);
+  assert.equal(names(far, middle(workshop), 0.4), undefined);
 });

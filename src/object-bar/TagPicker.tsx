@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Minus, MoreVertical, Pencil, Plus, SmilePlus, Trash2 } from 'lucide-react';
 import type { BoardObject } from '../model';
 import { boardTagChoices, boardTagLimit, newTagLength, type BoardTag } from '../board-tags';
 import { gridColorName } from '../color-grid';
 import { tagChipStyle } from '../sticky-tag-badge';
+import TagChip from '../TagChip';
 import { stickyTagKey, stickyTagLabel, stickyTagLength } from '../sticky-tags';
 import { usePressAction } from '../use-press-action';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
@@ -18,12 +19,6 @@ function splitIcon(tag: string) {
   return { icon, text: icon ? tag.slice(icon.length + 1) : tag };
 }
 const joinIcon = (icon: string | undefined, text: string) => icon ? `${icon} ${text.trim()}` : text;
-
-/** La même puce dans la liste et sur le post-it. */
-function TagChip({ tag }: { tag: BoardTag }) {
-  const { fill, ink } = tagChipStyle(tag.color);
-  return <span className="tag-chip" style={{ '--tag-fill': fill, '--tag-ink': ink } as CSSProperties}>{tag.label}</span>;
-}
 
 /** Icône, nom, couleur puis validation, dans cet ordre : la même ligne crée et modifie une étiquette. */
 function TagForm({ focus = false, draft, colors, longest = newTagLength, label, submitLabel, disabled, change, submit }: {

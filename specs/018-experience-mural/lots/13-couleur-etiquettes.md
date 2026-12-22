@@ -30,7 +30,7 @@ Le serveur diffuse le registre (`board-tags`) avant l’opération. Drapeau `boa
 
 | Cas | Effet |
 |---|---|
-| Ancien onglet, nouveau serveur | message et champ inconnus ignorés, aspect d’avant. Un nom changé depuis cet onglet est sans couleur ; l’ancien reste dans la liste |
+| Ancien onglet, nouveau serveur | message et champ inconnus ignorés, aspect d’avant. Un post-it de 9 à 20 étiquettes s’y affiche, s’y déplace, s’y supprime et s’y rétablit. Un nom changé depuis cet onglet est sans couleur ; l’ancien reste dans la liste |
 | Nouvel onglet, ancien serveur | sans drapeau, pas de choix de couleur, 8 étiquettes par post-it. Poser un nom seul, retirer une étiquette et annuler une pose passent. Une couleur jamais envoyée est refusée avec un message |
 | Modification envoyée, sans réponse, puis ancien serveur | renvoyée. Reconnue si elle était enregistrée ; sinon le nom est enregistré sans sa couleur |
 | Étiquette posée sans connexion | gardée dans le brouillon avec sa couleur, puis enregistrée. L’onglet précédent relit ce brouillon sans la couleur. Au-delà de 8 étiquettes sur le post-it, elle n’est gardée que tant que l’onglet reste ouvert |
@@ -56,12 +56,13 @@ Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/b
 - **Changer** : ⋮ › Modifier, puis l’icône, le nom ou la couleur, puis Enregistrer. Tous les post-it et tous les participants suivent aussitôt. Une seule annulation rend l’état d’avant.
 - **Retirer** d’un post-it : cliquer l’étiquette, « − » sous la souris. Elle reste proposée. **Supprimer** : ⋮ › Supprimer, puis confirmer.
 - **Voir** : la même puce de couleur sur le post-it, dans la liste, l’accueil, les versions et leur publication sur un site, le prototype, la consultation d’un diagramme, chez un visiteur, et dans les exports PNG, SVG, PDF et PowerPoint en images. L’archive et la copie d’un tableau gardent les couleurs.
+- **Survoler** une puce du post-it montre son nom entier ; « +N » montre les autres étiquettes, avec leurs couleurs. Rien ne s’ouvre et rien n’est sélectionné. Vaut pour les lecteurs, les visiteurs et les versions.
 - **Limites de Mural atteintes ensemble** : 20 étiquettes par post-it, 25 caractères, 200 par tableau.
 
 **Contrôles réellement passés**, le 22 décembre 2026, branche commune fusionnée à `f71e6d64` :
 
 - Types et construction. Suite produit : 2 029 tests, 1 971 réussis, aucun échec, 58 ignorés faute d’anciens paquets.
-- Vraie version précédente (`42681b1f`), dans les deux sens : aller, retour, opération renvoyée, brouillon relu, archive. Ce test se lance à la main avec `MONAPP_BOARD_TAGS_PREVIOUS=<ancienne version>/server/index.mjs` ; la CI n’a pas cette version et l’ignore.
+- Vraie version précédente (`42681b1f`), dans les deux sens : aller, retour, opération renvoyée, brouillon relu, archive ; et sa vraie page servie par le nouveau serveur, avec des post-it de 12 et 20 étiquettes, sans erreur. Ce test se lance à la main avec `MONAPP_BOARD_TAGS_PREVIOUS=<ancienne version>/server/index.mjs` ; la CI n’a pas cette version et l’ignore.
 - Navigateur, Chromium : 45 fichiers, 230 parcours réussis. Un échec, `prototype.spec.mjs:373`, réussi 24 fois sur 24 ensuite ; il échoue aussi une fois sur 24 dans le code d’avant ce lot. « Chargement de l’écran… » y reste affiché après « Recommencer » : à reprendre avec le prototype.
 - Nouveaux parcours, tous en échec avant leur correction : brouillon hors connexion, retour à la version précédente, refus d’un nom, clics rapides sur plusieurs post-it, double-clic sur Enregistrer, couleurs du diagramme et du prototype.
 - Écrans regardés à 1440 et 390 px. Dessin de 1 000 post-it à trois étiquettes en couleur : 1 à 2 ms de plus par image.
@@ -87,8 +88,11 @@ Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/b
 12. **Réunir deux étiquettes** : celle qui existait garde son nom et sa couleur, sauf si une autre couleur vient d’être choisie dans le formulaire.
 13. **Menu ⋮ « Modifier » ou « Supprimer »**, comme dans Mural ; le lot 03 ouvrait tout de suite le formulaire. Sous la souris, un « − » remplace la coche d’une étiquette posée.
 
+14. **Bulle de survol**, d’après la [note de Mural du 24 novembre 2026](https://www.mural.co/blog/product-release-notes) : « Hover over reactions, tags, and task statuses to view details ». Mural n’en montre pas l’aspect ; elle reprend ici les puces de la liste. Autre option : l’infobulle du navigateur, lente et sans couleur. Au clavier et au doigt, les noms entiers se lisent dans la liste de la barre ou dans les propriétés. Revenir en arrière : retirer `CanvasHint` de `src/Canvas.tsx`.
+
 **Écarts qui restent**
 
+- Le survol d’une réaction (qui a réagi) et d’un état de tâche, cités par la même note de Mural, reste à faire hors de ce lot : `hintAt` dans `src/Canvas.tsx` peut les ajouter à la même bulle.
 - Renommer ou supprimer reste refusé si plus de 200 post-it la portent, ou si l’un d’eux est verrouillé, lié, transparent ou hors du tableau. Changer sa seule couleur n’a pas cette limite.
 - « Regrouper par étiquette » s’arrête à 8 étiquettes distinctes : un post-it qui en porte plus n’y entre pas.
 - Coller dans un autre tableau emporte les noms, pas les couleurs (zone du lot 16).

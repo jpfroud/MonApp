@@ -5,6 +5,9 @@ import { roundedSticky } from './sticky-appearance.ts';
 import { stickyTagKey } from './sticky-tags.ts';
 
 export const stickyTagBadgeStyle = { height: 18, size: 11, fill: '#e7f2ef', ink: '#245649' };
+/** Les noms s’écrivent tant qu’ils se lisent ; vue de loin, une couleur se repère encore. */
+export const readsTagNames = (zoom: number) => stickyTagBadgeStyle.size * zoom >= 7;
+export const showsTagColors = (zoom: number) => stickyTagBadgeStyle.height * zoom >= 2;
 
 export function stickyTagBadge(object: BoardObject) {
   if (object.type !== 'sticky' || !object.tags?.length || object.w < 72 || object.h < 64) return null;
@@ -54,15 +57,17 @@ function fitted(label: string, room: number) {
   return { label: `${chars.slice(0, Math.max(1, kept)).join('').trimEnd()}…`, width: room, cut: true };
 }
 
-export type StickyTagChip = { x: number; y: number; w: number; h: number; label: string; labelWidth: number; fill: string; ink: string };
+type Box = { x: number; y: number; w: number; h: number };
+/** `names` : l’étiquette de la puce en entier, ou celles que compte « +N ». */
+export type StickyTagChip = Box & { label: string; labelWidth: number; names: readonly string[]; fill: string; ink: string };
 
 function layoutChips(object: BoardObject, tags: readonly string[], colors: TagColors): StickyTagChip[] | undefined {
   const badge = tags.some(tag => colors.has(stickyTagKey(tag))) ? stickyTagBadge(object) : null;
   if (!badge) return;
   const chips: StickyTagChip[] = [];
   let right = 0;
-  const add = (label: string, labelWidth: number, color?: string) => {
-    chips.push({ x: badge.x + right, y: badge.y, w: labelWidth + inset * 2, h: badge.h, label, labelWidth, ...tagChipStyle(color) });
+  const add = (label: string, labelWidth: number, names: readonly string[], color?: string) => {
+    chips.push({ x: badge.x + right, y: badge.y, w: labelWidth + inset * 2, h: badge.h, label, labelWidth, names, ...tagChipStyle(color) });
     right += labelWidth + inset * 2 + gap;
   };
   const counterRoom = (hidden: number) => hidden ? fitted(`+${hidden}`, Infinity).width + inset * 2 + gap : 0;
@@ -71,11 +76,11 @@ function layoutChips(object: BoardObject, tags: readonly string[], colors: TagCo
   for (const [index, tag] of tags.entries()) {
     const { label, width, cut } = fitted(tag, badge.w - right - inset * 2 - (counts ? counterRoom(tags.length - index - 1) : 0));
     if (cut && index) break;
-    add(label, width, colors.get(stickyTagKey(tag)));
+    add(label, width, counts ? [tag] : tags, colors.get(stickyTagKey(tag)));
     if (!counts) break;
   }
   const hidden = tags.length - chips.length;
-  if (hidden && counts) add(`+${hidden}`, fitted(`+${hidden}`, Infinity).width);
+  if (hidden && counts) add(`+${hidden}`, fitted(`+${hidden}`, Infinity).width, tags.slice(chips.length));
   // Un post-it rond garde ses puces au milieu, là où sa forme leur laisse la place.
   const shift = roundedSticky(object) ? (badge.w - right + gap) / 2 : 0;
   return shift ? chips.map(chip => ({ ...chip, x: chip.x + shift })) : chips;
@@ -92,4 +97,14 @@ export function stickyTagChips(object: BoardObject, colors?: TagColors) {
   let layout = laidOut.get(object);
   if (layout?.colors !== colors) laidOut.set(object, layout = { colors, chips: layoutChips(object, object.tags, colors) });
   return layout.chips;
+}
+
+/** Ce que peint cet endroit d’un post-it : une puce, ou le bandeau ordinaire avec toutes ses étiquettes. */
+export function stickyTagsAt(object: BoardObject, colors: TagColors | undefined, zoom: number, { x, y }: { x: number; y: number }): (Box & { names: readonly string[] }) | undefined {
+  const inside = (box: Box) => x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+  const named = readsTagNames(zoom);
+  const chips = showsTagColors(zoom) ? stickyTagChips(object, colors) : undefined;
+  if (chips) return chips.find(chip => inside(chip) && (named || chip.fill !== stickyTagBadgeStyle.fill));
+  const band = named ? stickyTagBadge(object) : null;
+  return band && inside(band) ? { ...band, names: object.tags ?? [] } : undefined;
 }

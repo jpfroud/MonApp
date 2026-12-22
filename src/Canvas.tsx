@@ -39,7 +39,10 @@ import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bo
 import { isLocalImageType, localImageDropBatchLimit } from './board-files';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
-import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, tagChipOutline } from './sticky-tag-badge';
+import { readsTagNames, showsTagColors, stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, tagChipOutline } from './sticky-tag-badge';
+import { stickyTagKey } from './sticky-tags';
+import CanvasHint, { type CanvasHintHandle, type Hint } from './CanvasHint';
+import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { wheelGesture, type WheelGesture } from './wheel-device';
@@ -1069,7 +1072,7 @@ function drawObject(
     }
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
     const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.type === 'image' ? imageLabel : object.text || imageLabel;
-    const tag = !editing && isSticky && stickyTagBadgeStyle.size * zoom >= 7 ? stickyTagBadge(object) : null;
+    const tag = !editing && isSticky && readsTagNames(zoom) ? stickyTagBadge(object) : null;
     const hasRichList = Boolean(richTextFormat?.label.list?.length);
     if (!editing && (text || hasRichList) && isSticky) drawStickyLabel(context, object, text, zoom, richTextFormat);
     else if (!editing && (text || hasRichList)) {
@@ -1092,8 +1095,7 @@ function drawObject(
         context.fillRect(x, box.y + fontSize / 4, width, fontSize / 3);
       }
     }
-    // Vue de loin, une couleur se repère encore quand son nom n’est plus lisible.
-    const chips = !editing && isSticky && stickyTagBadgeStyle.height * zoom >= 2 ? stickyTagChips(object, tagColors) : undefined;
+    const chips = !editing && isSticky && showsTagColors(zoom) ? stickyTagChips(object, tagColors) : undefined;
     if (chips) {
       const opacity = context.globalAlpha;
       context.font = `650 ${stickyTagBadgeStyle.size}px ${BOARD_FONT}`;
@@ -2193,6 +2195,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const selectionToolbar = useRef<HTMLDivElement>(null);
   const commentPinLayer = useRef<HTMLDivElement>(null);
   const voteMarkLayer = useRef<HTMLDivElement>(null);
+  const hint = useRef<CanvasHintHandle>(null);
   const worldLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
   const commentPinObstacles = useRef<Box[]>([]);
@@ -2994,6 +2997,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     positionVoteMarks(camera);
+    hint.current?.refresh();
     placeWorld(camera);
     if (repaintScene || commentPinsNeedPosition.current) {
       commentPinsNeedPosition.current = false;
@@ -6106,6 +6110,21 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return { target, observedRevision: painted.observedRevision };
   }
 
+  /** Noms entiers des étiquettes peintes sous la souris, si aucun autre objet ne les recouvre. */
+  function hintAt(screen: Vector): Hint | undefined {
+    const { tool, tagColors, notePlacement, prototypeLink, stickySketchMode } = current.current;
+    if (tool !== 'select' && tool !== 'hand' || activePointer.current !== null || editing.current || notePlacement || prototypeLink || stickySketchMode) return;
+    const camera = viewport.current;
+    const point = toWorld(screen, camera);
+    const object = hitTest(point, false, false, true);
+    if (object?.type !== 'sticky' || distantFill(object, camera.zoom)) return;
+    const painted = stickyTagsAt(object, tagColors, camera.zoom, point);
+    if (!painted) return;
+    return { key: JSON.stringify([object.id, painted.names, painted.names.map(name => tagColors?.get(stickyTagKey(name)))]),
+      box: { ...toScreen(painted, camera), w: painted.w * camera.zoom, h: painted.h * camera.zoom },
+      content: painted.names.map(label => <TagChip key={label} tag={{ label, color: tagColors?.get(stickyTagKey(label)) }}/>) };
+  }
+
   function refreshResizeCursor(canvas: HTMLCanvasElement) {
     if (activePointer.current !== null || touchGesture.current.navigating) return;
     if (current.current.stickySketchMode) {
@@ -8060,6 +8079,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             current.current.onOpenCommentPin?.(pin, source, trigger);
           }}/>)}
       </div>}
+      <CanvasHint surface={surface} read={hintAt} handle={hint}/>
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
         {[...props.voteMarks].map(([id, count]) => <span key={id} className="canvas-vote-mark" data-testid="canvas-vote-mark" data-object-id={id} hidden>{count}</span>)}

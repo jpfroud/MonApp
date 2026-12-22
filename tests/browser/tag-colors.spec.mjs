@@ -65,6 +65,26 @@ async function importBoard(page, objects, stickyTags) {
   return { board, scene };
 }
 
+/** Une autre connexion de la même personne : elle écrit sans passer par l’écran. */
+async function elsewhere(page, baseURL, boardId) {
+  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
+  const peer = connectBoard(baseURL, boardId, `monapp_session=${session.value}`);
+  await peer.open;
+  const { draftScope } = await peer.next(message => message.type === 'snapshot');
+  return { close: () => peer.close(), async write(body) {
+    const op = { id: randomUUID(), ...body };
+    peer.send({ type: 'op', op, draftScope });
+    expect(await peer.next(event => event.op?.id === op.id || event.opId === op.id)).toMatchObject({ type: 'op' });
+  } };
+}
+
+/** Pose la souris sur le bandeau d’étiquettes, à `right` pixels du bord gauche du post-it. */
+async function hoverTags(page, { x, y, h }, right) {
+  const box = await page.getByTestId('board-canvas').boundingBox();
+  await page.mouse.move(box.x + box.width / 2 + x + right, box.y + box.height / 2 + y + h - 17);
+}
+const hovered = page => page.getByRole('tooltip').locator('.tag-chip');
+
 async function exportFile(page, name) {
   await showBoardOptionsGroup(page, 'Exporter');
   const [file] = await Promise.all([page.waitForEvent('download'), button(page, name).click()]);
@@ -192,16 +212,49 @@ test('la consultation d’un diagramme et le prototype montrent la couleur du mo
   await page.goto(`/?board=${board.id}#prototype=${frame.id}`);
   const screen = page.getByRole('region', { name: 'Lecteur du prototype', exact: true }).locator('.prototype-player__screen');
   await expect.poll(async () => paints(page, await screen.screenshot(), red)).toBe(true);
-  const session = (await page.context().cookies(baseURL)).find(cookie => cookie.name === 'monapp_session');
-  const peer = connectBoard(baseURL, board.id, `monapp_session=${session.value}`);
+  const peer = await elsewhere(page, baseURL, board.id);
   try {
-    await peer.open;
-    const { draftScope } = await peer.next(message => message.type === 'snapshot');
-    const op = { id: randomUUID(), kind: 'update', objectId: tagged.id, patch: { tags: ['Urgent'] }, expectedTags: ['Urgent'],
-      boardTags: { expected: [{ label: 'Urgent', color: red }], next: [{ label: 'Urgent', color: blue }] } };
-    peer.send({ type: 'op', op, draftScope });
-    expect(await peer.next(event => event.op?.id === op.id || event.opId === op.id)).toMatchObject({ type: 'op' });
+    await peer.write({ kind: 'update', objectId: tagged.id, patch: { tags: ['Urgent'] }, expectedTags: ['Urgent'],
+      boardTags: { expected: [{ label: 'Urgent', color: red }], next: [{ label: 'Urgent', color: blue }] } });
     await expect.poll(async () => paints(page, await screen.screenshot(), blue)).toBe(true);
+  } finally { await peer.close(); }
+});
+
+test('survoler une étiquette montre son nom entier sans ouvrir le post-it', async ({ page, baseURL }) => {
+  const long = note('Un', -400, ['Entretiens avec les clients']);
+  const many = note('Deux', -200, ['Urgent', 'Client', 'Recherche utilisateur', 'Idée']);
+  const plain = note('Trois', 0, ['Atelier', 'Mardi']);
+  await registerByApi(page, 'Camille');
+  const { board } = await importBoard(page, [long, many, plain],
+    [{ label: 'Urgent', color: red }, { label: 'Client', color: blue }, { label: 'Entretiens avec les clients', color: green }]);
+  await openAtStartView(page, board.id);
+  await live(page);
+  await shows(page, long, green);
+
+  await hoverTags(page, long, 40);
+  await expect(hovered(page)).toHaveText(['Entretiens avec les clients']);
+  // De puce en puce, la bulle suit ; « +3 » donne les autres noms, avec leurs couleurs.
+  await hoverTags(page, many, 30);
+  await expect(hovered(page)).toHaveText(['Urgent']);
+  await hoverTags(page, many, 80);
+  await expect(hovered(page)).toHaveText(['Client', 'Recherche utilisateur', 'Idée']);
+  await expect(hovered(page).first()).toHaveCSS('background-color', 'rgb(47, 102, 232)');
+  await hoverTags(page, plain, 40);
+  await expect(hovered(page)).toHaveText(['Atelier', 'Mardi']);
+  await expect(button(page, 'Étiquettes du post-it')).toHaveCount(0);
+
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await hoverTags(page, many, 30);
+  await expect(hovered(page)).toHaveText(['Urgent']);
+  const peer = await elsewhere(page, baseURL, board.id);
+  try {
+    // La bulle ouverte suit le tableau : nouveau nom, puis post-it supprimé.
+    await peer.write({ kind: 'update', objectId: many.id, patch: { tags: ['Pressé', ...many.tags.slice(1)] }, expectedTags: many.tags,
+      boardTags: { expected: [{ label: 'Urgent', color: red }], next: [{ label: 'Pressé', color: red }] } });
+    await expect(hovered(page)).toHaveText(['Pressé']);
+    await peer.write({ kind: 'delete', objectId: many.id });
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
   } finally { await peer.close(); }
 });
 
@@ -235,6 +288,8 @@ test('un visiteur voit les couleurs de ses post-it', async ({ browser }) => {
     await button(guest, 'Ouvrir en lecture seule').click();
     await expect(guest.getByTestId('board-canvas')).toBeVisible();
     await shows(guest, tagged, blue);
+    await hoverTags(guest, tagged, 30);
+    await expect(hovered(guest)).toHaveText(['Urgent']);
   } finally {
     await Promise.all(contexts.map(context => context.close()));
     tls.closeAllConnections();

@@ -100,6 +100,26 @@
 
 .canvas-comment-pin[hidden] { display: none; }
 
+/* Au-dessus des objets et de leurs repères ; la souris la traverse. */
+.canvas-hint {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  left: 0;
+  display: flex;
+  box-sizing: border-box;
+  max-width: min(320px, calc(100% - 16px));
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #1d2a351f, 0 6px 18px #1d2a3533;
+  pointer-events: none;
+}
+
+.canvas-hint .tag-chip { overflow-wrap: anywhere; white-space: normal; }
+
 .canvas-comment-pin button {
   display: flex;
   align-items: center;
