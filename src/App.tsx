@@ -1,8 +1,8 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Accessibility, Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
-  DoorOpen, ExternalLink, FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
-  MousePointer2, Network, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
+import { Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
+  DoorOpen, ExternalLink, FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
+  MousePointer2, Network, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Search, Settings, Shapes,
   LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, ListCollapse, ListPlus, ListTree } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
@@ -36,6 +36,8 @@ import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
 import NavigationBar from './board-shell/NavigationBar';
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
 import BoardPanel from './board-panels/BoardPanel';
+import SearchPanel from './board-panels/SearchPanel';
+import { emptySearch, findObjects, isSearching, nextReplaceable, readObjectEditors, replaceableObjects, searchScene, textQuery, type BoardSearch } from './board-panels/search-filters';
 import PresenceBar, { type PresencePerson } from './board-shell/PresenceBar';
 import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from './board-shell/ShapesPanel';
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
@@ -83,7 +85,6 @@ import type { BreakoutAction, BreakoutSession } from './BreakoutFrames';
 import type { DiagramBatchSubmission } from './DiagramBatchImport';
 import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameViewer';
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
-import { gridColorName } from './color-grid';
 import { boardColorSwatches as swatches, PropertyColorControl } from './SelectionColorSwatches';
 import { AccountColorPaletteProvider } from './AccountColorPalette';
 import CommentMentionField, { type CommentMention } from './CommentMentionField';
@@ -133,8 +134,8 @@ import { boardMindmapSelectionMermaid } from './board-mindmap-mermaid-export';
 import { forgetParticipationIntent, participationBoard, participationLink, rememberParticipationIntent, takeParticipationIntent } from './activity-participation';
 import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, takeReplayIntent } from './version-replay-link';
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
-import { matchesObjectText, objectSearchColor, objectSearchInk, replaceObjectText, searchableObjectTypes, searchColorModes, textSearchPattern, type SearchColorMode, type TextSearchType } from './board-find';
-import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
+import { foldSearch, replaceObjectText } from './board-find';
+import { noteEditorName, useNoteLastEditors, useSettled, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste } from './external-board-paste';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
@@ -230,7 +231,7 @@ import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextF
 import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
-import { isCompactBoard, useCompactBoard } from './use-compact-board';
+import { isCompactBoard, useCompactBoard, usePhoneBoard } from './use-compact-board';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyX, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyAppearancePatch } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
@@ -2494,10 +2495,6 @@ function isCanvasFocusShortcut(event: KeyboardEvent) {
     && !event.getModifierState('AltGraph') && (event.key === '=' || event.code === 'Equal');
 }
 
-function foldSearch(value: string) {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
-}
-
 function mergeComment(comments: Comment[], comment: Comment) {
   const existing = comments.find(entry => entry.id === comment.id);
   if (!existing) return [...comments, comment];
@@ -3066,10 +3063,6 @@ function commitOperation(state: SyncState, operation: BoardOperation, revision: 
 }
 
 const outlinePageSize = 48;
-const outlineTagOptionLimit = 200;
-const outlineColorOptionLimit = 200;
-const outlineTagCollator = new Intl.Collator('fr');
-const outlineColorName = (value: string) => gridColorName(value) ?? value;
 function outlineObjectLabel(object: BoardObject) {
   const type = objectLabel(object);
   return object.type === 'image' && object.imageAlt != null ? object.imageAlt || 'Image décorative'
@@ -3555,6 +3548,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
   const [textStyleClipboard, setTextStyleClipboard] = useState<{ style: BoardRichTextStyleSample; scope: string; epoch: number } | null>(null);
   const compactBoard = useCompactBoard();
+  const phoneBoard = usePhoneBoard();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [canvasOnly, setCanvasOnly] = useState(false);
   const canvasOnlyTrigger = useRef<HTMLButtonElement>(null);
@@ -3910,25 +3904,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [undoHistory, setUndoHistory] = useState<HistoryEntry[]>([]);
   const recoveryAttempts = useRef(new Map<string, RecoveryAttempt>());
   const [redoHistory, setRedoHistory] = useState<HistoryEntry[]>([]);
-  const [outlineSearch, setOutlineSearch] = useState('');
+  const [boardSearch, setBoardSearch] = useState(emptySearch);
   const [outlinePage, setOutlinePage] = useState(1);
-  const [outlineFilters, showOutlineFilters] = useState(false);
-  const [outlineType, setOutlineType] = useState<TextSearchType>('all');
-  const [outlineCase, setOutlineCase] = useState(false);
-  const [outlineWholeWord, setOutlineWholeWord] = useState(false);
-  const [outlineTag, setOutlineTag] = useState('');
-  const [outlineTagManual, setOutlineTagManual] = useState(false);
-  const outlineTagManualInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (outlineTagManual) outlineTagManualInput.current?.focus();
-  }, [outlineTagManual]);
-  const [outlineColor, setOutlineColor] = useState('');
-  const [outlineColorMode, setOutlineColorMode] = useState<SearchColorMode>('fill');
-  const [outlineColorManual, setOutlineColorManual] = useState(false);
-  const [outlineColorInput, setOutlineColorInput] = useState('');
-  const outlineColorManualInput = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (outlineColorManual) outlineColorManualInput.current?.focus(); }, [outlineColorManual]);
-  const [outlineEditor, setOutlineEditor] = useState('');
   const [noteEditorBadges, setNoteEditorBadges] = useState<boolean>();
   const [nativeObjectEditors, setNativeObjectEditors] = useState(false);
   const [stickyInformationSupported, setStickyInformationSupported] = useState(false);
@@ -4305,9 +4282,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (privateRoundActive && tool !== 'sticky' && tool !== 'hand') setTool('select');
   }, [privateRoundActive, tool]);
   const nativeEditorSearch = nativeObjectEditors && !breakoutSession && !sharedPresentation;
-  const noteEditorFiltersActive = panel === 'outline' && (outlineFilters || outlineEditor) && (outlineType === 'all' || outlineType === 'sticky'
-    || nativeEditorSearch && ['text', 'rect', 'ellipse'].includes(outlineType));
-  const readNativeEditors = Boolean(noteEditorFiltersActive && nativeEditorSearch);
+  const noteEditorFiltersActive = panel === 'outline';
+  const readNativeEditors = noteEditorFiltersActive && nativeEditorSearch;
   const noteEditorSurface = !accessLost && !loggingOut && !renewingSession && contentReady && status === 'live' && !presenting
     && !privateRoundActive && noteEditorBadges !== undefined;
   const noteEditorScope = noteEditorSurface && (noteEditorBadges || noteEditorFiltersActive)
@@ -4325,7 +4301,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return request<NoteEditorSnapshot>(`${path}${noteEditorFiltersActive ? '' : '?badges=1'}`, 'GET', undefined, signal, headers);
   }, [board.id, noteEditorFiltersActive, readNativeEditors, user.id]);
   const authorizeNoteEditor = useCallback(() => !logoutPending.current && checkOrganizationProof.current(), [logoutPending]);
-  const { editors: latestNoteEditors, invalidate: noteEditorChange } = useNoteLastEditors(noteEditorScope, loadNoteEditors, authorizeNoteEditor);
+  // Un volet simplement ouvert n’a pas besoin d’un nombre exact à chaque lettre écrite sur le tableau.
+  const { editors: latestNoteEditors, renewing: noteEditorsRenewing, invalidate: noteEditorChange } = useNoteLastEditors(noteEditorScope, loadNoteEditors,
+    authorizeNoteEditor, noteEditorBadges || boardSearch.editor ? 140 : 1_000);
   const noteEditorSnapshot = latestNoteEditors && latestNoteEditors.revision <= revision ? latestNoteEditors : undefined;
   const noteEditorLabels = useMemo(() => {
     if (noteEditorBadges && noteEditorSnapshot) {
@@ -7196,7 +7174,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   useEffect(() => {
     if (outlineFocusRequest?.target === 'heading') outlineHeading.current?.focus({ preventScroll: true });
-    if (outlineFocusRequest?.target === 'search') outlineSearchInput.current?.focus();
+    if (outlineFocusRequest?.target === 'search') {
+      outlineSearchInput.current?.focus();
+      outlineSearchInput.current?.select();
+    }
   }, [outlineFocusRequest]);
 
   const command = useCallback((target: Exclude<CameraCommand['action'], 'focus' | 'center' | 'follow' | 'start' | 'zoom'> | { zoom: number },
@@ -12677,181 +12658,42 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     saveBrushPresets(user.id, next);
   }
   const replacing = replaceVisible && canEdit;
-  const activeOutlineCase = panel === 'outline' && outlineCase;
-  const activeOutlineWholeWord = panel === 'outline' && outlineWholeWord;
-  const exactSearch = panel === 'outline' && (replacing || activeOutlineCase || activeOutlineWholeWord);
-  const outlineQuery = panel === 'outline' && !exactSearch ? foldSearch(outlineSearch.trim()) : '';
-  const searchPattern = useMemo(() => exactSearch ? textSearchPattern(outlineSearch.trim(), activeOutlineCase, activeOutlineWholeWord) : null,
-    [exactSearch, outlineSearch, activeOutlineCase, activeOutlineWholeWord]);
-  const activeOutlineType = panel === 'outline' ? outlineType : 'all';
-  const activeOutlineTag = panel === 'outline' ? stickyTagKey(outlineTag.trim()) : '';
-  const outlineColorModes = searchColorModes(activeOutlineType);
-  const canFilterOutlineColor = outlineColorModes.includes(outlineColorMode);
-  const activeOutlineColor = panel === 'outline' && canFilterOutlineColor ? outlineColor : '';
-  const activeOutlineEditor = noteEditorScope && noteEditorFiltersActive
-    && (outlineType === 'all' || outlineType === 'sticky' || !noteEditorSnapshot || noteEditorSnapshot.nativeObjects) ? outlineEditor : '';
-  const hasActiveOutlineFilters = activeOutlineType !== 'all' || activeOutlineTag || activeOutlineColor || activeOutlineEditor
-    || activeOutlineCase || activeOutlineWholeWord;
-  function clearOutlineFilters() {
-    setOutlineType('all');
-    setOutlineTag('');
-    setOutlineTagManual(false);
-    setOutlineColor('');
-    setOutlineColorMode('fill');
-    setOutlineColorManual(false);
-    setOutlineColorInput('');
-    setOutlineEditor('');
-    setOutlineCase(false);
-    setOutlineWholeWord(false);
+  const searchedScene = useMemo(() => panel === 'outline' ? searchScene({ objects: mindMapView.objects, linkedCopyIds, syncedCopies,
+    textFormats: scene.richTextFormats, textBackgrounds: scene.textBackgrounds, background }) : undefined,
+    [background, linkedCopyIds, mindMapView.objects, panel, scene.richTextFormats, scene.textBackgrounds, syncedCopies]);
+  const objectEditors = useSettled(useMemo(() => panel === 'outline' && noteEditorSnapshot
+    ? readObjectEditors(noteEditorSnapshot, mindMapView.objects, { linkedCopyIds, bounds: declaredCanvasBounds }) : undefined,
+    [declaredCanvasBounds, linkedCopyIds, mindMapView.objects, noteEditorSnapshot, panel]), noteEditorsRenewing);
+  // Tant que les auteurs ne peuvent pas être lus, leur filtre n’écarte rien.
+  const activeSearch = useMemo(() => noteEditorScope || !boardSearch.editor ? boardSearch : { ...boardSearch, editor: undefined }, [boardSearch, noteEditorScope]);
+  const searchedEditors = activeSearch.editor && objectEditors;
+  const searchedText = useMemo(() => textQuery(activeSearch, replacing), [activeSearch, replacing]);
+  const outlineObjects = useMemo(() => searchedScene ? findObjects(searchedScene, activeSearch, searchedText, searchedEditors, objectLabel) : [],
+    [activeSearch, searchedEditors, searchedScene, searchedText]);
+  const replaceable = useMemo(() => replacing && searchedText.pattern ? replaceableObjects(outlineObjects, linkedCopyIds, scene.richTextFormats) : [],
+    [linkedCopyIds, outlineObjects, replacing, scene.richTextFormats, searchedText]);
+  function changeBoardSearch(next: BoardSearch) {
+    setBoardSearch(next);
     setOutlinePage(1);
-    outlineSearchInput.current?.focus();
   }
-  const [noteEditorIds, outlineEditors] = useMemo(() => {
-    const ids = new Map<string, string>();
-    const choices = new Map<string, { name: string; count: number }>();
-    if (noteEditorSnapshot && noteEditorFiltersActive) {
-      const editors = new Map(noteEditorSnapshot.editors.map(editor => [editor.objectId, editor]));
-      for (const object of mindMapView.objects) {
-        if (outlineType !== 'all' && object.type !== outlineType) continue;
-        if (object.type !== 'sticky' && (!noteEditorSnapshot.nativeObjects || !['text', 'rect', 'ellipse'].includes(object.type)
-          || object.opacity === 0 || declaredCanvasBounds && !canvasBoundsContainPoint(declaredCanvasBounds, { x: object.x + object.w / 2, y: object.y + object.h / 2 }))) continue;
-        if (linkedCopyIds.has(object.id)) continue;
-        const editor = editors.get(object.id);
-        const key = editor && 'key' in editor ? editor.key : editor?.kind ?? 'unknown';
-        const name = noteEditorName(editor);
-        ids.set(object.id, key);
-        const choice = choices.get(key);
-        if (choice) choice.count++;
-        else choices.set(key, { name, count: 1 });
-      }
-    }
-    return [ids, choices] as const;
-  }, [declaredCanvasBounds, linkedCopyIds, mindMapView.objects, noteEditorFiltersActive, noteEditorSnapshot, outlineType]);
-  const outlineVisibleObjects = useMemo(() => {
-    if (panel !== 'outline' || !syncedCopies.size) return mindMapView.objects;
-    return mindMapView.objects.map(object => {
-      const source = syncedCopies.get(object.id);
-      if (!source) return object;
-      const { type, text, shape, fill, color, stroke, strokeWidth, opacity, textColor } = source;
-      return { ...object, type, text, shape, fill, color, stroke, strokeWidth, opacity, textColor };
-    });
-  }, [mindMapView.objects, panel, syncedCopies]);
-  const readOutlineColors = outlineFilters || Boolean(outlineColor);
-  const outlineInkFormats = outlineColorMode === 'ink' ? scene.richTextFormats : undefined;
-  const outlineInkBackgrounds = outlineColorMode === 'ink' ? scene.textBackgrounds : undefined;
-  const outlineInkSurface = outlineColorMode === 'ink' ? background : defaultBoardBackground;
-  const outlineObjectColors = useMemo(() => {
-    const colors = new Map<string, string[]>();
-    if (panel !== 'outline' || !canFilterOutlineColor || !readOutlineColors) return colors;
-    for (const object of outlineVisibleObjects) {
-      if (activeOutlineType !== 'all' && object.type !== activeOutlineType || linkedCopyIds.has(object.id) && !syncedCopies.has(object.id)) continue;
-      if (outlineColorMode === 'ink') {
-        const source = syncedCopies.get(object.id);
-        const format = source ? source.type === 'frame' ? undefined : source.textFormat : outlineInkFormats?.get(object.id);
-        const ink = objectSearchInk(object, outlineInkSurface, format, source ? undefined : outlineInkBackgrounds?.get(object.id));
-        if (ink.length) colors.set(object.id, ink);
-      } else {
-        const color = objectSearchColor(object, outlineColorMode);
-        if (color) colors.set(object.id, [color]);
-      }
-    }
-    return colors;
-  }, [activeOutlineType, canFilterOutlineColor, linkedCopyIds, syncedCopies, outlineVisibleObjects,
-    outlineColorMode, readOutlineColors, panel, outlineInkFormats, outlineInkBackgrounds, outlineInkSurface]);
-  const outlineColors = useMemo(() => {
-    const counts = new Map<string, number>();
-    if (outlineColor) counts.set(outlineColor, 0);
-    for (const colors of outlineObjectColors.values()) for (const color of colors) counts.set(color, (counts.get(color) ?? 0) + 1);
-    return counts;
-  }, [outlineColor, outlineObjectColors]);
-  const sortedOutlineColors = useMemo(() => [...outlineColors].sort(([first], [second]) => first.localeCompare(second)), [outlineColors]);
-  const outlineColorChoices = useMemo(() => {
-    const choices: typeof sortedOutlineColors = [];
-    const query = outlineColorManual ? foldSearch(outlineColorInput.trim()) : '';
-    for (const entry of sortedOutlineColors) {
-      if (query && !foldSearch(entry[0]).includes(query) && !foldSearch(outlineColorName(entry[0])).includes(query)) continue;
-      choices.push(entry);
-      if (choices.length === outlineColorOptionLimit) break;
-    }
-    if (activeOutlineColor && !choices.some(([key]) => key === activeOutlineColor)) {
-      if (choices.length === outlineColorOptionLimit) choices.pop();
-      choices.push([activeOutlineColor, outlineColors.get(activeOutlineColor) ?? 0]);
-    }
-    return choices;
-  }, [activeOutlineColor, outlineColorInput, outlineColorManual, outlineColors, sortedOutlineColors]);
-  const { outlineTypeCounts, outlineTags, outlineUnavailableCopies } = useMemo(() => {
-    const outlineTypeCounts = new Map<BoardObject['type'], number>();
-    const outlineTags = new Map<string, { label: string; count: number }>();
-    let outlineUnavailableCopies = 0;
-    if (panel === 'outline' && outlineFilters) {
-      for (const object of outlineVisibleObjects) {
-        if (linkedCopyIds.has(object.id) && !syncedCopies.has(object.id)) {
-          outlineUnavailableCopies++;
-          continue;
-        }
-        outlineTypeCounts.set(object.type, (outlineTypeCounts.get(object.type) ?? 0) + 1);
-        if (activeOutlineType !== 'all' && object.type !== activeOutlineType) continue;
-        const counted = new Set<string>();
-        for (const label of object.tags ?? []) {
-          const key = stickyTagKey(label);
-          if (!key || counted.has(key)) continue;
-          counted.add(key);
-          const choice = outlineTags.get(key);
-          if (choice) choice.count++;
-          else outlineTags.set(key, { label, count: 1 });
-        }
-      }
-    }
-    return { outlineTypeCounts, outlineTags, outlineUnavailableCopies };
-  }, [activeOutlineType, linkedCopyIds, syncedCopies, outlineVisibleObjects, outlineFilters, panel]);
-  const sortedOutlineTags = useMemo(() => [...outlineTags].sort(([, first], [, second]) => outlineTagCollator.compare(first.label, second.label)), [outlineTags]);
-  const outlineTagChoices = useMemo(() => {
-    const choices: typeof sortedOutlineTags = [];
-    for (const entry of sortedOutlineTags) {
-      if (outlineTagManual && activeOutlineTag && !entry[0].includes(activeOutlineTag)) continue;
-      choices.push(entry);
-      if (choices.length === outlineTagOptionLimit) break;
-    }
-    if (outlineFilters && activeOutlineTag && !choices.some(([key]) => key === activeOutlineTag)) {
-      const active = outlineTags.get(activeOutlineTag) ?? { label: outlineTag.trim(), count: 0 };
-      if (choices.length === outlineTagOptionLimit) choices.pop();
-      choices.push([activeOutlineTag, active]);
-    }
-    return choices;
-  }, [activeOutlineTag, outlineFilters, outlineTag, outlineTagManual, outlineTags, sortedOutlineTags]);
-  const outlineObjects = useMemo(() => {
-    if (!searchPattern && !outlineQuery && activeOutlineType === 'all' && !activeOutlineTag && !activeOutlineColor && !activeOutlineEditor) return outlineVisibleObjects;
-    return outlineVisibleObjects.filter(object => {
-      const unavailableCopy = linkedCopyIds.has(object.id) && !syncedCopies.has(object.id);
-      if (activeOutlineType !== 'all' && (object.type !== activeOutlineType || unavailableCopy)) return false;
-      if (activeOutlineTag && (unavailableCopy || !object.tags?.some(tag => stickyTagKey(tag) === activeOutlineTag))) return false;
-      if (activeOutlineColor && (unavailableCopy || !outlineObjectColors.get(object.id)?.includes(activeOutlineColor))) return false;
-      if (activeOutlineEditor && noteEditorIds.get(object.id) !== activeOutlineEditor) return false;
-      if (searchPattern) return matchesObjectText(object, searchPattern, activeOutlineType);
-      const text = object.type === 'document' ? boardDocumentPreview(object).text
-        : object.type === 'chart' ? chartSearchText(object) : object.type === 'table' ? parseTableText(object.text).flat().join('\n') : object.text ?? '';
-      const type = unavailableCopy ? '' : objectLabel(object);
-      return !outlineQuery || foldSearch(`${text} ${object.imageAlt ?? ''} ${object.cardDescription ?? ''} ${type} ${object.tags?.join(' ') ?? ''}`).includes(outlineQuery);
-    });
-  }, [outlineVisibleObjects, searchPattern, activeOutlineType, activeOutlineTag, activeOutlineColor, outlineObjectColors, activeOutlineEditor,
-    linkedCopyIds, syncedCopies, noteEditorIds, outlineQuery]);
-  const replaceable = useMemo(() => replacing && searchPattern
-    ? outlineObjects.filter(object => !linkedCopyIds.has(object.id) && !object.locked && !scene.richTextFormats?.has(object.id)
-      && !['document', 'chart', 'image', 'pen', 'table'].includes(object.type)) : [],
-    [replacing, searchPattern, outlineObjects, linkedCopyIds, scene.richTextFormats]);
   const outlinePageCount = Math.max(1, Math.ceil(outlineObjects.length / outlinePageSize));
   const currentOutlinePage = Math.min(outlinePage, outlinePageCount);
   const outlineSelection = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const activeOutlineResults = contentReady && showBoardPanel && panel === 'outline' && !navigationFrame
-    && Boolean(outlineQuery || searchPattern || activeOutlineType !== 'all' || activeOutlineTag || activeOutlineColor || activeOutlineEditor);
-  const outlineResultNavigation = activeOutlineResults && outlineObjects.length > 1;
-  const outlineResultIndex = outlineResultNavigation && selectedIds.length === 1
+  const activeOutlineResults = contentReady && showBoardPanel && panel === 'outline' && !navigationFrame && isSearching(activeSearch);
+  const outlineResultIndex = panel === 'outline' && isSearching(activeSearch) && selectedIds.length === 1
     ? outlineObjects.findIndex(object => object.id === selectedIds[0]) : -1;
+  // Un groupe retenu dans sa zone ne la quitte pas en cherchant.
+  const showOutlineResult = (id: string) => selectAndCenter(id, navigationFrame ? { frame: navigationFrame } : 'outline');
   function stepOutlineResult(step: -1 | 1) {
-    if (!outlineResultNavigation) return;
     const total = outlineObjects.length;
+    if (!activeOutlineResults || !total) return;
     const index = outlineResultIndex < 0 ? (step === 1 ? 0 : total - 1) : (outlineResultIndex + step + total) % total;
-    if (selectAndCenter(outlineObjects[index].id, 'outline')) setOutlinePage(Math.floor(index / outlinePageSize) + 1);
+    if (showOutlineResult(outlineObjects[index].id)) setOutlinePage(Math.floor(index / outlinePageSize) + 1);
+  }
+  function enterOutlineResult(step: -1 | 1) {
+    if (outlineObjects.length !== 1) stepOutlineResult(step);
+    else if (compactBoard && !replacing) revealOutlineResult(outlineObjects[0].id);
+    else showOutlineResult(outlineObjects[0].id);
   }
   const canShowOutlineResults = activeOutlineResults && !accessLost && !loggingOut && !renewingSession
     && !presenting && !privateRoundActive;
@@ -12867,12 +12709,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }).map(object => object.id);
   }, [canShowOutlineResults, declaredCanvasBounds, mindMapView.objects, outlineObjects, showOutsideCanvas]);
   const searchMatchIds = useMemo(() => outlineCanvasMatches.length ? new Set(outlineCanvasMatches) : undefined, [outlineCanvasMatches]);
-  const outlineResultSelection = replacing ? [] : outlineCanvasMatches;
   function selectOutlineResults(trigger: HTMLButtonElement) {
-    if (!outlineResultSelection.length || sync.terminal || breakoutNavigation.current || logoutPending.current) return;
-    onSelection(outlineResultSelection);
+    if (!outlineCanvasMatches.length || sync.terminal || breakoutNavigation.current || logoutPending.current) return;
+    onSelection(outlineCanvasMatches);
     setTool('select');
-    command('selection', outlineResultSelection, trigger);
+    // Sur un petit écran, la barre de la sélection attend que le volet lui laisse le tableau.
+    if (compactBoard) closeBoardPanel();
+    command('selection', outlineCanvasMatches, compactBoard ? undefined : trigger);
   }
   const arrangementSelection = useMemo(() => canEdit && (panel === 'properties' || selectedIds.length > 1)
     ? selectionWithGroups(objects, selectedIds) : [], [canEdit, objects, panel, selectedIds]);
@@ -13084,8 +12927,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   function replaceMatchingText(all: boolean) {
-    if (!canEdit || !searchPattern || !replaceable.length || syncingBatch) return;
-    const targets = all ? replaceable : [replaceable.find(object => selectedIds.includes(object.id)) ?? replaceable[0]];
+    const { pattern } = searchedText;
+    if (!canEdit || !pattern || !replaceable.length || syncingBatch) return;
+    const current = outlineObjects[outlineResultIndex];
+    const next = nextReplaceable(outlineObjects, replaceable, outlineResultIndex);
+    const showNext = () => {
+      if (next && showOutlineResult(next.id)) setOutlinePage(Math.floor(outlineObjects.indexOf(next) / outlinePageSize) + 1);
+    };
+    // On ne réécrit que ce qu’on voit : sans résultat courant, « Remplacer » montre d’abord le premier.
+    if (!all && !replaceable.includes(current)) { showNext(); return; }
+    const targets = all ? replaceable : [current];
     if (targets.length > 200) { setNotice('Affinez la recherche pour modifier au plus 200 objets à la fois.'); return; }
     if (targets.some(object => sync.richTextFormats.has(object.id))) {
       setNotice('La mise en forme du texte a changé. Vérifiez les résultats avant de remplacer.'); return;
@@ -13093,13 +12944,14 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const operations: BoardOperation[] = [];
     for (const object of targets) {
       const previous = object.text ?? '';
-      const text = replaceObjectText(previous, searchPattern, replacement, all);
+      const text = replaceObjectText(previous, pattern, replacement);
       if (text === previous) continue;
       if (text.length > 8192) { setNotice('Le remplacement dépasse la longueur autorisée pour un objet.'); return; }
       operations.push(newOperation({ kind: 'update', objectId: object.id, patch: { text }, expectedText: previous }));
     }
     if (!operations.length) { setNotice('Le texte est identique après remplacement.'); return; }
-    enqueueOperations(operations, true, { accept: () => setNotice(operations.length === 1 ? 'Texte remplacé.' : `Texte remplacé dans ${operations.length} objets.`) });
+    const sent = enqueueOperations(operations, true, { accept: () => setNotice(operations.length === 1 ? 'Texte remplacé.' : `Texte remplacé dans ${operations.length} objets.`) });
+    if (sent && !all && next !== current) showNext();
   }
 
   function boardCanvasConnection() {
@@ -16363,8 +16215,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           selectionToolbarMove={toolbarMoveTarget && !selectedIds.some(id => sync.pendingByObject.has(id)) && !canvasSketchScope
             ? { object: toolbarMoveTarget, place: placeableTarget && (() => startNotePlacement(placeableTarget)) } : undefined}
           selectionToolbarFocus={selectionToolbarFocusRequest}
-          selectionToolbarTopBoundary={headerBars}
-          selectionToolbarRightBoundary={compactBoard ? undefined : sidePanelColumn}
+          selectionToolbarTopBoundary={phoneBoard && panel === 'outline' ? sidePanelColumn : headerBars}
+          selectionToolbarRightBoundary={compactBoard && (phoneBoard || panel !== 'outline') ? undefined : sidePanelColumn}
           selectionToolbarBottomBoundary={bottomBars}
           selectionToolbarBars={canvasBars}
           selectionToolbarSideBoundary={compactBoard ? undefined : boardToolbar}
@@ -16556,147 +16408,22 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       {showBoardPanel && panel && <BoardPanel title={panelTitles[panel]} icon={panelIcons[panel]} heading={panelHeadingRef}
         closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
         blockShortcuts={desktopOutlineOpen || panel === 'comments' && !!commentPinFocus}
-        closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus ? 'always' : panel === 'comments' || panel === 'outline' ? 'idle' : undefined}>
+        closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus || panel === 'outline' ? 'always' : panel === 'comments' ? 'idle' : undefined}>
         {desktopOutlineOpen && <div className="panel-body presentation-outline-panel-body">{presentationOutlineContent}</div>}
-        {panel === 'outline' && <div className="panel-body outline-panel">
-          <label className="panel-search"><Icon name="search" size={15}/><input ref={outlineSearchInput} type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet" maxLength={160} value={outlineSearch} onChange={event => { setOutlineSearch(event.target.value); setOutlinePage(1); }} onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return;
-            if (outlineResultNavigation && !event.ctrlKey && !event.metaKey && !event.altKey
-              && (event.key === 'Enter' || (!event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')))) {
-              event.preventDefault();
-              stepOutlineResult(event.key === 'ArrowUp' || event.shiftKey ? -1 : 1);
-              return;
-            }
-            if (event.key !== 'Enter' || outlineObjects.length !== 1) return;
-            event.preventDefault();
-            const { id } = outlineObjects[0];
-            if (replacing || !compactBoard) selectAndCenter(id, replacing ? 'outline' : 'properties');
-            else revealOutlineResult(id);
-          }}/></label>
-          {hasActiveOutlineFilters && <div className="outline-active-filters">
-            <ul aria-label="Filtres actifs" role="list">
-              {activeOutlineType !== 'all' && <li>{objectLabels[activeOutlineType]}</li>}
-              {activeOutlineTag && <li>Étiquette «{outlineTag.trim()}»</li>}
-              {activeOutlineColor && <li>{outlineColorMode === 'ink' ? 'Texte' : outlineColorMode === 'stroke' ? 'Trait' : 'Couleur'} {outlineColorName(activeOutlineColor)}</li>}
-              {activeOutlineEditor && <li>Dernier éditeur · {outlineEditors.get(activeOutlineEditor)?.name ?? noteEditorName(undefined)}</li>}
-              {activeOutlineCase && <li>Respecter la casse</li>}
-              {activeOutlineWholeWord && <li>Mot entier</li>}
-            </ul>
-            <button type="button" className="button button-secondary" onClick={clearOutlineFilters}>Effacer les filtres</button>
-          </div>}
-          <div className="outline-search-actions" role="group" aria-label="Outils du plan">
-            <button type="button" className="button button-secondary" aria-pressed={outlineFilters}
-              onClick={() => showOutlineFilters(current => !current)}>
-              <ListFilter aria-hidden="true" size={15}/> Filtres
-            </button>
-            {canEdit && <button type="button" className="button button-secondary" aria-pressed={replacing}
-              aria-label="Remplacer du texte" title="Remplacer du texte" onClick={() => {
-                showReplace(current => !current);
-                setOutlinePage(1);
-              }}>
-              <Replace aria-hidden="true" size={15}/> Remplacer
-            </button>}
-            {contentReady && <button type="button" className="button button-secondary" aria-label="Vérifier l’accessibilité"
-              title="Vérifier l’accessibilité" aria-haspopup="dialog" onClick={event => {
-                accessibilityOrigin.current = event.currentTarget;
-                setDialog('accessibility');
-              }}>
-              <Accessibility aria-hidden="true" size={17}/>
-            </button>}
-          </div>
-          {outlineFilters && <fieldset className="outline-search-options">
-            <legend className="sr-only">Filtres de recherche</legend>
-            <label>Type d’objet<select value={outlineType} onChange={event => {
-              const next = event.currentTarget.value as TextSearchType;
-              setOutlineType(next);
-              const modes = searchColorModes(next);
-              if (!modes.includes(outlineColorMode)) {
-                setOutlineColor('');
-                setOutlineColorManual(false); setOutlineColorInput('');
-                setOutlineColorMode(modes[0] ?? 'fill');
-              } else if (next === 'all' && !outlineColor) {
-                setOutlineColorMode('fill');
-                setOutlineColorManual(false); setOutlineColorInput('');
-              }
-              if (next !== 'sticky' && next !== 'all' && !(nativeEditorSearch && ['text', 'rect', 'ellipse'].includes(next))) setOutlineEditor('');
-              setOutlinePage(1);
-            }}>
-              <option value="all">Tous les objets · {outlineVisibleObjects.length}{outlineUnavailableCopies > 0
-                ? ` (${outlineUnavailableCopies} indisponible${outlineUnavailableCopies > 1 ? 's' : ''})` : ''}</option>
-              {searchableObjectTypes.map(type => <option key={type} value={type}>{objectLabels[type]} · {outlineTypeCounts.get(type) ?? 0}</option>)}
-            </select></label>
-            <label className="checkbox-field"><input type="checkbox" checked={outlineCase} onChange={event => { setOutlineCase(event.currentTarget.checked); setOutlinePage(1); }}/>Respecter la casse</label>
-            <label className="checkbox-field"><input type="checkbox" checked={outlineWholeWord} onChange={event => { setOutlineWholeWord(event.currentTarget.checked); setOutlinePage(1); }}/>Mot entier</label>
-            <label className="outline-tag-filter">Étiquette<select value={outlineTagManual ? 'manual' : activeOutlineTag ? `tag:${activeOutlineTag}` : ''} onChange={event => {
-              const value = event.currentTarget.value;
-              setOutlineTagManual(value === 'manual');
-              if (value !== 'manual') setOutlineTag(outlineTagChoices.find(([key]) => key === value.slice(4))?.[1].label ?? '');
-              setOutlinePage(1);
-            }}>
-              <option value="">Toutes les étiquettes</option>
-              {outlineTagChoices.map(([key, { label, count }]) =>
-                <option key={key} value={`tag:${key}`}>{label} · {count}</option>)}
-              <option value="manual">{outlineTags.size > outlineTagOptionLimit ? 'Chercher parmi toutes les étiquettes…' : 'Saisir une étiquette…'}</option>
-            </select></label>
-            {outlineTagManual && <label className="outline-tag-filter">Étiquette exacte<input ref={outlineTagManualInput} value={outlineTag} maxLength={stickyTagLength} onChange={event => { setOutlineTag(event.currentTarget.value); setOutlinePage(1); }}/></label>}
-            {outlineColorModes.length > 1 && <label className="outline-color-filter">Partie colorée<select value={outlineColorMode} onChange={event => {
-              setOutlineColorMode(event.currentTarget.value as SearchColorMode); setOutlineColor(''); setOutlineColorManual(false); setOutlineColorInput(''); setOutlinePage(1);
-            }}>
-              {outlineColorModes.includes('fill') && <option value="fill">Fond</option>}
-              {outlineColorModes.includes('stroke') && <option value="stroke">Trait et bordure</option>}
-              {outlineColorModes.includes('ink') && <option value="ink">Texte</option>}
-            </select></label>}
-            {canFilterOutlineColor && <label className="outline-color-filter">{outlineColorMode === 'ink' ? 'Couleur du texte' : outlineColorMode === 'stroke' ? 'Couleur du trait' : activeOutlineType === 'sticky' ? 'Couleur du post-it' : 'Couleur de remplissage'}<select value={outlineColorManual ? 'action:manual' : outlineColor}
-              onChange={event => {
-                const value = event.currentTarget.value;
-                setOutlineColorManual(value === 'action:manual');
-                if (value === 'action:manual') setOutlineColorInput(outlineColor);
-                else { setOutlineColor(value); setOutlineColorInput(''); }
-                setOutlinePage(1);
-              }}>
-              <option value="">Toutes les couleurs</option>
-              {outlineColorChoices.map(([value, count]) =>
-                <option key={value} value={value}>{outlineColorName(value)} · {count}</option>)}
-              <option value="action:manual">{outlineColors.size > outlineColorOptionLimit ? 'Chercher parmi toutes les couleurs…' : 'Saisir une couleur…'}</option>
-            </select></label>}
-            {canFilterOutlineColor && outlineColorManual && <label className="outline-color-filter">Couleur exacte<input ref={outlineColorManualInput}
-              value={outlineColorInput} maxLength={64} placeholder="#112233" onChange={event => {
-                setOutlineColorInput(event.currentTarget.value); setOutlineColor(canonicalFillColor(event.currentTarget.value)); setOutlinePage(1);
-              }}/></label>}
-            {noteEditorScope && (outlineType === 'all' || outlineType === 'sticky' || noteEditorSnapshot?.nativeObjects) && (noteEditorSnapshot || outlineEditor) && <label className="outline-color-filter">
-              Dernier éditeur<select value={outlineEditor} onChange={event => { setOutlineEditor(event.currentTarget.value); setOutlinePage(1); }}>
-                <option value="">Tous les éditeurs</option>
-                {outlineEditor && !outlineEditors.has(outlineEditor) && <option value={outlineEditor}>{noteEditorName(undefined)}</option>}
-                {[...outlineEditors].sort(([, a], [, b]) => a.name.localeCompare(b.name, 'fr')).map(([key, { name, count }]) =>
-                  <option key={key} value={key}>{name} · {count}</option>)}
-              </select>
-            </label>}
-          </fieldset>}
-          {replacing && <div className="outline-search-options outline-replace">
-            <label>Remplacer par<input value={replacement} maxLength={8192} onChange={event => setReplacement(event.currentTarget.value)}/></label>
-            <div className="outline-search-actions">
-              <button type="button" className="button button-secondary" disabled={!replaceable.length || syncingBatch} onClick={() => replaceMatchingText(false)}>Remplacer une fois</button>
-              <button type="button" className="button button-primary" disabled={!replaceable.length || syncingBatch} onClick={() => replaceMatchingText(true)}>Tout remplacer</button>
-            </div>
-            {searchPattern && replaceable.length < outlineObjects.length && <small>{outlineObjects.length - replaceable.length} résultat(s) en lecture seule.</small>}
-          </div>}
-          {outlineResultNavigation ? <nav className="outline-pages outline-result-steps" aria-label="Résultats de recherche">
-            <IconButton icon="chevron" label="Résultat précédent" className="outline-prev" onClick={() => stepOutlineResult(-1)}/>
-            <span aria-live="polite">{outlineResultIndex < 0 ? `${outlineObjects.length} résultats` : `Résultat ${outlineResultIndex + 1} sur ${outlineObjects.length}`}</span>
-            <IconButton icon="chevron" label="Résultat suivant" onClick={() => stepOutlineResult(1)}/>
-          </nav> : contentReady && <div className="outline-count">{outlineObjects.length} {outlineObjects.length === 1 ? 'élément' : 'éléments'}</div>}
-          {outlineResultSelection.length > 0 && <button type="button" className="button button-secondary"
-            onClick={event => selectOutlineResults(event.currentTarget)}>Sélectionner les résultats</button>}
-          {contentReady && outlineObjects.length === 0 && <p className="panel-empty">{objects.length ? 'Aucun objet correspondant.' : 'Les objets apparaîtront ici.'}</p>}
-          {outlinePageCount > 1 && <nav className="outline-pages" aria-label="Pages des objets">
+        {panel === 'outline' && searchedScene && <SearchPanel field={outlineSearchInput} ready={contentReady} search={activeSearch} change={changeBoardSearch}
+          scene={searchedScene} editors={objectEditors} results={{ total: outlineObjects.length, index: outlineResultIndex, enter: enterOutlineResult,
+            step: activeOutlineResults && outlineObjects.length ? stepOutlineResult : undefined, selectAll: outlineCanvasMatches.length ? selectOutlineResults : undefined }}
+          replacement={canEdit ? { open: replaceVisible, toggle: () => { showReplace(current => !current); setOutlinePage(1); }, text: replacement, change: setReplacement,
+            replace: replaceable.length && !syncingBatch ? replaceMatchingText : undefined, readOnly: searchedText.pattern && replacing ? outlineObjects.length - replaceable.length : 0 } : undefined}
+          pages={outlinePageCount > 1 && <nav className="outline-pages" aria-label="Pages des objets">
             <IconButton icon="chevron" label="Page précédente" className="outline-prev" disabled={currentOutlinePage === 1} onClick={() => setOutlinePage(currentOutlinePage - 1)}/>
             <span aria-live="polite">Page {currentOutlinePage} / {outlinePageCount}</span>
             <IconButton icon="chevron" label="Page suivante" disabled={currentOutlinePage === outlinePageCount} onClick={() => setOutlinePage(currentOutlinePage + 1)}/>
-          </nav>}
-          <ul className="outline-list">{outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
+          </nav>}>
+          {outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
              <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
-               editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={linkedCopyIds.has(object.id) && !syncedCopies.has(object.id)}/>)}</ul>
-        </div>}
+               editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
+        </SearchPanel>}
         {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
