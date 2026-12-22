@@ -11295,7 +11295,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Séparées, les suppressions partent du dernier rang : chaque départ ne déplace alors aucun post-it encore promis au retrait.
     if (grids.length) {
       const places = gridPlaces(removed.map(object => object.id), id => getProjectedObject(sync, id));
-      removed.sort((left, right) => (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
+      removed.sort((left, right) => rank(left) - rank(right) || (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
     }
     if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) onSelection([]);
   }, [canEdit, editGridArea, enqueueAtomic, enqueueOperations, getSelection, onSelection, sync]);

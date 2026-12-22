@@ -5032,6 +5032,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function writeWithGrids(board, userId, operation, payload, revision, time, options) {
     const grids = gridAreaWrites.observe(board.id, [operation]);
     if (!grids) return writeOperation(board.id, userId, operation, payload, revision, time, options);
+    const threadsBefore = objectThreads.mark();
     db.exec('SAVEPOINT grid_change');
     try {
       const changes = gridAreas.withPermits(board.id, grids.permits, () =>
@@ -5041,6 +5042,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return { ...changes, settled };
     } catch (error) {
       if (db.isTransaction) db.exec('ROLLBACK TO grid_change; RELEASE grid_change;');
+      objectThreads.rewind(threadsBefore);
       throw error;
     }
   }

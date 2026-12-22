@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { gridBoard, sticky } from './grid-board-support.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 import { layoutCommentPins } from '../../src/board-panels/comment-pin-layout.ts';
 
@@ -209,6 +210,32 @@ test('un lot refusé en cours de route rend les fils à leurs objets, sans rien 
   assert.deepEqual(f.reader.seen.map(({ comment }) => comment?.text), ['Repère de fin']);
   await f.remove(area.id);
   assert.deepEqual(placeOf((await f.comments()).get(thread.id)), at(1188, 48));
+});
+
+test('un post-it commenté que sa grille refuse de reprendre garde son fil à sa place, sans rien annoncer', { timeout: 20_000 }, async t => {
+  const { owner, call, path, open, organize } = await gridBoard(t, [sticky('n1'), sticky('n2')]);
+  const post = async (text, fields) => assert.equal((await call(owner, `${path}/comments`, 'POST', { text, ...fields })).status, 201);
+  const comments = async () => (await call(owner, path)).data.comments;
+  // La grille finit au bord du tableau : elle n’a plus la place d’une seconde ligne.
+  const moved = await organize(owner, { x: 300, y: 1e8 - 120, w: 130, text: 'Grille' }, ['n1'], [{ id: 'n2', x: 0, y: 0, parentId: null }]);
+  assert.equal(moved.status, 200, moved.data?.code);
+  await post('Sur le post-it', { objectId: 'n2' });
+  const author = await open(owner);
+  assert.equal((await author.operate({ kind: 'delete', objectId: 'n2' })).type, 'op');
+  await author.next(message => message.type === 'comment' && message.comment.position);
+  const left = await comments();
+  const announced = [];
+  author.socket.on('message', raw => {
+    const message = JSON.parse(String(raw));
+    if (message.type === 'comment') announced.push(message.comment.text);
+  });
+  assert.equal((await author.operate({ kind: 'create', object: sticky('n2', { frameParentId: 'grille' }) })).code, 'grid_area_too_large');
+  assert.deepEqual(await comments(), left);
+  await post('Repère de fin');
+  await author.next(message => message.type === 'comment' && message.comment.text === 'Repère de fin');
+  assert.deepEqual(announced, ['Repère de fin']);
+  assert.equal((await author.operate({ kind: 'create', object: sticky('n2') })).type, 'op');
+  assert.equal((await comments()).find(({ text }) => text === 'Sur le post-it').objectId, 'n2');
 });
 
 test('une suppression refusée ne déplace ni n’annonce aucun fil', { timeout: 20_000 }, async t => {
