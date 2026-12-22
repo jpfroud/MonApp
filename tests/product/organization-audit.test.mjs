@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { eventTypes } from '../../server/organization-audit.mjs';
+import { auditLabels } from '../../src/admin/audit-labels.ts';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
 async function fixture(t) {
@@ -139,4 +141,8 @@ test('audit failures roll back governance mutations and retention invalidates on
   } finally {
     db.close();
   }
+});
+
+test('every action the server records has a label in the administration', () => {
+  assert.deepEqual(Object.keys(auditLabels).sort(), [...eventTypes].sort());
 });

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { contextCommand, createBoardByApi, grantByApi, openBoardMenu, openBoardSearch, presentationOutlinePanel, registerByApi, searchChoice, showObjectProperties } from './support.mjs';
+import { contextCommand, createBoardByApi, expectBoardFocused, grantByApi, openBoardMenu, openBoardSearch, presentationOutlinePanel, registerByApi, searchChoice, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const plan = page => page.getByRole('complementary', { name: 'Rechercher', exact: true });
@@ -282,7 +282,7 @@ test('compact search returns to the targeted canvas and remembers filters when t
   await expect(plan(page).locator('.outline-list > li')).toHaveCount(1);
 
   await boardSearch(page).press('Enter');
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   await expect(plan(page)).toHaveCount(0);
   await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
   await expect(tools(page)).toBeVisible();
@@ -296,7 +296,7 @@ test('compact search returns to the targeted canvas and remembers filters when t
   await expect(notes).toHaveAttribute('aria-pressed', 'true');
   await expect(plan(page).locator('.outline-list > li')).toHaveCount(1);
   await button(plan(page), `Afficher ${marker.text} sur le canevas`).click();
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   await expect(plan(page)).toHaveCount(0);
   await canvas.press('Control+f');
   await expect(boardSearch(page)).toBeFocused();

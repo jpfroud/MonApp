@@ -96,8 +96,7 @@ test('an owner reviews a move between private spaces and stale access is never a
     await expect(catalog.getByRole('button', { name: new RegExp(`^${boardName}`) })).toHaveCount(0);
     await button(spaces, destination.name).click();
     await expect(catalog.getByRole('button', { name: new RegExp(`^${boardName}`) })).toBeVisible();
-    await manageOrganization(owner);
-    await owner.getByText('Journal d’audit', { exact: true }).click();
+    await manageOrganization(owner, undefined, 'Journal d’audit');
     const audit = owner.getByRole('list', { name: 'Actions de l’organisation', exact: true });
     const movedEvent = audit.getByRole('listitem').filter({ hasText: 'Tableau déplacé' });
     await expect(movedEvent).toContainText('Salon précédent');

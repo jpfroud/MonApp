@@ -18,7 +18,7 @@ export async function request<T>(path: string, signal: AbortSignal, method = 'GE
   if (!response.ok || (response.status !== 204 && !data)) {
     const code = data !== null && typeof data === 'object' && 'code' in data && typeof data.code === 'string' ? data.code : undefined;
     throw new ApiError(response.status, response.status < 500 && !response.ok
-      ? getApiError(data, 'Cette action est indisponible.') : 'Le service des salons est indisponible.', code);
+      ? getApiError(data, 'Cette action est indisponible.') : 'Le service est indisponible pour le moment.', code);
   }
   return data as T;
 }
@@ -40,7 +40,7 @@ export function useRevalidation(refresh: () => void) {
 
 export function useCollection<T>(path: string | null, key: string, accountId: string, revision = 0) {
   const reading = useRef<AbortController | null>(null);
-  const [state, setState] = useState<{ path: string; accountId: string; items: T[] | null; error: string; denied: boolean } | null>(null);
+  const [state, setState] = useState<{ path: string; accountId: string; items: T[] | null; error: string; denied: boolean; code?: string } | null>(null);
   const refresh = useCallback(() => {
     if (!path) return;
     reading.current?.abort();
@@ -55,7 +55,7 @@ export function useCollection<T>(path: string | null, key: string, accountId: st
       // Un accès retiré vide la liste ; une panne garde la dernière connue, et les saisies ouvertes à côté.
       setState(previous => ({ path, accountId, denied,
         items: !denied && previous?.path === path && previous.accountId === accountId ? previous.items : null,
-        error: error instanceof Error ? error.message : 'La liste est indisponible.' }));
+        error: error instanceof Error ? error.message : 'La liste est indisponible.', code: error instanceof ApiError ? error.code : undefined }));
     });
   }, [path, key, accountId]);
 
@@ -73,7 +73,7 @@ export function useCollection<T>(path: string | null, key: string, accountId: st
   }
 
   const current = state?.path === path && state.accountId === accountId ? state : null;
-  return { items: current?.items ?? null, error: current?.error ?? '', denied: current?.denied ?? false, refresh, update };
+  return { items: current?.items ?? null, error: current?.error ?? '', denied: current?.denied ?? false, code: current?.code, refresh, update };
 }
 
 type RoomReading = { rooms: ReadonlyMap<string, readonly RoomRecord[]>; error: string };

@@ -51,6 +51,9 @@
 | Le masquage des curseurs vit avec la salle et tombe trente secondes après le départ de la dernière personne qui anime | L’enregistrer avec le tableau | Aucun changement de schéma ; personne ne reste masqué sans personne pour lever le réglage | `cursorPolicyGrace` dans `server/follow-control.mjs` |
 | Le laser reste visible quand les curseurs sont masqués | Le masquer aussi | Montrer au laser est un geste voulu | `cursorHidden` à tester aussi pour les traits de laser |
 | Le volet Personnes montre nom, rôle et présence, jamais une adresse ni une activité | Montrer l’adresse aux propriétaires | Mural n’en dit rien ; les accès détaillés sont dans « Partager » | `panelPeople` dans `App.tsx` |
+| Le survol d’une réaction de post-it nomme les personnes à tout membre du tableau | Garder les seuls compteurs, comme le voulait la spec 016 | Mural le montre. Les noms ne partent qu’à la demande, jamais pendant un mode privé, et la palette prévient avant de réagir | `MONAPP_STICKY_REACTION_NAMES=0` ferme l’annonce et la lecture, sans changer le code |
+| Un post-it révélé sans auteur garde ses nombres, sans aucun nom | Nommer comme ailleurs | Dans un petit groupe, la seule personne absente des réactions serait celle qui a écrit | `anonymousNote` dans `server/sticky-reactions.mjs` |
+| Une personne partie, suspendue ou devenue lectrice est comptée, pas nommée | Nommer tous ceux qui ont réagi | Elle ne pourrait plus retirer sa réaction | Jointure `board_members` de la requête `names`, même fichier |
 | Les visiteurs ne sont ni rassemblés ni comptés ici | Les inclure | Leur canal est à part et son option reste fermée | Lot 11 |
 | Rechercher : un choix par famille, les familles se combinent, un second clic enlève | Plusieurs choix dans une famille | Le nombre affiché est celui des objets que ce choix montre à lui seul | `BoardSearch` et `findObjects` dans `search-filters.ts` |
 | Entrée sur un résultat unique le montre et garde Rechercher ouvert ; sur un écran étroit, le volet se ferme sur lui | Ouvrir Propriétés, comme avant | Mural amène la vue sur l’objet et laisse chercher | `enterOutlineResult` dans `App.tsx` : passer `'properties'` à `selectAndCenter` |
@@ -64,6 +67,7 @@
 | Tranche | État | Preuves |
 |---|---|---|
 | A. Personnes, suivi, rassemblement, curseurs (T17) | livrée | `people-follow` (8 parcours à deux ou trois comptes), `board:723`, `canvas-remote-presence`, `tests/product/follow-control.test.mjs` |
+| Noms au survol d’une réaction de post-it | livrée | `sticky-reactions` sous les trois moteurs, `sticky-reactions.test.mjs`, `sticky-reaction-names-access.test.mjs` |
 | B. Commentaires (moitié de T18) | en cours | |
 | C. Recherche et remplacement (moitié de T18) | en cours | |
 
@@ -73,6 +77,7 @@
 
 - « Prendre la main » n’offre aucune sortie aux personnes guidées, comme Mural.
 - Un éditeur ne peut plus rassembler les autres : il propose sa vue, et seule la personne qui anime rassemble.
+- Les réactions déjà posées sur un post-it l’ont été sans que les noms soient visibles. Elles deviennent signées à la mise en service ; la base ne garde pas leur date, elles ne peuvent donc pas être traitées à part. Une page ouverte avant la mise à jour ne prévient pas que les réactions sont signées.
 - Mural ne décrit pas le contenu de son volet Personnes. Celui-ci montre nom, rôle et présence.
 
 **Reste** : les visiteurs ne sont ni rassemblés ni comptés (lot 11) ; ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).

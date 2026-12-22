@@ -59,9 +59,9 @@ async function fixture(t, restricted = false) {
     assert.equal((await call(owner, `${board}/share`, 'POST', { email: member.email, role })).status, 200);
   }
 
-  async function open(actor, capable = true, counts = false) {
+  async function open(actor, capable = true, counts = false, names = false) {
     const connection = connectBoard(app.url, boardId, actor.cookie, capable
-      ? [['account', actor.id], ['stickyReactions', '1'], ...(counts ? [['stickyReactionCounts', '1']] : [])] : []);
+      ? [['account', actor.id], ['stickyReactions', '1'], ...(counts ? [['stickyReactionCounts', '1']] : []), ...(names ? [['stickyReactionNames', '1']] : [])] : []);
     sockets.add(connection);
     await connection.open;
     const snapshot = await connection.next(item => item.type === 'snapshot');
@@ -137,6 +137,60 @@ test('sticky reactions invalidate a watched note, stay private per account and s
   await f.restart();
   assert.deepEqual((await read(f.commenter)).data.reactions, [{ kind: 'approve', count: 1, mine: true }]);
   assert.deepEqual((await read(f.owner)).data.reactions, [{ kind: 'approve', count: 1, mine: false }]);
+});
+
+test('members read who reacted on demand, in a bounded list, and never during a private round', async t => {
+  const f = await fixture(t);
+  const path = f.endpoint + f.note.id;
+  const read = (actor, query = '&names=1', headers) => f.call(actor, `${path}?revision=0${query}`, 'GET', undefined, headers);
+  const { data: { createdRevision } } = await read(f.owner);
+  const write = actor => f.call(actor, path, 'PUT', reaction(createdRevision));
+  assert.deepEqual((await write(f.owner)).data.reactions, [{ kind: 'approve', count: 1, mine: true }], 'une écriture ne nomme personne');
+  assert.equal((await write(f.commenter)).status, 200);
+
+  assert.deepEqual((await read(f.owner)).data.reactions, [{ kind: 'approve', count: 2, mine: true, names: ['Jo'] }]);
+  assert.deepEqual((await read(f.viewer)).data, { createdRevision, writable: false,
+    reactions: [{ kind: 'approve', count: 2, mine: false, names: ['Jo', 'Lou'] }] });
+  assert.deepEqual((await read(f.viewer, '')).data.reactions, [{ kind: 'approve', count: 2 }], 'sans demande, aucun nom');
+  assert.equal((await read(f.outsider)).status, 404);
+  assert.equal((await read(null)).status, 401);
+  assert.equal((await read(f.owner, '&names=1', { 'X-MonApp-Account': f.viewer.id })).status, 403);
+  for (const query of ['&names=0', '&names=Jo', '&names=1&names=1', '&names=1&all=1']) assert.equal((await read(f.owner, query)).status, 400, query);
+
+  assert.deepEqual((await read(f.viewer, '&names=approve')).data.reactions, [{ kind: 'approve', count: 2, mine: false, names: ['Jo', 'Lou'] }]);
+  assert.deepEqual((await read(f.viewer, '&names=love')).data.reactions, []);
+
+  const boardId = f.board.split('/').at(-1);
+  const db = new DatabaseSync(f.db.path);
+  try {
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(f.owner.id);
+    const columns = Object.keys(user);
+    const add = db.prepare(`INSERT INTO users (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`);
+    const join = db.prepare('INSERT INTO board_members (board_id, user_id, role) VALUES (?, ?, ?)');
+    const react = db.prepare(`INSERT INTO board_sticky_reactions (board_id, object_id, created_revision, user_id, kind) VALUES (?, ?, ?, ?, 'love')`);
+    for (let index = 10; index < 35; index++) {
+      const id = randomUUID();
+      add.run(...columns.map(key => key === 'id' ? id : key === 'name' ? `Membre ${index}` : key === 'email' ? `membre-${index}@example.test` : user[key]));
+      // La première personne a quitté le tableau, la deuxième ne peut plus réagir : comptées, plus nommées.
+      if (index !== 10) join.run(boardId, id, index === 11 ? 'viewer' : 'commenter');
+      react.run(boardId, f.note.id, createdRevision, id);
+    }
+  } finally { db.close(); }
+  const love = (await read(f.owner)).data.reactions.find(({ kind }) => kind === 'love');
+  assert.equal(love.count, 25);
+  assert.deepEqual(love.names, Array.from({ length: 20 }, (_, index) => `Membre ${index + 12}`));
+  assert.deepEqual((await read(f.owner, '&names=love')).data.reactions, [love]);
+
+  assert.equal((await f.open(f.viewer, true, false, true)).snapshot.stickyReactionNames, true);
+  assert.equal((await f.open(f.viewer)).snapshot.stickyReactionNames, undefined);
+
+  const started = await f.call(f.owner, `${f.board}/private-workshop`, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  for (const actor of [f.owner, f.viewer]) {
+    const refused = await read(actor);
+    assert.equal(refused.data.code, 'sticky_reactions_private_workshop');
+    assert.equal(refused.data.reactions, undefined);
+  }
 });
 
 test('visible note counts are scoped to one pinned board connection and carry only public totals', async t => {

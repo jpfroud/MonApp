@@ -802,8 +802,7 @@ test('an organization owner enables activity invitations and retracts the mobile
     expect(round.status()).toBe(200);
 
     await owner.goto('/');
-    await manageOrganization(owner, organization);
-    await owner.getByText('Invitations aux activités', { exact: true }).click();
+    await manageOrganization(owner, organization, 'Partage et visiteurs');
     const policy = owner.getByRole('checkbox', { name: 'Autoriser les invitations à une activité', exact: true });
     await expect(policy).not.toBeChecked();
     await policy.check();

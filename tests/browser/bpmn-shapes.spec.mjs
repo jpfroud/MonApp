@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { armTool, contextCommand, createBoardByApi, grantByApi, openAtStartView, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { armTool, contextCommand, createBoardByApi, expectBoardFocused, grantByApi, openAtStartView, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
@@ -109,7 +109,7 @@ test('a BPMN symbol keeps its label and outlined connection on the board and in 
     await expect.poll(async () => (await snapshot(page)).revision).toBe(1);
     const [symbol] = (await snapshot(page)).objects;
     expect(symbol).toMatchObject({ type: 'rect', shape: 'bpmn-intermediate', w: 88, h: 88 });
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(page);
     await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
     await expect(outline(reader).getByRole('button', { name: /^Événement intermédiaire/u })).toBeVisible();
 
