@@ -76,7 +76,7 @@ async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
   }
-  const read = async (view, suffix = '') => (await view.page.request.get(path + suffix)).json();
+  const read = async (view, suffix = '') => (await view.page.request.get(path + suffix, { maxRetries: 1 })).json();
   return { owner, member, reader, visitor, path, read };
 }
 

@@ -1,5 +1,5 @@
 import { Phone, Plus, SmilePlus, Star } from 'lucide-react';
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
 import { ReactionsPicker } from '../BoardReactions';
 import type { ReactionKind } from '../model';
@@ -16,21 +16,34 @@ export type PresencePerson = {
   animator?: boolean;
   own?: boolean;
   following?: boolean;
+  /** Un clic sur l’avatar suit la personne ou arrête de la suivre ; sans cette commande, il ouvre le menu. */
+  toggleFollow?: () => void;
   actions: BoardContextAction[];
 };
 
+const hoverDelay = 300;
+const placeOf = ({ clientX, clientY }: { clientX: number; clientY: number }) => `${clientX}:${clientY}`;
+const leaveDelay = 250;
+const longPressDelay = 500;
+
 /** Barre de présence, en bas au centre : réactions, personnes en ligne, invitation et appel. */
-export default function PresenceBar({ people, total, limit, reactions, showAll, invite, call, children }: {
+export default function PresenceBar({ people, total, limit, reactions, showAll, allShown, invite, call, children }: {
   people: PresencePerson[];
   total: number;
   limit: number;
   reactions?: { disabled: boolean; error?: string; send: (kind: ReactionKind) => boolean };
-  showAll?: (trigger: HTMLButtonElement) => void;
+  showAll?: () => void;
+  allShown?: boolean;
   invite?: () => void;
   call?: { active: boolean; open: boolean; toggle: () => void; ref: React.Ref<HTMLButtonElement> };
   children?: ReactNode;
 }) {
-  const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement }>();
+  const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement; hovered: boolean }>();
+  const timer = useRef(0);
+  const longPressed = useRef(false);
+  /** Où le pointeur s’est arrêté, et où il était quand un avatar est apparu dessous. */
+  const resting = useRef('');
+  const appeared = useRef('');
   const [reacting, setReacting] = useState<HTMLButtonElement>();
   const bar = useRef<HTMLDivElement>(null);
   const focused = useRef<HTMLElement | null>(null);
@@ -48,6 +61,77 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
     setReacting(undefined);
   }, [reacting]);
 
+  useEffect(() => {
+    const track = (event: globalThis.PointerEvent) => { resting.current = placeOf(event); };
+    window.addEventListener('pointermove', track, true);
+    return () => {
+      window.removeEventListener('pointermove', track, true);
+      window.clearTimeout(timer.current);
+    };
+  }, []);
+
+  function openMenu(id: string, anchor: HTMLButtonElement) {
+    window.clearTimeout(timer.current);
+    setMenu({ id, anchor, hovered: false });
+  }
+
+  // La souris ouvre le menu au survol. Le court délai de sortie laisse passer de l’avatar au menu.
+  function hoverPerson(id: string, event: PointerEvent<HTMLElement>) {
+    if (event.pointerType !== 'mouse' || event.buttons) return;
+    window.clearTimeout(timer.current);
+    if (menu?.id === id || menu && !menu.hovered) return;
+    const anchor = event.currentTarget.querySelector('button');
+    if (!anchor) return;
+    timer.current = window.setTimeout(() => setMenu({ id, anchor, hovered: true }), menu ? 0 : hoverDelay);
+  }
+
+  // Un avatar qui apparaît sous un pointeur immobile n’est pas survolé : il attend un mouvement.
+  function enterPerson(id: string, event: PointerEvent<HTMLElement>) {
+    appeared.current = placeOf(event) === resting.current ? resting.current : '';
+    if (!appeared.current) hoverPerson(id, event);
+  }
+
+  function moveOverPerson(id: string, event: PointerEvent<HTMLElement>) {
+    if (!appeared.current || appeared.current === placeOf(event)) return;
+    appeared.current = '';
+    hoverPerson(id, event);
+  }
+
+  function leavePerson(event: PointerEvent<HTMLElement>) {
+    appeared.current = '';
+    if (event.pointerType !== 'mouse') return;
+    window.clearTimeout(timer.current);
+    if (menu?.hovered) timer.current = window.setTimeout(() => setMenu(current => current?.hovered ? undefined : current), leaveDelay);
+  }
+
+  function pressPerson(id: string, event: PointerEvent<HTMLButtonElement>) {
+    longPressed.current = false;
+    if (event.pointerType === 'mouse') return;
+    const anchor = event.currentTarget;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      longPressed.current = true;
+      openMenu(id, anchor);
+    }, longPressDelay);
+  }
+
+  function releasePerson(event: PointerEvent<HTMLButtonElement>) {
+    if (event.pointerType !== 'mouse') window.clearTimeout(timer.current);
+  }
+
+  function activatePerson({ id, toggleFollow }: PresencePerson, anchor: HTMLButtonElement) {
+    if (longPressed.current) {
+      longPressed.current = false;
+      return;
+    }
+    window.clearTimeout(timer.current);
+    if (toggleFollow) {
+      setMenu(undefined);
+      toggleFollow();
+    } else if (menu?.id === id && !menu.hovered) setMenu(undefined);
+    else openMenu(id, anchor);
+  }
+
   // Une personne qui quitte le tableau emporte son avatar : le clavier passe au premier restant.
   useLayoutEffect(() => {
     if (!focused.current || focused.current.isConnected) return;
@@ -64,18 +148,34 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
       <ReactionsPicker onSend={reactions.send} close={() => closeReactions(true)}/>
       {reactions.error && <p className="form-error" role="alert">{reactions.error}</p>}
     </Popover>}
-    {shown.map(({ id, name, color, own, animator, following }) => <button key={id} type="button" className="presence-avatar"
-      aria-label={own ? `${name} (vous)` : name} data-tooltip={own ? `${name} (vous)` : name} data-following={following || undefined}
-      aria-haspopup="menu" aria-expanded={menu?.id === id} onClick={event => setMenu(menu?.id === id ? undefined : { id, anchor: event.currentTarget })}>
-      <Avatar name={name} color={color} decorative/>
-      {animator && <span className="presence-role" aria-hidden="true"><Star size={10} fill="currentColor"/></span>}
-    </button>)}
-    {menu && person && <BoardContextMenu anchor={menu.anchor} label={person.own ? 'Vos options de présence' : `Options pour ${person.name}`}
-      header={<div className="presence-card"><Avatar name={person.name} color={person.color} decorative/>
-        <span><strong>{person.name}{person.own && ' (vous)'}</strong><small>{person.role}</small></span></div>}
-      actions={person.actions} close={closeMenu}/>}
-    {showAll && more > 0 && <BarButton label={onlineLabel} className="presence-more" popup="dialog" text={`+${more}`}
-      icon={null} onClick={event => showAll(event.currentTarget)}/>}
+    {shown.map(shownPerson => {
+      const { id, name, color, own, animator, following, toggleFollow } = shownPerson;
+      return <span key={id} className="presence-person" onPointerEnter={event => enterPerson(id, event)}
+        onPointerMove={event => moveOverPerson(id, event)} onPointerLeave={leavePerson}>
+        <button type="button" className="presence-avatar" aria-label={own ? `${name} (vous)` : name} data-tooltip={own ? `${name} (vous)` : name}
+          data-following={following || undefined} aria-pressed={own ? undefined : Boolean(following)}
+          aria-description={toggleFollow ? `${following ? 'Arrêter de suivre' : 'Suivre'} sa vue. Flèche haut pour les autres options.` : undefined}
+          aria-haspopup="menu" aria-expanded={menu?.id === id}
+          onPointerDown={event => pressPerson(id, event)} onPointerUp={releasePerson} onPointerCancel={releasePerson}
+          onClick={event => activatePerson(shownPerson, event.currentTarget)}
+          onContextMenu={event => { event.preventDefault(); openMenu(id, event.currentTarget); }}
+          onKeyDown={event => {
+            longPressed.current = false;
+            if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+            event.preventDefault();
+            openMenu(id, event.currentTarget);
+          }}>
+          <Avatar name={name} color={color} decorative/>
+          {animator && <span className="presence-role" aria-hidden="true"><Star size={10} fill="currentColor"/></span>}
+        </button>
+        {menu && person?.id === id && <BoardContextMenu anchor={menu.anchor} label={own ? 'Vos options de présence' : `Options pour ${name}`}
+          header={<div className="presence-card"><Avatar name={name} color={color} decorative/>
+            <span><strong>{name}{own && ' (vous)'}</strong><small>{person.role}</small></span></div>}
+          actions={person.actions} passive={menu.hovered} close={closeMenu}/>}
+      </span>;
+    })}
+    {showAll && more > 0 && <BarButton label={onlineLabel} className="presence-more" active={allShown} text={`+${more}`}
+      icon={null} onClick={showAll}/>}
     {invite && <BarButton label="Inviter des personnes" icon={<Plus size={20} aria-hidden="true"/>} popup="dialog" onClick={invite}/>}
     {call && <BarButton ref={call.ref} className="board-call-trigger" label="Appel du tableau" icon={<Phone size={18} aria-hidden="true"/>} expanded={call.open}
       badge={call.active && <><i className="bar-dot" aria-hidden="true"/><span className="sr-only">Appel en cours</span></>} onClick={call.toggle}/>}

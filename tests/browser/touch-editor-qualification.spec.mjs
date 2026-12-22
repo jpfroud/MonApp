@@ -307,7 +307,7 @@ test('phone controls fit and remain touchable at 360, 390 and 412 pixels', async
     for (const width of [360, 390, 412]) {
       await page.setViewportSize({ width, height: 844 });
       await expect.poll(async () => Math.round((await surface.boundingBox()).width)).toBe(width);
-      const unreachable = await page.evaluate(() => {
+      const unreachable = () => page.evaluate(() => {
         const selectors = ['.board-header', '.board-toolbar', '.board-bottom'];
         const width = visualViewport.width;
         // Une barre absente rendrait le contrôle vide.
@@ -319,7 +319,8 @@ test('phone controls fit and remain touchable at 360, 390 and 412 pixels', async
           return left < -0.5 || right > width + 0.5 || !control.contains(target) ? [control.getAttribute('aria-label') || control.title] : [];
         })];
       });
-      expect(unreachable, String(width)).toEqual([]);
+      // La barre recompte ses boutons après le redimensionnement.
+      await expect.poll(unreachable, String(width)).toEqual([]);
       await button(page, 'Options du tableau').tap({ timeout: 7_500 });
       await showBoardOptionsGroup(page, 'Affichage', 'touch');
       await expect(button(page, 'Vérifier l’accessibilité')).toBeVisible();

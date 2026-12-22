@@ -132,7 +132,7 @@ test('a frozen publication can be framed only by its chosen HTTPS site and close
   let markerContext;
   const appTls = createServer(tls, (request, response) => {
     const url = new URL(request.url, 'https://fixture.invalid');
-    // `close` plutôt que `finish` : WebKit coupe la connexion dès qu’il lit le refus d’encadrement, parfois avant la fin de l’envoi.
+    // Un navigateur peut couper la réponse dès l’en-tête qui interdit le cadre : elle se ferme alors sans être finie.
     if (url.pathname.startsWith('/embed/')) response.once('close', () => {
       documentRequests.push({ path: url.pathname, carriesQueryOrFragment: Boolean(url.search || url.hash),
         hasBearer: Boolean(request.headers.authorization), hasReferrer: Boolean(request.headers.referer),
