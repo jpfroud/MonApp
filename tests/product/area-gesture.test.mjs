@@ -185,6 +185,26 @@ test('an area gesture frees places first, and deleting an area alone keeps its c
   assert.equal(releaseAreas(objects.map(object => object.id === 'b' ? { ...object, locked: true } : object), new Set(['zone'])).error.code, 'frame_layout_locked');
 });
 
+test('the notes of a removed grid join the area around it, when that area can still take them', () => {
+  const grid = area('grid', 100, 100, 300, 300, { gridArea: { version: 1, noteIds: ['n1', 'n2'] } });
+  const scene = [area('zone', 0, 0, 1000, 800), note('in', 700, 20, { frameParentId: 'zone' }), grid,
+    note('n1', 120, 120, { frameParentId: 'grid' }), note('n2', 240, 120, { frameParentId: 'grid' })];
+  const parents = (objects, ids, limit) => {
+    const released = releaseAreas(objects, new Set(ids), limit);
+    assert.equal(released.ok, true, released.error?.message);
+    return apply(objects, released.operations).filter(object => object.id.startsWith('n')).map(object => object.frameParentId);
+  };
+  assert.deepEqual(parents(scene, ['grid']), ['zone', 'zone']);
+  assert.deepEqual(parents(scene, ['grid'], 4), ['zone', 'zone'], 'juste assez de place');
+  assert.deepEqual(parents(scene, ['grid'], 3), [null, null], 'zone pleine : ils restent sur le tableau');
+  assert.deepEqual(parents(scene, ['zone', 'grid']), [null, null], 'la zone part aussi');
+  assert.deepEqual(parents([{ ...scene[0], locked: true }, ...scene.slice(1)], ['grid']), [null, null], 'zone verrouillée');
+  assert.deepEqual(parents([{ ...scene[0], w: 350 }, ...scene.slice(1)], ['grid']), [null, null], 'la grille dépasse de la zone');
+  // Deux grilles dans la même zone se partagent la place qui reste.
+  const second = [area('grid2', 500, 400, 200, 200, { gridArea: { version: 1, noteIds: ['n3'] } }), note('n3', 520, 420, { frameParentId: 'grid2' })];
+  assert.deepEqual(parents([...scene, ...second], ['grid', 'grid2'], 4), ['zone', 'zone', null]);
+});
+
 test('previewing the move of a full area stays well under one frame', () => {
   const objects = [area('zone', 0, 0, 4000, 4000)];
   for (let index = 0; index < 599; index += 1) objects.push(note(`in${index}`, 20 + index % 30 * 120, 20 + Math.floor(index / 30) * 120, { frameParentId: 'zone' }));
