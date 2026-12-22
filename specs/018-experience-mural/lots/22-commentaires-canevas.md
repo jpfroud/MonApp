@@ -1,10 +1,10 @@
 # Lot 22 · Commentaires posés sur le tableau, et réactions
 
-**But.** Commenter n’importe où, lire et répondre sur place. Issu du [relevé d’écarts](../../../docs/project/ecarts-mural.md). Tâche à inscrire par la session parente. Le lot 08 refait la liste dans le volet ; celui-ci traite ce qui se passe sur le canevas. À lancer après le lot 08, et pas en même temps que les lots 21 et 24.
+**But.** Commenter n’importe où, lire et répondre sur place. Issu du [relevé d’écarts](../../../docs/project/ecarts-mural.md). Tâche à inscrire par la session parente. Le lot 08 refait la liste dans le volet ; celui-ci traite ce qui se passe sur le canevas. À lancer après le lot 08, et pas en même temps que le lot 23, qui touche les mêmes menus.
 
 **Référence publique.** [Commentaires](https://support.mural.co/s/article/comment-and-tag-collaborators), 09/06/2026 : clic droit sur le tableau ou sur un objet, ou tuile du panneau Texte à glisser ; lié à un objet, le commentaire le suit ; on le déplace en le tirant. [Notes de 2026](https://www.mural.co/blog/product-release-notes), 03/12 : icône dans la barre de gauche ou touche C, puis un clic n’importe où ; le repère porte l’avatar de l’auteur, le survol montre un aperçu, répondre et résoudre demandent moins de clics. 24/11 : le survol d’une réaction dit qui a réagi.
 
-**État vu**, 1440 px. Aucun outil de commentaire dans la barre de gauche, aucune tuile dans le panneau Texte (Titre, Paragraphe), aucune entrée au clic droit dans le vide. Seul le clic droit sur un objet le permet, et la saisie s’ouvre dans le volet de droite. Un commentaire écrit sans objet choisi existe dans la liste, sans place sur le tableau. Le repère est une bulle avec un nombre et une infobulle du navigateur.
+**État vu**, 1440 px. Aucun outil de commentaire dans la barre de gauche, aucune tuile dans le panneau Texte (Titre, Paragraphe), aucune entrée au clic droit dans le vide. Seul le clic droit sur un objet le permet, et la saisie s’ouvre dans le volet de droite. Un commentaire écrit sans objet choisi existe dans la liste, sans place sur le tableau. Le repère est une bulle avec un nombre et une infobulle du navigateur ; tiré, il ne bouge pas. Dans le volet, Entrée va à la ligne sans rien envoyer, et « Répondre » laisse le clavier au tableau : « Merci » a armé un outil, et le clic suivant a créé un rectangle. Ces deux défauts sont signalés au lot 08 ; les vérifier ici, puisque la saisie sur place reprend le même champ (`src/CommentMentionField.tsx`).
 
 ## À livrer
 
