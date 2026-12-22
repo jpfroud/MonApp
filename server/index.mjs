@@ -15,6 +15,7 @@ import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueI
 import { createActivityWriteQueue } from './activity-write-queue.mjs';
 import { createAuth, publicSessionId, sessionQuery } from './auth.mjs';
 import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
+import { boardTagsInput } from './board-tags.mjs';
 import { boardCanvasBoundsInput } from './board-canvas-bounds.mjs';
 import { archiveQuery } from './board-archive.mjs';
 import { boardRetentionHoldInput, boardRetentionQuery } from './board-retention.mjs';
@@ -1306,6 +1307,7 @@ export function createMonAppServer({
         ...(richScene && Object.hasOwn(richScene, 'tableTextFormats') && { tableTextFormats: richScene.tableTextFormats }),
         ...(shapeLabels && { shapeLabels }),
         ...(input.version === 3 && { gridAreas: scene.gridAreas }),
+        ...(scene.stickyTags !== undefined && { stickyTags: boardTagsInput(scene.stickyTags) }),
       }, requestId, organizationMemberPrincipal(request, user, hash, { requireAccountPin: Boolean(richScene) }));
       return json(response, 201, { board });
     }
