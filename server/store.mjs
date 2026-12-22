@@ -7949,17 +7949,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (object.frameParentId) {
           const parent = statement.objectById.get(boardId, object.frameParentId);
           const { gridArea, w } = parent ? JSON.parse(parent.payload) : {};
-          if (!parent || parent.deleted || parent.created_revision >= deletionRevision) delete object.frameParentId;
-          else if (gridArea && (object.type !== 'sticky' || gridArea.noteIds.length >= gridAreaLimit)) {
-            // Une grille pleine, ou une zone devenue une grille, ne reprend pas l’objet : il revient à côté d’elle.
-            delete object.frameParentId;
-            object.x += w + 24;
-          } else {
+          const remains = parent && !parent.deleted && parent.created_revision < deletionRevision;
+          let returns = remains && !(gridArea && (object.type !== 'sticky' || gridArea.noteIds.length >= gridAreaLimit));
+          if (returns) {
             try { frameHierarchy.assign(boardId, object, object.frameParentId); }
             catch (error) {
               if (!(error instanceof RequestError) || (!isFrameHierarchyRejection(error.code) && error.code !== 'object_locked')) throw error;
-              delete object.frameParentId;
+              returns = false;
             }
+          }
+          if (!returns) {
+            delete object.frameParentId;
+            // Une grille pleine ou verrouillée, ou une zone devenue une grille, garde sa place : l’objet revient à côté d’elle.
+            if (remains && gridArea) object.x += w + 24;
           }
         }
         if (object.prototypeTargetId && prototypeTarget(boardId, object.prototypeTargetId)?.type !== 'frame') delete object.prototypeTargetId;

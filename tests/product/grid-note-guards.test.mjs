@@ -216,20 +216,27 @@ test('a private preparation keeps its grid unchanged', { timeout: 12_000 }, asyn
   await expectOrder(ids(3));
 });
 
-test('a note recovered from the history stays on the board when its grid is full', { timeout: 20_000 }, async t => {
+test('a note recovered from the history lands beside its grid when it is full or locked', { timeout: 20_000 }, async t => {
   const all = ids(gridAreaLimit);
   const { owner, open, read, call, path, expectOrder } = await gridBoard(t, all.map(id => sticky(id)));
   const author = await open(owner);
   const deletion = await author.operate({ kind: 'delete', objectId: 'n5' });
   assert.equal((await author.operate({ kind: 'create', object: inGrid('n200') })).type, 'op');
-  const recovered = await call(owner, `${path}/history/${deletion.revision}`, 'POST', { operationId: randomUUID(), draftScope: author.snapshot.draftScope });
-  assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
-  const { byId } = await read();
-  const [note, grid] = [byId.get('n5'), byId.get('grille')];
-  assert.equal(note.text, 'Idée n5');
-  assert.equal(note.frameParentId, undefined);
-  assert.ok(note.x >= grid.x + grid.w, 'à côté de la grille, pas sur un autre post-it');
+  await recover(deletion, 'n5');
   await expectOrder([...all.filter(id => id !== 'n5'), 'n200']);
+  const second = await author.operate({ kind: 'delete', objectId: 'n7' });
+  assert.equal((await author.operate({ kind: 'update', objectId: 'grille', patch: { locked: true } })).type, 'op');
+  await recover(second, 'n7');
+
+  async function recover({ revision }, id) {
+    const recovered = await call(owner, `${path}/history/${revision}`, 'POST', { operationId: randomUUID(), draftScope: author.snapshot.draftScope });
+    assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
+    const { byId } = await read();
+    const [note, grid] = [byId.get(id), byId.get('grille')];
+    assert.equal(note.text, `Idée ${id}`);
+    assert.equal(note.frameParentId, undefined);
+    assert.ok(note.x >= grid.x + grid.w, 'à côté de la grille, pas sur un autre post-it');
+  }
 });
 
 test('a text returns beside its area once that area has become a grid', { timeout: 12_000 }, async t => {

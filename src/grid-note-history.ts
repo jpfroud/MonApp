@@ -25,6 +25,11 @@ export function gridPlaces(ids: Iterable<string>, read: ReadObject): ReadonlyMap
   return places;
 }
 
+/** Ce lot retire des objets sans toucher à une zone : refusé en bloc, il peut repartir objet par objet. */
+export function removesLooseObjects(undo: readonly ({ kind: 'create'; object: BoardObject } | { kind: 'update' | 'delete' })[]) {
+  return undo.every(body => body.kind === 'create' && body.object.type !== 'frame');
+}
+
 /** Rétablis un par un, les post-it d’une grille reviennent de gauche à droite : chacun retrouve son voisin. */
 export function orderGridReturns(operations: readonly BoardOperation[]): BoardOperation[] {
   const rank = (operation: BoardOperation) => operation.kind === 'create' ? operation.gridPlace?.index ?? -1 : -1;
@@ -51,14 +56,15 @@ export function followRecreatedNotes(plan: GridAreaPlan, created: ReadonlyMap<st
 export function pendingGridLayout(pending: Iterable<BoardOperation>, confirmed: ReadonlyMap<string, BoardObject>,
   shown: readonly BoardObject[]): GridAreaPreview | undefined {
   const grids = new Map<string, GridAreaObject>();
-  const places = new Map<string, GridPlace>();
+  const places = new Map<string, GridPlace | undefined>();
   const read = (id: string) => confirmed.get(id);
   for (const operation of pending) {
     if (operation.kind === 'update') continue;
     const grid = gridOfNote(operation.kind === 'create' ? operation.object : read(operation.objectId), read);
     if (!grid) continue;
     grids.set(grid.id, grid);
-    if (operation.kind === 'create' && operation.gridPlace) places.set(operation.object.id, operation.gridPlace);
+    // Le serveur range les arrivées dans l’ordre où il les reçoit, même sans place demandée.
+    if (operation.kind === 'create') places.set(operation.object.id, operation.gridPlace);
   }
   if (!grids.size) return undefined;
   const preview = new Map<string, Partial<Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>>();
