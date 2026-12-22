@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const rows = [
   ['Projet', 'Montant', 'Échéance', 'Lot'],
@@ -19,6 +19,7 @@ const grid = view => view.getByRole('table', { name: 'Cellules du tableau', exac
 async function openGrid(page, boardId, objectId) {
   await page.goto(`/?board=${boardId}#object=${objectId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   const view = page.getByRole('region', { name: 'Données du tableau', exact: true });
   await expect(grid(view)).toBeVisible();
   return view;

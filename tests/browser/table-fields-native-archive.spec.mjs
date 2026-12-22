@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup, chooseLibraryImport, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const combo = (scope, name) => scope.getByRole('combobox', { name, exact: true });
@@ -15,6 +15,7 @@ const boardPath = id => '/api/boards/' + id;
 async function openBoard(page, boardId, objectId) {
   await page.goto('/?board=' + boardId + (objectId ? '#object=' + objectId : ''));
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  if (objectId) await showObjectProperties(page);
 }
 
 async function openGrid(page, boardId, objectId) {

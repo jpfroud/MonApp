@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 test('a linked table opens its full current grid and follows role changes in the original board', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -64,6 +64,7 @@ test('a linked table opens its full current grid and follows role changes in the
     const ownerChronology = page.getByRole('region', { name: 'Chronologie des lignes', exact: true });
     await page.goto(url);
     await page.bringToFront();
+    await showObjectProperties(page);
     await expect(openOwner).toBeVisible({ timeout: 16_000 });
     await openOwner.click();
     await page.getByRole('button', { name: 'Chronologie', exact: true }).click();

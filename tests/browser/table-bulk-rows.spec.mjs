@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const initial = [
   ['Projet', 'État', 'Remarque'],
@@ -31,6 +31,7 @@ const save = view => button(view, 'Enregistrer les cellules');
 async function openGrid(page, boardId, objectId) {
   await page.goto(`/?board=${boardId}#object=${objectId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   const view = page.getByRole('region', { name: 'Données du tableau', exact: true });
   await expect(grid(view)).toBeVisible();
   return view;
@@ -153,6 +154,7 @@ test('bulk table drafts target visible source rows and persist as one guarded, u
     expect(published.map(({ revision, op }) => ({ revision, op }))).toEqual(sent.map(({ expectedText: _, ...op }, index) => ({ revision: index + 1, op })));
 
     await reader.reload();
+    await showObjectProperties(reader);
     const reopened = reader.getByRole('region', { name: 'Données du tableau', exact: true });
     await expect(grid(reopened).getByText(newValue, { exact: true })).toHaveCount(4);
     await expect(reopened.getByRole('checkbox')).toHaveCount(0);

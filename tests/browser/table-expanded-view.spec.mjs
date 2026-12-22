@@ -27,6 +27,7 @@ const rowSelection = (scope, name) => grid(scope).getByRole('checkbox', { name, 
 async function openBoard(page, boardId, objectId) {
   await page.goto(`/?board=${boardId}#object=${objectId}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   await expect(grid(page)).toBeVisible();
 }
 

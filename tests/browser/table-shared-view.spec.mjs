@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -65,6 +65,7 @@ test('a reader opens an explicitly published layout and loses that projection if
     const grid = current => current.getByRole('region', { name: 'Données du tableau', exact: true });
 
     await page.goto(url);
+    await showObjectProperties(page);
     const ownerGrid = grid(page);
     await search(ownerGrid).fill('Planification');
     await sort(ownerGrid).selectOption('1');
@@ -76,6 +77,7 @@ test('a reader opens an explicitly published layout and loses that projection if
     await expect(search(ownerGrid)).toHaveValue('Planification');
 
     await reader.goto(url);
+    await showObjectProperties(reader);
     const readerGrid = grid(reader);
     await shared(readerGrid).click();
     await expect(readerGrid.getByText('<Vue de livraison>', { exact: true })).toBeVisible();

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { visioFixture, visioFixtureText, visioFixtureTitles, visioInterlacedPngFixture, visioJpegFixture, visioProgressiveColorScansFixture, visioProgressiveGrayFixture, visioMetricPage, visioPngFixture } from './fixtures/visio.mjs';
-import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport, showObjectProperties } from './support.mjs';
 
 const importPath = '/api/boards/import';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -152,12 +152,14 @@ test('Visio imports foreground pages in order with metric positions, editable sh
     await grantByApi(page, id, email, 'viewer');
     await reader.goto(`${relative}#object=${source.id}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(reader);
     await expect(label(reader)).toHaveValue('Dossier reçu');
     await expect(xPosition(reader)).toBeDisabled();
     const original = await svgConnectionStart(reader);
     expect(original).not.toBeNull();
     await page.goto(`${relative}#object=${source.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(page);
     await expect(label(page)).toHaveValue('Dossier reçu');
     await expect(label(page)).toBeEditable();
     const nextX = Math.round(source.x) + 64;

@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard, temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const gridText = (points = '3') => serializeTableText([['Sujet', 'Points'], ['Essai', points], ['Relecture', '9']]);
 
@@ -55,6 +55,7 @@ async function fixture(page, participant, sourceRole, destinationRole = 'editor'
   await participant.goto(`/?board=${destination}#object=${marker}`);
   await participant.bringToFront();
   await expect(participant.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(participant);
   const open = participant.getByText('Lire la grille synchronisée', { exact: true });
   await expect(open).toBeVisible({ timeout: 16_000 });
   await open.click();

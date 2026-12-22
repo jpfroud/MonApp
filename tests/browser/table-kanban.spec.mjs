@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { portableTableFields } from '../../server/table-field-data.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const records = [
   ['Projet', 'Statut', 'Équipe', 'Rang'],
@@ -73,6 +73,7 @@ async function fixture(page, peer, role, typed, sourceRows = records, configureF
 async function open(page, url) {
   await page.goto(url);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   await expect(panel(page).getByRole('table', { name: 'Cellules du tableau', exact: true })).toBeVisible();
   return panel(page);
 }

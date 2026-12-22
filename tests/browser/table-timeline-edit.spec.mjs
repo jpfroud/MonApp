@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const records = [
   ['Projet', 'Début', 'Fin', 'Équipe'],
@@ -69,6 +69,7 @@ async function fixture(page, peer, role, { ordinary = false, spacedStart = false
   async function open(where) {
     await where.goto('/?board=' + board.id + '#object=' + object.id);
     await expect(where.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(where);
     await expect(panel(where).getByRole('table', { name: 'Cellules du tableau', exact: true })).toBeVisible();
   }
   return { boardId: board.id, object, fields, rowLayout, sent, received, snapshot, readFields, open };
@@ -407,15 +408,15 @@ test('a same-text row replacement cancels a held resize while an unrelated edit 
 
     const original = '5 mars 2032 – 20 mars 2032';
     const preview = '5 mars 2032 – 23 mars 2032';
-    const layerStep = button(page.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Avancer d’un niveau');
-    await expect(layerStep).toHaveCount(0);
     await holdEdge(page, 'end', 3);
     await expect(shownDates(page)).toHaveText(preview);
     const unrelated = { id: randomUUID(), kind: 'create',
       object: { id: randomUUID(), type: 'sticky', text: 'Autre objet', x: 0, y: 0, w: 70, h: 60 } };
     writer.send({ type: 'op', op: unrelated, draftScope });
     await expect.poll(() => f.received.some(operation => operation.id === unrelated.id)).toBe(true);
-    await expect(layerStep).toBeVisible();
+    // La scène reçue se publie à l’image suivante ; le geste tenu doit y survivre.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect((await (await page.request.get('/api/boards/' + f.boardId)).json()).objects.map(({ id }) => id)).toContain(unrelated.object.id);
     await expect(shownDates(page)).toHaveText(preview);
     await page.mouse.up();
     await expect(shownDates(page)).toHaveText(preview);

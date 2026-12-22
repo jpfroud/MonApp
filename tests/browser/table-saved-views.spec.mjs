@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -16,6 +16,7 @@ const search = view => view.getByRole('searchbox', { name: 'Filtrer les lignes',
 async function openGrid(page, url) {
   await page.goto(url);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+  await showObjectProperties(page);
   const view = page.getByRole('region', { name: 'Données du tableau', exact: true });
   await expect(grid(view)).toBeVisible();
   await expect(summary(view)).toBeVisible();
@@ -47,6 +48,7 @@ test('adding dependencies preserves an existing positional view until its column
   await expect.poll(async () => (await readFields()).rowLayout?.legacyColumnIds.length).toBe(2);
 
   await page.reload();
+  await showObjectProperties(page);
   await expect(summary(view)).toBeVisible();
   await expect(search(view)).toHaveValue('');
   await summary(view).click();
@@ -122,6 +124,7 @@ test('named table views survive reload on one device and remain private to the a
     expect(encrypted).toBe(true);
 
     await page.reload();
+    await showObjectProperties(page);
     await expect(summary(view)).toBeVisible();
     await expect(search(view)).toHaveValue('');
     await summary(view).click();
@@ -213,6 +216,7 @@ test('named Kanban and timeline views restore selection and period and reject in
   expect((await (await page.request.get('/api/boards/' + board.id)).json()).revision).toBe(0);
 
   await page.reload();
+  await showObjectProperties(page);
   await expect(grid(view)).toBeVisible();
   await summary(view).click();
   await apply(laneName);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { openBoardSearch, registerByApi } from './support.mjs';
+import { openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const tablePanel = page => page.getByRole('region', { name: 'Données du tableau', exact: true });
@@ -15,6 +15,7 @@ async function pickFromOutline(page, name) {
 
 async function renameNote(page, note, text) {
   await pickFromOutline(page, note.text + ' Note');
+  await showObjectProperties(page);
   const input = page.getByRole('textbox', { name: 'Texte', exact: true });
   await expect(input).toHaveValue(note.text);
   await input.fill(text);
@@ -151,6 +152,7 @@ async function verifyReplay({ page, context }, mode) {
   await expect.poll(async () => (await drafts()).legacyIds).toEqual([earlier.op.id]);
 
   await pickFromOutline(page, /^Grille(?:\s+Grille)?$/u);
+  await showObjectProperties(page);
   const grid = tablePanel(page);
   await expect(tableCells(grid)).toBeVisible();
   if (relations) {

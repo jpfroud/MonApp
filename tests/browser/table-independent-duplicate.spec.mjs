@@ -220,15 +220,14 @@ test('duplicates a selection of grids atomically, retries a lost confirmation an
         y: area.height / 2 + (grid.y + 12 - view.y) * view.zoom,
       } });
     }
-    // Hold the first selection over the opening properties panel. This forces
-    // the canvas resize to occur before pointer-up on every browser.
     const initialArea = await canvas.boundingBox();
     await page.mouse.move(initialArea.x + initialArea.width / 2 + (grids[0].x + 12 - view.x) * view.zoom,
       initialArea.y + initialArea.height / 2 + (grids[0].y + 12 - view.y) * view.zoom);
     await page.mouse.down();
     try {
-      await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toBeVisible();
-      await expect.poll(async () => (await canvas.boundingBox()).width).toBeLessThan(initialArea.width);
+      // Une sélection n’ouvre plus les propriétés et le canevas garde sa largeur.
+      await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
+      expect((await canvas.boundingBox()).width).toBe(initialArea.width);
     } finally { await page.mouse.up(); }
     expect(await readBoard()).toEqual(before);
     expect(observed).toHaveLength(0);
@@ -324,8 +323,9 @@ test('a real grid drag during the opening properties panel keeps the intended po
   await page.mouse.move(pointer.x, pointer.y);
   await page.mouse.down();
   try {
-    await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toBeVisible();
-    await expect.poll(async () => (await canvas.boundingBox()).width).toBeLessThan(bounds.width);
+    // Une sélection n’ouvre plus les propriétés et le canevas garde sa largeur.
+    await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true })).toHaveCount(0);
+    expect((await canvas.boundingBox()).width).toBe(bounds.width);
     expect(await read()).toEqual(before);
     await page.mouse.move(pointer.x + delta.x, pointer.y + delta.y, { steps: 4 });
   } finally { await page.mouse.up(); }

@@ -108,10 +108,12 @@ export async function openBoardSearch(view, input = 'click') {
 export async function openCommandPalette(view) {
   const palette = view.getByRole('dialog', { name: 'Palette de commandes', exact: true });
   const actions = view.getByRole('button', { name: 'Actions (Ctrl+/)', exact: true });
+  const more = view.getByRole('button', { name: /^Plus de commandes/u });
+  await expect(actions.or(more).first()).toBeVisible();
   if (await actions.isVisible()) await actions.click();
   else {
     // Fenêtre étroite : la palette se trouve dans l’aide.
-    await view.getByRole('button', { name: /^Plus de commandes/u }).click();
+    await more.click();
     const menu = view.getByRole('menu', { name: 'Plus de commandes', exact: true });
     await (await contextCommand(menu, 'Trouver une action', 'Aide')).click();
   }

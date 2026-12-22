@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { registerByApi } from './support.mjs';
+import { registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -85,6 +85,7 @@ test('saved views cancel across a replication revocation and recover valid entri
     await editor.goto(destination);
     await editor.bringToFront();
     await expect(editor.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(editor);
     const view = editor.getByRole('region', { name: 'Données du tableau', exact: true });
     const excel = button(view, 'Exporter en Excel');
     await expect(excel).toBeEnabled();
@@ -142,6 +143,7 @@ test('saved views cancel across a replication revocation and recover valid entri
     expect(valid.scope).toEqual([author.id, board.id, table.id, revision]);
 
     await editor.reload();
+    await showObjectProperties(editor);
     await savedViews(view).click();
     await expect(selection(view).getByRole('option', { name: validName, exact: true })).toHaveCount(1);
     const unreadable = selection(view).getByRole('option', { name: /^Vue illisible \d+$/u });
