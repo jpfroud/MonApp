@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { chooseContextCommand, createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { chooseContextCommand, createBoardByApi, freeAreaCenter, grantByApi, openFacilitation, redoReady, registerByApi, undoReady } from './support.mjs';
 
 const sample = 'Sujet\tOrdre\nNouvelle idée\t=1+2';
 const windowOf = page => page.getByRole('dialog', { name: 'Options de collage', exact: true });
@@ -45,6 +45,37 @@ function paste(target, text, { html, image } = {}) {
     element.dispatchEvent(event);
     return event.defaultPrevented;
   }, { text, html, image });
+}
+
+const threeLines = 'Coucou, voici un texte\nQui est sur plusieurs lignes\nEt de 3';
+const changeButton = page => page.getByRole('button', { name: 'Changer le collage', exact: true });
+const changeMenu = page => page.getByRole('menu', { name: 'Changer le collage', exact: true });
+const form = (page, name) => changeMenu(page).getByRole('menuitemradio', { name, exact: true });
+const objectsOf = async (page, id) => (await snapshot(page, id)).objects;
+/** Forme et place d’un collage, sans les identifiants. */
+const shapeOf = objects => objects.map(({ type, text, x, y }) => [type, text, Math.round(x), Math.round(y)]);
+
+async function pasteAs(page, name, text = threeLines) {
+  await canvasOf(page).focus();
+  expect(await paste(canvasOf(page), text)).toBe(true);
+  await format(page, name).click();
+  await expect(changeButton(page)).toBeVisible();
+}
+
+/** Une autre personne écrit sur le tableau, sans passer par l’écran testé. */
+function writeAs(member, boardId, body) {
+  return member.evaluate(({ boardId, op }) => new Promise((resolve, reject) => {
+    const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/api/boards/${boardId}/live`);
+    const timer = setTimeout(() => reject(new Error('Member write timed out')), 5_000);
+    const finish = (settle, value) => { clearTimeout(timer); socket.close(); settle(value); };
+    socket.addEventListener('error', () => finish(reject, new Error('Member connection interrupted')));
+    socket.addEventListener('message', ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.type === 'snapshot') socket.send(JSON.stringify({ type: 'op', draftScope: message.draftScope, op }));
+      if (message.type === 'error') finish(reject, new Error(message.code));
+      if (message.type === 'op' && message.op.id === op.id) finish(resolve, message.revision);
+    });
+  }), { boardId, op: { id: randomUUID(), ...body } });
 }
 
 test('external paste previews text, applies one selected native format, and undoes the entire lot', async ({ page, browser, baseURL }) => {
@@ -381,4 +412,158 @@ test('native Chromium clipboard prioritizes an Excel cell over its PNG for Ctrl+
   await canvas.click({ button: 'right', position: { x: 310, y: 190 } });
   await chooseContextCommand(page.getByRole('menu', { name: 'Actions du tableau', exact: true }), 'Coller ici');
   await expect.poll(contents).toEqual([['sticky', '32'], ['sticky', '32']]);
+});
+
+test('the corner button turns a paste into another form in place, and one undo gives the previous one back', async ({ page }) => {
+  await registerByApi(page, 'Agathe Forme');
+  const { id } = await openEmptyBoard(page, 'Une forme, puis une autre');
+  await pasteAs(page, 'Coller en post-it');
+  await expect.poll(async () => (await objectsOf(page, id)).length).toBe(3);
+  const notes = await objectsOf(page, id);
+  const left = Math.min(...notes.map(({ x }) => x));
+  const top = Math.min(...notes.map(({ y }) => y));
+
+  // Le collage est centré dans la partie libre : le bouton se pose dehors, contre son coin bas droit.
+  const center = await freeAreaCenter(page);
+  const canvasBox = await canvasOf(page).boundingBox();
+  const corner = { x: canvasBox.x + center.x + (Math.max(...notes.map(({ x, w }) => x + w)) - left) / 2,
+    y: canvasBox.y + center.y + (Math.max(...notes.map(({ y, h }) => y + h)) - top) / 2 };
+  const box = await changeButton(page).boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(corner.x - 1);
+  expect(box.x).toBeLessThan(corner.x + 40);
+  expect(box.y).toBeGreaterThanOrEqual(corner.y - 1);
+  expect(box.y).toBeLessThan(corner.y + 40);
+
+  await changeButton(page).click();
+  await expect(changeMenu(page).getByRole('menuitemradio')).toHaveText(['Un seul paragraphe', 'Plusieurs post-it', 'Plusieurs paragraphes']);
+  await expect(form(page, 'Plusieurs post-it')).toHaveAttribute('aria-checked', 'true');
+  await form(page, 'Plusieurs paragraphes').click();
+  await expect.poll(async () => (await objectsOf(page, id)).map(({ type, text }) => [type, text]))
+    .toEqual(threeLines.split('\n').map(text => ['text', text]));
+  const paragraphs = await objectsOf(page, id);
+  expect(Math.min(...paragraphs.map(({ x }) => x))).toBeCloseTo(left, 0);
+  expect(Math.min(...paragraphs.map(({ y }) => y))).toBeCloseTo(top, 0);
+
+  // Le bouton n’est là que si le nouveau collage est sélectionné en entier.
+  await changeButton(page).click();
+  await expect(form(page, 'Plusieurs paragraphes')).toHaveAttribute('aria-checked', 'true');
+  await form(page, 'Un seul paragraphe').click();
+  await expect.poll(async () => (await objectsOf(page, id)).map(({ type, text }) => [type, text])).toEqual([['text', threeLines]]);
+
+  await canvasOf(page).focus();
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => objectsOf(page, id)).toEqual(paragraphs);
+  await expect(changeButton(page)).toBeVisible();
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => objectsOf(page, id)).toEqual(notes);
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => objectsOf(page, id)).toEqual([]);
+  await expect(changeButton(page)).toHaveCount(0);
+
+  for (const expected of [notes, paragraphs]) {
+    await redoReady(page);
+    await page.keyboard.press('Control+Shift+Z');
+    await expect.poll(async () => shapeOf(await objectsOf(page, id))).toEqual(shapeOf(expected));
+  }
+  await redoReady(page);
+  await page.keyboard.press('Control+Shift+Z');
+  await expect.poll(async () => (await objectsOf(page, id)).map(({ text }) => text)).toEqual([threeLines]);
+});
+
+test('the corner button works from the keyboard and keeps the focus after a change', async ({ page }) => {
+  await registerByApi(page, 'Basile Clavier');
+  const { id } = await openEmptyBoard(page, 'Changer au clavier');
+  await pasteAs(page, 'Coller en post-it');
+  await expect.poll(async () => (await objectsOf(page, id)).length).toBe(3);
+  const { revision } = await snapshot(page, id);
+  await canvasOf(page).focus();
+  const focused = () => changeButton(page).evaluate(element => element === document.activeElement);
+  for (let step = 0; step < 40 && !await focused(); step += 1) await page.keyboard.press('Tab');
+  await expect(changeButton(page)).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(form(page, 'Plusieurs post-it')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(changeMenu(page)).toHaveCount(0);
+  await expect(changeButton(page)).toBeFocused();
+  // Reprendre la forme en cours n’écrit rien.
+  await page.keyboard.press('Enter');
+  await expect(form(page, 'Plusieurs post-it')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(changeMenu(page)).toHaveCount(0);
+  expect((await snapshot(page, id)).revision).toBe(revision);
+
+  await expect(changeButton(page)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await expect(form(page, 'Plusieurs paragraphes')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await objectsOf(page, id)).map(({ type }) => type)).toEqual(['text', 'text', 'text']);
+  await expect(changeButton(page)).toBeFocused();
+});
+
+test('the corner button leaves for good once the paste is edited, by anyone, or unselected', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const member = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Clara Collage'), registerByApi(member, 'Denis Retouche')]);
+    const { id } = await openEmptyBoard(page, 'Collage retouché');
+    await grantByApi(page, id, email, 'editor');
+    await member.goto('/');
+    await pasteAs(page, 'Coller en post-it');
+    await expect.poll(async () => (await objectsOf(page, id)).length).toBe(3);
+
+    // Déplacer le collage ne touche ni son texte ni son style.
+    const placed = await objectsOf(page, id);
+    await canvasOf(page).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => (await objectsOf(page, id)).every(({ x }, index) => x > placed[index].x)).toBe(true);
+    await expect(changeButton(page)).toBeVisible();
+
+    const [first] = placed;
+    await writeAs(member, id, { kind: 'update', objectId: first.id, patch: { text: 'Retouché ailleurs' } });
+    await expect(changeButton(page)).toHaveCount(0);
+    const restored = await writeAs(member, id, { kind: 'update', objectId: first.id, patch: { text: first.text } });
+    await expect.poll(async () => (await snapshot(page, id)).revision).toBe(restored);
+    await writeAs(member, id, { kind: 'create', object: { id: randomUUID(), type: 'sticky', text: 'Repère', x: 900, y: 0, w: 160, h: 160 } });
+    await expect.poll(async () => (await objectsOf(page, id)).length).toBe(4);
+    await expect(changeButton(page)).toHaveCount(0);
+
+    // Un commentaire suffit au serveur pour refuser : le collage d’une autre personne n’est jamais effacé avec ce qu’il porte.
+    await pasteAs(page, 'Coller en paragraphes');
+    await expect.poll(async () => (await objectsOf(page, id)).length).toBe(7);
+    const before = await objectsOf(page, id);
+    const posted = await member.request.post(`/api/boards/${id}/comments`, { data: { objectId: before.at(-1).id, text: 'À garder' } });
+    expect(posted.status()).toBe(201);
+    await changeButton(page).click();
+    await form(page, 'Un seul paragraphe').click();
+    await expect(page.getByText('Le collage a changé, ou porte un lien, un commentaire, une réaction ou un vote. Rien n’a été remplacé.', { exact: true })).toBeVisible();
+    await expect(changeButton(page)).toHaveCount(0);
+    expect(await objectsOf(page, id)).toEqual(before);
+
+    await pasteAs(page, 'Coller en un paragraphe');
+    await canvasOf(page).focus();
+    await page.keyboard.press('Escape');
+    await expect(changeButton(page)).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('the corner button and its menu fit a phone and follow a tap', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 780 }, hasTouch: true });
+  try {
+    const page = await context.newPage();
+    await registerByApi(page, 'Édith Mobile');
+    const { id } = await openEmptyBoard(page, 'Collage au doigt');
+    expect(await paste(canvasOf(page), threeLines)).toBe(true);
+    await format(page, 'Coller en post-it').tap();
+    await expect(changeButton(page)).toBeInViewport({ ratio: 1 });
+    await changeButton(page).tap();
+    await expect(changeMenu(page)).toBeInViewport({ ratio: 1 });
+    await form(page, 'Plusieurs paragraphes').tap();
+    await expect.poll(async () => (await objectsOf(page, id)).map(({ type }) => type)).toEqual(['text', 'text', 'text']);
+    await expect(changeButton(page)).toBeInViewport({ ratio: 1 });
+  } finally { await context.close(); }
 });

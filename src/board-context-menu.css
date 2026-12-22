@@ -51,6 +51,20 @@
   .board-context-menu button[data-shortcut]::after { display: none; }
 }
 
+/* Le choix en cours se voit aussi : `aria-checked` seul ne le dit qu’aux lecteurs d’écran. */
+.board-context-menu button[aria-checked='true'] > span { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.board-context-menu button[aria-checked='true'] > span::after {
+  content: '';
+  flex: none;
+  width: 5px;
+  height: 10px;
+  margin-inline-end: 5px;
+  border: solid var(--accent-strong);
+  border-width: 0 2px 2px 0;
+  translate: 0 -2px;
+  rotate: 40deg;
+}
+
 .board-context-menu button:disabled { opacity: .55; }
 
 .board-context-menu button:enabled:hover,

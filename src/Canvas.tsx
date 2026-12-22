@@ -76,6 +76,7 @@ import { sameConnectorStyleTarget, visitorConnectorColor, visitorConnectorObject
 import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
 import { paintTextCaret } from './text-caret-layer';
 import { connectorSidePoints, sideMiddle, type ConnectionSide } from './connector-route';
+import { selectionCornerPlace } from './selection-corner';
 import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupOutline, drawLockBadge, hasConnectionPoints,
   drawLineEnds, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
 import { lineEndPatch, type LineEdge } from './line-end';
@@ -2168,6 +2169,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const selectionToolbar = useRef<HTMLDivElement>(null);
   const commentPinLayer = useRef<HTMLDivElement>(null);
   const voteMarkLayer = useRef<HTMLDivElement>(null);
+  const selectionCorner = useRef<HTMLDivElement>(null);
   const worldLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
   const commentPinObstacles = useRef<Box[]>([]);
@@ -2185,6 +2187,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     selectionToolbar.current = element;
     if (!element) selectionToolbarBounds.current = undefined;
   }, []);
+  const setSelectionCorner = useCallback((element: HTMLDivElement | null) => {
+    if (!element && selectionCorner.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
+    selectionCorner.current = element;
+  }, []);
+  const hasSelectionCorner = Boolean(props.selectionCorner);
+  useLayoutEffect(() => { if (hasSelectionCorner) requestDraw(); }, [hasSelectionCorner, props.selectedIds]);
   const minimap = useRef<MinimapHandle>(null);
   const tableLayer = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -2610,6 +2618,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     let toolbarAnchor: Box | null = null;
     let parentTop: number | undefined;
     let group: Box | null = null;
+    let whole: Box | null = null;
     const showSelectionToolbar = selectionToolbar.current && (!action || action.kind === 'move' || action.kind === 'resize') && !pendingSuggestion.current && !touchGesture.current.navigating
       && (!editing.current || barServesEditing(editing.current));
     const screen = { x: 0, y: 0, width, height };
@@ -2629,6 +2638,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       const box = objectBounds(object, objects, camera.zoom);
       if (selected.size > 1) group = unionBoxes(group, box);
+      whole = unionBoxes(whole, box);
       if (intersects(box, view)) {
         const paintedBounds = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
         const handles = !sketch && (showStickyResizeHandles || (canEdit && selected.size === 1
@@ -2796,6 +2806,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     positionSelectionToolbar(toolbarAnchor ?? undefined, parentTop);
+    positionSelectionCorner((!action || action.kind === 'move') && !editing.current && !touchGesture.current.navigating ? whole : null, camera);
     if (damage) context.restore();
     return tiles;
   }
@@ -3192,6 +3203,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         (request.target.disabled ? surface.current : request.target)?.focus({ preventScroll: true });
       }
     }
+  }
+
+  function positionSelectionCorner(selection: Box | null, camera: Viewport) {
+    const corner = selectionCorner.current;
+    if (!corner) return;
+    const { width, height } = dimensions.current;
+    const { topInset, bottomInset, leftInset, rightInset } = selectionToolbarSize.current;
+    const edge = 8;
+    const free = { x: leftInset + edge, y: topInset + edge, width: width - leftInset - rightInset - 2 * edge, height: height - topInset - bottomInset - 2 * edge };
+    const place = selection && selectionCornerPlace({ ...toScreen(selection, camera), width: selection.width * camera.zoom, height: selection.height * camera.zoom },
+      { width: corner.offsetWidth, height: corner.offsetHeight }, free, selectionToolbarBounds.current);
+    if (place) corner.style.transform = `translate(${Math.round(place.x)}px, ${Math.round(place.y)}px)`;
+    corner.toggleAttribute('data-positioned', Boolean(place));
   }
 
   function requestOverviewDraw(damage: Box) {
@@ -8071,6 +8095,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           authorizePreview={textLinkPreview ? () => confirmTextLink(textLinkPreview.link, textLinkPreview.object, textLinkPreview.point) : undefined}
           onClosePreview={textLinkPreview ? () => setTextLinkPreview(null) : undefined}/>}
       </div>}
+      {hasSelectionCorner && <div className="monapp-canvas__selection-corner" ref={setSelectionCorner}>{props.selectionCorner}</div>}
       {props.showShapeDimensions && <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel}
         data-testid="shape-dimensions" aria-hidden="true" hidden/>}
       {props.tool === 'eraser' && props.canEdit && <span ref={eraserCursor} aria-hidden="true" hidden style={{

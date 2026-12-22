@@ -249,6 +249,12 @@ export function copyObjects(selection: BoardObject[], point?: Point, options?: C
   return copySelectionObjects(selection, point, options).objects;
 }
 
+/** Refait à la même place une création annulée. `ids` donne la copie de chaque original, dont l’ordre peut changer. */
+export function recreateObjects(selection: BoardObject[]) {
+  withinObjectLimit(selection.length);
+  return copySelectionObjects(selection, clipboardSelectionCenter(selection), { restoreExternalFrameParents: true });
+}
+
 export function copyClipboardScene(scene: ClipboardScene, point?: Point, options?: CopyOptions & ClipboardFormatOptions): ClipboardScene {
   withinObjectLimit(scene.objects.length);
   const textFormats = normalizeNativeRichTextFormats(scene.textFormats, scene.objects, options);

@@ -388,7 +388,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; pasteChanges?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -671,6 +671,8 @@ export interface CanvasProps {
   placePrivateNote?: (note: BoardObject) => boolean;
   selectionToolbar?: ReactNode;
   /** La barre met aussi en forme le texte en cours de saisie et reste affichée pendant celle-ci. */
+  /** Petit bouton posé au coin bas droit de la sélection. */
+  selectionCorner?: ReactNode;
   selectionToolbarEditsText?: boolean;
   /** Poignée de déplacement ; un clic sans glisser confie l’objet au pointeur, s’il s’y prête. */
   selectionToolbarMove?: { object: BoardObject; place?: () => void };

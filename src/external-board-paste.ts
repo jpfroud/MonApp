@@ -163,14 +163,16 @@ function paragraphHeight(text: string) {
   return Math.max(64, text.split(lineBreak).reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 24)), 0) * 32 + 20);
 }
 
-export function placeExternalBoardPaste(mode: ExternalPasteMode, center: Point, color: string, frame?: Frame) {
+/** `fit` mesure la hauteur réelle d’un texte ; sans elle, une estimation large évite tout chevauchement. */
+export function placeExternalBoardPaste(mode: ExternalPasteMode, center: Point, color: string, frame?: Frame, fit?: (object: BoardObject) => number) {
   if (mode.kind === 'cell-notes') return stickyCellBatchPlacement(mode.layout, center, color, frame);
   if (mode.kind === 'row-notes') return stickyBatchPlacement(mode.texts, center, color, frame);
 
   const table = mode.kind === 'table';
   const items = mode.kind === 'paragraphs' ? mode.texts : [mode.text];
   const width = table ? Math.max(280, mode.columns * 112) : 320;
-  const heights = table ? [Math.max(185, mode.rows * 36)] : items.map(paragraphHeight);
+  const heights = table ? [Math.max(185, mode.rows * 36)]
+    : items.map(text => fit?.({ id: '', type: 'text', text, x: 0, y: 0, w: width, h: 0 }) ?? paragraphHeight(text));
   const gap = 16;
   const height = heights.reduce((total, item) => total + item, gap * (items.length - 1));
   const limit = 1e8;
