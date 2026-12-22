@@ -5860,7 +5860,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     spaceRoster: spaceGroupGrants.roster, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
   });
   const scenePlacements = createScenePlacements({
-    db, sceneLimit: sceneExpansionLimit, transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
+    db, sceneLimit: sceneExpansionLimit, boardBytes: id => nativeArchiveBatchSourceSize.get({ id }).bytes,
+    transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
     privateRound: boardId => privateWorkshop.isActive(boardId),
     withGridPermits: (boardId, ids, write) => gridAreas.withPermits(boardId, ids, write),
     requireBoard: (boardId, userId, principal) => requireBoardWithSso(boardId, userId, canEdit, principal),
