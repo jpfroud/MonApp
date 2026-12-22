@@ -20,7 +20,7 @@ async function visit(browser, options, run) {
     });
     guest.on('websocket', socket => socket.on('framereceived', ({ payload }) => received.push(String(payload))));
     await enterVisit(guest, address, { name: 'Ana' });
-    await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
+    if (options.link?.role !== 'read') await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
     const read = async id => {
       const { text = '', textAlign } = (await board.scene()).objects.find(entry => entry.id === id);
       return { text, textAlign, label: board.savedLabel(id) };
@@ -166,5 +166,112 @@ test('size, style and colour apply to the whole text from the bar and from the k
     await expect.poll(async () => (await current()).textColor ?? null).toBeNull();
     await stage.canvas.press('Control+Shift+z');
     await expect.poll(current).toEqual(styled);
+  });
+});
+
+test('a formatted text survives a lost reply, and undoing inside the field never leaves it', async ({ browser }) => {
+  const note = sticky('Texte initial', -80);
+  await visit(browser, { objects: [note] }, async ({ board, guest, writes, read, stage }) => {
+    await stage.dblclick(0, 0);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Control+a');
+    await button(guest, 'Gras').click();
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Control+End');
+    await guest.keyboard.insertText(' complété');
+    await guest.keyboard.insertText(' deux fois');
+    await guest.keyboard.press('Control+z');
+    await expect(editor(guest)).toHaveValue('Texte initial complété');
+    expect(writes).toEqual([]);
+
+    const lost = board.loseNextReply();
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(() => lost.status).toBe(200);
+    const retry = button(guest, 'Réessayer l’enregistrement');
+    await expect(retry.or(stage.canvas).first()).toBeVisible();
+    await expect.poll(() => writes.length).toBeGreaterThan(1);
+    await expect(editor(guest)).toHaveCount(0);
+    await expect(retry).toHaveCount(0);
+    expect(new Set(writes.map(command => JSON.stringify(command))).size).toBe(1);
+    expect((await board.scene()).revision).toBe(lost.data.revision);
+    expect((await read(note.id)).text).toBe('Texte initial complété');
+    expect((await read(note.id)).label.runs[0]).toMatchObject({ start: 0, bold: true });
+
+    // Rouvrir aussitôt montre le texte enregistré ; quitter sans rien changer n’écrit rien.
+    const count = writes.length;
+    await stage.dblclick(0, 0);
+    await expect(editor(guest)).toHaveValue('Texte initial complété');
+    await guest.keyboard.press('Escape');
+    await expect(editor(guest)).toHaveCount(0);
+    expect(writes).toHaveLength(count);
+  });
+});
+
+test('styling a passage around a link keeps the link, and undoing gives back the exact original', async ({ browser }) => {
+  const destination = 'https://interne.example.test/dossier-reserve';
+  const linked = sticky('Voir le dossier', -80);
+  const original = label(linked.text, [{ start: 5, end: 15, italic: true, link: destination }]);
+  await visit(browser, { objects: [linked], textFormats: [{ objectId: linked.id, format: original }] }, async ({ guest, received, read, stage, writes }) => {
+    const before = (await read(linked.id)).label;
+    await stage.dblclick(0, 0);
+    await expect(editor(guest)).toBeFocused();
+    await expect(editor(guest)).not.toBeEditable();
+    // Rien ne peut s’écrire ici : sans passage choisi, aucun style ne s’applique à une frappe à venir.
+    await stage.click(0, 0);
+    await expect(button(guest, 'Format du texte')).toHaveAttribute('aria-disabled', 'true');
+    await stage.dblclick(-28, -24);
+    expect(await editor(guest).evaluate(field => [field.selectionStart, field.selectionEnd])).toEqual([0, 4]);
+    await button(guest, 'Format du texte').click();
+    const panel = guest.getByRole('group', { name: 'Format du texte', exact: true });
+    // Un invité ne pose ni ne retire de lien : aucune commande ne le propose.
+    await expect(panel.getByRole('button', { name: /lien/iu })).toHaveCount(0);
+    await button(panel, 'Souligner').click();
+    // Rien ne part avant la fin de la saisie.
+    expect(writes).toEqual([]);
+    await guest.keyboard.press('Escape');
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(async () => (await read(linked.id)).label.runs).toEqual([
+      { start: 0, end: 4, underline: true }, { start: 5, end: 15, italic: true, link: destination }]);
+    expect(JSON.stringify(writes)).not.toContain('interne.example.test');
+    await expect(editor(guest)).toHaveCount(0);
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await read(linked.id)).label).toEqual(before);
+    await stage.canvas.press('Control+Shift+z');
+    await expect.poll(async () => (await read(linked.id)).label.runs).toHaveLength(2);
+    expect(received.join('\n')).not.toContain('interne.example.test');
+  });
+});
+
+test('a member who links a passage during the edit keeps the link, and the guest’s words stay available', async ({ browser }) => {
+  const destination = 'https://interne.example.test/dossier-reserve';
+  const note = sticky('Voir le dossier', -80);
+  const plain = label(note.text, [{ start: 0, end: 4, bold: true }]);
+  await visit(browser, { objects: [note], textFormats: [{ objectId: note.id, format: plain }] }, async ({ board, guest, received, read, stage }) => {
+    await stage.dblclick(0, 0);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Control+End');
+    await guest.keyboard.insertText(' complet');
+    await (await board.member()).format(note.id, plain, label(note.text, [{ start: 0, end: 4, bold: true }, { start: 5, end: 15, link: destination }]));
+    await editor(guest).press('Control+Enter');
+    await expect(guest.getByText('Voir le dossier complet', { exact: true }).or(guest.getByLabel('Texte non enregistré')).or(editor(guest)).first()).toBeVisible();
+    await expect.poll(async () => (await read(note.id)).text).toBe('Voir le dossier');
+    expect((await read(note.id)).label.runs).toContainEqual({ start: 5, end: 15, link: destination });
+    expect(received.join('\n')).not.toContain('interne.example.test');
+    const words = await editor(guest).count() ? await editor(guest).inputValue() : await guest.getByLabel('Texte non enregistré').inputValue();
+    expect(words).toBe('Voir le dossier complet');
+  });
+});
+
+test('a read-only guest sees the style and never receives the address of a link', async ({ browser }) => {
+  const destination = 'https://interne.example.test/dossier-reserve';
+  const linked = { ...sticky('Voir le dossier', -80), linkUrl: destination };
+  await visit(browser, { objects: [linked], textFormats: [{ objectId: linked.id, format: label(linked.text, [{ start: 0, end: 4, bold: true }, { start: 5, end: 15, link: destination }]) }],
+    link: { role: 'read' } }, async ({ guest, received, stage }) => {
+    await expect.poll(() => received.join('\n')).toContain('Voir le dossier');
+    expect(received.join('\n')).toContain('"bold":true');
+    expect(received.join('\n')).not.toContain('interne.example.test');
+    await stage.dblclick(0, 0);
+    await expect(editor(guest)).toHaveCount(0);
   });
 });

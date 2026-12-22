@@ -124,7 +124,7 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
   /** Une personne membre qui écrit au moment voulu, sans page à piloter : `write(objectId, patch)`, `erase`, `restore`. */
   async function member() {
     const cookie = (await owner.context().cookies(origin)).map(({ name, value }) => `${name}=${value}`).join('; ');
-    const socket = new WebSocket(`${origin.replace('https', 'wss')}${boardPath}/live?account=${user.id}`, {
+    const socket = new WebSocket(`${origin.replace('https', 'wss')}${boardPath}/live?account=${user.id}&richText=1&richTextLinks=1&richTextLists=1`, {
       headers: { Cookie: cookie, Origin: origin }, rejectUnauthorized: false });
     members.push(socket);
     const answers = new Map();
@@ -137,13 +137,19 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
         for (const { op } of message.type === 'ops' ? message.operations : [message]) answers.get(op?.id ?? message.opId)?.(message);
       });
     });
-    const send = operation => new Promise((resolve, reject) => {
+    const send = (operation, type = 'op') => new Promise((resolve, reject) => {
       const id = newId();
       answers.set(id, answer => answer.type === 'error' ? reject(new Error(answer.code)) : resolve(answer));
-      socket.send(JSON.stringify({ type: 'op', draftScope, op: { id, ...operation } }));
+      socket.send(JSON.stringify({ type, draftScope, op: { id, ...operation } }));
     });
     const erase = objectId => send({ kind: 'delete', objectId });
-    return { write: (objectId, patch) => send({ kind: 'update', objectId, patch }), create: object => send({ kind: 'create', object }), erase,
+    return { write: (objectId, patch, expected) => send({ kind: 'update', objectId, patch, ...expected }), create: object => send({ kind: 'create', object }), erase,
+      /** Une mise en forme, liens compris : `from` et `to` sont les formats avant et après, sans changer le texte. */
+      async format(objectId, from, to) {
+        const { revision, objects } = await scene();
+        const { text } = objects.find(({ id }) => id === objectId);
+        return send({ kind: 'update', objectId, observedRevision: revision, expectedText: text, expectedTextFormat: from, patch: {}, textFormat: to }, 'op-rich-text');
+      },
       /** Même identifiant, nouvel objet : ce que laisse une suppression annulée. */
       async replace(object) { await erase(object.id); await send({ kind: 'create', object }); } };
   }

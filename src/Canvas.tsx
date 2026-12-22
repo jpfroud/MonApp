@@ -7837,10 +7837,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     updateRichEdit({ format: next, error: undefined });
     return true;
   };
+  const passage = edit?.rich?.selection ?? { start: 0, end: edit?.value.length ?? 0 };
   const textTarget = edit?.rich && richTextTarget({
-    text: edit.value, format: edit.rich.format, selection: edit.rich.selection ?? { start: 0, end: edit.value.length },
+    text: edit.value, format: edit.rich.format, selection: passage,
     base: baseMarks, typing: edit.rich.typing, ink: textInk,
-    disabled: Boolean(edit.rich.saving || edit.rich.composing || edit.rich.conflicted || richEditorBlocked || richTextReadOnly),
+    // Un texte fermé à la réécriture accepte encore un style sur le passage choisi, pas sur une frappe à venir.
+    disabled: Boolean(edit.rich.saving || edit.rich.composing || edit.rich.conflicted || richEditorBlocked || richTextReadOnly && passage.start === passage.end),
     change: format => updateRichEdit({ format, error: undefined }),
     setTyping: patch => updateRichEdit({ typing: { ...editing.current?.rich?.typing, ...patch } }),
     toggleList: props.richTextLists ? toggleTextList : undefined,

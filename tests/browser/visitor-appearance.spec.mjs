@@ -96,3 +96,62 @@ test('a lost reply on a reserved field is sent again unchanged, on a phone too',
     await expect.poll(() => note(source.id)).toEqual(source);
   });
 });
+
+test('a tag someone else adds at the same moment stays, and the same tag in another case adds nothing', async ({ browser }) => {
+  const source = sticky('Une', -200, { tags: ['À revoir'] });
+  await visit(browser, { objects: [source, sticky('Deux', 40, { tags: ['Client'] })], v13Styles: true }, async ({ board, guest, note, writes, stage }) => {
+    const member = await board.member();
+    await stage.click(-120, 0);
+    const open = button(guest, 'Étiquettes du post-it');
+    await open.click();
+    const field = guest.getByRole('group', { name: 'Étiquettes du post-it', exact: true }).getByRole('textbox');
+    await expect(field).toBeFocused();
+    const held = board.holdNextWrite();
+    await field.fill('Priorité');
+    await field.press('Enter');
+    await expect.poll(() => held.arrived).toBe(true);
+    await member.write(source.id, { tags: ['À revoir', 'Urgent'] }, { expectedTags: ['À revoir'] });
+    held.release();
+    await expect.poll(async () => (await note(source.id)).tags).toEqual(['À revoir', 'Urgent', 'Priorité']);
+    await expect(field).toHaveValue('');
+
+    const count = writes.length;
+    await field.fill('PRIORITÉ');
+    await field.press('Enter');
+    await expect(field).toHaveValue('');
+    await guest.keyboard.press('Escape');
+    await expect(open).toBeFocused();
+    expect(writes).toHaveLength(count);
+    // Annuler rend la liste d’avant ce geste, sans l’étiquette de l’invité.
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await note(source.id)).tags).toEqual(['À revoir', 'Urgent']);
+  });
+});
+
+test('the reserved settings follow the server during a visit, and an unconfirmed gesture is still resolved', async ({ browser }) => {
+  const source = sticky('Une', -80);
+  await visit(browser, { objects: [source] }, async ({ board, guest, note, writes, stage }) => {
+    const border = button(guest, 'Bordure du post-it');
+    await stage.click(0, 0);
+    await expect(button(guest, 'Couleur du post-it')).toBeVisible();
+    await expect(border).toHaveCount(0);
+    // Une autre version prend le relais : les réglages arrivent sans recharger la page.
+    board.switchServer({ v13Styles: true });
+    await expect(border).toBeVisible({ timeout: 20_000 });
+    const lost = board.loseNextReply();
+    await border.click();
+    await expect.poll(() => lost.status).toBe(200);
+    board.switchServer({ v13Styles: false });
+    await expect(border).toHaveCount(0, { timeout: 20_000 });
+    // La reprise part seule avec la nouvelle liaison, identique : le serveur reconnaît le geste déjà enregistré.
+    await expect.poll(() => writes.length).toBe(2);
+    await expect(button(guest, 'Réessayer l’enregistrement')).toHaveCount(0);
+    expect(new Set(writes.map(command => JSON.stringify(command))).size).toBe(1);
+    expect((await board.scene()).revision).toBe(lost.data.revision);
+    expect((await note(source.id)).strokeWidth).toBe(2);
+    await stage.canvas.press('Control+z');
+    await expect.poll(() => note(source.id)).toEqual(source);
+    await stage.canvas.press('Control+Shift+z');
+    await expect.poll(async () => (await note(source.id)).strokeWidth).toBe(2);
+  });
+});
