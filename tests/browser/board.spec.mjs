@@ -307,7 +307,8 @@ test('finds accented board text, centers the object and opens its link for a vie
   await expect(search).toBeFocused();
   await search.fill('echeance');
   await search.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Propriétés' })).toBeFocused();
+  await expect(page.getByRole('navigation', { name: 'Résultats de recherche' })).toContainText('Résultat 1 sur 1');
+  await expect(search).toBeFocused();
   await showObjectProperties(page, 'Disposition et position');
   const position = page.getByRole('spinbutton', { name: 'Position horizontale' });
   await expect(position).toHaveValue('12000');
@@ -394,9 +395,10 @@ test('a reader steps through outline matches with arrow keys and buttons across 
     await search.fill('introuvable');
     await expect(results).toHaveCount(0);
     await expect(reader.getByText('Aucun objet correspondant.')).toBeVisible();
-    const selectResults = reader.getByRole('button', { name: 'Sélectionner les résultats', exact: true });
-    await expect(selectResults).toHaveCount(0);
+    const selectResults = reader.getByRole('button', { name: 'Tout sélectionner', exact: true });
+    await expect(selectResults).toBeDisabled();
     await search.fill('echeance');
+    await expect(selectResults).toBeEnabled();
     await selectResults.press('Enter');
     await expect(selectResults).toBeFocused();
     await showSelectionProperties(reader);
@@ -433,9 +435,9 @@ test('selects matching objects across outline pages and packs them only after a 
   await expect(page.locator('#connection-status')).toHaveText('En direct');
   await page.keyboard.press('Control+f');
   const search = page.getByRole('searchbox', { name: 'Rechercher un objet' });
-  const selectResults = page.getByRole('button', { name: 'Sélectionner les résultats', exact: true });
+  const selectResults = page.getByRole('button', { name: 'Tout sélectionner', exact: true });
   await expect(search).toBeFocused();
-  await expect(selectResults).toHaveCount(0);
+  await expect(selectResults).toBeDisabled();
   await search.fill('revue');
   await expect(page.getByRole('navigation', { name: 'Pages des objets' })).toContainText('Page 1 / 2');
   await expect(page.getByRole('navigation', { name: 'Résultats de recherche' })).toContainText('52 résultats');
@@ -543,8 +545,7 @@ test('copies connected objects between boards and tracks a group as a single und
   await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, target)).length).toBe(3);
   // The server acknowledges the redo independently of the visible client projection.
-  await openBoardSearch(page);
-  await expect(page.locator('.outline-count')).toHaveText('3 éléments');
+  await expect((await openBoardSearch(page)).getByText('3 éléments', { exact: true })).toBeVisible();
   await canvas.press('Control+a');
   await showSelectionProperties(page);
   await expect(page.getByText('3 objets', { exact: true })).toBeVisible();

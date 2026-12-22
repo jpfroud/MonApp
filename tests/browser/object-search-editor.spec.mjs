@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, searchChoice } from './support.mjs';
 
 test('a reader filters native text and shapes by their effective last editor', async ({ browser, page, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -38,28 +38,36 @@ test('a reader filters native text and shapes by their effective last editor', a
     await reader.bringToFront();
     await reader.getByTestId('board-canvas').press('ControlOrMeta+f');
     const panel = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
-    await panel.getByRole('button', { name: 'Filtres', exact: true }).click();
-    const editor = panel.getByRole('combobox', { name: 'Dernier \u00e9diteur', exact: true });
-    const type = panel.getByRole('combobox', { name: 'Type d\u2019objet' });
+    const jules = searchChoice(panel, 'Dernière modification par', 'Jules');
+    const unknown = searchChoice(panel, 'Dernière modification par', 'Attribution indisponible');
+    const type = name => searchChoice(panel, 'Type', name);
     const rows = panel.locator('.outline-list li');
-    await editor.selectOption({ label: 'Jules \u00b7 3' });
+    await expect(jules).toHaveAccessibleName('Jules, 3 objets');
+    await jules.click();
     await expect(rows).toHaveCount(3);
-    await type.selectOption('text');
-    await expect(editor.locator('option:checked')).toHaveText('Jules \u00b7 1');
+    await type('Textes').click();
+    await expect(jules).toHaveAccessibleName('Jules, 1 objet');
+    await expect(jules).toHaveAttribute('aria-pressed', 'true');
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText('Paragraphe revise');
-    await editor.selectOption({ label: 'Attribution indisponible \u00b7 1' });
+    await expect(unknown).toHaveAccessibleName('Attribution indisponible, 1 objet');
+    await unknown.click();
     await expect(rows).toContainText(imported.text);
-    await type.selectOption('ellipse');
+    // Rectangles et ellipses forment une seule famille.
+    await type('Formes').click();
+    await expect(rows).toHaveCount(1);
     await expect(rows).toContainText(ellipse.text);
+    await expect(jules).toHaveAccessibleName('Jules, 1 objet');
     await update(ellipse, { stroke: '#112233' });
     await expect(rows).toHaveCount(0);
-    await editor.selectOption({ label: 'Jules \u00b7 1' });
-    await expect(rows).toContainText(ellipse.text);
-    await type.selectOption('rect');
-    await expect(editor.locator('option:checked')).toHaveText('Jules \u00b7 1');
-    await expect(rows).toContainText(rectangle.text);
-    await type.selectOption('sticky');
+    await expect(unknown).toHaveAccessibleName('Attribution indisponible, 0 objet');
+    await expect(jules).toHaveAccessibleName('Jules, 2 objets');
+    await jules.click();
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: ellipse.text })).toHaveCount(1);
+    await expect(rows.filter({ hasText: rectangle.text })).toHaveCount(1);
+    await type('Post-it').click();
+    await expect(rows).toHaveCount(1);
     await expect(rows).toContainText('Note revisee');
   } finally {
     await Promise.all(sockets.map(socket => socket.close()));

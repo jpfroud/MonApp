@@ -304,7 +304,8 @@ test('compact Plan keeps the assigned camera scope when a result lies outside it
     const plan = editor.getByRole('complementary', { name: 'Rechercher', exact: true });
     const search = plan.getByRole('searchbox', { name: 'Rechercher un objet' });
     await search.fill('zone');
-    await expect(button(plan, 'Sélectionner les résultats')).toHaveCount(0);
+    await expect(button(plan, 'Tout sélectionner')).toBeDisabled();
+    await expect(plan.getByRole('navigation', { name: 'Résultats de recherche' })).toHaveCount(0);
     await search.clear();
     const outgoing = wire.views.length;
     await button(plan, `Afficher ${outside.text} sur le canevas`).click();

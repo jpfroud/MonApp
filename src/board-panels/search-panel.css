@@ -67,10 +67,7 @@
 .search-family .outline-reveal { font-size: 13px; font-weight: 620; }
 
 @media (max-width: 839px), (pointer: coarse) {
-  .search-field input, .search-replace > input, .search-find { font-size: 16px; }
-}
-@media (pointer: coarse) {
-  .search-field input, .search-replace > input, .search-find { height: 44px; }
+  .search-field input, .search-replace > input, .search-find { height: 44px; font-size: 16px; }
   .search-field .icon-button { width: 40px; height: 44px; }
   .search-results .icon-button, .search-family .outline-pages .icon-button { width: 44px; height: 44px; }
   .search-results, .search-actions button, .search-choices--pills button, .search-clear, .search-more { min-height: 44px; }
