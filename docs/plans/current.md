@@ -1,4 +1,12 @@
 # Plan actif et passage de relais
+## 22 décembre 2026 · Lot 10 livré, lots 02 et 05 en cours
+
+**Lot 10 (`b3eadb1`).** Accueil : recherche centrale, colonne de gauche, salons, tuiles avec aperçu. Session parente : écrans regardés à 1440 et 390 px, `home`, `library-card-actions`, `board-library-organization` et `library-search` rejoués, 12 scénarios réussis.
+
+**À valider par une personne.** La liste des tableaux nomme le dernier auteur (`revisionAuthor`, `server/store.mjs`). Elle le tait pour une manche anonyme ; la revue de sécurité (T23) doit le confirmer.
+
+**Question ouverte au propriétaire.** Ajouter « Quitter le tableau », qui demande une commande de droits nouvelle.
+
 ## 22 décembre 2026 · Lot 03 livré, lots 02 et 10 en cours
 
 **Lot 03 (`37266cf`).** Tableaux, légendes, disposition des zones, étiquettes, couleurs, « Actions (Ctrl+/) ». Session parente : construction et 10 fichiers de parcours, 52 scénarios réussis. Les échecs des copies liées signalés dans la [fiche](../../specs/018-experience-mural/lots/03-objets.md) existaient avant le lot (`aa4fe3b`) et sont adaptés.
