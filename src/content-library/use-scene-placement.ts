@@ -18,19 +18,19 @@ type Attempt<History, Selection> = PlacedScene & {
 };
 
 const texts = {
-  place: { sending: 'Pose du contenu…', offline: 'La pose attend le retour de la connexion.', private: 'La pose attend la fin de la manche privée.',
+  place: { sending: 'Pose du contenu…', offline: 'La pose attend le retour de la connexion.', private: 'La pose attend la fin du mode privé.',
     unanswered: 'Le serveur n’a pas confirmé la pose.', dropped: 'Pose abandonnée. Si le contenu apparaît quand même, supprimez-le du tableau.' },
-  undo: { sending: 'Retrait du contenu…', offline: 'Le retrait attend le retour de la connexion.', private: 'Le retrait attend la fin de la manche privée.',
+  undo: { sending: 'Retrait du contenu…', offline: 'Le retrait attend le retour de la connexion.', private: 'Le retrait attend la fin du mode privé.',
     unanswered: 'Le serveur n’a pas confirmé le retrait.', dropped: 'Retrait abandonné.' },
 };
 const refusals = {
   ready: 'Rouvrez le tableau pour poser ou retirer ce contenu.',
   offline: 'Attendez le retour de la connexion pour poser ou retirer un contenu.',
-  private: 'Attendez la fin de la manche privée pour poser ou retirer un contenu.',
+  private: 'Attendez la fin du mode privé pour poser ou retirer un contenu.',
   revoked: 'Vous ne pouvez plus modifier ce tableau.',
 };
 const actionOf = ({ previousId }: { previousId?: string }) => previousId ? 'undo' : 'place';
-/** Refus qui passeront : session à rouvrir, trop d’envois, manche privée. Le geste reste alors dans l’historique. */
+/** Refus qui passeront : session à rouvrir, trop d’envois, mode privé. Le geste reste alors dans l’historique. */
 const passing = ({ status, code }: ApiError) => status === 401 || status === 429 || code === 'scene_placement_private_round';
 
 /**

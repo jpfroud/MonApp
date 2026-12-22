@@ -50,10 +50,13 @@ export function fullContent() {
   const table = make('table', { x: 0, y: 900, w: 520, h: 180,
     text: serializeTableText(applyTableFormulas([['Tâche', 'Jours', 'Double', 'Fin'], ['Cadrer', '3', '', '2026-12-04'], ['Livrer', '5', '', '2026-12-18']], columns)) });
   const plainTable = make('table', { x: 600, y: 900, w: 320, h: 120, text: serializeTableText([['A', 'B'], ['1', '2']]) });
+  // Titre sur les deux colonnes et fond jaune sous « 1 », rangés comme src/table-style.ts.
+  const mergedTable = make('table', { x: 960, y: 900, w: 320, h: 120, text: serializeTableText([['Bilan', ''], ['1', '2']]),
+    points: [{ x: 0, y: -102 }, { x: 100 * 256 + 255, y: 0xffe08a }] });
   const rowLayout = { ids: [randomUUID(), randomUUID()], edges: [] };
   return {
     objects: [zone, inner, sketched, tagged, image, title, shape, ellipse, connector, drawing, root, branch, leaf, first, next, dependency, mirror,
-      code, screen, accepted, other, box, box2, button, grid, ...cells, table, plainTable],
+      code, screen, accepted, other, box, box2, button, grid, ...cells, table, plainTable, mergedTable],
     textFormats: [
       { objectId: title.id, format: { version: 1, label: { basis: title.text, runs: [{ start: 0, end: 4, bold: true, link: 'https://exemple.test/plan' }] } } },
       { objectId: tagged.id, format: { version: 1, label: { basis: tagged.text, runs: [{ start: 0, end: 7, color: '#803090', italic: true }] } } },

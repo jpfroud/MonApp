@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { serializeTableText } from '../../server/table-text.mjs';
 import { fullContent } from '../product/portable-content.mjs';
 import { chooseContextCommand, contextCommand, createBoardByApi, expectBoardFocused, grantByApi, openAtStartView,
   redoReady, registerByApi, undoReady } from './support.mjs';
@@ -74,6 +75,18 @@ async function addFrom(page, { x, y }) {
   await expect(naming(page)).toBeVisible();
   return naming(page).getByLabel('Nom du contenu');
 }
+/** Part de cette couleur dans une image. */
+const share = (image, color) => image.evaluate(async (element, [red, green, blue]) => {
+  await element.decode();
+  const context = Object.assign(document.createElement('canvas'), { width: element.naturalWidth, height: element.naturalHeight }).getContext('2d');
+  context.drawImage(element, 0, 0);
+  const pixels = context.getImageData(0, 0, element.naturalWidth, element.naturalHeight).data;
+  let found = 0;
+  for (let index = 0; index < pixels.length; index += 4) {
+    if (Math.abs(pixels[index] - red) + Math.abs(pixels[index + 1] - green) + Math.abs(pixels[index + 2] - blue) < 24 && pixels[index + 3] > 250) found += 4;
+  }
+  return found / pixels.length;
+}, color);
 const middle = ({ x, y, w, h }) => ({ x: Math.round(x + w / 2), y: Math.round(y + h / 2) });
 
 /** Le même contenu sous des identifiants et à une place quelconques : il ne reste que ce que la personne voit et relie. */
@@ -122,20 +135,8 @@ test('un clic droit enregistre l’objet sous son premier texte, et la biblioth�
   const drawing = tile(page, 'Parcours client').locator('img');
   await expect(drawing).toBeVisible();
   // Le dessin est celui du post-it jaune et de son étiquette bleue, pas une image générique.
-  expect(await drawing.evaluate(async image => {
-    await image.decode();
-    const context = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight }).getContext('2d');
-    context.drawImage(image, 0, 0);
-    const pixels = context.getImageData(0, 0, image.naturalWidth, image.naturalHeight).data;
-    let yellow = 0;
-    let blue = 0;
-    for (let index = 0; index < pixels.length; index += 4) {
-      const [r, g, b, a] = pixels.subarray(index, index + 4);
-      if (r > 245 && g > 230 && b < 190 && a > 250) yellow += 4;
-      if (Math.abs(r - 0x22) + Math.abs(g - 0x66) + Math.abs(b - 0xcc) < 24) blue += 4;
-    }
-    return [yellow / pixels.length > .3, blue / pixels.length > .005];
-  })).toEqual([true, true]);
+  expect(await share(drawing, [0xff, 0xf2, 0xa8])).toBeGreaterThan(0.3);
+  expect(await share(drawing, [0x22, 0x66, 0xcc])).toBeGreaterThan(0.005);
   expect(await kept(page)).toMatchObject([{ name: 'Parcours client', objects: 1 }]);
 });
 
@@ -273,6 +274,133 @@ test('un schéma de quarante formes et trois photos lourdes se pose, se retire e
   await expect.poll(count).toBe(objects.length);
 });
 
+test('des gestes annulés ne retiennent pas un contenu posé', async ({ page }) => {
+  await registerByApi(page, 'Anne Contenu');
+  const id = await createBoardByApi(page, 'Arrivée');
+  const make = (type, more) => ({ id: randomUUID(), type, ...more });
+  const [from, to] = [220, 460].map((x, index) => make('rect', { x, y: 0, w: 120, h: 80, text: `Étape ${index + 1}` }));
+  await keep(page, id, 'Fiche', { objects: [note('Note', { x: 0, y: 0, w: 140, h: 140 }), from, to,
+    make('connector', { x: 340, y: 40, w: 120, h: 0, fromId: from.id, toId: to.id }), make('text', { x: 220, y: 140, w: 200, h: 40, text: 'Titre' }),
+    make('table', { x: 0, y: 220, w: 320, h: 120, text: serializeTableText([['A', 'B'], ['1', '2']]) })] });
+  const at = await open(page, id);
+  await openLibrary(page);
+  await tile(page, 'Fiche').click();
+  await expect.poll(async () => (await objectsOf(page, id)).length).toBe(6);
+  await page.keyboard.press('Escape');
+
+  const revision = async () => (await (await page.request.get(boardPath(id))).json()).revision;
+  /** Place à l’écran d’un point de l’objet de ce texte ou de ce type, en part de sa largeur et de sa hauteur. */
+  const spot = async (name, across = 0.5, down = 0.5) => {
+    const { x, y, w, h } = (await objectsOf(page, id)).find(({ type, text }) => type === name || text === name);
+    return at(Math.round(x + w * across), Math.round(y + h * down));
+  };
+  const click = async (...target) => { const { x, y } = await spot(...target); await page.mouse.click(x, y); };
+  const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  const command = async (text, name) => {
+    const { x, y } = await spot(text);
+    await page.mouse.click(x, y, { button: 'right' });
+    await chooseContextCommand(selectionMenu(page), name);
+  };
+  const type = async (editor, target, text) => {
+    const { x, y } = await spot(...target);
+    if (editor === 'table-cell-editor') await page.mouse.click(x, y);
+    else await page.mouse.dblclick(x, y);
+    await expect(page.getByTestId(editor)).toBeFocused();
+    await page.keyboard.type(text);
+    await page.keyboard.press('Escape');
+  };
+  const gestures = {
+    couleur: async () => { await click('Note'); await button(bar, 'Couleur du post-it').click(); await button(bar, 'Appliquer la couleur Menthe').click(); },
+    'premier plan': () => command('Étape 1', 'Mettre au premier plan'),
+    'forme reliée déplacée': async () => {
+      // Le bout de la liaison occupe le centre de la forme.
+      const { x, y } = await spot('Étape 1', 0.2, 0.8);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 20, y - 90, { steps: 6 });
+      await page.mouse.up();
+    },
+    gras: async () => { await click('Titre'); await button(bar, 'Gras').click(); },
+    'texte modifié': () => type('canvas-text-editor', ['Note'], 'Autre'),
+    'cellule modifiée': () => type('table-cell-editor', ['table', 0.25, 0.75], '9'),
+    verrou: () => command('Étape 2', 'Verrouiller'),
+  };
+  for (const [name, gesture] of Object.entries(gestures)) await test.step(name, async () => {
+    const before = await revision();
+    await gesture();
+    await expect.poll(revision).toBeGreaterThan(before);
+    await undoReady(page);
+    const changed = await revision();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+z');
+    await expect.poll(revision).toBeGreaterThan(changed);
+    await undoReady(page);
+  });
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => objectsOf(page, id)).toEqual([]);
+});
+
+test('un fond de texte est gardé, posé et retiré avec son texte', async ({ page }) => {
+  await registerByApi(page, 'Anne Contenu');
+  const id = await createBoardByApi(page, 'Origine');
+  const text = { id: randomUUID(), type: 'text', x: 0, y: 0, w: 220, h: 44, text: 'Titre surligné' };
+  await keep(page, id, 'Surligné', { objects: [text], textBackgrounds: [{ objectId: text.id, color: '#ffe08a' }] });
+  await open(page, id);
+  await openLibrary(page);
+  const drawing = tile(page, 'Surligné').locator('img');
+  await expect(drawing).toBeVisible();
+  expect(await share(drawing, [0xff, 0xe0, 0x8a])).toBeGreaterThan(0.05);
+  await tile(page, 'Surligné').click();
+  await expect.poll(() => textsOf(page, id)).toEqual(['Titre surligné']);
+  const [placed] = await objectsOf(page, id);
+  // Le fond posé se relit sur le tableau : l’enregistrer de nouveau le retrouve.
+  const field = await addAll(page);
+  await field.fill('Copie');
+  await page.keyboard.press('Enter');
+  await expect(naming(page)).toHaveCount(0);
+  const [copy] = await kept(page);
+  const { scene } = await (await page.request.get(`/api/content-library/${copy.id}`, { headers: await headersOf(page) })).json();
+  expect(scene.textBackgrounds).toEqual([{ objectId: placed.id, color: '#ffe08a' }]);
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => objectsOf(page, id)).toEqual([]);
+});
+
+test('rétablir des cartes liées puis le geste suivant agit sur les cartes revenues', async ({ page }) => {
+  await registerByApi(page, 'Anne Contenu');
+  const id = await createBoardByApi(page, 'Arrivée');
+  const card = (text, x) => ({ id: randomUUID(), type: 'card', x, y: 0, w: 220, h: 120, text, cardStatus: 'todo' });
+  const [first, next] = [card('Cadrer', 0), card('Livrer', 300)];
+  await keep(page, id, 'Plan', { objects: [first, next, { id: randomUUID(), type: 'connector', x: 220, y: 60, w: 80, h: 0, fromId: first.id, toId: next.id, cardDependency: true }] });
+  const at = await open(page, id);
+  await openLibrary(page);
+  await tile(page, 'Plan').click();
+  const find = async text => (await objectsOf(page, id)).find(object => object.text === text);
+  await expect.poll(() => find('Livrer')).toBeTruthy();
+  await page.keyboard.press('Escape');
+  const start = await find('Livrer');
+  // Le bout de la dépendance occupe le centre de la carte.
+  const point = at(Math.round(start.x + 40), Math.round(start.y + 95));
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 40, point.y + 160, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await find('Livrer')).y).toBeGreaterThan(start.y + 100);
+  const moved = await find('Livrer');
+  const step = async (keys, ready, settled) => {
+    await ready(page);
+    await page.keyboard.press(keys);
+    await expect.poll(settled).toBe(true);
+  };
+  await step('Control+z', undoReady, async () => (await find('Livrer')).y === start.y);
+  await step('Control+z', undoReady, async () => !await find('Livrer'));
+  await step('Control+Shift+z', redoReady, async () => Boolean(await find('Livrer')));
+  const again = await find('Livrer');
+  expect(again.id).not.toBe(start.id);
+  await step('Control+Shift+z', redoReady, async () => (await find('Livrer')).y === moved.y);
+  expect(await find('Livrer')).toMatchObject({ id: again.id, x: moved.x });
+});
+
 test('chercher, renommer et retirer un contenu', async ({ page }) => {
   await registerByApi(page, 'Anne Contenu');
   const id = await createBoardByApi(page, 'Origine');
@@ -301,6 +429,11 @@ test('chercher, renommer et retirer un contenu', async ({ page }) => {
   await page.keyboard.press('Enter');
   await expect(tiles(page)).toHaveText(['Rétrospective', 'Carte d’empathie', 'Fiche persona']);
   await expect(tile(page, 'Fiche persona')).toBeFocused();
+  const spoken = panel(page).getByRole('status');
+  await expect(spoken).toHaveText('Contenu renommé « Fiche persona ».');
+  await search.fill('persona');
+  await expect(spoken).toHaveText('1 résultat');
+  await search.fill('');
 
   await choose('Carte d’empathie', 'Retirer de la bibliothèque');
   const warning = page.getByRole('dialog', { name: 'Retirer « Carte d’empathie » ?', exact: true });
@@ -445,7 +578,8 @@ test.describe('quand le réseau tombe', () => {
     await openLibrary(page);
     await expect(panel(page).getByRole('alert')).toBeVisible();
     down = false;
-    await button(panel(page), 'Réessayer').click();
+    await button(panel(page), 'Réessayer').press('Enter');
+    await expect(panel(page)).toBeFocused();
     await expect(tiles(page)).toHaveText(['Persona']);
     await expect(panel(page).getByRole('alert')).toHaveCount(0);
   });
@@ -456,9 +590,15 @@ test.describe('quand le réseau tombe', () => {
     const at = await open(page, id);
     const requests = [];
     let losses = 1;
+    let busy = 1;
     await page.route(url => /^\/api\/(?:content-library\/|boards\/[^/]+\/scene-placements$)/u.test(url.pathname), async route => {
       const request = route.request();
       if (request.method() === 'GET') return route.continue();
+      if (request.method() === 'PATCH' && busy > 0) {
+        busy -= 1;
+        requests.push(['PATCH', 429]);
+        return route.fulfill({ status: 429, json: { code: 'rate_limited', message: 'Trop de demandes. Réessayez dans un instant.' } });
+      }
       const response = await route.fetch();
       requests.push([request.method(), response.status()]);
       if (losses > 0) { losses -= 1; return route.abort(); }
@@ -470,38 +610,197 @@ test.describe('quand le réseau tombe', () => {
     // Changer d’avis sur le nom entre deux essais ne crée pas un second contenu.
     await naming(page).getByLabel('Nom du contenu').fill('Une fois');
     await page.keyboard.press('Enter');
+    await expect(naming(page).getByRole('alert')).toHaveText('Trop de demandes. Réessayez dans un instant.');
+    await page.keyboard.press('Enter');
     await expect(naming(page)).toHaveCount(0);
-    expect(requests).toEqual([['PUT', 201], ['PUT', 200], ['PATCH', 200]]);
+    expect(requests.splice(0)).toEqual([['PUT', 201], ['PUT', 200], ['PATCH', 429], ['PUT', 200], ['PATCH', 200]]);
     expect(await kept(page)).toMatchObject([{ name: 'Une fois' }]);
 
     losses = 1;
     await openLibrary(page);
     await tile(page, 'Une fois').click();
-    await expect.poll(() => requests.slice(3)).toEqual([['POST', 201], ['POST', 200]]);
+    await expect.poll(() => requests).toEqual([['POST', 201], ['POST', 200]]);
     await undoReady(page);
     expect(await textsOf(page, id)).toEqual(['Une seule fois', 'Une seule fois']);
+    // Le retrait suit la même règle, et se rétablit ensuite.
+    losses = 1;
     await page.keyboard.press('Control+z');
-    await expect.poll(() => textsOf(page, id)).toEqual(['Une seule fois']);
+    await expect.poll(() => requests.slice(2)).toEqual([['POST', 201], ['POST', 200]]);
+    await redoReady(page);
+    expect(await textsOf(page, id)).toEqual(['Une seule fois']);
+    await page.keyboard.press('Control+Shift+z');
+    await expect.poll(() => textsOf(page, id)).toEqual(['Une seule fois', 'Une seule fois']);
   });
 
-  test('une pose sans réseau attend, puis arrive une fois', async ({ page }) => {
+  /** Coupe et rend les envois de pose, et la liaison en direct avec eux si on le demande. */
+  async function network(page, snapshot = message => message) {
+    const state = { down: false, sockets: [], cut() { state.down = true; state.sockets.splice(0).forEach(socket => socket.close({ code: 1012 })); } };
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), client => {
+      if (state.down) { client.close({ code: 1012 }); return; }
+      const server = client.connectToServer();
+      server.onMessage(message => client.send(snapshot(String(message))));
+      state.sockets.push(client);
+    });
+    await page.route(url => url.pathname.endsWith('/scene-placements'), route => state.down ? route.abort() : route.continue());
+    return state;
+  }
+  const leaves = page => page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  const waiting = (page, text) => page.getByRole('status').filter({ hasText: text });
+  const unanswered = 'Le serveur n’a pas confirmé la pose.';
+
+  test('une pose sans réponse se reprend ou s’abandonne, et retient la page', async ({ page }) => {
     await registerByApi(page, 'Anne Contenu');
     const id = await createBoardByApi(page, 'Arrivée');
-    await keep(page, id, 'Persona', { objects: [note('Persona')] });
+    for (const name of ['Premier', 'Second']) await keep(page, id, name, { objects: [note(name)] });
     await open(page, id);
-    let down = true;
-    await page.route(url => url.pathname.endsWith('/scene-placements'), route => down ? route.abort() : route.continue());
-    await openLibrary(page);
-    await tile(page, 'Persona').click();
-    await expect(page.getByText('La pose attend le retour de la connexion.', { exact: true })).toBeVisible();
+    const link = await network(page);
+    link.down = true;
+    const place = async name => { await openLibrary(page); await tile(page, name).click(); };
+    await place('Premier');
+    await expect(waiting(page, unanswered)).toBeVisible();
     expect(await objectsOf(page, id)).toEqual([]);
-    down = false;
+    expect(await leaves(page)).toBe(false);
+    link.down = false;
     await button(page, 'Réessayer').click();
-    await expect.poll(() => textsOf(page, id)).toEqual(['Persona']);
-    await expect(page.getByText('La pose attend le retour de la connexion.', { exact: true })).toHaveCount(0);
+    await expect.poll(() => textsOf(page, id)).toEqual(['Premier']);
+    await expect(waiting(page, unanswered)).toHaveCount(0);
+    await expect.poll(() => leaves(page)).toBe(true);
+
+    link.down = true;
+    await place('Second');
+    await expect(waiting(page, unanswered)).toBeVisible();
+    await button(page, 'Abandonner').click();
+    await expect(button(page, 'Réessayer')).toHaveCount(0);
+    await expect(waiting(page, 'Pose abandonnée.')).toBeVisible();
+    expect(await leaves(page)).toBe(true);
+    link.down = false;
+    // L’historique n’est plus retenu : l’étape d’avant s’annule.
     await undoReady(page);
     await page.keyboard.press('Control+z');
     await expect.poll(() => objectsOf(page, id)).toEqual([]);
+
+    // Un retrait abandonné laisse le contenu en place et quitte l’historique.
+    await redoReady(page);
+    await page.keyboard.press('Control+Shift+z');
+    await expect.poll(() => textsOf(page, id)).toEqual(['Premier']);
+    await undoReady(page);
+    link.down = true;
+    await page.keyboard.press('Control+z');
+    await expect(waiting(page, 'Le serveur n’a pas confirmé le retrait.')).toBeVisible();
+    await button(page, 'Abandonner').click();
+    await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
+    expect(await textsOf(page, id)).toEqual(['Premier']);
+  });
+
+  test('une pose coupée en route repart seule au retour de la liaison', async ({ page }) => {
+    await registerByApi(page, 'Anne Contenu');
+    const id = await createBoardByApi(page, 'Arrivée');
+    await keep(page, id, 'Persona', { objects: [note('Persona')] });
+    const link = await network(page);
+    await open(page, id);
+    await openLibrary(page);
+    link.down = true;
+    await tile(page, 'Persona').click();
+    await expect(waiting(page, unanswered)).toBeVisible();
+    link.cut();
+    await expect(waiting(page, 'La pose attend le retour de la connexion.')).toBeVisible();
+    await expect(button(page, 'Réessayer')).toHaveCount(0);
+    link.down = false;
+    await expect.poll(() => textsOf(page, id), { timeout: 20_000 }).toEqual(['Persona']);
+    await expect(waiting(page, 'La pose attend')).toHaveCount(0);
+    await undoReady(page);
+    await page.keyboard.press('Control+z');
+    await expect.poll(() => objectsOf(page, id)).toEqual([]);
+  });
+
+  test('revenu sur un serveur sans bibliothèque, l’historique oublie les poses', async ({ page }) => {
+    await registerByApi(page, 'Anne Contenu');
+    const id = await createBoardByApi(page, 'Arrivée');
+    await keep(page, id, 'Persona', { objects: [note('Persona')] });
+    let old = false;
+    const link = await network(page, message => old ? message.replace('"contentLibrary":true', '"contentLibrary":false') : message);
+    await open(page, id);
+    await openLibrary(page);
+    await tile(page, 'Persona').click();
+    await undoReady(page);
+    old = true;
+    link.cut();
+    link.down = false;
+    await expect(button(toolbar(page), 'Bibliothèque de contenu')).toHaveCount(0, { timeout: 20_000 });
+    await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
+    expect(await textsOf(page, id)).toEqual(['Persona']);
+  });
+
+  test('un clic avant la lecture du contenu l’attend ; un refus passager garde la liste', async ({ page }) => {
+    await registerByApi(page, 'Anne Contenu');
+    const id = await createBoardByApi(page, 'Arrivée');
+    await keep(page, id, 'Persona', { objects: [note('Persona')] });
+    const reading = Promise.withResolvers();
+    let refusal;
+    await page.route(url => /^\/api\/content-library\/./u.test(url.pathname), async route => {
+      await reading.promise;
+      if (refusal) await route.fulfill({ status: 403, json: refusal });
+      else await route.continue();
+    });
+    await open(page, id);
+    await openLibrary(page);
+    await tile(page, 'Persona').click();
+    await expect(tile(page, 'Persona')).toHaveAttribute('aria-busy', 'true');
+    await expect(panel(page).getByRole('status')).toHaveText('Lecture du contenu…');
+    expect(await objectsOf(page, id)).toEqual([]);
+    reading.resolve();
+    await expect.poll(() => textsOf(page, id)).toEqual(['Persona']);
+
+    // Le compte a changé dans un autre onglet : ce contenu existe toujours, il n’est que refusé.
+    await keep(page, id, 'Jamais lu', { objects: [note('Jamais lu')] });
+    refusal = { code: 'library_account_changed', message: 'Le compte actif a changé. Rouvrez la bibliothèque avec ce compte.' };
+    await openLibrary(page);
+    await tile(page, 'Jamais lu').click();
+    await expect(panel(page).getByRole('alert')).toHaveText(refusal.message);
+    await expect(tiles(page)).toHaveText(['Jamais lu', 'Persona']);
+  });
+
+  test('le mode privé retient une pose et masque la bibliothèque ; des droits retirés l’effacent', async ({ page, browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+    try {
+      const member = await context.newPage();
+      const [, email] = await Promise.all([registerByApi(page, 'Anne Contenu'), registerByApi(member, 'Mia Membre')]);
+      await keep(member, await createBoardByApi(member, 'Origine'), 'Persona', { objects: [note('Persona')] });
+      const id = await boardWith(page, 'Atelier', [note('Commun', { x: -500 })]);
+      await grantByApi(page, id, email, 'editor');
+      const link = await network(member);
+      await join(member, id);
+      const place = async () => { await openLibrary(member); await tile(member, 'Persona').click(); await expect(waiting(member, unanswered)).toBeVisible(); };
+      link.down = true;
+      await place();
+      const round = async data => {
+        const response = await page.request.post(`${boardPath(id)}/private-workshop`, { headers: await headersOf(page), data });
+        expect(response.status(), await response.text()).toBe(200);
+        return (await response.json()).round;
+      };
+      const { id: roundId } = await round({ action: 'start', anonymous: true, allowOthersToClose: false });
+      await expect(waiting(member, 'La pose attend la fin du mode privé.')).toBeVisible();
+      await expect(button(toolbar(member), 'Bibliothèque de contenu')).toHaveCount(0);
+      await canvas(member).focus();
+      await member.keyboard.press('Control+a');
+      await member.keyboard.press('Shift+F10');
+      await expect(selectionMenu(member).or(member.getByRole('menu')).first()).toBeVisible();
+      await expect(member.getByRole('menuitem', { name: 'Ajouter à', exact: true })).toHaveCount(0);
+      await member.keyboard.press('Escape');
+      link.down = false;
+      expect(await textsOf(page, id)).toEqual(['Commun']);
+      await round({ action: 'close', roundId });
+      await expect.poll(() => textsOf(page, id)).toEqual(['Commun', 'Persona']);
+      await expect(waiting(member, 'La pose attend')).toHaveCount(0);
+
+      link.down = true;
+      await place();
+      await grantByApi(page, id, email, 'viewer');
+      await expect(waiting(member, 'Vous ne pouvez plus modifier ce tableau.')).toBeVisible();
+      await expect(button(member, 'Abandonner')).toHaveCount(0);
+      link.down = false;
+      expect(await textsOf(page, id)).toEqual(['Commun', 'Persona']);
+    } finally { await context.close(); }
   });
 });
 

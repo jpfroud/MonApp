@@ -197,7 +197,8 @@ test('l’annulation retire un contenu inchangé, même après des gestes eux-m�
 test('un geste annulé qui laisse une valeur par défaut ne retient pas le contenu', async t => {
   const f = await launch(t);
   const [first, second] = [note('Un', { opacity: 0.5 }), note('Deux', { x: 200 })];
-  const own = await placed(f, [first, second]);
+  const text = { id: randomUUID(), type: 'text', x: 0, y: 300, w: 200, h: 40, text: 'Titre' };
+  const own = await placed(f, [first, second, text]);
   const undo = fields => own.undo(own.id, randomUUID(), [{ objectId: first.id, fields }]);
   // La page écrit ces valeurs en annulant une mise au premier plan et une couleur de texte.
   assert.equal((await own.change({ kind: 'update', objectId: first.id, patch: { layer: 0, textColor: '#202020' } })).type, 'op');
@@ -208,6 +209,10 @@ test('un geste annulé qui laisse une valeur par défaut ne retient pas le conte
   assert.equal((await own.change({ kind: 'update', objectId: first.id, patch: { opacity: 1 } })).type, 'op');
   denied(await undo({ layer: 0, textColor: '#202020', opacity: 1 }), 409, 'scene_placement_changed');
   assert.equal((await own.change({ kind: 'update', objectId: first.id, patch: { opacity: 0.5 } })).type, 'op');
+  // La page réajuste la hauteur d’un texte à chaque mise en forme ; sa largeur, elle, est choisie.
+  assert.equal((await own.change({ kind: 'update', objectId: text.id, patch: { h: 35, w: 180 } })).type, 'op');
+  denied(await undo({ layer: 0, textColor: '#202020' }), 409, 'scene_placement_changed');
+  assert.equal((await own.change({ kind: 'update', objectId: text.id, patch: { w: 200 } })).type, 'op');
   assert.equal((await undo({ layer: 0, textColor: '#202020' })).status, 201);
   assert.deepEqual(await texts(f), []);
   for (const restored of [{}, [null], [{ objectId: first.id }], [{ objectId: first.id, fields: [] }], [{ objectId: first.id, fields: {}, more: 1 }],

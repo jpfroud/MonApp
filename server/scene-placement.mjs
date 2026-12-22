@@ -31,9 +31,10 @@ const same = (before, after) => blank(before) && blank(after) || typeof before =
 /**
  * Un réglage changé puis annulé revient vide, ou à sa valeur par défaut, au lieu d’absent. La page nomme ces valeurs (`restored`),
  * que seule elle connaît : elles ne comptent que pour un champ absent à la pose, et si le tableau les porte encore.
+ * La hauteur d’un texte, elle, s’ajuste toute seule à son contenu.
  */
 function unchanged(placed, current, restored = {}) {
-  return Object.keys({ ...placed, ...current }).every(field => same(placed[field], current[field])
+  return Object.keys({ ...placed, ...current }).every(field => same(placed[field], current[field]) || field === 'h' && placed.type === 'text'
     || placed[field] === undefined && Object.hasOwn(restored, field) && same(restored[field], current[field]));
 }
 
@@ -221,7 +222,7 @@ export function createScenePlacements({
       return transaction(() => {
         const board = requireWriteBoard(boardId, userId, command.draftScope, principal);
         if (privateRound(boardId)) {
-          throw new RequestError(409, 'scene_placement_private_round', 'Attendez la fin de la manche privée pour poser ou retirer un contenu.');
+          throw new RequestError(409, 'scene_placement_private_round', 'Attendez la fin du mode privé pour poser ou retirer un contenu.');
         }
         return command.action === 'place' ? place(board, userId, command) : undo(board, userId, command);
       });
