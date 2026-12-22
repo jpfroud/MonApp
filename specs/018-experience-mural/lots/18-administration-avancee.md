@@ -1,6 +1,6 @@
 # Lot 18 · Administration avancée
 
-**But.** Donner à l’administration d’un espace de travail ce que Mural offre et qui manque encore : plusieurs administrateurs, comptes désactivés puis réactivés, contenus transmis au départ d’une personne, membres et invités, plusieurs espaces. L’audit des écarts (lot 17) y a ajouté le mot de passe perdu, les fichiers et les couleurs de l’entreprise. Tâche T33. Après le lot 15 ; relire aussi le lot 14, qui fait évoluer les droits et le stockage.
+**But.** Donner à l’administration d’un espace de travail ce que Mural offre et qui manque encore : plusieurs administrateurs, comptes désactivés puis réactivés, contenus transmis au départ d’une personne, membres et invités, plusieurs espaces. L’audit des écarts (lot 17) y a ajouté le mot de passe perdu, les fichiers et les couleurs de l’entreprise. Ses relectures y ont ajouté deux défauts existants, points 11 et 12. Tâche T33. Après le lot 15 ; relire aussi le lot 14, qui fait évoluer les droits et le stockage.
 
 **Accord.** Décision A-004 du [registre](../../../docs/project/decisions.md) : développer ces points dans un lot séparé, donc retirable. Cet accord ne couvre ni une migration de données réelles, ni l’activation d’un stockage nouveau sur une installation, ni un déploiement.
 
@@ -22,9 +22,12 @@
 - **Mural** : « retirer » demande d’abord qui reçoit les contenus, soi-même ou quelqu’un d’autre, puis confirme « retirer et transmettre ».
 - **Choix recommandé** : la boîte « Retirer … de l’espace ? » remplace son message de blocage par ce choix, « Devenir propriétaire de ses tableaux » coché d’avance. Tout se fait dans une transaction : tous les tableaux, archives récupérables comprises, puis le retrait ; ou rien. La boîte donne un nombre, jamais un titre, et dit que la personne choisie pourra ouvrir ces tableaux.
 - **Droits touchés** : droit nouveau et sensible. L’administration change le propriétaire d’un tableau qu’elle ne peut pas ouvrir. À faire valider par le propriétaire du produit.
-- **Données** : aucune nouvelle. Étendre `transferOwnership` (`server/store.mjs`), avec sa ligne dans `board_ownership_transfers`, dont `server/board-version-capture.mjs` dépend. Journal : une ligne par tableau, avec la personne qui administre comme auteur. La personne qui reçoit est notifiée.
-- **À trancher dans le plan** : un transfert ordinaire est refusé tant que des préparations privées existent (`frame_stage_transfer_blocked`), or la personne n’est plus là pour les effacer. Recommandé : les effacer, en le disant dans la boîte.
+- **Une commande à part**, pas une extension de `transferOwnership` (`server/store.mjs`). Celle-ci exige que l’auteur possède le tableau et que la personne choisie y ait déjà accès, refuse les archives et laisse l’ancien propriétaire éditeur. Garder un de ses effets : invitations, liens visiteurs et activités du tableau sont révoqués. La boîte le dit.
+- **Données** : aucune nouvelle. **Piège** : `board_archive_dates.owner_id` doit suivre `boards.owner_id`, sinon l’archive disparaît pour tout le monde (`server/board-archive.mjs`, `server/board-retention.mjs`). Écrire une ligne par tableau dans `board_ownership_transfers`, dont `server/board-version-capture.mjs` dépend, et une dans le journal, avec trois personnes distinctes : qui administre, l’ancien propriétaire, le nouveau.
+- **Pas de notification** : les tables actuelles n’en portent que pour un commentaire ou une carte. Les tableaux apparaissent sur l’accueil de la personne choisie ; celle qui administre la prévient.
+- **À trancher dans le plan** : préparations privées, qui bloquent un transfert ordinaire (`frame_stage_transfer_blocked`) alors que la personne n’est plus là : les effacer, en le disant dans la boîte. Tour de mode privé ouvert : le laisser ouvert, le nouveau propriétaire peut le clore. Archive conservée : transmise avec sa conservation. Archive au délai dépassé : laissée à la purge.
 - **Refus à tester** : simple membre, personne extérieure, visiteur ; personne choisie hors de l’espace, désactivée, invitée, ou celle qui part ; retrait du propriétaire de l’espace ; tableau créé ou transmis entre l’ouverture de la boîte et la confirmation (409, puis relecture) ; deux retraits simultanés ; preuve d’identité absente. Les tableaux personnels et ceux des autres espaces ne bougent pas.
+- **À prouver** : 200 tableaux et archives, avec un échec au milieu : rien ne change. Après un succès : 404 partout pour l’ancien propriétaire, chaque archive restaurable par le nouveau.
 
 ## 2. Quitter un espace · au lot 36
 
@@ -41,19 +44,27 @@ La commande est au lot 36. Elle dépend du point 1 : un membre ne lit pas la lis
 ## 4. Révoquer une invitation en attente · sans donnée nouvelle
 
 - **Mural** : un onglet liste les invitations par adresse, avec « révoquer ».
-- **Choix recommandé** : un onglet « Invitations » dans Membres, avec la date d’expiration et « Révoquer ». Un lien n’est conservé que sous forme d’empreinte : montrer un identifiant dérivé, jamais l’empreinte ni le lien. Auteur et date de création sont dans le journal, pas dans la table.
+- **Choix recommandé** : un onglet « Invitations » dans Membres, avec la date d’expiration et « Révoquer ». Un lien n’est conservé que sous forme d’empreinte : montrer un identifiant dérivé, jamais l’empreinte ni le lien.
+- **Auteur et date** : la table ne les a pas, et le journal ne dit pas de quelle invitation il parle. Écrire l’identifiant dérivé dans `subject_id` à la création, à l’utilisation et à la révocation. Une invitation plus ancienne s’affiche sans auteur.
 - **Droits touchés** : ceux de qui administre l’espace.
-- **Refus à tester** : lecture ou révocation par un membre ; lien révoqué puis ouvert (404 `organization_invite_unavailable`) ; révocation et utilisation simultanées, une seule gagne ; double révocation sans erreur.
+- **Refus à tester** : lecture ou révocation par un membre ; lien révoqué puis ouvert (404 `organization_invite_unavailable`) ; révocation et utilisation simultanées, une seule gagne ; double révocation sans erreur ; identifiant d’un autre espace (404).
 
 ## 5. Plusieurs administrateurs · donnée nouvelle
 
 - **Mural** : une case dans les autorisations. Seul un administrateur en nomme un autre, et la retire de même.
-- **Choix recommandé** : garder un propriétaire unique et ajouter le rôle « Administrateur », choisi avec le crayon de la table. Il a toute la page Administration, nomme et retire d’autres administrateurs, mais ni ne retire ni ne rétrograde le propriétaire. Le propriétaire peut transmettre l’espace à un administrateur, ce qui lui permet de partir.
-- **Pourquoi pas plusieurs propriétaires** : l’index unique protège des anciennes versions du serveur, et garantit qu’il reste toujours quelqu’un.
-- **Données** : table `organization_admins (organization_id, user_id, granted_by, granted_at)`, liée à `organization_members` et effacée avec elle. Ne pas modifier la table existante.
-- **Droits touchés** : une seule fonction, « cette personne administre cet espace », remplace chaque test du rôle `owner` : `requireOrganization(…, true)`, `requireOrganizationOwnerWithSso`, `requireSpace(…, true)`, `isOwner`. Dresser la matrice complète avant de coder. **Aucun accès aux contenus** : comme le propriétaire, un administrateur n’ouvre que les tableaux où il a un rôle.
-- **Refus à tester** : un membre se nomme lui-même ; un administrateur touche au propriétaire ; droit retiré pendant une action ou page ouverte (403, la page se ferme) ; deux administrateurs changent le même réglage (conflits de version existants) ; administrateur suspendu par l’annuaire ; preuve d’identité absente ; titre d’un tableau privé visible nulle part.
-- **Journal** : nomination, retrait, transmission de l’espace.
+- **Choix recommandé** : garder un propriétaire unique et ajouter le rôle « Administrateur », choisi avec le crayon de la table. Il a la page Administration, nomme et retire d’autres administrateurs, mais ni ne retire ni ne rétrograde le propriétaire. Restent au propriétaire : lever une conservation, ouvrir l’espace aux visiteurs, transmettre l’espace.
+- **Pourquoi pas plusieurs propriétaires** : les anciennes versions du serveur comptent sur un seul propriétaire (index unique `organization_owner`). Cet index en garantit **au plus** un ; qu’il en reste un est une règle à écrire dans la transaction.
+- **Aucun accès aux contenus, à construire** : aujourd’hui, rien n’empêche qui administre de se donner un rôle dans un salon (`changeSpaceMember`, `server/organizations.mjs`). Pour un administrateur, refuser tout ce qui l’avantage lui-même (403) : rôle dans un salon, groupe dont il fait partie, contenus transmis. Il le demande à un autre administrateur, et le journal garde les deux noms.
+- **Données** : table `organization_admins (organization_id, user_id, granted_by, granted_at)`, liée à `organization_members` et effacée avec elle. Ne pas modifier la table existante. Un administrateur retiré puis réinvité revient simple membre.
+- **Droits touchés** : une seule fonction, « cette personne administre cet espace », remplace chaque test du rôle `owner`, et un test statique refuse d’en écrire un autre. Matrice complète avant de coder. Inventaire :
+  - serveur : `requireOrganization(…, true)`, `requireOrganizationOwnerWithSso`, `requireOwnedSpaceWithSso`, `requireSpace(…, true)`, `isOwner`, `requireAuditOwner` et cinq tests directs de `server/organizations.mjs` (`requireSpace`, `requireBoardSpace`, `listSpaces`, `boardPlacement`, `boardMoveDestinations`) ;
+  - à garder au propriétaire : compte des espaces possédés (20 au plus) et protection de sa ligne au retrait ;
+  - écran : `ownsOrganization`, `lostSettings`, l’en-tête d’un salon et la page (`src/App.tsx`), `SpaceMenu.tsx`, `HomeSidebar.tsx`, `CreateDialogs.tsx`, `workspace-api.ts`, `AdminMembers.tsx`.
+- **Deux personnes administrent en même temps** : les rôles dans un salon et les invitations n’ont pas de version. Envoyer le rôle affiché (`expectedRole`), et répondre 409 s’il a changé. L’en-tête `X-MonApp-Account`, facultatif au lot 15 pour quatre écritures, devient obligatoire.
+- **Transmettre l’espace** : commande nouvelle, rien ne change le propriétaire aujourd’hui. **Piège** : sous connexion obligatoire par fournisseur d’identité, un propriétaire suspendu ou non lié **empêche toute l’installation de redémarrer** (`server/organization-sso-runtime.mjs`). Vérifier dans la transaction que la personne est active, liée et sous la limite de 20 espaces, sinon 409. Demander son accord.
+- **Données et classification** montre le nom de tableaux conservés ou archivés que l’on ne peut pas ouvrir. Écrire cette exception dans la matrice, ou masquer le nom à un administrateur.
+- **Refus à tester** : un membre se nomme lui-même ; un administrateur touche au propriétaire ou s’avantage ; droit retiré pendant une action ou page ouverte (403, la page se ferme) ; administrateur suspendu par l’annuaire ; preuve d’identité absente ; redémarrage réussi après une transmission sous connexion obligatoire.
+- **Journal** : nomination, retrait, transmission de l’espace. Déclarer chaque type nouveau : un type inconnu annule toute la transaction, et un test refuse un type sans libellé.
 
 ## 6. Désactiver puis réactiver un compte · donnée nouvelle
 
@@ -61,17 +72,21 @@ La commande est au lot 36. Elle dépend du point 1 : un membre ne lit pas la lis
 - **Choix recommandé** : « Désactiver » et « Réactiver » dans ⋮ et pour plusieurs lignes cochées (50 au plus). Statut « Désactivé » et filtre dans la table. La personne voit encore l’espace dans son menu, marqué désactivé, avec « Demander la réactivation », et rien d’autre : ni salon, ni tableau, ni nom. Les demandes arrivent dans un onglet, avec « Réactiver » et « Refuser ».
 - **Portée** : cet espace seulement. Les tableaux personnels et les autres espaces restent ouverts, à la différence de la suspension par l’annuaire.
 - **Données** : table `organization_member_suspensions (organization_id, user_id, suspended_by, suspended_at, access)`. Désactiver **retire les accès des tables existantes** (espace, salons, tableaux) et les garde dans `access` pour les rendre. Une version plus ancienne du serveur voit alors une personne retirée, pas une personne active. Une seconde table garde une demande de réactivation par personne.
+- **Piège, l’invitation** : un lien encore valable rend l’accès à une personne désactivée (`redeemInvite`), aussi avec une image plus ancienne. Recommandé : un déclencheur SQL refuse d’ajouter à l’espace une personne désactivée. Il vit dans la base, donc protège quelle que soit l’image. Le serveur courant ajoute un message dédié (403).
 - **Point faible à traiter dans le plan** : les tableaux que la personne possède. Leur propriétaire reste inscrit dans `boards.owner_id` et `board_members`, donc une version plus ancienne les lui ouvrirait encore.
+- **Réactiver** ne rend que les accès dont la source existe encore : un salon supprimé ou un groupe quitté ne revient pas. Montrer la liste avant de confirmer. Garder le type membre ou invité, ne jamais rendre le rôle d’administrateur. Notes privées, demandes, favoris et clés locales ne reviennent pas : la confirmation de la désactivation le dit.
+- **Deux suspensions indépendantes** : une réactivation par l’annuaire ne lève pas celle de l’espace, ni l’inverse.
 - **Droits touchés** : la suspension de l’annuaire est testée dans une quinzaine de fichiers du serveur, et des déclencheurs SQL révoquent jetons et intégrations. Écrire une expression commune, l’appliquer partout, et un test qui échoue si un accès l’oublie. Les tableaux ouverts se ferment tout de suite, comme après un retrait. Les liens visiteurs, jetons et intégrations créés par la personne sont révoqués, et la confirmation le dit.
-- **Refus à tester** : se désactiver soi-même, désactiver le propriétaire ; compte géré par l’annuaire (commande absente et refus du serveur) ; lecture, écriture, image, export, recherche, notification et connexion en direct d’une personne désactivée ; écriture envoyée hors ligne avant la désactivation ; demande répétée ou envoyée par une personne active, retirée ou extérieure ; réactivation qui rend exactement les accès d’avant, sans rouvrir les liens révoqués.
+- **Refus à tester** : se désactiver soi-même, désactiver le propriétaire ; compte géré par l’annuaire (commande absente et refus du serveur) ; lecture, écriture, image, export, recherche, notification et connexion en direct d’une personne désactivée ; écriture envoyée hors ligne avant la désactivation ; lien d’invitation ouvert avec le code courant, l’image précédente et la connexion obligatoire ; demande répétée ou envoyée par une personne active, retirée ou extérieure ; réactivation sans rouvrir les liens révoqués.
 
 ## 7. Distinguer membres et invités · donnée nouvelle
 
 - **Mural** : le domaine de l’adresse décide. Un invité n’a que les salons où il est invité ; ⋮ le convertit en membre.
 - **Choix recommandé** : la personne qui invite choisit « membre » ou « invité ». Le domaine ne fait que préremplir ce choix : l’adresse n’étant pas vérifiée, un droit tiré du domaine s’obtiendrait en s’inscrivant avec une adresse inventée. Badge « Invité », filtre, « Convertir en membre » et « Convertir en invité ».
-- **Ce qu’un invité ne fait pas** : inviter dans un tableau, créer un lien visiteur, recevoir un tableau transmis, devenir administrateur. Ses salons fonctionnent comme aujourd’hui.
+- **Ce qu’un invité ne fait pas** : créer, dupliquer ou recevoir un tableau, inviter, créer un lien visiteur ou un jeton de lecture, lire l’adresse des autres, devenir administrateur. Aujourd’hui, un éditeur de salon fait tout cela, sauf le dernier point. **Refuser par défaut**, puis permettre commande par commande : une commande oubliée reste ainsi fermée.
 - **Données** : tables `organization_guests (organization_id, user_id, invited_by, joined_at)` et `organization_guest_invites (token_hash)`, car l’invitation doit porter son type.
-- **Refus à tester** : chacune des quatre actions ci-dessus par l’interface et par l’API ; type changé dans le lien ; invité converti pendant une action ; ancienne invitation, qui reste une invitation de membre.
+- **Conversions** : un administrateur perd d’abord son rôle. Une personne qui possède des tableaux de l’espace les transmet d’abord (point 1). Un invité qui ouvre un lien de membre reste invité.
+- **Refus à tester** : chaque action ci-dessus par l’interface et par l’API ; type changé dans le lien ; invité converti pendant une action ; ancienne invitation, qui reste une invitation de membre.
 - **À laisser de côté** : dernier accès et désactivation après inactivité. Ils demandent d’enregistrer l’activité de chaque personne, une donnée personnelle dont le propriétaire doit décider.
 
 ## 8. Mot de passe perdu ou à changer · sans donnée nouvelle
@@ -102,19 +117,34 @@ La commande est au lot 36. Elle dépend du point 1 : un membre ne lit pas la lis
 - **Droits touchés** : écriture par qui administre l’espace, lecture par toute personne qui peut écrire dans le tableau.
 - **Refus à tester** : écriture par un membre ; révision dépassée ; valeur qui n’est pas une couleur ; palette d’un autre espace lue depuis un tableau.
 
+## 11. Un journal que personne ne peut vider · défaut existant
+
+- **Aujourd’hui** : le journal garde 10 000 actions par espace, toutes ensemble. Un éditeur qui modifie en boucle les informations d’un tableau (`board.details_changed`) en chasse les retraits et les changements de rôle.
+- **Choix recommandé** : deux réserves de 10 000 actions, l’une pour les accès et l’administration, l’autre pour les contenus. Écarté : regrouper les actions répétées, car il suffit d’alterner entre deux tableaux.
+- **Piège** : la lecture des changements par programme (`changes`, `server/organization-audit.mjs`) compte sur une suite sans trou. Un trou doit répondre 409 `audit_checkpoint_changed`, jamais une suite incomplète.
+- **À tester** : 20 000 modifications de contenu après un retrait ; le retrait est toujours là, à l’écran et dans le CSV.
+
+## 12. Noms trompeurs · défaut existant
+
+- **Aujourd’hui** : un nom de personne, d’espace, de salon ou de tableau accepte des caractères de contrôle et de sens d’écriture, qui peuvent faire lire autre chose que ce qui est écrit (`requiredText`, `server/validation.mjs`). Le lot 15 isole les noms dans l’administration, sans les corriger.
+- **Choix recommandé** : refuser à l’écriture, partout, les caractères de contrôle, U+202A à U+202E et U+2066 à U+2069. La règle des descriptions (`unsafeDescriptionControls`) ne couvre pas les derniers. Les noms déjà enregistrés restent lisibles.
+- **À tester** : inscription, invitation, annuaire, import, renommage ; noms arabes et hébreux ordinaires acceptés.
+
 ## Ordre conseillé
 
 Trop pour une seule session. Trois, dans cet ordre :
 
-1. **Sans donnée nouvelle** : points 1, 4, 8 et 3. Livrables un par un, et utiles tout de suite.
+1. **Sans donnée nouvelle** : points 1, 4, 8, 11, 12 et 3. Livrables un par un, et utiles tout de suite.
 2. **Stockage, puis points 5 et 6.**
 3. **Points 7, 9 et 10.** Le moins urgent, puisque chaque salon est déjà privé.
 
 ## Stockage et bascule
 
-- En mode roulant, le serveur compare le schéma exact au démarrage : une table de plus bloque la bascule. Regrouper les tables des points 5, 6, 7, 9 et 10 dans **un seul contrat facultatif**, désactivé par défaut, sur le modèle de la palette personnelle (`docs/operations/rolling.md`) et du mécanisme retenu par le lot 14.
+- En mode roulant, le serveur compare le schéma exact au démarrage : une table de plus bloque la bascule. Regrouper les tables des points 5, 6, 7, 9 et 10 dans **un seul contrat facultatif**, désactivé par défaut, sur le modèle du mécanisme retenu par le lot 14.
+- **Ne pas copier la palette personnelle sur un point** : en mode classique, elle installe sa table au premier démarrage (`docs/operations/rolling.md`). L’accord A-004 l’exclut ici. Activation explicite dans les deux modes. À tester : un démarrage classique sans l’option laisse le schéma inchangé.
 - Sans ce contrat, le serveur ne l’annonce pas et l’interface masque les commandes. Jamais de commande visible qui échoue.
-- **Retour en arrière, le piège du lot** : en mode classique, une image plus ancienne **démarre et ignore les tables qu’elle ne connaît pas** (`server/store.mjs` n’y compare le schéma que si l’un de quatre contrats connus est présent). Chaque donnée doit donc échouer du bon côté : un administrateur redevient simple membre, une personne désactivée reste sans accès. Un invité, lui, redevient membre : l’écrire dans le guide d’exploitation, avec les tableaux possédés du point 6. Le vérifier avec l’image précédente, pas seulement avec le code courant.
+- **Retour en arrière** : en mode classique, une image plus ancienne **démarre et ignore les tables qu’elle ne connaît pas** (`server/store.mjs` n’y compare le schéma que si l’un de quatre contrats connus est présent). Chaque donnée doit donc échouer du bon côté : un administrateur redevient simple membre, une personne désactivée reste sans accès. Un invité, lui, redevient membre : l’écrire dans le guide d’exploitation, avec les tableaux possédés du point 6. Le vérifier avec l’image précédente, pas seulement avec le code courant.
+- **Retour en avant** : si l’image précédente a rendu un accès à une personne encore inscrite comme désactivée, la désactivation gagne et l’accès est retiré au démarrage.
 - La sauvegarde et la restauration emportent ces tables.
 
 ## Méthode
