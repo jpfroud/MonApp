@@ -238,6 +238,13 @@ test('a note moved by someone else during the gesture cancels it without writing
     await page.mouse.up();
     await expect(columns(page)).toHaveCount(0);
     expect(sent).toEqual([]);
+
+    // Au clavier aussi : le curseur disparaît, le focus revient au tableau.
+    await peerCanvas.press('Control+z');
+    await columns(page).focus();
+    await peerCanvas.press('Control+Shift+z');
+    await expect(columns(page)).toHaveCount(0);
+    await expect(canvas).toBeFocused();
     const saved = (await scene(page, board)).objects;
     for (const object of notes.filter((_, index) => index !== 2)) {
       expect(saved.find(({ id }) => id === object.id)).toMatchObject({ x: object.x, y: object.y });
