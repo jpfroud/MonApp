@@ -86,6 +86,7 @@ import { parseTableText, serializeTableText, validateTableEditText } from './tab
 import { applyTableFormulas } from './table-formula.mjs';
 import { boardClassificationSchema, classificationWithFloor, createBoardClassification } from './board-classification.mjs';
 import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
+import { createBoardPreviews } from './board-preview.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
 import { boardSpaceMoveChanged, boardSpaceMoveImpact, boardSpaceMoveSchema, createBoardSpaceMoveReceipts } from './board-space-move.mjs';
 import { createSyncedTablePresentations, syncedTablePresentationSchema } from './board-synced-table-presentations.mjs';
@@ -2919,6 +2920,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const workshopTools = createWorkshopTools(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const timelineMilestones = createTimelineMilestones(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardCovers = createBoardCovers(db);
+  const boardPreviews = createBoardPreviews(db);
   const organizationDiscovery = createOrganizationDiscovery(db);
   const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences });
   const boardReadGrants = createBoardReadGrants(db, {
@@ -5699,6 +5701,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     commentFollows.discardBoard(boardId);
     cardAssignees.clear(boardId);
     objectSnapshots.delete(boardId);
+    boardPreviews.forget(boardId);
     return notifications.discardBoard(boardId);
   }
 
@@ -7003,6 +7006,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (detailsChanged) recordBoardEvent(boardId, 'board.details_changed', userId, { createdAt: time });
         return { board: boardSummary({ ...board, name, description, status, updated_at: time }), changed: true };
       });
+    },
+    boardPreview(boardId, userId, principal) {
+      return transaction(() => boardPreviews.read(boardId, requireBoardWithSso(boardId, userId, undefined, principal).revision), 'DEFERRED');
     },
     boardCover(boardId, userId, principal) {
       return transaction(() => {
