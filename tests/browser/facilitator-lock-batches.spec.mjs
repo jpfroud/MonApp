@@ -516,6 +516,8 @@ test('après deux rétablissements, annuler reprend d’abord le dernier changem
   };
   await canvas.press('Control+Shift+l');
   await expectModes('ordinary');
+  // La page doit avoir traité la réponse : avant, elle refuse le niveau suivant et le dit.
+  await expect(undo(page)).toBeEnabled();
   await canvas.press('Control+Shift+s');
   await expectModes('facilitator');
   await click(undo(page), 'ordinary');
@@ -536,6 +538,7 @@ test('un objet supprimé entre-temps retire l’étape de verrou sans bloquer la
   await levels(page).click();
   await level(page).click();
   await expect.poll(() => modesOf(page, board)).toEqual(['facilitator', 'open', 'open']);
+  await expect(undo(page)).toBeEnabled();
   await canvas.press('Control+Shift+a');
   await canvas.press('Control+Shift+s');
   await expect.poll(() => modesOf(page, board)).toEqual(['facilitator', 'facilitator', 'facilitator']);

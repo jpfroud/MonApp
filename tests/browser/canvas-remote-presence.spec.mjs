@@ -222,11 +222,9 @@ test('hiding my cursor clears its location and chat, survives reconnection and k
   } finally { await context.close(); }
 });
 
-test('la dernière position d’un geste rapide est transmise, et quitter le tableau annule celle qui attend', async ({ page }) => {
-  await registerByApi(page, 'Anne Geste rapide');
-  const created = await page.request.post('/api/boards/import', { data: {
-    name: 'Geste rapide', objects: [{ id: randomUUID(), type: 'sticky', text: 'Repère', x: -40, y: -70, w: 80, h: 60 }],
-  } });
+/** Ouvre un tableau et relève chaque position envoyée aux autres. */
+async function watchOwnPointer(page, objects) {
+  const created = await page.request.post('/api/boards/import', { data: { name: 'Geste rapide', objects } });
   expect(created.status()).toBe(201);
   const { board } = await created.json();
   expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).ok()).toBe(true);
@@ -238,7 +236,15 @@ test('la dernière position d’un geste rapide est transmise, et quitter le tab
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const surface = await page.getByTestId('board-canvas').boundingBox();
-  const middle = { x: surface.x + surface.width / 2, y: surface.y + surface.height / 2 };
+  return { positions, middle: { x: surface.x + surface.width / 2, y: surface.y + surface.height / 2 } };
+}
+
+/** Posé après le minuteur de la page et pour plus longtemps, celui-ci ne se termine qu’après lui. */
+const afterHeldPosition = page => page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
+
+test('la dernière position d’un geste rapide est transmise, et quitter le tableau annule celle qui attend', async ({ page }) => {
+  await registerByApi(page, 'Anne Geste rapide');
+  const { positions, middle } = await watchOwnPointer(page, [{ id: randomUUID(), type: 'sticky', text: 'Repère', x: -40, y: -70, w: 80, h: 60 }]);
   const outside = await page.getByRole('button', { name: 'Options du tableau', exact: true }).boundingBox();
 
   await page.mouse.move(middle.x - 150, middle.y);
@@ -249,7 +255,43 @@ test('la dernière position d’un geste rapide est transmise, et quitter le tab
   await page.mouse.move(middle.x - 150, middle.y);
   await page.mouse.move(outside.x + outside.width / 2, outside.y + outside.height / 2);
   await expect.poll(() => positions.at(-1)).toMatchObject({ active: false });
-  // Posé après le minuteur de la page et pour plus longtemps, celui-ci ne se termine qu’après lui.
-  await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 50)));
+  await afterHeldPosition(page);
+  expect(positions.at(-1)).toMatchObject({ active: false });
+
+  // Envoi saturé : le retrait part quand même, une position attend.
+  await page.mouse.move(middle.x, middle.y);
+  await expect.poll(() => positions.at(-1)).toMatchObject({ active: true, x: 0, y: 0 });
+  await page.evaluate(() => {
+    window.__buffered = 40_000;
+    Object.defineProperty(WebSocket.prototype, 'bufferedAmount', { configurable: true, get: () => window.__buffered });
+  });
+  await page.mouse.move(outside.x + outside.width / 2, outside.y + outside.height / 2);
+  await expect.poll(() => positions.at(-1)).toMatchObject({ active: false });
+  await page.mouse.move(middle.x + 100, middle.y);
+  await afterHeldPosition(page);
+  expect(positions.at(-1)).toMatchObject({ active: false });
+  await page.evaluate(() => { window.__buffered = 0; });
+  await expect.poll(() => positions.at(-1)).toMatchObject({ active: true, x: 100, y: 0 });
+});
+
+test('lancer une présentation retire le curseur des autres écrans, même si la souris bouge encore', async ({ page }) => {
+  await registerByApi(page, 'Anne Présentation rapide');
+  const { positions, middle } = await watchOwnPointer(page, [{ id: randomUUID(), type: 'frame', text: 'Ouverture', x: -200, y: -120, w: 400, h: 240 }]);
+  await page.mouse.move(middle.x, middle.y);
+  await expect.poll(() => positions.at(-1)).toMatchObject({ active: true });
+  // Un mouvement à chaque tâche de la page : l’un d’eux tombe entre la demande et l’affichage.
+  await page.getByTestId('board-canvas').evaluate((canvas, { x, y }) => {
+    const { port1, port2 } = new MessageChannel();
+    let step = 0;
+    port1.onmessage = () => {
+      if (document.querySelector('[aria-label="Zone présentée"]')) return;
+      canvas.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, isPrimary: true, pointerId: 1, pointerType: 'mouse', clientX: x + step++ % 50, clientY: y }));
+      port2.postMessage(null);
+    };
+    port2.postMessage(null);
+  }, middle);
+  await page.locator('#present-board').click();
+  await expect(page.getByRole('combobox', { name: 'Zone présentée', exact: true })).toBeVisible();
+  await afterHeldPosition(page);
   expect(positions.at(-1)).toMatchObject({ active: false });
 });
