@@ -171,7 +171,8 @@ export default function TagPicker({ notes, available, pending, error, open, clos
   return <section className="tag-picker" aria-label={several ? 'Étiquettes de la sélection' : 'Étiquettes de la note'} aria-busy={pending || undefined}>
     <TagName focus={returning.current} icon={icon} text={text} label="Nouvelle étiquette" submitLabel="Ajouter l’étiquette" disabled={!label} choose={setIcon} type={setText} submit={submit}/>
     {(shown.length > 0 || created) && <div className="tag-picker__list" role="group" aria-label="Étiquettes" onKeyDown={navigateChoiceGrid}>
-      {created && <button type="button" className="tag-picker__option" {...press(submit, pending || full(stickyTagKey(created)))}>
+      {created && <button type="button" className="tag-picker__option" aria-disabled={full(stickyTagKey(created)) || undefined}
+        {...press(submit, pending || full(stickyTagKey(created)))}>
         <Plus size={15} aria-hidden="true"/><span>Créer « {created} »</span></button>}
       {shown.map(([key, { label: tag, count }]) => {
         const state = count === notes.length ? true : count ? 'mixed' : false;

@@ -81,7 +81,9 @@ test('an allowed reader exports a native hierarchy, which the owner can reimport
     await showBoardOptionsGroup(reader, 'Exporter');
     await expect(reader.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     await expect(button(reader, exportLabel)).toHaveCount(0);
-    await button(reader, 'Retour aux options du tableau').click();
+    await reader.keyboard.press('Escape');
+    if (await reader.locator('#board-options-panel').isVisible()) await reader.keyboard.press('Escape');
+    await expect(reader.locator('#board-options-panel')).toHaveCount(0);
     await openCommandPalette(reader);
     const palette = reader.getByRole('dialog', { name: 'Actions', exact: true });
     await palette.getByRole('searchbox', { name: 'Rechercher une action' }).fill(exportLabel);

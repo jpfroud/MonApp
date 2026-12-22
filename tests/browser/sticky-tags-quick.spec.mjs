@@ -26,13 +26,13 @@ test('edits sticky tags from the selection toolbar and returns keyboard focus wh
     const url = '/?board=' + board.id + '#object=' + first.id;
     await Promise.all([page.goto(url), reader.goto(url)]);
     await Promise.all([live(page), live(reader)]);
-    await expect(properties(page)).toBeVisible();
-    await button(properties(page), 'Fermer le volet').click();
+    // Un lien vers un objet le sélectionne sans ouvrir ses propriétés.
+    await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toBeVisible();
     await expect(properties(page)).toBeHidden();
 
     const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
     const quickTags = button(selection, label);
-    const panel = page.getByRole('dialog', { name: label, exact: true });
+    const panel = page.getByRole('group', { name: label, exact: true });
     const input = panel.getByRole('textbox', { name: 'Nouvelle étiquette', exact: true });
     const saved = async () => {
       const current = await page.request.get('/api/boards/' + board.id);
@@ -50,11 +50,15 @@ test('edits sticky tags from the selection toolbar and returns keyboard focus wh
     await expect.poll(saved).toEqual([custom]);
     await expect(input).toHaveValue('');
     await expect(panel.getByText(custom, { exact: true })).toBeVisible();
-    await button(panel, 'Retirer l’étiquette ' + custom).click();
+    await expect(button(panel, custom)).toHaveAttribute('aria-pressed', 'true');
+    await button(panel, custom).click();
     await expect.poll(saved).toEqual([]);
+    // Sa ligne a disparu avec elle : le clavier reste dans le panneau, sans revenir au post-it.
+    await expect(button(panel, custom)).toHaveCount(0);
+    await expect(input).toBeFocused();
 
-    await button(panel, 'Étiquettes utilisées sur le tableau').click();
-    await panel.getByRole('combobox', { name: 'Réutiliser une étiquette', exact: true }).selectOption(reused);
+    await expect(button(panel, reused)).toHaveAttribute('aria-pressed', 'false');
+    await button(panel, reused).click();
     await expect.poll(saved).toEqual([reused]);
     if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('etiquettes-post-it.png') });
     await page.keyboard.press('Escape');

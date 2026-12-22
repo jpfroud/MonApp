@@ -139,11 +139,14 @@ export default function ObjectBar({ label, description, owner, request, focusCan
     };
   }, [open, close]);
 
-  // Une commande peut disparaître avec le changement d’un pair : le clavier revient alors au canevas.
+  // Une commande peut disparaître avec un changement : le clavier reste dans le panneau ouvert s’il a une saisie, sinon il revient au canevas.
   useLayoutEffect(() => {
     if (!focused.current || focused.current.isConnected) return;
     focused.current = null;
-    if (document.activeElement === document.body) leave();
+    if (document.activeElement !== document.body) return;
+    const field = host?.querySelector<HTMLElement>('[data-autofocus]');
+    if (field) field.focus({ preventScroll: true });
+    else leave();
   });
   useLayoutEffect(() => () => {
     const control = focused.current;

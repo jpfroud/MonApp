@@ -223,6 +223,15 @@ export async function showObjectProperties(page, section) {
   return properties;
 }
 
+/** Propriétés d’une sélection multiple : la palette ne les propose pas, le menu contextuel si. */
+export async function showSelectionProperties(page) {
+  await page.getByTestId('board-canvas').press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
+  await expect(properties).toBeVisible();
+  return properties;
+}
+
 export async function chooseLibraryImport(page, format) {
   await page.getByRole('button', { name: 'Autres créations', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Importer', exact: true }).click();

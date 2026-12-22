@@ -193,7 +193,6 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     await expect.poll(async () => (await snapshot()).objects.some(object => object.type === 'sticky' && object.text === 'Note de diffusion')).toBe(true);
     const openNoteMenu = () => canvas.click({ button: 'right', position: { x: notePosition.x + 45, y: notePosition.y + 35 } });
     const noteMenu = editor.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    const noteExport = await contextCommand(noteMenu, 'Post-it en CSV');
     const isCsvModule = url => url.origin === new URL(baseURL).origin && /^\/assets\/board-text-csv-[\w-]+\.js$/u.test(url.pathname);
     const retryHeld = Promise.withResolvers();
     await editorContext.route(isCsvModule, async route => {
@@ -202,6 +201,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
       await route.continue();
     });
     await openNoteMenu();
+    const noteExport = await contextCommand(noteMenu, 'Post-it en CSV');
     await expect(noteExport).toBeEnabled();
     const [retryStarted] = await Promise.all([
       editor.waitForRequest(request => isCsvModule(new URL(request.url())), { timeout: 12_000 }),
@@ -214,7 +214,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     const secondRestricted = await publishCatalog(secondRestrictedDraft.version);
     await openNoteMenu();
     await expect(noteMenu).toBeVisible();
-    await expect(noteExport).toHaveCount(0);
+    await expect(await contextCommand(noteMenu, 'Post-it en CSV')).toHaveCount(0);
     await editor.keyboard.press('Escape');
     await button(editor, 'Options du tableau').click();
     await showBoardOptionsGroup(editor, 'Exporter');

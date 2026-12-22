@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, openBoardHistory, openBoardSearch, registerByApi, showSelectionProperties } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
@@ -79,7 +79,8 @@ test('le clic droit vide le groupe, puis une seule annulation restitue les deux 
     expect(await archive()).toEqual(before);
 
     const { canvas, position } = await open(page, board);
-    await showObjectProperties(page);
+    await canvas.click({ position });
+    await showSelectionProperties(page);
     await canvas.click({ button: 'right', position });
     await expect(menu(page)).toBeVisible();
     await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
@@ -171,22 +172,21 @@ test('un changement puis son annulation pendant l’appui sur le menu invalident
     const { canvas } = await open(page, board);
     await page.bringToFront();
     await canvas.press('Control+a');
-    await showObjectProperties(page);
+    await showSelectionProperties(page);
     await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
     await openBoardHistory(page);
     const activity = delta => page.getByRole('heading', { name: 'Activité · Révision ' + (before.revision + delta), exact: true });
     await expect(activity(0)).toBeVisible();
     await canvas.press('Shift+F10');
     await expect(clear(page)).toBeVisible();
-    const clipboard = menu(page).getByRole('group', { name: 'Presse-papiers', exact: true });
-    await expect(clipboard).toBeVisible();
     const pressedButton = await clear(page).elementHandle();
     await clear(page).hover();
     await page.mouse.down();
     try {
       await remote.canvas.press('ArrowRight');
       await expect(activity(1)).toBeVisible();
-      await expect(clipboard).toHaveCount(0);
+      // Le menu a suivi le changement sans remplacer le bouton tenu.
+      await expect(menu(page)).toBeVisible();
       expect(await pressedButton.evaluate(node => node.isConnected)).toBe(true);
       await button(peer, 'Annuler (Ctrl+Z)').click();
       await expect(activity(2)).toBeVisible();
@@ -224,7 +224,7 @@ for (const mode of ['sélection mixte', 'serveur antérieur']) {
     const { canvas } = await open(page, board);
     if (legacy) expect(capabilityRemoved).toBe(true);
     await canvas.press('Control+a');
-    await showObjectProperties(page);
+    await showSelectionProperties(page);
     const count = page.getByText('2 objets', { exact: true });
     await expect(count).toBeVisible();
     await canvas.press('Shift+F10');

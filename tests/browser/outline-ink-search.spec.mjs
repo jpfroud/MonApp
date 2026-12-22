@@ -125,7 +125,9 @@ test('linked rich ink and inherited paragraph ink follow their current permissio
     await page.goto(`/?board=${target.id}#object=${label.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     await page.bringToFront();
-    await page.getByRole('combobox', { name: 'Arrière-plan du texte', ...exact }).selectOption('#bde9e1');
+    const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', ...exact });
+    await bar.getByRole('button', { name: 'Arrière-plan du texte', ...exact }).click();
+    await bar.getByRole('button', { name: 'Appliquer la couleur Menthe', ...exact }).click();
     await reader.bringToFront();
     await expect(option('#29263d')).toHaveCount(1);
     await expect(option('#f2f6fc')).toHaveCount(0);

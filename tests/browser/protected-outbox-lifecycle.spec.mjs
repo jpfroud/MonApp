@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID, webcrypto } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { armTool, registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -49,7 +49,7 @@ async function localRows(page, additions = []) {
 }
 
 async function writeNote(page, label, offset = 0) {
-  await noteTool(page).click();
+  await armTool(page, 'n');
   await canvas(page).click({ position: { x: 350 + offset, y: 230 } });
   const input = page.getByTestId('canvas-text-editor');
   await input.fill(label);
@@ -204,7 +204,7 @@ test('suspends editing when only the outbox key expires and resumes after fetchi
     await page.clock.fastForward(30_500);
     await expect.poll(async () => (await editor.requests()).length).toBe(2);
     await expect(canvas(page)).toBeVisible();
-    await expect(noteTool(page)).toBeDisabled();
+    await expect(noteTool(page)).toHaveCount(0);
     expect(await localRows(page)).toEqual([]);
   } finally {
     await page.evaluate(() => {
@@ -254,7 +254,7 @@ test('a live editor downgrade purges all ciphertext for the revoked draft scope 
       await writeNote(page, 'Écriture interrompue par le retrait', 180);
       await held.entered();
       await json(await share('viewer'));
-      await expect(noteTool(page)).toBeDisabled();
+      await expect(noteTool(page)).toHaveCount(0);
       await expect(canvas(page)).toBeVisible();
       const sessionBoard = await json(await page.request.get(path, { headers: { 'X-MonApp-Account': editor.user.id } }));
       expect(sessionBoard.board.role).toBe('viewer');

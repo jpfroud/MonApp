@@ -1,11 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi } from './support.mjs';
 
 test.use({ viewport: { width: 1360, height: 860 } });
 const sticky = (x, text, tags = [], extra = {}) => ({ id: randomUUID(), type: 'sticky', x, y: -70, w: 138, h: 116, text, tags, ...extra });
 const label = 'Étiquettes de la sélection';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
+/** Une seule liste : chaque étiquette du tableau, ce qu’en porte la sélection, un clic pour l’appliquer ou la retirer. */
+async function expectCount(dialog, tag, count) {
+  await expect(button(dialog, tag)).toHaveAttribute('aria-pressed', { '2/2': 'true', '1/2': 'mixed', none: 'false' }[count]);
+  if (count === 'none') await expect(button(dialog, tag).locator('small')).toHaveCount(0);
+  else await expect(button(dialog, tag).locator('small')).toHaveText('· ' + count);
+}
 
 async function fixture(page, extras = {}) {
   await registerByApi(page, 'Anne Étiquettes');
@@ -51,24 +57,28 @@ test('one tag action affects a selection, with counts, reuse and grouped undo an
     const peerCanvas = await open(peer, board);
     await select(page, canvas, first, second);
     await button(page, label).click();
-    const dialog = page.getByRole('dialog', { name: label });
+    const dialog = page.getByRole('group', { name: label, exact: true });
     const input = dialog.getByRole('textbox', { name: 'Nouvelle étiquette' });
-    const add = button(dialog, 'Ajouter à la sélection');
+    const add = button(dialog, 'Ajouter l’étiquette');
     await expect(input).toBeFocused();
-    await expect(dialog.getByText('Terrain · 2/2')).toBeVisible();
-    await expect(dialog.getByText('Restitution · 1/2')).toBeVisible();
+    await expectCount(dialog, 'Terrain', '2/2');
+    await expectCount(dialog, 'Restitution', '1/2');
+    // Déjà portée par toute la sélection, sans tenir compte de la casse : rien à créer, rien n’est écrit ni retiré.
     await input.fill('TERRAIN');
-    await expect(add).toHaveAttribute('aria-disabled', 'true');
+    await expect(dialog.getByRole('button', { name: /^Créer/u })).toHaveCount(0);
+    await add.click();
+    await expect(input).toHaveValue('');
+    expect(await saved()).toEqual([['Terrain'], ['terrain', 'Restitution'], ['Feedback']]);
     await input.fill('Restitution');
     await add.click();
     await expect.poll(saved).toEqual([['Terrain', 'Restitution'], ['terrain', 'Restitution'], ['Feedback']]);
-    await expect(dialog.getByText('Restitution · 2/2')).toBeVisible();
+    await expectCount(dialog, 'Restitution', '2/2');
     await expect(input).toHaveValue('');
-    await button(dialog, 'Étiquettes utilisées sur le tableau').click();
-    await dialog.getByRole('combobox', { name: 'Réutiliser une étiquette' }).selectOption('Feedback');
+    await expectCount(dialog, 'Feedback', 'none');
+    await button(dialog, 'Feedback').click();
     const after = [['Terrain', 'Restitution', 'Feedback'], ['terrain', 'Restitution', 'Feedback'], ['Feedback']];
     await expect.poll(saved).toEqual(after);
-    await expect(dialog.getByText('Feedback · 2/2')).toBeVisible();
+    await expectCount(dialog, 'Feedback', '2/2');
     await page.setViewportSize({ width: 414, height: 320 });
     await input.focus();
     await expect(input).toBeInViewport();
@@ -81,12 +91,13 @@ test('one tag action affects a selection, with counts, reuse and grouped undo an
     await expect.poll(saved).toEqual(after);
     await select(peer, peerCanvas, first, second);
     await peerCanvas.press('Shift+F10');
-    await peer.getByRole('menuitem', { name: label, exact: true }).click();
-    const peerDialog = peer.getByRole('dialog', { name: label });
-    await expect(peerDialog.getByText('Feedback · 2/2')).toBeVisible();
-    await button(peerDialog, 'Retirer l’étiquette Terrain de la sélection').click();
+    await chooseContextCommand(peer.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Étiquettes');
+    const peerDialog = peer.getByRole('group', { name: label, exact: true });
+    await expectCount(peerDialog, 'Feedback', '2/2');
+    await button(peerDialog, 'Terrain').click();
     await expect.poll(saved).toEqual([['Restitution', 'Feedback'], ['Restitution', 'Feedback'], ['Feedback']]);
-    await expect(peerDialog.getByText('Terrain · 2/2')).toHaveCount(0);
+    // Retirée de toute la sélection, elle reste proposée pour ce tableau.
+    await expectCount(peerDialog, 'Terrain', 'none');
     await peer.keyboard.press('Escape');
     await button(peer, 'Annuler (Ctrl+Z)').click();
     await expect.poll(saved).toEqual(after);
@@ -95,7 +106,7 @@ test('one tag action affects a selection, with counts, reuse and grouped undo an
     const currentCanvas = page.getByTestId('board-canvas');
     await select(page, currentCanvas, first, second);
     await button(page, label).click();
-    await expect(dialog.getByText('Terrain · 2/2')).toBeVisible();
+    await expectCount(dialog, 'Terrain', '2/2');
     const refreshedPeerCanvas = await open(peer, board);
     await select(peer, refreshedPeerCanvas, first, second);
     await expect(button(peer, label)).toBeVisible();
@@ -113,12 +124,11 @@ test('an eight-tag note prevents partial additions, and one locked note prevents
   const canvas = await open(page, board);
   await select(page, canvas, first, second);
   await button(page, label).click();
-  const dialog = page.getByRole('dialog', { name: label });
+  const dialog = page.getByRole('group', { name: label, exact: true });
   const input = dialog.getByRole('textbox', { name: 'Nouvelle étiquette' });
-  const add = button(dialog, 'Ajouter à la sélection');
   await input.fill('Nouvelle');
-  await expect(add).toHaveAttribute('aria-disabled', 'true');
-  await expect(dialog.getByText(/Au moins un post-it a déjà huit étiquettes/)).toBeVisible();
+  await expect(button(dialog, 'Créer « Nouvelle »')).toHaveAttribute('aria-disabled', 'true');
+  await expect(dialog.getByText('Un post-it a déjà 8 étiquettes, le maximum.', { exact: true })).toBeVisible();
   await input.press('Enter');
   await expect.poll(saved).toEqual([['Terrain'], tags, ['Feedback']]);
   await page.keyboard.press('Escape');
@@ -154,7 +164,7 @@ test('a concurrent tag edit rejects the whole selection and keeps the entry for 
     const peerCanvas = await open(peer, board);
     await select(page, canvas, first, second);
     await button(page, label).click();
-    const dialog = page.getByRole('dialog', { name: label });
+    const dialog = page.getByRole('group', { name: label, exact: true });
     const input = dialog.getByRole('textbox', { name: 'Nouvelle étiquette' });
     await input.fill('À valider');
     await input.press('Enter');
@@ -162,18 +172,18 @@ test('a concurrent tag edit rejects the whole selection and keeps the entry for 
     await expect(dialog.getByRole('region')).toHaveAttribute('aria-busy', 'true');
     await select(peer, peerCanvas, second);
     await button(peer, 'Étiquettes du post-it').click();
-    const peerInput = peer.getByRole('dialog', { name: 'Étiquettes du post-it' }).getByRole('textbox', { name: 'Nouvelle étiquette' });
+    const peerInput = peer.getByRole('group', { name: 'Étiquettes du post-it', exact: true }).getByRole('textbox', { name: 'Nouvelle étiquette' });
     await peerInput.fill('Ajout parallèle');
     await peerInput.press('Enter');
     await expect.poll(saved).toEqual([['Terrain'], ['terrain', 'Restitution', 'Ajout parallèle'], ['Feedback']]);
     release();
     await expect(dialog.getByRole('alert')).toContainText(/étiquettes.*changé/i);
     await expect(input).toHaveValue('À valider');
-    await expect(dialog.getByText('Ajout parallèle · 1/2')).toBeVisible();
     await expect.poll(saved).toEqual([['Terrain'], ['terrain', 'Restitution', 'Ajout parallèle'], ['Feedback']]);
     await input.press('Enter');
     await expect.poll(saved).toEqual([['Terrain', 'À valider'], ['terrain', 'Restitution', 'Ajout parallèle', 'À valider'], ['Feedback']]);
     await expect(input).toHaveValue('');
+    await expectCount(dialog, 'Ajout parallèle', '1/2');
     const refreshedPeerCanvas = await open(peer, board);
     await select(peer, refreshedPeerCanvas, second);
     await refreshedPeerCanvas.press('Delete');
@@ -207,7 +217,7 @@ test('a historical connection still edits individual tags without offering bulk 
   const individualCanvas = await open(page, board);
   await select(page, individualCanvas, first);
   await button(page, 'Étiquettes du post-it').click();
-  const input = page.getByRole('dialog', { name: 'Étiquettes du post-it' }).getByRole('textbox', { name: 'Nouvelle étiquette' });
+  const input = page.getByRole('group', { name: 'Étiquettes du post-it', exact: true }).getByRole('textbox', { name: 'Nouvelle étiquette' });
   await input.fill('Historique');
   await input.press('Enter');
   await expect.poll(saved).toEqual([['Terrain', 'Historique'], ['terrain', 'Restitution'], ['Feedback']]);

@@ -166,6 +166,7 @@ test('an editor previews notes before creating one atomic batch and a reader rec
 
     await Promise.all([editor.reload(), reader.reload()]);
     await Promise.all([editor, reader].map(page => expect(statusOf(page)).toContainText('En direct')));
+    await openBoardSearch(reader);
     for (const title of notes) await expect(notesOf(reader).getByText(title, { exact: true })).toBeVisible();
     expect(await snapshot(editor, board.id)).toMatchObject({ revision: redone.revision, objects: redone.objects });
   } finally { await readerContext.close(); }
