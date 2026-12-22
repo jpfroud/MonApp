@@ -12,7 +12,7 @@ async function fixture(t) {
   const clients = new Set();
   let app = await startServer(database.path);
   async function stop() {
-    try { await Promise.all([...clients].map(client => client.close())); } finally { clients.clear(); await app?.close(); app = undefined; }
+    try { await Promise.all([...clients].map(client => client.close())); } finally { clients.clear(); drawing = undefined; await app?.close(); app = undefined; }
   }
   t.after(async () => { try { await stop(); } finally { await database.close(); } });
   const [owner, editor, author, commenter, viewer, outsider] = await Promise.all(
@@ -30,21 +30,23 @@ async function fixture(t) {
     await live.open;
     return { live, snapshot: await live.next(({ type }) => type === 'snapshot') };
   }
-  const drawing = (await open(owner)).live;
+  let drawing;
   async function operation(fields) {
+    drawing ??= (await open(owner)).live;
     const op = { id: randomUUID(), ...fields };
     drawing.send({ type: 'op', op });
     const result = await drawing.next(message => message.type === 'op' && message.op?.id === op.id
       || (message.type === 'reject' || message.type === 'error') && message.operationId === op.id);
     assert.equal(result.type, 'op', JSON.stringify(result));
   }
+  const restoreObject = object => operation({ kind: 'create', object });
   async function note(text) {
     const object = { id: randomUUID(), type: 'sticky', x: 40, y: 60, w: 180, h: 180, text, color: '#fff2ad' };
-    await operation({ kind: 'create', object });
+    await restoreObject(object);
     return object;
   }
   return {
-    database, owner, editor, author, commenter, viewer, outsider, board, path, call, create, open, note, stop,
+    database, owner, editor, author, commenter, viewer, outsider, board, path, call, create, open, note, restoreObject, stop,
     removeObject: id => operation({ kind: 'delete', objectId: id }),
     post: (user, text, fields = {}) => call(user, `${path}/comments`, 'POST', { text, ...fields }),
     change: (user, id, body) => call(user, `${path}/comments/${id}`, 'PATCH', body),
@@ -259,18 +261,19 @@ test('a reply written with the previous binary’s own insert joins its thread',
 
 const previous = process.env.MONAPP_COMMENT_PLACES_PREVIOUS;
 
-test('the previous binary lists a thread placed at a point and answers it', {
-  skip: previous ? false : 'Set MONAPP_COMMENT_PLACES_PREVIOUS to server/index.mjs from the exact predecessor.', timeout: 20_000,
-}, async t => {
+const withPrevious = { skip: previous ? false : 'Set MONAPP_COMMENT_PLACES_PREVIOUS to server/index.mjs from the exact predecessor.', timeout: 20_000 };
+async function startPrevious(dbPath) {
+  const { createMonAppServer } = await import(pathToFileURL(previous).href);
+  const app = createMonAppServer({ dbPath, authRateLimit: false });
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
+}
+
+test('the previous binary lists a thread placed at a point and answers it', withPrevious, async t => {
   const f = await fixture(t);
   const root = (await f.post(f.author, 'Fil posé à un point', { position: { x: -120, y: 340 }, mentions: [f.owner.id] })).data.comment;
-  const { createMonAppServer } = await import(pathToFileURL(previous).href);
-  await f.restart(async dbPath => {
-    const app = createMonAppServer({ dbPath, authRateLimit: false });
-    app.server.listen(0, '127.0.0.1');
-    await once(app.server, 'listening');
-    return { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
-  });
+  await f.restart(startPrevious);
   const { snapshot } = await f.open(f.owner);
   assert.equal(Object.hasOwn(snapshot, 'commentPlaces'), false);
   const [listed] = snapshot.comments;
@@ -286,4 +289,19 @@ test('the previous binary lists a thread placed at a point and answers it', {
   assert.deepEqual(restored.map(placeOf), Array.from({ length: 3 }, () => at(-120, 340)));
   const moved = await f.move(f.author, restored.find(({ id }) => id === root.id), { position: { x: 8, y: 8 } });
   assert.deepEqual([moved.status, moved.data.replies.length], [200, 2]);
+});
+
+test('the previous binary answers a thread left by a deleted object, and undoing the deletion still gives it back', withPrevious, async t => {
+  const f = await fixture(t);
+  const note = await f.note('Supprimée puis rétablie');
+  const root = (await f.post(f.author, 'Fil de la note', { objectId: note.id })).data.comment;
+  await f.removeObject(note.id);
+  await f.restart(startPrevious);
+  const [listed] = await f.comments();
+  assert.deepEqual([listed.id, listed.objectId], [root.id, `canvas-point_220_60:${note.id}`]);
+  assert.equal((await f.post(f.owner, 'Réponse de l’ancienne version', { parentId: root.id, objectId: listed.objectId })).status, 201);
+  await f.restart();
+  assert.deepEqual((await f.comments()).map(placeOf), [at(220, 60), at(220, 60)]);
+  await f.restoreObject(note);
+  assert.deepEqual((await f.comments()).map(({ objectId }) => objectId), [note.id, note.id]);
 });
