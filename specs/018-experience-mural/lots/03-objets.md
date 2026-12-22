@@ -66,4 +66,14 @@
 - Un tableau placé dans une **zone** liée ne reprend toujours ni couleurs ni fusions : il faudrait une nouvelle version de projection.
 - La légende se pose sur le bas de l’image ; l’export PowerPoint modifiable n’a pas été vérifié. Une ancienne image qui avait un texte l’affiche désormais en légende.
 
-@@SUITE@@
+**Contrôles de la suite.** `pnpm check` et `pnpm build` sans erreur ; suite produit : 1 971 tests, 1 913 réussis, 0 échec, 58 ignorés (déjà avant le lot). Parcours réussis : `table-cells` (8, deux fois), `area-content` (13), `auto-grid-area` (2), `area-layout`, `area-created-content` (2), `image-caption`, `sticky-tag-manager`, `property-palette`, `actions-dialog`, `zone-title-edit` (3), `command-palette-focus`.
+
+Les 68 fichiers touchés par « zone », joués avant les points 3 à 7 : 238 réussis, 89 échecs, 8 ignorés, 1 incomplet. Les mêmes 89 échouent sur la version précédente. Ils n’ont pas été rejoués après les points 3 à 7.
+
+**Relecture indépendante de la suite.** Quatre constats importants et trois conseils, tous corrigés. Le parcours écrit pour le premier a révélé un autre cas de texte perdu, corrigé aussi. Ces corrections n’ont pas été relues.
+
+**Reste à faire.**
+
+1. Point 7, à regarder : « Raccorder une extrémité », angle pendant la rotation, forme pivotée, saisie au toucher, points de connexion désactivés, image sans cadre, rendu SVG, étiquettes de plusieurs notes, nœud de carte mentale, poignée de plusieurs objets, droit de commentaire.
+2. Parcours à adapter par le lot 02 : `sticky-batch` vise une commande disparue ; `sticky-tags-quick` aussi, d’après sa lecture (non rejoué) ; `property-color` vise l’ancienne palette. Les tests disent désormais « zone » et « Actions (Ctrl+/) ».
+3. `synced-table-projection`, `synced-table-edit` et un scénario de `board-synced-copies-rich` échouent sur « Lire la grille synchronisée », non comparés à la version précédente.

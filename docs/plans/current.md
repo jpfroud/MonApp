@@ -1,4 +1,12 @@
 # Plan actif et passage de relais
+## 22 décembre 2026 · Lot 03 livré, lots 02 et 10 en cours
+
+**Lot 03 (`37266cf`).** Tableaux, légendes, disposition des zones, étiquettes, couleurs, « Actions (Ctrl+/) ». Session parente : construction et 10 fichiers de parcours, 52 scénarios réussis. Les échecs des copies liées signalés dans la [fiche](../../specs/018-experience-mural/lots/03-objets.md) existaient avant le lot (`aa4fe3b`) et sont adaptés.
+
+**Reste.** Fin du point 7 au début du lot 04, qui attend le lot 02. Le lot 10 (accueil) avance en parallèle.
+
+**Question ouverte au propriétaire.** Une couleur propre à chaque étiquette demande un champ nouveau dans les données.
+
 ## 22 décembre 2026 · Lots 02 et 03 repris par une deuxième sous-session
 
 **Lot 02.** Passe complète Chromium avant le lot 03 : 743 scénarios réussis, 307 en échec, 108 non exécutés faute de certificats de test. Reste et décisions dans la [fiche](../../specs/018-experience-mural/lots/02-parcours-navigateur.md). Défaut à corriger en premier : un brouillon enrichi ne peut plus être abandonné après une modification concurrente.
