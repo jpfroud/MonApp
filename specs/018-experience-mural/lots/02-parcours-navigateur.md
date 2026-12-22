@@ -49,7 +49,7 @@ Rester dans `tests/` autant que possible : le lot 01 modifie `src/App.tsx` et `s
 
 À réécrire pour le nouveau geste : `canvas-connector-attachments.spec.mjs`. À surveiller : `connector-drop`, `connected-shape-reconnect`, `visitor-connectors`, `visitor-connector-styles`, `visitor-contribution`, `sticky-reactions`, `canvas-shape-proportions`, `text-resize`.
 
-À couvrir, sans test aujourd’hui : placement du curseur dans un texte peint, pas de verrou et de taille de texte, création d’un connecteur par un membre depuis le panneau, focus à l’ouverture.
+Ces points sont maintenant couverts par `board-shell-guards` et `sticky-quick-actions` : curseur dans un texte peint, paliers de verrou et de taille, connecteur d’un membre depuis le panneau, focus à l’ouverture.
 
 ## Résultat
 
@@ -62,37 +62,34 @@ Rester dans `tests/` autant que possible : le lot 01 modifie `src/App.tsx` et `s
 - `scripts/agent/tls-certs.sh` : certificats jetables dans `.local/tls`, avec `openssl`. La suite les prépare seule, donc les parcours visiteurs, TLS et OIDC ne sont plus ignorés.
 - Aides dans `tests/browser/support.mjs` : `contextCommand`, `openBoardSearch`, `selectFromSearch`, `showObjectProperties`, `openCommandPalette`, `openFacilitation`, `openActivity`, `armTool`.
 
-### Encore rouges
+### Reste à faire
 
-Chaque cause ci-dessous vient d’un passage de cette session. « À établir » : ne pas adapter le test avant d’avoir vérifié l’application.
+- Traiter ce que la session parente relève dans sa passe complète Chromium, visiteurs compris.
+- Relecture `enterprise-reviewer` : aucune depuis `a33739e` compris. À relire : `a33739e`, `c04d64b`, `2fb7d1d`, `954b065`.
+- Relire à l’œil les libellés BPMN peints sous leur symbole, à l’écran et dans les exports PNG et SVG.
+- Puis cocher T01 à T13 une par une. Aucune n’est cochée : les fichiers ont été rejoués par paquets, sur des constructions différentes, jamais en une passe.
+- Non rejoués depuis leur correction : `mind-map-style-selection` en entier (vert par morceaux), les onze fichiers du paquet « nom ou emplacement changé » sur la dernière construction. Rien n’a été rejoué dans un navigateur après la fusion du lot 07.
+- Laissés au lot 05 : `workshop-live-timer`, `workshop-timer-pause`, `workshop-tools`, `workshop-lock-families`.
 
-**À établir dans l’application d’abord**
+### Convertis cette session, verts à leur dernier passage
 
-- `text-resize:277` : annuler une taille de police manuelle écrit 5 révisions au lieu de 3. `text-resize:223` : la taille du texte ne se désactive pas pendant un reçu en retard.
-- `sticky-batch:266` : la note attendue en 188 × 160 n’a pas cette taille.
-- `mind-map-branch-style` (2), `mind-map-style-selection` (8) : « Gras », style dans « Format du texte », « Couleur de la liaison », polices en boutons. Sur un serveur antérieur, une barre générale apparaît là où le test n’en attend aucune : vérifier qu’elle écrit juste.
-- `outline-navigation:261` : centre à 62 px pour 32 admis ; probablement le cadrage dans la surface libre.
-- `bpmn-shapes:63` : texte coupé dans un symbole de 88 × 88, défaut ouvert.
+- `sticky-quick-actions`, `sticky-clear`, `sticky-batch`, `sticky-selection-text-size`, `sticky-tags-quick`, `sticky-tags-selection`, `sticky-reactions`, `sticky-selection-fill`, `sticky-search-color`.
+- `shape-quick-style`, `shape-dimensions`, `shape-rotation`, `shape-rotation-pointer`, `text-resize`, `mind-map-branch-style`, `outline-navigation`, `outline-ink-search`.
+- `object-destination`, `org-chart-export`, `replication-exports`, `protected-outbox-lifecycle`, `facilitator-lock-batches`, `bpmn-shapes`, `workspace`, `canvas-rich-text-color`, `canvas-context-menu`.
+- Nouveaux : `board-access-mode` (accès sur téléphone) et `board-shell-guards` (focus à l’ouverture, fermeture des panneaux, connecteur d’un membre, curseur dans le texte peint, lien validé avant fermeture, menu de présence).
 
-**Nom ou emplacement changé**
-
-- `replication-exports:43` (fin du scénario, ligne 196) : le menu contextuel de la note posée ne s’ouvre pas ; revoir la position du clic, le volet Propriétés couvre la droite.
-- `sticky-clear` (4), `sticky-tags-quick:29`, `sticky-search-color:126` : Propriétés d’une sélection multiple par le menu, Informations › Propriétés.
-- `sticky-tags-selection` (4) : le champ « Nouvelle étiquette » n’est plus dans la boîte de dialogue attendue.
-- `sticky-selection-text-size` (4) : « Mettre la sélection en gras » n’a plus l’état `mixed` ; la taille automatique affiche « Auto ».
-- `sticky-reactions:221` : « Fermer » de la fenêtre Réactions. `sticky-selection-fill:145` : la description est sur le bouton de couleur.
-- `shape-dimensions` (2) « Afficher les dimensions des formes », `shape-quick-style` (2) « Contour et opacité de la forme », `shape-rotation` (2) et `shape-rotation-pointer` (1) « Rotation de la forme », « Plus d’actions pour la note » : absents de la barre.
-- `text-resize` (4 autres) : un texte mesure sa ligne (36) et non 100 ; « Modifier le texte » n’est plus un bouton.
-- `sticky-batch:74` et `protected-outbox-lifecycle` (3) : ouvrir la recherche pour lire la liste ; l’outil Post-it demande `n` pour s’armer, et un lecteur ne le voit plus.
-- `outline-navigation:110`, `:232`, `:347` : le canevas occupe toute la fenêtre ; bouton du plan déplacé ; appeler `showObjectProperties`.
-- `object-destination` (2) : Ajouter du contenu › Lien associé. `org-chart-export:84` : `showBoardOptionsGroup`. `outline-ink-search:128` : « Arrière-plan du texte » est un bouton à palette.
-
-**Pas rejoués ici** : `sticky-quick-actions` (19), `workspace`. Laissés au lot 05 : `workshop-live-timer`, `workshop-timer-pause`, `workshop-tools`, `workshop-lock-families`.
+Aide ajoutée : `showSelectionProperties`, pour les propriétés d’une sélection multiple.
 
 **Verts à leur dernier passage** : tous les `visitor-*` rouges du passage précédent, `identity-invitation-oidc`, `organization-sso-runtime`, `organization-visitor-policy`, `organization-classification-automation`, `version-embed`, `version-embed-frame`, `version-rich-cells`, `connection-quick-style`, `pictogram-picker`, `personal-color-palette`, `personal-color-palette-real`, `property-color`, `paragraph-color`, `prototype`, `shared-presentation`, `shared-presentation-outline-focus`, `presentation-outline`, `sticky-information`, `selection-to-outline`, `start-view`, `canvas-shape-proportions`, `canvas-sticky-resize`, `frame-appearance`, `sticky-palette`, `text-palette`, `zone-palette`, `touch-object-context-menu`.
 
 ### Causes établies
 
+- **Verrou** : plus de fenêtre de confirmation. Le propriétaire choisit le niveau dans « Options de verrouillage » ou Verrouiller ›, appliqué aussitôt. Si l’objet change pendant la lecture, rien n’est écrit et un message le dit.
+- Un objet groupé, contenu dans une zone, miroir ou relié prend maintenant le verrou ordinaire seul ; le niveau animateur ne lui est pas proposé.
+- **Déplacer** n’est plus dans le menu, seulement dans la barre, qui s’estompe pendant le geste au lieu de disparaître. Un objet que la zone survolée va prendre est teinté en bleu : voulu.
+- **Taille** : les paliers sont 8, 16, 24, 36, 48… ; en automatique, le champ affiche « Auto ». `text-resize:277` : cinq révisions, car la hauteur s’ajuste aussi, mais une seule annulation. Un post-it est créé en 160 × 160.
+- Le panneau des formes pose une forme toute faite ; seules les touches `R` et `O` dessinent. L’opacité et les épaisseurs libres sont dans Propriétés.
+- `private-workshop-group-calls` : le relais refuse tout appel quand son bail de 3 s n’est pas renouvelé, sécurité voulue. Une machine saturée plus longtemps le faisait expirer pendant la préparation. L’échec est reproduit une fois sur 40 exécutions simultanées ; après ralentissement de l’horloge du bail dans deux scénarios, 40 sur 40 passent.
 - **Palette des visiteurs** : créer, colorer et modifier marche déjà en un geste, sur ordinateur et téléphone. Les tests visaient l’ancienne palette : 12 couleurs principales, jaune en premier, Menthe dans « Plus de couleurs ». Les vrais défauts trouvés sont corrigés plus bas. Reste pour le lot 11 : la recoloration propose d’autres teintes que la création, et un texte visiteur de plus de deux lignes reste coupé.
 - `start-view:104`, `frame-appearance:88`, `shared-presentation-outline-focus:152` : la vue cadre dans la surface laissée libre par les barres (`freeAreaCenter` la mesure).
 - `canvas-shape-proportions:330` : une note qui dépasse de la zone redimensionnée en sort, d’où une révision de plus, annulée d’un geste.
@@ -103,16 +100,24 @@ Familles utiles : `#object=` et `reload` n’ouvrent plus `Propriétés`, appele
 
 ### Défauts ouverts de l’application
 
-- `bpmn-shapes` : un symbole de 88 × 88 coupe toujours son texte.
-- Message du verrou interrompu : absent depuis la barre, présent depuis le menu.
-- Remettre à l’origine une note qui porte à la fois une couleur d’objet et des passages colorés demande deux annulations.
-- `private-workshop-group-calls` a échoué une fois sous charge ; cause non cherchée.
-- Vocabulaire : « Cadre sans titre », « Dans le cadre », « Limiter la navigation au cadre du groupe ».
-- Sans test dédié : lien appliqué après fermeture du panneau, menu de présence fantôme, fermeture du panneau d’outils.
+- Dans Propriétés sur téléphone, la case « Verrouiller l’objet » est démesurée (44 px) ; aspect seul.
+- Remettre à l’origine une note colorée en entier et par passages écrit l’encre `#29263d` sur le texte : la couleur de l’objet, masquée, reparaîtrait si tout le texte était effacé puis ressaisi. Non vérifié.
 
 ### Corrigé dans l’application
 
-Cette session, avec un test sauf mention :
+Dernière session, avec un test sauf mention :
+
+- Le libellé d’un événement ou d’une passerelle BPMN s’écrit en entier sous le symbole, exports compris.
+- Message du verrou interrompu, aussi depuis la barre.
+- Police d’une sélection : annulable même quand la hauteur des textes a changé. Première taille d’un texte : elle attend l’écriture en cours.
+- Encre d’origine d’une note colorée en entier et par passages : une seule annulation.
+- « Lecture seule » et « Commentaire » visibles près du titre sur téléphone, sans débordement de 320 à 768 px.
+- Un message n’empêche plus de toucher la commande qu’il recouvre, comme la fermeture d’un volet (sans test dédié).
+- Verrou au doigt : options à 44 px sans recouvrement, menu contenu dans 390 px.
+- Étiquettes : le clavier reste dans le panneau quand une ligne disparaît ; « Créer » est annoncé indisponible quand la limite est atteinte.
+- Focus rendu au bouton du plan quand la fenêtre change de largeur.
+
+Session précédente, avec un test sauf mention :
 
 - Visiteurs : forme refusée par le serveur, seconde ligne de texte coupée, panneaux plus larges que le téléphone, erreur recouverte par le panneau.
 - Verrous : après une annulation coupée puis reprise, « Rétablir » ne rendait pas la protection. Tests ajoutés aussi pour l’ordre après deux rétablissements, l’objet supprimé entre-temps et le rectangle, seul ou avec une note.
@@ -129,7 +134,7 @@ Avant :
 
 ### Décisions à faire valider par le propriétaire à sa recette
 
-- **Téléphone** : un doigt déplace la vue, sans sélection multiple au doigt. La mention « Lecture seule » n’y est pas visible ; seule l’absence des outils renseigne le lecteur.
+- **Téléphone** : un doigt déplace la vue, sans sélection multiple au doigt.
 - La barre colore tout un texte, passages colorés compris ; Propriétés garde les passages.
 - **Encres du post-it** : cinq encres directes ; « Plus de couleurs », dans « Format du texte », donne la couleur libre, « Mes couleurs » et l’encre d’origine. Sur un objet déjà coloré, l’origine s’écrit `#29263d`, car le serveur ne sait pas effacer ce champ.
 - **`Ctrl+Maj+L`** sur un lot mixte verrouille tout, annulable. « Seuls les animateurs » s’applique sans aperçu, annulable.
@@ -140,8 +145,9 @@ Avant :
 
 ### Contrôles
 
-- Suite produit : 1 920 réussis, 0 échec, 58 ignorés. Types et construction sans erreur.
+- Types et construction sans erreur sur `586ce20` (lot 07 fusionné). Suite produit : dernier résultat complet avant cette session, 1 920 réussis, 0 échec, 58 ignorés ; à rejouer.
+- Dernier passage navigateur, avant cette fusion : 93 scénarios réussis, 0 échec, sur `sticky-quick-actions`, `sticky-clear`, `sticky-batch`, `sticky-selection-text-size`, les quatre fichiers `shape-*`, `facilitator-lock-batches`, `connector-drop`, `canvas-selection-formatting` et les deux nouveaux.
 - Verrous : `facilitator-lock`, `facilitator-lock-batches`, `facilitator-v3-placement`, `facilitator-v3-release` : 0 échec, rectangle compris.
-- `enterprise-reviewer` a relu les corrections de l’application de cette session et cherché les vérifications perdues dans le dernier paquet de tests, pas dans tous. Aucun bloquant ; ses constats sont corrigés, sauf la mention « Lecture seule » sur téléphone, à valider. Ces corrections-là n’ont pas été relues à leur tour.
+- `enterprise-reviewer` a relu les corrections de l’application de cette session et cherché les vérifications perdues dans le dernier paquet de tests, pas dans tous. Aucun bloquant ; ses constats sont corrigés. Ces corrections-là, et tout ce qui suit `a33739e`, n’ont pas été relus.
 - Reste admis : si un pair retire puis repose un verrou entre-temps, Annuler ne le détecte pas quand l’état final est le même.
 
