@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { contextCommand, createBoardByApi, registerByApi, replaceThroughMember, showObjectProperties } from './support.mjs';
+import { armTool, contextCommand, createBoardByApi, registerByApi, replaceThroughMember, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -306,6 +306,8 @@ test('a guest discards a pending size draft when the member replaces its note be
       release.resolve();
       expect((await creationReceipt).ok()).toBe(true);
       await expect(form).toHaveCount(0);
+      // La note reste choisie : la désélectionner d’abord, sinon ce clic place le curseur dans son texte.
+      await canvas.press('Escape');
       await canvas.click();
       await trigger.click();
       await expect(form.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue(String(note.w));
@@ -763,7 +765,7 @@ test('a guest palette reuses a confirmed size for keyboard and canvas creation',
       await expect(form).toHaveCount(0);
       await expect.poll(async () => (await scene()).objects).toMatchObject([{ w: 232, h: 126, color: '#d8d2fc' }]);
       await expect(button(guest, 'Taille du post-it')).toBeEnabled();
-      await canvas.press('n');
+      await armTool(guest, 'n');
       await expect(palette).toBeVisible();
       await expect(button(guest, 'Annuler')).toBeDisabled();
     } finally { receipt.resolve(); }
@@ -897,7 +899,7 @@ test('a guest round note keeps its confirmed geometry for the palette and double
     const size = { type: 'sticky', shape: 'ellipse', w: 228, h: 124 };
     await expect.poll(async () => (await scene()).objects).toMatchObject([{ ...note, ...size }]);
     await expect(button(guest, 'Annuler')).toBeEnabled();
-    await canvas.press('n');
+    await armTool(guest, 'n');
     await expect(button(palette, 'Rond')).toHaveAttribute('aria-pressed', 'true');
     await button(palette, 'Post-it Abricot').press('Enter');
     await expect(field).toBeFocused();
@@ -993,7 +995,7 @@ test('a round resize confirmed without the option is remembered when it returns 
     await guest.route('**/api/visitors/board*', withoutRoundNotes);
     await member.getByTestId('board-canvas').dblclick({ position: { x: 140, y: 165 } });
     await member.getByTestId('canvas-text-editor').press('Escape');
-    await canvas.press('n');
+    await armTool(guest, 'n');
     await expect(palette).toBeVisible();
     await expect(button(palette, 'Rond')).toHaveCount(0);
     await button(palette, 'Post-it Jaune').press('Escape');
@@ -1006,7 +1008,7 @@ test('a round resize confirmed without the option is remembered when it returns 
     const size = { type: 'sticky', shape: 'ellipse', w: 218, h: 116 };
     await expect.poll(async () => (await scene()).objects[0]).toMatchObject(size);
     await expect(button(guest, 'Annuler')).toBeEnabled();
-    await canvas.press('n');
+    await armTool(guest, 'n');
     await expect(palette).toBeVisible();
     await expect(button(palette, 'Rond')).toHaveCount(0);
     await expect(button(palette, 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
@@ -1078,7 +1080,7 @@ test('guest note size presets preserve outline, coordinates, history and confirm
     await button(presets, 'Taille par défaut').press('Enter');
     await expect.poll(async () => (await scene()).objects[0]).toMatchObject(note);
     await expect(button(guest, 'Annuler')).toBeEnabled();
-    await canvas.press('n');
+    await armTool(guest, 'n');
     await expect(button(palette, 'Rond')).toHaveAttribute('aria-pressed', 'true');
     await button(palette, 'Post-it Abricot').press('Enter');
     await field.press('Escape');
