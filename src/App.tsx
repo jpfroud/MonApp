@@ -7074,6 +7074,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const focusBoardSurface = useCallback(() => {
     canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
   }, []);
+  /** Après la fermeture d’une fenêtre. L’image suivante peut tarder : un menu, une fenêtre ou une saisie ouverts entre-temps gardent le focus. */
+  const returnToBoard = useCallback(() => {
+    requestAnimationFrame(() => {
+      if (!document.activeElement?.closest('[role="menu"], [role="dialog"], dialog, input, textarea, select, [contenteditable="true"]')) focusBoardSurface();
+    });
+  }, [focusBoardSurface]);
 
   const selectAndCenter = useCallback((id: string, destination?: Panel | { frame?: BoardObject },
     propertyFocusFrom?: Element | null, animate = true) => {
@@ -10040,7 +10046,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setTool('select');
     setCameraCommand(current => ({ action: screen ? 'focus' : 'center', bounds, token: (current?.token ?? 0) + 1 }));
     setDialog(null);
-    if (wireframeTrigger.current) requestAnimationFrame(focusBoardSurface);
+    if (wireframeTrigger.current) returnToBoard();
   }
 
   async function createStickyBatch(submission: StickyBatchSubmission) {
@@ -14487,7 +14493,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   function closeQuickDestination() {
     setQuickDestination(null);
     setDialog(null);
-    requestAnimationFrame(focusBoardSurface);
+    returnToBoard();
   }
 
   function openQuickNoteTags(note: BoardObject) {
@@ -17366,7 +17372,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {visitorCommentObjectId && sync.objects.get(visitorCommentObjectId)?.type === 'sticky'
       && allowVisitorNoteComments && !accessLost && !loggingOut && <Dialog title="Commentaires des invités" icon="comment" onClose={() => {
       setVisitorCommentObjectId(undefined);
-      requestAnimationFrame(focusBoardSurface);
+      returnToBoard();
     }}>
       <MemberVisitorNoteComments key={visitorCommentObjectId} boardId={board.id} accountId={user.id} objectId={visitorCommentObjectId}
         connection={status === 'live' && sync.ready && socket.current?.readyState === WebSocket.OPEN ? socket.current : null}/>
@@ -17384,7 +17390,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           }}/>
       : <Dialog title="Réactions du post-it" icon="spark" onClose={() => {
           setStickyReactionTarget(undefined);
-          requestAnimationFrame(focusBoardSurface);
+          returnToBoard();
         }}>
           <StickyNoteReactions key={`${board.id}/${user.id}/${board.role}/${activeStickyReactions.id}`} boardId={board.id} accountId={user.id}
             objectId={activeStickyReactions.id} observedRevision={activeStickyReactions.observedRevision} request={request} connection={stickyReactionConnection}
