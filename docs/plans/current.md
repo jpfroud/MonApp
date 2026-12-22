@@ -1,4 +1,12 @@
 # Plan actif et passage de relais
+## 22 décembre 2026 · Lots 02 et 03 repris par une deuxième sous-session
+
+**Lot 02.** Passe complète Chromium avant le lot 03 : 743 scénarios réussis, 307 en échec, 108 non exécutés faute de certificats de test. Reste et décisions dans la [fiche](../../specs/018-experience-mural/lots/02-parcours-navigateur.md). Défaut à corriger en premier : un brouillon enrichi ne peut plus être abandonné après une modification concurrente.
+
+**Lot 03.** Tableaux saisis en place livrés ; points 2 à 7 en cours. Voir la [fiche](../../specs/018-experience-mural/lots/03-objets.md).
+
+**Suite.** Lot 04 quand les deux sont livrés. Aucune préversion depuis `856a63a`.
+
 ## 22 décembre 2026 · Lot 01 livré, lots 02 et 03 en cours
 
 **Reprise.** Suivre la [méthode des sous-sessions](../engineering/cloud-sessions.md) et le [tableau des lots](../../specs/018-experience-mural/tasks.md).

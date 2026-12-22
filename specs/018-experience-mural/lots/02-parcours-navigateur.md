@@ -59,6 +59,16 @@ Passe complète, Chromium seul, après l’intégration du lot 01 et avant le lo
 
 **108 scénarios jamais joués ici** : ceux des visiteurs (`visitor-*`) et des parcours TLS ou OIDC demandent `MONAPP_OIDC_BROWSER_CERTS` et `NODE_EXTRA_CA_CERTS`, créés dans la CI par `tests/support/new-oidc-test-cert.ps1`. Un fichier compté « sans échec » peut donc n’avoir rien prouvé.
 
+### Décisions de la session parente
+
+Le propriétaire a demandé de trancher selon Mural ; il peut revenir dessus à sa recette.
+
+- **Encres du post-it.** Garder les cinq encres en accès direct, et rendre dans le même panneau la couleur libre, les couleurs personnelles et le retour à l’encre d’origine : une capacité existante ne se perd pas. Remettre les scénarios sur le post-it.
+- **`Ctrl+Maj+L` sur un lot mixte.** Tout verrouiller, en une étape annulable. Le choix « animateurs » s’applique sans aperçu, annulable aussi. Mettre `docs/project/parite-usage-mural.md` à jour et tester l’annulation des verrous ordinaires remplacés.
+- **360 et 390 px.** Le panneau ne doit pas cacher le texte en cours de saisie. Corriger l’application et rétablir l’ancienne vérification.
+
+**Contrôle après les premiers commits de la suite du lot 03 (`521e5fb`).** `table-cells`, `diagram-frame-move`, `diagram-frame-view`, `facilitator-lock`, `connector-drop` et `canvas-rich-text` : 63 réussis, 3 échecs, tous dans `canvas-rich-text`.
+
 ### Reprendre
 
 `scripts/agent/browser-suite.sh nom1 nom2` lance des fichiers en parallèle (`JOBS`, `PORT_BASE`, `MONAPP_ACTION_TIMEOUT=8000`) et donne une ligne par échec ; `browser-summary.mjs` relit les journaux. Les aides sont dans `tests/browser/support.mjs` : `contextCommand`, `openBoardSearch`, `selectFromSearch`, `showObjectProperties`, `openCommandPalette`, `openFacilitation`, `openActivity`, `armTool`.
