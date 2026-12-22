@@ -78,7 +78,7 @@ test('la palette Zones crée au centre au clavier et conserve l’outil Cadre', 
   ]);
 
   await canvas(page).press('f');
-  await expect(button(page, 'Cadre (F)')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Tableaux et zones')).toHaveAttribute('aria-pressed', 'true');
   await expect(palette(page)).toHaveCount(0);
   await canvas(page).click({ position: { x: 170, y: 155 } });
   await expect.poll(async () => (await scene(page, boardId)).objects).toHaveLength(2);
@@ -231,7 +231,7 @@ test('les commandes Zones, Zoom et Ajuster restent accessibles à 839 et 701 pix
   await page.setViewportSize({ width: 839, height: 730 });
   await open(page, boardId);
   const zoom = page.getByRole('button', { name: /^Niveau de zoom/u });
-  const fit = button(page, 'Ajuster au contenu (0)');
+  const fit = button(page, 'Tout afficher (0)');
 
   for (const width of [839, 701]) {
     await page.setViewportSize({ width, height: 730 });

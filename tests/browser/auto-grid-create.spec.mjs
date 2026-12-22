@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const viewport = { width: 1440, height: 900 };
 const startView = { x: 360, y: 240, zoom: 1 };
@@ -38,8 +38,7 @@ async function canvasPoint(canvas, { x, y }, view = startView) {
 
 async function openSelectionProperties(page, canvas) {
   await canvas.press('Shift+F10');
-  await page.getByRole('menu', { name: 'Actions de la sélection', exact: true })
-    .getByRole('menuitem', { name: 'Propriétés', exact: true }).click();
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
 }
 
 async function doubleClickAt(page, canvas, position, view) {
@@ -74,7 +73,7 @@ test('a centered note shortcut obeys the grid layout and lock in the same path a
   expect(first).toMatchObject({ x: area.x + 20, y: area.y + 20, text: '' });
   await expect.poll(readGrid).toMatchObject({ gridArea: { noteIds: [first.id] } });
 
-  await button(page, 'Rechercher').click();
+  await openBoardSearch(page);
   await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
   const gridProperties = await showObjectProperties(page, 'Disposition et position');
   await expect(gridProperties.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('420');
@@ -192,7 +191,7 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     }).toEqual({ total: 2, grid: [note.id], outsideParent: null, outsideCount: 1 });
     await expect(field).toHaveCount(0);
 
-    await button(page, 'Rechercher').click();
+    await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: /^Zone en grille/ }).click();
     const lock = page.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
     await lock.click();

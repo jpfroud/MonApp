@@ -16,7 +16,7 @@ test('editing preserves a draft on conflict, and deleting hides only the origina
     const { comment } = await posted.json();
     await reader.goto(`/?board=${boardId}`);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    for (const view of [page, reader]) await view.getByRole('button', { name: 'Ouvrir les commentaires' }).click();
+    for (const view of [page, reader]) await view.getByRole('button', { name: 'Commentaires' }).click();
 
     const thread = reader.locator('.comment-thread').filter({ hasText: 'Première remarque' });
     await thread.getByRole('button', { name: 'Répondre', exact: true }).click();

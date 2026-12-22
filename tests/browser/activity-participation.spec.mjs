@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, register, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, register, registerByApi } from './support.mjs';
 
 const activityPanel = page => page.getByRole('region', { name: 'Activités', exact: true });
 const exactButton = (container, name) => container.getByRole('button', { name, exact: true });
@@ -18,7 +18,7 @@ test('a mobile reader answers from the member link, sees closed results and lose
     });
     await page.goto(`/?board=${boardId}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await exactButton(page, 'Atelier').click();
+    await openFacilitation(page, 'Activités');
     const owner = activityPanel(page);
     await exactButton(owner, 'Copier le lien de participation').click();
     await expect(owner.getByText('Lien de participation copié.', { exact: true })).toBeVisible();

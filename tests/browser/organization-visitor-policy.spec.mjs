@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { registerByApi } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });

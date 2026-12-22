@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const viewport = { width: 1440, height: 900 };
 const startView = { x: 360, y: 240, zoom: 1 };
@@ -146,8 +146,7 @@ test('Tab and the next-note button insert into the grid order and wrap with the 
     const peerPoint = await pointOnCanvas(f.collaborator, centre(afterButton.ordered[1]));
     await reader.mouse.click(peerPoint.x, peerPoint.y);
     await f.collaborator.canvas.press('Shift+F10');
-    await reader.getByRole('menu', { name: 'Actions de la sélection', exact: true })
-      .getByRole('menuitem', { name: 'Propriétés', exact: true }).click();
+    await chooseContextCommand(reader.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
     const readerText = reader.getByRole('complementary', { name: 'Propriétés', exact: true })
       .getByRole('textbox', { name: 'Texte', exact: true });
     await expect(readerText).toHaveValue(second);

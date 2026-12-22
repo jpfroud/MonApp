@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 async function openBoard(page, board) {
   await page.goto(`/?board=${board}`);
@@ -326,7 +326,7 @@ test('a double click with the rectangle tool or on its resize handle never adds 
   await registerByApi(page, 'Alex Recette');
   const board = await createBoardByApi(page, 'Outil actif sur le canevas');
   const canvas = await openBoard(page, board);
-  await page.getByRole('button', { name: 'Rectangle (R)', exact: true }).click();
+  await armTool(page, 'r');
   const position = { x: 265, y: 205 };
   await canvas.dblclick({ position });
   await expect.poll(() => objects(page, board)).toMatchObject([{ type: 'rect' }]);

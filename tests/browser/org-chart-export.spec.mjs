@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { readDelimitedRows } from '../../src/table.ts';
-import { createBoardByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, openCommandPalette, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const exportLabel = 'Exporter l’organigramme en CSV';
 const importLabel = 'Importer un organigramme CSV';
@@ -82,7 +82,7 @@ test('an allowed reader exports a native hierarchy, which the owner can reimport
     await expect(reader.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     await expect(button(reader, exportLabel)).toHaveCount(0);
     await button(reader, 'Retour aux options du tableau').click();
-    await button(reader, 'Palette de commandes').click();
+    await openCommandPalette(reader);
     const palette = reader.getByRole('dialog', { name: 'Palette de commandes', exact: true });
     await palette.getByRole('searchbox', { name: 'Rechercher une commande' }).fill(exportLabel);
     await expect(palette.getByText('Aucune commande correspondante.', { exact: true })).toBeVisible();

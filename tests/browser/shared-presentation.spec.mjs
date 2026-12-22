@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const controls = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
@@ -158,7 +158,7 @@ test('a folded branch is repainted in the common presentation and stays folded o
     await Promise.all([page, reader].map(view => view.goto('/?board=' + board.id)));
     for (const view of [page, reader]) await expect(view.locator('#connection-status')).toContainText('En direct');
 
-    const plan = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const plan = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
     const leafRow = plan.getByRole('button', { name: /Nœud de détail/ });
     const branchRow = plan.getByRole('button', { name: /Branche de référence/ });
     const canvas = reader.getByTestId('board-canvas');
@@ -190,7 +190,7 @@ test('a folded branch is repainted in the common presentation and stays folded o
     await branchRow.click();
     await button(reader, 'Replier la branche').click();
     await expect(button(reader, 'Déplier la branche (1 nœud masqué)')).toHaveAttribute('aria-expanded', 'false');
-    await button(reader, 'Rechercher').click();
+    await openBoardSearch(reader);
     await expect(branchRow).toBeVisible();
     await expect(leafRow).toHaveCount(0);
     await expect.poll(visibleFills).toEqual({ branch: true, leaf: false });
@@ -416,7 +416,7 @@ test('a participant opens only the revealed frame comments and keeps the ordinar
     expect(follows).toEqual([]);
 
     await button(viewer, 'Quitter la présentation').click();
-    await button(viewer, 'Ouvrir les commentaires').click();
+    await button(viewer, 'Commentaires').click();
     await expect(viewer.getByText('Commentaire général du tableau', { exact: true })).toBeVisible();
   } finally { await context.close(); }
 });

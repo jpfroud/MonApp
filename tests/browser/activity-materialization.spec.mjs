@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, setCanvasWheelMode } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, registerByApi, setCanvasWheelMode } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const results = panel => panel.getByRole('region', { name: 'Résultats de l’activité', exact: true });
@@ -12,7 +12,7 @@ test.use({ serviceWorkers: 'block' });
 async function openActivities(view, boardId) {
   await view.goto(`/?board=${boardId}`);
   await expect(view.locator('#connection-status')).toContainText('En direct');
-  await button(view, 'Atelier').click();
+  await openFacilitation(view, 'Activités');
   return view.getByRole('region', { name: 'Activités', exact: true });
 }
 
@@ -176,7 +176,7 @@ test('a lost publication receipt stays recoverable after closing and reopening t
   await expect(panel).toHaveCount(0);
   await setCanvasWheelMode(page, 'trackpad');
   await page.getByTestId('board-canvas').dispatchEvent('wheel', { deltaX: 620, deltaY: 90, bubbles: true, cancelable: true });
-  await button(page, 'Atelier').click();
+  await openFacilitation(page, 'Activités');
   await expect(results(panel).getByText(prompt, { exact: true })).toBeVisible();
   await expect.poll(() => Math.abs((view?.x ?? attempts[0].x) - attempts[0].x)).toBeGreaterThan(100);
   const retry = await preparePublication(panel, label);

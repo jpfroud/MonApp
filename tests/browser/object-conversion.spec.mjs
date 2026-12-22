@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -54,7 +54,7 @@ test('a paragraph becomes a sticky in place with its styling and conversation in
 
     await ownerView.canvas.click({ button: 'right', position: ownerView.point });
     const ownerMenu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    await ownerMenu.getByRole('menuitem', { name: 'Commenter la note', exact: true }).click();
+    await chooseContextCommand(ownerMenu, 'Commentaire');
     await expect(page.getByText('Commentaire conservé', { exact: true })).toBeVisible();
 
     const undo = button(member, 'Annuler (Ctrl+Z)');

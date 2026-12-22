@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const toolbar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -26,7 +26,7 @@ async function openBoard(page, id) {
 async function select(page, object) {
   await page.getByTestId('board-canvas').press('Control+f');
   await page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill(object.text);
-  await page.getByRole('complementary', { name: 'Plan du tableau', exact: true })
+  await page.getByRole('complementary', { name: 'Rechercher', exact: true })
     .getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
   await expect(page.getByRole('complementary', { name: 'Propriétés', exact: true }).getByRole('textbox', { name: 'Texte' })).toHaveValue(object.text);
 }

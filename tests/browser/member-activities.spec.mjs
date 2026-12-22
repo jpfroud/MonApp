@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const activityResults = panel => panel.getByRole('region', { name: 'Résultats de l’activité', exact: true });
@@ -20,7 +20,7 @@ async function readActivity(view, path, headers) {
 async function openActivities(view, boardId) {
   await view.goto(`/?board=${boardId}`);
   await expect(view.locator('#connection-status')).toContainText('En direct');
-  await button(view, 'Atelier').click();
+  await openFacilitation(view, 'Activités');
   const panel = view.getByRole('region', { name: 'Activités', exact: true });
   await expect(panel).toBeVisible();
   return panel;

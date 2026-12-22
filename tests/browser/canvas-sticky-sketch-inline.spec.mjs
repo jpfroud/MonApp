@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { rotateShapePoint } from '../../server/shape-rotation.mjs';
-import { registerByApi } from './support.mjs';
+import { contextCommand, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -54,7 +54,7 @@ test('draws and erases on a rotated sticky with explicit confirmation and cancel
   async function openSketch() {
     const center = await position(500, 500);
     await page.mouse.click(center.x, center.y, { button: 'right' });
-    const action = menu.getByRole('menuitem', { name: 'Dessiner sur le post-it', exact: true });
+    const action = await contextCommand(menu, 'Passer au croquis');
     await expect(action).toBeVisible();
     await action.click();
     await expect(tools).toBeVisible();

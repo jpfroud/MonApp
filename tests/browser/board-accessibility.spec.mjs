@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const reportButton = 'Vérifier l’accessibilité';
@@ -83,8 +83,8 @@ test('the Plan opens a keyboard-paginated report with at most 36 findings per pa
   }));
   const boardId = await seedBoard(page, frames);
   await enterBoard(page, boardId);
-  const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-  if (!await plan.isVisible()) await button(page, 'Rechercher').click();
+  const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
+  if (!await plan.isVisible()) await openBoardSearch(page);
   const trigger = button(plan, reportButton);
   await trigger.press('Enter');
   const dialog = dialogOf(page);

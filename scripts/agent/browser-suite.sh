@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Parcours navigateur en parallèle, un serveur et une base par fichier, puis le total et une ligne par échec.
+# scripts/agent/browser-suite.sh [nom…]     noms de tests/browser sans extension ; tous les fichiers sans argument
+# JOBS : nombre de fichiers simultanés (4). Les journaux restent dans .local/logs/browser.
+cd "$(dirname "$0")/../.." || exit 1
+[ -d /opt/node24/bin ] && export PATH="/opt/node24/bin:$PATH"
+export results=.local/logs/browser
+mkdir -p "$results"
+if [ $# -eq 0 ]; then set -- $(ls tests/browser/*.spec.mjs | xargs -n1 basename -s .spec.mjs); fi
+for name in "$@"; do rm -f "$results/$name.log"; done
+one() {
+  MONAPP_TEST_PORT=$((4400 + $2)) timeout 1800 node_modules/.bin/playwright test -c scripts/agent/playwright.config.mjs "tests/browser/$1.spec.mjs" \
+    > "$results/$1.log" 2>&1
+  echo "sortie $?" >> "$results/$1.log"
+}
+export -f one
+index=0
+for name in "$@"; do index=$((index + 1)); echo "$name $index"; done | xargs -P "${JOBS:-4}" -n 2 bash -c 'one "$0" "$1"'
+node scripts/agent/browser-summary.mjs "$@"

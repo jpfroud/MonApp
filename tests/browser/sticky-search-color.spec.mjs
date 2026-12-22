@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
@@ -24,7 +24,7 @@ test('the Plan filters visible note fills for a reader and follows a confirmed r
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await reader.bringToFront();
     await canvas(reader).press('ControlOrMeta+f');
-    const outline = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const outline = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
     await button(outline, 'Filtres').click();
     const types = outline.getByRole('combobox', { name: 'Type d’objet' });
     const tags = outline.getByRole('combobox', { name: 'Étiquette', exact: true });
@@ -85,7 +85,7 @@ test('fill search counts native notes and shapes by their visible fill and keeps
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await canvas(page).press('ControlOrMeta+f');
-  const outline = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+  const outline = page.getByRole('complementary', { name: 'Rechercher', exact: true });
   const filters = button(outline, 'Filtres');
   await filters.click();
   const type = outline.getByRole('combobox', { name: 'Type d’objet' });
@@ -159,7 +159,7 @@ test('tag choices count visible objects case insensitively and retain a selected
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await canvas(page).press('ControlOrMeta+f');
-  const outline = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+  const outline = page.getByRole('complementary', { name: 'Rechercher', exact: true });
   await button(outline, 'Filtres').click();
   const type = outline.getByRole('combobox', { name: 'Type d’objet' });
   const tags = outline.getByRole('combobox', { name: 'Étiquette', exact: true });
@@ -219,7 +219,7 @@ test('a long tag catalog keeps choices bounded and allows finding labels beyond 
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await canvas(page).press('ControlOrMeta+f');
-  const outline = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+  const outline = page.getByRole('complementary', { name: 'Rechercher', exact: true });
   await button(outline, 'Filtres').click();
   const tags = outline.getByRole('combobox', { name: 'Étiquette', exact: true });
   await expect(tags.locator('option')).toHaveCount(202);
@@ -261,7 +261,7 @@ test('type counts follow linked content access and never expose unavailable sour
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await reader.bringToFront();
     await canvas(reader).press('ControlOrMeta+f');
-    const outline = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const outline = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
     await button(outline, 'Filtres').click();
     const type = outline.getByRole('combobox', { name: 'Type d’objet' });
     const tags = outline.getByRole('combobox', { name: 'Étiquette', exact: true });

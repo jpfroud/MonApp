@@ -187,7 +187,7 @@ test('a guest reconnects to an open thread and a delayed page cannot survive los
     await expect(guest.getByRole('textbox', { name: 'Commentaire non publié', exact: true })).toHaveValue(draft);
     heldRead.release();
     await canvas.press('Shift+F10');
-    await expect(guest.getByRole('menuitem', { name: 'Commenter la note', exact: true })).toHaveCount(0);
+    await expect(guest.getByRole('menuitem', { name: 'Commentaire', exact: true })).toHaveCount(0);
     await expect(guest.getByText(saved, { exact: true })).toHaveCount(0);
     const stalePaints = await guest.evaluate(() => {
       const { trace, observer } = window.noteCommentObservation;

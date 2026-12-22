@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openCommandPalette, registerByApi } from './support.mjs';
 
 const label = 'Créer une grille à partir des notes';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -38,7 +38,7 @@ async function selectNotes(page) {
 }
 
 async function command(page) {
-  await button(page, 'Palette de commandes (Ctrl+K)').click();
+  await openCommandPalette(page);
   const dialog = page.getByRole('dialog', { name: 'Palette de commandes', exact: true });
   await dialog.getByRole('searchbox', { name: 'Rechercher une commande', exact: true }).fill(label);
   return button(dialog, label);

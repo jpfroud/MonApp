@@ -13,7 +13,7 @@ async function openBoard(view, boardId) {
 }
 
 async function openComments(view) {
-  if (!(await comments(view).isVisible())) await button(view, 'Ouvrir les commentaires').click();
+  if (!(await comments(view).isVisible())) await button(view, 'Commentaires').click();
   await expect(comments(view)).toBeVisible();
 }
 

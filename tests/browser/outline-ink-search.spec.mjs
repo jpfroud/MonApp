@@ -18,7 +18,7 @@ async function openSearch(page, boardId) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.bringToFront();
   await page.getByTestId('board-canvas').press('ControlOrMeta+f');
-  const outline = page.getByRole('complementary', { name: 'Plan du tableau', ...exact });
+  const outline = page.getByRole('complementary', { name: 'Rechercher', ...exact });
   await button(outline, 'Filtres').click();
   await outline.getByRole('combobox', { name: 'Partie colorée', ...exact }).selectOption('ink');
   return outline;

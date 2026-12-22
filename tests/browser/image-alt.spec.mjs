@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
+import { expectedDownloadFilename, grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5R2LQAAAAASUVORK5CYII=';
 const boardName = 'Image de recette';
@@ -103,7 +103,7 @@ test('image descriptions are readable and export accessible names or explicit de
     await expect(input).toHaveValue(description);
     await expectReader(reader, description);
 
-    await button(reader, 'Rechercher').click();
+    await openBoardSearch(reader);
     const outline = reader.locator('.outline-list');
     const describedItem = button(outline, `${description} Image`);
     await expect(describedItem).toBeVisible();
@@ -156,7 +156,7 @@ test('image descriptions are readable and export accessible names or explicit de
     await Promise.all([waitForBoard(owner), waitForBoard(reader)]);
     await expect(mode).toHaveValue('decorative');
     await expectReader(reader, 'Image décorative.');
-    await button(reader, 'Rechercher').click();
+    await openBoardSearch(reader);
     await expect(button(outline, 'Image décorative Image')).toBeVisible();
     const decorative = await exportedImage(owner, browserName);
     expect(decorative.image).toMatchObject({ role: null, label: null, hidden: 'true' });

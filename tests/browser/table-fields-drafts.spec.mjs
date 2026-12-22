@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const tablePanel = page => page.getByRole('region', { name: 'Données du tableau', exact: true });
@@ -9,7 +9,7 @@ const tableCells = panel => panel.getByRole('table', { name: 'Cellules du tablea
 const liveStatus = page => page.locator('#connection-status');
 
 async function pickFromOutline(page, name) {
-  await button(page, 'Rechercher').click();
+  await openBoardSearch(page);
   await page.locator('.outline-list').getByRole('button', { name, exact: typeof name === 'string' }).click();
 }
 

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { parseTableCsv } from '../../src/table.ts';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
+import { expectedDownloadFilename, grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const headers = ['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes'];
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -51,8 +51,8 @@ test('board and selection CSV exports preserve text and neutralize spreadsheet f
     expect(all).toHaveLength(2);
     expect(all).toEqual(expect.arrayContaining([formulaRow, decisionRow]));
 
-    await button(reader, 'Rechercher').click();
-    const outline = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    await openBoardSearch(reader);
+    const outline = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
     await outline.getByRole('button').filter({ hasText: formula.text }).click();
     await button(reader, 'Options du tableau').click();
     await showBoardOptionsGroup(reader, 'Exporter');

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { chooseLibraryImport, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 import { connectionGeometry, connectionLineBounds, isConnectionLine } from '../../src/connection-line.ts';
 import { connectBoard } from '../product/support.mjs';
 
@@ -79,7 +79,7 @@ test('a Mermaid state file previews and creates editable states, markers and an 
 
   const previous = await svgLabelPosition(page, 'À revoir');
   expect(previous).not.toBeNull();
-  const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+  const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
   await plan.getByRole('button', { name: /^Vérification & relecture/u }).click();
   const position = page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
   await position.fill(String(state.x + 96));
@@ -110,7 +110,7 @@ async function hitTransition(page, objects, name) {
   const left = Math.min(...bounds.map(box => box.x)), top = Math.min(...bounds.map(box => box.y));
   const right = Math.max(...bounds.map(box => box.x + box.w)), bottom = Math.max(...bounds.map(box => box.y + box.h));
   const canvas = page.getByTestId('board-canvas');
-  await button(page, 'Ajuster au contenu (0)').click();
+  await button(page, 'Tout afficher (0)').click();
   const { width, height } = await canvas.evaluate(element => ({ width: element.clientWidth, height: element.clientHeight }));
   const zoom = Math.max(.12, Math.min(1, (width - 160) / Math.max(1, right - left), (height - 150) / Math.max(1, bottom - top)));
   const { x, y } = geometry.labelCenter;
@@ -186,7 +186,7 @@ test('parallel transitions and loops are selectable and follow remote geometry a
     await hitTransition(page, moved.objects, 'Relance');
 
     const reduced = await write({ kind: 'delete', objectId: removed.id });
-    await button(page, 'Rechercher').click();
+    await openBoardSearch(page);
     await expect(page.locator('.outline-list').getByRole('button', { name: /^Passage bis/u })).toHaveCount(0);
     const reducedLabels = await svgLabelPositions(page, ['Passage direct', 'Retour']);
     expect(Object.keys(reducedLabels)).toHaveLength(2);
@@ -194,7 +194,7 @@ test('parallel transitions and loops are selectable and follow remote geometry a
     await hitTransition(page, reduced.objects, 'Retour');
 
     const enlarged = await write({ kind: 'create', object: { ...removed, id: randomUUID(), text: 'Passage rétabli' } });
-    await button(page, 'Rechercher').click();
+    await openBoardSearch(page);
     await expect(page.locator('.outline-list').getByRole('button', { name: /^Passage rétabli/u })).toBeVisible();
     const expandedLabels = await svgLabelPositions(page, ['Passage direct', 'Retour', 'Passage rétabli']);
     expect(Object.keys(expandedLabels)).toHaveLength(3);

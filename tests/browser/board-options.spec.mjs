@@ -28,7 +28,7 @@ for (const width of [390, 1440]) {
     ]);
     await expect(button(panel, 'Navigation du canevas')).toBeFocused();
     await page.keyboard.press('n');
-    await expect(button(page, 'Note (N)')).toHaveAttribute('aria-pressed', 'false');
+    await expect(button(page, 'Post-it (N)')).toHaveAttribute('aria-pressed', 'false');
     const bounds = await panel.boundingBox();
     expect(bounds).toBeTruthy();
     expect(bounds.x).toBeGreaterThanOrEqual(0);
@@ -53,7 +53,7 @@ for (const width of [390, 1440]) {
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await expect(trigger).toBeFocused();
     await page.keyboard.press('n');
-    await expect(button(page, 'Note (N)')).toHaveAttribute('aria-pressed', 'true');
+    await expect(button(page, 'Post-it (N)')).toHaveAttribute('aria-pressed', 'true');
   });
 }
 

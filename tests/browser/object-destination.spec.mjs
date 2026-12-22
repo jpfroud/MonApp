@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerWithLegacyCanvasLayout as register, registerByApiWithLegacyCanvasLayout as registerByApi, share, showObjectProperties } from './support.mjs';
+import { grantByApi, register, registerByApi, share, showObjectProperties } from './support.mjs';
 
 test('a board object stores a deliberate external link and its reader follows it in a separate tab', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });

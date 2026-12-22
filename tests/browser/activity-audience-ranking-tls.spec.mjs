@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, request, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -202,7 +202,7 @@ for (const { title, withBonus } of paths) test(title, async ({ browser }) => {
     await button(host, 'Arrêter la présentation commune').click();
     await guest.reload();
     await expect(scores).toBeVisible();
-    await button(host, 'Atelier').click();
+    await openFacilitation(host, 'Activités');
     const activities = host.getByRole('region', { name: 'Activités', exact: true });
     await activities.getByText('Participation sans compte', { exact: true }).click();
     await button(activities, 'Retirer l’invitation').click();

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, registerByApi } from './support.mjs';
 
 test('a reader filters native text and shapes by their effective last editor', async ({ browser, page, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -37,7 +37,7 @@ test('a reader filters native text and shapes by their effective last editor', a
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     await reader.bringToFront();
     await reader.getByTestId('board-canvas').press('ControlOrMeta+f');
-    const panel = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const panel = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
     await panel.getByRole('button', { name: 'Filtres', exact: true }).click();
     const editor = panel.getByRole('combobox', { name: 'Dernier \u00e9diteur', exact: true });
     const type = panel.getByRole('combobox', { name: 'Type d\u2019objet' });

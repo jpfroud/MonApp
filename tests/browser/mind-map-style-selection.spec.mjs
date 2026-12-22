@@ -107,7 +107,7 @@ async function open(page, board) {
   await page.goto('/?board=' + board.id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect.poll(() => view).toMatchObject(board.startView);
-  const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+  const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
   if (await plan.isVisible()) await button(plan, 'Fermer le volet').click();
   const canvas = page.getByTestId('board-canvas');
   async function position(object) {

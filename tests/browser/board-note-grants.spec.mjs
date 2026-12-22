@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const title = 'Jetons de création de notes';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const outline = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+const outline = page => page.getByRole('complementary', { name: 'Rechercher', exact: true });
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -25,7 +25,7 @@ test('a script publishes one live note after the owner delegates creation and st
     await expect(button(reader, title)).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await reader.keyboard.press('Escape');
-    await button(reader, 'Rechercher').click();
+    await openBoardSearch(reader);
 
     await button(page, 'Options du tableau').click();
     await showBoardOptionsGroup(page, 'Accès et collaboration');
@@ -66,7 +66,7 @@ test('a script publishes one live note after the owner delegates creation and st
     expect((await denied.json()).code).toBe('note_grant_invalid');
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    if (!await outline(reader).isVisible()) await button(reader, 'Rechercher').click();
+    if (!await outline(reader).isVisible()) await openBoardSearch(reader);
     await expect(outline(reader).getByRole('button', { name: noteName, exact: true })).toHaveCount(1);
   } finally { await readerContext.close(); }
 });
@@ -83,7 +83,7 @@ test('explicit note management edits and removes the script note live while pres
     await grantByApi(page, board.id, readerEmail, 'viewer');
     await Promise.all([page.goto('/?board=' + board.id), reader.goto('/?board=' + board.id)]);
     for (const actor of [page, reader]) await expect(actor.locator('#connection-status')).toContainText('En direct');
-    await button(reader, 'Rechercher').click();
+    await openBoardSearch(reader);
     await button(page, 'Options du tableau').click();
     await showBoardOptionsGroup(page, 'Accès et collaboration');
     await button(page, title).click();
@@ -125,7 +125,7 @@ test('explicit note management edits and removes the script note live while pres
     await expect(outline(reader).getByRole('button', { name: updated + ' Note', exact: true })).toHaveCount(0);
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    if (!await outline(reader).isVisible()) await button(reader, 'Rechercher').click();
+    if (!await outline(reader).isVisible()) await openBoardSearch(reader);
     await expect(outline(reader).getByText('Les objets apparaîtront ici.', { exact: true })).toBeVisible();
   } finally { await readerContext.close(); }
 });

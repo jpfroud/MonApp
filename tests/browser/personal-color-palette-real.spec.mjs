@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { armTool, grantByApi, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const toolbar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -21,7 +21,7 @@ async function openSelection(page, id, object) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.getByTestId('board-canvas').press('Control+f');
   await page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill(object.text);
-  await page.getByRole('complementary', { name: 'Plan du tableau', exact: true })
+  await page.getByRole('complementary', { name: 'Rechercher', exact: true })
     .getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
   await expect(properties(page).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
 }
@@ -100,7 +100,7 @@ test('real account palettes synchronize across sessions and boards without editi
     await expect(personal(toolbar(other))).toHaveCount(0);
 
     await openSelection(partner, second, ellipse);
-    await button(partner, 'Note (N)').click();
+    await armTool(partner, 'n');
     const creation = personal(partner.getByRole('group', { name: 'Créer un post-it', exact: true }));
     await button(creation, 'Post-it #112233').click();
     await partner.getByTestId('canvas-text-editor').press('Escape');

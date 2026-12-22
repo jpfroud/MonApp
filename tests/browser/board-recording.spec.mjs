@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { chromium, expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const recording = { name: 'Enregistrer l’écran', exact: true };
 const refusal = 'La capture n’a pas pu démarrer. Vérifiez les autorisations et réessayez.';
@@ -549,7 +549,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       expect(portable.objects).toEqual([{ ...tile, attachmentId: null }]);
 
       await reader.bringToFront();
-      const outline = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+      const outline = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
       const play = button(outline, `Lire la vidéo ${name}`);
       const readerFiles = files(reader);
       const preview = readerFiles.getByRole('region', { name: `Aperçu de ${name}`, exact: true });

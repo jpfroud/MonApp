@@ -154,7 +154,7 @@ test('C propose le style du départ, crée une paire annulable et permet d’enc
   await page.screenshot({ path: test.info().outputPath('prolongement.png') });
   await button(menu, 'Rectangle').click();
   await expect(canvas).toBeFocused();
-  await expect(button(page, 'Connecteur (L)')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Formes et connecteurs')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await snapshot()).revision).toBe(before.revision + 2);
   const [, target, connector] = (await snapshot()).objects;
   expect(target).toMatchObject({ type: 'rect', text: '', fill: shape.fill, stroke: shape.stroke, strokeWidth: 3,
@@ -200,7 +200,7 @@ test('la touche L permet de choisir au clavier, d’abandonner ou de garder la l
   await expect(menu).toBeVisible();
   await canvas.click({ position: { x: 100, y: 180 } });
   await expect(menu).toHaveCount(0);
-  await expect(button(page, 'Connecteur (L)')).toHaveAttribute('aria-pressed', 'true');
+  await expect(button(page, 'Formes et connecteurs')).toHaveAttribute('aria-pressed', 'true');
   expect(await snapshot()).toEqual(before);
   await drag();
   await button(menu, 'Garder libre').click();
@@ -248,15 +248,15 @@ test('la modification du départ et la lecture seule retirent la proposition san
     });
     expect((await tools(0, false)).status()).toBe(200);
     await expect(menu).toHaveCount(0);
-    await expect(button(editor, 'Connecteur (L)')).toHaveCount(0);
+    await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
     expect((await tools(1, true)).status()).toBe(200);
-    await expect(button(editor, 'Connecteur (L)')).toBeEnabled();
+    await expect(button(editor, 'Formes et connecteurs')).toBeEnabled();
     await canvas.press('l');
     await drag();
     await expect(menu).toBeVisible();
     await grantByApi(page, id, email, 'viewer');
     await expect(menu).toHaveCount(0);
-    await expect(button(editor, 'Connecteur (L)')).toBeDisabled();
+    await expect(button(editor, 'Formes et connecteurs')).toBeDisabled();
     expect((await snapshot()).objects).toEqual([{ ...shape, text: 'Modifié' }]);
   } finally { await live?.close(); await peer.close(); }
 });

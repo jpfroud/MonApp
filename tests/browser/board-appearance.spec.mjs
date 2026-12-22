@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { armTool, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const options = view => view.getByRole('button', { name: 'Options du tableau', exact: true });
 const stage = view => view.locator('#board-app .monapp-canvas');
@@ -124,7 +124,7 @@ test('line-grid snapping aligns new shapes and whole-object moves at 100 percent
     await page.mouse.up();
   }
 
-  await page.getByRole('button', { name: 'Rectangle (R)', exact: true }).click();
+  await armTool(page, 'r');
   await drag({ x: 139, y: -90 }, { x: 211, y: -22 });
   const drawn = async () => (await snapshot(page, id)).objects.find(object => object.id !== anchor.id);
   await expect.poll(drawn).toMatchObject({ type: 'rect', x: 144, y: -96, w: 72, h: 72 });

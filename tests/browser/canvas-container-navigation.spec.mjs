@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const item = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
@@ -74,7 +74,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
 
     function surface(page) {
       const canvas = page.getByTestId('board-canvas');
-      const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+      const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
       const announce = page.getByTestId('canvas-object-announcement');
       const labels = { frame: 'Cadre', sticky: 'Note', text: 'Texte', rect: 'Rectangle arrondi' };
       const row = object => plan.getByRole('button', { name: new RegExp('^' + object.text + ' ' + labels[object.type] + '(?:$| )', 'u') });
@@ -85,7 +85,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
       }
       return { canvas, announce, selected,
         async choose(object) {
-          if (!await plan.isVisible()) await button(page, 'Rechercher').click();
+          if (!await plan.isVisible()) await openBoardSearch(page);
           await row(object).click();
           await selected(object);
         },
@@ -302,7 +302,7 @@ test('per-level navigation exposes visible descendants through a hidden frame in
     const url = '/?board=' + board.id;
     await Promise.all([owner.goto(url), member.goto(url)]);
     await Promise.all([owner, member].map(page => expect(page.locator('#connection-status')).toContainText('En direct')));
-    await button(owner, 'Groupes d’atelier').click();
+    await openFacilitation(owner, 'Groupes d’atelier');
     const settings = owner.getByRole('dialog', { name: 'Groupes d’atelier' });
     for (const room of [frame, otherFrame]) await settings.getByRole('checkbox', { name: room.text, exact: true }).check();
     await settings.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe' }).check();

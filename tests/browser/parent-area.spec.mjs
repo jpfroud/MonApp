@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const label = 'Créer une zone autour de la sélection';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -95,7 +95,7 @@ test('la création depuis les propriétés peut être annulée sans toucher aux 
   const { scene } = await fixture(page);
   const before = await scene();
   await canvas(page).press('Control+a');
-  await button(page.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();
+  await showObjectProperties(page);
   const trigger = button(page.getByRole('complementary', { name: 'Propriétés', exact: true }), label);
   await trigger.click();
   await button(dialog(page), 'Annuler').click();

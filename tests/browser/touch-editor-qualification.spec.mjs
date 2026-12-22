@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { devices, expect, test } from '@playwright/test';
-import { registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const select = 'Sélection (V)';
 const hand = 'Déplacer la vue (H)';
-const note = 'Note (N)';
+const note = 'Post-it (N)';
 const original = 'Note de recette tactile';
 const revised = 'Note tactile reprise';
 const placed = 'Note du Plan';
@@ -145,7 +145,7 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     const sticky = first.objects.find(object => object.type === 'sticky');
     const point = screen(box, boardWire.views.at(-1), sticky);
     await page.touchscreen.tap(point.x, point.y);
-    await button(page, 'Rechercher').tap();
+    await openBoardSearch(page, 'touch');
     await button(page, 'Propriétés').tap();
     const properties = page.getByRole('complementary', { name: 'Propriétés' });
     await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(original);
@@ -166,8 +166,8 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     await ready(page);
     await expect.poll(() => boardWire.views.length).toBeGreaterThan(publishedViews);
     await expect(button(page, select)).toHaveAttribute('aria-pressed', 'true');
-    await button(page, 'Rechercher').tap();
-    const plan = page.getByRole('complementary', { name: 'Plan du tableau' });
+    await openBoardSearch(page, 'touch');
+    const plan = page.getByRole('complementary', { name: 'Rechercher' });
     await expect(button(plan, `Afficher ${revised} sur le canevas`)).toBeVisible();
     await button(plan, 'Fermer le volet').tap();
 
@@ -216,7 +216,7 @@ test('keyboard reaches the canvas and tools, edits a note and restores focus wit
   const search = page.getByRole('searchbox', { name: 'Rechercher un objet' });
   await tabTo(page, search);
   await page.keyboard.insertText(placed);
-  const plan = page.getByRole('complementary', { name: 'Plan du tableau' });
+  const plan = page.getByRole('complementary', { name: 'Rechercher' });
   await tabTo(page, button(plan, `${placed} Note`));
   await page.keyboard.press('Enter');
   const properties = page.getByRole('complementary', { name: 'Propriétés' });

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -123,8 +123,7 @@ test('one palette changes compatible notes together and restores their exact mix
   await page.goto(`/?board=${id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect.poll(() => view).toMatchObject(startView);
-  await page.getByRole('group', { name: 'Vues du tableau', exact: true })
-    .getByRole('button', { name: 'Rechercher', exact: true }).click();
+  await openBoardSearch(page);
   const canvas = page.getByTestId('board-canvas');
   const palette = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
   const lilac = button(palette, 'Appliquer la couleur Lilas');

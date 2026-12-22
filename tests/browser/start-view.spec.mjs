@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerWithLegacyCanvasLayout as register, registerByApiWithLegacyCanvasLayout as registerByApi, share, showBoardOptionsGroup } from './support.mjs';
+import { register, registerByApi, share, showBoardOptionsGroup } from './support.mjs';
 
 test('a saved starting view opens for readers while a direct object link still targets its object', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });

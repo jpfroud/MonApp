@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, openBoardHistory, openBoardSearch, registerByApi } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
 
@@ -72,7 +72,7 @@ test('le clic droit vide le groupe, puis une seule annulation restitue les deux 
     await expect(clear(reader)).toHaveCount(0);
     await reader.keyboard.press('Escape');
     await viewer.canvas.press('Control+Backspace');
-    await button(reader, 'Rechercher').click();
+    await openBoardSearch(reader);
     const outline = reader.locator('.outline-list');
     await expect(outline).toContainText('Projet alpha');
     await expect(outline).toContainText(second.text);
@@ -99,7 +99,7 @@ test('le clic droit vide le groupe, puis une seule annulation restitue les deux 
     await expect(outline).not.toContainText(/Projet alpha|Bilan final/u);
     await reader.reload();
     await live(reader);
-    await button(reader, 'Rechercher').click();
+    await openBoardSearch(reader);
     await expect(outline.locator('li')).toHaveCount(3);
     await expect(outline).not.toContainText(/Projet alpha|Bilan final/u);
   } finally { await reader.close(); }

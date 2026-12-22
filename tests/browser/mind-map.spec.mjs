@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, makeBoard, registerWithLegacyCanvasLayout as register, registerByApiWithLegacyCanvasLayout as registerByApi,
-  registerByApi as registerFresh, share, showBoardOptionsGroup } from './support.mjs';
+import {
+  grantByApi, makeBoard, openBoardSearch, openCommandPalette, register,
+  registerByApi, registerByApi as registerFresh, share, showBoardOptionsGroup,
+} from './support.mjs';
 
 test('keyboard-built mind-map branches stay attached when a node moves and through export', async ({ page, browser, baseURL }, testInfo) => {
   const readerContext = await browser.newContext({ baseURL });
@@ -18,7 +20,7 @@ test('keyboard-built mind-map branches stay attached when a node moves and throu
     await expect(reader.locator('#connection-status')).toContainText('En direct');
 
     async function searchCommand(view) {
-      await view.getByRole('button', { name: 'Palette de commandes (Ctrl+K)' }).click();
+      await openCommandPalette(view);
       await view.getByRole('searchbox', { name: 'Rechercher une commande' }).fill('carte mentale');
       return view.getByRole('button', { name: 'Créer une carte mentale', exact: true });
     }
@@ -131,7 +133,7 @@ test('mind-map nodes expose independent fill, contour and text sizes without alt
   async function select(view, object) {
     await view.getByTestId('board-canvas').press('Control+f');
     await view.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill(object.text);
-    await view.getByRole('complementary', { name: 'Plan du tableau', exact: true }).getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
+    await view.getByRole('complementary', { name: 'Rechercher', exact: true }).getByRole('button', { name: new RegExp(`^${object.text}`) }).click();
     await expect(properties(view).getByRole('textbox', { name: 'Texte' })).toHaveValue(object.text);
   }
   async function change(patch, before) {
@@ -292,7 +294,7 @@ test('readers fold branches locally and reveal the updated descendant through it
     await Promise.all([page, reader].map(view => expect(view.locator('#connection-status')).toContainText('En direct')));
 
     const button = (view, name) => view.getByRole('button', { name, exact: true });
-    const outline = view => view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const outline = view => view.getByRole('complementary', { name: 'Rechercher', exact: true });
     const row = (view, label) => outline(view).getByRole('button', { name: label });
     const horizontal = view => view.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
     const snapshot = async () => {
@@ -302,7 +304,7 @@ test('readers fold branches locally and reveal the updated descendant through it
       return { revision, objects };
     };
     async function select(view, label) {
-      await button(view, 'Rechercher').click();
+      await openBoardSearch(view);
       await row(view, label).click();
       await expect(horizontal(view)).toBeVisible();
     }
@@ -337,7 +339,7 @@ test('readers fold branches locally and reveal the updated descendant through it
     await expect(button(reader, 'Déplier la branche (1 nœud masqué)')).toBeVisible();
     await select(reader, /Questions/);
     await button(reader, 'Replier la branche').click();
-    await button(reader, 'Rechercher').click();
+    await openBoardSearch(reader);
     await expect(row(reader, /Questions/)).toBeVisible();
     await expect(row(reader, /Décisions/)).toBeVisible();
     await expect(row(reader, /Hypothèses|Exemple chiffré|Suivi distinct|Lien vers le détail/)).toHaveCount(0);
@@ -354,7 +356,7 @@ test('readers fold branches locally and reveal the updated descendant through it
 
     await reader.evaluate(id => { window.location.hash = new URLSearchParams({ comment: id }).toString(); }, comment.id);
     await expect(reader.getByText(commentText, { exact: true })).toBeVisible();
-    await button(reader, 'Rechercher').click();
+    await openBoardSearch(reader);
     await expect(row(reader, /Hypothèses/)).toBeVisible();
     await expect(row(reader, /Exemple chiffré/)).toBeVisible();
     await expect(row(reader, /Lien vers le détail/)).toBeVisible();
@@ -364,7 +366,7 @@ test('readers fold branches locally and reveal the updated descendant through it
     await expect(button(reader, 'Replier la branche')).toHaveCount(0);
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await button(reader, 'Rechercher').click();
+    await openBoardSearch(reader);
     await expect(row(reader, /Suivi distinct/)).toBeVisible();
   } finally { await readerContext.close(); }
 });
@@ -383,7 +385,7 @@ test('keyboard movement translates a frame and a locally hidden mind-map descend
   const { board: { id: boardId } } = await imported.json();
   await page.goto('/?board=' + boardId);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  const outline = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+  const outline = page.getByRole('complementary', { name: 'Rechercher', exact: true });
   const button = name => page.getByRole('button', { name, exact: true });
   await outline.getByRole('button', { name: /Branche du cadre/ }).click();
   await button('Replier la branche').press('Enter');

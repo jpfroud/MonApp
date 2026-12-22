@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerWithLegacyCanvasLayout as register } from './support.mjs';
+import { openCommandPalette, register } from './support.mjs';
 
 function stroke(y, options = {}) {
   return {
@@ -82,7 +82,7 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
   await expect(page.locator('.outline-list').getByRole('button', { name: /^Tracé/ })).toHaveCount(4);
   expect((await snapshot()).revision).toBe(original.revision + 1);
 
-  await page.getByRole('button', { name: 'Palette de commandes (Ctrl+K)' }).click();
+  await openCommandPalette(page);
   const palette = page.getByRole('dialog', { name: 'Palette de commandes' });
   await palette.getByRole('searchbox', { name: 'Rechercher une commande' }).fill('gomme');
   await palette.getByRole('button', { name: 'Gomme', exact: true }).click();

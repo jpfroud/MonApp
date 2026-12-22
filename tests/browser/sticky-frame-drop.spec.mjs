@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const startView = { x: 360, y: 240, zoom: 1 };
 const horizontal = page => page.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
@@ -241,7 +241,7 @@ test('a sticky joins a frame on drop, travels with it, then detaches and can be 
     await expect(horizontal(reader)).toBeDisabled();
 
     let canvas = await openBoard(page, board);
-    await page.getByRole('group', { name: 'Vues du tableau', exact: true }).getByRole('button', { name: 'Rechercher', exact: true }).click();
+    await openBoardSearch(page);
     const original = await scene(reader, board);
     await drag(page, canvas, centre(overlay), centre(overlay));
     expect(await scene(reader, board)).toEqual(original);
@@ -604,7 +604,7 @@ test('Ctrl on pointerdown drags only the unselected target and does not attach i
   const frame = object('frame', 'Repère', 350, 190, 300, 225);
   const id = await importBoard(page, [first, second, frame]);
   const canvas = await openBoard(page, id);
-  await page.getByRole('group', { name: 'Vues du tableau', exact: true }).getByRole('button', { name: 'Rechercher', exact: true }).click();
+  await openBoardSearch(page);
   const before = await scene(page, id);
   await drag(page, canvas, centre(first), centre(first));
   await showObjectProperties(page, 'Disposition et position');

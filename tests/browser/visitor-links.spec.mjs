@@ -161,7 +161,7 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     await expect(guest.getByText('Lecture seule', { exact: true })).toBeVisible();
     await expect(canvas).toBeVisible();
     await expect(guest.getByRole('toolbar', { name: 'Navigation du tableau', exact: true })).toBeVisible();
-    await expect(guest.getByRole('button', { name: 'Rectangle (R)', exact: true })).toHaveCount(0);
+    await expect(guest.getByRole('button', { name: 'Formes et connecteurs', exact: true })).toHaveCount(0);
     await canvas.press('Control+a');
     await canvas.press('Delete');
     expect((await memberBoard()).revision).toBe(before.revision);
@@ -690,7 +690,7 @@ test.describe('protected visitor link', () => {
       await expect(guestSecret).toHaveCount(0);
       const canvas = guest.getByTestId('board-canvas');
       await expect(canvas).toBeVisible();
-      await expect(guest.getByRole('button', { name: 'Rectangle (R)', exact: true })).toHaveCount(0);
+      await expect(guest.getByRole('button', { name: 'Formes et connecteurs', exact: true })).toHaveCount(0);
 
       await links.getByRole('button', { name: 'Retirer le lien visiteur', exact: true }).click();
       await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();

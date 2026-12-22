@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { contextCommand, createBoardByApi, registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
@@ -85,7 +85,7 @@ test('duplicating only the frame creates an empty independent grid with exact un
   await open(page, f.source, f.frame.id);
   const before = await archive(page, f.source, f.owner);
   await canvas(page).press('Shift+F10');
-  await page.getByRole('menuitem', { name: 'Dupliquer le cadre seul', exact: true }).click({ timeout: 5000 });
+  await page.getByRole('menuitem', { name: 'Dupliquer la zone sans son contenu', exact: true }).click({ timeout: 5000 });
   await expect.poll(async () => (await archive(page, f.source, f.owner)).gridAreas.length).toBe(2);
   const duplicate = await archive(page, f.source, f.owner);
   expect(duplicate.objects.filter(object => before.objects.some(source => source.id === object.id))).toEqual(before.objects);
@@ -373,7 +373,7 @@ test('contextual cut leaves a complete grid untouched if clipboard permission is
     } });
   });
   await canvas(page).press('Shift+F10');
-  const cut = page.getByRole('menu', { name: 'Actions de la sélection', exact: true }).getByRole('menuitem', { name: 'Couper', exact: true });
+  const cut = await contextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Couper');
   await expect(cut).toBeVisible();
   await cut.click();
   await expect(page.getByText('Le navigateur n’a pas autorisé l’écriture dans le presse-papiers. La zone est intacte.', { exact: true })).toBeVisible();

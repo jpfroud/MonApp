@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 
@@ -57,12 +57,12 @@ test('groups notes sharing a keyword and restores their original identities and 
     await owner.emulateMedia({ reducedMotion: 'reduce' });
     await Promise.all([owner.goto(open), reader.goto(open)]);
     for (const page of [owner, reader]) await expect(page.locator('#connection-status')).toContainText('En direct');
-    const outline = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true }).locator('.outline-list');
+    const outline = reader.getByRole('complementary', { name: 'Rechercher', exact: true }).locator('.outline-list');
     await expect(outline.getByText(notes[0].text, { exact: true })).toBeVisible();
     const original = await scene();
 
     await owner.getByTestId('board-canvas').press('Control+a');
-    await button(owner.getByRole('group', { name: 'Vues du tableau', exact: true }), 'Propriétés').click();
+    await showObjectProperties(owner);
     await button(owner.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Regrouper dans un cadre').click();
     const dialog = owner.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
     const mode = dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true });

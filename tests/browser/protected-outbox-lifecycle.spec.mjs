@@ -4,7 +4,7 @@ import { registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
 
-const noteTool = page => page.getByRole('button', { name: 'Note (N)', exact: true });
+const noteTool = page => page.getByRole('button', { name: 'Post-it (N)', exact: true });
 const canvas = page => page.getByTestId('board-canvas');
 const status = page => page.locator('#connection-status');
 const ssoLane = (scope, keyId) => '\u0000monapp-sso:' + JSON.stringify([scope, keyId]);

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const properties = page => page.getByRole('complementary', { name: 'Propriétés', exact: true });
@@ -23,7 +23,7 @@ async function selectFromSearch(page, object) {
   await page.getByTestId('board-canvas').press('Control+f');
   const search = page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
   await search.fill(object.text);
-  const result = page.getByRole('complementary', { name: 'Plan du tableau', exact: true })
+  const result = page.getByRole('complementary', { name: 'Rechercher', exact: true })
     .getByRole('button', { name: new RegExp(`^${object.text}`) });
   await result.click();
   await expect(properties(page).getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(object.text);
@@ -296,7 +296,7 @@ test('expanded member colors are named consistently, keep the desktop row compac
   await expect.poll(async () => (await readNote()).fill).toBe('#b7e5f4');
   expect(Math.abs((await toolbar.boundingBox()).width - closedWidth)).toBeLessThan(8);
   await page.getByTestId('board-canvas').press('Control+f');
-  const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+  const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
   await button(plan, 'Filtres').click();
   await expect(plan.getByRole('combobox', { name: 'Couleur de remplissage', exact: true }).locator('option[value="#b7e5f4"]')).toHaveText('Glacier · 1');
   await selectFromSearch(page, note);

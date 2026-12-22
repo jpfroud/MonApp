@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const creationType = 'op-batch-connected-shape';
@@ -86,8 +86,8 @@ test('a connected shape resumes its original guarded batch after disconnect and 
     expect(scope).toBeTruthy();
     expect(snapshots[0]).toMatchObject({ connection: 1, revision: before.revision, role: 'editor' });
 
-    await button(editor, 'Rechercher').press('Enter');
-    const plan = editor.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    await openBoardSearch(editor, 'keyboard');
+    const plan = editor.getByRole('complementary', { name: 'Rechercher', exact: true });
     await plan.getByRole('button').filter({ hasText: source.text }).press('Enter');
     const properties = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
     const text = properties.getByRole('textbox', { name: 'Texte', exact: true });

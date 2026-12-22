@@ -214,7 +214,7 @@ async function exerciseOrganizationSso(browser, verifyTimedQuiz, mountedSecret =
     const snapshot = await peer.next(message => message.type === 'snapshot');
     expect(snapshot).toMatchObject({ board: { id: board.id }, revision: 0 });
 
-    const note = page.getByRole('button', { name: 'Note (N)', exact: true });
+    const note = page.getByRole('button', { name: 'Post-it (N)', exact: true });
     await expect(note).toBeEnabled();
     await note.click();
     await canvas.click({ position: { x: 350, y: 230 } });

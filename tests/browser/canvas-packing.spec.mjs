@@ -21,7 +21,7 @@ async function snapshot(page, id) {
   return response.json();
 }
 
-test('all four packing commands produce the expected layout and are undone as one action', async ({ page }) => {
+test('all four packing commands produce the expected layout and are undone action', async ({ page }) => {
   await registerByApi(page, 'Anne Rangement');
   const objects = [
     note('A', { x: 120, y: 0 }),

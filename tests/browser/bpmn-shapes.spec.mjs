@@ -1,10 +1,10 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
-const outline = view => view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+const outline = view => view.getByRole('complementary', { name: 'Rechercher', exact: true });
 const position = view => properties(view).getByRole('spinbutton', { name: 'Position horizontale', exact: true });
 const symbolLabel = 'Événement intermédiaire';
 const stepLabel = 'Revu & signé';
@@ -20,7 +20,7 @@ async function showOutline(view) {
   if (await outline(view).isVisible()) return;
   const tabs = view.getByRole('group', { name: 'Vues du tableau', exact: true });
   if (await tabs.isVisible()) await button(tabs, 'Rechercher').click();
-  else await button(view, 'Rechercher').click();
+  else await openBoardSearch(view);
   await expect(outline(view)).toBeVisible();
 }
 
@@ -109,12 +109,12 @@ test('a BPMN symbol keeps its label and outlined connection on the board and in 
     expect(symbol).toMatchObject({ type: 'rect', shape: 'bpmn-intermediate' });
     await expect(outline(reader).getByRole('button', { name: /^Événement intermédiaire/u })).toBeVisible();
 
-    await button(page, 'Rectangle (R)').click();
+    await armTool(page, 'r');
     await draw(page, bounds, { x: x + 65, y: y - 65 }, { x: x + 205, y: y + 35 });
     await expect.poll(async () => (await snapshot(page)).revision).toBe(2);
     const target = (await snapshot(page)).objects.find(object => object.id !== symbol.id);
     expect(target).toMatchObject({ type: 'rect', shape: 'rounded-rectangle' });
-    await button(page, 'Connecteur (L)').click();
+    await armTool(page, 'l');
     await draw(page, bounds, { x: x - 150, y: y - 73 }, { x: x + 135, y: y - 15 });
     await expect.poll(async () => (await snapshot(page)).revision).toBe(3);
     const connector = (await snapshot(page)).objects.find(object => object.type === 'connector');
@@ -129,7 +129,7 @@ test('a BPMN symbol keeps its label and outlined connection on the board and in 
       id: symbol.id, shape: 'bpmn-intermediate', text: stepLabel,
     });
     await expect(button(reader, 'Choisir une forme')).toHaveCount(0);
-    await expect(button(reader, 'Connecteur (L)')).toBeDisabled();
+    await expect(button(reader, 'Formes et connecteurs')).toBeDisabled();
     await outline(reader).getByRole('button', { name: /^Revu & signé/u }).click();
     const viewerText = properties(reader).getByRole('textbox', { name: 'Texte', exact: true });
     await expect(viewerText).toHaveValue(stepLabel);

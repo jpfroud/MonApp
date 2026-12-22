@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ viewport: { width: 1360, height: 860 } });
 
@@ -23,8 +23,7 @@ async function openBoard(page, board) {
   await expect(page.locator('#connection-status')).toHaveText('En direct');
   const openOutline = page.locator('.show-panel').getByRole('button', { name: 'Rechercher', exact: true });
   if (await openOutline.isVisible()) await openOutline.click();
-  await page.getByRole('group', { name: 'Vues du tableau', exact: true })
-    .getByRole('button', { name: 'Propriétés', exact: true }).click();
+  await showObjectProperties(page);
   await expect(properties(page)).toBeVisible();
   return page.getByTestId('board-canvas');
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, setCanvasWheelMode } from './support.mjs';
+import { armTool, grantByApi, openBoardSearch, openFacilitation, registerByApi, setCanvasWheelMode } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const lockStatus = page => page.getByText('Navigation limitée au cadre du groupe.', { exact: true });
@@ -56,11 +56,11 @@ async function centerOfCanvas(page) {
 }
 
 async function openFromOutline(page, frame) {
-  const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+  const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
   if (!await plan.isVisible()) {
     const tabs = page.getByRole('group', { name: 'Vues du tableau', exact: true });
     if (await tabs.isVisible()) await button(tabs, 'Rechercher').click();
-    else await button(page, 'Rechercher').click();
+    else await openBoardSearch(page);
   }
   await plan.getByRole('button', { name: `${frame.text} Cadre`, exact: true }).click();
   const properties = page.getByRole('complementary', { name: 'Propriétés', exact: true });
@@ -75,7 +75,7 @@ function separatedFrames() {
 }
 
 async function startLockedGroups(page, editorName, frames) {
-  await button(page, 'Groupes d’atelier').click();
+  await openFacilitation(page, 'Groupes d’atelier');
   const host = dialog(page);
   for (const frame of frames) await host.getByRole('checkbox', { name: frame.text, exact: true }).check();
   const lock = host.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true });
@@ -177,7 +177,7 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     await expect.poll(() => readerWire.latest()?.x).toBeCloseTo(second.x + second.w / 2, 1);
     expect(readerWire.sessions).toEqual([]);
 
-    const plan = editor.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    const plan = editor.getByRole('complementary', { name: 'Rechercher', exact: true });
     const assigned = plan.getByRole('button', { name: first.text + ' Cadre', exact: true });
     const outside = plan.getByRole('button', { name: second.text + ' Cadre', exact: true });
     await canvas(editor).press('Alt+End');
@@ -222,7 +222,7 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     }, view => view.zoom === 1);
     await lockedMove(editor, wire, first, () => button(editor, 'Augmenter le zoom').click(), view => view.zoom > 1);
     await lockedMove(editor, wire, first, () => button(editor, 'Réduire le zoom').click(), view => Math.abs(view.zoom - 1) < 0.001);
-    await lockedMove(editor, wire, first, () => button(editor, 'Ajuster au contenu (0)').click(), view => Math.abs(view.zoom - fitZoom) < 0.005);
+    await lockedMove(editor, wire, first, () => button(editor, 'Tout afficher (0)').click(), view => Math.abs(view.zoom - fitZoom) < 0.005);
     await lockedMove(editor, wire, first, () => button(editor, 'Augmenter le zoom').click(), view => view.zoom > fitZoom);
     await lockedMove(editor, wire, first, async () => {
       await editor.getByRole('button', { name: /^Niveau de zoom/u }).click();
@@ -232,7 +232,7 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     const resized = await lockedMove(editor, wire, first, () => editor.setViewportSize({ width: 1480, height: 920 }), view => view.zoom > fitZoom + 0.1);
     expect(resized.zoom).toBeGreaterThan(fitZoom);
 
-    await button(editor, 'Groupes d’atelier').click();
+    await openFacilitation(editor, 'Groupes d’atelier');
     await button(dialog(editor), `Rejoindre ${second.text}`).click();
     await expect(dialog(editor)).toHaveCount(0);
     await expect.poll(() => wire.session()?.frameId).toBe(second.id);
@@ -245,7 +245,7 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     await expect.poll(() => wire.latest()?.x).toBeCloseTo(first.x + first.w / 2, 1);
     expect(viewFits(wire.latest(), second, largerScreen)).toBe(false);
 
-    await button(editor, 'Groupes d’atelier').click();
+    await openFacilitation(editor, 'Groupes d’atelier');
     await button(dialog(editor), `Rejoindre ${second.text}`).click();
     await expect(lockStatus(editor)).toBeVisible();
     await expect.poll(() => viewFits(wire.latest(), second, largerScreen)).toBe(true);
@@ -286,8 +286,8 @@ test('compact Plan keeps the assigned camera scope when a result lies outside it
     const screen = await canvasSize(editor);
     await expect.poll(() => viewFits(wire.latest(), assigned, screen)).toBe(true);
 
-    await button(editor, 'Rechercher').click();
-    const plan = editor.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+    await openBoardSearch(editor);
+    const plan = editor.getByRole('complementary', { name: 'Rechercher', exact: true });
     const search = plan.getByRole('searchbox', { name: 'Rechercher un objet' });
     await search.fill('cadre');
     await expect(button(plan, 'Sélectionner les résultats')).toHaveCount(0);
@@ -356,9 +356,9 @@ test('two real touches keep a locked anchor and single-touch editing resumes aft
     expect(pinched.y + (middle.y + 16 - center.y) / pinched.zoom).toBeCloseTo(anchor.y, 0);
     expect(await editor.evaluate(() => visualViewport.scale)).toBe(viewportScale);
 
-    await lockedMove(editor, wire, frame, () => button(editor, 'Ajuster au contenu (0)').click(), view => Math.abs(view.zoom - before.zoom) < 0.005);
+    await lockedMove(editor, wire, frame, () => button(editor, 'Tout afficher (0)').click(), view => Math.abs(view.zoom - before.zoom) < 0.005);
     expect((await snapshot()).revision).toBe(0);
-    await button(editor, 'Rectangle (R)').click();
+    await armTool(editor, 'r');
     await touch('touchStart', [{ id: 1, x: middle.x, y: middle.y }]);
     await touch('touchEnd');
     await expect.poll(async () => (await snapshot()).revision).toBe(1);

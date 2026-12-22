@@ -154,7 +154,7 @@ test('native information is absent on a predecessor snapshot while the sticky co
   await canvas.press('Shift+F10');
   await expect(page.getByRole('menu', { name: 'Actions de la sélection' })).toBeVisible();
   expect(removed).toBe(true);
-  await expect(page.getByRole('menuitem', { name: 'Informations de l’objet', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('menuitem', { name: 'Auteur et dimensions', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.goto(base + sticky.id);
   await live(page);

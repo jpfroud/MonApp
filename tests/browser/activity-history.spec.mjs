@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -105,7 +105,7 @@ test('closed activity history keeps an older publication recoverable and revokes
     const readerReads = observeHistoryReads(reader, activityPath);
     await Promise.all([page.goto(`/?board=${boardId}`), reader.goto(`/?atelier=${boardId}`)]);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Atelier').click();
+    await openFacilitation(page, 'Activités');
     await expect(reader.getByRole('heading', { name: 'Participer à l’atelier', exact: true })).toBeVisible();
     const ownerPanel = activities(page);
     const readerPanel = activities(reader);

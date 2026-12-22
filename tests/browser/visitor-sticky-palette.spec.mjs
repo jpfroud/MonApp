@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, registerByApi, replaceThroughMember } from './support.mjs';
+import { contextCommand, createBoardByApi, registerByApi, replaceThroughMember } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -160,7 +160,7 @@ test('expanded and custom guest note colors preserve the active field, refuse ob
     await expect(owner.locator('#connection-status')).toContainText('En direct');
     await owner.getByTestId('board-canvas').press('Control+f');
     await owner.getByRole('searchbox', { name: 'Rechercher un objet', exact: true }).fill(note.text);
-    await owner.getByRole('complementary', { name: 'Plan du tableau', exact: true }).getByRole('button', { name: new RegExp(`^${note.text}`) }).click();
+    await owner.getByRole('complementary', { name: 'Rechercher', exact: true }).getByRole('button', { name: new RegExp(`^${note.text}`) }).click();
     const ownerBar = owner.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
     await button(ownerBar, 'Couleur du post-it').press('Enter');
     await button(ownerBar, 'Appliquer la couleur Rose').press('Enter');
@@ -544,7 +544,7 @@ test('a guest sets the complete autonomous text style from the context menu and 
     await canvas.click({ button: 'right', position: { x: width / 2 + text.x + 35, y: height / 2 + text.y + 20 } });
     const menu = guest.getByRole('menu', { name: 'Actions du texte autonome', exact: true });
     await expect(menu.getByRole('menuitem')).toHaveText(['Format du texte']);
-    await menu.getByRole('menuitem', { name: 'Format du texte', exact: true }).press('Enter');
+    await (await contextCommand(menu, 'Modifier le texte')).press('Enter');
     const format = button(guest, 'Format du texte autonome');
     const panel = guest.getByRole('group', { name: 'Format du texte', exact: true });
     const size = panel.getByRole('spinbutton', { name: 'Taille du texte' });

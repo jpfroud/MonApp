@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { parseMermaidFlowchart } from '../../src/mermaid-flowchart.ts';
-import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import {
+  chooseLibraryImport, createBoardByApi, grantByApi, openBoardSearch, openCommandPalette,
+  registerByApi, showBoardOptionsGroup,
+} from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const exportLabel = 'Exporter la sélection en Mermaid';
@@ -103,7 +106,7 @@ async function downloadMermaid(view, fromPalette = false) {
   await button(view, 'Options du tableau').click();
   let activate = () => button(view, exportLabel).press('Enter');
   if (fromPalette) {
-    await button(view, 'Palette de commandes').click();
+    await openCommandPalette(view);
     const search = view.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
     await search.fill(exportLabel);
     activate = () => search.press('Enter');
@@ -187,8 +190,8 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
     await refuseMindmap(reader, 'Sélectionnez uniquement les nœuds natifs d’une carte mentale.', downloads, 1);
 
     // Select the branch from the visible plan, then fold it while its root is still selected.
-    const outline = reader.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-    await button(reader, 'Rechercher').click();
+    const outline = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
+    await openBoardSearch(reader);
     await outline.getByRole('button', { name: /^Critères/u }).click();
     await button(reader, 'Replier la branche').press('Enter');
     const expand = button(reader, 'Déplier la branche (1 nœud masqué)');
@@ -209,7 +212,7 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
 
     await marquee(reader, 245, 374);
     await refuseMindmap(reader, 'Sélectionnez uniquement les nœuds natifs d’une carte mentale.', downloads, 3);
-    await button(reader, 'Rechercher').click();
+    await openBoardSearch(reader);
     await outline.getByRole('button', { name: /Refus/u }).click();
     await refuseMindmap(reader, 'Un libellé de carte mentale ne peut pas être réimporté fidèlement en Mermaid.', downloads, 3);
     expect((await json(await reader.request.get(path))).revision).toBe(0);
@@ -323,7 +326,7 @@ test('a live replication restriction removes mindmap export from the reader but 
     await expect(reader.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     await expect(button(reader, exportLabel)).toHaveCount(0);
     await button(reader, 'Retour aux options du tableau').click();
-    await button(reader, 'Palette de commandes').click();
+    await openCommandPalette(reader);
     const search = reader.getByRole('searchbox', { name: 'Rechercher une commande', exact: true });
     await search.fill(exportLabel);
     await expect(reader.getByText('Aucune commande correspondante.', { exact: true })).toBeVisible();

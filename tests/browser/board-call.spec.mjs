@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { chromium, expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const noCapture = 'camera=(), microphone=(), display-capture=()';
 const sameOriginCapture = 'camera=(self), microphone=(self), display-capture=(self)';
@@ -231,7 +231,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(page.locator('#connection-status')).toContainText('En direct');
 
       const canvas = page.getByTestId('board-canvas');
-      await page.getByRole('button', { name: 'Note (N)', exact: true }).click();
+      await armTool(page, 'n');
       await canvas.click({ position: { x: 120, y: 120 } });
       const canvasEditor = page.getByTestId('canvas-text-editor');
       const initialText = 'Point de coordination';
@@ -239,7 +239,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await canvasEditor.press('Control+Enter');
 
       await canvas.press('Control+f');
-      const plan = page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+      const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
       const row = plan.getByRole('button', { name: `${initialText} Note`, exact: true });
       await expect(row).toBeVisible();
       const call = await openCallPanel(page);

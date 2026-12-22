@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const defaultSize = { w: 188, h: 160 };
 const firstPoint = { x: 290, y: 210 };
@@ -86,7 +86,7 @@ test('sticky resize cursors match the grips and only a finished resize sets the 
   await expect.poll(() => findObject(page, board, 'Post-it repère'))
     .toMatchObject({ x: original.x + 14, y: original.y + 20, ...remembered });
 
-  await page.getByRole('button', { name: 'Rectangle (R)', exact: true }).click();
+  await armTool(page, 'r');
   const rect = { x: 728, y: 210 };
   await canvas.click({ position: rect });
   await expect.poll(async () => {

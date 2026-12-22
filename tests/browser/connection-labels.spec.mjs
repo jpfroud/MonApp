@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerWithLegacyCanvasLayout as register, share, showBoardOptionsGroup } from './support.mjs';
+import { openBoardSearch, register, share, showBoardOptionsGroup } from './support.mjs';
 
 async function exportedLabel(view, label) {
   await view.getByRole('button', { name: 'Options du tableau', exact: true }).click();
@@ -40,7 +40,7 @@ test('a connection label edits on the canvas, follows its linked ends and remain
     await reader.goto(url);
     await expect(reader.locator('#connection-status')).toContainText('En direct');
 
-    await page.getByRole('button', { name: 'Ajuster au contenu (0)', exact: true }).click();
+    await page.getByRole('button', { name: 'Tout afficher (0)', exact: true }).click();
     const canvas = page.getByTestId('board-canvas');
     const box = await canvas.boundingBox();
     expect(box).toBeTruthy();
@@ -70,13 +70,13 @@ test('a connection label edits on the canvas, follows its linked ends and remain
     const before = await exportedLabel(reader, label);
     expect(before).not.toBeNull();
 
-    await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
+    await openBoardSearch(page);
     await page.locator('.outline-list').getByRole('button', { name: /^Validation finale/ }).click();
     const position = page.getByRole('spinbutton', { name: 'Position horizontale' });
     await position.fill('760');
     await position.blur();
     await expect.poll(async () => (await state(reader)).find(object => object.id === to.id).x).toBe(760);
-    await reader.getByRole('button', { name: 'Rechercher', exact: true }).click();
+    await openBoardSearch(reader);
     await reader.getByRole('searchbox', { name: 'Rechercher un objet' }).fill('');
     await reader.locator('.outline-list').getByRole('button', { name: /^Validation finale/ }).click();
     await expect(reader.getByRole('spinbutton', { name: 'Position horizontale' })).toHaveValue('760');

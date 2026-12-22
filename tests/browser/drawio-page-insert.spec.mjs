@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { cyclicDrawioFixture, drawioDocumentationUrl, drawioPage, groupedDrawioFixture, linkedGroupedDrawioFixture } from './fixtures/drawio.mjs';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const label = 'Insérer une page Draw.io';
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -200,7 +200,7 @@ test('workshop Draw.io insertion nests a page, then rolls back a full branch wit
     const published = observe(page, id, 'ops');
     const writes = observe(editor, id, 'op-batch-create', 'framesent');
     await Promise.all([open(page, id), open(editor, id)]);
-    await button(page, 'Groupes d’atelier').click();
+    await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of [assigned, other]) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
     await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();

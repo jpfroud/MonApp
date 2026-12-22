@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const groups = page => page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
@@ -55,7 +55,7 @@ test('workshop copies keep the labels of formatted shapes in both new frames', a
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
 
-  await button(page, 'Groupes d’atelier').click();
+  await openFacilitation(page, 'Groupes d’atelier');
   const host = groups(page);
   await host.getByText('Créer des copies d’un cadre', { exact: true }).click();
   await host.getByRole('combobox', { name: 'Cadre à copier', exact: true }).selectOption(fixture.root.id);
@@ -170,7 +170,7 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
     };
     const original = await waitRevision(0);
 
-    await button(page, 'Groupes d’atelier').click();
+    await openFacilitation(page, 'Groupes d’atelier');
     const host = groups(page);
     await host.getByText('Créer des copies d’un cadre', { exact: true }).click();
     await host.getByRole('combobox', { name: 'Cadre à copier', exact: true }).selectOption(fixture.root.id);
@@ -204,7 +204,7 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
       .toEqual(copied.roots.map(root => ({ text: root.text, ...geometry(root) })));
     const redoneGenerations = await expectBatch(ownerWire, editorWire, 2, 'create', 21, redoneIds);
 
-    await button(page, 'Groupes d’atelier').click();
+    await openFacilitation(page, 'Groupes d’atelier');
     for (const root of redone.roots) await host.getByRole('checkbox', { name: root.text, exact: true }).check();
     const firstRoom = redone.roots[0];
     await host.getByRole('combobox', { name: `Groupe de ${editorName}`, exact: true }).selectOption(firstRoom.id);
@@ -213,7 +213,7 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
     await expect(stop).toBeVisible();
     await expect.poll(() => editorWire.sessions.at(-1)?.frameId).toBe(firstRoom.id);
     expect(new Set(editorWire.sessions.at(-1).rooms.map(room => room.frameId))).toEqual(new Set(redone.roots.map(root => root.id)));
-    await button(editor, 'Groupes d’atelier').click();
+    await openFacilitation(editor, 'Groupes d’atelier');
     await expect(groups(editor).getByRole('status')).toHaveText(`Vous êtes dans « ${firstRoom.text} ».`);
     await expect(groups(editor).getByText('Créer des copies d’un cadre', { exact: true })).toHaveCount(0);
     await expect(button(groups(editor), 'Créer les copies')).toHaveCount(0);
@@ -315,7 +315,7 @@ test('a committed frame-copy batch with a lost WebSocket receipt replays once fr
   await expect(status).toContainText('En direct');
   const original = await snapshot();
   expect(original.revision).toBe(0);
-  await button(page, 'Groupes d’atelier').click();
+  await openFacilitation(page, 'Groupes d’atelier');
   const host = groups(page);
   await host.getByText('Créer des copies d’un cadre', { exact: true }).click();
   await host.getByRole('combobox', { name: 'Cadre à copier', exact: true }).selectOption(fixture.root.id);

@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, presentationOutlinePanel, registerByApi, registerByApiWithLegacyCanvasLayout } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardSearch, presentationOutlinePanel, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
-const plan = page => page.getByRole('complementary', { name: 'Plan du tableau', exact: true });
-const title = page => plan(page).getByRole('heading', { name: 'Plan du tableau', exact: true });
+const plan = page => page.getByRole('complementary', { name: 'Rechercher', exact: true });
+const title = page => plan(page).getByRole('heading', { name: 'Rechercher', exact: true });
 const boardSearch = page => plan(page).getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
 const actions = page => page.locator('.canvas-action-row');
 const tools = page => page.locator('.canvas-bottom .tool-dock');
@@ -71,7 +71,7 @@ test('opening the Plan on desktop focuses its title and leaves the board control
   await page.setViewportSize({ width: 840, height: 800 });
   await openBoard(page);
   await expect(plan(page)).toHaveCount(0);
-  await button(page, 'Rechercher').press('Enter');
+  await openBoardSearch(page, 'keyboard');
   await expect(title(page)).toBeFocused();
   await expect(actions(page)).toBeVisible();
   await expect(tools(page)).toBeVisible();
@@ -87,7 +87,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 350, height: 640 
   test(`the named panel entries and overflow have keyboard focus at ${viewport.width}px`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await openBoard(page);
-    if (!await plan(page).isVisible()) await button(page, 'Rechercher').click();
+    if (!await plan(page).isVisible()) await openBoardSearch(page);
     const views = page.getByRole('group', { name: 'Vues du tableau', exact: true });
     const overflow = button(views, 'Autres vues');
     const presentation = button(views, 'Ouvrir le plan de présentation');
@@ -128,7 +128,7 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 350, height: 640 
 
 test('selecting a sticky hides the initial plan and keeps an explicitly opened search', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await registerByApiWithLegacyCanvasLayout(page, 'Camille Sélection');
+  await registerByApi(page, 'Camille Sélection');
   const first = { id: randomUUID(), type: 'sticky', text: 'Idée principale', x: -90, y: -80, w: 180, h: 160 };
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Une note dans le canevas', objects: [first] } });
   expect(imported.status()).toBe(201);
@@ -146,7 +146,7 @@ test('selecting a sticky hides the initial plan and keeps an explicitly opened s
   const widened = await canvas.boundingBox();
   await canvas.click({ position: { x: 30, y: 120 } });
 
-  await button(page, 'Rechercher').click();
+  await openBoardSearch(page);
   await boardSearch(page).fill('Idée');
   await canvas.click({ position: { x: before.width - widened.width / 2, y: before.height / 2 } });
   await expect(boardSearch(page)).toHaveValue('Idée');
@@ -369,7 +369,7 @@ test.describe('touch', () => {
 
   test('opening the Plan by touch focuses its title and closing restores the tools', async ({ page }) => {
     await openBoard(page);
-    await button(page, 'Rechercher').tap();
+    await openBoardSearch(page, 'touch');
     await expect(title(page)).toBeFocused();
     await expect(boardSearch(page)).not.toBeFocused();
     await expect(tools(page)).toBeHidden();
@@ -397,7 +397,7 @@ test.describe('touch', () => {
     const before = await (await page.request.get(path)).json();
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await button(page, 'Rechercher').tap();
+    await openBoardSearch(page, 'touch');
     const panel = plan(page);
     const search = boardSearch(page);
     await search.fill('Livraison');

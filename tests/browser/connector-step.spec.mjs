@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 import { connectBoard } from '../product/support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const properties = view => view.getByRole('complementary', { name: 'Propriétés', exact: true });
-const outline = view => view.getByRole('complementary', { name: 'Plan du tableau', exact: true });
+const outline = view => view.getByRole('complementary', { name: 'Rechercher', exact: true });
 const action = view => button(properties(view), 'Insérer une étape');
 
 function scene() {
@@ -31,7 +31,7 @@ async function open(page, id, object) {
 }
 
 async function showOutline(page) {
-  if (!await outline(page).isVisible()) await button(page, 'Rechercher').press('Enter');
+  if (!await outline(page).isVisible()) await openBoardSearch(page, 'keyboard');
   return outline(page);
 }
 

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const initialNote = { type: 'sticky', text: 'Préparer l’atelier', x: -118, y: -56, w: 192, h: 140, fill: '#f9e1a9' };
 const formatting = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -150,8 +150,8 @@ for (const width of [390, 1280]) {
     await expect(canvas).toBeFocused();
     await expect(toolbar).toBeVisible();
     if (width === 1280) {
-      await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
-      await expect(page.getByRole('complementary', { name: 'Plan du tableau', exact: true })).toBeVisible();
+      await openBoardSearch(page);
+      await expect(page.getByRole('complementary', { name: 'Rechercher', exact: true })).toBeVisible();
       await colors.press('Enter');
       const swatch = toolbar.getByRole('button', { name: 'Appliquer la couleur Menthe', exact: true });
       await swatch.focus();
