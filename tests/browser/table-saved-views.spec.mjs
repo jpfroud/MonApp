@@ -165,6 +165,38 @@ test('named table views survive reload on one device and remain private to the a
   }
 });
 
+test('two timeline settings given at once keep the proposed date, so the view can still be saved', async ({ page }) => {
+  await registerByApi(page, 'Réglages rapprochés');
+  const object = { id: randomUUID(), type: 'table', x: 35, y: 55, w: 570, h: 320,
+    text: serializeTableText([['Projet', 'Début', 'Livraison'], ['Alpha', '2032-02-20', '2032-04-04']]) };
+  const fields = ['text', 'date', 'date'].map(kind => ({ id: randomUUID(), kind }));
+  const imported = await page.request.post('/api/boards/import', { data: {
+    name: 'Chronologie rapide', objects: [object], tableFields: [{ objectId: object.id, fields }],
+  } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const view = await openGrid(page, '/?board=' + board.id + '#object=' + object.id);
+  await summary(view).click();
+  await view.getByRole('group', { name: 'Présentation des lignes', exact: true }).getByRole('button', { name: 'Chronologie', exact: true }).click();
+  const timeline = view.getByRole('region', { name: 'Chronologie des lignes', exact: true });
+  await expect(newName(view)).toBeEnabled();
+  // Dans la même tâche : la date proposée par le premier réglage n’est pas encore retenue quand le second arrive.
+  await timeline.evaluate(region => {
+    const choose = (label, value) => {
+      const select = [...region.querySelectorAll('label')].find(node => node.textContent.startsWith(label)).querySelector('select');
+      select.value = value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    choose('Date de fin', '');
+    choose('Échelle', 'week');
+  });
+  await expect(combo(view, 'Échelle')).toHaveValue('week');
+  await expect(newName(view)).toBeEnabled();
+  await newName(view).fill('Semaine');
+  await button(view, 'Enregistrer la vue actuelle').click();
+  await expect(view.getByRole('status').filter({ hasText: 'Vue enregistrée.' })).toBeVisible();
+});
+
 test('named Kanban and timeline views restore selection and period and reject incompatible fields atomically', async ({ page }) => {
   await registerByApi(page, 'Plans personnels');
   const rows = [
