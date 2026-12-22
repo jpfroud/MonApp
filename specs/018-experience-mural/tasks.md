@@ -20,6 +20,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [13 Couleur des étiquettes](lots/13-couleur-etiquettes.md) | T28 | 04 | `medium` | à faire, accord du propriétaire pour un champ nouveau |
 | [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | `max` | à faire, accord du propriétaire pour des droits et champs nouveaux |
 | [15 Administration](lots/15-administration.md) | T30 | 04 | `high` | à faire |
+| [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | à faire |
 | [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `max` | à faire, puis arrêt pour la recette du propriétaire |
 
 ## Tranche 1 · Coquille et gestes
@@ -42,6 +43,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T13 Menus contextuels courts avec sous-menus
 - [x] T25 Zones : prendre, emporter, montrer, supprimer avec ou sans contenu
 - [ ] T26 Tableaux saisis en place, légendes d’image, étiquettes, bascule libre ou grille
+- [ ] T31 Fenêtre de collage illustrée, taille automatique plafonnée
 - [ ] T28 Une couleur par étiquette, commune au tableau
 - [ ] T29 Quitter un tableau, plusieurs animateurs, une case par outil, son commun
 
