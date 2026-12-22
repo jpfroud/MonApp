@@ -38,7 +38,7 @@ async function setup(page, { objects, tables, gridAreas = [] }, view) {
     expect(response.status()).toBe(200);
     const scene = await response.json();
     const byId = new Map(scene.objects.map(object => [object.id, object]));
-    const name = id => { const object = byId.get(id); return object ? object.type === 'table' ? 'Tableau' : object.text : null; };
+    const name = id => { const object = byId.get(id); return object ? object.type === 'table' ? 'Tableau' : object.cardMirrorOf ? 'Carte liée' : object.text : null; };
     const sidecar = (entries, id) => entries?.find(entry => entry.objectId === id);
     return scene.objects.map(object => {
       const grid = sidecar(scene.gridAreas, object.id);
@@ -58,9 +58,19 @@ async function setup(page, { objects, tables, gridAreas = [] }, view) {
     await page.mouse.click(...await point(place), { button: 'right' });
     return page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
   };
-  return { id: board.id, contents, point, undo, redo, openMenu,
+  return { id: board.id, contents, point, undo, redo, openMenu, headers,
     expectContents: expected => expect.poll(() => contents()).toEqual(expected) };
 }
+
+/** Le presse-papiers sans permission : l’événement est envoyé au canevas, avec son contenu ou pour le recevoir. */
+const clipboardEvent = (page, type, content) => canvas(page).evaluate((surface, { type, mime, content }) => {
+  const clipboardData = new DataTransfer();
+  if (content) clipboardData.setData('text/plain', content);
+  const event = new ClipboardEvent(type, { bubbles: true, cancelable: true, clipboardData });
+  if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+  surface.dispatchEvent(event);
+  return clipboardData.getData(mime);
+}, { type, mime, content });
 
 const complete = { fields: ['text', 'date', 'decimal', 'decimal'], formulas: 1, rows: 2, format: [{ basis: 'Dessiner', runs: [{ start: 0, end: 8, bold: true }] }] };
 const byName = rows => rows.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]);
@@ -163,20 +173,13 @@ test.describe('sur un écran large', () => {
     const table = typedTable(-400, -200, 440, 220);
     const board = await setup(page, { objects: [table.object, item('sticky', 'Libre', 100, -200, 160, 160)], tables: [table] }, { x: 0, y: 0, zoom: 1 });
     const rows = [['Libre', 100, -200, null], ['Tableau', -400, -200, null, complete]];
-    const take = type => canvas(page).evaluate((surface, { type, mime }) => {
-      const clipboardData = new DataTransfer();
-      const event = new ClipboardEvent(type, { bubbles: true, cancelable: true, clipboardData });
-      if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
-      surface.dispatchEvent(event);
-      return clipboardData.getData(mime);
-    }, { type, mime });
     await page.keyboard.press('Control+a');
     const version = content => JSON.parse(content.slice('MonApp/1\n'.length)).version;
-    expect(version(await take('copy'))).toBe(4);
+    expect(version(await clipboardEvent(page, 'copy'))).toBe(4);
     await board.expectContents(rows);
     // Mis en forme, un contenu coupé attend le presse-papiers du système avant de partir.
     await page.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async text => { window.writtenClipboard = text; } }));
-    await take('cut');
+    await clipboardEvent(page, 'cut');
     await expect(page.getByText('Sélection coupée.', { exact: true })).toBeVisible();
     await board.expectContents([]);
     const taken = await page.evaluate(() => window.writtenClipboard);
@@ -186,16 +189,68 @@ test.describe('sur un écran large', () => {
 
     const other = await createBoardByApi(page, 'Destination');
     await openAtStartView(page, other);
-    await canvas(page).evaluate((surface, content) => {
-      const clipboardData = new DataTransfer();
-      clipboardData.setData('text/plain', content);
-      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData });
-      if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
-      surface.dispatchEvent(event);
-    }, taken);
+    await clipboardEvent(page, 'paste', taken);
     await expect.poll(async () => (await board.contents(other)).map(([name, , , parent, ...rest]) => [name, parent, ...rest])).toEqual([['Libre', null], ['Tableau', null, complete]]);
     await board.undo();
     await expect.poll(() => board.contents(other)).toEqual([]);
+  });
+
+  test('une zone se coupe avec son tableau mis en forme, revient, et se colle entière', async ({ page }) => {
+    const zone = item('frame', 'Suivi', -600, -300, 560, 420);
+    const table = typedTable(-560, -220, 440, 220, { frameParentId: zone.id });
+    const board = await setup(page, { objects: [zone, table.object, item('sticky', 'Libre', 100, -200, 160, 160)], tables: [table] }, { x: 0, y: 0, zoom: 1 });
+    const rows = [['Libre', 100, -200, null], ['Suivi', -600, -300, null], ['Tableau', -560, -220, 'Suivi', complete]];
+    await board.expectContents(rows);
+    await page.mouse.click(...await board.point({ x: -300, y: 80 }));
+    const taken = await clipboardEvent(page, 'cut');
+    await board.expectContents(rows.slice(0, 1));
+    await board.undo();
+    await board.expectContents(rows);
+    await board.redo();
+    await board.expectContents(rows.slice(0, 1));
+    await clipboardEvent(page, 'paste', taken);
+    await expect.poll(async () => (await board.contents()).map(([name, , , parent, ...rest]) => [name, parent, ...rest]))
+      .toEqual(rows.map(([name, , , parent, ...rest]) => [name, parent, ...rest]));
+  });
+
+  test('une carte et son reflet reviennent avec leur zone, où qu’ils soient rangés', async ({ page }) => {
+    const zone = item('frame', 'Suivi', -600, -300, 560, 420);
+    const card = item('card', 'Carte', -560, -240, 200, 120, { frameParentId: zone.id });
+    const { text, ...mirror } = item('card', '', -320, -240, 200, 120, { frameParentId: zone.id, cardMirrorOf: card.id });
+    const table = typedTable(-560, -80, 440, 160, { frameParentId: zone.id });
+    const board = await setup(page, { objects: [zone, card, mirror, table.object], tables: [table] }, { x: 0, y: 0, zoom: 1 });
+    const rows = [['Carte', -560, -240, 'Suivi'], ['Carte liée', -320, -240, 'Suivi'], ['Suivi', -600, -300, null], ['Tableau', -560, -80, 'Suivi', complete]];
+    await board.expectContents(rows);
+    await page.mouse.click(...await board.point({ x: -80, y: -100 }));
+    await page.keyboard.press('Delete');
+    await page.getByRole('button', { name: 'Zone et son contenu', exact: true }).click();
+    await board.expectContents([]);
+    await board.undo();
+    await board.expectContents(rows);
+  });
+
+  test('une copie que quelqu’un a commentée reste, et les gestes d’avant s’annulent encore', async ({ page }) => {
+    const table = typedTable(-500, -200, 440, 220);
+    const board = await setup(page, { objects: [table.object, item('sticky', 'Libre', 100, -200, 160, 160)], tables: [table] }, { x: 0, y: 0, zoom: 1 });
+    const rows = [['Libre', 100, -200, null], ['Tableau', -500, -200, null, complete]];
+    await board.expectContents(rows);
+    await page.mouse.click(...await board.point({ x: 180, y: -120 }));
+    await page.keyboard.press('Control+d');
+    const once = byName([...rows, ['Libre', 128, -172, null]]);
+    await board.expectContents(once);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+d');
+    const twice = byName([...once, ...shifted(once, 28)]);
+    await board.expectContents(twice);
+    const { objects } = await (await page.request.get(`/api/boards/${board.id}`)).json();
+    const comment = await page.request.post(`/api/boards/${board.id}/comments`, { headers: board.headers,
+      data: { text: 'À relire', objectId: objects.find(object => object.type === 'table' && object.x === -472).id } });
+    expect(comment.status()).toBe(201);
+    await board.undo();
+    await expect(page.getByText('Un objet copié sert depuis à un lien, un commentaire ou un affichage partagé. La copie a été conservée.')).toBeVisible();
+    await board.expectContents(twice);
+    await board.undo();
+    await board.expectContents(byName([...rows, ...shifted(once, 28)]));
   });
 
   test('un serveur ancien garde sa consigne et duplique encore les tableaux seuls', async ({ page }) => {

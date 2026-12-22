@@ -35,9 +35,11 @@
 - **Une copie décrit elle-même ses tableaux** : type des colonnes, calculs, lignes et cellules mises en forme partent avec elle, et le serveur les compare au texte du tableau. Écarté : les faire recopier par le serveur depuis l’original, impossible d’un tableau blanc à l’autre. Retour en arrière : retirer `tableLayouts` du message `snapshot`, la page redonne l’ancienne consigne.
 - Des tableaux libres, seuls dans la sélection, gardent leur voie d’avant. Écarté : tout passer par la nouvelle, sans rien gagner pour eux.
 - Une page ouverte avant la mise à jour refuse de coller une copie qui décrit un tableau (presse-papiers en version 4). Écarté : la laisser coller, elle perdrait le type des colonnes sans le dire.
-- Annuler une copie est refusé si quelqu’un a changé depuis les colonnes, une cellule ou la vue enregistrée du tableau. Écarté : effacer son travail.
+- Annuler une copie est refusé si quelqu’un a changé depuis les colonnes, une cellule ou la vue enregistrée du tableau, ou l’a commenté. Écarté : effacer son travail. La copie reste, un message le dit, et les gestes d’avant s’annulent encore.
+- Annuler longtemps après rend ses colonnes à un tableau dont le texte n’a pas changé, même quand ses cellules mises en forme sont parties. Écarté : refuser toute l’annulation.
+- Un tableau blanc dont les colonnes dépassent 2 Mio s’ouvre sans elles : on y copie encore les tableaux seuls. Écarté : alourdir chaque ouverture. Un lot lourd compte dans le débit de la connexion même s’il est refusé.
 - Un tableau aux cellules mises en forme se supprime désormais, par le lot réversible seulement : l’annulation rend tout. Avant, il ne se supprimait pas.
-- Copier, dupliquer ou couper une zone libre emporte les grilles posées dedans, avec leurs post-it. Une grille suit la plus petite zone qui la contient ; entre deux zones de même taille, celle du dessous la plus proche.
+- Copier, dupliquer ou couper une zone libre emporte les grilles posées dedans, avec leurs post-it. Une grille suit la plus petite zone qui la contient ; entre une zone et sa copie superposées, chacune garde la sienne, placée au même endroit.
 - Là où la copie est restreinte, ou sur un serveur plus ancien, le tableau arrive avec son texte seul et un message le dit. Écarté : refuser toute la copie. Sans connexion, un tableau typé attend la reconnexion, comme un texte mis en forme.
 
 **Vérifier.** Grille de 1, 2, 12 et 60 post-it : supprimer le premier, un du milieu, le dernier, cinq d’un coup ; annuler, rétablir, recharger ; post-it verrouillé, privé, commenté, voté. L’une supprime pendant que l’autre déplace. Dupliquer : tableau seul, avec post-it, zone avec tableau, zone dans une zone ; types de colonnes et cellules mises en forme gardés. Titre : Entrée, Maj+Entrée, Échap, clic dehors, exports. Page ancienne ouverte. 1440 et 390 px. Relecture par `enterprise-reviewer`.
@@ -52,6 +54,7 @@
 | Copier, archiver, restaurer une version | Une grille aux positions décimales passe désormais dans une copie ; avant, tout le tableau était refusé. |
 | Dupliquer une sélection qui contient un tableau | `Ctrl+D`, le menu, copier et coller marchent pour un tableau avec d’autres objets, dans une zone ou dans une zone d’une autre zone, y compris d’un tableau blanc à l’autre. Le type des colonnes, les calculs et les cellules mises en forme restent. |
 | Dupliquer, copier ou couper une zone qui contient une grille | La grille et ses post-it suivent ; avant, ils restaient sur place. |
-| Supprimer ou couper un tableau aux cellules mises en forme | Il part, et une annulation le rend tel quel. |
+| Supprimer ou couper un tableau aux cellules mises en forme, ou la zone qui le contient | Il part, et une annulation le rend tel quel. |
+| Glisser dans une grille au moment où quelqu’un la change | Un second geste fait pendant l’attente ne fait plus échouer le premier. |
 
 Reste : supprimer une grille entière avec le choix « Zone seule » ou « Zone et son contenu », puis les points 3 à 8.
