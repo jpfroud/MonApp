@@ -25,8 +25,53 @@ Demande du propriétaire, 22 décembre 2026 : « la miniature d’un tableau dan
 
 ## À proposer, sans le développer
 
+**Fait** : [fiche du lot 18](18-administration-avancee.md).
+
 Lister, avec ce que chaque point demande en droits ou en données, ce que Mural offre et qui manque ici. À examiner : plusieurs administrateurs, désactiver puis réactiver un compte, distinguer membres et invités, transférer les contenus d’une personne qui part, administrer plusieurs espaces ensemble. Le propriétaire choisit ensuite. La facturation est hors sujet.
 
 **Vérifier.** Un membre ordinaire et un visiteur n’atteignent ni la page ni ses données, y compris par l’adresse et par l’API. Écrans regardés à 1440 et 390 px. Relecture par `enterprise-reviewer` et `enterprise-security-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** Livré le 22 décembre 2026.
+
+- **Page Administration** : sa propre colonne, six rubriques, une adresse par rubrique (`#administration=<espace>&rubrique=<nom>`), retour du navigateur, saisies gardées d’une rubrique à l’autre. Les réglages sont ouverts d’emblée.
+- **Vue d’ensemble** : membres, salons, tableaux et invitations en attente avec leur limite, puis les réglages à vérifier, chacun avec un lien vers sa rubrique. Des nombres seulement, aucun titre.
+- **Membres** : table avec recherche, tri, filtre par rôle, accès aux salons, tableaux possédés et statut. Un crayon ouvre les accès, enregistrés d’un coup ; « … » retire la personne, dit ce que deviennent ses contenus et, si le retrait est refusé, pourquoi. Sous 1 240 px, la table passe à deux colonnes.
+- **Menu sous le nom de l’espace** : inviter, gérer, changer d’espace, créer une organisation.
+- **Miniatures** : tout tableau montre maintenant son contenu, quelle que soit sa charge. Le serveur prépare une lecture allégée (`GET /api/boards/:id/preview`), avec les droits et les masques de l’ouverture. La miniature suit chaque modification.
+
+**Coût des miniatures** (Chromium, temps total par tuile, de la lecture au dessin).
+
+| Tableau | Lecture entière | Lecture allégée |
+|---|---|---|
+| 300 notes | 234 ms | 133 ms |
+| 1 500 notes et images | 628 ms | 265 ms |
+| 4 000 notes | 1 336 ms | 287 ms |
+| 9 000 notes | 2 886 ms | 132 ms |
+
+Pour 50 tableaux chargés, 127 224 objets : 21,7 Mo au lieu de 41,6 Mo. La première préparation occupe le serveur 1,4 s en tout, 88 ms au plus par tableau ; les suivantes 40 ms en tout. La mémoire du serveur passe de 124 à 228 Mo, dont 24 Mo au plus de miniatures gardées. Le premier écran de l’accueil est complet en 1,8 s.
+
+**Écarts.**
+
+- Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités, plusieurs espaces : [lot 18](18-administration-avancee.md).
+- Invitations en attente : un nombre et une date d’expiration, sans révocation. Canevif invite par lien, sans adresse. La révocation est au lot 18.
+- Le rôle d’une personne se change salon par salon ; l’espace n’a qu’un propriétaire.
+- Pas d’actions sur plusieurs lignes, ni de date d’arrivée ou de dernier accès : ces dates ne sont pas enregistrées.
+- Miniatures : un texte illisible à cette taille devient un trait clair ; au-delà de 3 Mo d’images par tableau, les suivantes deviennent des blocs neutres.
+
+## Décisions prises en autonomie
+
+| Sujet | Choix | Autres options | Raison, retour en arrière |
+|---|---|---|---|
+| Adresse d’une rubrique | Dans le fragment, `#administration=<espace>&rubrique=<nom>`, une étape d’historique par rubrique | Un chemin `/administration/…` | Le reste de l’accueil n’a pas d’adresse, et le serveur ne reçoit pas celle-ci. Pour revenir : `src/admin/admin-place.ts` |
+| Adresse refusée | Même message et adresse effacée, que l’espace existe ou non | Dire « réservé au propriétaire » | Ne pas révéler l’existence d’un espace |
+| Entrée | Menu sous le nom de l’espace, comme Mural, **et** une ligne « Administration » dans la colonne pour le propriétaire | Le menu seul | Le propriétaire doit la trouver sans la chercher. Pour revenir : retirer la ligne de `HomeSidebar` |
+| Changer d’espace | Dans ce même menu, avec la création d’une organisation | Garder la liste déroulante du navigateur | Même geste que dans Mural |
+| Lectures nouvelles | `GET …/overview` et `GET …/members?details=1`, pour le seul propriétaire | Assembler dans le navigateur les lectures existantes | Aucun droit nouveau ; la page tient en deux lectures. L’ancienne liste des membres reste identique |
+| Tableaux possédés | Un nombre par personne, jamais un titre | Ne rien dire avant le refus du retrait | Le retrait est refusé tant qu’il reste des tableaux actifs : il faut savoir combien |
+| Suspension | Dite seulement si l’annuaire de cet espace l’a décidée | Dire toute suspension | Une décision prise par un autre espace ne regarde pas celui-ci |
+| Rôles | Les accès aux salons d’une personne, enregistrés ensemble | Un enregistrement par salon | L’espace n’a que « propriétaire » et « membre », et le lot ne change pas les droits. Mural enregistre aussi d’un coup |
+| Réglages | Ouverts, une saisie gardée quand on change de rubrique | Les garder repliés | Chaque rubrique est courte ; Mural les montre ouverts |
+| Table étroite | Deux colonnes et un tri par liste sous 1 240 px | Défilement horizontal | Aucune commande cachée hors de l’écran |
+| Miniature d’un tableau chargé | Lecture allégée du serveur, dessinée par le même code que l’export | Image préparée sur le serveur ; miniature enregistrée | Aucune bibliothèque nouvelle, aucune donnée stockée, mêmes droits que l’ouverture. Pour revenir : `src/home/board-previews.ts` sait encore lire le tableau entier |
+| Images dans une miniature | 3 Mo au plus par tableau, les plus grandes d’abord | Les réduire sur le serveur | Pas de bibliothèque d’images sur le serveur |
+| GStack | Version 1.104.2.0 gardée | Mettre à jour | Version épinglée par le projet |
