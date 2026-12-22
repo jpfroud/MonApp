@@ -19,6 +19,8 @@ Elle coordonne et ne développe pas. Un message du propriétaire passe avant tou
 
 Règle du propriétaire (22 décembre 2026) : la session parente décide de l’effort de chaque lot. Elle ne laisse jamais le réglage par défaut faute d’avoir choisi. Elle inscrit son choix dans la colonne « Effort » de `tasks.md` avant d’ouvrir la sous-session, et le dit au propriétaire.
 
+**Exception en cours, demandée par le propriétaire le 22 décembre 2026 : `max` pour toutes les sous-sessions, jusqu’à nouvel ordre de sa part.** La colonne « Effort » garde le choix qui s’appliquera ensuite.
+
 - `max` : une erreur coûte cher et se voit mal. Confidentialité, droits d’accès, sécurité, clôture. Fixé avec le propriétaire pour les lots 07, 12 et 14.
 - `high` : cause à établir, règles côté serveur, publication d’une préversion.
 - `medium` : travail bien décrit, surtout de présentation, facile à vérifier à l’écran.
