@@ -169,7 +169,9 @@ jobs:
   e2e:
     needs: [build]
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.browser == 'webkit' && 60 || 30 }}
+    # Un miroir public lent a déjà porté l’installation du navigateur à 16 minutes : elle a son propre délai,
+    # et les parcours gardent le leur en entier.
+    timeout-minutes: ${{ matrix.browser == 'webkit' && 90 || 60 }}
     strategy:
       fail-fast: false
       matrix:
@@ -196,7 +198,9 @@ jobs:
           "MONAPP_OIDC_BROWSER_CERTS=$fixture" | Add-Content -LiteralPath $env:GITHUB_ENV
           "NODE_EXTRA_CA_CERTS=$(Join-Path $fixture 'ca.pem')" | Add-Content -LiteralPath $env:GITHUB_ENV
       - run: pnpm exec playwright install --with-deps "$MONAPP_BROWSER"
+        timeout-minutes: 25
       - run: pnpm test:e2e --project "$MONAPP_BROWSER" --shard "$MONAPP_BROWSER_SHARD"
+        timeout-minutes: ${{ matrix.browser == 'webkit' && 60 || 30 }}
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
