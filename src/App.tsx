@@ -8938,7 +8938,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
       const from = direction === 'redo' ? setRedoHistory : setUndoHistory;
       const to = direction === 'redo' ? setUndoHistory : setRedoHistory;
-      enqueueOperations(operations, false, {
+      const queued = enqueueOperations(operations, false, {
         richSelection,
         accept: afterRevision => {
           from(history => history.filter(candidate => candidate !== entry));
@@ -8959,6 +8959,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
         },
       });
+      if (queued) setSelectedIds(ids => withoutRemoved(ids, operations));
     } catch (error) { setNotice(errorText(error)); }
   }, [enqueueOperations, recoverRemoved, sync]);
 
@@ -10039,9 +10040,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (confirmed.length !== operations.length || sync.draftScope !== entry.workshopShapeCopy.draftScope || !entry.afterRevision) return;
       try {
         const scene = selectionWithTextFormats(confirmed, sync);
-        enqueueOperations(operations, false, { accept, waitForCommit: true,
+        const queued = enqueueOperations(operations, false, { accept, waitForCommit: true,
           richSelection: { kind: 'delete', scene, observedRevision: entry.afterRevision, requireRecovery: true, localRecovery: true,
             ...(entry.atomic && { workshopCopyUndo: entry.workshopShapeCopy.requestId }) } });
+        if (queued) setSelectedIds(ids => withoutRemoved(ids, operations));
       } catch (error) { setNotice(errorText(error)); }
       return;
     }
