@@ -4,7 +4,7 @@ import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as
   PointerEvent as ReactPointerEvent } from 'react';
 import { MessageCircle } from 'lucide-react';
 import type { BoardObject, BoardOperation, CanvasCommentPin, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
-  ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
+  ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview, Tool } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
@@ -6372,9 +6372,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   /** Réaction peinte sous ce point, si aucun objet ne la recouvre. */
-  function paintedReactionAt(screen: Vector) {
+  function paintedReactionAt(screen: Vector, tool: Tool = 'select') {
     const painted = paintedReactions.current;
-    if (!painted || current.current.tool !== 'select' || space.current
+    if (!painted || current.current.tool !== tool || space.current
       || current.current.notePlacement || current.current.prototypeLink || editing.current) return;
     const point = toWorld(screen, painted.camera);
     let target: PaintedReaction | undefined;
@@ -6407,7 +6407,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function hintAt(screen: Vector): Hint | undefined {
     const { tool, tagColors, notePlacement, prototypeLink, stickySketchMode } = current.current;
     if (tool !== 'select' && tool !== 'hand' || activePointer.current !== null || editing.current || notePlacement || prototypeLink || stickySketchMode
-      || paintedReactionAt(screen)) return;
+      || paintedReactionAt(screen, tool)) return;
     const camera = viewport.current;
     const point = toWorld(screen, camera);
     const object = hitTest(point, false, false, true);
