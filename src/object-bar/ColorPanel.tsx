@@ -37,8 +37,8 @@ export default function ColorPanel({ value, transparent, automatic, disabled, ch
   /** Couleur actuelle ; null lorsque la sélection en mélange plusieurs. */
   value: string | null;
   transparent?: boolean;
-  /** Retour à la couleur d’origine, par exemple l’encre adaptée au fond. */
-  automatic?: { label: string; active: boolean; choose: () => void };
+  /** Retour à la couleur d’origine, par exemple l’encre adaptée au fond, ou à l’absence de couleur (`none`). */
+  automatic?: { label: string; active: boolean; none?: boolean; choose: () => void };
   disabled?: boolean;
   choose: (value: string) => void;
 }) {
@@ -93,7 +93,7 @@ export default function ColorPanel({ value, transparent, automatic, disabled, ch
     </div>
     {automatic && <div className="color-panel__special">
       <button type="button" aria-pressed={automatic.active} disabled={disabled} onClick={automatic.choose}>
-        <span className="color-swatch color-swatch--auto" aria-hidden="true">A</span>{automatic.label}</button>
+        <span className={`color-swatch color-swatch--${automatic.none ? 'clear' : 'auto'}`} aria-hidden="true">{!automatic.none && 'A'}</span>{automatic.label}</button>
     </div>}
     <div className="color-panel__own" role="group" aria-label={available ? 'Mes couleurs' : 'Autre couleur'}>
       <div className="color-panel__heading">

@@ -10,7 +10,7 @@ export const typePanel = 'type';
 
 type OpenPanel = { owner: string; kind: string; id: string; keyboard: boolean };
 /** Commande retenue ; `view` : elle n’ouvre qu’un panneau, l’abandonner ne perd rien. */
-type HeldCommand = { owner: string; view: boolean; ready: (unsettled: boolean) => boolean; run: () => void };
+type HeldCommand = { owner: string; view: boolean; ready: (unsettled: boolean) => boolean; run: () => void; dropped: () => void };
 type Bar = {
   owner: string;
   open?: OpenPanel;
@@ -20,6 +20,8 @@ type Bar = {
   /** Rend la main au texte en cours de saisie, sinon au canevas. */
   leave: () => void;
   hold: (command: HeldCommand) => void;
+  /** Retire des commandes retenues, sans rien annoncer. */
+  release: (commands: readonly HeldCommand[]) => void;
   /** Une écriture vient de partir ou d’aboutir sans que l’écran, en retard d’une image, ne le montre. */
   unsettled: () => boolean;
   /** Annonce une commande retenue que le dernier état ne permet plus. */
@@ -52,21 +54,28 @@ type Readiness = {
 /**
  * Retient une commande demandée pendant une saisie ou un enregistrement, puis l’exécute une seule fois à partir de l’état confirmé.
  * Plusieurs commandes retenues partent une à une, dans l’ordre des demandes. Un changement de sélection ou une attente trop longue
- * les abandonne, en le disant.
+ * les abandonne, en le disant. L’appel rend de quoi retirer la commande tant qu’elle n’est pas partie.
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => void,
-  { busy, disabled = false, endsText = false, view = false }: Readiness & { view?: boolean }) {
-  const { owner, hold, unsettled } = useObjectBar();
+  { busy, disabled = false, endsText = false, view = false, dropped }: Readiness & {
+    view?: boolean;
+    /** Appelée à la place de la commande si elle est abandonnée. */
+    dropped?: (...args: Args) => void;
+  }) {
+  const { owner, hold, release, unsettled } = useObjectBar();
   const editing = useContext(TextEditingContext);
   // Sans `busy`, la commande ne dépend d’aucun enregistrement : elle n’attend que la fin de la saisie.
   const ready = (unsettled: boolean) => !disabled && !(endsText && editing) && (busy === undefined || !busy && !unsettled);
-  const latest = useRef({ run, ready });
-  latest.current = { run, ready };
+  const latest = useRef({ run, ready, dropped });
+  latest.current = { run, ready, dropped };
   return (...args: Args) => {
     const typing = endsText ? editing : undefined;
-    if (!typing && (busy === undefined || !busy && !unsettled())) { run(...args); return; }
-    hold({ owner, view, ready: unsettled => latest.current.ready(unsettled), run: () => latest.current.run(...args) });
+    if (!typing && (busy === undefined || !busy && !unsettled())) { run(...args); return () => {}; }
+    const command: HeldCommand = { owner, view, ready: unsettled => latest.current.ready(unsettled), run: () => latest.current.run(...args),
+      dropped: () => latest.current.dropped?.(...args) };
+    hold(command);
     typing?.commit();
+    return () => release([command]);
   };
 }
 
@@ -122,14 +131,14 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   waiting.current = { held, onDrop, unsettled };
   const drop = useCallback(() => waiting.current.onDrop?.(), []);
   const lagging = useCallback(() => Boolean(waiting.current.unsettled?.()), []);
-  const context = useMemo<Bar>(() => ({ owner: target, open, host, show, close, leave, hold, unsettled: lagging, drop }),
-    [target, open, host, show, close, leave, hold, lagging, drop]);
-
-  const release = (commands: readonly HeldCommand[]) => {
+  const release = useCallback((commands: readonly HeldCommand[]) => {
     const others = (current: readonly HeldCommand[]) => current.filter(command => !commands.includes(command));
     waiting.current.held = others(waiting.current.held);
     setHeld(others);
-  };
+  }, []);
+  const context = useMemo<Bar>(() => ({ owner: target, open, host, show, close, leave, hold, release, unsettled: lagging, drop }),
+    [target, open, host, show, close, leave, hold, release, lagging, drop]);
+
   const next = held[0];
   // Après chaque rendu : la première commande part si l’état est confirmé, les suivantes attendent son propre enregistrement.
   useEffect(() => {
@@ -137,6 +146,7 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
     const lost = held.filter(command => command.owner !== target);
     if (lost.length) {
       release(lost);
+      for (const command of lost) command.dropped();
       if (lost.some(command => !command.view)) drop();
     } else if (next.ready(lagging())) {
       release([next]);
@@ -150,7 +160,11 @@ export default function ObjectBar({ label, description, owner, kind = '', reques
   useEffect(() => {
     if (!next) return;
     // Connexion coupée, ou texte refusé qui garde son brouillon ouvert.
-    const timer = window.setTimeout(() => { setHeld([]); drop(); }, 8000);
+    const timer = window.setTimeout(() => {
+      for (const command of waiting.current.held) command.dropped();
+      setHeld([]);
+      drop();
+    }, 8000);
     return () => window.clearTimeout(timer);
   }, [next, drop]);
   // La barre disparaît avec la sélection.

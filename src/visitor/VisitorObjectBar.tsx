@@ -24,7 +24,8 @@ import TagPicker from '../object-bar/TagPicker';
 import { styledTextTarget, type TextTarget } from '../object-bar/text-target';
 import { AlignControl, TextControls } from '../object-bar/TextControls';
 import { stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions } from '../sticky-appearance';
-import { stickyTagKey } from '../sticky-tags';
+import type { BoardTag } from '../board-tags';
+import { stickyTagKey, stickyTagLimit } from '../sticky-tags';
 import { layoutTable, tableRange } from '../table-style';
 import { visitorEditLimit, type VisitorPatch } from './edits';
 import type { VisitorEditing } from './use-visitor-edits';
@@ -52,7 +53,8 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
   editing: VisitorEditing;
   gestures: VisitorGestures;
   background: BoardBackground;
-  tags: readonly string[];
+  /** Étiquettes en couleur du tableau : elles se posent et se retirent, leur liste appartient aux membres. */
+  tags: readonly BoardTag[];
   /** Corps réellement dessiné quand la taille du post-it est automatique. */
   noteSize: (note: BoardObject, format: BoardLabelTextFormat | undefined) => number;
   focusCanvas: () => void;
@@ -73,14 +75,14 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     editing.submit(edits, w !== undefined && h !== undefined ? { accept: () => gestures.rememberSize({ w, h }) } : undefined);
   };
   /** La liste se recalcule sur la version du serveur : une étiquette posée au même moment par quelqu’un d’autre reste. */
-  const changeTags = (tagsOf: (note: BoardObject) => string[] | undefined, targets = selection) => {
-    for (let index = 0; index < targets.length; index += visitorEditLimit) {
-      const ids = new Set(targets.slice(index, index + visitorEditLimit).map(({ id }) => id));
+  const changeTags = (tagsOf: (note: BoardObject) => string[] | undefined) => {
+    for (let index = 0; index < selection.length; index += visitorEditLimit) {
+      const ids = new Set(selection.slice(index, index + visitorEditLimit).map(({ id }) => id));
       const edits = (current: readonly BoardObject[]) => editsOf(note => {
         const next = tagsOf(note);
         return next && { tags: next };
       }, current.filter(({ id }) => ids.has(id)));
-      editing.submit(edits(targets), { rebase: edits });
+      editing.submit(edits(selection), { rebase: edits });
     }
   };
   const update = (patch: VisitorPatch) => change(() => patch);
@@ -110,21 +112,11 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     const tagged = (target: BoardObject, key: string) => target.tags?.some(tag => stickyTagKey(tag) === key);
     return <BarPanel id="tags" label={label} icon={<Tag size={17} aria-hidden="true"/>} endsText
       className={selection.some(note => note.tags?.length) ? 'object-bar__button--set' : ''} panelClass="tag-panel">
-      <TagPicker notes={[...selection]} available={() => [...tags]} pending={false} error={undefined} open={() => {}} close={() => {}}
-        change={(name, remove, accept) => {
-          const key = stickyTagKey(name);
+      <TagPicker notes={selection} tags={tags} objects={objects} limit={stickyTagLimit} pending={false} dropped={[]} open={() => {}}
+        apply={({ label }, remove) => {
+          const key = stickyTagKey(label);
           changeTags(note => Boolean(tagged(note, key)) !== remove ? undefined
-            : [...(note.tags ?? []).filter(tag => stickyTagKey(tag) !== key), ...(remove ? [] : [name])]);
-          accept?.();
-          return true;
-        }}
-        changeEverywhere={(name, next, accept) => {
-          const key = stickyTagKey(name);
-          changeTags(target => tagged(target, key) ? [...new Map((target.tags ?? []).flatMap(tag => stickyTagKey(tag) !== key ? [tag] : next === null ? [] : [next])
-            .map(tag => [stickyTagKey(tag), tag])).values()] : undefined,
-            objects.filter(target => target.type === 'sticky' && editing.editable.has(target.id) && tagged(target, key)));
-          accept();
-          return true;
+            : [...(note.tags ?? []).filter(tag => stickyTagKey(tag) !== key), ...(remove ? [] : [label])]);
         }}/>
     </BarPanel>;
   }

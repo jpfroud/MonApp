@@ -175,3 +175,32 @@ test('the reserved settings follow the server during a visit, and an unconfirmed
     await expect.poll(async () => (await note(source.id)).strokeWidth).toBe(2);
   });
 });
+
+test('a guest sees the colour of each tag as it changes, and leaves the list of the board to its members', async ({ browser }) => {
+  const source = sticky('Une', -200, { tags: ['Client'] });
+  await visit(browser, { objects: [source, sticky('Deux', 40)], v13Styles: true }, async ({ board, guest, note, stage }) => {
+    // La puce se peint en bas à gauche du post-it, avant le nom.
+    const chip = () => stage.painted(source.x + 16, source.y + source.h - 17);
+    const member = await board.member();
+    const blue = { label: 'Client', color: '#2563eb' };
+    await member.write(source.id, { tags: ['Client'] }, { expectedTags: ['Client'], boardTags: { expected: [{ label: 'Client' }], next: [blue] } });
+    await expect.poll(chip).toBe(blue.color);
+
+    await stage.click(120, 0);
+    await button(guest, 'Étiquettes du post-it').click();
+    const panel = guest.getByRole('group', { name: 'Étiquettes du post-it', exact: true });
+    const known = button(panel, 'Client');
+    await expect(known.locator('.tag-chip')).toHaveCSS('background-color', 'rgb(37, 99, 235)');
+    await expect(panel.getByRole('button', { name: /^(Couleur de l’étiquette|Modifier ou supprimer)/u })).toHaveCount(0);
+    await known.click();
+    const other = async () => (await board.scene()).objects.find(({ text }) => text === 'Deux');
+    await expect.poll(async () => (await other()).tags).toEqual(['Client']);
+    await expect.poll(() => stage.painted(40 + 16, source.y + source.h - 17)).toBe(blue.color);
+
+    const green = { label: 'Client', color: '#15803d' };
+    await member.write(source.id, { tags: ['Client'] }, { expectedTags: ['Client'], boardTags: { expected: [blue], next: [green] } });
+    await expect.poll(chip).toBe(green.color);
+    await expect(known.locator('.tag-chip')).toHaveCSS('background-color', 'rgb(21, 128, 61)');
+    expect((await note(source.id)).tags).toEqual(['Client']);
+  });
+});

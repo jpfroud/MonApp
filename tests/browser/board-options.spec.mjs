@@ -5,6 +5,8 @@ const name = 'Options du tableau';
 const back = 'Retour aux options du tableau';
 const button = (view, label) => view.getByRole('button', { name: label, exact: true });
 const menu = page => page.locator('#board-options-panel');
+/** Au téléphone, le bouton pose la note au lieu d’ouvrir ce panneau. La touche N l’ouvre partout. */
+const palette = page => page.getByRole('group', { name: 'Créer un post-it', exact: true });
 
 async function openBoard(page, id) {
   await page.goto(`/?board=${id}`);
@@ -28,7 +30,7 @@ for (const width of [390, 1440]) {
     ]);
     await expect(button(panel, 'Rechercher dans le tableau')).toBeFocused();
     await page.keyboard.press('n');
-    await expect(button(page, 'Post-it (N)')).toHaveAttribute('aria-expanded', 'false');
+    await expect(palette(page)).toHaveCount(0);
     const bounds = await panel.boundingBox();
     expect(bounds).toBeTruthy();
     expect(bounds.x).toBeGreaterThanOrEqual(0);
@@ -60,7 +62,7 @@ for (const width of [390, 1440]) {
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await expect(trigger).toBeFocused();
     await page.keyboard.press('n');
-    await expect(button(page, 'Post-it (N)')).toHaveAttribute('aria-expanded', 'true');
+    await expect(palette(page)).toBeVisible();
 
     const account = width === 390 ? 'Plus de commandes' : 'Mon compte';
     await button(page, account).press('Enter');

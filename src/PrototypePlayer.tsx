@@ -89,7 +89,7 @@ function usePrototypePreview(job: RenderJob | null, sameRaster: SameRaster) {
     }
     if (!job) return;
     const reference = state.requested ?? state.drawing ?? state.candidate?.source ?? state.rendered;
-    if (reference?.viewport === viewport && samePrototypeInteractions(reference.interactions, job.interactions)
+    if (reference?.viewport === viewport && reference.renderPage === job.renderPage && samePrototypeInteractions(reference.interactions, job.interactions)
       && sameRaster(reference.objects, job.objects, job.frame)) return;
     state.requested = job;
     // Keep an already scheduled render: a continuous stream of edits must not reset its deadline.

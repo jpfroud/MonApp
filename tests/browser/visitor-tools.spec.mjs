@@ -528,3 +528,34 @@ test('« Coller ici » reads the clipboard of the device, and falls back on what
     await expect.poll(async () => (await objects('sticky')).map(({ text }) => text)).toEqual(['Modèle', 'Modèle']);
   });
 });
+
+test('a click in the text of a selected object places the caret, except in a text with a link; + and - zoom', async ({ browser }) => {
+  const label = (text, y) => ({ id: newId(), type: 'text', x: -300, y, w: 600, h: 60, text, fontSize: 32, textAlign: 'left', color: 'transparent' });
+  const [open, linked] = [label('Ouvrir la porte', -160), label('Ouvrir le guide', 60)];
+  await visit(browser, { objects: [open, linked] }, async ({ board, guest, objects, stage }) => {
+    await (await board.member()).format(linked.id, null, { version: 1, label: { basis: linked.text, runs: [{ start: 0, end: 6, link: 'https://interne.example.test/' }] } });
+    const zoom = guest.locator('.zoom-percent');
+    const again = async (x, y) => {
+      await stage.click(x, y);
+      await expect(guest.locator('.object-bar')).toBeVisible();
+      await expect(editor(guest)).toHaveCount(0);
+      await guest.keyboard.press('+');
+      await expect(zoom).not.toHaveText('100%');
+      await guest.keyboard.press('-');
+      await expect(zoom).toHaveText('100%');
+      await stage.click(x, y);
+    };
+    await again(-296, -140);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.type('Bien ');
+    await guest.keyboard.press('Escape');
+    const words = async id => (await objects()).find(object => object.id === id).text;
+    await expect.poll(() => words(open.id)).toBe('Bien Ouvrir la porte');
+
+    await guest.keyboard.press('Escape');
+    await again(-296, 80);
+    await expect(guest.locator('.object-bar')).toBeVisible();
+    await expect(editor(guest)).toHaveCount(0);
+    expect(await words(linked.id)).toBe(linked.text);
+  });
+});

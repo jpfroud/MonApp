@@ -1,4 +1,5 @@
 import { packPreview } from './board-preview-format.mjs';
+import { carriedTagColors } from './board-tag-rules.mjs';
 import { frameAppearance } from './frame-appearance.mjs';
 import { mindMapBranchStyle } from './mind-map-branch-style.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from './shape-rotation.mjs';
@@ -264,7 +265,7 @@ export function boardPreviewObjects(objects) {
 }
 
 /** Réponses prêtes à l’envoi, une par tableau et par révision. Les droits se vérifient avant chaque lecture, jamais ici. */
-export function createBoardPreviews(db, { clock = () => performance.now() } = {}) {
+export function createBoardPreviews(db, { clock = () => performance.now(), readTags = () => [] } = {}) {
   const payloads = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 ORDER BY created_revision, id');
   const kept = new Map();
   const accounts = new Map();
@@ -279,8 +280,9 @@ export function createBoardPreviews(db, { clock = () => performance.now() } = {}
     const spent = accounts.get(accountId) ?? { until: start + share.window, time: 0 };
     if (spent.time >= share.time) throw new RequestError(429, 'rate_limited', 'Patientez avant de relire les aperçus des tableaux.');
     accounts.set(accountId, spent);
-    const objects = payloads.all(boardId).map(({ payload }) => JSON.parse(payload));
-    const body = Buffer.from(JSON.stringify({ revision, ...packPreview(boardPreviewObjects(objects)) }));
+    const objects = boardPreviewObjects(payloads.all(boardId).map(({ payload }) => JSON.parse(payload)));
+    const tagColors = carriedTagColors(readTags(boardId), objects);
+    const body = Buffer.from(JSON.stringify({ revision, ...packPreview(objects), ...(tagColors.length && { tagColors }) }));
     spent.time += clock() - start;
     return body;
   }

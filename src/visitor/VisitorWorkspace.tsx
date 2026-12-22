@@ -6,6 +6,7 @@ import { isWorkshopShapeTool } from '../../server/workshop-tools.mjs';
 import { acceptsVote } from '../../server/voting-objects.mjs';
 import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from '../BoardContextMenu';
 import { boardBackgrounds, defaultBoardBackground } from '../board-background';
+import { boardTagList, tagColorsOf } from '../board-tags';
 import { AreaRemovalDialog } from '../board-shell/AreaRemovalDialog';
 import BarButton from '../board-shell/BarButton';
 import BoardMenu from '../board-shell/BoardMenu';
@@ -167,7 +168,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     show: bounds => command('center', { bounds }) });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
-  const tags = useMemo(() => [...new Set(editing.objects.flatMap(object => object.tags ?? []))].slice(0, 150).sort(new Intl.Collator('fr').compare), [editing.objects]);
+  const tags = useMemo(() => boardTagList(snapshot.tagColors) ?? [], [snapshot.tagColors]);
 
   const busyTyping = () => {
     if (drafting.current) say('Terminez la saisie en cours avant de changer d’outil.');
@@ -428,7 +429,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           setTouch(event.pointerType === 'touch');
           if (holdsBoardFocus(event.target) && chosenPanel) setPanel(null);
         }}>
-        <Canvas objects={objects} background={background} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
+        <Canvas objects={objects} background={background} tagColors={tagColorsOf(tags)} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
           richTextLists={contributes} richTextShapeLabels={contributes} beginRichText={editing.beginRichText} submitRichText={editing.submitRichText}
           onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts} onExitCanvasOnly={focused ? leaveFocusMode : undefined}
           appendSticky={canEdit && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}

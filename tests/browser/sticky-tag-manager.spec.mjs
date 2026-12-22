@@ -28,17 +28,26 @@ test('une étiquette reçoit une icône, puis se renomme et se supprime sur tout
   await expect(button('🔥 À revoir')).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: test.info().outputPath('liste.png') });
 
+  // Le menu ⋮ propose de modifier ou de supprimer ; Échap ne ferme que lui.
+  const actions = name => page.getByRole('group', { name: `Actions sur l’étiquette ${name}`, exact: true });
   await button('Modifier ou supprimer l’étiquette Urgent').click();
+  await expect(actions('Urgent').getByRole('button')).toHaveText(['Modifier', 'Supprimer']);
+  await page.keyboard.press('Escape');
+  await expect(actions('Urgent')).toHaveCount(0);
+  await expect(button('Modifier ou supprimer l’étiquette Urgent')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await actions('Urgent').getByRole('button', { name: 'Modifier', exact: true }).click();
   await field('Nom de l’étiquette').fill('Prioritaire');
   await page.screenshot({ path: test.info().outputPath('edition.png') });
   await button('Enregistrer').click();
   await expect.poll(tags).toEqual({ Un: ['🔥 À revoir'], Deux: ['Prioritaire', 'Client'], Trois: ['Prioritaire'] });
 
   await button('Modifier ou supprimer l’étiquette Prioritaire').click();
+  await button('Modifier').click();
   await page.keyboard.press('Escape');
   await expect(field('Nouvelle étiquette')).toBeVisible();
   await button('Modifier ou supprimer l’étiquette Prioritaire').click();
-  await button('Supprimer du tableau').click();
+  await actions('Prioritaire').getByRole('button', { name: 'Supprimer', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
   await expect.poll(tags).toEqual({ Un: ['🔥 À revoir'], Deux: ['Client'], Trois: [] });
   // La liste revient avec la réponse ; avant elle, Échap quitterait seulement la modification.
