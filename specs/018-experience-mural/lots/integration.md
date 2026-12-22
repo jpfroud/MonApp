@@ -26,7 +26,10 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 
 `f6971f29` ne change que la documentation : sa passe rejoue le code de `42681b1f`. `eraser:16`, `facilitator-lock-batches:507` et `sticky-tag-manager:7` y passent sous Chromium : ils sont donc intermittents.
 
-**À confier au lot « latence »** (commande ignorée pendant qu’un enregistrement attend sa réponse ; cause à prouver) : `facilitator-lock-batches:507`, `frame-appearance:151`.
+**Pour le lot « latence »** (commande refusée ou ignorée tant que la réponse précédente n’est pas traitée) :
+
+- `facilitator-lock-batches:507` : la page refuse le niveau de verrou suivant, et le dit. Depuis `7b23d29d`, le parcours attend que « Annuler » soit disponible ; l’application, elle, n’a pas changé.
+- `frame-appearance:151` : l’annulation ne rend pas la couleur de l’autre membre. Vu en CI seulement ; `7b23d29d` retient les réglages demandés trop tôt dans la barre d’objet. À confirmer sur plusieurs passes.
 
 ## Décisions prises en autonomie
 
