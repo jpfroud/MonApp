@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Ellipsis, Pencil, Search, UserMinus, UserPlus } from 'lucide-react';
-import { useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import BoardContextMenu from '../BoardContextMenu';
 import { foldText, roomRoleLabels, type Organization, type Room, type RoomRole } from '../home/home-data';
@@ -68,8 +68,8 @@ function Status({ member }: { member: AdminMember }) {
 
 type Opened = { kind: 'menu' | 'access' | 'remove'; userId: string; trigger: HTMLButtonElement };
 
-export default function AdminMembers({ organization, accountId, members, error, rooms, roomError, refreshRooms, refresh, removed }: {
-  organization: Organization; accountId: string; members: AdminMember[] | null; error: string; rooms: readonly Room[] | null;
+export default function AdminMembers({ visible, organization, accountId, members, error, rooms, roomError, refreshRooms, refresh, removed }: {
+  visible: boolean; organization: Organization; accountId: string; members: AdminMember[] | null; error: string; rooms: readonly Room[] | null;
   roomError: string; refreshRooms: () => void; refresh: () => void; removed: (userId: string) => void;
 }) {
   const compact = useSyncExternalStore(watchWidth, isNarrow);
@@ -88,7 +88,9 @@ export default function AdminMembers({ organization, accountId, members, error, 
   const shown = members?.filter(member => (!text || foldText(`${member.name} ${member.email}`).includes(text))
     && (!detailed || hasRole(member, role) && (status === 'all' || (status === 'suspended') === (member.suspended === true))))
     .sort((a, b) => (sort.descending ? -1 : 1) * order[sort.key](a, b) || byName(a, b)) ?? [];
-  const target = opened && members?.find(member => member.userId === opened.userId);
+  // Une boîte modale cachée avec sa rubrique bloquerait toute la page : elle part avec elle, et ne revient pas.
+  const target = visible && opened ? members?.find(member => member.userId === opened.userId) : undefined;
+  useEffect(() => { if (!visible) { setOpened(null); setInviting(null); } }, [visible]);
 
   function dismiss() { setOpened(null); }
   function sortBy(key: SortKey) { setSort(current => ({ key, descending: current.key === key && !current.descending })); }
@@ -166,6 +168,6 @@ export default function AdminMembers({ organization, accountId, members, error, 
         });
         summary.current?.focus({ preventScroll: true });
       }} close={dismiss}/>}
-    {inviting && <InviteDialog organization={organization} accountId={accountId} restoreFocus={inviting} close={() => setInviting(null)}/>}
+    {visible && inviting && <InviteDialog organization={organization} accountId={accountId} restoreFocus={inviting} close={() => setInviting(null)}/>}
   </>;
 }

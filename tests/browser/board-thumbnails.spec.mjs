@@ -112,4 +112,8 @@ test('a picture that never ends decoding gives its place to the next boards', as
   await page.clock.fastForward(6_000);
   await expect(page.locator('.board-card [data-preview="content"]')).toHaveCount(1);
   await expect(page.locator('.board-card [data-preview="empty"]')).toHaveCount(2);
+
+  // Un onglet caché ne décode rien : au retour, chaque miniature abandonnée est reprise.
+  await page.evaluate(() => { window.held = Infinity; window.dispatchEvent(new Event('focus')); });
+  await expect(page.locator('.board-card [data-preview="content"]')).toHaveCount(3);
 });
