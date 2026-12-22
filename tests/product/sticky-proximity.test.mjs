@@ -8,7 +8,7 @@ const paper = (x, y, notes, context = {}) => nearbyStickyPaper({ x, y }, notes, 
 });
 
 test('proximity includes the 80-unit radius, measures diagonals and follows rotation', () => {
-  assert.deepEqual(paper(280, 8, [note]), { color: note.color, w: 188, h: 160 });
+  assert.deepEqual(paper(280, 8, [note]), { color: note.color, w: 267, h: 160 });
   assert.equal(paper(280.01, 8, [note]), undefined);
   assert.equal(paper(260, 160, [note]), undefined);
   assert.equal(paper(-48, -64, [note]).color, note.color);
@@ -47,5 +47,5 @@ test('confirmed dimensions prevail and a round outline needs compatible geometry
   assert.deepEqual(paper(225, 50, notes, { grid }), { color: note.color, w: 160, h: 160, shape: 'ellipse' });
   assert.deepEqual(paper(225, 50, notes, { grid: { ...grid, noteAppearance: true }, size }), { color: note.color, ...size, shape: 'ellipse' });
   assert.deepEqual(paper(225, 50, notes, { grid: { ...grid, roundNotes: false } }), { color: note.color, w: 160, h: 160 });
-  assert.deepEqual(paper(225, 50, [{ ...note, color: undefined }]), { color: '#fff1a5', w: 188, h: 160 });
+  assert.deepEqual(paper(225, 50, [{ ...note, color: undefined }]), { color: '#fff1a5', w: 267, h: 160 });
 });

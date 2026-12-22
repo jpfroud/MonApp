@@ -1,5 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { getApiError, type Role } from './model';
+import { workshopTitles } from './workshop-sections';
 import './workshop.css';
 
 interface TimerState {
@@ -429,11 +430,11 @@ function VoteSection({ vote, owner, busy, perform }: Controls & { vote: VoteStat
   );
 }
 
-export default function Workshop({ boardId, accountId, role, children }: { boardId: string; accountId: string; role: Role; children?: ReactNode }) {
+export default function Workshop({ section, boardId, accountId, role }: { section: 'timer' | 'vote'; boardId: string; accountId: string; role: Role }) {
   const { snapshot, syncError, actionError, busy, perform, refresh } = useWorkshop(boardId, accountId);
   const controls = { owner: role === 'owner', busy, perform };
   return (
-    <div className="workshop" aria-label="Outils d’atelier">
+    <div className="workshop" role="group" aria-label={workshopTitles[section]}>
       {!snapshot && !syncError && <p className="workshop-muted" role="status">Connexion aux outils d’atelier…</p>}
       {syncError && (
         <div className="workshop-sync-error" role="status">
@@ -442,8 +443,8 @@ export default function Workshop({ boardId, accountId, role, children }: { board
         </div>
       )}
       {actionError && <p className="workshop-error" role="alert">{actionError}</p>}
-      {snapshot && <><TimerSection timer={snapshot.timer} canPause={snapshot.timerPauseSupported === true} {...controls}/><VoteSection vote={snapshot.vote} {...controls}/></>}
-      {children}
+      {snapshot && (section === 'timer' ? <TimerSection timer={snapshot.timer} canPause={snapshot.timerPauseSupported === true} {...controls}/>
+        : <VoteSection vote={snapshot.vote} {...controls}/>)}
     </div>
   );
 }

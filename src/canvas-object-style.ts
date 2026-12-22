@@ -4,6 +4,19 @@ import { bpmnObjectGeometry } from './bpmn-shape.ts';
 
 export const canvasInk = '#29263d';
 
+/** Encre des contours, des traits et du crayon à la création. */
+export const creationInk = '#33404b';
+export const creationShapeStyle = { stroke: creationInk, fill: '#ffffff' } as const;
+export const memberShapeStyle = { ...creationShapeStyle, strokeWidth: 2, textAlign: 'center' } as const;
+
+/** Couleurs franches pour tracer, relier et écrire. */
+export const inkSwatches = [
+  { value: '#33404b', label: 'Ardoise' }, { value: '#7b8794', label: 'Gris moyen' }, { value: '#ffffff', label: 'Blanc' },
+  { value: '#d9413b', label: 'Rouge' }, { value: '#ee7a2f', label: 'Orange' }, { value: '#f2b61f', label: 'Or' },
+  { value: '#2f9e5b', label: 'Vert' }, { value: '#139a9a', label: 'Sarcelle' }, { value: '#2f66e8', label: 'Bleu roi' },
+  { value: '#7b52d3', label: 'Violet' }, { value: '#d6478f', label: 'Fuchsia' }, { value: '#8a5a3c', label: 'Brun' },
+];
+
 function luminance(hex: string) {
   if (!/^#(?:[\da-f]{3}|[\da-f]{6})$/iu.test(hex)) return;
   const canonical = hex.length === 4 ? hex.replace(/([\da-f])/giu, '$1$1') : hex;

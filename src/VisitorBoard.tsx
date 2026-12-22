@@ -25,6 +25,7 @@ import { applyVisitorProjection, type VisitorProjectionDelta } from './visitor-p
 import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
   type UnchangedVisitorSnapshot, type VisitorBasicShapeType, type VisitorConnectorStyleTarget, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
   type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
+import { useCompactBoard } from './use-compact-board';
 import './visitor-board.css';
 
 interface ReadTarget { id: string; boardId: string; linkId: string }
@@ -370,6 +371,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const contributionBar = useRef<HTMLDivElement>(null);
   const controlsBar = useRef<HTMLDivElement>(null);
   const toolsAtTop = useSyncExternalStore(watchVisitorControls, visitorToolsAtTop);
+  const compactBoard = useCompactBoard();
   const readSequence = useRef(0);
   const readScope = useRef<string | undefined>(undefined);
   const refreshBoard = useRef<(full?: boolean) => number>(() => 0);
@@ -960,7 +962,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
             },
             commit: notes.send, preserveDraft: notes.preserveDraft, resize: geometryTarget ? { target: geometryTarget, commit: notes.resize } : undefined } : undefined}
           getStickySizeForDoubleClick={notes.stickyCreationSize}
-          color="#8065e9" shape={canvasTool === 'rect' ? 'rectangle' : undefined}
+          wheelMode="auto" touchPans={compactBoard} shape={canvasTool === 'rect' ? 'rectangle' : undefined}
           brushPresets={defaultBrushPresets} cameraCommand={cameraCommand} showCursors={false} showMinimap={minimap}
           onSelection={setSelectedIds} onToolChange={next => {
             if (next === 'hand' || next === 'select' || next === 'sticky' && notes.writable

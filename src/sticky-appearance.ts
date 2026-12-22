@@ -6,7 +6,10 @@ export type StickyAppearancePatch = Partial<Pick<BoardObject, 'w' | 'h' | 'shape
 
 export const stickySizeOptions = [['small', 'Petit'], ['medium', 'Moyen'], ['large', 'Grand'], ['original', 'Taille par défaut']] satisfies [StickySize, string][];
 
-export const defaultStickyDimensions = { w: 188, h: 160 };
+/** Un post-it naît carré et jaune ; le rectangle garde la même hauteur et s’élargit nettement. */
+export const defaultStickyDimensions = { w: 160, h: 160 };
+export const defaultStickyColor = '#fff1a5';
+const rectangleRatio = 5 / 3;
 
 export function nextStickyX(source: BoardObject, objects: readonly BoardObject[]) {
   const gap = 24;
@@ -31,15 +34,15 @@ export function stickyFormat(object: BoardObject): StickyFormat {
 
 export function stickySize(format: StickyFormat, preset: StickySize) {
   const scale = preset === 'small' ? 0.75 : preset === 'medium' ? 1.125 : preset === 'large' ? 1.5 : 1;
-  const { w, h } = defaultStickyDimensions;
-  return { w: Math.round((format === 'rectangle' ? w : h) * scale), h: Math.round(h * scale) };
+  const { h } = defaultStickyDimensions;
+  return { w: Math.round((format === 'rectangle' ? h * rectangleRatio : h) * scale), h: Math.round(h * scale) };
 }
 
 export function stickyFormatPatch(object: BoardObject, format: StickyFormat): StickyAppearancePatch {
   const shape = format === 'round' ? 'ellipse' : 'rounded-rectangle';
   const side = Math.max(16, Math.min(object.w, object.h));
   const geometry = format === 'rectangle'
-    ? { w: side * defaultStickyDimensions.w / defaultStickyDimensions.h, h: side }
+    ? { w: side * rectangleRatio, h: side }
     : { w: side, h: side };
   return { shape, ...(geometry.w !== object.w || geometry.h !== object.h ? geometry : {}) };
 }

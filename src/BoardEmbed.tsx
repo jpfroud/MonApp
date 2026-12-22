@@ -146,7 +146,7 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
     </header>
     <main aria-label={frame?.text?.trim() || 'Canevas de la publication'}>
       <Canvas objects={board.objects} background={board.background} selectedIds={selection} peers={peers} canEdit={false}
-        tool="hand" color="#267f77" brushPresets={defaultBrushPresets} cameraCommand={camera} showCursors={false}
+        tool="hand" brushPresets={defaultBrushPresets} cameraCommand={camera} showCursors={false}
         onSelection={idle} onToolChange={idle} onOperation={idle} onPresence={idle}/>
     </main>
   </div>;

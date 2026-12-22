@@ -1,4 +1,19 @@
 # Plan actif et passage de relais
+## 22 décembre 2026 · Reprise du développement, expérience recalée sur Mural
+
+Le propriétaire a relancé le développement après la pause et fixé le critère de jugement : toute façon de faire trop différente de Mural est un défaut. La [spécification 018](../../specs/018-experience-mural/spec.md) remplace donc la suite de petits lots par une refonte de l’expérience du tableau, sans changement de schéma SQLite (contrat des bascules inchangé, relecture par l’image `856a63a`).
+
+**Fait dans cette première tranche, non publié en préversion.**
+
+- Nouvelle coquille : deux barres flottantes en haut, barre d’outils en deux blocs à gauche, panneaux d’outils avec titre et tuiles, présence en bas au centre, navigation en bas à droite, volet unique à droite, mode concentration, repli en bas sur petit écran.
+- Menu du tableau, menu Animer, aide et compte reconstruits; les fonctions existantes restent toutes accessibles.
+- Gestes : `Échap` conserve le texte saisi, post-it carré jaune par défaut, tracé de sélection par défaut, détection automatique souris ou pavé tactile, option « Cliquer et glisser pour déplacer la vue », mode dessin avec sa barre.
+- Vérifications : TypeScript strict, Vite, suite produit complète 1 904 contrôles dont 1 846 réussis et 58 conditionnels, aucun échec. Contrôle visuel sur captures (ordinateur, tablette, téléphone).
+
+**Pas encore fait.** Les parcours navigateur existants visent l’ancienne interface et ne sont pas encore adaptés : ils n’ont pas été rejoués sur cette coquille. Barres d’objet, menus contextuels, sélection multiple, vote, mode privé, partage, accueil et visiteur suivent dans l’ordre des [tâches](../../specs/018-experience-mural/tasks.md).
+
+**À savoir pour la bascule.** Le post-it rectangulaire passe de 188 × 160 à 267 × 160 (rapport 5/3). Le serveur accepte les deux rapports; un ancien pod peut refuser à un visiteur la création d’un rectangle au nouveau rapport pendant la bascule.
+
 ## 21 décembre 2026 · Préversion 856a63a publiée, objectif maintenu en pause
 
 Sur autorisation explicite, seule la qualification et la publication du prochain paquet ont été reprises. La préversion privée [recette-canevif-856a63a](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a) est publiée au SHA vérifié `856a63a4599c0417c3cfb91d29041584c164b764`. [Guide OpenShift](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-856a63a/GUIDE-ESSAI-BASCULE.md). Les quatre fichiers ont été retéléchargés et comparés par SHA-256 avant publication; le ZIP de 85 532 166 octets porte le SHA-256 `9d3f9b080508b7f9f01bea2f3649194fcb81421ff9c9b37802946364a02a5824`. Le tag distant vise le commit exact, la release est publique au sein du dépôt privé, marquée préversion.

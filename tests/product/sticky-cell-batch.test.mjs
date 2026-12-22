@@ -35,11 +35,11 @@ test('spreadsheet placement keeps holes and all empty borders without creating e
     { row: 1, column: 1, text: 'A' }, { row: 3, column: 2, text: 'B' },
   ] });
   const { bounds, objects } = stickyCellBatchPlacement(grid, { x: 250, y: 500 }, '#bde9e1');
-  assert.deepEqual({ w: bounds.w, h: bounds.h }, { w: 824, h: 896 });
+  assert.deepEqual({ w: bounds.w, h: bounds.h }, { w: 712, h: 896 });
   assert.deepEqual(objects.map(note => ({ x: note.x - bounds.x, y: note.y - bounds.y, text: note.text })), [
-    { x: 212, y: 184, text: 'A' }, { x: 424, y: 552, text: 'B' },
+    { x: 184, y: 184, text: 'A' }, { x: 368, y: 552, text: 'B' },
   ]);
-  assert.ok(objects.every(note => note.type === 'sticky' && note.w === 188 && note.h === 160));
+  assert.ok(objects.every(note => note.type === 'sticky' && note.w === 160 && note.h === 160));
   assert.notEqual(objects[0].id, objects[1].id);
 });
 

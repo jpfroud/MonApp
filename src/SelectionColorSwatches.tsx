@@ -20,6 +20,7 @@ export const extendedBoardColorSwatches = [
   { value: '#bde4ae', label: 'Pistache' }, { value: '#c5d6b7', label: 'Sauge' },
   { value: '#e3dc9b', label: 'Olive claire' }, { value: '#f5d18c', label: 'Ocre clair' },
   { value: '#e7c7af', label: 'Argile' }, { value: '#efe8d6', label: 'Lin' },
+  { value: '#33404b', label: 'Ardoise' },
 ];
 
 export function boardColorName(value: string) {

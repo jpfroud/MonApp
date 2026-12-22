@@ -2,7 +2,7 @@ export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 export type ObjectType = 'sticky' | 'rect' | 'ellipse' | 'text' | 'pen' | 'line' | 'arrow' | 'frame' | 'image' | 'connector' | 'card' | 'table' | 'code' | 'document' | 'chart' | 'video';
 import { omitDefaultFrameAppearance, type FrameAppearance } from '../server/frame-appearance.mjs';
 import type { MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
-import type { ReactNode, RefObject } from 'react';
+import type { ReactNode, Ref, RefObject } from 'react';
 import type { BrushPresets } from './brush-settings';
 import type { CardDates, CardDetails, CardFields } from './card-fields';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
@@ -30,7 +30,6 @@ export type ApiRequest = <T>(path: string, method?: string, body?: unknown, sign
 
 export type Tool = 'select' | 'hand' | 'highlight' | 'eraser' | 'laser' | Exclude<ObjectType, 'video'>;
 export type CanvasPlacementKind = 'heading' | 'paragraph' | 'rect' | 'ellipse' | 'line' | 'frame';
-export type ZonePlacementKind = 'free' | 'grid';
 export type CanvasCreationShortcut = 'line' | 'connector' | 'image';
 export type ShapeKind = BpmnShapeKind | 'rectangle' | 'rounded-rectangle' | 'ellipse' | 'triangle' | 'diamond' | 'hexagon' | 'star'
   | 'parallelogram' | 'trapezoid' | 'pentagon' | 'chevron' | 'octagon' | 'block-arrow';
@@ -594,6 +593,20 @@ export type CanvasCommentPin = {
   preview?: string;
 };
 
+/** Objet proposé par un panneau d’outil : cliqué, il arrive au centre ; glissé, à l’endroit du dépôt. */
+export type CanvasPlacement = {
+  w: number;
+  h: number;
+  /** L’objet entier doit tenir dans les limites du canevas, pas seulement son origine. */
+  contained?: boolean;
+  refusal: string;
+  create: (origin: Point) => boolean;
+};
+export type CanvasPlacementSurface = {
+  place: (target: CanvasPlacement, position: { clientX: number; clientY: number } | undefined, commit: boolean) =>
+    (Point & { width: number; height: number }) | undefined;
+};
+
 export interface CanvasProps {
   commentPins?: readonly CanvasCommentPin[];
   onOpenCommentPin?: (pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) => void;
@@ -638,23 +651,22 @@ export interface CanvasProps {
   selectionToolbar?: ReactNode;
   selectionToolbarMove?: { object: BoardObject; place: () => void };
   selectionToolbarFocus?: RefObject<CanvasSelectionFocusRequest | null>;
-  selectionToolbarTopBoundary?: RefObject<HTMLDivElement | null>;
-  selectionToolbarSearchBoundary?: RefObject<HTMLDivElement | null>;
-  selectionToolbarBottomBoundary?: RefObject<HTMLDivElement | null>;
-  selectionToolbarSideBoundary?: RefObject<HTMLDivElement | null>;
+  selectionToolbarTopBoundary?: RefObject<HTMLElement | null>;
+  /** Colonne du volet flottant de droite, présente même quand elle est vide. */
+  selectionToolbarRightBoundary?: RefObject<HTMLElement | null>;
+  selectionToolbarBottomBoundary?: RefObject<HTMLElement | null>;
+  selectionToolbarSideBoundary?: RefObject<HTMLElement | null>;
   tool: Tool;
   shape?: ShapeKind;
   peers?: readonly Presence[];
   cursorOverlay?: CursorOverlay;
   canEdit: boolean;
   workshopCreation?: { drawing: boolean; shapes: boolean; allows: (tool: Tool) => boolean };
-  color: string;
   brushPresets: BrushPresets;
   assistedDrawing?: boolean;
   onSelection: (ids: string[]) => void;
   onMindMapBranchSelection?: (childId: string) => void;
   selectedMindMapBranchId?: string;
-  onStickySelectionClick?: () => void;
   onContextMenu?: (request: CanvasContextRequest) => void;
   onToolChange: (tool: Tool) => void;
   onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize' | { keyboardShapeResize: BoardObject }) => boolean | void;
@@ -698,6 +710,8 @@ export interface CanvasProps {
   onTemporaryConnector?: (active: boolean) => void;
   prepareConnectorDrop?: (source: BoardObject) => ConnectorDropDraft | undefined;
   toolBeforeConnector?: Tool;
+  /** Trajet et extrémité choisis dans le panneau « Formes et connecteurs ». */
+  connectorStyle?: Partial<Pick<BoardObject, 'lineRoute' | 'lineEndArrow'>>;
   laserOverlay?: LaserOverlay;
   onLaser?: (points: Point[] | null) => void;
   nodeToEdit?: string | null;
@@ -717,15 +731,20 @@ export interface CanvasProps {
   onManualNavigate?: () => void;
   onZoomChange?: (zoom: number) => void;
   cameraCommand?: CameraCommand;
-  preserveHorizontalOriginOnResize?: () => boolean;
   wheelMode?: CanvasWheelMode;
+  /** Glisser sur le fond, à la souris puis au doigt, déplace la vue au lieu de tracer un cadre. */
+  dragPans?: boolean;
+  touchPans?: boolean;
   keyboardPan?: boolean;
   keyboardCreation?: boolean;
   onCreationShortcut?: (action: CanvasCreationShortcut, point: Point) => void;
-  zonePicker?: { anchor: HTMLButtonElement; gridAvailable: boolean;
-    create: (kind: ZonePlacementKind, origin: Point) => boolean; close: (restoreFocus: boolean) => void };
-  pictogramPicker?: { create: (object: BoardObject) => boolean; close: (focus: boolean) => void };
   onPlaceText?: (point: Point, variant: 'heading' | 'paragraph') => void;
+  /** Panneau d’outil ouvert depuis la barre : le canevas garde l’outil Sélection. */
+  toolPanel?: 'sticky' | 'text';
+  toolPanelHost?: RefObject<HTMLElement | null>;
+  toolPanelFooter?: ReactNode;
+  onToolPanelClose?: (restoreFocus?: boolean) => void;
+  placement?: Ref<CanvasPlacementSurface>;
   onToggleStickyLock?: () => void;
   onFacilitatorLock?: () => void;
   onNavigateToObject?: (objectId: string, scoped?: { announcement?: string }) => void | boolean;

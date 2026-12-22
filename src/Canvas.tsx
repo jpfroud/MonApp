@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent } from 'react';
 import { MessageCircle } from 'lucide-react';
-import type { BoardObject, BoardOperation, CanvasCommentPin, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacementKind, CanvasProps, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
-  ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview, ZonePlacementKind } from './model';
+import type { BoardObject, BoardOperation, CanvasCommentPin, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
+  ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
@@ -17,7 +17,7 @@ import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
 import { defaultBrushPresets, resolveBrushPreset } from './brush-settings';
 import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
-import { canvasInk as INK, labelInkAppearance, objectBodyFill, orderObjects, renderedLabelColor, textBackgroundInk, textStyle } from './canvas-object-style';
+import { canvasInk as INK, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, objectBodyFill, orderObjects, renderedLabelColor, textBackgroundInk, textStyle } from './canvas-object-style';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
@@ -39,12 +39,11 @@ import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from 
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
-import { defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
+import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
+import { wheelGesture, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
-import PictogramPalette, { type PictogramChoice } from './PictogramPalette';
 import TextPalette, { type TextChoice } from './TextPalette';
-import ZonePalette from './ZonePalette';
 import type { PlacementPointer } from './use-placement-drag';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
   stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
@@ -92,7 +91,7 @@ type OverviewPaint = {
 type CanvasGroup = { members: Set<string>; lockedMembers: number };
 type FramePreviewDrawing = ReturnType<typeof framePreviewDrawing>;
 
-const SELECTED = '#007c78';
+const SELECTED = '#2f66e8';
 const selectionOutlinePadding = 5;
 const selectionHandleHalfSize = 3.5;
 const shapeRotationGripOffset = 18;
@@ -1295,7 +1294,7 @@ function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Ma
 type StrokeStyle = ReturnType<typeof resolveBrushPreset>;
 type DrawableObjectType = Exclude<ObjectType, 'video'>;
 
-function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: Vector, end: Vector, color: string, path: Vector[], click: boolean, shape?: ShapeKind, strokeStyle?: StrokeStyle): BoardObject {
+function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: Vector, end: Vector, path: Vector[], click: boolean, shape?: ShapeKind, strokeStyle?: StrokeStyle): BoardObject {
   const type = tool === 'highlight' ? 'pen' : tool;
   const box = dragBox(start, end);
   const dimensions: Record<DrawableObjectType, [number, number]> = {
@@ -1306,10 +1305,10 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   const object: BoardObject = { id, type, x: box.x, y: box.y, w: Math.max(box.width, 8), h: Math.max(box.height, 8) };
   if (click) Object.assign(object, { x: start.x, y: start.y, w: width, h: height });
   if (type === 'line' || type === 'arrow' || type === 'connector') {
-    if (click) return { ...object, color };
+    if (click) return { ...object, color: creationInk };
     return {
       ...object,
-      color,
+      color: creationInk,
       w: box.width,
       h: box.height,
       points: [{ x: start.x - box.x, y: start.y - box.y }, { x: end.x - box.x, y: end.y - box.y }],
@@ -1328,16 +1327,16 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
       bottom = Math.max(bottom, point.y);
     }
     return { ...object, x: left, y: top, w: right - left, h: bottom - top,
-      ...(strokeStyle ?? resolveBrushPreset(brush, defaultBrushPresets[brush], color)),
+      ...(strokeStyle ?? resolveBrushPreset(brush, defaultBrushPresets[brush])),
       points: path.map((point) => ({ x: point.x - left, y: point.y - top })),
     };
   }
-  if (type === 'sticky') return { ...object, color, text: '' };
+  if (type === 'sticky') return { ...object, color: defaultStickyColor, text: '' };
   if (type === 'text' || type === 'code') return { ...object, text: '' };
   if (type === 'document') return { ...object, text: encodeBoardDocument(blankBoardDocument()) };
   if (type === 'chart') return { ...object, text: encodeBoardChart(blankBoardChart()) };
-  if (type === 'ellipse') return { ...object, shape: 'ellipse', stroke: color, fill: `${color}20` };
-  if (type === 'rect') return { ...object, ...(shape && { shape }), stroke: color, fill: `${color}20` };
+  if (type === 'ellipse') return { ...object, shape: 'ellipse', ...creationShapeStyle };
+  if (type === 'rect') return { ...object, ...(shape && { shape }), ...creationShapeStyle };
   if (type === 'frame') return { ...object, text: 'Cadre' };
   if (type === 'card') return { ...object, text: 'Carte' };
   return object;
@@ -1345,29 +1344,36 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
 
 export { stickyLabelFontSize } from './board-rich-text-canvas';
 
-export function createCanvasSticky(point: Point, color: string, spacing = 0): BoardObject {
+export function createCanvasSticky(point: Point, color?: string, spacing = 0): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
-  return makeObject('sticky', crypto.randomUUID(), origin, origin, color, [], true);
+  const note = makeObject('sticky', crypto.randomUUID(), origin, origin, [], true);
+  return color ? { ...note, color } : note;
 }
 
-export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind, color: string, spacing = 0): BoardObject {
+export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind, spacing = 0): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
   if (variant === 'rect' || variant === 'ellipse' || variant === 'frame') {
-    return makeObject(variant, crypto.randomUUID(), origin, origin, color, [], true, variant === 'rect' ? 'rectangle' : undefined);
+    return { ...makeObject(variant, crypto.randomUUID(), origin, origin, [], true, variant === 'rect' ? 'rectangle' : undefined),
+      ...(variant !== 'frame' && memberShapeStyle) };
   }
   if (variant === 'line') {
-    const line = makeObject(variant, crypto.randomUUID(), origin, origin, color, [], true);
+    const line = makeObject(variant, crypto.randomUUID(), origin, origin, [], true);
     const start = { x: point.x - line.w / 2, y: point.y };
     return { ...line, ...(spacing > 0 ? snapGridPoint(start, spacing) : start) };
   }
-  const textBox = makeObject('text', crypto.randomUUID(), origin, origin, '', [], true);
+  const textBox = makeObject('text', crypto.randomUUID(), origin, origin, [], true);
   return variant === 'heading' ? { ...textBox, fontSize: 30, fontWeight: 'bold' } : textBox;
 }
 
-export function canvasZoneSize(kind: ZonePlacementKind) {
-  if (kind === 'grid') return layoutGridArea({ x: 0, y: 0, w: 420 }, []);
-  const origin = { x: 0, y: 0 };
-  const { w, h } = makeObject('frame', '', origin, origin, '', [], true);
+export type PanelObjectKind = 'table' | 'card' | 'code' | 'document' | 'chart' | 'frame';
+
+/** Objet créé depuis un panneau d’outil, à la taille de départ de son type. */
+export function createPanelObject(kind: PanelObjectKind, origin: Point): BoardObject {
+  return makeObject(kind, crypto.randomUUID(), origin, origin, [], true);
+}
+
+export function panelObjectSize(kind: PanelObjectKind | 'grid') {
+  const { w, h } = kind === 'grid' ? layoutGridArea({ x: 0, y: 0, w: 420 }, []) : createPanelObject(kind, { x: 0, y: 0 });
   return { w, h };
 }
 
@@ -1402,7 +1408,7 @@ type KeyboardContainer = { kind: 'frame'; id: string }
 type KeyboardContainerLevel = { container: KeyboardContainer; anchor: BoardObject; children: BoardObject[] };
 
 type Interaction =
-  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true }
+  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true }
   | { kind: 'context-menu'; screen: Vector }
   | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; includeLocked: boolean }
   | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
@@ -1437,8 +1443,8 @@ type LaserStroke = Extract<Interaction, { kind: 'laser' }>;
 const laserHoldDelay = 250;
 
 function drawnPaletteSticky({ id, start, end }: Extract<Interaction, { kind: 'create' }>,
-  geometry: StickyGeometry, color: string, click: boolean): BoardObject {
-  const note = makeObject('sticky', id, start, end, color, [], click);
+  geometry: StickyGeometry, click: boolean): BoardObject {
+  const note = makeObject('sticky', id, start, end, [], click);
   if (click || (start.x === end.x && start.y === end.y)) return { ...note, ...geometry };
   if (geometry.w !== geometry.h && geometry.shape !== 'ellipse') return note;
   const side = Math.max(note.w, note.h);
@@ -2018,7 +2024,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const cursorSurface = useRef<HTMLCanvasElement>(null);
   const [textLinkPreview, setTextLinkPreview] = useState<{ link: CanvasTextLink; object: BoardObject; point: Vector } | null>(null);
   const textLinkPress = useRef<{ link: CanvasTextLink; screen: Vector; at: number; object: BoardObject; chooseObject: boolean } | null>(null);
-  const stickySelectionPress = useRef<Vector | null>(null);
   const paintedReactions = useRef<{ camera: Viewport; observedRevision: number; targets: PaintedReaction[] } | null>(null);
   const reactionPress = useRef<{ target: PaintedReaction; observedRevision: number; screen: Vector; dragged: boolean } | null>(null);
   const reactionClick = useRef(false);
@@ -2058,8 +2063,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const selectionToolbarBounds = useRef<Box | undefined>(undefined);
   const hasCommentPins = Boolean(props.commentPins?.length);
   const focusSurface = useCallback(() => surface.current?.focus({ preventScroll: true }), []);
-  const selectionToolbarSize = useRef<{ width: number; height: number; topInset: number; bottomInset: number; leftInset: number;
-    search?: { left: number; right: number; bottom: number } }>({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0 });
+  // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
+  const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0, rightInset: 0 });
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
   const selectionToolbarKey = useMemo(() => hasSelectionToolbar ? JSON.stringify(props.selectedIds) : undefined,
     [hasSelectionToolbar, props.selectedIds]);
@@ -2083,7 +2088,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const viewport = useRef<Viewport>({ x: 0, y: 0, zoom: 1 });
   const reportedCenter = useRef<Viewport | null>(null);
   const cameraMotion = useRef<CameraMotion | null>(null);
-  const cancelZoneDrag = useRef<(() => void) | null>(null);
   const motionPreference = useRef<MediaQueryList | null>(null);
   const focusedFrame = useRef<FrameBounds | null>(null);
   const appliedNavigationFrame = useRef<CanvasProps['navigationFrame']>(undefined);
@@ -2275,7 +2279,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function drawScene(context: CanvasRenderingContext2D, camera: Viewport, damage?: ReturnType<typeof overviewDamageClip>) {
     const { width, height, ratio } = dimensions.current;
-    const { color, shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies, richTextFormats,
+    const { shape, selectedIds, gridStyle = 'dots', background = defaultBoardBackground, canEdit, syncedCopies, richTextFormats,
       reportStickyReactionViewport, stickyReactionCounts, linkedCopyIds, stickyReactionAction, searchMatchIds } = current.current;
     const appearance = boardBackgrounds[background];
     const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
@@ -2395,8 +2399,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const to = action.connector?.to && objects.get(action.connector.to.objectId);
       const preview = from ? visitorConnectorObject(action.id, from, action.end, to)
         : action.stickyGeometry
-          ? drawnPaletteSticky(action, action.stickyGeometry, color, isCreationClick(action, camera.zoom))
-          : makeObject(action.type, action.id, action.start, action.end, color, action.path, false, shape, action.strokeStyle);
+          ? drawnPaletteSticky(action, action.stickyGeometry, isCreationClick(action, camera.zoom))
+          : makeObject(action.type, action.id, action.start, action.end, action.path, false, shape, action.strokeStyle);
+      if (action.type === 'connector' && !from) Object.assign(preview, current.current.connectorStyle);
       if (dimensionsLabel && !isCreationClick(action, camera.zoom)) measuredShape = preview;
       context.globalAlpha = 0.72;
       drawObject(context, preview, objects, false, makeImage);
@@ -2467,8 +2472,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action?.kind === 'move' && action.gridDrag?.preview) {
       const { box } = action.gridDrag.preview;
       context.save();
-      context.fillStyle = '#007c7820';
-      context.strokeStyle = surfaceInk ? '#a9e3dc' : SELECTED;
+      context.fillStyle = '#2f66e820';
+      context.strokeStyle = surfaceInk ? '#a9c1ff' : SELECTED;
       context.lineWidth = 2 / camera.zoom;
       context.setLineDash([5 / camera.zoom, 4 / camera.zoom]);
       roundedRect(context, box, 7);
@@ -2611,7 +2616,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action?.kind === 'zoom-area' && distance(action.start, action.end) > contextDragThreshold) {
       const box = dragBox(action.start, action.end);
       context.save();
-      context.fillStyle = '#007c7819';
+      context.fillStyle = '#2f66e819';
       context.strokeStyle = SELECTED;
       context.lineWidth = 2;
       if (action.out) context.setLineDash([6, 4]);
@@ -2621,7 +2626,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (action?.kind === 'marquee') {
       const box = dragBox(toScreen(action.start, camera), toScreen(action.end, camera));
-      context.fillStyle = '#007c7819';
+      context.fillStyle = '#2f66e819';
       context.strokeStyle = SELECTED;
       context.lineWidth = 1;
       context.fillRect(box.x, box.y, box.width, box.height);
@@ -2640,14 +2645,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (typeof style.lineHeight === 'string') editor.current.style.lineHeight = style.lineHeight;
       const toolbar = richToolbar.current?.firstElementChild;
       if (toolbar instanceof HTMLElement && typeof style.left === 'number' && typeof style.top === 'number') {
-        const { topInset, bottomInset, leftInset, search } = selectionToolbarSize.current;
+        const { topInset, bottomInset, leftInset, rightInset } = selectionToolbarSize.current;
         const edge = 8;
-        const sideSpace = `${leftInset}px`;
+        const sideSpace = `${leftInset + rightInset}px`;
         if (toolbar.style.getPropertyValue('--rich-toolbar-side-inset') !== sideSpace) toolbar.style.setProperty('--rich-toolbar-side-inset', sideSpace);
         const minLeft = leftInset + edge;
-        const x = clamp(style.left, minLeft, Math.max(minLeft, width - toolbar.offsetWidth - edge));
-        const searchInset = search && x < search.right + edge && x + toolbar.offsetWidth > search.left - edge ? search.bottom : 0;
-        const minTop = Math.max(topInset, searchInset) + edge;
+        const x = clamp(style.left, minLeft, Math.max(minLeft, width - rightInset - toolbar.offsetWidth - edge));
+        const minTop = topInset + edge;
         const maxBottom = height - bottomInset - edge;
         const room = `${Math.max(0, Math.floor(maxBottom - minTop))}px`;
         const resized = toolbar.style.getPropertyValue('--rich-toolbar-room') !== room;
@@ -2970,15 +2974,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         toolbar.removeAttribute('data-positioned');
       }
     };
-    if (!anchor || !size.width || width < size.width + size.leftInset + edge * 2 || !intersects(anchor, { x: 0, y: 0, width, height })) {
+    if (!anchor || !size.width || width < size.width + size.leftInset + size.rightInset + edge * 2
+      || !intersects(anchor, { x: 0, y: 0, width, height })) {
       hideToolbar();
       return;
     }
 
-    const x = clamp(anchor.x + (anchor.width - size.width) / 2, size.leftInset + edge, width - size.width - edge);
-    const search = size.search;
-    const searchInset = search && x < search.right + edge && x + size.width > search.left - edge ? search.bottom : 0;
-    const minTop = Math.max(size.topInset, searchInset) + edge;
+    const x = clamp(anchor.x + (anchor.width - size.width) / 2, size.leftInset + edge, width - size.rightInset - size.width - edge);
+    const minTop = size.topInset + edge;
     const maxBottom = height - size.bottomInset - edge;
     const verticalRoom = `${Math.max(0, Math.floor(maxBottom - minTop))}px`;
     if (toolbar.style.getPropertyValue('--selection-toolbar-room') !== verticalRoom) {
@@ -3057,8 +3060,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const target = cameraTarget(kind);
       if (target.x === next.x && target.y === next.y && target.zoom === next.zoom) return;
     }
-    const currentView = viewport.current;
-    if (currentView.x !== next.x || currentView.y !== next.y || currentView.zoom !== next.zoom) cancelZoneDrag.current?.();
     if (kind === 'wheel') initialViewEstablished.current = true;
     // WebKit can update the preference before refreshing existing MediaQueryList instances.
     const animate = kind && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -3092,6 +3093,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     setCamera({ ...camera, x: camera.x - direction.x * step, y: camera.y - direction.y * step }, 'keyboard');
   }
 
+  /** Surface que les barres et le volet laissent visible ; tout le canevas s’il ne reste presque rien. */
+  function freeArea() {
+    const { width, height } = dimensions.current;
+    const { topInset, rightInset, bottomInset, leftInset } = selectionToolbarSize.current;
+    const area = { x: leftInset, y: topInset, width: width - leftInset - rightInset, height: height - topInset - bottomInset };
+    const framed = area.width >= 160 && area.height >= 160 && (area.width < width || area.height < height);
+    return framed ? { ...area, framed } : { x: 0, y: 0, width, height, framed };
+  }
+
   function fit(toScale?: number, animate = false) {
     const { width, height } = dimensions.current;
     const frame = current.current.navigationFrame ?? activeBoardBounds();
@@ -3105,22 +3115,26 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     const box = enclosingObjectBounds(orderedObjects.current, objectsById.current) ?? { x: 0, y: 0, width: 0, height: 0 };
     const minZoom = current.current.canvasBounds && current.current.showOutsideCanvas ? MIN_FRAME_ZOOM : MIN_ZOOM;
-    const zoom = toScale ?? clamp(Math.min((width - 160) / Math.max(1, box.width), (height - 150) / Math.max(1, box.height)), minZoom, 1);
-    setCamera({ x: width / 2 - (box.x + box.width / 2) * zoom, y: height / 2 - (box.y + box.height / 2) * zoom, zoom }, animate ? 'command' : undefined);
+    const area = freeArea();
+    const [marginX, marginY] = area.framed ? [64, 64] : [160, 150];
+    const zoom = toScale ?? clamp(Math.min((area.width - marginX) / Math.max(1, box.width), (area.height - marginY) / Math.max(1, box.height)), minZoom, 1);
+    setCamera({ x: area.x + area.width / 2 - (box.x + box.width / 2) * zoom, y: area.y + area.height / 2 - (box.y + box.height / 2) * zoom, zoom },
+      animate ? 'command' : undefined);
   }
 
   function focusFrame(target: FrameBounds, animate: boolean) {
     const { width, height } = dimensions.current;
     if (!width || !height) return;
     const frame = dragBox(target, { x: target.x + target.w, y: target.y + target.h });
-    const horizontalSpace = Math.min(82, width * 0.12);
-    const topSpace = Math.min(48, height * 0.12);
-    const bottomSpace = Math.min(90, height * 0.27);
-    const visibleHeight = height - topSpace - bottomSpace;
-    const zoom = clamp(Math.min((width - horizontalSpace * 2) / Math.max(1, frame.width), visibleHeight / Math.max(1, frame.height)), MIN_FRAME_ZOOM, MAX_ZOOM);
+    const area = freeArea();
+    const horizontalSpace = area.framed ? 24 : Math.min(82, width * 0.12);
+    const topSpace = area.framed ? 24 : Math.min(48, height * 0.12);
+    const bottomSpace = area.framed ? 24 : Math.min(90, height * 0.27);
+    const visibleHeight = area.height - topSpace - bottomSpace;
+    const zoom = clamp(Math.min((area.width - horizontalSpace * 2) / Math.max(1, frame.width), visibleHeight / Math.max(1, frame.height)), MIN_FRAME_ZOOM, MAX_ZOOM);
     setCamera({
-      x: width / 2 - (frame.x + frame.width / 2) * zoom,
-      y: topSpace + visibleHeight / 2 - (frame.y + frame.height / 2) * zoom,
+      x: area.x + area.width / 2 - (frame.x + frame.width / 2) * zoom,
+      y: area.y + topSpace + visibleHeight / 2 - (frame.y + frame.height / 2) * zoom,
       zoom,
     }, animate ? 'command' : undefined);
   }
@@ -3129,13 +3143,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const { width, height } = dimensions.current;
     if (!width || !height) return;
     const frame = dragBox(target, { x: target.x + target.w, y: target.y + target.h });
-    const horizontalSpace = Math.min(80, width * 0.12);
-    const verticalSpace = Math.min(70, height * 0.12);
-    const fitScale = Math.min((width - horizontalSpace * 2) / Math.max(1, frame.width), (height - verticalSpace * 2) / Math.max(1, frame.height));
+    const area = freeArea();
+    const horizontalSpace = area.framed ? 32 : Math.min(80, width * 0.12);
+    const verticalSpace = area.framed ? 32 : Math.min(70, height * 0.12);
+    const fitScale = Math.min((area.width - horizontalSpace * 2) / Math.max(1, frame.width), (area.height - verticalSpace * 2) / Math.max(1, frame.height));
     const zoom = clamp(Math.min(fitScale, Math.max(1, viewport.current.zoom)), MIN_FRAME_ZOOM, MAX_ZOOM);
     setCamera({
-      x: width / 2 - (frame.x + frame.width / 2) * zoom,
-      y: height / 2 - (frame.y + frame.height / 2) * zoom,
+      x: area.x + area.width / 2 - (frame.x + frame.width / 2) * zoom,
+      y: area.y + area.height / 2 - (frame.y + frame.height / 2) * zoom,
       zoom,
     }, animate ? 'command' : undefined);
   }
@@ -3359,10 +3374,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       // down. Keep the world under that pointer stable so the panel resize
       // cannot be interpreted as a drag on the eventual pointer-up.
       const activeMove = activePointer.current !== null && interaction.current?.kind === 'move';
-      const keepHorizontalOrigin = height === previous.height
-        && (width > previous.width && current.current.preserveHorizontalOriginOnResize?.() || activeMove);
+      const keepHorizontalOrigin = height === previous.height && activeMove;
       if (pendingSuggestion.current) closeSuggestion();
-      cancelZoneDrag.current?.();
       dimensions.current = { width, height, ratio };
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
@@ -3408,14 +3421,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (touchGesture.current.navigating) rebaseTouchGesture(canvas);
       requestDraw();
     };
+    let gesture: WheelGesture | undefined;
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
+      gesture = wheelGesture(event, gesture, window.devicePixelRatio);
       if (activePointer.current !== null || stickySketchDraft.current?.gesture || touchGesture.current.navigating
         || (!event.deltaX && !event.deltaY)) return;
       manualNavigation();
       const multiplier = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? dimensions.current.height : 1;
       const modifiedZoom = event.ctrlKey || event.metaKey || event.altKey;
-      const mouseWheelZoom = current.current.wheelMode === 'mouse' && !event.shiftKey && Math.abs(event.deltaY) >= Math.abs(event.deltaX);
+      const { wheelMode } = current.current;
+      const mouseWheelZoom = (wheelMode === 'auto' ? gesture.device : wheelMode) === 'mouse' && !event.shiftKey && Math.abs(event.deltaY) >= Math.abs(event.deltaX);
       if (modifiedZoom || mouseWheelZoom) {
         if (!event.deltaY) return;
         const bounds = canvas.getBoundingClientRect();
@@ -3457,7 +3473,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   useEffect(() => {
     requestDraw();
-  }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.color, props.shape,
+  }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.shape,
     props.richTextFormats, props.textBackgrounds, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId,
     props.connectorAttachmentDrag?.objectId, props.connectorAttachmentPreview, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy]);
@@ -3550,35 +3566,35 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useLayoutEffect(() => {
     const toolbar = selectionToolbar.current;
     const canvas = surface.current;
-    if ((!toolbar && !hasCommentPins && !richToolbar.current) || !canvas) return;
-    // A wider toolbar at the old coordinates can steal the second click before the next canvas paint.
-    toolbar?.removeAttribute('data-positioned');
     const topControls = props.selectionToolbarTopBoundary?.current;
-    const searchControls = props.selectionToolbarSearchBoundary?.current;
+    const rightControls = props.selectionToolbarRightBoundary?.current;
     const bottomControls = props.selectionToolbarBottomBoundary?.current;
     const sideControls = props.selectionToolbarSideBoundary?.current;
+    const controls = [topControls, rightControls, bottomControls, sideControls];
+    if ((!toolbar && !hasCommentPins && !richToolbar.current && !controls.some(Boolean)) || !canvas) return;
+    // A wider toolbar at the old coordinates can steal the second click before the next canvas paint.
+    toolbar?.removeAttribute('data-positioned');
     const measure = () => {
       const canvasBounds = canvas.getBoundingClientRect();
       const topBounds = topControls?.getBoundingClientRect();
-      const searchBounds = searchControls?.getBoundingClientRect();
+      const rightBounds = rightControls?.getBoundingClientRect();
       const bottomBounds = bottomControls?.getBoundingClientRect();
       const sideBounds = sideControls?.getBoundingClientRect();
       const topInset = topBounds?.height ? Math.max(0, topBounds.bottom - canvasBounds.top) : 0;
       const bottomInset = bottomBounds?.height ? Math.max(0, canvasBounds.bottom - bottomBounds.top) : 0;
       const leftInset = sideBounds?.width && sideBounds.height ? Math.max(0, Math.ceil(sideBounds.right - canvasBounds.left)) : 0;
-      const search = searchBounds?.width && searchBounds.height ? { left: searchBounds.left - canvasBounds.left,
-        right: searchBounds.right - canvasBounds.left, bottom: searchBounds.bottom - canvasBounds.top } : undefined;
-      Object.assign(selectionToolbarSize.current, { topInset, bottomInset, leftInset, search });
+      const rightInset = rightBounds?.width && rightBounds.height ? Math.max(0, Math.ceil(canvasBounds.right - rightBounds.left)) : 0;
+      Object.assign(selectionToolbarSize.current, { topInset, bottomInset, leftInset, rightInset });
       if (toolbar) {
-        const sideSpace = `${leftInset}px`;
+        const sideSpace = `${leftInset + rightInset}px`;
         if (toolbar.style.getPropertyValue('--selection-toolbar-side-inset') !== sideSpace) {
           toolbar.style.setProperty('--selection-toolbar-side-inset', sideSpace);
         }
         const { offsetWidth: width, offsetHeight: height } = toolbar;
-        selectionToolbarSize.current = { width, height, topInset, bottomInset, leftInset, search };
+        selectionToolbarSize.current = { width, height, topInset, bottomInset, leftInset, rightInset };
       }
       if (hasCommentPins) {
-        commentPinObstacles.current = [topBounds, searchBounds, bottomBounds, sideBounds].flatMap(box => box?.width && box.height
+        commentPinObstacles.current = [topBounds, rightBounds, bottomBounds, sideBounds].flatMap(box => box?.width && box.height
           ? [{ x: box.left - canvasBounds.left, y: box.top - canvasBounds.top, width: box.width, height: box.height }]
           : []);
         commentPinsNeedPosition.current = true;
@@ -3588,13 +3604,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const observer = new ResizeObserver(measure);
     if (toolbar) observer.observe(toolbar);
     observer.observe(canvas);
-    if (topControls) observer.observe(topControls);
-    if (searchControls) observer.observe(searchControls);
-    if (bottomControls) observer.observe(bottomControls);
-    if (sideControls) observer.observe(sideControls);
+    for (const control of controls) if (control) observer.observe(control);
     measure();
     return () => observer.disconnect();
-  }, [selectionToolbarKey, hasCommentPins, edit?.rich?.session, props.selectionToolbarTopBoundary, props.selectionToolbarSearchBoundary, props.selectionToolbarBottomBoundary, props.selectionToolbarSideBoundary]);
+  }, [selectionToolbarKey, hasCommentPins, edit?.rich?.session, props.selectionToolbarTopBoundary, props.selectionToolbarRightBoundary, props.selectionToolbarBottomBoundary, props.selectionToolbarSideBoundary]);
 
   useEffect(() => {
     if (interaction.current?.kind === 'erase' && (props.tool !== 'eraser' || !props.canEdit)) {
@@ -3700,7 +3713,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const target = event.target;
       if (target !== canvas && target !== document.body && !(target instanceof HTMLElement
         && target.closest('.canvas-area') === canvas.closest('.canvas-area')
-        && target.matches(keyboardLaser === 'presentation' ? '.presentation, .presentation__controls > button' : '.tool-dock > span > button[aria-pressed]'))) return;
+        && target.matches(keyboardLaser === 'presentation' ? '.presentation, .presentation__controls > button' : '.board-toolbar button[aria-pressed]'))) return;
       event.preventDefault();
       if (event.repeat || laserKey.current || activePointer.current !== null || touchGesture.current.navigating || editing.current
         || prototypeLink || notePlacement || stickySketchMode || space.current || zoomKey.current || inspectKey.current !== null) return;
@@ -4497,7 +4510,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function createStickyOnCanvas(point: Vector, note: BoardObject, origin?: 'double-click'): 'grid' | 'canvas' | false {
     const { gridAreaControls, onOperation, onSelection, onInteractionError } = current.current;
     const area = gridAreaAt(point);
-    if (origin === 'double-click') Object.assign(note, doubleClickPaper(point, area));
+    if (origin === 'double-click') {
+      Object.assign(note, doubleClickPaper(point, area));
+      const { snapToGrid, gridStyle } = current.current;
+      const corner = { x: point.x - note.w / 2, y: point.y - note.h / 2 };
+      Object.assign(note, snapToGrid && gridStyle !== 'none' ? snapGridPoint(corner, visibleGridSpacing(viewport.current.zoom)) : corner);
+    }
     if (area) {
       if (area.locked) onInteractionError?.('Cette zone en grille est verrouillée.');
       else if (!gridAreaControls?.createNote || gridAreaControls.busy) {
@@ -4520,72 +4538,57 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return 'canvas';
   }
 
-  function placePictogram(choice: PictogramChoice, position: PlacementPointer | undefined, commit: boolean) {
-    const canvas = surface.current;
-    const { tool, canEdit, pictogramPicker, navigationFrame, gridStyle, snapToGrid, onInteractionError } = current.current;
-    if (!canvas || tool !== 'select' || !canEdit || !pictogramPicker || editing.current || interaction.current
-      || activePointer.current !== null || touchGesture.current.navigating) return;
-    if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
-    const camera = viewport.current;
-    const { width, height } = dimensions.current;
-    const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
-    const size = 72;
-    const origin = { x: point.x - size / 2, y: point.y - size / 2 };
-    const corner = snapToGrid && gridStyle !== 'none' ? snapGridPoint(origin, visibleGridSpacing(camera.zoom)) : origin;
-    const box = { ...corner, w: size, h: size };
-    const limit = navigationFrame ?? activeBoardBounds();
-    if (limit && (!canvasBoundsContainPoint(limit, point) || !canvasBoundsContainTarget(limit, box))) {
-      if (commit) onInteractionError?.('Déposez le pictogramme à l’intérieur du canevas.');
-      return;
+  /** Des clics répétés dans un panneau empilent les objets en cascade au lieu de les superposer. */
+  function cascade(corner: Vector, step: number) {
+    const taken = orderedObjects.current;
+    let next = corner;
+    for (let attempt = 0; attempt < 40 && taken.some(({ x, y }) => Math.abs(x - next.x) < 1 && Math.abs(y - next.y) < 1); attempt++) {
+      next = { x: next.x + step, y: next.y + step };
     }
-    if (!commit) return { ...toScreen(corner, camera), width: size * camera.zoom, height: size * camera.zoom };
-    manualNavigation();
-    if (pictogramPicker.create({ id: crypto.randomUUID(), type: 'image', ...box, url: choice.url,
-      imageAlt: choice.label, fill: '#00000000', strokeWidth: 0 })) pictogramPicker.close(true);
+    return next;
   }
 
-  function placePaletteZone(kind: ZonePlacementKind, position: PlacementPointer | undefined, commit: boolean) {
+  function placeFromPanel({ w, h, contained, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
-    const { zonePicker, canEdit, tool, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
-      canvasBounds, onInteractionError } = current.current;
-    if (!canvas || !zonePicker || kind === 'grid' && !zonePicker.gridAvailable || !canEdit || tool !== 'select'
-      || prototypeLink || notePlacement || stickySketchMode || editing.current || interaction.current
+    const { canEdit, prototypeLink, notePlacement, stickySketchMode, navigationFrame, canvasBounds, gridStyle, snapToGrid,
+      onInteractionError } = current.current;
+    if (!canvas || !canEdit || prototypeLink || notePlacement || stickySketchMode || editing.current || interaction.current
       || activePointer.current !== null || touchGesture.current.navigating) return;
     if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
     const camera = viewport.current;
     const { width, height } = dimensions.current;
-    const { w, h } = canvasZoneSize(kind);
     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
+    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
     const origin = { x: point.x - w / 2, y: point.y - h / 2 };
-    const limit = navigationFrame ?? canvasBounds;
-    if (limit && !canvasBoundsContainTarget(limit, { ...origin, w, h })) {
-      if (commit) onInteractionError?.('Choisissez un emplacement où toute la zone tient dans le canevas.');
+    const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
+    const corner = position ? aligned : cascade(aligned, spacing || 24);
+    const limit = navigationFrame ?? (contained ? canvasBounds : activeBoardBounds());
+    if (limit && (!canvasBoundsContainPoint(limit, point) || !canvasBoundsContainTarget(limit, { ...corner, w, h }))) {
+      if (commit) onInteractionError?.(refusal);
       return;
     }
     if (!commit) {
       stopCameraMotion();
-      return { ...toScreen(origin, camera), width: w * camera.zoom, height: h * camera.zoom };
+      return { ...toScreen(corner, camera), width: w * camera.zoom, height: h * camera.zoom };
     }
-    if (zonePicker.create(kind, origin)) {
-      manualNavigation();
-      zonePicker.close(false);
-      canvas.focus({ preventScroll: true });
-    }
+    if (create(corner)) manualNavigation();
   }
 
   function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
-    const { tool, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
+    const { tool, toolPanel, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
       gridStyle, snapToGrid, onPlaceText, onInteractionError } = current.current;
-    if (!canvas || tool !== 'text' || !canEdit || !keyboardCreation || !onPlaceText || prototypeLink || notePlacement || stickySketchMode
+    if (!canvas || tool !== 'text' && toolPanel !== 'text' || !canEdit || !keyboardCreation || !onPlaceText || prototypeLink || notePlacement || stickySketchMode
       || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
     if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
     const camera = viewport.current;
     const { width, height } = dimensions.current;
     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
-    const size = makeObject('text', '', point, point, '', [], true);
+    const size = makeObject('text', '', point, point, [], true);
     const origin = { x: point.x - size.w / 2, y: point.y - size.h / 2 };
-    const corner = snapToGrid && gridStyle !== 'none' ? snapGridPoint(origin, visibleGridSpacing(camera.zoom)) : origin;
+    const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
+    const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
+    const corner = position ? aligned : cascade(aligned, spacing || 24);
     const limit = navigationFrame ?? activeBoardBounds();
     if (limit && (!canvasBoundsContainPoint(limit, point) || !canvasBoundsContainPoint(limit, corner))) {
       if (commit) onInteractionError?.('Déposez le texte à l’intérieur du canevas.');
@@ -4601,12 +4604,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function placePaletteSticky(choice: StickyChoice, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
-    const { tool, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
-      gridStyle, snapToGrid, onToolChange, onInteractionError } = current.current;
+    const { tool, toolPanel, canEdit, keyboardCreation, prototypeLink, notePlacement, stickySketchMode, navigationFrame,
+      gridStyle, snapToGrid, onToolChange, onToolPanelClose, onInteractionError } = current.current;
     const visitor = current.current.notePermissions;
     const allowed = visitor ? visitor.stickyEpoch && visitor.stickyEpoch === stickyEpoch && (!choice.shape || visitor.roundNotes) : keyboardCreation;
     if (!allowed) return;
-    if (!canvas || tool !== 'sticky' || !canEdit || prototypeLink || notePlacement || stickySketchMode
+    if (!canvas || tool !== 'sticky' && toolPanel !== 'sticky' || !canEdit || prototypeLink || notePlacement || stickySketchMode
       || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
     if (position && canvas.ownerDocument.elementFromPoint(position.clientX, position.clientY) !== canvas) return;
     const camera = viewport.current;
@@ -4616,7 +4619,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
     const area = gridAreaAt(point);
     const limit = navigationFrame ?? activeBoardBounds();
-    const corner = spacing ? snapGridPoint(origin, spacing) : origin;
+    const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
+    const corner = position || area ? aligned : cascade(aligned, spacing || 24);
     if (limit && (!canvasBoundsContainPoint(limit, point) || !area && !canvasBoundsContainTarget(limit, { ...corner, ...choice }))) {
       if (commit) onInteractionError?.('Déposez le post-it à l’intérieur du canevas.');
       return;
@@ -4626,7 +4630,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         manualNavigation();
         // Grid insertion checks the original tool and canvas focus before opening the editor on acknowledgement.
         if (area) canvas.focus({ preventScroll: true });
-        else onToolChange('select');
+        else if (tool !== 'select') onToolChange('select');
+        onToolPanelClose?.();
       }
       return;
     }
@@ -5196,6 +5201,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     stickyToOpen.current = { id: next.id, receipt };
     current.current.onSelection([next.id]);
+  }
+
+  /** Quitte la saisie en gardant le texte. Un brouillon que l’on ne peut plus enregistrer reste abandonnable. */
+  function leaveEditing() {
+    stopEditing(current.current.canEdit || !editing.current?.rich, { explicit: true });
   }
 
   function stopEditing(save: boolean, { explicit = false, afterSave }: { explicit?: boolean; afterSave?: () => void } = {}) {
@@ -5829,7 +5839,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       touch.suppressDoubleClick = true;
     }
     if (selectionToolbarFocus) selectionToolbarFocus.current = null;
-    stickySelectionPress.current = null;
     textLinkPress.current = null;
     reactionPress.current = null;
     backgroundClick.current = false;
@@ -5863,7 +5872,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
-    stickySelectionPress.current = null;
     mindMapBranchPress.current = null;
     if (pendingSuggestion.current) {
       // The dismissing click must not start another connector or place the previous tool's object.
@@ -5945,7 +5953,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     touch.suppressDoubleClick = false;
     manualNavigation();
-    const { assistedDrawing, brushPresets, canEdit, canLaser, color, tool, selectedIds, onSelection, snapToGrid, gridStyle } = current.current;
+    const { assistedDrawing, brushPresets, canEdit, canLaser, tool, selectedIds, onSelection, snapToGrid, gridStyle } = current.current;
     stopCameraMotion();
     const opensInlineEditor = canEdit && (tool === 'sticky' || tool === 'text');
     // A compatibility mouse press must not steal focus after the touch opens the editor.
@@ -6018,7 +6026,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         return;
       }
       initialViewEstablished.current = true;
-      const strokeStyle = tool === 'pen' || tool === 'highlight' ? resolveBrushPreset(tool, brushPresets[tool], color) : undefined;
+      const strokeStyle = tool === 'pen' || tool === 'highlight' ? resolveBrushPreset(tool, brushPresets[tool]) : undefined;
       const snap = spacing && !strokeStyle && tool !== 'connector' ? { pointer: start, rawEnd: start, spacing } : undefined;
       const origin = snap ? snapGridPoint(start, spacing) : start;
       const shapeEpoch = basicShape(tool) ? current.current.notePermissions?.basicShapesEpoch : undefined;
@@ -6145,9 +6153,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         && (extend || (lockMoveAxis && event.shiftKey && !event.altKey && !clickedIds.includes(target.id)));
       const ids = deferToggle ? selectTarget(target, selectedIds, false) : clickedIds;
       if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
-        if (target.type === 'sticky' && clickedIds.length === 1 && clickedIds[0] === target.id && !focusedFrame.current) {
-          stickySelectionPress.current = screen;
-        }
         const painted = target.opacity === 0 ? hitTest(start, false, false, true) : target;
         const link = painted && textLinkAt(painted, start);
         if (painted && link) {
@@ -6166,6 +6171,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     } else {
       const add = event.shiftKey || extend;
+      if (!add && (touching ? current.current.touchPans : current.current.dragPans)) {
+        interaction.current = { kind: 'pan', screen, origin: viewport.current, background: true };
+        canvas.style.cursor = 'grabbing';
+        return;
+      }
       if (!add) {
         if (touching) touch.selection = [];
         else onSelection([]);
@@ -6248,9 +6258,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function onPointerMove(event: ReactPointerEvent<HTMLElement>) {
     const canvas = surface.current;
     if (!canvas) return;
-    if (stickySelectionPress.current && distance(stickySelectionPress.current, localPoint(event, canvas)) > 3) {
-      stickySelectionPress.current = null;
-    }
     const sketch = current.current.stickySketchMode;
     if (sketch) {
       const draft = stickySketchDraft.current;
@@ -6448,8 +6455,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     reactionPress.current = null;
     const textPress = textLinkPress.current;
     textLinkPress.current = null;
-    const stickyPress = stickySelectionPress.current;
-    stickySelectionPress.current = null;
     activePointer.current = null;
     const action = interaction.current;
     interaction.current = null;
@@ -6489,7 +6494,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
       }
     }
-    if (save && stickyPress && distance(stickyPress, localPoint(event, canvas)) <= 3) current.current.onStickySelectionClick?.();
     if (action?.kind === 'context-menu') {
       const { width, height } = dimensions.current;
       if (save && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))) {
@@ -6575,8 +6579,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (!save || !canEdit || !stillCurrent || notePlacement !== action.notePlacement || objectsById.current.get(notePlacement.id) !== notePlacement
         || !canMove(notePlacement) || !contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))) return;
     }
+    if (save && action?.kind === 'pan' && action.background && distance(action.screen, localPoint(event, canvas)) <= 3) {
+      backgroundClick.current = true;
+      current.current.onSelection([]);
+    }
     if (!save || !action || action.kind === 'pan') return;
-    const { canEdit, selectedIds, color, shape, onOperation, onSelection, onToolChange } = current.current;
+    const { canEdit, selectedIds, shape, onOperation, onSelection, onToolChange } = current.current;
     if (action.kind === 'marquee') {
       if (distance(action.start, action.end) * viewport.current.zoom > 4) {
         const area = dragBox(action.start, action.end);
@@ -6692,7 +6700,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           || permissions && (!permissions.stickyEpoch || action.stickyGeometry?.shape && !permissions.roundNotes)) return;
         // The raw pointer chooses the grid. Snapping affects only the note's free position and size.
         const point = action.snap?.pointer ?? action.start;
-        const note = drawnPaletteSticky(action, action.stickyGeometry ?? defaultStickyDimensions, color, click);
+        const note = drawnPaletteSticky(action, action.stickyGeometry ?? defaultStickyDimensions, click);
         if (createStickyOnCanvas(point, note) === 'canvas') onToolChange('select');
         return;
       }
@@ -6713,13 +6721,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       let object: BoardObject;
       if (recognized) {
         const { kind, start, end } = recognized;
-        const ink = action.strokeStyle?.color ?? color;
+        const ink = action.strokeStyle?.color ?? creationInk;
         const type = kind === 'line' || kind === 'ellipse' ? kind : 'rect';
-        object = makeObject(type, action.id, start, end, ink, [], false, kind === 'line' ? undefined : kind);
+        object = makeObject(type, action.id, start, end, [], false, kind === 'line' ? undefined : kind);
         object.strokeWidth = action.strokeStyle?.strokeWidth;
-        if (type !== 'line') object.fill = '#00000000';
+        if (type === 'line') object.color = ink;
+        else Object.assign(object, { stroke: ink, fill: '#00000000' });
       } else {
-        object = makeObject(action.type, action.id, action.start, action.end, color, action.path, click, shape, action.strokeStyle);
+        object = makeObject(action.type, action.id, action.start, action.end, action.path, click, shape, action.strokeStyle);
+        if (action.type === 'connector') Object.assign(object, current.current.connectorStyle);
+        else if (basicShape(object.type) && !permissions) Object.assign(object, memberShapeStyle);
       }
       if (action.type === 'connector' && !click) {
         const from = hitTest(action.start, true);
@@ -6867,17 +6878,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (!event.repeat && !prototypeLink && !notePlacement && !editing.current && !space.current && !zoomKey.current
         && activePointer.current === null && !touchGesture.current.navigating) {
         const { width, height } = dimensions.current;
-        const { color, snapToGrid, gridStyle } = current.current;
+        const { snapToGrid, gridStyle } = current.current;
         const camera = viewport.current;
         const point = toWorld({ x: width / 2, y: height / 2 }, camera);
         if (creationAction) {
           current.current.onCreationShortcut?.(creationAction, point);
           return;
         }
-        const { h } = stickySize('square', 'original');
-        const w = preset === 'wide' ? Math.round(h * 5 / 3) : h;
+        const { w, h } = stickySize(preset === 'wide' ? 'rectangle' : 'square', 'original');
         const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(camera.zoom) : 0;
-        const note = { ...createCanvasSticky({ x: point.x - w / 2, y: point.y - h / 2 }, color, spacing), w, h,
+        const note = { ...createCanvasSticky({ x: point.x - w / 2, y: point.y - h / 2 }, undefined, spacing), w, h,
           ...(preset === 'round' && { shape: 'ellipse' as const }) };
         if (pointInCanvas(point) && createStickyOnCanvas(point, note)) {
           manualNavigation();
@@ -7127,6 +7137,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     refreshResizeCursor(canvas);
   }
 
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel }));
+
   const activeRichPermission = edit?.rich && props.notePermissions?.richTextWritable?.(edit.object.id);
   const editedObject = edit && (props.objects.find(object => object.id === edit.object.id) ?? edit.object);
   const editTextBackground = editedObject?.type === 'text' ? props.textBackgrounds?.get(editedObject.id) : undefined;
@@ -7135,8 +7147,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     || editedObject?.locked));
   // Keep the placement palettes mounted so closing an editor does not refocus them.
   const placementPaletteSuspended = Boolean(edit || props.tool !== chosenTool);
-  const paletteControls = stickyEpoch && props.selectionToolbarTopBoundary?.current
-    ? props.selectionToolbarTopBoundary.current : props.selectionToolbarBottomBoundary?.current;
+  const paletteControls = props.toolPanelHost?.current ?? (stickyEpoch && props.selectionToolbarTopBoundary?.current
+    ? props.selectionToolbarTopBoundary.current : props.selectionToolbarBottomBoundary?.current);
+  const leavePlacementPalette = () => {
+    if (props.tool !== 'select') props.onToolChange('select');
+    if (props.onToolPanelClose) props.onToolPanelClose(true);
+    else surface.current?.focus({ preventScroll: true });
+  };
   const richTextReadOnly = Boolean(edit?.rich && (edit.rich.session.textReadOnly || activeRichPermission === false));
   const sequenceGrid = edit?.stickyGridId ?? (edit && gridAreaParent(objectsById.current.get(edit.object.id) ?? edit.object)?.id);
   const stickySequence = edit?.object.type === 'sticky' && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id
@@ -7231,7 +7248,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const usedSketch = doubleClickStartedOnStickySketch.current || stickySketchClick.current || current.current.stickySketchMode;
           doubleClickStartedOnStickySketch.current = false;
           if (usedTemporaryTool || usedReaction || usedZoom || usedSketch) return;
-          const { tool, canEdit, color, snapToGrid, gridStyle, prototypeLink, onSelection } = current.current;
+          const { tool, canEdit, prototypeLink, onSelection } = current.current;
           if (touchGesture.current.suppressDoubleClick || prototypeLink || tool === 'laser' || (tool === 'eraser' && canEdit)) return;
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
           if (!pointInCanvas(point)) return;
@@ -7243,8 +7260,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           }
           if (!clickedBackgroundTwice || !canEdit || editing.current?.rich || tool !== 'select' || space.current || event.button !== 0
             || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-          const spacing = snapToGrid && gridStyle !== 'none' ? visibleGridSpacing(viewport.current.zoom) : 0;
-          createStickyOnCanvas(point, createCanvasSticky(point, color, spacing), 'double-click');
+          createStickyOnCanvas(point, createCanvasSticky(point), 'double-click');
         }}
         onKeyDown={onKeyboard}
         onKeyUp={(event) => {
@@ -7287,26 +7303,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       {suggestion && surface.current && <ConnectorDropPalette source={suggestion.draft.source} screen={suggestion.screen}
         canvas={surface.current} choose={chooseSuggestion} close={closeSuggestion}/>}
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
-      {props.zonePicker && paletteControls && !edit && <ZonePalette controls={paletteControls}
-        anchor={props.zonePicker.anchor} gridAvailable={props.zonePicker.gridAvailable}
-        place={placePaletteZone} cancelDrag={cancelZoneDrag} close={props.zonePicker.close}/>}
-      {props.pictogramPicker && paletteControls && !edit && <PictogramPalette controls={paletteControls}
-        place={placePictogram} close={props.pictogramPicker.close}/>}
-      {chosenTool === 'text' && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink
+      {(chosenTool === 'text' || props.toolPanel === 'text') && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink
         && !props.notePlacement && !props.stickySketchMode && paletteControls &&
-        <TextPalette controls={paletteControls} place={placePaletteText} suspended={placementPaletteSuspended} close={() => {
-          props.onToolChange('select');
-          surface.current?.focus({ preventScroll: true });
-        }}/>}
-      {chosenTool === 'sticky' && props.canEdit && (props.keyboardCreation || stickyEpoch) && !props.prototypeLink && !props.notePlacement
+        <TextPalette controls={paletteControls} place={placePaletteText} suspended={placementPaletteSuspended} close={leavePlacementPalette}/>}
+      {(chosenTool === 'sticky' || props.toolPanel === 'sticky') && props.canEdit && (props.keyboardCreation || stickyEpoch) && !props.prototypeLink && !props.notePlacement
         && !props.stickySketchMode && paletteControls &&
         <StickyPalette controls={paletteControls} visitorEpoch={stickyEpoch} roundNotes={roundNotes}
-          initialSize={props.getStickySizeForDoubleClick}
+          initialSize={props.getStickySizeForDoubleClick} footer={props.toolPanelFooter}
           suspended={placementPaletteSuspended}
-          geometry={paletteGeometry} place={placePaletteSticky} close={() => {
-            props.onToolChange('select');
-            surface.current?.focus({ preventScroll: true });
-          }}/>}
+          geometry={paletteGeometry} place={placePaletteSticky} close={leavePlacementPalette}/>}
       {props.stickySketchMode && <div className="monapp-canvas__sticky-sketch" role="group" aria-label="Outils du croquis sur le post-it"
         aria-busy={props.stickySketchMode.saving}>
         <button type="button" className="button button-secondary" aria-pressed={stickySketchTool === 'pencil'}
@@ -7350,7 +7355,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         data-testid="shape-dimensions" aria-hidden="true" hidden/>}
       {props.tool === 'eraser' && props.canEdit && <span ref={eraserCursor} aria-hidden="true" hidden style={{
         position: 'absolute', top: 0, left: 0, width: ERASER_RADIUS * 2, height: ERASER_RADIUS * 2, pointerEvents: 'none',
-        border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#007c781b',
+        border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',
       }}/>}
       {props.showMinimap && (props.navigationFrame || props.cameraCommand?.action !== 'focus') && <Minimap ref={minimap} objects={props.objects} onNavigate={navigateMinimap}/>}
       {edit && <>
@@ -7489,7 +7494,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             }
             if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey || (lineObject(edit.object) && !event.shiftKey)))) {
               event.preventDefault();
-              stopEditing(event.key !== 'Escape', { explicit: true });
+              leaveEditing();
               surface.current?.focus({ preventScroll: true });
             }
           }}
@@ -7502,7 +7507,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           onKeyDown={event => {
             if (event.key !== 'Escape') return;
             event.preventDefault();
-            stopEditing(false);
+            leaveEditing();
             surface.current?.focus({ preventScroll: true });
           }}>
           <BoardRichTextToolbar selection={edit.rich.selection} text={edit.value} format={edit.rich.format}

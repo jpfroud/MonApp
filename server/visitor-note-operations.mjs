@@ -167,8 +167,9 @@ export function visitorStickyShapeValues(expected, patch) {
   if (!isVisitorStickyShapeValue(requireRecord(expected)) || !isVisitorStickyShapeValue(requireRecord(patch))
     || !['rounded-rectangle', 'ellipse'].includes(patch.shape)) throw invalid('Indiquez le format et les dimensions actuelles et souhaitées du post-it.');
   const side = Math.max(16, Math.min(expected.w, expected.h));
-  const width = patch.shape === 'ellipse' || patch.w === patch.h ? side : side * 188 / 160;
-  if (patch.w !== width || patch.h !== side) throw invalid('Les dimensions doivent correspondre au nouveau format du post-it.');
+  // Un navigateur ouvert avant la mise à jour propose encore l’ancien rectangle.
+  const widths = patch.shape === 'ellipse' || patch.w === patch.h ? [side] : [side * 5 / 3, side * 188 / 160];
+  if (!widths.includes(patch.w) || patch.h !== side) throw invalid('Les dimensions doivent correspondre au nouveau format du post-it.');
   return { expected: visitorStickyShape(expected), patch: visitorStickyShape(patch) };
 }
 

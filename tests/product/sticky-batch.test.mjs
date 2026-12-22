@@ -24,7 +24,7 @@ test('bulk placement stays inside the board edge and keeps order, unique IDs and
   assert.deepEqual(objects.map(note => note.text), notes);
   assert.equal(new Set(objects.map(note => note.id)).size, notes.length);
   assert.equal(new Set(objects.map(note => `${note.x},${note.y}`)).size, notes.length);
-  assert.ok(objects.every(note => note.type === 'sticky' && note.color === '#bde9e1' && note.w === 188 && note.h === 160
+  assert.ok(objects.every(note => note.type === 'sticky' && note.color === '#bde9e1' && note.w === 160 && note.h === 160
     && note.x >= -1e8 && note.x + note.w <= 1e8 && note.y >= -1e8 && note.y + note.h <= 1e8 && !note.frameParentId));
 });
 

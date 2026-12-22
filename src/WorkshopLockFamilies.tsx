@@ -99,19 +99,13 @@ function LockForm({ read, selected, select, apply, protect }: LockFamiliesProps)
 }
 
 export default function WorkshopLockFamilies(props: LockFamiliesProps) {
-  const [open, setOpen] = useState(false);
-  return <details className="workshop-tool-options" onToggle={event => setOpen(event.currentTarget.open)}
-    onCopy={event => event.stopPropagation()} onCut={event => event.stopPropagation()} onPaste={event => event.stopPropagation()}
-    onKeyDown={event => {
+  // Les raccourcis du tableau ne s’appliquent pas aux objets choisis pendant que l’on règle ce formulaire.
+  return <div className="workshop-tool-options" onCopy={event => event.stopPropagation()} onCut={event => event.stopPropagation()}
+    onPaste={event => event.stopPropagation()} onKeyDown={event => {
+      if (event.key === 'Escape') return;
       event.stopPropagation();
       if (event.key === 'Delete' || event.key === 'Backspace') event.preventDefault();
-      if (event.key === 'Escape' && event.currentTarget.open) {
-        event.preventDefault();
-        event.currentTarget.open = false;
-        event.currentTarget.querySelector('summary')?.focus();
-      }
     }}>
-    <summary>Verrouillage par type</summary>
-    {open && <LockForm {...props}/>}
-  </details>;
+    <LockForm {...props}/>
+  </div>;
 }

@@ -32,8 +32,7 @@ export default function WorkshopTools({ state, canSet, save }: WorkshopToolsProp
     finally { setBusy(false); }
   }
 
-  return <details className="workshop-tool-options">
-    <summary>Outils des participants</summary>
+  return <div className="workshop-tool-options">
     {canSet ? <fieldset disabled={busy}>
       <legend>Outils proposés aux membres</legend>
       <label className="checkbox-field"><input type="checkbox" checked={displayed.active}
@@ -54,5 +53,5 @@ export default function WorkshopTools({ state, canSet, save }: WorkshopToolsProp
     </fieldset> : <p className="field-hint">{state.active && (!state.images || !state.drawing || state.shapes === false)
       ? `Outils retirés pendant l’atelier · ${[!state.images && 'Images', !state.drawing && 'Crayon et surligneur', state.shapes === false && 'Formes, lignes et connecteurs'].filter(Boolean).join(', ')}`
       : 'Les outils suivent les droits habituels du tableau.'}</p>}
-  </details>;
+  </div>;
 }

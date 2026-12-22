@@ -1,0 +1,41 @@
+import { Focus, Map, Maximize, Minus, Plus } from 'lucide-react';
+import { useCallback, useState, type Ref } from 'react';
+import BoardContextMenu from '../BoardContextMenu';
+import BarButton from './BarButton';
+
+const zoomLevels = [25, 50, 75, 100, 125, 150, 200];
+
+/** Navigation, en bas à droite : tout afficher, vue d’ensemble, zoom et mode concentration. */
+export default function NavigationBar({ percent, setZoom, zoomIn, zoomOut, fit, minimap, focusMode }: {
+  percent: number;
+  setZoom: (percent: number) => void;
+  zoomIn: () => void;
+  zoomOut: () => void;
+  fit: () => void;
+  minimap?: { shown: boolean; toggle: () => void };
+  focusMode?: { active: boolean; toggle: () => void; ref: Ref<HTMLButtonElement> };
+}) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement>();
+  const close = useCallback((restoreFocus: boolean) => {
+    if (restoreFocus) anchor?.focus({ preventScroll: true });
+    setAnchor(undefined);
+  }, [anchor]);
+  return <div className="board-navigation-area" role="group" aria-label="Navigation dans le tableau">
+    <div className="board-bar board-fit">
+      <BarButton label="Tout afficher (0)" icon={<Maximize size={19} aria-hidden="true"/>} onClick={fit}/>
+    </div>
+    <div className="board-bar board-navigation">
+      {minimap && <BarButton label="Vue d’ensemble" className="bar-wide" icon={<Map size={19} aria-hidden="true"/>} active={minimap.shown} onClick={minimap.toggle}/>}
+      <BarButton label="Réduire le zoom" className="bar-wide" icon={<Minus size={19} aria-hidden="true"/>} onClick={zoomOut}/>
+      <button type="button" className="zoom-percent" aria-label={`Niveau de zoom : ${percent}%`} aria-haspopup="menu" aria-expanded={Boolean(anchor)}
+        onClick={event => setAnchor(anchor ? undefined : event.currentTarget)}>{percent}%</button>
+      {anchor && <BoardContextMenu anchor={anchor} label="Niveaux de zoom" focusChecked close={close}
+        actions={zoomLevels.map(level => ({
+          label: level === 100 ? '100 % · Taille réelle' : `${level} %`, icon: null, checked: percent === level, run: () => setZoom(level),
+        }))}/>}
+      <BarButton label="Augmenter le zoom" className="bar-wide" icon={<Plus size={19} aria-hidden="true"/>} onClick={zoomIn}/>
+      {focusMode && <BarButton ref={focusMode.ref} className="focus-mode-button" label="Mode concentration" icon={<Focus size={19} aria-hidden="true"/>}
+        active={focusMode.active} onClick={focusMode.toggle}/>}
+    </div>
+  </div>;
+}

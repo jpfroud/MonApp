@@ -1,0 +1,90 @@
+import { Ellipsis } from 'lucide-react';
+import { useLayoutEffect, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import './board-shell.css';
+
+export type BoardTool = {
+  id: string;
+  label: string;
+  shortcut?: string;
+  icon: ReactNode;
+  /** L’outil est en cours d’usage sur le canevas. */
+  active?: boolean;
+  /** Renseigné seulement pour les outils qui ouvrent un panneau. */
+  expanded?: boolean;
+  disabled?: boolean;
+  run: (trigger: HTMLButtonElement, keyboard: boolean) => void;
+};
+
+const toolName = ({ label, shortcut }: BoardTool) => shortcut ? `${label} (${shortcut})` : label;
+
+function ToolButton({ tool }: { tool: BoardTool }) {
+  const name = toolName(tool);
+  return <button type="button" className="tool-button" aria-label={name} data-tool={tool.id} data-tooltip={name}
+    aria-pressed={tool.active} aria-expanded={tool.expanded} disabled={tool.disabled}
+    data-open={tool.expanded || undefined} onClick={event => tool.run(event.currentTarget, event.detail === 0)}>{tool.icon}</button>;
+}
+
+/**
+ * Barre d’outils du tableau : un bloc pour naviguer, un bloc pour créer.
+ * Les outils qui ne tiennent pas dans la fenêtre passent dans « Plus d’outils ».
+ */
+export default function BoardToolbar({ navigation, tools, more, horizontal, ref }: {
+  navigation: BoardTool[];
+  tools: BoardTool[];
+  more: { expanded: boolean; toggle: (trigger: HTMLButtonElement, keyboard: boolean) => void; onOverflow: (hidden: string[]) => void };
+  horizontal: boolean;
+  ref: RefObject<HTMLDivElement | null>;
+}) {
+  const [room, setRoom] = useState(Infinity);
+  const visible = tools.length > room ? tools.slice(0, Math.max(0, room)) : tools;
+  const hiddenIds = tools.slice(visible.length).map(tool => tool.id).join(' ');
+  const { onOverflow } = more;
+
+  useLayoutEffect(() => {
+    const element = ref.current;
+    const area = element?.parentElement;
+    if (!element || !area) return;
+    const measure = () => {
+      const button = element.querySelector<HTMLButtonElement>('.tool-button');
+      const size = horizontal ? button?.offsetWidth : button?.offsetHeight;
+      const available = horizontal ? area.clientWidth : area.clientHeight;
+      if (!size || !available) return;
+      // Marges internes des deux blocs, espace entre eux et bouton « Plus d’outils ».
+      const fixed = 8 + 6 + 8 + (navigation.length + 1) * size;
+      setRoom(Math.floor((available - fixed) / size));
+      area.style.setProperty('--tool-panel-top', `${Math.max(0, element.offsetTop - 20)}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(area);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [horizontal, navigation.length, ref]);
+
+  useLayoutEffect(() => { onOverflow(hiddenIds ? hiddenIds.split(' ') : []); }, [hiddenIds, onOverflow]);
+
+  function navigate(event: KeyboardEvent<HTMLDivElement>) {
+    const previous = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+    const next = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+    const edge = event.key === 'Home' || event.key === 'End';
+    if (!previous && !next && !edge) return;
+    const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled'));
+    const index = buttons.findIndex(button => button === event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const target = edge ? event.key === 'Home' ? 0 : buttons.length - 1 : (index + (previous ? -1 : 1) + buttons.length) % buttons.length;
+    buttons[target].focus();
+  }
+
+  return <div ref={ref} className="board-toolbar" role="toolbar" aria-label="Outils de tableau"
+    aria-orientation={horizontal ? 'horizontal' : 'vertical'} onKeyDown={navigate}>
+    <div className="board-toolbar__block">{navigation.map(tool => <ToolButton key={tool.id} tool={tool}/>)}</div>
+    {(tools.length > 0) && <div className="board-toolbar__block">
+      {visible.map(tool => <ToolButton key={tool.id} tool={tool}/>)}
+      <button type="button" className="tool-button" aria-label="Plus d’outils" data-tool="more" data-tooltip="Plus d’outils"
+        aria-expanded={more.expanded} data-open={more.expanded || undefined}
+        onClick={event => more.toggle(event.currentTarget, event.detail === 0)}><Ellipsis size={20} aria-hidden="true"/></button>
+    </div>}
+  </div>;
+}

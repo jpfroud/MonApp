@@ -104,7 +104,7 @@ export default forwardRef<MinimapHandle, { objects: BoardObject[]; onNavigate: (
     const w = Math.max(3, currentView.width * camera.scale);
     const h = Math.max(3, currentView.height * camera.scale);
     context.fillStyle = '#00a39521';
-    context.strokeStyle = '#007c78';
+    context.strokeStyle = '#2f66e8';
     context.lineWidth = 1.5;
     context.fillRect(left, top, w, h);
     context.strokeRect(left, top, w, h);

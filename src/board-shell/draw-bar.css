@@ -1,0 +1,17 @@
+.draw-bar__width { display: grid; width: 22px; height: 22px; place-items: center; }
+.draw-bar__width > i { width: 20px; border-radius: 9px; background: currentColor; }
+.draw-bar__color { width: 22px; height: 22px; border-radius: 50%; box-shadow: 0 0 0 1px #2032442e; }
+.draw-popover { width: 264px; padding: 14px; }
+.draw-popover__heading { display: flex; justify-content: space-between; font-size: 13px; font-weight: 650; }
+.draw-popover input[type='range'] { width: 100%; min-height: 32px; accent-color: var(--selection); }
+.draw-popover__sample { display: grid; min-height: 40px; place-items: center; border-radius: 8px; background: var(--board-surface); }
+.draw-popover__sample > span { width: 62%; border-radius: 99px; }
+.draw-popover__custom { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font-size: 13px; }
+.draw-popover__custom input { width: 44px; height: 30px; padding: 2px; border: 1px solid #cbd6df; border-radius: 7px; background: #fff; }
+.draw-popover .checkbox-field { margin-bottom: 12px; font-size: 13px; }
+
+@media (max-width: 560px) {
+  .draw-bar .board-bar__divider { margin-inline: 1px; }
+  .draw-bar .bar-button { min-width: 32px; padding-inline: 4px; }
+  .draw-bar .button { padding-inline: 9px; font-size: 12px; }
+}

@@ -1,22 +1,30 @@
-import { ChevronDown, Circle, RectangleHorizontal, Square, X } from 'lucide-react';
-import { useCallback, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { ChevronDown, Circle, RectangleHorizontal, Square } from 'lucide-react';
+import { useCallback, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { boardColorSwatches, extendedBoardColorSwatches } from './SelectionColorSwatches';
 import { useAccountColorPalette } from './AccountColorPalette';
 import { defaultStickyDimensions, stickySize, type StickyFormat } from './sticky-appearance';
 import type { StickyGeometry } from './model';
+import ToolPanel from './board-shell/ToolPanel';
+import { navigateChoiceGrid } from './board-shell/grid-navigation';
 import { usePlacementDrag, type PlaceChoice } from './use-placement-drag';
 import './sticky-palette.css';
 
 const formats = [
-  { id: 'rectangle', label: 'Rectangle', Icon: RectangleHorizontal },
   { id: 'square', label: 'Carré', Icon: Square },
+  { id: 'rectangle', label: 'Rectangle', Icon: RectangleHorizontal },
   { id: 'round', label: 'Rond', Icon: Circle },
 ] as const;
 
+// Chauds, frais, tendres puis neutres : une ligne par famille.
+const mainColors = ['#fff1a5', '#ffc89b', '#e3dc9b', '#bde4ae', '#9eddd7', '#cbdcfa', '#d8d2fc', '#f5c8d3', '#f6a99d', '#ffffff', '#c9d3e1', '#33404b'];
+const swatches = [...boardColorSwatches, ...extendedBoardColorSwatches];
+const mainSwatches = mainColors.flatMap(color => swatches.filter(({ value }) => value === color));
+const extraSwatches = swatches.filter(({ value }) => !mainColors.includes(value));
+
 export type StickyChoice = StickyGeometry & { color: string };
 
-export default function StickyPalette({ controls, initialSize, geometry, place, close, visitorEpoch, roundNotes, suspended }: {
+export default function StickyPalette({ controls, initialSize, geometry, place, close, visitorEpoch, roundNotes, suspended, footer }: {
   visitorEpoch?: symbol;
   roundNotes: boolean;
   suspended?: boolean;
@@ -25,6 +33,7 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
   geometry: Ref<StickyGeometry>;
   place: PlaceChoice<StickyChoice>;
   close: () => void;
+  footer?: ReactNode;
 }) {
   // A visitor can open this palette before the previous resize receipt arrives.
   const [memberSize] = useState(() => visitorEpoch ? undefined : initialSize?.());
@@ -63,7 +72,7 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
 
   useLayoutEffect(() => {
     if (suspended) setMore(false);
-    else if (more) firstExtra.current?.focus({ preventScroll: true });
+    else if (more) firstExtra.current?.focus();
   }, [suspended, more]);
 
   function closeMore() {
@@ -71,74 +80,48 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
     moreButton.current?.focus({ preventScroll: true });
   }
 
-  function navigateColors(event: KeyboardEvent<HTMLDivElement>) {
-    const offsets: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -8, ArrowDown: 8 };
-    const offset = offsets[event.key];
-    if (offset === undefined) return;
-    const buttons = Array.from(event.currentTarget.querySelectorAll('button'));
-    const index = buttons.findIndex(button => button === event.target);
-    event.preventDefault();
-    if (buttons.length) buttons[(index + offset % buttons.length + buttons.length) % buttons.length]?.focus();
-  }
+  const colorButton = (value: string, name: string, ref?: Ref<HTMLButtonElement>) =>
+    <button key={value} type="button" ref={ref} aria-label={`Post-it ${name}`} title={name} {...handlers({ color: value, ...dimensions })}>
+      <span style={{ backgroundColor: value }}/>
+    </button>;
 
   if (suspended) return null;
   return <>
-    {createPortal(<div className="sticky-palette" role="group" aria-label="Créer un post-it"
+    {createPortal(<ToolPanel title="Post-it" label="Créer un post-it" className="sticky-palette" closeLabel="Quitter l’outil Post-it" close={close}
+      hint="Notez vos idées, puis rangez-les par forme ou par couleur."
       onKeyDown={event => {
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          if (more) closeMore();
-          else close();
-        }
+        if (event.key !== 'Escape' || !more) return;
+        event.preventDefault();
+        event.stopPropagation();
+        closeMore();
       }}>
-      <div className="sticky-palette-heading">
-        <strong>Post-it</strong>
-        <div className="sticky-palette-formats" role="group" aria-label="Format du post-it">
-          {formats.filter(({ id }) => roundNotes || id !== 'round').map(({ id, label, Icon }) => <button key={id} type="button" aria-label={label}
-            ref={id === 'round' ? roundButton : undefined} title={label} aria-pressed={format === id}
-            onClick={() => setFormat(id)}><Icon aria-hidden="true" size={16}/></button>)}
+      <div className="tool-panel__tabs" role="group" aria-label="Format du post-it">
+        {formats.filter(({ id }) => roundNotes || id !== 'round').map(({ id, label, Icon }) => <button key={id} type="button" aria-label={label}
+          ref={id === 'round' ? roundButton : undefined} aria-pressed={format === id}
+          onClick={() => setFormat(id)}><Icon aria-hidden="true" size={18}/><span aria-hidden="true">{label}</span></button>)}
+      </div>
+      <div className="tool-panel__body">
+        <div className="sticky-palette-colors" data-format={format} onKeyDown={navigateChoiceGrid}>
+          {mainSwatches.map(({ value, label }, index) => colorButton(value, label, index === 0 ? firstColor : undefined))}
         </div>
-        <button type="button" aria-label="Quitter l’outil Note" title="Quitter l’outil Note (Échap)" onClick={close}>
-          <X size={16} aria-hidden="true"/>
-        </button>
-      </div>
-      <div className="sticky-palette-colors" data-format={format} onKeyDown={navigateColors}>
-        {boardColorSwatches.map(({ value, label }, index) => {
-          const choice = { color: value, ...dimensions };
-          return <button key={value} type="button" ref={index === 0 ? firstColor : undefined}
-            aria-label={`Post-it ${label}`} title={`Post-it ${label}`}
-            {...handlers(choice)}>
-            <span style={{ backgroundColor: value }}/>
-          </button>;
-        })}
-      </div>
-      <>
-        <button ref={moreButton} type="button" className="sticky-palette-more" aria-expanded={more}
-          aria-controls={more ? moreId : undefined} onClick={() => more ? closeMore() : setMore(true)}>
-          Plus de couleurs <ChevronDown aria-hidden="true" size={12}/>
-        </button>
-        {more && <div id={moreId} className="sticky-palette-colors sticky-palette-extended" data-format={format}
-          role="group" aria-label="Couleurs supplémentaires" onKeyDown={navigateColors}>
-          {extendedBoardColorSwatches.map(({ value, label }, index) => <button key={value} type="button"
-            ref={index === 0 ? firstExtra : undefined} aria-label={`Post-it ${label}`} title={`Post-it ${label}`}
-            {...handlers({ color: value, ...dimensions })}>
-            <span style={{ backgroundColor: value }}/>
-          </button>)}
+        {palette && palette.colors.length > 0 && <div className="sticky-palette-personal" role="group" aria-label="Mes couleurs">
+          <strong>Mes couleurs</strong>
+          <div className="sticky-palette-colors sticky-palette-colors--small" data-format={format} onKeyDown={navigateChoiceGrid}>
+            {palette.colors.map(value => colorButton(value, value))}
+          </div>
         </div>}
-      </>
-      {palette && palette.colors.length > 0 && <div className="sticky-palette-personal" role="group" aria-label="Mes couleurs">
-        <strong>Mes couleurs</strong>
-        <div className="sticky-palette-colors" data-format={format} onKeyDown={navigateColors}>
-          {palette.colors.map(value => <button key={value} type="button" aria-label={`Post-it ${value}`} title={`Post-it ${value}`}
-            {...handlers({ color: value, ...dimensions })}>
-            <span style={{ backgroundColor: value }}/>
-          </button>)}
-        </div>
-      </div>}
-      <p>Glissez une couleur ou cliquez pour créer au centre.</p>
-    </div>, controls)}
-    {preview && <div className="sticky-palette-preview" aria-hidden="true" style={{
+        <button ref={moreButton} type="button" className="tool-panel__disclosure" aria-expanded={more}
+          aria-controls={more ? moreId : undefined} onClick={() => more ? closeMore() : setMore(true)}>
+          Plus de couleurs <ChevronDown aria-hidden="true" size={14}/>
+        </button>
+        {more && <div id={moreId} className="sticky-palette-colors sticky-palette-colors--small" data-format={format}
+          role="group" aria-label="Couleurs supplémentaires" onKeyDown={navigateChoiceGrid}>
+          {extraSwatches.map(({ value, label }, index) => colorButton(value, label, index === 0 ? firstExtra : undefined))}
+        </div>}
+        {footer}
+      </div>
+    </ToolPanel>, controls)}
+    {preview && <div className="placement-preview sticky-palette-preview" aria-hidden="true" style={{
       left: preview.x, top: preview.y, width: preview.width, height: preview.height,
       backgroundColor: preview.choice.color, borderRadius: preview.choice.shape === 'ellipse' ? '50%' : 7,
     }}/>}

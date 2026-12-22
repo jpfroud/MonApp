@@ -675,10 +675,10 @@
 .monapp-minimap {
   position: absolute;
   z-index: 1;
-  right: 16px;
-  bottom: 60px;
-  width: min(184px, 42vw);
-  max-height: calc(100% - 78px);
+  right: 12px;
+  bottom: 64px;
+  width: min(208px, 42vw);
+  max-height: calc(100% - 140px);
   aspect-ratio: 8 / 5;
   box-sizing: border-box;
   overflow: hidden;
@@ -715,11 +715,6 @@
   white-space: nowrap;
 }
 
-@media (max-width: 620px) {
-  .monapp-minimap {
-    right: 10px;
-    bottom: 105px;
-    width: min(152px, 43vw);
-    max-height: calc(100% - 119px);
-  }
+@media (max-width: 839px) {
+  .monapp-minimap { right: 8px; bottom: 122px; width: min(152px, 43vw); max-height: calc(100% - 190px); }
 }

@@ -9,6 +9,12 @@
   color: var(--ink, #202b36);
 }
 
+/* Dans le volet du tableau, le titre du volet nomme déjà l’outil : la carte n’a ni cadre ni titre visibles. */
+.side-panel .workshop { padding: 8px 18px 18px; }
+.side-panel .workshop-card { padding: 0; border: 0; }
+.side-panel .workshop-card-heading > :is(h3, .workshop-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.side-panel .workshop-card-heading > .workshop-state { margin-inline-start: 0; }
+
 .workshop-card {
   display: grid;
   min-width: 0;

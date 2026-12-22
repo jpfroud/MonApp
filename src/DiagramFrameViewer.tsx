@@ -91,7 +91,7 @@ export default function DiagramFrameViewer({ BoardCanvas, projection, background
     <main className="work-area diagram-frame-viewer__workspace" aria-label="Consultation du diagramme">
       <div className="canvas-area">
         <BoardCanvas objects={objects} selectedIds={selected ? [selected.id] : []} tool="select" peers={noPeers} canEdit={false}
-          color="#1e293b" brushPresets={defaultBrushPresets} background={background} cameraCommand={camera}
+          brushPresets={defaultBrushPresets} background={background} cameraCommand={camera}
           onSelection={ids => setSelectedId(ids[0] ?? frame.id)} onZoomChange={value => setZoom(Math.round(value * 100))}
           onToolChange={ignore} onOperation={ignore} onPresence={ignore}/>
         <div className="diagram-frame-viewer__zoom" role="group" aria-label="Zoom du diagramme">

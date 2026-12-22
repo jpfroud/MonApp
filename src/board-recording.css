@@ -1,8 +1,8 @@
 .board-recording-panel {
   position: fixed;
   z-index: 9;
-  inset: 67px auto auto max(64px, env(safe-area-inset-left));
-  width: min(416px, calc(100vw - 76px));
+  inset: 68px auto auto max(72px, env(safe-area-inset-left));
+  width: min(416px, calc(100vw - 84px));
   max-height: calc(100dvh - 88px);
   overflow: auto;
   overscroll-behavior: contain;

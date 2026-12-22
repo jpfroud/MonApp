@@ -1,5 +1,6 @@
 import type { BoardObject, Point } from './model';
 import type { StickyCellLayout } from './sticky-cell-batch';
+import { defaultStickyDimensions } from './sticky-appearance.ts';
 
 export const stickyBatchLimits = { notes: 100, noteLength: 600, inputLength: 64 * 1024 } as const;
 
@@ -29,8 +30,7 @@ export function stickyBatchPlacement(notes: readonly string[], center: Point, co
 export function stickyCellBatchPlacement({ rows, columns, cells }: StickyCellLayout, center: Point, color: string,
   frame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>) {
   if (!cells.length) throw new Error('Ajoutez au moins une cellule ou une idée contenant du texte.');
-  const width = 188;
-  const height = 160;
+  const { w: width, h: height } = defaultStickyDimensions;
   const gap = 24;
   const limit = 1e8;
   const widthAtFullSize = columns * (width + gap) - gap;

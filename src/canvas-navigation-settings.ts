@@ -1,6 +1,6 @@
-export type CanvasWheelMode = 'mouse' | 'trackpad';
-export type CanvasDockPlacement = 'bottom' | 'left';
-export type CanvasStartupPanel = 'outline' | 'closed';
+import type { WheelDevice } from './wheel-device';
+
+export type CanvasWheelMode = 'auto' | WheelDevice;
 
 function wheelModeKey(userId: string): string {
   return `monapp.canvas-wheel-mode.v1:${userId}`;
@@ -8,9 +8,10 @@ function wheelModeKey(userId: string): string {
 
 export function readCanvasWheelMode(userId: string): CanvasWheelMode {
   try {
-    return window.localStorage.getItem(wheelModeKey(userId)) === 'trackpad' ? 'trackpad' : 'mouse';
+    const mode = window.localStorage.getItem(wheelModeKey(userId));
+    return mode === 'mouse' || mode === 'trackpad' ? mode : 'auto';
   } catch {
-    return 'mouse';
+    return 'auto';
   }
 }
 
@@ -22,41 +23,22 @@ export function saveCanvasWheelMode(userId: string, mode: CanvasWheelMode): void
   }
 }
 
-function dockPlacementKey(userId: string) {
-  return `monapp.canvas-dock-placement.v1:${userId}`;
+function dragPansKey(userId: string) {
+  return `monapp.canvas-drag-pans.v1:${userId}`;
 }
 
-export function readCanvasDockPlacement(userId: string): CanvasDockPlacement {
+/** Glisser sur le fond déplace la vue au lieu de tracer un cadre de sélection. */
+export function readCanvasDragPans(userId: string): boolean {
   try {
-    return window.localStorage.getItem(dockPlacementKey(userId)) === 'bottom' ? 'bottom' : 'left';
+    return window.localStorage.getItem(dragPansKey(userId)) === 'true';
   } catch {
-    return 'left';
+    return false;
   }
 }
 
-export function saveCanvasDockPlacement(userId: string, placement: CanvasDockPlacement): void {
+export function saveCanvasDragPans(userId: string, enabled: boolean): void {
   try {
-    window.localStorage.setItem(dockPlacementKey(userId), placement);
-  } catch {
-    // The preference remains usable for the current board session.
-  }
-}
-
-function startupPanelKey(userId: string) {
-  return `monapp.canvas-startup-panel.v1:${userId}`;
-}
-
-export function readCanvasStartupPanel(userId: string): CanvasStartupPanel {
-  try {
-    return window.localStorage.getItem(startupPanelKey(userId)) === 'outline' ? 'outline' : 'closed';
-  } catch {
-    return 'closed';
-  }
-}
-
-export function saveCanvasStartupPanel(userId: string, panel: CanvasStartupPanel): void {
-  try {
-    window.localStorage.setItem(startupPanelKey(userId), panel);
+    window.localStorage.setItem(dragPansKey(userId), String(enabled));
   } catch {
     // The preference remains usable for the current board session.
   }

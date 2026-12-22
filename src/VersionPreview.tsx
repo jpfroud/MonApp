@@ -437,7 +437,7 @@ function PreviewContent({ Canvas, boardId, accountId, versionId, replayId, reque
     </div>}
     <div className="version-preview">
       <div className="version-preview-canvas" role="region" aria-label="Canevas de la version">
-        <Canvas objects={objects} selectedIds={selected} tool="hand" peers={peers} canEdit={false} color="#bde9e1" brushPresets={defaultBrushPresets}
+        <Canvas objects={objects} selectedIds={selected} tool="hand" peers={peers} canEdit={false} brushPresets={defaultBrushPresets}
           onSelection={setSelected} onToolChange={idle} onOperation={idle} onPresence={idle} cameraCommand={camera} showCursors={false}
           background={background} richTextFormats={richTextFormats} onManualNavigate={playback?.playing ? pause : undefined}/>
       </div>
