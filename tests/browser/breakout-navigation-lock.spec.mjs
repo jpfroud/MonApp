@@ -352,14 +352,15 @@ test('a group held in its area finds, counts and rewrites nothing outside it', a
     const plan = await openBoardSearch(editor);
     const search = plan.getByRole('searchbox', { name: 'Rechercher un objet' });
     const rows = plan.locator('.outline-list li');
-    const notes = searchChoice(plan, 'Type', 'Post-it');
+    const [notes, links] = ['Post-it', 'Lignes et connecteurs'].map(name => searchChoice(plan, 'Type', name));
+    const blue = searchChoice(plan, 'Couleur', 'Bleu');
     // La liste sans recherche reste entière ; les nombres ne disent que ce que le groupe peut atteindre.
     await expect(plan.getByText('7 éléments', { exact: true })).toBeVisible();
     await expect(rows).toHaveCount(7);
     await expect(notes).toHaveAccessibleName('Post-it, 2 objets');
     await expect(searchChoice(plan, 'Type', 'Zones')).toHaveAccessibleName('Zones, 1 objet');
-    await expect(searchChoice(plan, 'Type', 'Connecteurs')).toHaveCount(0);
-    await expect(searchChoice(plan, 'Couleur', 'Bleu')).toHaveCount(0);
+    await expect(links).toHaveCount(0);
+    await expect(blue).toHaveCount(0);
     await search.fill('carte du groupe');
     await expect(plan.getByText('2 résultats', { exact: true })).toBeVisible();
     await expect(rows).toHaveCount(2);
@@ -388,6 +389,8 @@ test('a group held in its area finds, counts and rewrites nothing outside it', a
     await expect(lockStatus(editor)).toHaveCount(0);
     await expect(place).toContainText('3 résultats');
     await expect(notes).toHaveAccessibleName('Post-it, 4 objets');
+    await expect(links).toHaveAccessibleName('Lignes et connecteurs, 1 objet');
+    await expect(blue).toHaveAccessibleName('Bleu, 1 objet');
   } finally { await context.close(); }
 });
 
