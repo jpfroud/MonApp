@@ -33,6 +33,17 @@ function write(hash: string, replace = false) {
 /** Une adresse refusée est remplacée dans l’historique. */
 export function forgetAdminAddress() { if (adminFromUrl()) write('', true); }
 
+let held = '';
+
+/** Une boîte qui enregistre refuse toute fermeture : « Précédent » et « Suivant » la laissent en place, avec son adresse. */
+export function useHeldAddress(saving: boolean) {
+  useEffect(() => {
+    if (!saving) return;
+    held = window.location.href;
+    return () => { held = ''; };
+  }, [saving]);
+}
+
 type Place = { view: HomeView; organizationId: string; section?: AdminSection };
 
 /**
@@ -48,6 +59,10 @@ export function useAdminAddress<P extends Place>(place: P, go: (view: HomeView, 
   useEffect(() => { if (hash || adminFromUrl()) write(hash); }, [hash]);
   useEffect(() => {
     function follow() {
+      if (held) {
+        if (window.location.href !== held) window.history.pushState(null, '', held);
+        return;
+      }
       const target = adminFromUrl();
       const { hash, go, refused } = latest.current;
       if (target && target.organizationId === refused) forgetAdminAddress();

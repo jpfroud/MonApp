@@ -113,6 +113,15 @@ export async function openBoardSearch(view, input = 'click') {
   return search;
 }
 
+/** Famille de filtres de la recherche : « Type », « Couleur », « Étiquettes » ou « Dernière modification par ». */
+export const searchFamily = (search, name) => search.getByRole('group', { name, exact: true });
+
+/** Un choix de cette famille. Son nom finit par son nombre d’objets : « Post-it, 14 objets ». */
+export function searchChoice(search, family, label) {
+  const name = label.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  return searchFamily(search, family).getByRole('button', { name: new RegExp(`^${name}, \\d[\\d\\s]*objets?$`, 'u') });
+}
+
 export async function openCommandPalette(view) {
   const palette = view.getByRole('dialog', { name: 'Actions', exact: true });
   const actions = view.getByRole('button', { name: 'Actions (Ctrl+/)', exact: true });

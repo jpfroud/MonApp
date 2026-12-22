@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Organization } from '../home/home-data';
 import { organizationsPath, request } from '../home/workspace-api';
 import { Dialog } from '../ui';
+import { useHeldAddress } from './admin-place';
 import { Feedback, useAction } from './shared';
 
 type Invitation = { token: string; expiresAt: string };
@@ -18,6 +19,7 @@ export default function InviteDialog({ organization, accountId, restoreFocus, cl
   organization: Organization; accountId: string; restoreFocus?: HTMLElement | null; close: () => void;
 }) {
   const action = useAction();
+  useHeldAddress(action.busy);
   const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [copyStatus, setCopyStatus] = useState('');
   const input = useRef<HTMLInputElement>(null);
