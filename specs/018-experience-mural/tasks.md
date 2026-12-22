@@ -12,7 +12,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | `high` | à faire |
 | [05 Animation](lots/05-animation.md) | T14 | 01 | – | livré, écarts dans la fiche |
 | [06 Vote](lots/06-vote.md) | T15 | 05 | – | livré, écarts dans la fiche |
-| [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | `max` | en cours |
+| [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | – | livré, écarts dans la fiche |
 | [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | `medium` | à faire |
 | [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | `high` | à faire |
 | [10 Accueil](lots/10-accueil.md) | T20 | | – | livré |
@@ -51,7 +51,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 
 - [x] T14 Menu Animer, minuteur visible, outils visibles, verrouillage
 - [x] T15 Session de vote sur les objets et page de résultats
-- [ ] T16 Mode privé sur le canevas
+- [x] T16 Mode privé sur le canevas
 - [ ] T17 Personnes, suivi, rassemblement, curseurs
 - [ ] T18 Commentaires, recherche, plan et présentation
 - [ ] T19 Partage, historique des versions, informations
