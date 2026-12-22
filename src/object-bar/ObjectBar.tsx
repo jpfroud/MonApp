@@ -517,8 +517,8 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
       className={inline ? 'object-bar__icons' : 'object-bar__menu'} onKeyDown={moveInMenu}>
       {inline ? choices.map(choice => <button key={choice.label} type="button" className="object-bar__button" role="menuitemradio" tabIndex={-1}
         aria-label={choice.label} aria-checked={choice.checked ?? false} data-tooltip={choice.text ?? choice.label} disabled={choice.disabled}
-        {...press(() => { done(); if (busy) choose(choice.label); else choice.run(); }, choice.disabled)}>{choice.icon}</button>)
-        : <ChoiceList choices={busy ? choices.map(choice => ({ ...choice, run: () => choose(choice.label) })) : choices} done={done}/>}
+        {...press(() => { done(); if (busy === undefined) choice.run(); else choose(choice.label); }, choice.disabled)}>{choice.icon}</button>)
+        : <ChoiceList choices={busy === undefined ? choices : choices.map(choice => ({ ...choice, run: () => choose(choice.label) }))} done={done}/>}
     </PanelSurface>}
   </>;
 }

@@ -71,6 +71,23 @@ test('sticky size presets and the border change the existing note and preserve i
   expect(await findNote(page, board, text)).toMatchObject({ id: original.id, strokeWidth: 2, ...defaultSize });
 });
 
+test('une dimension choisie avant que la page ne montre l’annulation n’est pas perdue', async ({ page }) => {
+  await registerByApi(page, 'Anne Dimension rapide');
+  const board = await createBoardByApi(page, 'Dimension rapide');
+  await page.goto(`/?board=${board}`);
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  await addNote(page, board, page.getByTestId('board-canvas'), { x: 290, y: 210 }, 'Note rapide', defaultSize);
+  await button(page, 'Bordure du post-it').click();
+  await expect.poll(() => findNote(page, board, 'Note rapide')).toMatchObject({ strokeWidth: 2 });
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+  await button(page, 'Redimensionner').press('Enter');
+  // Les deux commandes dans la même tâche : la page n’a encore rien affiché de la première.
+  const undo = await button(page, 'Annuler (Ctrl+Z)').elementHandle();
+  await page.getByRole('menuitemradio', { name: 'Grand', exact: true }).evaluate((choice, undo) => { undo.click(); choice.click(); }, undo);
+  await expect.poll(() => findNote(page, board, 'Note rapide')).toMatchObject({ w: 240, h: 240 });
+  await expect(button(page, 'Bordure du post-it')).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('square and round keep the same note, update the silhouette, and round resizing keeps equal sides', async ({ page }) => {
   await registerByApi(page, 'Camille Formats');
   const board = await createBoardByApi(page, 'Formats de post-it');
