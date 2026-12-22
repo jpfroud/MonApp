@@ -329,6 +329,36 @@ test('avec Ctrl, un objet posé sur une zone n’y entre pas', async ({ page }) 
   await expect.poll(async () => (await layout(page, board)).Libre[0]).toBeGreaterThan(-100);
 });
 
+test('une zone en grille posée dans une zone la suit, et revient avec elle', async ({ page }) => {
+  const zone = area('Zone', -700, -350, 1000, 700);
+  const [first, second] = [note('Un', 500, 0), note('Deux', 700, 0)];
+  const { board, canvas } = await start(page, [zone, first, second]);
+  const { objects } = await (await page.request.get(`/api/boards/${board}`)).json();
+  const scope = await page.evaluate(id => new Promise(resolve => {
+    const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/api/boards/${id}/live`);
+    socket.addEventListener('message', ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.type === 'snapshot') { resolve({ draftScope: message.draftScope, observedRevision: message.revision }); socket.close(); }
+    });
+  }), board);
+  const { ownerId } = (await (await page.request.get(`/api/boards/${board}`)).json()).board;
+  const made = await page.request.post(`/api/boards/${board}/grid-areas`, { headers: { 'X-MonApp-Account': ownerId }, data: { id: randomUUID(), ...scope,
+    areas: [{ id: randomUUID(), expected: null, next: { x: -500, y: -200, w: 400, text: 'Grille', noteIds: [first.id, second.id] } }],
+    notes: [first, second].map(({ id }) => { const { x, y, w, h } = objects.find(object => object.id === id); return { id, expected: { x, y, w, h, parentId: null } }; }) } });
+  expect(made.status()).toBe(200);
+  const before = await layout(page, board);
+  expect(before.Un[2]).toBe('Grille');
+  await page.waitForTimeout(500);
+  const mouse = await pointer(page, canvas);
+  await mouse.drag({ x: 200, y: 250 }, { x: 300, y: 270 });
+  const after = Object.fromEntries(Object.entries(before).map(([name, [x, y, parent]]) => [name, [x + 100, y + 20, parent]]));
+  await expectLayout(page, board, after);
+  await undo(page);
+  await expectLayout(page, board, before);
+  await redo(page);
+  await expectLayout(page, board, after);
+});
+
 test('sans lot de zone sur le serveur, les gestes gardent leur comportement précédent', async ({ page }) => {
   await page.routeWebSocket(/\/live/u, socket => {
     const server = socket.connectToServer();

@@ -385,7 +385,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -690,7 +690,7 @@ export interface CanvasProps {
   textResizeBusy?: boolean;
   frameDropRevision?: number;
   frameDropBatches?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean;
   gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean; roundNotes: boolean; noteAppearance: boolean };
   gridAreaPreview?: GridAreaPreview;
   onInteractionError?: (message: string) => void;

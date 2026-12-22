@@ -4771,8 +4771,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function currentAreas() {
-    const { layoutObjects, linkedCopyIds } = current.current;
-    return boardAreaScene(layoutObjects ?? previousObjects.current, object => Boolean(linkedCopyIds?.has(object.id)));
+    const { layoutObjects, linkedCopyIds, areaGrids } = current.current;
+    return boardAreaScene(layoutObjects ?? previousObjects.current, object => Boolean(linkedCopyIds?.has(object.id)), areaGrids);
   }
 
   /** Relève tout ce que le geste emporte. Les zones en grille et leurs notes ont leur propre commande. */

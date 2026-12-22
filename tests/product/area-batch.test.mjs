@@ -47,7 +47,9 @@ async function workshop(t, objects) {
     assert.equal((await socket.next(message => message.type === 'batch-error' && message.id === refused.id)).code, code);
     assert.deepEqual(await scene(), before);
   }
-  return { writer, viewer, scene, apply, refuse };
+  const organize = body => request(app.url, `/api/boards/${id}/grid-areas`, { cookie: owner.cookie, method: 'POST', body,
+    headers: { 'X-MonApp-Account': owner.id } });
+  return { writer, viewer, scene, apply, refuse, organize };
 }
 
 test('an area gesture only creates or removes areas and only changes a layout', () => {
@@ -210,4 +212,29 @@ test('an area leaves and returns with all its content in one batch, or not at al
     assert.equal(reply.code, undefined);
   }
   assert.equal((await scene()).size, 232);
+});
+
+test('a grid area resting on a moved area follows it whole, without becoming its child', { timeout: 15_000 }, async t => {
+  const zone = area('zone', { w: 1200, h: 900 });
+  const { writer, apply, refuse, scene, organize } = await workshop(t, [zone, note('inside', { frameParentId: zone.id }), note('n1', { x: 400 }), note('n2', { x: 700 })]);
+  assert.equal(writer.snapshot.areaGrids, true);
+  const objects = await scene();
+  const state = ({ x, y, w, h, frameParentId }) => ({ x, y, w, h, parentId: frameParentId ?? null });
+  const made = await organize({ id: randomUUID(), draftScope: writer.snapshot.draftScope, observedRevision: writer.snapshot.revision,
+    areas: [{ id: 'grille', expected: null, next: { x: 300, y: 300, w: 480, text: 'Grille', noteIds: ['n1', 'n2'] } }],
+    notes: ['n1', 'n2'].map(id => ({ id, expected: state(objects.get(id)) })) });
+  assert.equal(made.status, 200, JSON.stringify(made.data));
+  const before = await scene();
+  const at = (id, dx, dy = 0) => change(before.get(id), { x: before.get(id).x + dx, y: before.get(id).y + dy });
+  const others = () => [at('zone', 50), at('inside', 50)];
+  await refuse([...others(), at('grille', 50)], 'grid_area_managed');
+  await refuse([...others(), at('grille', 50), at('n1', 50), at('n2', 60)], 'grid_area_managed');
+  await refuse([...others(), at('n1', 50)], 'grid_area_managed');
+  await refuse([...others(), at('grille', 50), at('n1', 50), { ...at('n2', 50), patch: { x: before.get('n2').x + 50, w: 300 } }], 'grid_area_managed');
+  const moved = await apply([...others(), at('grille', 50), at('n1', 50), at('n2', 50)]);
+  for (const id of ['zone', 'inside', 'grille', 'n1', 'n2']) assert.equal(moved.get(id).x, before.get(id).x + 50, id);
+  assert.equal(moved.get('grille').frameParentId ?? null, null);
+  assert.deepEqual([moved.get('grille').gridArea, moved.get('n1').frameParentId], [before.get('grille').gridArea, 'grille']);
+  const undone = await apply(['zone', 'inside', 'grille', 'n1', 'n2'].map(id => change(moved.get(id), { x: before.get(id).x, y: before.get(id).y })));
+  assert.deepEqual(undone, before);
 });

@@ -5310,6 +5310,49 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return targets;
   }
 
+  // Vérifié seulement pour un lot nouveau : un envoi répété retrouve sa confirmation. Renvoie les objets des zones en grille déplacées.
+  function checkAreaBatch(boardId, operations) {
+    if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
+    const whole = operations.every(({ kind }) => kind === 'delete');
+    let areas = 0, present = 0;
+    for (const { kind, objectId } of operations) {
+      if (kind !== 'delete') continue;
+      const row = statement.objectById.get(boardId, objectId);
+      if (!row || row.deleted) continue;
+      const { type, locked } = JSON.parse(row.payload);
+      present += 1;
+      if (type === 'frame') areas += 1;
+      else if (!whole) throw invalid('Une action de zone ne peut supprimer que des zones.');
+      if (whole && locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+    }
+    if (whole && present && !areas) throw invalid('Une action de zone doit supprimer une zone.');
+    return movedGridAreas(boardId, operations);
+  }
+
+  // Une zone en grille posée dans une zone libre la suit : la grille et tous ses post-it glissent du même pas, sans autre changement.
+  function movedGridAreas(boardId, operations) {
+    const permitted = new Set();
+    const updates = new Map(operations.flatMap(operation => operation.kind === 'update' ? [[operation.objectId, operation]] : []));
+    const step = ({ patch, expectedFrameLayout: { x, y } }) => [(patch.x ?? x) - x, (patch.y ?? y) - y];
+    for (const { objectId, ...operation } of updates.values()) {
+      const row = statement.objectById.get(boardId, objectId);
+      const grid = row && !row.deleted ? JSON.parse(row.payload) : undefined;
+      if (!grid?.gridArea) continue;
+      const [dx, dy] = step(operation);
+      const members = frameHierarchy.publishedDescendants(boardId, grid);
+      const noteIds = new Set(grid.gridArea.noteIds);
+      if (members.length !== noteIds.size || members.some(({ id }) => !noteIds.has(id))) throw gridAreaChanged();
+      for (const id of [objectId, ...noteIds]) {
+        const moved = updates.get(id);
+        if (!moved || Object.keys(moved.patch).some(field => field !== 'x' && field !== 'y')) throw gridAreaManaged();
+        const [x, y] = step(moved);
+        if (Math.abs(x - dx) > 1e-6 || Math.abs(y - dy) > 1e-6) throw gridAreaManaged();
+        permitted.add(id);
+      }
+    }
+    return permitted;
+  }
+
   function writeOperationBatch(board, userId, operations, id, scope,
     { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, reactionCompensation, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, areaBatch, liveWorkshop } = {}) {
     const boardId = board.id;
@@ -5402,6 +5445,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       if (richCopy?.gridCut && privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
       fresh = true;
+      const movedGrids = areaBatch && checkAreaBatch(boardId, operations);
       let cutRecovery;
       if (richCopy?.noteDrag) checkNoteDragSources(board, richCopy, formats);
       if (richCopy?.expected) checkRichCopyDelete(board, userId, richCopy, formats);
@@ -5489,7 +5533,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return revision;
       });
       // Restoring ordinary objects from the same undo also requires a permit so no item can be recovered separately.
-      const permittedIds = gridIds && (richCopy.deletions ? operations.map(({ object }) => object.id) : gridIds);
+      const permittedIds = gridIds && (richCopy.deletions ? operations.map(({ object }) => object.id) : gridIds) || movedGrids;
       const revisions = permittedIds ? gridAreas.withPermits(boardId, permittedIds, writeBatch) : writeBatch();
       if (richCopy?.expected && (richCopy.expected.requireRecovery || gridIds)) {
         const cutoff = deletedObjects.now();
@@ -7332,20 +7376,6 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const result = transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
-        if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
-        const whole = operations.every(({ kind }) => kind === 'delete');
-        let areas = 0, present = 0;
-        for (const { kind, objectId } of operations) {
-          if (kind !== 'delete') continue;
-          const row = statement.objectById.get(boardId, objectId);
-          if (!row || row.deleted) continue;
-          const { type, locked } = JSON.parse(row.payload);
-          present += 1;
-          if (type === 'frame') areas += 1;
-          else if (!whole) throw invalid('Une action de zone ne peut supprimer que des zones.');
-          if (whole && locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
-        }
-        if (whole && present && !areas) throw invalid('Une action de zone doit supprimer une zone.');
         return writeOperationBatch(board, userId, operations, id, scope, { areaBatch: true });
       });
       if (result.rejection) throw result.rejection;
