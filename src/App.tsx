@@ -66,7 +66,8 @@ import type { BreakoutAction, BreakoutSession } from './BreakoutFrames';
 import type { DiagramBatchSubmission } from './DiagramBatchImport';
 import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameViewer';
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
-import { boardColorName, boardColorSwatches as swatches, PropertyColorControl } from './SelectionColorSwatches';
+import { gridColorName } from './color-grid';
+import { boardColorSwatches as swatches, PropertyColorControl } from './SelectionColorSwatches';
 import { AccountColorPaletteProvider } from './AccountColorPalette';
 import CommentMentionField, { type CommentMention } from './CommentMentionField';
 import type { CommentFollowPreferences } from './CommentNotificationPreferences';
@@ -167,6 +168,7 @@ import { canonicalFillColor, canvasInk, colorInput, creationInk, labelInkAppeara
 import { areaMemberLimit, areaUpdates, createArea, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
 import { AreaRemovalDialog } from './board-shell/AreaRemovalDialog';
+import { areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
@@ -1727,7 +1729,7 @@ interface HistoryEntry {
   objectConversion?: { requestId: string; draftScope: string; objectId: string; type: ConversionObject['type'];
     previousType: ConversionObject['type']; shapeTargetConversion?: true };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint; parentArea?: true };
-  gridArea?: { draftScope: string; plan: GridAreaPlan; noteChange?: GridAreaNoteChange };
+  gridArea?: { draftScope: string; plan: GridAreaPlan | AreaLayoutPlan; noteChange?: GridAreaNoteChange };
   richText?: { objectId: string; observedRevision: number; draftScope: string; before: RichTextValue; after: RichTextValue };
   richCell?: { draftScope: string; op: BoardRichCellOperation; originalRevision: number; previousRevision?: number };
   richSelection?: { kind: 'create' | 'delete'; scene: ClipboardScene; scope: string; cutGrid?: true; cutSketch?: true; localRecovery?: true };
@@ -1928,6 +1930,7 @@ interface SyncState {
   areaBatches: boolean;
   areaRemovals: boolean;
   areaGrids: boolean;
+  areaLayouts: boolean;
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
   stickyFillBatches: boolean;
@@ -2800,7 +2803,7 @@ const outlinePageSize = 48;
 const outlineTagOptionLimit = 200;
 const outlineColorOptionLimit = 200;
 const outlineTagCollator = new Intl.Collator('fr');
-const outlineColorName = (value: string) => boardColorName(value) ?? value;
+const outlineColorName = (value: string) => gridColorName(value) ?? value;
 function outlineObjectLabel(object: BoardObject) {
   const type = objectLabel(object);
   return object.type === 'image' && object.imageAlt != null ? object.imageAlt || 'Image décorative'
@@ -3812,7 +3815,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     objectShapeParagraphs: false,
     frameAppearance: false,
     mindMapBranchStyles: false,
-    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
+    frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
     richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false, richDeleteBatches: false,
@@ -5104,6 +5107,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         state.areaBatches = false;
         state.areaRemovals = false;
         state.areaGrids = false;
+        state.areaLayouts = false;
         state.gridAreas = false;
         state.gridAreaNoteCreation = false;
         state.gridAreaRoundNotes = false;
@@ -5454,6 +5458,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.areaBatches = data.areaBatches === true;
             state.areaRemovals = data.areaRemovals === true;
             state.areaGrids = data.areaGrids === true;
+            state.areaLayouts = data.areaLayouts === true;
             state.connectorStepActions = data.connectorStepActions === true;
             state.stickyResizeBatches = data.stickyResizeBatches === true;
             state.stickyFillBatches = data.stickyFillBatches === true;
@@ -7526,7 +7531,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [gridAreaScope, noteClusterPath, sync, user.id]);
 
-  const recordGridAreaHistory = useCallback((receipt: GridAreaReceipt, draftScope: string, order: number) => {
+  const writeAreaLayout = useCallback(async (plan: AreaLayoutPlan, draftScope: string, id: string) => {
+    gridAreaWriting.current = true;
+    setGridAreaBusy(true);
+    try {
+      for (let retry = true; ; retry = false) {
+        try {
+          const { receipt } = await request<{ receipt: GridAreaReceipt<AreaLayoutPlan> }>(noteClusterPath + '/area-layouts', 'POST',
+            { ...plan, id, draftScope }, AbortSignal.timeout(7500), { 'X-MonApp-Account': user.id });
+          return receipt;
+        } catch (error) {
+          if (!retry || gridAreaScope() !== draftScope || (error instanceof ApiRequestError && error.status < 500)) throw error;
+        }
+      }
+    } finally {
+      gridAreaWriting.current = false;
+      setGridAreaBusy(false);
+    }
+  }, [gridAreaScope, noteClusterPath, user.id]);
+
+  const recordGridAreaHistory = useCallback((receipt: GridAreaReceipt<GridAreaPlan | AreaLayoutPlan>, draftScope: string, order: number) => {
     const entry: HistoryEntry = { undo: [], redo: [], atomic: true, order, afterRevision: receipt.lastRevision,
       gridArea: { draftScope, plan: receipt.inverse, noteChange: receipt.noteChange } };
     setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
@@ -7563,6 +7587,27 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
   }, [gridAreaScope, recordGridAreaHistory, sync, writeGridArea]);
 
+  const changeAreaLayout = useCallback((areaId: string) => {
+    const draftScope = gridAreaScope();
+    if (!draftScope || !sync.areaLayouts || gridAreaWriting.current) {
+      setNotice('Attendez que la zone soit prête pour reprendre cette action.');
+      return;
+    }
+    try {
+      const plan = areaLayoutPlan(sync.objects, sync.revision, areaId);
+      if ([areaId, ...plan.expected.notes.map(note => note.id)].some(id => sync.pendingByObject.has(id))) {
+        setNotice('Attendez la confirmation des objets avant de les ranger.');
+        return;
+      }
+      const order = ++sync.historyOrder;
+      void writeAreaLayout(plan, draftScope, crypto.randomUUID()).then(receipt => {
+        if (sync.draftScope === draftScope && sync.writeAllowed && !sync.terminal) recordGridAreaHistory(receipt, draftScope, order);
+      }, error => setNotice(errorText(error)));
+    } catch (error) {
+      setNotice(errorText(error));
+    }
+  }, [gridAreaScope, recordGridAreaHistory, sync, writeAreaLayout]);
+
   const changeGridAreaHistory = useCallback(async (entry: HistoryEntry, direction: 'undo' | 'redo') => {
     const draftScope = gridAreaScope();
     if (!entry.gridArea || !draftScope || entry.gridArea.draftScope !== draftScope || gridAreaWriting.current
@@ -7575,7 +7620,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     gridHistoryRetry.current = { entry, direction, id };
     const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
     try {
-      const receipt = await writeGridArea(entry.gridArea.plan, draftScope, id);
+      const { plan } = entry.gridArea;
+      const receipt = 'areaId' in plan ? await writeAreaLayout(plan, draftScope, id) : await writeGridArea(plan, draftScope, id);
       gridHistoryRetry.current = undefined;
       if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
       const removed = entry.gridArea.noteChange;
@@ -7597,14 +7643,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               return { ...candidate, richText: { ...text, observedRevision: created.createdRevision } };
             }
             const grid = candidate.gridArea;
-            if (!grid || grid.draftScope !== draftScope) return candidate;
-            const notes = grid.plan.notes.map(note => {
+            if (!grid || grid.draftScope !== draftScope || 'areaId' in grid.plan) return candidate;
+            const { plan } = grid;
+            const notes = plan.notes.map(note => {
               if (note.id !== created.id || !note.expected || note.remove) return note;
               const matchesOriginal = note.expectedCreatedRevision === undefined
-                ? wasOriginalNote(grid.plan.observedRevision) : note.expectedCreatedRevision === removed.createdRevision;
+                ? wasOriginalNote(plan.observedRevision) : note.expectedCreatedRevision === removed.createdRevision;
               return matchesOriginal ? { ...note, expectedCreatedRevision: created.createdRevision } : note;
             });
-            return { ...candidate, gridArea: { ...grid, plan: { ...grid.plan, notes } } };
+            return { ...candidate, gridArea: { ...grid, plan: { ...plan, notes } } };
           });
         });
         setUndoHistory(history => [...history, confirmed].sort((a, b) => a.order - b.order).slice(-50));
@@ -7618,7 +7665,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       setNotice(errorText(error));
     }
-  }, [gridAreaScope, sync, writeGridArea]);
+  }, [gridAreaScope, sync, writeAreaLayout, writeGridArea]);
 
   useEffect(() => {
     if (!createdGridArea || revision < createdGridArea.revision) return;
@@ -13803,6 +13850,31 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return enqueueOperations(operations, true, { accept, reject: error => setError(error || 'Les étiquettes n’ont pas pu être enregistrées.') });
   }
 
+  /** Renomme ou supprime une étiquette sur tous les post-it, en une seule action annulable. */
+  function changeBoardTag(label: string, next: string | null, accept: () => void) {
+    if (!quickNoteTags || !canEditQuickNoteTags || !sync.stickyTagBatches || !checkOrganizationProof.current()) return false;
+    const { token } = quickNoteTags;
+    const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
+    const key = stickyTagKey(label);
+    const notes = [...sync.objects.values()].filter(object => object.type === 'sticky' && object.tags?.some(tag => stickyTagKey(tag) === key));
+    const refuse = (message: string) => { setError(message); return false; };
+    if (!notes.length) { accept(); return true; }
+    if (notes.length > 200) return refuse('Cette étiquette figure sur plus de 200 post-it. Retirez-la d’abord d’une partie d’entre eux.');
+    if (notes.some(note => note.locked || linkedCopyIds.has(note.id))) return refuse('Un post-it verrouillé ou lié porte cette étiquette. Déverrouillez-le ou détachez-le, puis réessayez.');
+    if (notes.some(note => sync.pendingByObject.has(note.id))) return refuse('Attendez l’enregistrement en cours, puis réessayez.');
+    const changes = notes.map(note => {
+      const current = note.tags ?? [];
+      const tags = new Map(current.flatMap(tag => stickyTagKey(tag) !== key ? [tag] : next === null ? [] : [next]).map(tag => [stickyTagKey(tag), tag]));
+      return { note, current, tags: [...tags.values()] };
+    });
+    setError();
+    const outcome = { accept, reject: (error?: string) => setError(error || 'L’étiquette n’a pas pu être modifiée.') };
+    if (changes.length === 1) return changeStickyTags(changes[0].note.id, changes[0].tags, changes[0].current, outcome);
+    const observedRevision = scene.observedRevision ?? sync.revision;
+    return enqueueOperations(changes.map(({ note, current, tags }) => newOperation({ kind: 'update', objectId: note.id, patch: { tags }, expectedTags: current,
+      expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision } } })), true, outcome);
+  }
+
   function openCommentPin(pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) {
     if (!commentPinsAvailable || logoutPending.current || !sync.ready || sync.terminal
       || socket.current?.readyState !== WebSocket.OPEN || !checkOrganizationProof.current()
@@ -14618,7 +14690,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <BarGroup>
         {canEditQuickNoteTags && note.opacity !== 0 && <BarPanel id="tags" label="Étiquettes du post-it" icon={<Tag size={17} aria-hidden="true"/>} endsText
           className={note.tags?.length ? 'object-bar__button--set' : ''} panelClass="tag-panel">
-          <TagPicker notes={[note]} available={boardTags} pending={false} error={quickNoteTags?.error} open={() => openQuickNoteTags(note)} close={closeQuickNoteTags}
+          <TagPicker notes={[note]} available={boardTags} pending={false} error={quickNoteTags?.error} open={() => openQuickNoteTags(note)} changeEverywhere={changeBoardTag} close={closeQuickNoteTags}
             change={(label, remove, accept) => {
               const current = note.tags ?? [];
               const key = stickyTagKey(label);
@@ -14803,7 +14875,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {selectionFills && <ColorControl id="fill" label="Couleur des post-it" kind="fill" busy={selectionFormatPending} choose={applyStickySelectionFill}
           value={selectionFills.size === 1 ? selectionFills.values().next().value ?? null : null}/>}
         {selectedTagNotes && <BarPanel id="tags" label="Étiquettes de la sélection" icon={<Tag size={17} aria-hidden="true"/>} panelClass="tag-panel">
-          <TagPicker notes={selectedTagNotes} available={boardTags} pending={selectionTagsPending} error={quickNoteTags?.error} open={openSelectionTags}
+          <TagPicker notes={selectedTagNotes} available={boardTags} pending={selectionTagsPending} error={quickNoteTags?.error} open={openSelectionTags} changeEverywhere={changeBoardTag}
             close={closeQuickNoteTags} change={changeSelectionTags}/>
         </BarPanel>}
       </BarGroup>
@@ -14920,7 +14992,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       : formattingTarget?.type === 'text' ? textControls(formattingTarget)
         : formattingTarget && isShape(formattingTarget) ? shapeControls(formattingTarget)
           : connectionFormatting ? connectorControls(connectionFormatting)
-            : toolbarFrame ? <AreaControls frame={toolbarFrame} busy={sync.pendingByObject.has(toolbarFrame.id)}
+            : toolbarFrame ? <AreaControls frame={toolbarFrame} busy={sync.pendingByObject.has(toolbarFrame.id) || gridAreaBusy}
+              layout={gridAreaAvailable && sync.areaLayouts ? () => changeAreaLayout(toolbarFrame.id) : undefined}
               change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>
               : selected?.type === 'table' && canEdit && !selected.locked && !selectedSyncedCopy ? tableControls(selected)
               : selected?.type === 'image' && !selected.locked ? imageControls(selected)

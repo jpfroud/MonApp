@@ -8,7 +8,8 @@ import CodeBlockEditor from './CodeBlockEditor';
 import { defaultBrushPresets } from './brush-settings';
 import { canonicalFillColor, objectBodyFill, renderedLabelColor, textStyle } from './canvas-object-style';
 import type { BoardObject, CameraCommand, CanvasContextRequest, CanvasSelectionFocusRequest } from './model';
-import { boardColorName, VisitorColorPalette } from './SelectionColorSwatches';
+import { gridColorName } from './color-grid';
+import { VisitorColorPalette } from './SelectionColorSwatches';
 import VisitorConnectorPicker from './VisitorConnectorPicker';
 import VisitorConnectorStyleActions from './VisitorConnectorStyleActions';
 import StickyTags from './StickyTags';
@@ -240,7 +241,7 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
       else event.currentTarget.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
     }}>
     {chooseColor && <button ref={colorButton} type="button" className="visitor-note-color__trigger" aria-label="Couleur du post-it"
-      aria-description={`Couleur actuelle ${(boardColorName(activeColor) ?? activeColor).toLowerCase()}.`} title="Couleur du post-it"
+      aria-description={`Couleur actuelle ${(gridColorName(activeColor) ?? activeColor).toLowerCase()}.`} title="Couleur du post-it"
       aria-expanded={panel === 'color'} aria-controls={panel === 'color' ? colorId : undefined} disabled={disabled}
       onClick={() => {
         if (panel === 'color') closeColor();
@@ -268,7 +269,7 @@ function VisitorNoteActions({ note, format, disabled, group, epoch, chooseColor,
     {changeTextStyle && textEpoch && <VisitorNoteTextStyle note={note} format={format} disabled={disabled} open={panel === 'text'} epoch={textEpoch} effectiveInk={effectiveInk}
       openFromMenu={openText} onOpen={open => setPanel(open ? 'text' : undefined)} update={changeTextStyle} restoreFocus={restoreFocus}/>}
     {chooseStroke && <button ref={strokeButton} type="button" className="visitor-note-stroke__trigger" aria-label="Couleur du contour"
-      aria-description={note.strokeWidth === 0 ? 'Contour masqué.' : note.stroke ? `Couleur actuelle ${boardColorName(canonicalFillColor(note.stroke)) ?? note.stroke}.` : 'Couleur de contour automatique.'} title="Couleur du contour"
+      aria-description={note.strokeWidth === 0 ? 'Contour masqué.' : note.stroke ? `Couleur actuelle ${gridColorName(canonicalFillColor(note.stroke)) ?? note.stroke}.` : 'Couleur de contour automatique.'} title="Couleur du contour"
       aria-expanded={panel === 'stroke'} aria-controls={panel === 'stroke' ? colorId : undefined} disabled={disabled}
       onClick={() => {
         if (panel === 'stroke') closeColor();

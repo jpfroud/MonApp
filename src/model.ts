@@ -261,7 +261,7 @@ export type ConnectionStyleWitness = { [Field in ConnectionStyleField]?: NonNull
 export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
 
 type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'stickySketch'
-  | keyof BoardNoteTextStyle | ConnectionStyleField | 'fromId' | 'toId' | 'color' | 'fill' | 'shape' | 'tags' | 'mindMapBranchStyle'>>;
+  | keyof BoardNoteTextStyle | ConnectionStyleField | 'fromId' | 'toId' | 'color' | 'fill' | 'shape' | 'tags' | 'gridArea' | 'mindMapBranchStyle'>>;
 type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & ConnectionStyleWitness & {
   type?: 'text' | 'sticky' | 'rect' | 'ellipse'; // Authoritative conversion events only.
   fromId?: string | null; // Null détache l’extrémité.
@@ -271,6 +271,7 @@ type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & Connectio
   shape?: ShapeKind | null;
   stroke?: string | null;
   strokeWidth?: number | null;
+  gridArea?: BoardObject['gridArea'] | null; // Null rend sa disposition libre à la zone.
   tags?: string[] | null;
   tableFields?: TableFieldLayout;
   tableRowLayout?: TableRowLayout | null;
@@ -385,7 +386,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -690,7 +691,7 @@ export interface CanvasProps {
   textResizeBusy?: boolean;
   frameDropRevision?: number;
   frameDropBatches?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean;
   gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean; roundNotes: boolean; noteAppearance: boolean };
   gridAreaPreview?: GridAreaPreview;
   onInteractionError?: (message: string) => void;
@@ -780,8 +781,8 @@ export interface CanvasProps {
 
 export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {
   const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, shape, stroke, strokeWidth, stickySketch, tags,
-    opacity, lineRoute, linePattern, lineStartArrow, lineEndArrow, mindMapBranchStyle, fromId, toId, ...fields } = patch;
-  const updated = { ...object, ...fields, ...(fontSize != null && { fontSize }),
+    opacity, lineRoute, linePattern, lineStartArrow, lineEndArrow, mindMapBranchStyle, fromId, toId, gridArea, ...fields } = patch;
+  const updated = { ...object, ...fields, ...(gridArea != null && { gridArea }), ...(fontSize != null && { fontSize }),
     ...(fromId != null && { fromId }), ...(toId != null && { toId }),
     ...(textAlign != null && { textAlign }), ...(fontWeight != null && { fontWeight }),
     ...(fontStyle != null && { fontStyle }), ...(textColor != null && { textColor }),
@@ -791,6 +792,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     ...(lineStartArrow != null && { lineStartArrow }), ...(lineEndArrow != null && { lineEndArrow }),
     ...(mindMapBranchStyle != null && { mindMapBranchStyle }) };
   if (updated.rotationActive === false) delete updated.rotationActive;
+  if (gridArea === null) delete updated.gridArea;
   const mindMapNode = object.type === 'rect' && object.mindMapParentId !== undefined;
   if (fontSize === null && (object.type === 'sticky' || object.type === 'text' || patch.type !== undefined || mindMapNode)) delete updated.fontSize;
   if (object.type === 'sticky' || patch.type !== undefined) {

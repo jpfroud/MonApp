@@ -20,7 +20,7 @@ export type GridAreaPlan = {
   notes: GridNotePlan[];
 };
 export type GridAreaNoteChange = { id: string; kind: 'create' | 'delete'; createdRevision: number };
-export type GridAreaReceipt = { id: string; firstRevision: number; lastRevision: number; inverse: GridAreaPlan; noteChange?: GridAreaNoteChange };
+export type GridAreaReceipt<Plan = GridAreaPlan> = { id: string; firstRevision: number; lastRevision: number; inverse: Plan; noteChange?: GridAreaNoteChange };
 export type GridAreaEdit =
   | { kind: 'create'; id: string; placement: AreaPlacement }
   | { kind: 'create-note'; source: GridAreaObject; note: BoardObject; index: number; observedRevision: number }

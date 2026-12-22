@@ -4,7 +4,8 @@ import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { stickyLabelFontSize } from './board-rich-text-canvas';
 import { canvasInk, canonicalFillColor, colorInput, textStyle } from './canvas-object-style';
 import type { BoardObject } from './model';
-import { boardColorName, VisitorColorPalette } from './SelectionColorSwatches';
+import { gridColorName } from './color-grid';
+import { VisitorColorPalette } from './SelectionColorSwatches';
 import type { VisitorNoteTextStyleChange } from './visitor-board-api';
 
 const alignmentOptions = [['left', 'À gauche'], ['center', 'Centré'], ['right', 'À droite']] as const;
@@ -158,7 +159,7 @@ export default function VisitorNoteTextStyle({ note, format, disabled, open, onO
           onClick={() => apply({ field: 'fontStyle', before: note.fontStyle ?? null, after: italic ? 'normal' : 'italic' })}>I</button>
       </div>
       <button ref={colorTrigger} type="button" className="visitor-note-text-style__color" disabled={disabled}
-        aria-label="Couleur du texte" aria-description={`Couleur actuelle ${(boardColorName(activeColor) ?? activeColor).toLowerCase()}.`}
+        aria-label="Couleur du texte" aria-description={`Couleur actuelle ${(gridColorName(activeColor) ?? activeColor).toLowerCase()}.`}
         aria-expanded={paletteOpen} aria-controls={paletteOpen ? colorId : undefined} onClick={() => {
           if (paletteOpen) closeColor();
           else {
