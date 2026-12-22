@@ -1,0 +1,70 @@
+/* Le repère suit la vue du tableau : une unité CSS vaut une unité du canevas. */
+.canvas-world { position: absolute; z-index: 1; top: 0; left: 0; width: 0; height: 0; transform-origin: 0 0; pointer-events: none; }
+.private-notes { position: absolute; top: 0; left: 0; }
+
+.private-outline {
+  position: absolute;
+  box-sizing: border-box;
+  border: calc(1.5px / var(--canvas-zoom, 1)) dashed #7a8b99;
+  border-radius: 8px;
+  background: #dfe6ecb3;
+}
+.private-note {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px #20324426, 0 4px 10px #2032441c;
+  cursor: grab;
+  outline: 0 solid var(--selection, #2f66e8);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+.private-notes[data-inert] .private-note { pointer-events: none; }
+.private-note[data-round] { border-radius: 50%; }
+.private-note:active { cursor: grabbing; }
+.private-note:is([data-selected], :focus-visible) { z-index: 1; outline-width: calc(2px / var(--canvas-zoom, 1)); }
+.private-note :is(p, textarea) {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  font-weight: 400;
+  text-align: center;
+  white-space: pre;
+}
+.private-note textarea {
+  width: auto;
+  height: auto;
+  border: 0;
+  outline: 0;
+  resize: none;
+  background: transparent;
+  cursor: text;
+  overflow-wrap: anywhere;
+  user-select: text;
+  white-space: pre-wrap;
+}
+.private-note__corner {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  box-sizing: border-box;
+  border: 1.5px solid var(--selection, #2f66e8);
+  border-radius: 3px;
+  background: #fff;
+  scale: calc(1 / var(--canvas-zoom, 1));
+  translate: -50% -50%;
+  touch-action: none;
+}
+.private-note__corner::after { content: ''; position: absolute; inset: -9px; }
+.private-note__state { position: absolute; right: 6px; bottom: 6px; display: grid; opacity: .75; }
+
+.private-note-bar { position: absolute; z-index: 5; top: 0; left: 0; visibility: hidden; max-width: calc(100% - 16px); }
+
+.private-list { display: grid; max-height: min(320px, 42vh); gap: 8px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.private-list li { display: flex; align-items: start; gap: 2px; border: 1px solid; border-left-width: 6px; border-radius: 8px; }
+.private-list textarea { min-width: 0; flex: 1; padding: 8px; border: 0; border-radius: 8px; resize: vertical; background: #fff; color: inherit; font: inherit; font-size: 14px; }
+@media (pointer: coarse) { .private-list textarea { font-size: 16px; } }

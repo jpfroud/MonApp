@@ -166,7 +166,7 @@ test('the owner issues a creation-only bearer and a single canonical write reach
   const event = await socket.next(event => event.type === 'op' && event.op?.object?.id === first.data.objectId);
   assert.equal(event.revision, 1);
   assert.equal(event.userId, f.owner.id);
-  assert.deepEqual(event.op.object, { ...input, id: first.data.objectId, type: 'sticky', w: 188, h: 160, fill: '#ffe28a' });
+  assert.deepEqual(event.op.object, { ...input, id: first.data.objectId, type: 'sticky', w: 160, h: 160, fill: '#ffe28a' });
   assert.equal((await f.post(id, token, key, { ...input, y: 300 })).data.code, 'note_grant_request_changed');
   const state = await f.memberCall(f.viewer, boardRoute(id));
   assert.equal(state.data.revision, 1);
