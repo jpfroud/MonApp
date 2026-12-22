@@ -266,6 +266,8 @@
 @media (pointer: coarse) {
   .board-app { --tool-size: 44px; }
   .bar-button, .zoom-percent { min-width: 40px; height: 40px; }
+  .presence-avatar { width: 40px; height: 40px; }
+  .presence-person + .presence-person { margin-inline-start: 0; }
 }
 
 @media (max-width: 1180px) {
