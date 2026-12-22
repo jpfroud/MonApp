@@ -2108,7 +2108,9 @@ const refusedLayoutCodes = new Set(['grid_area_changed', 'area_layout_unavailabl
   'frame_hierarchy_cycle', 'frame_hierarchy_depth', 'frame_hierarchy_limit']);
 const emptyTextBackgrounds: ReadonlyMap<string, string> = new Map();
 const emptyTableTextFormats: ReadonlyMap<string, BoardCellTextFormat> = new Map();
-const staleRichSelectionCodes = new Set(['rich_text_changed', 'object_replaced', 'object_not_found', 'object_exists', 'synced_copy_read_only']);
+/** Refus qui dureront : l’étape quitte l’historique, sans quoi elle bloquerait toutes les précédentes. */
+const staleRichSelectionCodes = new Set(['rich_text_changed', 'object_replaced', 'object_not_found', 'object_exists', 'synced_copy_read_only',
+  'rich_copy_referenced', 'rich_copy_recovery_unavailable']);
 const gridClipboardUnavailable = 'Ce serveur ne permet pas de coller ou de dupliquer une zone en grille.';
 const gridCutUnavailable = 'Ce serveur ne permet pas de couper une zone en grille.';
 const gridNoteAppearanceUnavailable = 'Reconnectez-vous à une version qui conserve cette apparence de post-it en grille.';
@@ -8328,8 +8330,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       try {
         return await writeGridArea(plan, draftScope, id, canRetry);
       } catch (error) {
-        const next = attempt < 3 && errorCode(error) === 'grid_area_changed' ? await nextGridPlan(plan, () => sync) : undefined;
-        if (!next || gridAreaScope() !== draftScope || gridAreaWriting.current || canRetry?.() === false) throw error;
+        if (attempt === 3 || errorCode(error) !== 'grid_area_changed') throw error;
+        // Le geste attend encore : un autre, commencé entre-temps, prendrait sa place et le ferait échouer.
+        gridAreaWriting.current = true;
+        setGridAreaBusy(true);
+        const next = await nextGridPlan(plan, () => sync).finally(() => {
+          gridAreaWriting.current = false;
+          setGridAreaBusy(false);
+        });
+        if (!next || gridAreaScope() !== draftScope || canRetry?.() === false) throw error;
         plan = next;
         id = crypto.randomUUID();
         resend?.(plan, id);
@@ -11477,7 +11486,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       try {
         const ordered = orderGridCutObjects(removed, { allowExternalFrames: true });
         const scene = selectionWithTextFormats(ordered, sync);
-        enqueueOperations(richSelectionDeleteOperations(richSelectionDeletionOrder(ordered, true)), true, {
+        enqueueOperations(richSelectionDeleteOperations(richSelectionDeletionOrder(ordered, !cutsAreas)), true, {
           richSelection: { kind: 'delete', scene, observedRevision: sync.revision, requireRecovery: true, ...(!cutsAreas && { localRecovery: true }) },
           accept: () => setSelectedIds(ids => ids.filter(id => !removed.some(object => object.id === id))),
         });
@@ -11862,7 +11871,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return;
       }
       event.preventDefault();
-      if (cut && (containsStickySketch(content) || content.some(object => sync.richTextFormats.has(object.id)
+      // Une zone et son contenu partent par la suppression ordinaire, qui sait déjà rendre ce qu’ils ont de mis en forme.
+      if (cut && !filled && (containsStickySketch(content) || content.some(object => sync.richTextFormats.has(object.id)
         || sync.tableLayouts && sync.tableTextFormats.has(object.id)))) {
         void cutRichSelection(content);
         return;

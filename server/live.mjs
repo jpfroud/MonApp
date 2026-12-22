@@ -1133,6 +1133,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (gridCopy && !client.gridAreaCopy) throw invalid('Cette connexion ne prend pas en charge les copies de zones en grille.');
     if (richCopyKind && !client.richCopy) throw invalid('Cette connexion ne prend pas en charge les copies enrichies.');
     if (sketchCut && !client.stickySketchClipboard) throw invalid('Cette connexion ne prend pas en charge la coupe de croquis.');
+    // Relire les textes, les colonnes et les cellules d’un lot enrichi coûte autant que l’écrire, même s’il est refusé ensuite.
+    if (richCopyKind) {
+      client.checkedOperations += Array.isArray(input.operations) ? input.operations.length : 1;
+      if (client.checkedOperations > 2 * atomicOperationLimit) {
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+      }
+    }
     if (imageSize && (!client.imageSizeBatches || Object.keys(input).length !== 4)) {
       throw invalid('Cette connexion ne prend pas en charge la taille groupée des images.');
     }
@@ -1468,6 +1475,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       client.messageWindow = time;
       client.messages = 0;
       client.atomicOperations = 0;
+      client.checkedOperations = 0;
       client.stickyReactionCountReads = 0;
     }
     if (++client.messages > 120) return disconnect(client, 'Message limit exceeded');
@@ -1866,7 +1874,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         callsEnabled: allowsCalls?.(request) === true,
         noteGrantsAvailable: allowsBoardNoteGrants?.(request) === true,
         lastSeen: Date.now(), lastMessageAt: Date.now(), closed: false,
-        messages: 0, messageWindow: Date.now(), atomicOperations: 0,
+        messages: 0, messageWindow: Date.now(), atomicOperations: 0, checkedOperations: 0,
         following: null, viewSequence: 0,
         presence: { userId: user.id, name: user.name, color: presenceColor(user.id), x: 0, y: 0, active: false, changedAt: 0 },
       };
