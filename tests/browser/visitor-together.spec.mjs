@@ -78,8 +78,15 @@ test('a colour being typed survives someone else’s change, and both results st
     await guest.keyboard.press('Enter');
     await button(palette(guest), 'Appliquer la couleur Menthe').press('Enter');
     await expect.poll(async () => (await object(first.id)).fill).toBe('#bde9e1');
+    // Rechoisir la couleur actuelle n’écrit rien.
+    const count = writes.length;
+    await expect(button(guest, 'Couleur du post-it')).toBeFocused();
+    await guest.keyboard.press('Enter');
+    await button(palette(guest), 'Appliquer la couleur Menthe').press('Enter');
+    await expect(palette(guest)).toHaveCount(0);
     await guest.keyboard.press('Control+z');
     await expect.poll(async () => (await object(first.id)).fill).toBe('#f9c9d8');
+    expect(writes).toHaveLength(count + 1);
   });
 });
 

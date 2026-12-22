@@ -51,6 +51,11 @@ test('with the reserved option, border, tags and format of a note change, undo a
     await stage.click(-120, 0);
     await button(guest, 'Bordure du post-it').click();
     await expect.poll(async () => (await note(source.id)).strokeWidth).toBe(2);
+    // Masquer la bordure s’annule aussi : la largeur précédente revient.
+    await button(guest, 'Bordure du post-it').click();
+    await expect.poll(async () => (await note(source.id)).strokeWidth).toBe(0);
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await note(source.id)).strokeWidth).toBe(2);
     const bordered = await note(source.id);
     await button(guest, 'Étiquettes du post-it').click();
     const tags = guest.getByRole('group', { name: 'Étiquettes du post-it', exact: true });
@@ -132,7 +137,14 @@ test('a tag someone else adds at the same moment stays, and the same tag in anot
     const known = button(guest.getByRole('group', { name: 'Étiquettes du post-it', exact: true }), 'Urgent');
     await expect(known).toHaveAttribute('aria-pressed', 'false');
     await known.click();
-    await expect.poll(async () => (await board.scene()).objects.find(({ text }) => text === 'Deux').tags).toEqual(['Client', 'Urgent']);
+    const other = async () => (await board.scene()).objects.find(({ text }) => text === 'Deux').tags;
+    await expect.poll(other).toEqual(['Client', 'Urgent']);
+    // Retirer la première puis annuler rend les étiquettes dans leur ordre.
+    await button(guest.getByRole('group', { name: 'Étiquettes du post-it', exact: true }), 'Client').click();
+    await expect.poll(other).toEqual(['Urgent']);
+    await guest.keyboard.press('Escape');
+    await stage.canvas.press('Control+z');
+    await expect.poll(other).toEqual(['Client', 'Urgent']);
   });
 });
 

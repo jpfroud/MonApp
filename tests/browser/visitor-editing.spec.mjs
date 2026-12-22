@@ -71,7 +71,7 @@ test('a guest writes, moves, colours and undoes without an account while a membe
   });
 });
 
-for (const moment of ['typing', 'dragging']) test(`withdrawing the link while a guest is ${moment} ends every right at once`, async ({ browser }) => {
+for (const moment of ['typing', 'dragging', 'placing a note']) test(`withdrawing the link while a guest is ${moment} ends every right at once`, async ({ browser }) => {
   const note = sticky('Avant', -80, -80);
   await visit(browser, { objects: [note] }, async ({ board, guest, writes, stage, linkId }) => {
     const before = await board.scene();
@@ -80,10 +80,19 @@ for (const moment of ['typing', 'dragging']) test(`withdrawing the link while a 
       await expect(editor(guest)).toBeFocused();
       await guest.keyboard.press('Control+a');
       await guest.keyboard.insertText('Pas encore enregistré');
-    } else await stage.grab([0, 0], [180, 90]);
+    } else if (moment === 'dragging') await stage.grab([0, 0], [180, 90]);
+    else {
+      await visitorTool(guest, 'sticky').click();
+      const { x, y, width, height } = await button(guest.locator('.tool-panel'), 'Post-it Jaune').boundingBox();
+      const target = stage.at(260, 160);
+      await guest.mouse.move(x + width / 2, y + height / 2);
+      await guest.mouse.down();
+      await guest.mouse.move(target.x, target.y, { steps: 5 });
+    }
     expect((await board.revoke(linkId)).status()).toBe(200);
     await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible();
     await expect(stage.canvas).toHaveCount(0);
+    await expect(guest.locator('.tool-panel')).toHaveCount(0);
     if (moment === 'typing') await expect(guest.getByLabel('Texte non enregistré')).toHaveValue('Pas encore enregistré');
     else await guest.mouse.up();
     expect((await guest.request.get('/api/visitors/board')).status()).toBe(401);

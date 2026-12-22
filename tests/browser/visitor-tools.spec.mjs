@@ -35,7 +35,7 @@ const pasteExternal = (page, plain, html = '') => page.evaluate(({ plain, html }
 
 test('the sticky panel creates by click, by drag and in a chosen colour, without reading an account palette', async ({ browser }) => {
   const area = { id: newId(), type: 'frame', text: 'Idées', x: 100, y: -300, w: 420, h: 300 };
-  await visit(browser, { objects: [area] }, async ({ guest, objects, panel, requests, stage }) => {
+  await visit(browser, { objects: [area] }, async ({ guest, objects, panel, requests, stage, writes }) => {
     await visitorTool(guest, 'sticky').click();
     await expect(panel.getByRole('heading', { name: 'Post-it', exact: true })).toBeVisible();
     await button(panel, 'Post-it Turquoise').click();
@@ -54,8 +54,16 @@ test('the sticky panel creates by click, by drag and in a chosen colour, without
     await guest.mouse.down();
     await guest.mouse.move(target.x - 60, target.y, { steps: 4 });
     await guest.mouse.move(target.x, target.y, { steps: 4 });
+    // La note suit le pointeur, à sa taille, et rien ne part avant de la lâcher.
+    const preview = guest.locator('.placement-preview');
+    await expect(preview).toBeVisible();
+    const { x, y, width, height } = await preview.boundingBox();
+    expect([width, height, x + width / 2, y + height / 2].map(Math.round)).toEqual([160, 160, target.x, target.y].map(Math.round));
+    const count = writes.length;
+    expect(await objects('sticky')).toHaveLength(1);
     await guest.mouse.up();
     await expect(editor(guest)).toBeFocused();
+    await expect.poll(() => writes.length).toBe(count + 1);
     await guest.keyboard.insertText('Dans la zone');
     await guest.keyboard.press('Control+Enter');
     await expect.poll(async () => (await objects('sticky')).find(({ text }) => text === 'Dans la zone')?.frameParentId).toBe(area.id);
