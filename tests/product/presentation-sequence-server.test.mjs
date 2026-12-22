@@ -31,7 +31,9 @@ async function fixture(t, names = []) {
   const patch = (id, current, draftScope, frames, user = owner) => call(user, sequencePath(id), 'PATCH', {
     expectedVersion: current.version, draftScope, frames,
   });
-  return { owner, members, call, make, list, grant, open, snapshot, read, patch,
+  const facilitate = async (id, user, facilitator) => assert.equal((await request(app.url, `${boardPath(id)}/facilitators/${user.id}`, {
+    cookie: owner.cookie, method: 'PUT', body: { facilitator }, headers: { 'X-MonApp-Account': owner.id } })).status, 200);
+  return { owner, members, call, make, list, grant, facilitate, open, snapshot, read, patch,
     async restart() { await app.close(); app = await startServer(database.path); },
   };
 }
@@ -50,7 +52,7 @@ test('presentation frame validation bounds lists, IDs, duplicates and the exact 
   ]) assert.throws(() => presentationFramesInput(invalid), { status: 400 });
 });
 
-test('current editors commit a complete CAS sequence and only the board receives its metadata hint', async t => {
+test('current facilitators commit a complete CAS sequence and only the board receives its metadata hint', async t => {
   const intro = frame('Introduction');
   const summary = frame('Synthèse');
   const sticky = { ...frame('Annotation'), type: 'sticky' };
@@ -67,6 +69,14 @@ test('current editors commit a complete CAS sequence and only the board receives
   assert.equal((await f.call(null, sequencePath(id))).status, 401);
   assert.equal((await f.patch(id, initial, before.draftScope, initial.frames, reader)).status, 403);
   assert.equal((await f.patch(id, initial, 'wrong-scope', initial.frames, editor)).data.code, 'write_scope_changed');
+  // Un éditeur sans le rôle lit l’ordre, et ne peut ni le changer ni écarter une zone de la prochaine présentation.
+  const reserved = async () => {
+    const { status, data } = await f.patch(id, (await f.read(id)).data.sequence, before.draftScope, [rank(intro, true), rank(summary, true)], editor);
+    assert.deepEqual([status, data.code], [403, 'presentation_sequence_facilitator_required']);
+  };
+  await reserved();
+  await f.facilitate(id, editor, true);
+  const designated = await f.snapshot(id, editor);
 
   const author = await f.open(id, editor);
   const observer = await f.open(id, reader);
@@ -93,7 +103,7 @@ test('current editors commit a complete CAS sequence and only the board receives
   assert.equal(results.find(result => result.status === 409).data.code, 'presentation_sequence_changed');
   assert.deepEqual(await observer.next(event => event.type === 'presentation-sequence-changed'), { type: 'presentation-sequence-changed' });
   assert.deepEqual((await f.read(id, reader)).data.sequence, current);
-  assert.deepEqual(await f.snapshot(id, editor), before);
+  assert.deepEqual(await f.snapshot(id, editor), designated);
   assert.deepEqual((await f.call(f.owner, `${boardPath(id)}/history`)).data.history, []);
 
   await emit(author, { kind: 'update', objectId: intro.id, patch: { x: 24, text: 'Introduction déplacée' } });
@@ -104,6 +114,9 @@ test('current editors commit a complete CAS sequence and only the board receives
   await Promise.all([observer, other].map(socket => socket.next(event => event.type === 'presence' && event.peers.some(peer => peer.x === 61))));
   assert.deepEqual(hints, [{ type: 'presentation-sequence-changed' }]);
   assert.deepEqual(unrelated, []);
+  await f.facilitate(id, editor, false);
+  await reserved();
+  assert.deepEqual((await f.read(id)).data.sequence, current);
 });
 
 test('new and recovered frame generations append visibly, and persisted ranked frames survive restart', async t => {

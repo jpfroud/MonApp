@@ -31,3 +31,4 @@ Consigne du propriétaire, 22 décembre 2026 : prendre le choix recommandé et l
 | A-012 | Adresse collée | Affichée en carte, sans aller chercher le titre ni l’image de la page (lot 23) | Lire la page distante | Aucune sortie réseau par défaut depuis le serveur |
 | A-013 | Texte des autres pendant la frappe | Lot à part (42), sauf la perte de texte à deux, corrigée en premier | L’ajouter au lot 20 | Touche à l’historique, au mode privé et à la charge avec 120 personnes |
 | A-014 | Ordre des lots restants | D’abord ce qui fait perdre ou montrer du contenu, ensuite ce qui se voit le plus | L’ordre des numéros | Le quota est la vraie limite |
+| A-015 | Lien pour « toute personne ayant un compte » | Développé, mais livré éteint (lot 22) | L’ouvrir d’emblée | L’inscription est libre : quiconque reçoit le lien pourrait créer un compte et entrer. Au propriétaire de l’allumer |

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { armTool, chooseContextCommand, grantByApi, openBoardSearch, openCommandPalette, openFacilitation, registerByApi } from './support.mjs';
+import { shortcutsPanel } from './shortcuts-support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const drawBar = view => view.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
@@ -104,11 +105,12 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
 
     await openFacilitation(page, 'Outils des participants');
     const form = page.getByRole('dialog', { name: 'Outils des participants', exact: true });
-    await check(form, 'Images et icônes').uncheck();
-    await check(form, 'Dessin').uncheck();
-    const tools = async () => (await (await page.request.get(`${path}/workshop/tools?shapeTools=1`, { headers: { 'X-MonApp-Account': user.id } })).json()).workshopTools;
+    for (const name of ['Images', 'Icônes', 'Dessiner']) await check(form, name).uncheck();
+    const read = async query => (await (await page.request.get(`${path}/workshop/tools?${query}=1`, { headers: { 'X-MonApp-Account': user.id } })).json()).workshopTools;
+    const tools = () => read('participantTools');
     // Chaque case s’enregistre aussitôt ; deux choix rapprochés peuvent partir ensemble.
-    await expect.poll(tools).toEqual({ version: expect.any(Number), active: false, images: false, drawing: false, shapes: true });
+    await expect.poll(tools).toMatchObject({ version: expect.any(Number), active: false, hidden: ['icons', 'images', 'drawing'] });
+    expect(await read('shapeTools')).toEqual({ version: expect.any(Number), active: false, images: false, drawing: false, shapes: true });
     const { version } = await tools();
     await expect(button(editor, 'Dessiner (P)')).toBeVisible();
 
@@ -168,17 +170,17 @@ test('an active atelier withdraws the pen, palette entries and image paste witho
       if (route.request().method() === 'PATCH') { patches.push(route.request().postDataJSON()); held.resolve(); await release.promise; }
       await route.continue();
     });
-    await check(form, 'Images et icônes').check();
+    await check(form, 'Images').check();
     await held.promise;
     await limits(form).click();
     await page.keyboard.press('Escape');
     await expect(form).toHaveCount(0);
     release.resolve();
-    await expect.poll(tools).toMatchObject({ active: false, images: true, drawing: false });
+    await expect.poll(tools).toMatchObject({ active: false, hidden: ['icons', 'drawing'] });
     expect(patches).toHaveLength(2);
     await openFacilitation(page, 'Outils des participants');
     await expect(button(editor, 'Dessiner (P)')).toBeVisible();
-    await expect(check(form, 'Dessin')).not.toBeChecked();
+    await expect(check(form, 'Dessiner')).not.toBeChecked();
     await armTool(editor, 'p');
     await editor.mouse.move(start.x, start.y);
     await editor.mouse.down();
@@ -212,14 +214,14 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
 
     await openFacilitation(page, 'Outils des participants');
     const form = page.getByRole('dialog', { name: 'Outils des participants', exact: true });
-    const shapes = check(form, 'Formes et cartes mentales');
+    const shapes = check(form, 'Formes et connecteurs');
     await expect(shapes).toBeChecked();
-    await shapes.uncheck();
-    await check(form, 'Images et icônes').uncheck();
+    for (const name of ['Formes et connecteurs', 'Carte mentale', 'Images', 'Icônes']) await check(form, name).uncheck();
     await limits(form).check();
     await expect(button(editor, 'Formes et connecteurs')).toHaveCount(0);
     await expect(button(editor, 'Carte mentale')).toHaveCount(0);
     await expect(button(editor, 'Images')).toHaveCount(0);
+    await expect(button(editor, 'Icônes')).toHaveCount(0);
     await expect(button(page, 'Formes et connecteurs')).toBeVisible();
     await editor.mouse.up();
     expect((await scene()).revision).toBe(before.revision);
@@ -262,6 +264,8 @@ test('withdrawing shape tools cancels a held gesture and keeps existing content 
     await expect.poll(async () => (await scene()).objects.length).toBe(0);
     await shapes.check();
     await expect(button(editor, 'Formes et connecteurs')).toBeVisible();
+    // Chaque case ne rend que son outil.
+    for (const name of ['Carte mentale', 'Images', 'Icônes']) await expect(button(editor, name)).toHaveCount(0);
     await canvas.press('Control+Alt+KeyR');
     await canvas.press('Control+Alt+KeyO');
     await canvas.press('Control+Alt+KeyL');
@@ -412,10 +416,9 @@ test('workshop paste keeps the keyboard copy through a dialog and places a singl
     expect((await prepared).status()).toBe(200);
     await button(editor, 'Aide').click();
     await editor.getByRole('menuitem', { name: 'Raccourcis clavier', exact: true }).click();
-    const shortcuts = editor.getByRole('dialog', { name: 'Raccourcis clavier' });
-    await expect(shortcuts).toBeVisible();
+    await expect(shortcutsPanel(editor)).toBeVisible();
     await editor.keyboard.press('Escape');
-    await expect(shortcuts).toHaveCount(0);
+    await expect(shortcutsPanel(editor)).toHaveCount(0);
     await canvas.press('Control+v');
     const first = await expectPaste(2, -190, -130);
     await undo();
@@ -434,15 +437,16 @@ test('workshop paste keeps the keyboard copy through a dialog and places a singl
     await button(editor, 'Rétablir (Ctrl+Maj+Z)').click();
     expect(await expectPaste(1, 134, -101)).not.toBe(second);
 
+    // Une forme d’un autre tableau ne double rien ici : elle reste refusée, comme une forme neuve.
     const revision = (await scene()).revision;
     await canvas.evaluate((element, source) => {
       const data = new DataTransfer();
-      data.setData('text/plain', 'MonApp/1\n' + JSON.stringify([{ ...source, text: 'Contenu étranger' }]));
+      data.setData('text/plain', 'MonApp/1\n' + JSON.stringify([source]));
       const event = new Event('paste', { bubbles: true, cancelable: true });
       Object.defineProperty(event, 'clipboardData', { value: data });
       element.dispatchEvent(event);
-    }, shape);
-    await expect(editor.getByText(/copiez-les de nouveau dans cet onglet/u)).toBeVisible();
+    }, { ...shape, id: randomUUID(), text: 'Contenu étranger' });
+    await expect(editor.getByText('L’animateur a retiré cet outil pendant l’atelier.', { exact: true })).toBeVisible();
     expect((await scene()).revision).toBe(revision);
   });
 });
@@ -772,8 +776,9 @@ for (const privateRound of [false, true]) test(privateRound
     await expect(conversion).toBeEnabled();
     await conversion.click();
     await expect(conversion).toHaveCount(0);
+    // Le bouton s’efface dès l’envoi : la réponse du serveur peut arriver après.
+    await expect.poll(() => statuses[2]).toBe(200);
     expect(inputs[2]).toEqual(inputs[0]);
-    expect(statuses[2]).toBe(200);
     expect((await scene()).revision).toBe(before.revision + (privateRound ? 1 : 2));
     const undo = button(editor, 'Annuler (Ctrl+Z)');
     if (!privateRound) {

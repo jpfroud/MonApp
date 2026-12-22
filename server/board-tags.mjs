@@ -86,6 +86,21 @@ export function createBoardTags(db, privateRound) {
         throw error;
       }
     },
+    /**
+     * Couleurs d’un contenu venu d’ailleurs, à inscrire avant ses post-it. Une étiquette que le tableau emploie déjà, même sans
+     * couleur, garde son aspect ; au-delà de la limite, les suivantes restent sans couleur. Rend celles qui ont été ajoutées.
+     */
+    adopt(boardId, offered) {
+      if (!offered.length) return undefined;
+      const { version, tags } = read(boardId);
+      const known = carriedKeys(boardId);
+      for (const { label } of tags) known.add(stickyTagKey(label));
+      const added = offered.filter(({ label }) => !known.has(stickyTagKey(label))).slice(0, Math.max(0, boardTagLimit - tags.length));
+      if (!added.length) return undefined;
+      const next = { version: version + 1, tags: [...tags, ...added] };
+      save.run(boardId, boardTagsRow, JSON.stringify(next));
+      return { added, registry: next };
+    },
     /** Registre d’un tableau neuf : copie, version restaurée ou archive. */
     fill(boardId, tags) {
       if (tags.length) save.run(boardId, boardTagsRow, JSON.stringify({ version: 1, tags }));

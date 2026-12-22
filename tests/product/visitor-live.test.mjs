@@ -2794,3 +2794,73 @@ test('visitor history is private, durable and compensates only the visitor’s o
   assert.equal((await f.call(snapshots, { cookie: a.cookie, extraHeaders: pin(link.id) })).status, 401);
   assert.deepEqual(await history(), finalHistory);
 });
+
+test('a contributing visitor follows the tools kept for the participants', { timeout: 15_000 }, async t => {
+  const f = await guestConnectorFixture(t);
+  const guest = await f.issue('contribute');
+  const { ready } = await f.connect(guest);
+  const { draftScope } = await f.member();
+  let expectedVersion = 0;
+  async function hide(hidden) {
+    const changed = await f.memberCall('/workshop/tools?participantTools=1', { method: 'PATCH', body: { expectedVersion, draftScope, active: true, hidden } });
+    assert.equal(changed.status, 200, changed.data?.code);
+    expectedVersion = changed.data.workshopTools.version;
+  }
+  const view = async () => (await f.get(guest)).data;
+  const attempts = {
+    sticky: { body: () => ({ id: randomUUID(), kind: 'create', object: note(randomUUID()) }), headers: {} },
+    text: { body: () => ({ id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'text', text: 'Titre', x: 10, y: 20, w: 200, h: 60 } }), headers: freeTextHeader },
+    shapes: { body: () => ({ id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'rect', x: 40, y: 260, w: 140, h: 90, stroke: '#243e52', fill: '#ffffffff' } }), headers: { 'X-MonApp-Visitor-Basic-Shapes': '1' } },
+  };
+  for (const tool of Object.keys(attempts)) {
+    await hide([tool]);
+    assert.deepEqual((await view()).contribution.hiddenTools, [tool], 'la page du visiteur sait quoi masquer');
+    const before = (await view()).revision;
+    for (const [name, { body, headers }] of Object.entries(attempts)) {
+      const reply = await f.post(guest, ready.scope, body(), headers);
+      if (name === tool) assert.equal(reply.data.code, 'workshop_tool_restricted', name);
+      else assert.equal(reply.status, 200, `${name} : ${reply.data?.code}`);
+    }
+    assert.equal((await view()).revision, before + 2, 'seules les créations permises sont écrites');
+  }
+  // Relier deux objets se fait avec l’outil Formes.
+  await hide(['shapes']);
+  const seen = await view();
+  const link = f.command(f.anchor(seen, f.from), f.anchor(seen, f.to));
+  assert.equal((await f.post(guest, ready.scope, link)).data.code, 'workshop_tool_restricted');
+  await hide([]);
+  assert.equal((await view()).contribution.hiddenTools, undefined);
+  assert.equal((await f.post(guest, ready.scope, link)).status, 200, 'le même geste passe dès que l’outil revient');
+});
+
+test('a guest is told that a grid note stays in place, and keeps contributing', { timeout: 15_000 }, async t => {
+  const f = await guestConnectorFixture(t);
+  const ownerScene = (await f.memberCall()).data;
+  const target = ownerScene.objects.find(object => object.id === f.from.id);
+  const { x, y, w, h } = target;
+  const organized = await f.memberCall('/grid-areas', { method: 'POST', body: { id: randomUUID(), draftScope: ownerScene.draftScope,
+    observedRevision: ownerScene.revision, areas: [{ id: 'grille-visiteur', expected: null, next: { x: 900, y: 0, w: 300, text: 'Idées', noteIds: [target.id] } }],
+    notes: [{ id: target.id, expected: { x, y, w, h, parentId: null } }] } });
+  assert.equal(organized.status, 200, JSON.stringify(organized.data));
+  const guest = await f.issue('contribute');
+  const active = await f.connect(guest);
+  const capabilities = { ...removalCapability, 'X-MonApp-Visitor-Note-Resize': '1' };
+  const snapshot = async () => (await f.get(guest, capabilities)).data;
+  const before = await snapshot();
+  const { createdRevision, removable } = before.contribution.notes.find(item => item.id === target.id);
+  assert.equal(removable, undefined, 'la commande n’est pas proposée');
+  const removal = await f.post(guest, active.ready.scope, { id: randomUUID(), kind: 'delete', objectId: target.id, observedRevision: before.revision,
+    expectedCreatedRevision: createdRevision }, capabilities);
+  assert.equal(removal.status, 409);
+  assert.equal(removal.data.code, 'visitor_note_removal_unavailable');
+  const { x: left, y: top } = before.objects.find(item => item.id === target.id);
+  const moved = await f.post(guest, active.ready.scope, { id: randomUUID(), kind: 'update', objectId: target.id,
+    expectedCreatedRevision: createdRevision, expected: { x: left, y: top }, patch: { x: 0, y: 0 } }, capabilities);
+  assert.equal(moved.status, 409, JSON.stringify(moved.data));
+  assert.equal(moved.data.code, 'grid_area_managed');
+  const free = before.contribution.notes.find(item => item.removable);
+  assert.ok(free, 'un post-it libre reste supprimable');
+  const accepted = await f.post(guest, active.ready.scope, { id: randomUUID(), kind: 'delete', objectId: free.id, observedRevision: before.revision,
+    expectedCreatedRevision: free.createdRevision }, capabilities);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.data));
+});

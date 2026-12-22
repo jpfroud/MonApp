@@ -32,6 +32,8 @@ export interface ShareDialogProps {
   directGrants: boolean;
   /** Le serveur sait changer le droit d’une personne déjà présente. */
   roleChanges: boolean;
+  /** Le propriétaire peut désigner des animateurs sur ce serveur. */
+  canDesignate: boolean;
   accessRequestRevision: number;
   close: () => void;
   onMembers: (members: Member[]) => void;
@@ -65,7 +67,7 @@ function useVisitorPolicy({ board, accountId, request, canShare, allowVisitorLin
 
 /** Partager : inviter avec un droit, revoir les accès, ouvrir le tableau à « toute autre personne avec le lien », copier le lien. */
 export default function ShareDialog(props: ShareDialogProps) {
-  const { board, accountId, request, boardUrl, members, memberReadFailed, canShare, directGrants, roleChanges, accessRequestRevision, close, onMembers, onBoard, notify, message } = props;
+  const { board, accountId, request, boardUrl, members, memberReadFailed, canShare, directGrants, roleChanges, canDesignate, accessRequestRevision, close, onMembers, onBoard, notify, message } = props;
   const policy = useVisitorPolicy(props);
   const visitor = useVisitorLink({ boardId: board.id, accountId, request, enabled: policy.links, canContribute: policy.contribution });
   const canManageGroups = canShare && Boolean(board.organizationId);
@@ -105,7 +107,7 @@ export default function ShareDialog(props: ShareDialogProps) {
       : <p className="share-active-role">Votre rôle <strong>{roleNames[board.role]}</strong></p>}
     {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
     {canShare && <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision}/>}
-    <PeopleList boardId={board.id} accountId={accountId} request={request} members={members} unavailable={memberReadFailed} canManage={canShare} canChangeRoles={roleChanges} onMembers={onMembers} notify={notify}/>
+    <PeopleList boardId={board.id} accountId={accountId} request={request} members={members} unavailable={memberReadFailed} canManage={canShare} canChangeRoles={roleChanges} canDesignate={canDesignate} onMembers={onMembers} notify={notify}/>
     {canShare && <VisitorAccessRow visitor={visitor} canContribute={policy.contribution} unavailable={policy.unavailable}/>}
     {canShare && <details className="share-advanced">
       <summary>Réglages avancés</summary>

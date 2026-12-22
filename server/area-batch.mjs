@@ -6,14 +6,17 @@ export const areaBatchLimit = 600;
 const layoutFields = new Set(['x', 'y', 'w', 'h', 'frameParentId']);
 
 // Un seul geste peut créer, supprimer, déplacer ou redimensionner une zone et rattacher les objets concernés.
-// Un lot qui ne fait que supprimer, ou que créer, porte aussi le contenu : la zone part et revient entière.
+// Un lot qui ne fait que supprimer, ou que créer, porte aussi le contenu : la zone part et revient entière,
+// et les post-it d’une grille partent et reviennent ensemble à leur place.
 export function areaBatchOperations(input) {
   if (!Array.isArray(input) || input.length < 2 || input.length > areaBatchLimit) {
     throw invalid(`Une action de zone accepte de 2 à ${areaBatchLimit} objets.`);
   }
   const [{ kind } = {}] = input;
   const whole = (kind === 'delete' || kind === 'create') && input.every(item => item?.kind === kind);
-  if (whole && kind === 'create' && !input.some(item => item.object?.type === 'frame')) throw invalid('Une action de zone doit rétablir une zone.');
+  if (whole && kind === 'create' && !input.some(item => item.object?.type === 'frame' || item.gridPlace !== undefined)) {
+    throw invalid('Une action de zone doit rétablir une zone ou un post-it d’une grille.');
+  }
   const ids = new Set();
   const objects = new Set();
   return Array.from(input, item => {

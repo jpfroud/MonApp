@@ -12,23 +12,34 @@ const reviewedExpressions = new Map([
   ['pako@2.2.0', { declared: '(MIT AND Zlib)' }],
   ['rgbcolor@1.0.1', { declared: 'MIT OR SEE LICENSE IN FEEL-FREE.md', selected: 'MIT' }],
 ]);
+// Dessins recopiés dans server/icons par scripts/generate-icon-library.mjs : leur version ne suit pas celle des paquets installés.
+const vendoredComponents = [{
+  name: 'lucide-react', version: '1.83.0', licenses: ['ISC', 'MIT'],
+  notice: { path: 'dist/licenses/lucide-react-1.83.0.txt', sha256: 'b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57' },
+}, {
+  name: '@tabler/icons', version: '3.52.0', licenses: ['MIT'],
+  notice: { path: 'dist/licenses/tabler-icons-3.52.0.txt', sha256: 'b740a1d46122672da62833e97f7e7c8a13fa85cbc7445b584b297cc00dde93db' },
+}];
 const [root] = JSON.parse(readFileSync(0, 'utf8'));
 const components = new Map();
+const packageUrl = (name, version) => `pkg:npm/${name.replace('@', '%40')}@${version}`;
+function checkNotice(name, version, notice) {
+  if (!existsSync(notice.path) || createHash('sha256')
+    .update(readFileSync(notice.path, 'utf8').replaceAll('\r\n', '\n')).digest('hex') !== notice.sha256) {
+    throw new Error(`Notice de licence absente ou différente : ${name}@${version}`);
+  }
+}
 function inventory(dependencies = {}) {
   for (const [name, packageRecord] of Object.entries(dependencies)) {
     const { version, path } = packageRecord;
     if (!path || !version) throw new Error(`Dépendance non résolue : ${name}`);
-    const reference = `pkg:npm/${name.replace('@', '%40')}@${version}`;
+    const reference = packageUrl(name, version);
     if (!components.has(reference)) {
       const { license } = JSON.parse(readFileSync(join(path, 'package.json'), 'utf8'));
       const reviewed = reviewedExpressions.get(`${name}@${version}`);
       const single = permittedLicenses.has(license);
       if (reviewed ? reviewed.declared !== license : !single) throw new Error(`Licence à examiner : ${name}@${version} (${license ?? 'absente'})`);
-      const notice = reviewed?.notice;
-      if (notice && (!existsSync(notice.path) || createHash('sha256')
-        .update(readFileSync(notice.path, 'utf8').replaceAll('\r\n', '\n')).digest('hex') !== notice.sha256)) {
-        throw new Error(`Notice de licence absente ou différente : ${name}@${version}`);
-      }
+      if (reviewed?.notice) checkNotice(name, version, reviewed.notice);
       components.set(reference, {
         type: 'library', name, version, purl: reference, 'bom-ref': reference,
         licenses: [single || reviewed?.selected ? { license: { id: reviewed?.selected ?? license } } : { expression: license }],
@@ -47,6 +58,14 @@ function files(directory) {
 }
 
 inventory(root.dependencies);
+for (const { name, version, licenses, notice } of vendoredComponents) {
+  const reference = packageUrl(name, version);
+  checkNotice(name, version, notice);
+  components.set(reference, {
+    type: 'library', name, version, purl: reference, 'bom-ref': reference, licenses: licenses.map(id => ({ license: { id } })),
+    properties: [{ name: 'monapp:vendored', value: 'server/icons' }],
+  });
+}
 const destination = '.local/build-record';
 mkdirSync(destination, { recursive: true });
 const bom = {

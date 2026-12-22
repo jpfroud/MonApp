@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { noteClusterInput } from '../../server/note-clusters.mjs';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 const capabilities = ['parentAreas', 'presentationOutline', 'presentationOutlineParagraphs', 'presentationOutlineFrames', 'parentAreaOutline'];
 const outlineHeaders = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1',
@@ -38,6 +38,8 @@ async function fixture(t) {
   for (const [user, role] of [[editor, 'editor'], [reader, 'viewer']]) {
     await status(call(owner, path + '/share', 'POST', { email: user.email, role }), 200);
   }
+  const animate = facilitator => designate(app.url, board.id, owner, editor, facilitator);
+  await animate(true);
   async function open(user, features = capabilities, pin = true) {
     const query = features.map(name => [name, '1']);
     if (pin) query.push(['account', user.id]);
@@ -82,7 +84,7 @@ async function fixture(t) {
   const update = (objectId, patch) => write({ kind: 'update', objectId, patch });
   const cluster = (body, action = '', user = editor) => call(user, path + '/note-clusters' + action, 'POST', body);
   const preview = async body => (await status(cluster(body, '/preview'), 200)).preview;
-  return { database, board, call, path, owner, reader, editor, open, scene, client, read, edit, add, annotate, update, write,
+  return { database, board, call, path, owner, reader, editor, animate, open, scene, client, read, edit, add, annotate, update, write,
     cluster, preview, input: intent(draftScope) };
 }
 
@@ -194,6 +196,20 @@ test('tokens bind the choice, all step kinds and their visibility, and recheck w
   await status(cluster(input, '/preview'), 409, 'frame_drop_private_workshop');
   await status(cluster(latest), 409, 'frame_drop_private_workshop');
   assert.equal((await f.scene()).revision, before.revision + 1);
+});
+
+test('grouping into the plan follows the facilitator role, grouping alone stays open to editors', async t => {
+  const f = await fixture(t);
+  const { addToOutline, ...plain } = f.input;
+  const ready = { ...f.input, previewToken: (await f.preview(f.input)).token };
+  const { revision, objects: before } = await f.scene();
+  await f.animate(false);
+  await status(f.cluster(f.input, '/preview'), 403, 'presentation_outline_facilitator_required');
+  await status(f.cluster(ready), 403, 'presentation_outline_facilitator_required');
+  const after = await f.scene();
+  assert.deepEqual([after.revision, after.objects], [revision, before]);
+  assert.deepEqual((await f.read()).steps, []);
+  await status(f.cluster({ ...plain, previewToken: (await f.preview(plain)).token }), 201);
 });
 
 test('an outline failure rolls back the frame, its roots, permits, receipt and notifications', async t => {
@@ -341,6 +357,7 @@ test('a classification change between preview and apply reserves the operation t
   const { boards } = await status(call(owner, '/api/boards/import-batch', 'POST',
     { spaceId: space.id, importId: randomUUID(), boards: [{ name: 'Plan', objects }] }), 201);
   const path = `/api/boards/${boards[0].id}`;
+  await status(call(owner, `${path}/facilitators/${editor.id}`, 'PUT', { facilitator: true }), 200);
   const command = (user, body, action = '/preview') => call(user, path + '/note-clusters' + action, 'POST', body);
   const input = intent((await status(call(editor, path), 200)).draftScope);
   const { preview } = await status(command(editor, input), 200);

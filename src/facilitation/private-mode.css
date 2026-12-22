@@ -1,3 +1,5 @@
+/* Texte à copier à la main quand le navigateur refuse la copie. */
+.private-bar textarea { width: 0; min-width: 100%; max-height: 30vh; box-sizing: border-box; padding: 8px 10px; border: 0; border-radius: 9px; background: #f0fafb; color: var(--graphite, #263440); font: inherit; resize: vertical; }
 .private-notes { position: absolute; top: 0; left: 0; }
 
 .private-outline {

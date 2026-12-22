@@ -35,11 +35,12 @@ export const eventTypes = new Set([
   'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
   'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',
   'space.created', 'space.member.role_changed', 'space.group.role_changed', 'space.classification.default_changed',
-  'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.version.renamed', 'board.version.deleted', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.moved',
+  'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.version.renamed', 'board.version.deleted', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.content_saved', 'board.moved',
   'board.details_changed', 'board.start_view_changed', 'board.retention_hold.placed', 'board.retention_hold.released',
   'board.replay.published', 'board.replay.revoked',
   'board.read_grant.created', 'board.read_grant.revoked',
   'board.ownership.transferred', 'board.invite.created', 'board.invite.redeemed', 'board.invite.cancelled', 'board.member.role_changed', 'board.group.role_changed',
+  'board.facilitator.added', 'board.facilitator.removed', 'board.voting.deleted',
 ]);
 const roles = new Set(['owner', 'member', 'editor', 'commenter', 'viewer', null]);
 const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);

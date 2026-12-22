@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { chooseLibraryImport, openBoardMenu, registerByApi } from './support.mjs';
-import { chooseAccountCommand, chooseOrganization, openRoom, showHome } from './home-support.mjs';
+import { chooseAccountCommand, chooseOrganization, openRoom, showHome, spaceButton } from './home-support.mjs';
 
 // Sous WebKit, `route` ne voit pas les demandes d’une page suivie par le service worker.
 test.use({ serviceWorkers: 'block' });
@@ -187,4 +187,16 @@ test('home fits 390 px and its navigation opens over the page', async ({ page })
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await chooseLibraryImport(page, 'Mermaid');
   await expect(page.getByRole('dialog', { name: 'Importer un diagramme Mermaid' })).toBeVisible();
+});
+
+test('creating the first space leaves the keyboard on the next step', async ({ page }) => {
+  await registerByApi(page, 'Iris Salons');
+  await page.goto('/');
+  await showHome(page, 'Salons');
+  const next = button(page.getByRole('main'), 'Nouveau salon');
+  await next.click();
+  await page.getByLabel('Nom de l’organisation').fill('Atelier Nord');
+  await page.keyboard.press('Enter');
+  await expect(spaceButton(page, 'Atelier Nord')).toBeVisible();
+  await expect(next).toBeFocused();
 });

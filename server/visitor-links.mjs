@@ -339,7 +339,7 @@ function readStickyGeometryReceipt(patch) {
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
   iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, requireReceiptTarget, organizationPolicy, requireCurrentSession,
-  visitorComments, requireCommentTarget, allowPen = () => false, contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], now = Date.now }) {
+  visitorComments, requireCommentTarget, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -478,7 +478,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const stickyStroke = Boolean(historyV13StylesEnabled && history?.stickyStroke && supportsStickyStrokeWrite);
     const stickyStrokeWidth = Boolean(historyV13StylesEnabled && history?.stickyStrokeWidth && supportsStickyStrokeWidthWrite);
     const stickyShape = Boolean(historyV13StylesEnabled && history?.stickyShape && supportsStickyShapeWrite);
+    const hidden = history ? hiddenTools(id) : [];
     const contribution = history ? { writable, noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
+      ...(hidden.length && { hiddenTools: hidden }),
       ...(stickyTags && { stickyTags: true }), ...(stickyStroke && { stickyStroke: true }), ...(stickyStrokeWidth && { stickyStrokeWidth: true }), ...(stickyShape && { stickyShape: true }),
       ...(supportsRoundNotes && { roundNotes: true }),
       ...(writable && session.note_comments && { noteComments: true }),
@@ -566,6 +568,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           if (object.fromId) removalReferences.add(object.fromId);
           if (object.toId) removalReferences.add(object.toId);
           if (object.prototypeTargetId) removalReferences.add(object.prototypeTargetId);
+          for (const id of canonical.gridArea?.noteIds ?? []) removalReferences.add(id);
           const branch = object.prototypeBranch;
           if (branch) {
             for (const id of [branch.checkboxId, branch.andCheckboxId, branch.checkedTargetId, branch.uncheckedTargetId]) {

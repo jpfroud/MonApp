@@ -5,6 +5,8 @@ export type GrantedRole = Exclude<Role, 'owner'>;
 export const roleNames: Record<Role, string> = { owner: 'Propriétaire', editor: 'Éditeur', commenter: 'Commentateur', viewer: 'Lecteur' };
 export const roleRights: Record<GrantedRole, string> = { editor: 'Peut modifier', commenter: 'Peut commenter', viewer: 'Peut voir' };
 export const grantedRoles = Object.keys(roleRights) as GrantedRole[];
+/** Un animateur est un éditeur que le propriétaire a désigné. */
+export type AccessRight = GrantedRole | 'facilitator';
 
 /** Droit accordé à la personne elle-même ; absent quand elle ne tient son accès que d’un salon ou d’un groupe. */
 export function directRole(member: Member): GrantedRole | null {

@@ -35,6 +35,7 @@ import { acceptsVote } from '../server/voting-objects.mjs';
 import { useVoting } from './facilitation/use-voting';
 import { visitorVoting } from './facilitation/voting-api';
 import PrivateNotice from './facilitation/PrivateNotice';
+import { canvasToolAllowed, noHiddenTool, type HiddenTools } from './facilitation/participant-limits';
 import VotingBar from './facilitation/VotingBar';
 import './visitor-board.css';
 
@@ -602,6 +603,11 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     if (contributionLink) setTool('select');
   }, [contributionLink]);
 
+  const hiddenTools = snapshot?.contribution?.hiddenTools ?? noHiddenTool;
+  const offers = (id: HiddenTools[number]) => !hiddenTools.includes(id);
+  useEffect(() => {
+    setTool(current => canvasToolAllowed(hiddenTools, current) ? current : 'select');
+  }, [hiddenTools]);
   useEffect(() => {
     setTool(current => (current === 'text' && !notes.freeTextAvailable
       || (current === 'rect' || current === 'ellipse') && !notes.basicShapesAvailable
@@ -872,7 +878,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       || !(event.target instanceof HTMLCanvasElement) || !event.target.classList.contains('monapp-canvas__surface')) return;
     const key = event.key.toLowerCase();
     if (!event.ctrlKey && !event.metaKey) {
-      if (key === 'l' && !event.shiftKey && connectorEpoch) {
+      if (key === 'l' && !event.shiftKey && connectorEpoch && offers('shapes')) {
         event.preventDefault();
         setTool('connector');
       }
@@ -967,7 +973,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         <Canvas objects={visibleObjects} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} background={snapshot.board.background} tagColors={tagColors}
           richTextFormats={richTextFormats} richTextScope={richTextScope} richTextLists={Boolean(richTextScope)}
           beginRichText={notes.beginRichText}
-          appendSticky={snapshot.contribution?.noteRichText && !commentTarget && !openedObject
+          appendSticky={snapshot.contribution?.noteRichText && offers('sticky') && !commentTarget && !openedObject
             ? (id, value, signal, observed) => selectedIds.length === 1 && selectedIds[0] === id
               ? notes.appendSticky(id, value, signal, observed) : undefined
             : undefined}
@@ -995,6 +1001,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           wheelMode="auto" touchPans={compactBoard} shape={canvasTool === 'rect' ? 'rectangle' : undefined}
           brushPresets={defaultBrushPresets} cameraCommand={cameraCommand} showCursors={false} showMinimap={minimap}
           onSelection={setSelectedIds} onToolChange={next => {
+            if (!canvasToolAllowed(hiddenTools, next)) return;
             if (next === 'hand' || next === 'select' || next === 'sticky' && notes.writable
               || next === 'text' && notes.writable && notes.freeTextWritable
               || next === 'connector' && connectorEpoch
@@ -1018,11 +1025,11 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               aria-pressed={tool === 'hand'} onClick={() => setTool('hand')}>
               <Hand className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Main</span>
             </button>
-            <button type="button" className="button button-secondary" aria-label="Post-it" title="Post-it (N)" aria-keyshortcuts="N" aria-pressed={tool === 'sticky'}
+            {offers('sticky') && <button type="button" className="button button-secondary" aria-label="Post-it" title="Post-it (N)" aria-keyshortcuts="N" aria-pressed={tool === 'sticky'}
               disabled={!notes.writable} onClick={() => setTool('sticky')}>
               <StickyNote className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Post-it</span>
-            </button>
-            {notes.freeTextAvailable && <button type="button" className="button button-secondary" aria-label="Texte" title="Texte"
+            </button>}
+            {notes.freeTextAvailable && offers('text') && <button type="button" className="button button-secondary" aria-label="Texte" title="Texte"
               aria-pressed={tool === 'text'} disabled={!notes.writable || !notes.freeTextWritable} onClick={() => setTool('text')}>
               <Type className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Texte</span>
             </button>}
@@ -1030,7 +1037,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               aria-pressed={tool === 'pen'} disabled={!penEpoch} onClick={() => { setTool('pen'); focusCanvas(); }}>
               <Pen className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Stylo</span>
             </button>}
-            {notes.basicShapesAvailable && <div className="visitor-shapes-control">
+            {notes.basicShapesAvailable && offers('shapes') && <div className="visitor-shapes-control">
               {shapeTool === 'rect' ? <RectangleHorizontal aria-hidden="true" size={16}/> : shapeTool === 'ellipse'
                 ? <Circle aria-hidden="true" size={16}/> : <Shapes aria-hidden="true" size={16}/>}
               <select className="button button-secondary visitor-shapes-picker" aria-label="Formes"
@@ -1045,7 +1052,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
                 <option value="ellipse">Ellipse</option>
               </select>
             </div>}
-            {notes.connectorsAvailable && <>
+            {notes.connectorsAvailable && offers('shapes') && <>
               <button type="button" className="button button-secondary" aria-label="Connecteur" aria-pressed={tool === 'connector'}
                 aria-keyshortcuts="L" title="Connecteur (L)" disabled={!connectorEpoch}
                 onClick={() => { setTool('connector'); focusCanvas(); }}>

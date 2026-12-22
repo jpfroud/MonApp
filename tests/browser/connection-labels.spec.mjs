@@ -71,6 +71,8 @@ test('a connection label edits on the canvas, follows its linked ends and remain
       const query = reader.getByRole('searchbox', { name: 'Rechercher un objet' });
       await query.fill('controle requis');
       await query.press('Enter');
+      await expect(reader.getByRole('navigation', { name: 'Résultats de recherche', exact: true })).toContainText('Résultat 1 sur 1');
+      await showObjectProperties(reader);
     };
     await find();
     const properties = reader.getByRole('complementary', { name: 'Propriétés' });

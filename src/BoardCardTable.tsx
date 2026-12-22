@@ -3,6 +3,7 @@ import { cardFields, cardPriorityLabels, cardStatuses, cardStatusLabels, type Ca
 import { isPlanningCard } from './card-mirrors';
 import { cardTableCsv, cardTablePage, cardTableTitle, projectCardTable, type CardTableOptions, type CardTableStats } from './card-table';
 import { downloadFile } from './board-files';
+import { workshopToolUnavailable } from './facilitation/participant-limits';
 import { CardAssigneePicker } from './Kanban';
 import type { BoardObject, Member } from './model';
 import './card-table.css';
@@ -19,7 +20,8 @@ interface CardTableProps {
   members: Member[];
   canEdit: boolean;
   canReplicateContent?: boolean;
-  addCard: (name: string) => string | null;
+  /** Absent quand l’animation a retiré les cartes. */
+  addCard?: (name: string) => string | null;
   openCard: (id: string) => void;
   update: (id: string, edit: CardTableEdit, completion: CellCompletion) => boolean;
   assign: (id: string, userId: string | null, completion: CellCompletion) => boolean;
@@ -133,7 +135,7 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
   function create(event: FormEvent) {
     event.preventDefault();
     const name = createTitle?.trim();
-    if (!name || !canEdit) return;
+    if (!name || !canEdit || !addCard) return;
     if (!addCard(name)) { setFailure('La carte n’a pas pu être créée.'); return; }
     setCreateTitle(null);
     changeOptions({ query: '', status: '' });
@@ -212,13 +214,14 @@ export default function BoardCardTable({ boardName, initialCardId, objects, memb
         <option value="none">Aucun groupe</option><option value="status">État</option><option value="priority">Priorité</option>
       </select></label>
       <button type="button" className="button button-secondary" disabled={!canReplicateContent || !projection.cards.length} onClick={exportCsv}>Exporter les cartes en CSV</button>
-      {canEdit && createTitle === null && <button type="button" className="button button-primary" disabled={dirty || pending}
+      {canEdit && addCard && createTitle === null && <button type="button" className="button button-primary" disabled={dirty || pending}
         onClick={() => { setCreateTitle(''); setFailure(''); }}>Ajouter une carte</button>}
     </div>
     {canEdit && createTitle !== null && <form className="card-table-controls card-table-form" onSubmit={create}>
       <label>Titre de la nouvelle carte<input value={createTitle} autoFocus maxLength={200} onChange={event => setCreateTitle(event.currentTarget.value)}/></label>
       <button type="button" className="button button-secondary" onClick={() => setCreateTitle(null)}>Annuler</button>
-      <button type="submit" className="button button-primary" disabled={!createTitle.trim()}>Créer la carte</button>
+      <button type="submit" className="button button-primary" disabled={!createTitle.trim() || !addCard}>Créer la carte</button>
+      {!addCard && <p className="field-hint" role="status">{workshopToolUnavailable}</p>}
     </form>}
     {projection.cards.length ? <>
       <div className="card-table-scroll">

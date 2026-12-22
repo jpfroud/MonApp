@@ -53,6 +53,13 @@ export async function account(url, name, { headers } = {}) {
   return { ...response.data.user, cookie: response.cookie };
 }
 
+/** Le propriétaire donne le rôle d’animateur à une personne qui modifie déjà le tableau, ou le lui retire. */
+export async function designate(url, boardId, owner, person, facilitator = true) {
+  const { status, data } = await request(url, `/api/boards/${encodeURIComponent(boardId)}/facilitators/${encodeURIComponent(person.id)}`, {
+    cookie: owner.cookie, method: 'PUT', headers: { 'X-MonApp-Account': owner.id }, body: { facilitator } });
+  if (status !== 200) throw new Error(`Rôle d’animateur non enregistré : ${status} ${data?.code}`);
+}
+
 export function connectBoard(url, boardId, cookie, query = [], headers = {}) {
   const endpoint = new URL(`${url.replace(/^http/, 'ws')}/api/boards/${boardId}/live`);
   for (const [name, value] of query) endpoint.searchParams.append(name, value);
@@ -72,26 +79,32 @@ export function connectBoard(url, boardId, cookie, query = [], headers = {}) {
   });
   const open = once(socket, 'open');
   socket.on('error', () => {});
+  /** Prochain message reçu après cet appel. */
+  const fresh = (predicate, timeout = 4000) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      events.off('message', receive);
+      reject(new Error('WebSocket message timed out'));
+    }, timeout);
+    function receive(message) {
+      if (!predicate(message)) return;
+      clearTimeout(timer);
+      events.off('message', receive);
+      resolve(message);
+    }
+    events.on('message', receive);
+  });
   return {
     socket,
     open,
+    fresh,
     send(message) { socket.send(JSON.stringify(message)); },
-    async next(predicate, timeout = 4000) {
-      const existing = inbox.find(predicate);
-      if (existing) return existing;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          events.off('message', receive);
-          reject(new Error('WebSocket message timed out'));
-        }, timeout);
-        function receive(message) {
-          if (!predicate(message)) return;
-          clearTimeout(timer);
-          events.off('message', receive);
-          resolve(message);
-        }
-        events.on('message', receive);
-      });
+    /** Un message déjà reçu convient : deux refus de suite se distinguent avec `answer`. */
+    async next(predicate, timeout) { return inbox.find(predicate) ?? fresh(predicate, timeout); },
+    /** Envoie une commande et attend sa réponse, un refus par défaut. */
+    answer(message, predicate = ({ type }) => type === 'error') {
+      const reply = fresh(predicate);
+      socket.send(JSON.stringify(message));
+      return reply;
     },
     async close() {
       if (socket.readyState === WebSocket.CLOSED) return;

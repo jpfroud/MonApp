@@ -3,6 +3,7 @@ import CardDependencyEditor from './CardDependencyEditor';
 import { isCardDependency, type CardDependency, type ChangeDependency } from './card-dependencies';
 import { cardDates, cardFields, cardStatuses, cardStatusLabels, type CardDates, type CardStatus } from './card-fields';
 import { isPlanningCard } from './card-mirrors';
+import { workshopToolUnavailable } from './facilitation/participant-limits';
 import type { BoardObject } from './model';
 import TimelineMilestones, { TimelineMilestoneRail, useTimelineMilestoneState } from './TimelineMilestones';
 import { buildTimeline, calendarDate, formatTimelineDate, parseCalendarDay, shiftTimelineRange, timelineCardRange, timelineWindow, type TimelineRange, type TimelineRow, type TimelineScale } from './timeline';
@@ -31,7 +32,8 @@ interface BarDrag {
 interface TimelineProps {
   objects: BoardObject[];
   canEdit: boolean;
-  addCard: (name: string) => string | null;
+  /** Absent quand l’animation a retiré les cartes. */
+  addCard?: (name: string) => string | null;
   openCard: (id: string) => void;
   update: (id: string, dates: CardDates, expected: CardDates, completion: { accept: () => void; reject: () => void }) => boolean;
   changeDependency: ChangeDependency;
@@ -227,7 +229,7 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
   function create(event: FormEvent) {
     event.preventDefault();
     const name = newCard?.trim();
-    if (!name || !canEdit) return;
+    if (!name || !canEdit || !addCard) return;
     const id = addCard(name);
     if (!id) { setFailure('La carte n’a pas pu être ajoutée.'); return; }
     const dates = cardDates({});
@@ -261,12 +263,13 @@ export default function BoardTimeline({ objects, canEdit, addCard, openCard, upd
       <label>État<select value={status} onChange={event => changeFilter(query, event.currentTarget.value as CardStatus | '')}>
         <option value="">Tous les états</option>{cardStatuses.map(value => <option key={value} value={value}>{cardStatusLabels[value]}</option>)}
       </select></label>
-      {canEdit && newCard === null && <button type="button" className="button button-secondary" disabled={dirty || pending !== null} onClick={() => { setFailure(''); setNewCard(''); }}>Ajouter une carte</button>}
+      {canEdit && addCard && newCard === null && <button type="button" className="button button-secondary" disabled={dirty || pending !== null} onClick={() => { setFailure(''); setNewCard(''); }}>Ajouter une carte</button>}
     </div>
     {newCard !== null && canEdit && <form className="timeline-filters timeline-create" onSubmit={create}>
       <label>Titre de la carte<input autoFocus value={newCard} maxLength={200} onChange={event => setNewCard(event.currentTarget.value)}/></label>
       <button type="button" className="button button-secondary" onClick={() => setNewCard(null)}>Annuler</button>
-      <button type="submit" className="button button-primary" disabled={!newCard.trim()}>Créer la carte</button>
+      <button type="submit" className="button button-primary" disabled={!newCard.trim() || !addCard}>Créer la carte</button>
+      {!addCard && <p className="field-hint" role="status">{workshopToolUnavailable}</p>}
     </form>}
     <div className="timeline-summary">
       <p className="timeline-period" aria-live="polite">{dateLabel(windowRange)}{layout.outsideCount ? ` · ${layout.outsideCount} ${layout.outsideCount === 1 ? 'carte hors période' : 'cartes hors période'}` : ''}</p>

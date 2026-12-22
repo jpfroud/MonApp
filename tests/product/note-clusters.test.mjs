@@ -5,7 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { noteClusterInput, noteClusterLayoutDigest } from '../../server/note-clusters.mjs';
 import { createStore } from '../../server/store.mjs';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 const sticky = (id, x, extra = {}) => ({ id, type: 'sticky', x, y: 75, w: 150, h: 100, text: id, ...extra });
 const first = sticky('first-note', 90, { color: '#fff1a5', tags: ['Atelier'] });
@@ -74,7 +74,7 @@ async function fixture(t, objects = [first, second, outside]) {
       } };
   }
 
-  return { owner, editor, reader, boardId, database, snapshot, cluster, open,
+  return { owner, editor, reader, boardId, database, snapshot, cluster, open, animate: person => designate(app.url, boardId, owner, person),
     call(user, subpath, options) { return request(app.url, path + subpath, { cookie: user.cookie, ...options }); },
     async restart() { await close(); app = await start(); } };
 }
@@ -657,6 +657,7 @@ test('undo preserves a parent area another editor omitted from the presentation'
 
 test('undo of a newly created area waits for removal of its outline pin', async t => {
   const f = await fixture(t);
+  await f.animate(f.editor);
   const { draftScope } = await f.open(f.editor);
   const input = areaIntent(draftScope, [first, second]);
   const { frame, token } = await preview(f, input);

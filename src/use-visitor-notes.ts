@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { CanvasNoteGeneration, CanvasNoteGeometry, CanvasNoteObservation, CanvasNoteResizeObservation, CanvasNoteResizeTarget } from './Canvas';
 import { canonicalFillColor, objectBodyFill, textStyle } from './canvas-object-style';
+import { workshopToolUnavailable } from './facilitation/participant-limits';
 import { isGridArea } from './grid-area';
 import { coveredView, underCover, underCoverNotice } from './outline/covers';
 import { nextStickyX, stickyFormatPatch, type StickyFormat } from './sticky-appearance';
@@ -274,6 +275,7 @@ function latestPendingConnectorLabel(entries: Pending[]) {
 
 function noticeFor(error: VisitorRequestError, objectType?: VisitorObjectType) {
   if (error.code === 'visitor_private_workshop') return 'La contribution reprend à la fin de l’atelier privé.';
+  if (error.code === 'workshop_tool_restricted') return workshopToolUnavailable;
   if (objectType === 'text') {
     if (error.code === 'visitor_free_text_style_unavailable') return 'Le réglage du texte reprend à la fin des sous-groupes.';
     if (error.code === 'object_locked') return 'Cette zone de texte est verrouillée.';

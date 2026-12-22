@@ -28,7 +28,7 @@ Un clic ouvre un panneau blanc à côté de la barre, avec titre, courte descrip
 - **Post-it** : onglets carré, rectangle, rond ; grille de couleurs. Un double-clic sur le canevas crée une note qui reprend la couleur et la forme des notes voisines.
 - **Texte** : titre, paragraphe (largeur fixe, hauteur selon le contenu), commentaire.
 - **Formes** : recherche, sections repliables (connecteurs, formes, organigramme, bulles, icônes de nuage), réglage « points de connexion » en bas.
-- **Icônes** : recherche et grille. **Images** : recherche, onglets, dépôt et collage.
+- **Icônes** : recherche par mot-clé et grille, avec des icônes courantes avant toute recherche. Un clic ajoute l’icône, un glisser la place ; taille, couleur et place se règlent ensuite ([aide](https://support.mural.co/s/article/add-icons), [leçon](https://learning.mural.co/lessons/work-visually-with-icons)). **Images** : recherche, onglets, dépôt et collage.
 - **Tableaux et zones** : tableau, zone libre, zone en grille. Le titre d’une zone se tape tout de suite.
 - **Bibliothèque de contenu** : recherche, vignettes ; on y enregistre par clic droit › Ajouter à.
 

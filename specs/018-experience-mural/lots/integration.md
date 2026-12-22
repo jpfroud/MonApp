@@ -23,6 +23,8 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | `fdab2022` | 1 273 · 1 | 1 239 · 11 | 1 233 · 17 |
 | `b864f213` | 1 274 · 0 | 1 239 · 11 | 1 231 · 19 |
 | `e076df06` | 1 299 · 0 | 1 265 · 10 | 1 259 · 16 |
+| `3dc1210b` | 1 350 · 13 | 1 319 · 20 | 1 315 · 24 |
+| `12f3ffc8` | 1 397 · 5 | 1 376 · 2 | 1 375 · 3 |
 
 ## Causes établies
 
@@ -45,15 +47,47 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 - **`breakout-frame-copies:141`, Firefox, défaut du test** : il comptait les messages envoyés avant que Firefox ne les signale. Même cause que `table-independent-duplicate:299`.
 - **`external-board-paste:599`, Chromium et Firefox, défaut de Canevif sous Linux** : relâcher le bouton du milieu après avoir déplacé la vue collait sur le tableau le dernier texte sélectionné, d’où qu’il vienne. En CI, c’était le mot « Zone » d’un parcours précédent ; joué seul, le parcours passait. Le défaut datait de la première version du dépôt. Corrigé dans `App.tsx`, à côté de l’écoute du collage, avec un test qui échoue sans la correction sous Chromium et Firefox. Windows et macOS n’ont pas ce collage.
 - **Parcours du lot 20** : une lettre s’écrit dans l’objet sélectionné, et « Post-it » écrit la note tout de suite au téléphone. Treize parcours attendaient l’ancien comportement ; le lot 20 les adapte sans toucher à leurs vérifications.
+- **`canvas-shape-proportions:7`, tous moteurs, test à suivre** : il attendait que Canevif refuse une touche tant que l’écran n’a pas affiché la réponse du serveur. Depuis `b7136c42` (lot 04), la touche part de la taille confirmée et rien n’est perdu. Le test vérifie maintenant cette taille et l’écriture unique. Le refus reste vérifié dans le seul cas où il vaut encore : le changement d’une autre personne n’est pas affiché.
+- **`sticky-palette:255`, Chromium, défaut de Canevif** : après « Annuler » d’une note créée dans une zone en grille, la lettre suivante s’écrivait dans la note qui disparaît. Corrigé par la refonte des grilles du lot 33 (`f19366c8`). Le test retient maintenant la réponse du serveur ; il échoue 2 fois sur 2 sur l’ancien chemin.
+- **`canvas-rich-text:542`, Firefox, test à suivre** : le double-clic choisit maintenant le mot visé (lot 20). Le test resélectionnait ce même mot par script, dans le même instant : le navigateur ne signalait aucun changement et « Souligner » ne valait que pour la lettre suivante. Aucun geste ne produit cette suite. Le curseur bouge maintenant avant la sélection.
+- **`private-workshop:267` et `:411`, Chromium en CI, défaut de Canevif et du test** : la CI joue Chromium avec le « headless shell », qui refuse la copie par script sans autorisation ; nos essais locaux emploient le Chrome complet, qui l’accepte. Le test ne donnait plus cette autorisation. Mais Canevif taisait ce refus, et « Fermer » jetait alors le seul exemplaire du texte. Il montre maintenant le texte, déjà sélectionné. `Ctrl+C` sur un post-it privé dit aussi ce refus. Les deux cas sont testés.
+- **`visitor-note-removal:337`, Chromium en CI, défaut de Canevif** : le champ de frappe reprenait le curseur au panneau « Dimensions du post-it » qui venait de s’ouvrir. Corrigé dans `7733f9c4`. Le test force l’ordre fautif et échoue sans la correction sous les trois moteurs.
+- **`zone-palette:59`, WebKit, test à suivre** : la zone créée est sélectionnée, donc « f » s’écrit dans son titre (lot 20). Le test ne passait que si la sélection tardait ; il la quitte maintenant par Échap.
+- **`tag-colors-network:146`, WebKit, intermittent** : 1 échec sur 10 ici. Corrigé par le lot 13 (`08c13c23`) : 28 réussites sur 28 ensuite.
+- **`canvas-shape-proportions:133`, Chromium en CI, défaut du test** (écrit ici) : il retenait les images de la page, et une image demandée juste avant la fin était perdue. La page n’affichait alors plus rien. Reproduit 2 fois sur 2 avec une image lente de 300 ms ; aucune image ne se perd plus.
+- **`shape-rotation:89` et `sticky-clear:164`, Chromium, tests à suivre** : la bibliothèque du lot 19 ajoute un bouton en bas de la barre d’outils, où le premier test cliquait dans le vide, et une entrée dans « Ajouter à », dont le second attendait la disparition. Il suit maintenant « Nouvelle zone », dans ce même sous-menu.
 - **`private-workshop:508`, Chromium, vu une fois ici** sous une charge de 22 sur 4 cœurs, jamais en CI. Non repris.
+- **`canvas-context-menu` « Alt drag places copies », Firefox, environ une fois sur vingt, défaut du test** : même cause que `table-independent-duplicate:299`, corrigé de la même façon.
 - **`table-independent-duplicate:299`, Firefox, vu une fois** : la trace montre que le test compte les messages envoyés 8 ms après le relâchement, avant que Firefox ne les signale. Correction essayée et transmise au lot 04. 133 autres lignes des parcours comptent ainsi ; seules celles qui échouent sont à reprendre.
 
-`e076df06` est la première passe avec les lots 08 (première partie) et 15 et les exports. Ses 19 échecs distincts sont tous connus et corrigés, ici ou au lot 04. `fdab2022` et `b864f213` ne changent que la documentation : leurs passes rejouent le code de `f71e6d64`, et leurs échecs sont tous dans la liste ci-dessus ou corrigés par le lot 04. `f6971f29`, de même, rejoue le code de `42681b1f`. `eraser:16`, `facilitator-lock-batches:507` et `sticky-tag-manager:7` y passent sous Chromium : ils sont donc intermittents.
+`3dc1210b` est la première passe avec les lots 08, 16 et 20 : sous Chromium, douze tests attendaient l’ancien comportement du post-it et un révélait le collage au bouton du milieu. `e076df06` est la première passe avec les lots 08 (première partie) et 15 et les exports. Ses 19 échecs distincts sont tous connus et corrigés, ici ou au lot 04. `fdab2022` et `b864f213` ne changent que la documentation : leurs passes rejouent le code de `f71e6d64`, et leurs échecs sont tous dans la liste ci-dessus ou corrigés par le lot 04. `f6971f29`, de même, rejoue le code de `42681b1f`. `eraser:16`, `facilitator-lock-batches:507` et `sticky-tag-manager:7` y passent sous Chromium : ils sont donc intermittents.
 
 **Pour le lot « latence »** (commande refusée ou ignorée tant que la réponse précédente n’est pas traitée) :
 
 - `facilitator-lock-batches:507` : la page refuse le niveau de verrou suivant, et le dit. Depuis `7b23d29d`, le parcours attend que « Annuler » soit disponible ; l’application, elle, n’a pas changé.
 - `frame-appearance:151` : l’annulation ne rend pas la couleur de l’autre membre. Vu en CI seulement ; `7b23d29d` retient les réglages demandés trop tôt dans la barre d’objet. À confirmer sur plusieurs passes.
+
+**Reçu du lot 04 à la fin de son travail** :
+
+- « Vider le contenu » refusé juste après le déplacement d’un post-it : confié au lot 24, avec la cause et la piste du lot 04.
+- Focus encore rendu à l’image suivante : rien à corriger dans `StickyReactionPicker`, qui ne reprend le focus que si personne ne l’a pris. Dans « Zone parente » (`FrameParentControl`), l’intervalle est d’une image et aucun cas n’a été reproduit : laissé tel quel.
+- « Écouter le son » du minuteur reste muet sans rien dire quand l’appareil n’a pas de sortie audio. À reprendre avec le lot 30, qui complète l’animation.
+- `area-content:404` (WebKit, 600 objets sans saccade, seuil 100 ms) dépend de la charge de la machine : 131 ms avec quatre suites à la fois, 33 à 42 ms seul. Le seuil ne bouge pas.
+
+## Reprise
+
+Travail en cours le 22 décembre à 23 h 25 UTC : choisir le commit de la prochaine préversion. Il lui faut Chromium et tous les contrôles hors navigateur verts.
+
+| Échec ouvert | Confié à | État |
+|---|---|---|
+| « Vider le contenu » refusé après un déplacement | Lot 24 | Cause et piste transmises |
+
+Corrigés, à confirmer en CI : `canvas-shape-proportions:7` et `:133`, `canvas-rich-text:542`, `zone-palette:59`, `private-workshop:267` et `:411`, `shape-rotation:89`, `sticky-clear:164`, `tag-colors-network:146`, `visitor-note-removal:337`, `sticky-palette:255`.
+
+Prochaines actions :
+
+1. Relever la passe du dernier commit. Vert sous Chromium : lancer `product.yml` à la main sur la branche, pour qu’aucun push ne remplace cette passe, puis donner le commit au pilotage.
+2. Adopter dans `scripts/agent/playwright.config.mjs` le Chromium « headless shell » du conteneur (`/opt/pw-browsers/chromium_headless_shell-…`), une fois la suite entière verte avec lui : deux des échecs de `12f3ffc8` n’étaient visibles qu’avec lui.
 
 ## Décisions prises en autonomie
 
@@ -69,6 +103,7 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | Connexion inactive | 310 s, constante ; `headersTimeout` laissé à 60 s, alors que la consigne le voulait au-dessus | Un réglage d’environnement ; monter aussi `headersTimeout` et `requestTimeout` | Node 24 compte `headersTimeout` depuis le début de la requête, ce qui est mesuré : le monter n’évite aucun 502 et laisserait cinq minutes, au lieu d’une, à un client qui envoie ses en-têtes au compte-gouttes. Node refuse d’ailleurs une valeur supérieure à `requestTimeout`. Pour revenir : `server.keepAliveTimeout` dans `server/index.mjs` |
 | Arrêt du serveur | Fermer les connexions sans requête complète une fois les réponses en cours terminées | Ne rien changer | Une seule connexion muette retenait l’arrêt 28 s, puis le processus sortait en erreur. Défaut antérieur, trouvé en vérifiant l’arrêt |
 | Bouton du milieu | Il déplace la vue et ne colle jamais, sauf dans un champ de texte | Garder le collage pour un clic sans déplacement, comme certains logiciels sous Linux | Canevif colle au centre de la vue, pas sous le pointeur : l’objet apparaissait loin du clic. Pour revenir : retirer `keepSelectedText` de `App.tsx` |
+| Copie refusée dans le mode privé | Montrer le texte, sélectionné, sous le message | Un avis seul | Un avis seul ne rend pas le texte, qui n’existe plus ailleurs. Pour revenir : `UnsavedBar` dans `PrivateBar.tsx` |
 | Passe `f241023e` annulée | À la main, une seule fois | La laisser finir | Elle était la mienne et portait la même application que `f71e6d64` et `fdab2022`, déjà relevées. La première passe avec le code des autres lots a commencé une demi-heure plus tôt |
 | Relevé de CI | Script versionné, `scripts/agent/ci-report.mjs` | Le garder hors du dépôt | La session d’intégration suivante en aura besoin |
 

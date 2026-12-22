@@ -139,7 +139,7 @@ const outlineObjectChanged = () => new RequestError(409, 'presentation_outline_o
 const outlineChanged = () => new RequestError(409, 'presentation_outline_changed',
   'Le plan de présentation a changé. Relisez-le avant de réessayer.');
 
-export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, replicationRestricted, privateRoundActive, linkedCopy }) {
+export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, canFacilitate, replicationRestricted, privateRoundActive, linkedCopy }) {
   const currentSteps = db.prepare(`
     -- Preserve the pinned type while its object is converted. Only a matching type can expose the step.
     SELECT item.id, item.created_revision AS generation, NULLIF(${stepType}, 'sticky') AS kind,
@@ -210,6 +210,9 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
 
   function writeBoard(boardId, userId, draftScope, principal, breakoutActive) {
     const board = requireWriteBoard(boardId, userId, draftScope, principal);
+    if (!canFacilitate(board, userId)) {
+      throw new RequestError(403, 'presentation_outline_facilitator_required', 'Seules les personnes qui animent le tableau modifient le plan de présentation.');
+    }
     requireAvailable(boardId, breakoutActive);
     if (replicationRestricted(board)) {
       throw new RequestError(403, 'presentation_outline_replication_restricted', 'La classification réserve la modification du plan au propriétaire.');
