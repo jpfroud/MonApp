@@ -76,7 +76,7 @@ export function useCollection<T>(path: string | null, key: string, accountId: st
   return { items: current?.items ?? null, error: current?.error ?? '', denied: current?.denied ?? false, code: current?.code, refresh, update };
 }
 
-type RoomReading = { rooms: ReadonlyMap<string, readonly RoomRecord[]>; error: string };
+type RoomReading = { rooms: ReadonlyMap<string, readonly RoomRecord[]>; errors: ReadonlyMap<string, string> };
 
 /** Organisations du compte et salons accessibles dans chacune. */
 export function useWorkspaces(accountId: string) {
@@ -99,7 +99,7 @@ export function useWorkspaces(accountId: string) {
       if (read.signal.aborted) return;
       setReading(previous => {
         const rooms = new Map<string, readonly RoomRecord[]>();
-        let error = '';
+        const errors = new Map<string, string>();
         results.forEach((result, index) => {
           const id = ids[index];
           if (result.status === 'fulfilled' && Array.isArray(result.value.spaces)) { rooms.set(id, result.value.spaces); return; }
@@ -107,9 +107,9 @@ export function useWorkspaces(accountId: string) {
           // Un accès retiré vide la liste ; une panne garde la dernière connue.
           if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) return;
           rooms.set(id, previous?.rooms.get(id) ?? []);
-          error = failure instanceof ApiError ? failure.message : 'Certains salons n’ont pas pu être chargés.';
+          errors.set(id, failure instanceof ApiError ? failure.message : 'Certains salons n’ont pas pu être chargés.');
         });
-        return { rooms, error };
+        return { rooms, errors };
       });
     });
   }, [accountId, signature]);
@@ -129,11 +129,13 @@ export function useWorkspaces(accountId: string) {
     setReading(previous => {
       const next = new Map(previous?.rooms);
       next.set(room.organizationId, [...(next.get(room.organizationId) ?? []).filter(item => item.id !== room.id), room]);
-      return { rooms: next, error: '' };
+      return { rooms: next, errors: new Map() };
     });
     refreshRooms();
   }
 
-  return { organizations, rooms, roomError: reading?.error ?? '', refreshRooms, addRoom };
+  // Une panne ne concerne que son espace : la page qui n’en montre qu’un lit la sienne.
+  const roomError = (organizationId?: string) => (organizationId ? reading?.errors.get(organizationId) : [...reading?.errors.values() ?? []].at(-1)) ?? '';
+  return { organizations, rooms, roomError, refreshRooms, addRoom };
 }
 export type Workspaces = ReturnType<typeof useWorkspaces>;
