@@ -98,13 +98,13 @@ test('l’icône Commentaire marque l’objet visé, se pose d’un clic et rend
   await expectSelecting(page);
 });
 
-test('C bref passe au mode commentaire, C tenu trace toujours une liaison, un objet sélectionné garde la touche', async ({ page }) => {
+test('C bref passe au mode commentaire, C tenu trace toujours une liaison, et C s’écrit dans un post-it sélectionné', async ({ page }) => {
   const other = { id: randomUUID(), type: 'sticky', text: 'Répartir les essais', x: -100, y: -190, w: 160, h: 130 };
   const { path, note, open } = await workshop(page, [], [other]);
   await open(page);
   const canvas = surface(page);
-  const connectors = async () => (await (await page.request.get(path)).json()).objects.filter(({ type }) => type === 'connector')
-    .map(({ fromId, toId }) => [fromId, toId]);
+  const objects = async () => (await (await page.request.get(path)).json()).objects;
+  const connectors = async () => (await objects()).filter(({ type }) => type === 'connector').map(({ fromId, toId }) => [fromId, toId]);
   const from = await screenPoint(page, middle(note));
   const to = await screenPoint(page, middle(other));
   const empty = await screenPoint(page, { x: -60, y: 200 });
@@ -153,13 +153,17 @@ test('C bref passe au mode commentaire, C tenu trace toujours une liaison, un ob
   await expectSelecting(page);
   await expect(bubble(page)).toHaveCount(0);
 
-  // La liaison est sélectionnée, puis l’objet : C n’entre pas en mode commentaire.
+  // La liaison est sélectionnée : C n’entre pas en mode commentaire. Dans un post-it sélectionné, la lettre s’écrit.
   await canvas.press('c');
   await expectSelecting(page);
   await page.mouse.click(from.x, from.y);
   await expect(page.locator('.monapp-canvas__selection-toolbar[data-positioned]')).toBeVisible();
-  await canvas.press('c');
+  await page.keyboard.press('c');
+  await expect(page.getByTestId('canvas-text-editor')).toHaveValue(`${note.text}c`);
   await expectSelecting(page);
+  await expect(bubble(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await objects()).find(({ id }) => id === note.id).text).toBe(`${note.text}c`);
   // L’icône reste un choix explicite ; Entrée commente alors l’objet sélectionné, et C quitte.
   await tool(page).click();
   await expectArmed(page);
@@ -167,7 +171,7 @@ test('C bref passe au mode commentaire, C tenu trace toujours une liaison, un ob
   await expectSelecting(page);
   await tool(page).click();
   await canvas.press('Enter');
-  await expect(bubble(page)).toHaveAccessibleName(`Nouveau commentaire sur « ${note.text} »`);
+  await expect(bubble(page)).toHaveAccessibleName(`Nouveau commentaire sur « ${note.text}c »`);
   await expectSelecting(page);
   await page.keyboard.type('cc');
   await expect(field(bubble(page))).toHaveValue('cc');
