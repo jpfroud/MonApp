@@ -7,12 +7,15 @@ import './leave-board.css';
 
 type Membership = { canLeave: boolean; reason?: string };
 
+const codeOf = (data: unknown) => data && typeof data === 'object' && 'code' in data ? data.code : undefined;
+
 async function callMembership(boardId: string, accountId: string, method: 'GET' | 'DELETE', signal: AbortSignal): Promise<unknown> {
   const response = await fetch(`/api/boards/${encodeURIComponent(boardId)}/membership`, { method, signal, cache: 'no-store', credentials: 'same-origin',
     headers: { 'X-MonApp-Account': accountId } });
   const data: unknown = await response.json().catch(() => null);
-  // La réponse d’un premier départ s’est perdue : la personne n’a déjà plus accès.
-  if (method === 'DELETE' && response.status === 404) return null;
+  // La réponse d’un premier départ s’est perdue : la personne n’a déjà plus accès. Un serveur qui ne connaît pas le départ
+  // répond aussi 404, avec un autre code : rien n’a alors été fait.
+  if (method === 'DELETE' && response.status === 404 && codeOf(data) === 'board_not_found') return null;
   if (!response.ok) throw new Error(getApiError(data, 'Le service est indisponible. Réessayez.'));
   return data;
 }
@@ -24,10 +27,12 @@ function forgetLocally(accountId: string, boardId: string) {
 }
 
 /** Départ volontaire. Le serveur dit d’abord si l’accès peut se retirer ainsi, puis la personne confirme. */
-export default function LeaveBoardDialog({ board, accountId, restoreFocus, obstacle, close, onLeft }: {
+export default function LeaveBoardDialog({ board, accountId, restoreFocus, obstacle, close, onSent, onLeft }: {
   board: { id: string; name: string }; accountId: string; restoreFocus: HTMLElement | null;
   /** Travail pas encore enregistré, dit à la personne ; rien si elle peut partir. */
-  obstacle?: () => string | undefined; close: () => void; onLeft: () => void;
+  obstacle?: () => string | undefined; close: () => void;
+  /** Vrai dès que la demande part, faux si le serveur la refuse : l’accès peut disparaître avant la réponse. */
+  onSent?: (sent: boolean) => void; onLeft: () => void;
 }) {
   const [membership, setMembership] = useState<Membership | null>(null);
   const [error, setError] = useState('');
@@ -46,8 +51,10 @@ export default function LeaveBoardDialog({ board, accountId, restoreFocus, obsta
     setError(reason ?? '');
     if (reason) return;
     setBusy(true);
+    onSent?.(true);
     try { await callMembership(board.id, accountId, 'DELETE', AbortSignal.timeout(15_000)); }
     catch (failure) {
+      if (!interrupted(failure)) onSent?.(false);
       setError(readable(failure));
       setBusy(false);
       return;
@@ -75,7 +82,10 @@ export default function LeaveBoardDialog({ board, accountId, restoreFocus, obsta
   </Dialog>;
 }
 
+/** La demande est peut-être arrivée : seule la réponse manque. */
+const interrupted = (failure: unknown) => failure instanceof TypeError || (failure instanceof DOMException && failure.name === 'TimeoutError');
+
 function readable(failure: unknown) {
-  if (failure instanceof TypeError || (failure instanceof DOMException && failure.name === 'TimeoutError')) return 'Connexion interrompue. Vérifiez votre réseau, puis réessayez.';
+  if (interrupted(failure)) return 'Connexion interrompue. Vérifiez votre réseau, puis réessayez.';
   return failure instanceof Error ? failure.message : 'Le service est indisponible. Réessayez.';
 }

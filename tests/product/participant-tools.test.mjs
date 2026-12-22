@@ -7,6 +7,7 @@ import { copyOperationId, copySourceId, creationTool, participantTools, repeatsO
 import { decodePictogram } from '../../server/pictogram-png.mjs';
 import { pictogramById, pictogramUrl } from '../../src/pictograms.ts';
 import { boardObject, boardWithRoles, creation } from '../support/board-roles.mjs';
+import { request } from './support.mjs';
 
 const picture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const otherPicture = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -50,7 +51,15 @@ async function limited(t) {
     editor.send({ type: 'op-batch-create', id, draftScope: editor.scope, operations });
     return editor.next(frame => frame.op?.id === id || (frame.id === id && frame.type === 'batch-error'), 5000);
   };
-  return Object.assign(f, { batch, live: { owner, editor, facilitator }, hide, accepts, refuses, version: () => version });
+  /** Change le type d’un objet simple comme la page le fait ; `previousId` désigne la conversion à annuler. */
+  const convert = async (person, object, target, previousId) => {
+    const { data: { revision, objects } } = await f.call(f.owner);
+    const requestId = randomUUID();
+    const { status, data } = await f.call(person, `/object-conversion/${object.id}`, 'POST', { requestId, draftScope: f.scopeOf(person), observedRevision: revision,
+      currentObject: objects.find(({ id }) => id === object.id), currentFormat: null, target, ...(previousId && { previousId }) });
+    return { requestId, answer: status === 201 ? target : data.code };
+  };
+  return Object.assign(f, { batch, convert, live: { owner, editor, facilitator }, hide, accepts, refuses, version: () => version });
 }
 
 test('every object of the bar belongs to one tool', () => {
@@ -101,15 +110,88 @@ test('losing the role puts the limits back at once', async t => {
   await f.accepts(f.live.editor, creation(sample('sticky')));
 });
 
-test('converting an object or changing its image follows the same limits', async t => {
+const update = (object, patch) => ({ id: randomUUID(), kind: 'update', objectId: object.id, patch });
+
+test('converting an object asks for the tool of its new type, and undoing it asks for nothing', async t => {
+  const f = await limited(t);
+  const [note, paragraph, converted, framed] = [boardObject('sticky', { text: 'Idée' }), ...['Titre', 'Rappel', 'Étape'].map(text => boardObject('text', { text }))];
+  for (const object of [note, paragraph, converted, framed]) await f.accepts(f.live.editor, creation(object));
+  const [toNote, toShape] = [await f.convert(f.editor, converted, 'sticky'), await f.convert(f.editor, framed, 'rect')];
+  assert.deepEqual([toNote.answer, toShape.answer], ['sticky', 'rect']);
+
+  for (const [hidden, object, target] of [['text', note, 'text'], ['sticky', paragraph, 'sticky'], ['shapes', paragraph, 'rect'], ['shapes', paragraph, 'ellipse']]) {
+    await f.hide([hidden]);
+    assert.equal((await f.convert(f.editor, object, target)).answer, refusal, `${object.type} vers ${target}`);
+  }
+  // Annuler une conversion remet l’objet d’avant, même si son outil vient d’être retiré ; une preuve inventée ne passe pas.
+  await f.hide(['shapes', 'text']);
+  assert.equal((await f.convert(f.editor, converted, 'text', randomUUID())).answer, 'object_conversion_changed');
+  assert.equal((await f.convert(f.editor, converted, 'text', toShape.requestId)).answer, 'object_conversion_changed');
+  assert.equal((await f.convert(f.editor, converted, 'text', toNote.requestId)).answer, 'text');
+  assert.equal((await f.convert(f.editor, framed, 'text', toShape.requestId)).answer, 'text');
+  assert.equal((await f.convert(f.facilitator, note, 'rect')).answer, 'rect', 'la personne qui anime garde tout');
+});
+
+test('a sketch needs the drawing tool, and a mind map node keeps its own shape', async t => {
+  const f = await limited(t);
+  const [first, second] = [[[[10, 10], [400, 600]]], [[[20, 20], [500, 100]]]];
+  const [plain, drawn] = [sample('sticky'), { ...sample('sticky'), stickySketch: first }];
+  for (const object of [plain, drawn]) await f.accepts(f.live.editor, creation(object));
+  const sketch = async (object, strokes, expected) => ({ ...update(object, { stickySketch: strokes }), expectedFrameLayout: { x: object.x, y: object.y, parentId: null,
+    stickySketch: { observedRevision: (await f.call(f.owner)).data.revision, strokes: expected } } });
+  await f.hide(['drawing', 'shapes']);
+  await f.refuses(f.live.editor, creation({ ...drawn, id: randomUUID() }), 'post-it créé avec son croquis');
+  await f.refuses(f.live.editor, await sketch(plain, second, null), 'croquis ajouté');
+  await f.refuses(f.live.editor, await sketch(drawn, second, first), 'croquis refait');
+  await f.refuses(f.live.editor, creation({ ...drawn, id: randomUUID() }, copyOperationId(plain.id, randomUUID())), 'croquis tiré d’un post-it qui n’en a pas');
+  await f.accepts(f.live.editor, creation({ ...drawn, id: randomUUID() }, copyOperationId(drawn.id, randomUUID())), 'doubler le post-it et son croquis');
+  await f.accepts(f.live.editor, await sketch(drawn, null, first), 'retirer un croquis');
+  await f.accepts(f.live.facilitator, await sketch(plain, second, null), 'la personne qui anime');
+
+  const [node] = samples.mindMaps[0].slice(1);
+  await f.accepts(f.live.editor, creation(boardObject('rect', { ...node, shape: 'rounded-rectangle' })), 'nœud');
+  await f.refuses(f.live.editor, creation(boardObject('rect', { ...node, shape: 'diamond' })), 'losange présenté comme un nœud');
+});
+
+test('changing the file of an image follows the same limits', async t => {
   const f = await limited(t);
   const [note, image] = [boardObject('sticky', { text: 'Idée' }), boardObject('image', { url: picture })];
   for (const object of [note, image]) await f.accepts(f.live.editor, creation(object));
-  await f.hide(['shapes', 'images', 'text']);
-  const update = (object, patch) => ({ id: randomUUID(), kind: 'update', objectId: object.id, patch });
+  await f.hide(['images']);
   await f.refuses(f.live.editor, update(image, { url: otherPicture }), 'autre image');
   for (const patch of [{ text: 'Idée relue' }, { x: 300, y: 40 }]) await f.accepts(f.live.editor, update(note, patch), 'un objet présent reste modifiable');
   await f.accepts(f.live.editor, update(image, { x: 12 }));
+});
+
+test('a refused batch writes nothing', async t => {
+  const f = await limited(t);
+  await f.hide(['images']);
+  assert.equal((await f.batch([creation(sample('sticky')), creation(sample('images')), creation(sample('text'))])).code, refusal);
+  assert.deepEqual(await f.objects(), []);
+  assert.equal((await f.batch([creation(sample('sticky')), creation(sample('text'))])).type, 'op');
+});
+
+test('a grid is duplicated without its tool, alone or with others', async t => {
+  const f = await limited(t);
+  const grids = [sample('tables'), sample('tables')].map((_, index) => boardObject('table', { text: `Ville\tAvis\nLyon\t${index}`, x: 500 * index }));
+  for (const grid of grids) await f.accepts(f.live.editor, creation(grid));
+  const live = await f.open(f.editor, ['richText', 'richTextCells', 'richTextCellLists', 'richTextCellLinks', 'tableIndependentCopies', 'tableIndependentCopyBatches']);
+  assert.equal(live.snapshot.tableIndependentCopyBatches, true);
+  await f.hide(['tables']);
+  const generation = ({ id }) => f.db.prepare('SELECT created_revision AS revision FROM board_objects WHERE board_id = ? AND id = ?').get(f.boardId, id).revision;
+  const source = grid => ({ sourceId: grid.id, sourceGeneration: generation(grid), objectId: randomUUID() });
+  const ask = async (type, command) => {
+    const id = randomUUID();
+    live.send({ type, command: { id, draftScope: live.scope, ...command } });
+    return live.next(frame => frame.receipt?.id === id || frame.opId === id || frame.id === id && frame.type === 'batch-error');
+  };
+  const observed = async () => (await f.call(f.owner)).data.revision;
+  const alone = await ask('table-independent-copy', { action: 'copy', observedRevision: await observed(), ...source(grids[0]) });
+  assert.equal(alone.type, 'table-independent-copy-ack', alone.code);
+  const together = await ask('table-independent-copy-group', { action: 'copy', observedRevision: await observed(), items: grids.map(source) });
+  assert.equal(together.type, 'table-independent-copy-group-ack', together.code);
+  assert.equal((await f.objects()).length, 5);
+  await f.refuses(f.live.editor, creation(sample('tables')), 'une nouvelle grille reste refusée');
 });
 
 test('duplicating an object needs no tool, and gives no other one', async t => {
@@ -126,9 +208,10 @@ test('duplicating an object needs no tool, and gives no other one', async t => {
   await f.refuses(f.live.editor, copy(originals.shapes, { mindMapParentId: null }), 'nœud tiré d’une forme');
   await f.refuses(f.live.editor, copy(originals.sticky, { type: 'text' }), 'texte tiré d’un post-it');
   // Un objet d’un autre tableau ne sert pas de modèle.
-  const { data } = await f.call(f.owner, '/duplicate', 'POST', {});
-  const elsewhere = f.db.prepare('SELECT id FROM board_objects WHERE board_id = ?').all(data.board.id).find(({ id }) => !Object.values(originals).some(object => object.id === id));
-  if (elsewhere) await f.refuses(f.live.editor, copy(originals.sticky, {}, elsewhere.id), 'objet d’un autre tableau');
+  const elsewhere = sample('sticky');
+  const { status } = await request(f.url, '/api/boards/import', { cookie: f.editor.cookie, method: 'POST', body: { name: 'Autre tableau', objects: [elsewhere] } });
+  assert.equal(status, 201);
+  await f.refuses(f.live.editor, copy(elsewhere), 'objet d’un autre tableau');
 });
 
 test('putting back a deleted object never opens a hidden tool', async t => {
@@ -150,7 +233,14 @@ test('putting back a deleted object never opens a hidden tool', async t => {
   f.db.prepare('DELETE FROM board_object_preimages WHERE board_id = ?').run(f.boardId);
   await f.refuses(f.live.editor, creation({ ...image, id: note.id }));
   await f.refuses(f.live.editor, creation({ ...image, url: otherPicture }));
+  // Un objet supprimé depuis longtemps se remet, mais ne se double plus.
+  const copyOf = source => creation({ ...source, id: randomUUID() }, copyOperationId(source.id, randomUUID()));
+  for (const object of [note, image]) await f.refuses(f.live.editor, copyOf(object), `doubler plus tard : ${object.type}`);
   for (const object of [note, image]) await f.accepts(f.live.editor, creation(object), `remettre plus tard : ${object.type}`);
+  await f.accepts(f.live.editor, removal(note));
+  await f.accepts(f.live.editor, copyOf(note), 'doubler un objet coupé à l’instant');
+  f.db.prepare('UPDATE board_object_preimages SET expires_at = 1 WHERE board_id = ?').run(f.boardId);
+  await f.refuses(f.live.editor, copyOf(note), 'délai écoulé, journal pas encore vidé');
 });
 
 test('two hundred copies stay cheap on a crowded board', async t => {

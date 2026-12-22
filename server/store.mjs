@@ -2951,7 +2951,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return board;
   }
   const workshopTools = createWorkshopTools(db, { isIcon: decodePictogram, transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso,
-    facilitation });
+    facilitation, now: deletedObjects.now });
   const timelineMilestones = createTimelineMilestones(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardCovers = createBoardCovers(db);
   const organizationDiscovery = createOrganizationDiscovery(db);
@@ -3916,7 +3916,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (isConversionShapeType(target) && !isShapeConversionSource(original)) {
           throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe ou un post-it sans rotation pour le convertir.');
         }
-        if (workshopTools.isHidden(boardId, userId, 'shapes')) throw workshopToolRestriction();
+        if (!previousId && workshopTools.isHidden(boardId, userId, 'shapes')) throw workshopToolRestriction();
         const ids = JSON.stringify([objectId]);
         if (externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 0 })) {
           throw new RequestError(409, 'object_conversion_shape_dependencies', 'Détachez les connecteurs ou interactions de cet objet avant de le convertir.');
@@ -3962,7 +3962,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const time = revisionTime();
       const revision = board.revision + 1;
       boardRichText.withPermit(boardId, objectId, () =>
-        writeOperation(boardId, userId, op, payload, revision, time, { requireUnlocked: true, objectTypeConversion: true }));
+        writeOperation(boardId, userId, op, payload, revision, time, { requireUnlocked: true, objectTypeConversion: true, verifiedRepeat: Boolean(previousId) }));
       statement.updateRevision.run(revision, time, boardId);
       return { receipt: { requestId, objectId, revision, type: target }, commit: { op, revision, userId },
         shapeConversion, shapeTargetConversion, shapeParagraphConversion };
@@ -4025,7 +4025,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (previous || !workshopTools.recordShapeCopy(boardId, userId, input, digest, revision, generation, digestCopyFormat(textFormat))) {
       throw workshopCopyConflict();
     }
-    const write = () => writeOperation(boardId, userId, op, payload, revision, time, { workshopShapeCopy: true });
+    const write = () => writeOperation(boardId, userId, op, payload, revision, time, { verifiedRepeat: true });
     if (textFormat) {
       boardRichText.withPermit(boardId, object.id, () => {
         write();
@@ -4651,7 +4651,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     let fields;
     const write = () => {
       writeOperation(boardId, userId, op, payload, revision, time,
-        { requireUnlocked: true, captureForRecovery: false, verifiedTableCopyRemoval: action === 'undo' });
+        { requireUnlocked: true, captureForRecovery: false, verifiedRepeat: action !== 'undo', verifiedTableCopyRemoval: action === 'undo' });
       if (action !== 'undo') {
         fields = writeTableCellSidecars(boardId, object, generation, state.layout, state.format);
         if (retiredGeneration !== undefined && state.format) boardRichCells.write(boardId, object.id, retiredGeneration, null);
@@ -7234,12 +7234,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         statement.demoteOwner.run(boardId, actorId);
         updateMembership(boardId, actorId, 'editor');
         projectMember(boardId, targetId, 'owner');
-        facilitation.transfer(boardId, actorId, targetId);
-        statement.updateOwner.run(targetId, time, boardId);
+        facilitation.transfer(boardId, [actorId, targetId], () => {
+          statement.updateOwner.run(targetId, time, boardId);
+          statement.recordOwnershipTransfer.run(boardId, actorId, targetId, time);
+        });
         expireBoardInvites.run(boardId);
         visitorLinks.revokeBoard(boardId);
         activityAudience.revokeBoard(boardId);
-        statement.recordOwnershipTransfer.run(boardId, actorId, targetId, time);
         recordBoardEvent(boardId, 'board.ownership.transferred', actorId, {
           subjectId: targetId, previousRole: target.role, role: 'owner', createdAt: time,
         });

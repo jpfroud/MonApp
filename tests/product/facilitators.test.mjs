@@ -9,6 +9,16 @@ const zone = (text, x) => boardObject('frame', { text, x, w: 400, h: 300 });
 const commands = {
   'lancer le minuteur': (f, person) => f.call(person, '/workshop', 'POST', { action: 'timer-start', durationSeconds: 60 }),
   'choisir le son commun': (f, person) => f.call(person, '/workshop?timerPause=1', 'POST', { action: 'timer-sound', sound: 'bell' }),
+  'mettre le minuteur en pause': async (f, person) => {
+    const { endsAt, timerToken } = await f.timer();
+    return f.call(person, '/workshop?timerPause=1', 'POST', { action: 'timer-pause', expectedEndsAt: endsAt, expectedTimerToken: timerToken });
+  },
+  'reprendre le minuteur': async (f, person) => f.call(person, '/workshop?timerPause=1', 'POST',
+    { action: 'timer-resume', expectedPauseToken: (await f.timer()).pauseToken }),
+  'ajouter une minute': async (f, person) => {
+    const { endsAt, timerToken } = await f.timer();
+    return f.call(person, '/workshop?timerPause=1', 'POST', { action: 'timer-extend', expectedEndsAt: endsAt, expectedTimerToken: timerToken });
+  },
   'arrêter le minuteur': (f, person) => f.call(person, '/workshop', 'POST', { action: 'timer-stop' }),
   'lancer une question à choix': (f, person) => f.call(person, '/workshop', 'POST', { action: 'vote-start', title: 'Suite ?', options: ['Oui', 'Non'] }),
   'fermer la question à choix': (f, person) => f.call(person, '/workshop', 'POST', { action: 'vote-close' }),
@@ -28,20 +38,41 @@ const commands = {
     return f.call(person, `/object-lock/${f.note.id}`, 'PUT', { operationId: randomUUID(), draftScope: f.scopeOf(person) ?? 'aucune',
       expectedGeneration: state.generation, expectedToken: state.token, mode: state.mode === 'facilitator' ? 'open' : 'facilitator' });
   },
+  'verrouiller plusieurs objets': async (f, person) => {
+    const { data: { revision: observedRevision } } = await f.call(f.owner);
+    const selection = { draftScope: f.scopeOf(person) ?? 'aucune', observedRevision, objectIds: f.pair.map(({ id }) => id) };
+    const read = await f.call(person, '/object-lock?facilitator=1', 'POST', selection);
+    // Sans le rôle, la lecture est déjà refusée ; l’écriture l’est aussi, avec une version inventée.
+    const version = read.data?.preview?.version ?? '0'.repeat(64);
+    return f.call(person, '/object-lock?facilitator=1', 'PUT', { ...selection, requestId: randomUUID(), version, mode: 'facilitator' });
+  },
 };
+
+/** Codes d’un refus dû au rôle ou au droit de modifier, jamais à une commande mal formée. */
+const refusals = ['forbidden', 'facilitator_required', 'presentation_outline_facilitator_required', 'voting_close_forbidden'];
 
 async function animated(t) {
   const f = await boardWithRoles(t);
   const owner = await f.open(f.owner);
   f.note = boardObject('sticky', { text: 'Consigne' });
-  assert.equal((await owner.write(creation(f.note))).type, 'op');
+  f.pair = ['Un', 'Deux'].map(text => boardObject('sticky', { text }));
+  for (const object of [f.note, ...f.pair]) assert.equal((await owner.write(creation(object))).type, 'op');
   const outline = async (person, action) => {
     const { data: { outline: { version } } } = await f.call(f.owner, '/presentation-outline');
     const { data: { revision } } = await f.call(f.owner);
     return f.call(person, '/presentation-outline', 'PATCH', { action, objectId: f.note.id, expectedVersion: version, observedRevision: revision,
       draftScope: f.scopeOf(person) ?? 'aucune' });
   };
-  return Object.assign(f, { live: owner, outline, votingId: randomUUID(), toolsVersion: 0 });
+  const timer = async () => (await f.call(f.owner, '/workshop?timerPause=1')).data.timer;
+  /** Une version précédente transmet le tableau sans connaître la fiche d’animation. */
+  const transferBefore = (from, to) => {
+    const grant = f.db.prepare('UPDATE board_members SET role = ? WHERE board_id = ? AND user_id = ?');
+    grant.run('editor', f.boardId, from.id);
+    grant.run('owner', f.boardId, to.id);
+    f.db.prepare('UPDATE boards SET owner_id = ? WHERE id = ?').run(to.id, f.boardId);
+    f.db.prepare('INSERT INTO board_ownership_transfers (board_id, actor_id, target_id, created_at) VALUES (?, ?, ?, ?)').run(f.boardId, from.id, to.id, new Date().toISOString());
+  };
+  return Object.assign(f, { live: owner, outline, timer, transferBefore, votingId: randomUUID(), toolsVersion: 0 });
 }
 
 test('only the owner designates, and only among the people who can edit', async t => {
@@ -79,9 +110,10 @@ test('each command follows the rights table, on the server', async t => {
     for (const [person, status] of refused) {
       const result = await run(f, person ?? { id: 'visiteur' });
       assert.equal(result.status, status, `${name} : ${result.data?.code}`);
+      assert.ok({ 403: refusals, 404: ['board_not_found'], 401: ['unauthorized'] }[status].includes(result.data.code), `${name} : ${result.data.code}`);
     }
     const result = await run(f, f.facilitator);
-    assert.equal(result.status, 200, `${name} : ${result.data?.code}`);
+    assert.ok([200, 201].includes(result.status), `${name} : ${result.data?.code}`);
     if (name === 'régler les outils') f.toolsVersion = result.data.workshopTools.version;
     if (name === 'lancer le mode privé') f.roundId = result.data.round.id;
   }
@@ -106,6 +138,12 @@ test('a facilitator settles another person’s private round without reading its
   assert.equal(seen.data.permissions.canClose, true);
   assert.equal(JSON.stringify(seen.data).includes('réservé'), false, 'animer ne donne pas à lire');
   assert.equal((await change(f.editor, { action: 'close', roundId })).status, 403);
+  // La personne qui a lancé la manche ne la conduit plus dès qu’elle perd le rôle : les notes restent cachées.
+  assert.equal((await f.call(f.second, '/private-workshop')).data.permissions.canClose, true);
+  await f.designate(f.second, false);
+  assert.equal((await f.call(f.second, '/private-workshop')).data.permissions.canClose, false);
+  for (const action of [{ action: 'settings', allowSelfReveal: true }, { action: 'close' }]) assert.equal((await change(f.second, { ...action, roundId })).status, 403, action.action);
+  assert.equal((await f.objects()).some(({ text }) => text === 'Texte réservé à Luc'), false);
   assert.equal((await change(f.facilitator, { action: 'settings', roundId, allowSelfReveal: true })).status, 200);
   await f.designate(f.facilitator, false);
   assert.equal((await change(f.facilitator, { action: 'close', roundId })).status, 403, 'le retrait vaut dès la commande suivante');
@@ -199,6 +237,13 @@ test('a facilitator leads the breakout groups until the role is withdrawn', asyn
   const reopened = await leader.next(frame => frame.type === 'breakout-state' && frame.session && frame.session.id !== session.id);
   f.live.send({ type: 'breakout-stop', draftScope: f.live.scope, id: reopened.session.id });
   await leader.next(frame => frame.type === 'breakout-state' && !frame.session);
+
+  // Le tableau a changé de propriétaire ailleurs : la connexion ouverte avant ne garde pas la conduite des groupes.
+  f.transferBefore(f.owner, f.second);
+  f.live.send(start(f.live.scope));
+  const known = [session.id, reopened.session.id];
+  const denied = await f.live.next(frame => frame.type === 'error' || frame.type === 'breakout-state' && frame.session && !known.includes(frame.session.id));
+  assert.equal(denied.code, 'breakout_owner_required');
 });
 
 test('the role never survives a lost right, a transfer or an archive', async t => {
@@ -234,15 +279,13 @@ test('the role never survives a lost right, a transfer or an archive', async t =
   assert.equal((await start(f.facilitator)).status, 403, 'rendre la propriété ne rend pas une ancienne désignation');
   assert.equal((await start(f.second)).status, 200);
 
-  // Une version précédente transmet le tableau sans connaître la fiche : une désignation ne vaut que pour qui l’a faite.
-  const transfer = (from, to) => {
-    f.db.prepare("UPDATE board_members SET role = 'editor' WHERE board_id = ? AND user_id = ?").run(f.boardId, from.id);
-    f.db.prepare("UPDATE board_members SET role = 'owner' WHERE board_id = ? AND user_id = ?").run(f.boardId, to.id);
-    f.db.prepare('UPDATE boards SET owner_id = ? WHERE id = ?').run(to.id, f.boardId);
-  };
-  transfer(f.owner, f.editor);
+  // Transmis par une version précédente, qui ne connaît pas la fiche : les désignations tombent, et ne reviennent pas avec l’ancien propriétaire.
+  f.transferBefore(f.owner, f.editor);
   assert.equal((await start(f.second)).status, 403);
-  transfer(f.editor, f.owner);
+  f.transferBefore(f.editor, f.owner);
+  assert.equal((await start(f.second)).status, 403);
+  assert.deepEqual(await facilitators(), []);
+  await f.designate(f.second);
   assert.deepEqual(await facilitators(), ['Alix']);
 
   assert.equal((await f.call(f.owner, '', 'DELETE')).status, 200);
@@ -309,6 +352,12 @@ test('a burst of commands or a stale account stops at the door', async t => {
   assert.equal(statuses.filter(status => status === 200).length, 60);
   assert.deepEqual(replies.filter(({ status }) => status !== 200).map(({ data }) => data.code), Array(4).fill('rate_limited'));
   assert.equal((await commands['arrêter le minuteur'](f, f.owner)).status, 200, 'les autres personnes ne sont pas freinées');
+
+  // Une personne sans le rôle est freinée aussi, et chaque réglage des outils compte.
+  const codes = async run => (await Promise.all(Array.from({ length: 64 }, run))).map(({ data }) => data.code).reduce((counts, code) => ({ ...counts, [code]: (counts[code] ?? 0) + 1 }), {});
+  assert.deepEqual(await codes(() => f.call(f.editor, '/workshop', 'POST', { action: 'timer-stop' })), { forbidden: 60, rate_limited: 4 });
+  const settings = { expectedVersion: 7, draftScope: f.scopeOf(f.facilitator), active: true, hidden: ['sticky'] };
+  assert.deepEqual(await codes(() => f.call(f.facilitator, '/workshop/tools?participantTools=1', 'PATCH', settings)), { workshop_tools_changed: 60, rate_limited: 4 });
 });
 
 test('the owner keeps at most fifty facilitators', async t => {

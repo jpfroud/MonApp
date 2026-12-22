@@ -57,7 +57,7 @@ function scheduleTimeout(callback, delay) {
   return () => clearTimeout(timer);
 }
 
-export function createBreakoutFrames({ send, flushOperations, editorRole, editorScope, canFacilitate = () => false, readDeck, isLiveRootFrame },
+export function createBreakoutFrames({ send, flushOperations, editorRole, editorScope, canFacilitate, readDeck, isLiveRootFrame },
   { schedule = scheduleTimeout } = {}) {
   const delivered = new WeakMap();
   const limits = new WeakMap();
@@ -88,9 +88,9 @@ export function createBreakoutFrames({ send, flushOperations, editorRole, editor
     for (const client of room.clients) clearRecipient(client);
   }
 
-  // Relu à chaque fois : une personne qui perd le rôle d’animateur perd aussi la conduite de la séance.
+  // Relu à chaque fois, propriétaire compris : une personne qui perd son rôle perd aussi la conduite de la séance.
   function facilitates(client) {
-    return client.role === 'owner' || canFacilitate(client.boardId, client.session.user.id);
+    return canFacilitate(client.boardId, client.session.user.id);
   }
 
   function isHost(client, state) {

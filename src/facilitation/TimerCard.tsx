@@ -8,16 +8,34 @@ import { playTimerSound, readTimerMuted, readTimerSound, saveTimerMuted, saveTim
 const extensionSeconds = 60;
 
 /** Son commun que l’animation choisit, ou choix de l’appareil face à un serveur qui ne le partage pas. */
-function SoundField({ common, busy, choose }: { common?: TimerSound; busy?: boolean; choose?: (sound: TimerSound) => void }) {
+function SoundField({ common, save }: { common?: TimerSound; save?: (sound: TimerSound) => Promise<boolean> }) {
   const [own, setOwn] = useState(readTimerSound);
+  const [draft, setDraft] = useState<TimerSound>();
+  const wanted = useRef<TimerSound>(undefined);
   const hint = useId();
-  const sound = common ?? own;
+  const sound = draft ?? common ?? own;
+
+  /** Au clavier, chaque flèche change de son : les choix s’enregistrent l’un après l’autre, sans désactiver la liste, qui perdrait le focus. */
+  async function share(next: TimerSound, write: (sound: TimerSound) => Promise<boolean>) {
+    const saving = Boolean(wanted.current);
+    wanted.current = next;
+    setDraft(next);
+    if (saving) return;
+    let saved: TimerSound;
+    do saved = wanted.current; while (await write(saved) && saved !== wanted.current);
+    wanted.current = undefined;
+    setDraft(undefined);
+  }
+
   return <div className="facilitation-field">
     <label className="facilitation-sound"><span>Son de fin</span>
-      <select value={sound} aria-label="Son de fin" aria-describedby={hint} disabled={busy} onChange={event => {
+      <select value={sound} aria-label="Son de fin" aria-describedby={hint} aria-busy={draft !== undefined} onChange={event => {
         const next = event.target.value as TimerSound;
         void playTimerSound(next);
-        if (choose) return choose(next);
+        if (save) {
+          void share(next, save);
+          return;
+        }
         setOwn(next);
         saveTimerSound(next);
       }}>
@@ -27,7 +45,7 @@ function SoundField({ common, busy, choose }: { common?: TimerSound; busy?: bool
       <button type="button" className="facilitation-icon" aria-label="Écouter le son" data-tooltip="Écouter le son" disabled={sound === 'none'}
         onClick={() => void playTimerSound(sound)}><Volume2 size={17} aria-hidden="true"/></button>
     </label>
-    <p className="field-hint" id={hint}>{choose ? 'Le même pour tout le monde.' : 'Sur cet appareil. Chacun choisit le sien en cliquant sur le minuteur.'}</p>
+    <p className="field-hint" id={hint}>{save ? 'Le même pour tout le monde.' : 'Sur cet appareil. Chacun choisit le sien en cliquant sur le minuteur.'}</p>
   </div>;
 }
 
@@ -122,7 +140,7 @@ function OwnerTimer({ timer, shared, canPause, busy, perform, close }: {
   const tooLong = timer.durationSeconds + extensionSeconds > timerMaximumSeconds;
   // Phase affichée : le serveur refuse une commande qui en viserait une autre, lancée entre-temps par quelqu’un d’autre.
   const seen = shared ? { expectedPhaseToken: pauseToken ?? timerToken ?? null } : {};
-  const sound = shared ? <><SoundField common={timer.sound ?? 'chime'} busy={busy} choose={next => void perform({ action: 'timer-sound', sound: next })}/><MuteField/></>
+  const sound = shared ? <><SoundField common={timer.sound ?? 'chime'} save={next => perform({ action: 'timer-sound', sound: next })}/><MuteField/></>
     : <SoundField/>;
 
   return <>

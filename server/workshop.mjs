@@ -252,11 +252,11 @@ export function createWorkshop(db, requireBoard, transaction, facilitation = own
     change(boardId, userId, input, principal, pauseSupported) {
       return transaction(() => {
         const board = requireBoard(boardId, userId, undefined, principal);
+        rateLimit(userId);
         const facilitates = facilitation.canFacilitate(board, userId);
         if (!facilitates && input.action !== 'vote-cast') {
           throw new RequestError(403, 'forbidden', 'Seules les personnes qui animent le tableau peuvent faire cela.');
         }
-        rateLimit(userId);
         apply(boardId, userId, input);
         return state(boardId, userId, pauseSupported, facilitates);
       });

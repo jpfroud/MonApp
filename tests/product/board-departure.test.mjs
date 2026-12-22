@@ -54,6 +54,9 @@ test('leaving keeps the shared work and clears the personal data', async t => {
   for (const object of [note, zone, paper, card]) assert.equal((await live.write(creation(object))).type, 'op');
   const comment = await f.call(f.editor, '/comments', 'POST', { text: 'Remarque de Luc' });
   assert.equal(comment.status, 201, comment.data?.code);
+  const proposal = await f.call(f.editor, `/document-suggestions/${paper.id}`, 'POST', { action: 'propose', id: randomUUID(), draftScope: scope,
+    generation: created(paper), target: { kind: 'title' }, expectedText: blankBoardDocument().title, text: 'Titre proposé par Luc' });
+  assert.equal(proposal.status, 201, proposal.data?.code);
   const vote = { action: 'start', id: randomUUID(), name: 'Priorités', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null };
   assert.equal((await f.call(f.owner, '/voting', 'POST', vote)).status, 200);
   assert.equal((await f.call(f.editor, '/voting', 'POST', { action: 'vote', id: vote.id, expectedVersion: 0, votes: [note.id] })).status, 200);
@@ -61,6 +64,7 @@ test('leaving keeps the shared work and clears the personal data', async t => {
 
   assert.equal((await f.call(f.editor, '/favorite', 'PUT')).status, 200);
   assert.equal((await f.call(f.editor, `/comment-follows/${comment.data.comment.id}`, 'PUT')).status, 200);
+  assert.equal((await f.call(f.owner, '/comments', 'POST', { text: 'Réponse de Nour', parentId: comment.data.comment.id })).status, 201);
   const written = await f.call(f.editor, `/presenter-notes/${zone.id}`, 'PUT', { text: 'À dire à voix haute', expectedVersion: null, frameRevision: created(zone) });
   assert.equal(written.status, 200, written.data?.code);
   f.db.prepare('INSERT INTO board_card_assignees (board_id, object_id, assignee_id) VALUES (?, ?, ?)').run(f.boardId, card.id, f.editor.id);
@@ -69,21 +73,23 @@ test('leaving keeps the shared work and clears the personal data', async t => {
   const secret = { action: 'save-note', roundId: round.data.round.id, noteId: randomUUID(), text: 'Jamais révélé', x: 0, y: 0 };
   assert.equal((await f.call(f.editor, '/private-workshop', 'POST', secret)).status, 200);
 
-  const personal = ['board_members', 'board_draft_scopes', 'board_favorites', 'board_presenter_notes', 'comment_follows'];
-  const owned = table => f.db.prepare(`SELECT count(*) AS total FROM ${table} WHERE user_id = ?`).get(f.editor.id).total;
+  // Table des données propres à la personne sur ce tableau, avec la colonne qui la nomme.
+  const personal = Object.entries({ board_members: 'user_id', board_draft_scopes: 'user_id', board_favorites: 'user_id', board_presenter_notes: 'user_id',
+    comment_follows: 'user_id', notifications: 'recipient_id', board_document_suggestions: 'author_id' });
+  const owned = ([table, column]) => f.db.prepare(`SELECT count(*) AS total FROM ${table} WHERE ${column} = ?`).get(f.editor.id).total;
   const assigned = () => f.db.prepare('SELECT count(*) AS total FROM board_card_assignees WHERE assignee_id = ?').get(f.editor.id).total;
   const secrets = () => f.db.prepare('SELECT count(*) AS total FROM private_workshop_notes WHERE user_id = ? AND text IS NOT NULL').get(f.editor.id).total;
-  for (const table of personal) assert.ok(owned(table) > 0, `${table} rempli avant le départ`);
+  for (const table of personal) assert.ok(owned(table) > 0, `${table[0]} rempli avant le départ`);
   assert.deepEqual([assigned(), secrets()], [1, 1]);
 
   assert.equal((await leave(f, f.editor)).status, 200);
-  for (const table of personal) assert.equal(owned(table), 0, `${table} vidé`);
+  for (const table of personal) assert.equal(owned(table), 0, `${table[0]} vidé`);
   assert.deepEqual([assigned(), secrets()], [0, 0]);
   assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_draft_scopes WHERE draft_scope = ?').get(scope).total, 0);
 
   const { data: kept } = await f.call(f.owner);
   assert.deepEqual(kept.objects.map(({ id }) => id).sort(), [note, zone, paper, card].map(({ id }) => id).sort());
-  assert.deepEqual(kept.comments.map(({ text, authorName }) => [text, authorName]), [['Remarque de Luc', 'Luc']]);
+  assert.deepEqual(kept.comments.map(({ text, authorName }) => [text, authorName]), [['Remarque de Luc', 'Luc'], ['Réponse de Nour', 'Nour']]);
   const ballots = (await f.call(f.owner, `/voting/${vote.id}`)).data;
   assert.ok(JSON.stringify(ballots).includes(note.id), `son vote compte toujours : ${JSON.stringify(ballots).slice(0, 700)}`);
   assert.equal((await f.call(f.owner, '/private-workshop', 'POST', { action: 'close', roundId: round.data.round.id })).status, 200);

@@ -1,4 +1,5 @@
-import { copySourceId, creationTool, isHiddenToolList, orderedTools, repeatsObject } from './participant-tools.mjs';
+import { createMutationRate } from './mutation-rate.mjs';
+import { copySourceId, creationTool, creationTools, isHiddenToolList, orderedTools, repeatsObject } from './participant-tools.mjs';
 import { coordinate, identifier, invalid, requireRecord, RequestError } from './validation.mjs';
 
 const shapeTools = ['rect', 'ellipse', 'line', 'arrow', 'connector'];
@@ -206,13 +207,16 @@ export function workshopToolRestriction() {
 }
 
 /** `isIcon` relit le dessin d’une icône : un fichier qui n’en a que l’en-tête reste une image. */
-export function createWorkshopTools(db, { transaction, requireBoard, requireWriteBoard, facilitation, isIcon }) {
+export function createWorkshopTools(db, { transaction, requireBoard, requireWriteBoard, facilitation, isIcon, now }) {
   const toolOf = object => creationTool(object, isIcon);
+  // Chaque réglage part à toutes les pages ouvertes.
+  const rateLimit = createMutationRate({ limit: 60, window: 10_000, maxUsers: 10_000,
+    message: 'Trop de réglages d’outils à la suite. Réessayez dans un instant.' });
   const before = db.prepare('SELECT version, active, images, drawing, shapes FROM board_workshop_tools WHERE board_id = ?');
   const limitedMember = db.prepare(`SELECT 1 FROM board_workshop_tools t JOIN boards b ON t.board_id = b.id
     WHERE t.board_id = ? AND t.active = 1 AND b.owner_id <> ?`);
   const storedObject = db.prepare('SELECT payload, created_revision AS createdRevision, deleted FROM board_objects WHERE board_id = ? AND id = ?');
-  const deletedPayload = db.prepare('SELECT payload FROM board_object_preimages WHERE board_id = ? AND object_id = ?');
+  const deletedPayload = db.prepare('SELECT payload FROM board_object_preimages WHERE board_id = ? AND object_id = ? AND expires_at > ?');
   const creationPayload = db.prepare(`SELECT json_extract(payload, '$.object') AS payload FROM board_operations
     WHERE board_id = ? AND revision = ? AND json_extract(payload, '$.object.id') = ?`);
   const setActive = db.prepare('UPDATE board_workshop_tools SET active = ? WHERE board_id = ?');
@@ -251,25 +255,30 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
     return Boolean(limitedMember.get(boardId, userId)) && read(boardId).hidden.includes(tool) && !facilitation.isDesignated(boardId, userId);
   }
 
-  /** Un objet supprimé garde son contenu trente minutes ; ensuite, sa création dit encore avec quel outil il a été posé. */
-  function readObject(boardId, id) {
+  /** Objet présent, ou supprimé depuis moins de trente minutes. Avec `original`, sa création dit ensuite encore avec quel outil il a été posé. */
+  function readObject(boardId, id, original = false) {
     const row = storedObject.get(boardId, id);
     if (!row) return undefined;
-    const payload = row.deleted ? (deletedPayload.get(boardId, id) ?? creationPayload.get(boardId, row.createdRevision, id))?.payload : row.payload;
+    const payload = row.deleted ? (deletedPayload.get(boardId, id, now())
+      ?? (original ? creationPayload.get(boardId, row.createdRevision, id) : undefined))?.payload : row.payload;
     return payload ? JSON.parse(payload) : undefined;
   }
 
-  /** Remettre un objet supprimé, ou doubler celui que nomme la commande. Une seule lecture, quelle que soit la taille du tableau. */
+  /**
+   * Remettre un objet supprimé, même longtemps après, ou doubler celui que nomme la commande, s’il est présent ou vient
+   * d’être coupé. Une seule lecture, quelle que soit la taille du tableau.
+   */
   function repeatsBoardObject(boardId, { id, object }) {
-    const source = readObject(boardId, object.id) ?? readObject(boardId, copySourceId(id) ?? '');
+    const source = readObject(boardId, object.id, true) ?? readObject(boardId, copySourceId(id) ?? '');
     return Boolean(source) && repeatsObject(object, source);
   }
 
-  /** Objet que l’opération fait naître : une création, un changement de type ou une nouvelle image. */
+  /** Objet que l’opération fait naître : une création, un changement de type, un croquis dans un post-it ou une nouvelle image. */
   function createdObject(boardId, { kind, objectId, object, patch }) {
     if (kind === 'create') return object;
     if (kind !== 'update') return undefined;
     if (Object.hasOwn(patch, 'type')) return patch;
+    if (patch.stickySketch?.length) return { type: 'pen' };
     return Object.hasOwn(patch, 'url') && isLiveImage.get(boardId, objectId) ? { type: 'image', url: patch.url } : undefined;
   }
 
@@ -285,6 +294,7 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
     update(boardId, userId, { expectedVersion, draftScope, active, hidden: requested, ...selection }, principal) {
       return transaction(() => {
         const board = requireWriteBoard(boardId, userId, draftScope, principal);
+        rateLimit(userId);
         if (!facilitation.canFacilitate(board, userId)) {
           throw new RequestError(403, 'forbidden', 'Seules les personnes qui animent le tableau règlent les outils des participants.');
         }
@@ -317,20 +327,23 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
     hiddenFromParticipants,
     /** Un visiteur suit les limites des participants ; rien ne l’en dispense. */
     requireVisitorCreation(boardId, object) {
-      if (hiddenFromParticipants(boardId).includes(toolOf(object))) throw workshopToolRestriction();
+      const hidden = hiddenFromParticipants(boardId);
+      if (creationTools(object, toolOf(object)).some(tool => hidden.includes(tool))) throw workshopToolRestriction();
     },
     /**
      * Refuse la création faite avec un outil masqué, sauf pour une personne qui anime, une note privée révélée, un objet
-     * supprimé que l’on remet ou un objet que l’on double. `usedTool` nomme l’outil quand l’objet ne le dit pas : les
-     * pages d’un fichier viennent d’« Importer », une copie liée de l’outil de son original. Rend vrai si le déclencheur
-     * de la base doit être levé : il ne connaît que le propriétaire et les trois cases d’origine.
+     * supprimé que l’on remet ou un objet que l’on double. `verifiedRepeat` : le serveur vient de le vérifier lui-même.
+     * `usedTool` nomme l’outil quand l’objet ne le dit pas : les pages d’un fichier viennent d’« Importer », une copie liée
+     * de l’outil de son original. Rend vrai si le déclencheur de la base doit être levé : il ne connaît que le propriétaire
+     * et les trois cases d’origine.
      */
-    requireOperation(boardId, userId, operation, { workshopShapeCopy = false, revealed = false, usedTool } = {}) {
+    requireOperation(boardId, userId, operation, { verifiedRepeat = false, revealed = false, usedTool } = {}) {
       const created = createdObject(boardId, operation);
       const tool = created && toolOf(created);
       if (!tool || !limitedMember.get(boardId, userId)) return false;
       const state = read(boardId);
-      if (state.hidden.includes(usedTool ?? tool) && !workshopShapeCopy && !revealed && !facilitation.isDesignated(boardId, userId)
+      const tools = usedTool ? [usedTool] : creationTools(created, tool);
+      if (tools.some(id => state.hidden.includes(id)) && !verifiedRepeat && !revealed && !facilitation.isDesignated(boardId, userId)
         && !(operation.kind === 'create' && repeatsBoardObject(boardId, operation))) throw workshopToolRestriction();
       return state[legacyKeys.get(tool)] === false;
     },

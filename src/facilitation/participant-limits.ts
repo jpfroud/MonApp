@@ -1,8 +1,11 @@
-import { copySourceId, creationTool, repeatsObject, type ParticipantToolId } from '../../server/participant-tools.mjs';
+import { copySourceId, creationTool, creationTools, repeatsObject, type ParticipantToolId } from '../../server/participant-tools.mjs';
 import { hiddenByBoxes, type WorkshopToolsState } from '../../server/workshop-tools.mjs';
+import { boardDocumentPreview } from '../board-document-preview';
 import type { BoardObject, BoardOperation, Tool } from '../model';
+import { parseTableText } from '../table';
 
 export type HiddenTools = readonly ParticipantToolId[];
+export const workshopToolUnavailable = 'L’animateur a retiré cet outil pendant l’atelier.';
 /** Aucun outil retiré : liste unique, pour qu’un rendu sans changement reste reconnu. */
 export const noHiddenTool: HiddenTools = [];
 
@@ -18,15 +21,24 @@ export function canvasToolAllowed(hidden: HiddenTools, tool: Tool | 'video') {
   return !id || !hidden.includes(id);
 }
 
+/** Vrai si chaque outil que demande cet objet reste proposé. */
+export function creationAllowed(hidden: HiddenTools, object: Parameters<typeof creationTools>[0]) {
+  return !creationTools(object).some(id => hidden.includes(id));
+}
+
+/** Ce que la personne a écrit dans un objet refusé, pour le lui rendre : ni l’étiquette de départ, ni un contenu encodé. */
+export function writtenText(object: BoardObject) {
+  const { type, text = '' } = object;
+  if (type === 'document') return boardDocumentPreview(object).text;
+  if (type === 'table') return parseTableText(text).map(row => row.join('\t')).join('\n').trim();
+  return type === 'chart' || type === 'frame' && text === 'Zone' || type === 'card' && text === 'Carte' ? '' : text;
+}
+
 /** Même réponse que le serveur, qui tranche toujours : ce contrôle évite d’afficher un objet pour le retirer aussitôt. */
 export function operationAllowed(hidden: HiddenTools, operation: BoardOperation, read: (id: string) => BoardObject | undefined) {
-  const allows = (object: Parameters<typeof creationTool>[0]) => {
-    const id = creationTool(object);
-    return !id || !hidden.includes(id);
-  };
   if (!hidden.length) return true;
   if (operation.kind === 'create') {
-    if (allows(operation.object)) return true;
+    if (creationAllowed(hidden, operation.object)) return true;
     const sourceId = copySourceId(operation.id);
     if (!sourceId) return false;
     // Un objet coupé n’est plus là : le serveur garde de quoi comparer.
@@ -34,7 +46,8 @@ export function operationAllowed(hidden: HiddenTools, operation: BoardOperation,
     return !source || repeatsObject(operation.object, source);
   }
   if (operation.kind !== 'update') return true;
-  const { type, url } = operation.patch;
-  if (type !== undefined) return allows({ type });
-  return url === undefined || read(operation.objectId)?.type !== 'image' || allows({ type: 'image', url });
+  const { type, url, stickySketch } = operation.patch;
+  if (type !== undefined) return creationAllowed(hidden, { type });
+  if (stickySketch?.length) return creationAllowed(hidden, { type: 'pen' });
+  return url === undefined || read(operation.objectId)?.type !== 'image' || creationAllowed(hidden, { type: 'image', url });
 }

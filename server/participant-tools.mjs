@@ -22,6 +22,15 @@ export function creationTool(object, isIcon = looksLikeIcon) {
   return toolsByType.get(object.type);
 }
 
+const nodeShape = 'rounded-rectangle';
+
+/** Tous les outils qu’une création demande : un croquis dans un post-it demande aussi « Dessiner », un nœud d’une autre forme « Formes ». */
+export function creationTools(object, tool = creationTool(object)) {
+  if (tool === 'sticky' && object.stickySketch?.length) return [tool, 'drawing'];
+  if (tool === 'mindMaps' && (object.shape ?? nodeShape) !== nodeShape) return [tool, 'shapes'];
+  return tool ? [tool] : [];
+}
+
 /** Vrai si la liste nomme des outils connus, sans doublon. */
 export function isHiddenToolList(value) {
   return Array.isArray(value) && value.length <= participantTools.length && value.every(tool => participantTools.includes(tool))
@@ -34,11 +43,12 @@ export function orderedTools(tools) {
 }
 
 /**
- * Vrai si `object` remet ou double `source` : même outil, et même fichier pour une image ou une vidéo, que rien ne permet
- * de remplacer ensuite. Le texte et le style peuvent différer, puisqu’un participant peut les modifier après coup.
+ * Vrai si `object` remet ou double `source` : même outil, aucun de plus, et même fichier pour une image ou une vidéo, que
+ * rien ne permet de remplacer ensuite. Le texte et le style peuvent différer, puisqu’un participant peut les modifier après coup.
  */
 export function repeatsObject(object, source) {
-  return object.type === source.type && creationTool(object) === creationTool(source)
+  const shown = creationTools(source);
+  return object.type === source.type && creationTool(object) === creationTool(source) && creationTools(object).every(tool => shown.includes(tool))
     && (object.type !== 'image' || object.url === source.url)
     && (object.type !== 'video' || (object.attachmentId ?? null) === (source.attachmentId ?? null));
 }

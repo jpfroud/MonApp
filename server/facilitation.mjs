@@ -30,7 +30,8 @@ export function facilitatorInput(value) {
 }
 
 export function createFacilitation(db) {
-  const stored = db.prepare(`SELECT b.owner_id AS ownerId, a.ordinal, json_extract(a.settings, '$.facilitation') AS sheet FROM boards b
+  const stored = db.prepare(`SELECT b.owner_id AS ownerId, a.ordinal, json_extract(a.settings, '$.facilitation') AS sheet,
+    coalesce((SELECT id FROM board_ownership_transfers WHERE board_id = b.id ORDER BY id DESC LIMIT 1), 0) AS transfer FROM boards b
     LEFT JOIN board_activities a ON a.board_id = b.id AND a.ordinal < 0 AND json_type(a.settings, '$.facilitation') = 'object'
     WHERE b.id = ? ORDER BY a.ordinal DESC LIMIT 1`);
   const insert = db.prepare(`INSERT INTO board_activities (ordinal, board_id, id, kind, prompt, settings, opened_at, closed_at, results)
@@ -41,16 +42,19 @@ export function createFacilitation(db) {
   const scopes = db.prepare(`SELECT s.user_id AS userId, s.draft_scope AS scope FROM json_each(?) entry
     CROSS JOIN board_draft_scopes s ON s.board_id = ? AND s.user_id = entry.value`);
 
-  /** Une désignation vaut pour le propriétaire qui l’a faite : elle tombe si une version précédente transmet le tableau. */
+  /**
+   * Une désignation vaut pour le propriétaire qui l’a faite, jusqu’à la prochaine transmission : elle tombe si une version
+   * précédente transmet le tableau, même quand il revient ensuite à cette personne.
+   */
   function read(boardId) {
-    const { ownerId, ordinal, sheet } = stored.get(boardId) ?? {};
-    const { owner, members, ...settings } = sheet ? JSON.parse(sheet) : {};
-    return { ownerId, ordinal, ...settings, members: owner === ownerId && members ? members : {} };
+    const { ownerId, ordinal, sheet, transfer } = stored.get(boardId) ?? {};
+    const { owner, since, members, ...settings } = sheet ? JSON.parse(sheet) : {};
+    return { ownerId, ordinal, transfer, ...settings, members: owner === ownerId && since === transfer && members ? members : {} };
   }
 
   function save(boardId, current, change) {
-    const { ownerId, ordinal, members, tools, timerSound } = { ...current, ...change };
-    const next = { ...(Object.keys(members).length && { owner: ownerId, members }), ...(tools && { tools }), ...(timerSound && { timerSound }) };
+    const { ownerId, ordinal, transfer, members, tools, timerSound } = { ...current, ...change };
+    const next = { ...(Object.keys(members).length && { owner: ownerId, since: transfer, members }), ...(tools && { tools }), ...(timerSound && { timerSound }) };
     if (!Object.keys(next).length) {
       if (typeof ordinal === 'number') remove.run(ordinal);
       return;
@@ -103,11 +107,12 @@ export function createFacilitation(db) {
       const members = userIds.length ? Object.fromEntries(Object.entries(sheet.members).filter(([id]) => !userIds.includes(id))) : {};
       if (Object.keys(members).length !== Object.keys(sheet.members).length) save(boardId, sheet, { members });
     },
-    /** À appeler avant le changement de propriétaire : les deux personnes sortent de la fiche, les autres y restent. */
-    transfer(boardId, ownerId, nextOwnerId) {
-      const sheet = read(boardId);
-      const members = Object.fromEntries(Object.entries(sheet.members).filter(([id]) => id !== ownerId && id !== nextOwnerId));
-      if (Object.keys(sheet.members).length) save(boardId, sheet, { ownerId: nextOwnerId, members });
+    /** `change` transmet le tableau, dans la même transaction : ces deux personnes sortent de la fiche, les autres y restent. */
+    transfer(boardId, people, change) {
+      const { members } = read(boardId);
+      change();
+      const kept = Object.fromEntries(Object.entries(members).filter(([id]) => !people.includes(id)));
+      if (Object.keys(members).length) save(boardId, read(boardId), { members: kept });
     },
     /** Outils masqués enregistrés avec cette version du réglage ; une version précédente a pu le changer sans la fiche. */
     hiddenTools(boardId, version) {
