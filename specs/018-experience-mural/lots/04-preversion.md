@@ -41,6 +41,17 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 - **Barre d’objet** : une commande choisie pendant une annulation attend la réponse au lieu d’être refusée.
 - **Parcours Firefox et WebKit** : corrigés sans retirer de vérification. Presse-papiers par le clavier réel, appui long par un pointeur simulé, attente de l’état affiché.
 
+### Contrôles du code corrigé
+
+| Contrôle | Résultat |
+|---|---|
+| Types et construction, `cc86b34c` | Réussis. |
+| Suite produit, `cc86b34c` | 2 100 tests, 2 042 réussis, 0 échec, 58 ignorés par la suite. |
+| Parcours Chromium, `cc86b34c`, 28 fichiers | 247 réussis, 2 échecs : `touch-editor-qualification:82` et `:214`. Ils attendent la palette quand on touche « Post-it » au téléphone ; depuis le lot 20 (`629dbc74`), ce geste écrit la note. Mêmes échecs sur `3dc1210b`, sans les corrections de ce lot. |
+| Parcours Firefox et WebKit, `6f4ec885`, 24 fichiers | 222 réussis, 1 échec et 4 ignorés pour chacun. Les deux échecs lisaient un état trop tôt : corrigés, puis repassés quatre fois sur quatre. Pas rejoué en entier après la fusion des lots 16 et 20. |
+| `Ctrl+Z` après une saisie qui change la hauteur | Une seule annulation rend le texte et sa hauteur. Essayé sous Chromium, sans test ajouté. |
+| Minuteur sur un poste sans sortie son | Sous Firefox, le message de fin s’affiche et tout reste utilisable. « Écouter le son » reste muet, sans explication. |
+
 ### Écarts
 
 - Pas essayé : un vrai cluster OpenShift, un vrai Safari, un vrai téléphone, 120 personnes à la fois sur ce commit.
