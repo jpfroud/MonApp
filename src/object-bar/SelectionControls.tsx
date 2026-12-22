@@ -9,7 +9,7 @@ import { shapeGroups, shapeOptions } from '../shape-options';
 import { usePressAction } from '../use-press-action';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import ShapeIcon from '../board-shell/ShapeIcon';
-import { BarMenu, BarPanel, ChoiceList, typePanel, useWhenReady, type BarChoice } from './ObjectBar';
+import { BarMenu, BarPanel, ChoiceList, moveInMenu, typePanel, useReadyChoices, useWhenReady, type BarChoice } from './ObjectBar';
 
 const commandIcons: Partial<Record<Arrangement, LucideIcon>> = {
   'pack-row': Columns3, 'pack-column': Rows3, 'pack-grid': Grid3x3, 'pack-type': Shapes,
@@ -64,6 +64,7 @@ export function ShapeControl({ shape, busy, change, choices }: {
 }) {
   const press = usePressAction();
   const apply = useWhenReady((next: ShapeKind) => { if (next !== shape) change(next); }, { busy });
+  const others = useReadyChoices(choices, { busy });
   return <BarPanel id={typePanel} label="Changer de type" panelLabel="Changer la forme" icon={<Shapes size={17} aria-hidden="true"/>} endsText
     panelClass="shape-switch">
     {close => <>
@@ -74,7 +75,8 @@ export function ShapeControl({ shape, busy, change, choices }: {
             aria-pressed={value === shape} {...press(() => { close(true); apply(value); })}><ShapeIcon shape={value}/></button>)}
         </div>
       </div>)}
-      {choices.length > 0 && <div className="shape-switch__types" role="group" aria-label="Autres types"><ChoiceList choices={choices} done={() => close(true)}/></div>}
+      {others.length > 0 && <div className="shape-switch__types" role="group" aria-label="Autres types" onKeyDown={moveInMenu}>
+        <ChoiceList choices={others} tabbable done={() => close(true)}/></div>}
     </>}
   </BarPanel>;
 }

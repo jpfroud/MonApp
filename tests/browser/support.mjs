@@ -416,6 +416,27 @@ export function writeAs(member, boardId, body) {
 }
 
 /** Message qui annonce une commande de la barre abandonnée. */
+/** Presse-papiers employé au clavier dans une autre page, comme par une personne : l’autorisation de le lire n’existe que sous Chromium. */
+async function inAnotherPage(page, act) {
+  const other = await page.context().newPage();
+  try {
+    await other.setContent('<textarea></textarea>');
+    return await act(other.locator('textarea'));
+  } finally {
+    await other.close();
+    await page.bringToFront();
+  }
+}
+export const pastedText = page => inAnotherPage(page, async field => {
+  await field.press('ControlOrMeta+v');
+  return field.inputValue();
+});
+export const copyText = (page, text) => inAnotherPage(page, async field => {
+  await field.fill(text);
+  await field.press('ControlOrMeta+a');
+  await field.press('ControlOrMeta+c');
+});
+
 export const droppedCommand = page => page.getByText('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.', { exact: true });
 
 /** Remplace la sortie audio, absente en CI, et retient chaque note que la page demande à jouer. À poser avant d’ouvrir la page. */
@@ -435,24 +456,3 @@ export const recordNotes = view => view.addInitScript(() => {
 });
 export const playedNotes = view => view.evaluate(() => window.notes);
 export const marimba = [392, 494, 587, 784];
-
-/** Presse-papiers rempli et lu au clavier, comme le ferait une personne : Firefox et WebKit n’en donnent pas la lecture à la page. */
-async function throughClipboard(page, value, shortcut) {
-  const field = await page.evaluateHandle(text => {
-    const area = document.createElement('textarea');
-    area.value = text;
-    area.previousFocus = document.activeElement;
-    document.body.append(area);
-    area.focus();
-    area.select();
-    return area;
-  }, value);
-  await page.keyboard.press(shortcut);
-  return field.evaluate(area => {
-    area.remove();
-    area.previousFocus?.focus?.({ preventScroll: true });
-    return area.value;
-  });
-}
-export const fillClipboard = (page, text) => throughClipboard(page, text, 'Control+c');
-export const readClipboard = page => throughClipboard(page, '', 'Control+v');

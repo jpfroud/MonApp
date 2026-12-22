@@ -167,14 +167,18 @@ test('la zone de destination et les objets pris bleuissent pendant le geste, et 
   await expect(bar).toHaveCSS('opacity', '1');
   const free = await pixel(page, mouse.at({ x: -585, y: -110 }));
   await mouse.press({ x: -550, y: -150 }, { x: -80, y: -150 });
-  expect(await pixel(page, mouse.at({ x: -115, y: -110 })), 'une note qui dépasse garde sa couleur').toEqual(free);
+  await expect.poll(() => pixel(page, mouse.at({ x: -115, y: -110 })), 'une note qui dépasse garde sa couleur').toEqual(free);
   await page.mouse.move(...mouse.at({ x: 200, y: -150 }), { steps: 4 });
   await expect(bar).toHaveCSS('opacity', '0.25');
-  const taken = await pixel(page, mouse.at({ x: 165, y: -110 }));
-  expect(taken[2]).toBeGreaterThan(free[2] + 20);
-  expect(taken[0]).toBeLessThan(free[0]);
-  const [red, , blue] = await pixel(page, mouse.at({ x: 250, y: 300 }));
-  expect(blue - red, 'le bord de la zone est bleu').toBeGreaterThan(100);
+  // L’image suit le geste avec un léger retard, visible sous WebKit : la note bleuie se distingue aussi du fond de la zone.
+  await expect.poll(async () => {
+    const [red, , blue] = await pixel(page, mouse.at({ x: 165, y: -110 }));
+    return blue > free[2] + 20 && red < free[0] - 20;
+  }, 'une note prise bleuit').toBe(true);
+  await expect.poll(async () => {
+    const [red, , blue] = await pixel(page, mouse.at({ x: 250, y: 300 }));
+    return blue - red;
+  }, 'le bord de la zone est bleu').toBeGreaterThan(100);
   await page.mouse.up();
   await expect(bar).toHaveCSS('opacity', '1');
 });
@@ -195,10 +199,13 @@ test('supprimer une zone pleine demande quoi faire de son contenu', async ({ pag
   };
   await remove('Annuler');
   expect(await count()).toBe(5);
+  const shown = await pixel(page, mouse.at({ x: 0, y: 60 }));
   await remove('Zone seule');
   await expectLayout(page, board, { Idées: undefined, Tri: [-450, -250, null], A: [-400, -200, 'Tri'], B: [-100, -200, null] });
   await undo(page);
   await expectLayout(page, board, { Idées: [-500, -300, null], Tri: [-450, -250, 'Idées'], B: [-100, -200, 'Idées'] });
+  // Le serveur rend la zone avant que la page ne la montre.
+  await expect.poll(() => pixel(page, mouse.at({ x: 0, y: 60 }))).toEqual(shown);
   await remove('Zone et son contenu');
   await expect.poll(count).toBe(1);
   await undo(page);
@@ -389,26 +396,37 @@ test('sans lot de zone sur le serveur, les gestes gardent leur comportement pré
   await expect(page.getByText('Sortez le contenu de la zone avant de la supprimer.')).toBeVisible();
 });
 
-test('une zone de 600 objets se déplace sans saccade', async ({ page }) => {
-  const zone = area('Zone', -700, -400, 1000, 800);
-  const { board, canvas } = await start(page, [zone, ...Array.from({ length: 599 }, (_, index) =>
-    item('sticky', `N${index}`, -690 + index % 40 * 24, -350 + Math.floor(index / 40) * 45, 20, 20, { frameParentId: zone.id }))]);
-  const mouse = await pointer(page, canvas);
-  await mouse.press({ x: 280, y: 380 }, { x: 300, y: 380 });
-  const steps = await page.evaluate(() => {
-    const gaps = [];
-    let last = performance.now();
-    globalThis.areaFrames = gaps;
-    const tick = now => { gaps.push(now - last); last = now; requestAnimationFrame(tick); };
-    requestAnimationFrame(tick);
-    return gaps.length;
+test.describe('fluidité', () => {
+  // Même échelle dans les trois moteurs. Playwright donne à WebKit un écran Retina : sans carte graphique, deux canevas de cette taille
+  // y prennent 46 ms par image dans une page vide, et cachent le coût de l’application.
+  test.use({ deviceScaleFactor: 1 });
+
+  test('une zone de 600 objets se déplace sans saccade', async ({ page }) => {
+    const zone = area('Zone', -700, -400, 1000, 800);
+    const { board, canvas } = await start(page, [zone, ...Array.from({ length: 599 }, (_, index) =>
+      item('sticky', `N${index}`, -690 + index % 40 * 24, -350 + Math.floor(index / 40) * 45, 20, 20, { frameParentId: zone.id }))]);
+    const mouse = await pointer(page, canvas);
+    await mouse.press({ x: 280, y: 380 }, { x: 300, y: 380 });
+    const steps = await page.evaluate(() => {
+      const gaps = [];
+      let last = performance.now();
+      globalThis.areaFrames = gaps;
+      const tick = now => { gaps.push(now - last); last = now; requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+      return gaps.length;
+    });
+    expect(steps).toBe(0);
+    // Un mouvement par image, comme une vraie souris : WebKit piloté les recevrait sinon tous avant d’en afficher une seule.
+    for (let step = 1; step <= 60; step += 1) {
+      await page.mouse.move(...mouse.at({ x: 300 + 400 * step / 60, y: 380 + 100 * step / 60 }));
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+    }
+    const gaps = await page.evaluate(() => globalThis.areaFrames.slice(1).sort((a, b) => a - b));
+    test.info().annotations.push({ type: 'images', description: `médiane ${gaps[Math.floor(gaps.length / 2)]?.toFixed(1)} ms, 95 % ${gaps[Math.floor(gaps.length * .95)]?.toFixed(1)} ms` });
+    console.log(test.info().annotations.at(-1).description);
+    expect(gaps.length).toBeGreaterThan(50);
+    expect(gaps[Math.floor(gaps.length * .95)]).toBeLessThan(100);
+    await page.mouse.up();
+    await expect.poll(async () => (await layout(page, board)).N598).toEqual([-690 + 38 * 24 + 420, -350 + 14 * 45 + 100, 'Zone']);
   });
-  expect(steps).toBe(0);
-  await page.mouse.move(...mouse.at({ x: 700, y: 480 }), { steps: 60 });
-  const gaps = await page.evaluate(() => globalThis.areaFrames.slice(1).sort((a, b) => a - b));
-  test.info().annotations.push({ type: 'images', description: `médiane ${gaps[Math.floor(gaps.length / 2)]?.toFixed(1)} ms, 95 % ${gaps[Math.floor(gaps.length * .95)]?.toFixed(1)} ms` });
-  console.log(test.info().annotations.at(-1).description);
-  expect(gaps[Math.floor(gaps.length * .95)]).toBeLessThan(100);
-  await page.mouse.up();
-  await expect.poll(async () => (await layout(page, board)).N598).toEqual([-690 + 38 * 24 + 420, -350 + 14 * 45 + 100, 'Zone']);
 });
