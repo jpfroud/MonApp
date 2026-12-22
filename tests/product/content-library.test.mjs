@@ -129,9 +129,10 @@ test('un contenu n’est jamais un tableau, et un tableau n’est jamais un cont
   const boardsBefore = (await request(app.url, '/api/boards', { cookie: owner.cookie })).data;
   const saved = await save(app, owner, source, [note('Introuvable par la recherche')], { name: 'Introuvable par la recherche' });
   assert.deepEqual((await request(app.url, '/api/boards', { cookie: owner.cookie })).data, boardsBefore);
-  assert.doesNotMatch(JSON.stringify((await request(app.url, '/api/boards?archived=1', { cookie: owner.cookie })).data), /Introuvable/u);
-  const search = await request(app.url, `/api/library-search?q=${encodeURIComponent('Introuvable')}`, { cookie: owner.cookie });
-  assert.doesNotMatch(JSON.stringify(search.data), /"id":"content|Introuvable par/u);
+  const archived = await request(app.url, '/api/boards/archived', { cookie: owner.cookie });
+  assert.deepEqual([archived.status, archived.data.boards], [200, []]);
+  const search = await request(app.url, '/api/search', { cookie: owner.cookie, method: 'POST', body: { query: 'Introuvable' } });
+  assert.deepEqual([search.status, search.data.results], [200, []]);
   const before = everyRow(app);
   const open = (id, method, suffix, body) => request(app.url, `/api/boards/${encodeURIComponent(id)}${suffix}`, {
     cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id } });
@@ -228,12 +229,15 @@ test('la classification qui réserve la copie au propriétaire réserve aussi l�
   }
   const version = await publish(label, 0);
   const source = await board(app, owner, { spaceId: space.id });
-  const kept = await save(app, member, source, [note('Avant la règle')]);
+  const before = note('Avant la règle');
+  const kept = await save(app, member, source, [before]);
   assert.equal(kept.status, 201);
   await publish({ ...label, restrictReplication: true }, version);
   denied(await save(app, member, source, [note('Après la règle')]), 403, 'board_replication_restricted');
   assert.equal((await save(app, owner, source, [note('Le propriétaire copie')])).status, 201);
   // Une réponse perdue avant la règle se confirme sans rien enregistrer de plus.
+  const repeated = await call(app, member, 'PUT', kept.id, { name: 'Mon contenu', boardId: source, scene: { objects: [before] } });
+  assert.deepEqual([repeated.status, repeated.data], [200, kept.data]);
   assert.equal((await call(app, member)).data.items.length, 1);
 });
 
@@ -260,6 +264,23 @@ test('les compteurs et les listes d’une organisation ignorent les contenus gar
   const before = await counted();
   for (const actor of [owner, member]) assert.equal((await save(app, actor, source, [note('Copie de recette')])).status, 201);
   assert.deepEqual(await counted(), before);
+});
+
+test('le journal de l’organisation dit qui a gardé un contenu et depuis quel tableau, sans le nommer', async t => {
+  const app = await launch(t);
+  const owner = await account(app.url, 'Camille');
+  const ask = async (route, method = 'GET', body) => (await request(app.url, route, { cookie: owner.cookie, method, body, headers: { 'X-MonApp-Account': owner.id } })).data;
+  const { organization } = await ask('/api/organizations', 'POST', { name: 'Recette' });
+  const { space } = await ask(`/api/organizations/${organization.id}/spaces`, 'POST', { name: 'Espace de recette' });
+  const source = await board(app, owner, { spaceId: space.id });
+  const kept = note('Confidentiel');
+  const { id } = await save(app, owner, source, [kept], { name: 'Nom confidentiel' });
+  assert.equal((await call(app, owner, 'PUT', id, { name: 'Nom confidentiel', boardId: source, scene: { objects: [kept] } })).status, 200);
+  await save(app, owner, await board(app, owner), [note('Personnel')]);
+  const journal = await ask(`/api/organizations/${organization.id}/audit?type=board.content_saved`);
+  const events = Object.values(journal).find(Array.isArray);
+  assert.deepEqual(events.map(({ type, actorId, boardId }) => ({ type, actorId, boardId })), [{ type: 'board.content_saved', actorId: owner.id, boardId: source }]);
+  assert.doesNotMatch(JSON.stringify(journal), /onfidentiel/u);
 });
 
 test('une carte enregistrée ne garde pas la personne qui en était chargée', async t => {
@@ -338,15 +359,15 @@ test('les limites annoncées sont celles du serveur', async t => {
   const many = Array.from({ length: contentLibraryLimits.objects + 1 }, () => note());
   denied(await save(app, owner, source, many), 413, 'library_item_too_large');
   const picture = { id: randomUUID(), type: 'image', x: 0, y: 0, w: 100, h: 100, url: `data:image/png;base64,${'A'.repeat(740_000)}` };
-  denied(await save(app, owner, source, Array.from({ length: 12 }, () => ({ ...picture, id: randomUUID() }))), 413);
+  denied(await save(app, owner, source, Array.from({ length: 9 }, () => ({ ...picture, id: randomUUID() }))), 413);
   for (const name of ['', '   ', 'x'.repeat(contentLibraryLimits.name + 1), 'Cloche \u0007', 12, null]) denied(await save(app, owner, source, [note()], { name }), 400);
   assert.deepEqual(everyRow(app), before);
   assert.equal((await save(app, owner, source, many.slice(1), { name: 'x'.repeat(contentLibraryLimits.name) })).status, 201);
-  // Dix images de 740 000 caractères tiennent sous 8 Mo.
-  const heavy = await save(app, owner, source, Array.from({ length: 10 }, () => ({ ...picture, id: randomUUID() })));
+  // Huit images de 740 000 caractères tiennent sous 6 Mo.
+  const heavy = await save(app, owner, source, Array.from({ length: 8 }, () => ({ ...picture, id: randomUUID() })));
   assert.equal(heavy.status, 201);
-  assert.ok(heavy.data.item.bytes > 7_400_000);
-  assert.equal((await call(app, owner, 'GET', heavy.id)).data.scene.objects[9].url, picture.url);
+  assert.ok(heavy.data.item.bytes > 5_920_000);
+  assert.equal((await call(app, owner, 'GET', heavy.id)).data.scene.objects[7].url, picture.url);
 
   sql(app, db => db.prepare("UPDATE board_objects SET payload = json_set(payload, '$.bytes', ?) WHERE id = 'about' AND board_id LIKE ?")
     .run(contentLibraryLimits.bytes - 200, `%${heavy.id}`));
@@ -359,7 +380,10 @@ test('les limites annoncées sont celles du serveur', async t => {
     ids.push(saved.id);
   }
   denied(await save(app, owner, source, [note()]), 409, 'library_full');
+  // Une bibliothèque pleine et un tableau inaccessible se disent avant l’examen du contenu.
+  denied(await call(app, owner, 'PUT', randomUUID(), 'illisible'), 409, 'library_full');
   assert.equal((await call(app, owner, 'DELETE', ids[0])).status, 200);
+  denied(await call(app, owner, 'PUT', randomUUID(), { name: 'Ailleurs', boardId: randomUUID(), scene: 'illisible' }), 404, 'board_not_found');
   assert.equal((await save(app, owner, source, [note()])).status, 201);
 });
 

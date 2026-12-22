@@ -19,7 +19,7 @@ const missing = () => new RequestError(404, 'library_item_not_found', 'Ce conten
 const megabytes = bytes => Math.round(bytes / (1024 * 1024));
 
 function storedScene(input) {
-  const { objects, textFormats, gridAreas, tableFields, tableTextFormats, stickyTags } = portableScene(input);
+  const { objects, textFormats, gridAreas, tableFields, tableTextFormats, stickyTags, textBackgrounds } = portableScene(input);
   return {
     version: sceneVersion, objects,
     ...(textFormats.length && { textFormats }),
@@ -27,6 +27,7 @@ function storedScene(input) {
     ...(tableFields.length && portableTableFields(tableFields)),
     ...(tableTextFormats.length && { tableTextFormats }),
     ...(stickyTags.length && { stickyTags }),
+    ...(textBackgrounds.length && { textBackgrounds }),
   };
 }
 
@@ -36,7 +37,7 @@ export function contentLibraryName(value) {
   return name;
 }
 
-export function createContentLibrary(db, { transaction, requireCurrentSession, requireCopy, requireOrganizationSso }) {
+export function createContentLibrary(db, { transaction, requireCurrentSession, requireCopy, requireOrganizationSso, recordBoardEvent }) {
   const owned = `b.owner_id = :userId AND b.archived = ${libraryState}`;
   const item = `SELECT b.id, b.name, b.created_at, b.updated_at, about.payload AS about FROM boards b
     JOIN board_objects about ON about.board_id = b.id AND about.id = 'about'`;
@@ -70,6 +71,15 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
     const row = statement.find.get({ userId, id: key(userId, id) });
     if (!row) throw missing();
     return row;
+  }
+
+  function requireRoom(kept, bytes) {
+    if (kept.length >= contentLibraryLimits.items) {
+      throw new RequestError(409, 'library_full', `Votre bibliothèque contient déjà ${contentLibraryLimits.items} contenus. Retirez-en un pour enregistrer celui-ci.`);
+    }
+    if (kept.reduce((total, row) => total + about(row).bytes, bytes) > contentLibraryLimits.bytes) {
+      throw new RequestError(409, 'library_full', `Votre bibliothèque atteint ${megabytes(contentLibraryLimits.bytes)} Mo. Retirez un contenu pour enregistrer celui-ci.`);
+    }
   }
 
   /** Un contenu venu d’une organisation garde l’exigence d’identité de celle-ci. */
@@ -107,8 +117,15 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
         requireCurrentSession(userId, sessionHash, Date.now());
         const row = find(userId, id);
         requireOrigin(userId, row, principal);
-        // Le texte enregistré est rendu tel quel : une scène de 8 Mo n’est ni relue ni réécrite.
+        // Le texte enregistré est rendu tel quel : une scène de 6 Mo n’est ni relue ni réécrite.
         return { item: summary(userId, row), scene: statement.scene.get({ userId, id: row.id }).payload };
+      }, 'DEFERRED');
+    },
+    /** Une bibliothèque pleine se dit avant de lire plusieurs mégaoctets. */
+    prepare(userId, sessionHash, id) {
+      transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        if (!statement.find.get({ userId, id: key(userId, id) })) requireRoom(rows(userId), 0);
       }, 'DEFERRED');
     },
     save(userId, sessionHash, id, input, principal) {
@@ -117,6 +134,11 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
       const name = contentLibraryName(requestedName);
       const source = identifier(boardId);
       const target = key(userId, id);
+      // Le droit de copier se vérifie avant l’examen du contenu, puis de nouveau pour l’écrire.
+      transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        if (!statement.find.get({ userId, id: target })) requireCopy(source, userId, principal);
+      }, 'DEFERRED');
       const scene = storedScene(requestedScene);
       const payload = JSON.stringify(scene);
       const bytes = Buffer.byteLength(payload);
@@ -135,17 +157,13 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
           return { item: summary(userId, previous), created: false };
         }
         const { organizationId } = requireCopy(source, userId, principal);
-        const kept = rows(userId);
-        if (kept.length >= contentLibraryLimits.items) {
-          throw new RequestError(409, 'library_full', `Votre bibliothèque contient déjà ${contentLibraryLimits.items} contenus. Retirez-en un pour enregistrer celui-ci.`);
-        }
-        if (kept.reduce((total, row) => total + about(row).bytes, bytes) > contentLibraryLimits.bytes) {
-          throw new RequestError(409, 'library_full', `Votre bibliothèque atteint ${megabytes(contentLibraryLimits.bytes)} Mo. Retirez un contenu pour enregistrer celui-ci.`);
-        }
+        requireRoom(rows(userId), bytes);
         const time = new Date().toISOString();
         statement.insert.run(target, name, userId, time, time);
-        statement.write.run(target, 'about', JSON.stringify({ objects: scene.objects.length, bytes, digest, ...(organizationId && { organizationId }) }));
+        statement.write.run(target, 'about', JSON.stringify({ objects: scene.objects.length, bytes, digest, boardId: source, ...(organizationId && { organizationId }) }));
         statement.write.run(target, 'scene', payload);
+        // Dans le journal de l’organisation d’origine : qui a copié depuis quel tableau, sans le nom ni le contenu.
+        recordBoardEvent(source, 'board.content_saved', userId);
         return { item: summary(userId, statement.find.get({ userId, id: target })), created: true };
       });
     },

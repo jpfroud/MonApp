@@ -11,10 +11,25 @@ import { validatePrototypeArchive } from './prototype-targets.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
 import { invalid, RequestError, requireRecord } from './validation.mjs';
 
-/** Un contenu détaché de son tableau : les mêmes bornes à l’enregistrement et à la pose. */
-export const portableSceneLimits = Object.freeze({ objects: 200, bytes: 8 * 1024 * 1024 });
+/**
+ * Un contenu détaché de son tableau : les mêmes bornes à l’enregistrement et à la pose. Au-delà de 8 Mio, la connexion d’un
+ * tableau est coupée à l’ouverture : un contenu reste en dessous, avec de la marge.
+ */
+export const portableSceneLimits = Object.freeze({ objects: 200, bytes: 6 * 1024 * 1024 });
 
-const sceneFields = new Set(['objects', 'textFormats', 'gridAreas', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats', 'stickyTags']);
+const sceneFields = new Set(['objects', 'textFormats', 'gridAreas', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats', 'stickyTags', 'textBackgrounds']);
+const backgroundColor = /^#[0-9a-f]{6}$/u;
+
+function textBackgroundList(value, objects) {
+  const texts = new Set(objects.flatMap(({ id, type }) => type === 'text' ? [id] : []));
+  if (!Array.isArray(value)) throw invalid('Les fonds de texte de ce contenu sont invalides.');
+  return value.map(entry => {
+    const { objectId, color, ...rest } = requireRecord(entry);
+    // Chaque texte n’a qu’un fond.
+    if (Object.keys(rest).length || !texts.delete(objectId) || !backgroundColor.test(color)) throw invalid('Les fonds de texte de ce contenu sont invalides.');
+    return { objectId, color };
+  });
+}
 
 /** Vérifie une scène comme une archive de tableau. Elle se suffit : aucun objet n’y dépend d’un objet absent. */
 export function portableScene(input) {
@@ -48,5 +63,6 @@ export function portableScene(input) {
     tableTextFormats: normalizeNativeTableTextFormats(scene.tableTextFormats ?? [], objects, tableFields),
     // Les couleurs des étiquettes que ces objets portent, et aucune autre étiquette de leur tableau.
     stickyTags: scene.stickyTags === undefined ? [] : carriedTagColors(boardTagsInput(scene.stickyTags), objects),
+    textBackgrounds: scene.textBackgrounds === undefined ? [] : textBackgroundList(scene.textBackgrounds, objects),
   };
 }

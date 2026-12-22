@@ -28,7 +28,8 @@ function boardWith(content, changes = {}) {
     object: id => board.objects.find(object => object.id === id),
     tableFields: async id => ({ generation: 1, fields: fields.get(id) ?? null, ...(rows.has(id) && { rowLayout: rows.get(id) }) }),
     formats: () => ({ texts: formats(content.textFormats), cells: formats(content.tableTextFormats),
-      tags: [...content.stickyTags ?? [], { label: 'Absente d’ici', color: '#112233' }, { label: 'Sans couleur' }] }),
+      tags: [...content.stickyTags ?? [], { label: 'Absente d’ici', color: '#112233' }, { label: 'Sans couleur' }],
+      backgrounds: new Map([...content.textBackgrounds ?? [], { objectId: 'absent', color: '#112233' }].map(({ objectId, color }) => [objectId, color])) }),
     ...changes,
   };
   return { board, capture: (ids = board.objects.map(({ id }) => id)) =>
@@ -46,6 +47,7 @@ test('un contenu relevé puis copié garde chaque objet, ses liens, ses colonnes
   assert.deepEqual(scene.tableRowLayouts, content.tableRowLayouts);
   // Aucune autre étiquette du tableau ne part avec le contenu.
   assert.deepEqual([scene.stickyTags, saved.stickyTags], [content.stickyTags, content.stickyTags]);
+  assert.deepEqual([scene.textBackgrounds, saved.textBackgrounds], [content.textBackgrounds, content.textBackgrounds]);
 
   const copy = copyLibraryScene(JSON.parse(JSON.stringify(scene)), { x: 5000, y: -2000 });
   const posed = portableScene(copy);
@@ -66,6 +68,7 @@ test('un contenu relevé puis copié garde chaque objet, ses liens, ses colonnes
   assert.equal(copy.tableFormulas[0].objectId, objectId);
   assert.equal(copy.tableRowLayouts[0].objectId, objectId);
   assert.deepEqual(copy.stickyTags, content.stickyTags);
+  assert.deepEqual(posed.textBackgrounds, [{ objectId: posed.objects.find(({ text }) => text === 'Plan du mois').id, color: '#ffe08a' }]);
 });
 
 test('ce qui dépend du reste du tableau se détache à l’enregistrement', async () => {
@@ -149,7 +152,7 @@ test('l’enregistrement attend un contenu confirmé et refuse ce qui ne tiendra
   await assert.rejects(capture(Array.from({ length: 201 }, () => make('sticky'))), /réunit 201 objets.*jusqu’à 200/u);
   await assert.rejects(capture([note], { settled: async () => false }), /change encore/u);
   const heavy = Array.from({ length: 12 }, () => make('image', { url: picture(740_000) }));
-  await assert.rejects(capture(heavy), /8 Mo/u);
+  await assert.rejects(capture(heavy), /6 Mo/u);
 
   const table = make('table', { text: serializeTableText([['Tâche', 'Jours']]) });
   const { board, capture: read } = boardWith({ objects: [table] }, { tableFields: async () => {

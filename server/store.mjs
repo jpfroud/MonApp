@@ -5802,7 +5802,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     spaceRoster: spaceGroupGrants.roster, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
   });
   const scenePlacements = createScenePlacements({
-    transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
+    db, sceneLimit: sceneExpansionLimit, transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
     privateRound: boardId => privateWorkshop.isActive(boardId),
     withGridPermits: (boardId, ids, write) => gridAreas.withPermits(boardId, ids, write),
     requireBoard: (boardId, userId, principal) => requireBoardWithSso(boardId, userId, canEdit, principal),
@@ -5851,7 +5851,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.close();
     },
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
-    contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso }),
+    contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso, recordBoardEvent }),
     scenePlacements,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {

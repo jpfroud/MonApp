@@ -9,14 +9,14 @@ export type LibraryDrawing = { image?: string; margin: number; w: number; h: num
 
 const path = '/api/content-library';
 const itemPath = (id: string) => `${path}/${encodeURIComponent(id)}`;
-/** Un contenu de 8 Mo met plus d’une minute à passer sur une liaison lente. */
+/** Un contenu de 6 Mo met une minute à passer sur une liaison lente. */
 export const scenePatience = 90_000;
 const keptBytes = 32 * 1024 * 1024;
 
 export const libraryMessage = (error: unknown) => error instanceof Error && error.name !== 'TimeoutError' && !(error instanceof TypeError)
   ? error.message : 'La bibliothèque ne répond pas. Vérifiez votre connexion.';
-/** Le contenu n’existe plus, ou n’est plus lisible par ce compte : réessayer n’y changera rien. */
-export const isGone = (error: unknown) => error instanceof ApiError && (error.status === 404 || error.status === 403);
+/** Le contenu n’est plus dans cette bibliothèque. Tout autre refus, comme un compte changé, le laisse en place. */
+export const isGone = (error: unknown) => error instanceof ApiError && error.code === 'library_item_not_found';
 
 function access(accountId: string) {
   return { 'X-MonApp-Account': accountId };
@@ -106,7 +106,8 @@ export async function drawLibraryItem(accountId: string, item: LibraryItem): Pro
   let picture: Blob | null = null;
   try {
     const { renderRichBoardSvg } = await import('../board-svg');
-    const svg = await renderRichBoardSvg(scene.objects, { area, tagColors: boardTagColors(scene.stickyTags ?? []) }, new Map((scene.textFormats ?? []).map(({ objectId, format }) => [objectId, format])));
+    const svg = await renderRichBoardSvg(scene.objects, { area, tagColors: boardTagColors(scene.stickyTags ?? []),
+      textBackgrounds: new Map((scene.textBackgrounds ?? []).map(({ objectId, color }) => [objectId, color])) }, new Map((scene.textFormats ?? []).map(({ objectId, format }) => [objectId, format])));
     picture = await paint(svg, { width: Math.max(1, Math.round(area.w * scale)), height: Math.max(1, Math.round(area.h * scale)), margin: 0, enlarge: 2 });
   } catch { /* Sans dessin, le nom suffit à reconnaître et à poser le contenu. */ }
   const drawing: LibraryDrawing = { w, h, margin, ...(picture && { image: URL.createObjectURL(picture) }) };

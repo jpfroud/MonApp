@@ -1,4 +1,5 @@
 import { contentLibraryBodyLimit } from './content-library.mjs';
+import { announcedBytes } from './scene-budget.mjs';
 import { RequestError } from './validation.mjs';
 
 const route = /^\/api\/content-library(?:\/([^/]+))?$/u;
@@ -7,7 +8,7 @@ const notFound = () => new RequestError(404, 'not_found', 'Ressource introuvable
 export const isContentLibraryPath = path => route.test(path);
 
 /** Bibliothèque du compte connecté : liste, lecture, enregistrement, nouveau nom et retrait. */
-export async function answerContentLibrary({ request, response, url, user, hash, principal, library, json, readJson, segment }) {
+export async function answerContentLibrary({ request, response, url, user, hash, principal, library, inTurn, json, readJson, segment }) {
   const [, encoded] = route.exec(url.pathname) ?? [];
   const { method } = request;
   if (url.search) throw notFound();
@@ -27,8 +28,9 @@ export async function answerContentLibrary({ request, response, url, user, hash,
     return;
   }
   if (method === 'PUT') {
-    const input = await readJson(request, false, contentLibraryBodyLimit);
-    const { item, created } = library.save(user.id, hash, id, input, principal);
+    library.prepare(user.id, hash, id);
+    const { item, created } = await inTurn(user.id, announcedBytes(request, contentLibraryBodyLimit), async () =>
+      library.save(user.id, hash, id, await readJson(request, false, contentLibraryBodyLimit), principal));
     return json(response, created ? 201 : 200, { item });
   }
   if (method === 'PATCH') return json(response, 200, library.rename(user.id, hash, id, await readJson(request, false, 4096), principal));

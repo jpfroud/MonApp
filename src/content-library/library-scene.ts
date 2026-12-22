@@ -10,11 +10,11 @@ import { isMindMapNode } from '../mind-map.ts';
 import type { BoardObject, Point } from '../model';
 
 /** Les bornes du serveur, vérifiées ici pour répondre avant l’envoi. */
-export const librarySceneLimits = { objects: 200, bytes: 8 * 1024 * 1024, name: 80 };
+export const librarySceneLimits = { objects: 200, bytes: 6 * 1024 * 1024, name: 80 };
 
-/** Un contenu détaché de son tableau : ce que transporte le presse-papiers, les colonnes et cellules des tableaux, la couleur des étiquettes. */
+/** Un contenu détaché de son tableau : ce que transporte le presse-papiers, les colonnes et cellules des tableaux, les couleurs d’étiquettes et de fond. */
 export type LibraryScene = ClipboardScene & PortableTableFieldArchive & {
-  tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[]; stickyTags?: BoardTag[];
+  tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[]; stickyTags?: BoardTag[]; textBackgrounds?: { objectId: string; color: string }[];
 };
 
 /** Le contenu des zones et les branches repliées suivent l’objet choisi. */
@@ -63,7 +63,8 @@ export async function captureScene(read: () => BoardObject[], board: {
   settled: (id: string) => Promise<boolean>;
   object: (id: string) => BoardObject | undefined;
   tableFields: (id: string) => Promise<TableFieldState>;
-  formats: () => { texts: ReadonlyMap<string, BoardLabelTextFormat>; cells: ReadonlyMap<string, BoardCellTextFormat>; tags: readonly BoardTag[] };
+  formats: () => { texts: ReadonlyMap<string, BoardLabelTextFormat>; cells: ReadonlyMap<string, BoardCellTextFormat>; tags: readonly BoardTag[];
+    backgrounds: ReadonlyMap<string, string> };
 }): Promise<LibraryScene> {
   for (let left = 3; left > 0; left -= 1) {
     const chosen = read();
@@ -78,7 +79,7 @@ export async function captureScene(read: () => BoardObject[], board: {
     const objects = read();
     // Un tableau modifié pendant la lecture de ses colonnes ne leur correspond peut-être plus.
     if (objects.some(object => object.type === 'table' && tables.get(object.id) !== object)) continue;
-    const { texts, cells, tags } = board.formats();
+    const { texts, cells, tags, backgrounds } = board.formats();
     const formats = <Format>(source: ReadonlyMap<string, Format>) => objects.flatMap(({ id }) => {
       const format = source.get(id);
       return format ? [{ objectId: id, format }] : [];
@@ -86,13 +87,15 @@ export async function captureScene(read: () => BoardObject[], board: {
     const kept = new Set(objects.map(({ id }) => id));
     const tableTextFormats = formats(cells);
     const stickyTags = carriedTagColors(tags, objects);
+    const textBackgrounds = objects.flatMap(({ id, type }) => type === 'text' && backgrounds.has(id) ? [{ objectId: id, color: backgrounds.get(id)! }] : []);
     const scene: LibraryScene = {
       ...portableClipboardScene({ objects: detachExternalLinks(objects, board.object), textFormats: formats(texts) }, { shapeLabels: true }),
       ...portableTableFields(layouts.flatMap(({ objectId, fields, rowLayout }) => fields && kept.has(objectId) ? [{ objectId, fields, rowLayout }] : [])),
       ...(tableTextFormats.length && { tableTextFormats }),
       ...(stickyTags.length && { stickyTags }),
+      ...(textBackgrounds.length && { textBackgrounds }),
     };
-    if (new Blob([JSON.stringify(scene)]).size > librarySceneLimits.bytes) throw new Error('Un contenu de la bibliothèque ne peut pas dépasser 8 Mo.');
+    if (new Blob([JSON.stringify(scene)]).size > librarySceneLimits.bytes) throw new Error('Un contenu de la bibliothèque ne peut pas dépasser 6 Mo.');
     return scene;
   }
   throw new Error('Ce contenu change encore. Réessayez dans un instant.');
@@ -111,7 +114,8 @@ export function copyLibraryScene(scene: LibraryScene, center: Point, { above, re
     entries?.map(entry => ({ ...entry, objectId: ids.get(entry.objectId)! }));
   return { ...copy, ...(rise && { objects: copy.objects.map(object => ({ ...object, layer: (object.layer ?? 0) + rise })) }),
     tableFields: follow(scene.tableFields), tableFormulas: follow(scene.tableFormulas),
-    tableRowLayouts: follow(scene.tableRowLayouts), tableTextFormats: follow(scene.tableTextFormats), stickyTags: scene.stickyTags };
+    tableRowLayouts: follow(scene.tableRowLayouts), tableTextFormats: follow(scene.tableTextFormats),
+    textBackgrounds: follow(scene.textBackgrounds), stickyTags: scene.stickyTags };
 }
 
 /**

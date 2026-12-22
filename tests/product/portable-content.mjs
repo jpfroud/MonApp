@@ -64,6 +64,7 @@ export function fullContent() {
     tableTextFormats: [{ objectId: table.id, format: { version: 1, cells: [
       { rowId: rowLayout.ids[1], columnId: columns[0].id, format: { basis: 'Livrer', runs: [{ start: 0, end: 6, bold: true }] } }] } }],
     stickyTags: [{ label: 'Terrain', color: '#2266cc' }],
+    textBackgrounds: [{ objectId: title.id, color: '#ffe08a' }],
   };
 }
 

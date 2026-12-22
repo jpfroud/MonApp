@@ -53,7 +53,8 @@ function denied(response, status, code) {
 
 test('un contenu complet arrive en une fois, se retire en une fois et se repose sous les mêmes identifiants', async t => {
   const f = await launch(t);
-  const source = fullContent();
+  // L’archive d’un tableau ne garde pas les fonds de texte ; un essai à part les suit.
+  const { textBackgrounds, ...source } = fullContent();
   const { status, data } = await f.ask(f.owner, '/api/boards/import', 'POST', { format: 'canevif-board', version: 3, name: 'Source', scene: source },
     { 'X-MonApp-Native-Archive-Shape-Labels': '1', 'X-MonApp-Native-Archive-Cell-Formats': '1' });
   assert.equal(status, 201, JSON.stringify(data));
@@ -111,7 +112,7 @@ async function placed(f, objects, { boardId = f.board, actor = f.owner, ...scene
     return live.next(message => message.op?.id === op.id || message.opId === op.id);
   };
   return { id, live, draftScope, change, revision: response.data.receipt.revision,
-    undo: (previousId = id, undoId = randomUUID()) => placing(f, boardId, { action: 'undo', id: undoId, draftScope, previousId }, actor) };
+    undo: (previousId = id, undoId = randomUUID(), restored) => placing(f, boardId, { action: 'undo', id: undoId, draftScope, previousId, restored }, actor) };
 }
 
 test('un envoi répété ne pose et ne retire qu’une fois', async t => {
@@ -166,14 +167,14 @@ test('un contenu de plusieurs photos passe en plusieurs envois et s’annule san
   const { live } = await f.open(f.board, viewer);
   const sizes = [];
   live.socket.on('message', raw => sizes.push(raw.length));
-  const photos = Array.from({ length: 10 }, (_, index) => ({ id: randomUUID(), type: 'image', x: index * 120, y: 0, w: 100, h: 100, url: picture(740_000) }));
+  const photos = Array.from({ length: 8 }, (_, index) => ({ id: randomUUID(), type: 'image', x: index * 120, y: 0, w: 100, h: 100, url: picture(740_000) }));
   const own = await placed(f, photos);
-  await live.next(message => message.type === 'op' && message.revision === 10);
-  assert.equal(sizes.filter(size => size > 700_000).length, 10);
+  await live.next(message => message.type === 'op' && message.revision === 8);
+  assert.equal(sizes.filter(size => size > 700_000).length, 8);
   assert.ok(Math.max(...sizes) < 1024 * 1024);
   sizes.length = 0;
   assert.equal((await own.undo()).status, 201);
-  await live.next(message => message.type === 'op' && message.revision === 20);
+  await live.next(message => message.type === 'op' && message.revision === 16);
   assert.ok(sizes.reduce((sum, size) => sum + size, 0) < 10_000);
   assert.deepEqual(await texts(f), []);
 });
@@ -191,6 +192,108 @@ test('l’annulation retire un contenu inchangé, même après des gestes eux-m�
   assert.equal((await own.change({ kind: 'create', object: note('Étranger') })).type, 'op');
   assert.equal((await own.undo()).status, 201);
   assert.deepEqual(await texts(f), ['Étranger']);
+});
+
+test('un geste annulé qui laisse une valeur par défaut ne retient pas le contenu', async t => {
+  const f = await launch(t);
+  const [first, second] = [note('Un', { opacity: 0.5 }), note('Deux', { x: 200 })];
+  const own = await placed(f, [first, second]);
+  const undo = fields => own.undo(own.id, randomUUID(), [{ objectId: first.id, fields }]);
+  // La page écrit ces valeurs en annulant une mise au premier plan et une couleur de texte.
+  assert.equal((await own.change({ kind: 'update', objectId: first.id, patch: { layer: 0, textColor: '#202020' } })).type, 'op');
+  denied(await own.undo(), 409, 'scene_placement_changed');
+  denied(await undo({ layer: 0 }), 409, 'scene_placement_changed');
+  denied(await undo({ layer: 0, textColor: '#ff0000' }), 409, 'scene_placement_changed');
+  // Un réglage que le contenu portait déjà ne passe jamais pour une valeur par défaut.
+  assert.equal((await own.change({ kind: 'update', objectId: first.id, patch: { opacity: 1 } })).type, 'op');
+  denied(await undo({ layer: 0, textColor: '#202020', opacity: 1 }), 409, 'scene_placement_changed');
+  assert.equal((await own.change({ kind: 'update', objectId: first.id, patch: { opacity: 0.5 } })).type, 'op');
+  assert.equal((await undo({ layer: 0, textColor: '#202020' })).status, 201);
+  assert.deepEqual(await texts(f), []);
+  for (const restored of [{}, [null], [{ objectId: first.id }], [{ objectId: first.id, fields: [] }], [{ objectId: first.id, fields: {}, more: 1 }],
+    Array.from({ length: 201 }, () => ({ objectId: first.id, fields: {} })), [{ objectId: first.id, fields: { text: 'x'.repeat(300_000) } }]]) {
+    denied(await own.undo(own.id, randomUUID(), restored), 400, 'invalid_request');
+  }
+});
+
+test('l’annulation garde ce que d’autres ont confié, noté, coloré ou rendu', async t => {
+  const f = await launch(t);
+  const other = await account(f.url, 'Robin');
+  await f.share(f.board, other, 'editor');
+  const { live, snapshot } = await f.open(f.board, other, [...everything, ['textBackgrounds', '1']]);
+  const write = async (operation, message = {}) => {
+    const op = { id: randomUUID(), ...operation };
+    live.send({ type: 'op', op, ...message });
+    const answer = await live.next(received => received.op?.id === op.id || received.opId === op.id);
+    assert.notEqual(answer.type, 'error', JSON.stringify(answer));
+  };
+  const text = (fields = {}) => ({ id: randomUUID(), type: 'text', x: 0, y: 400, w: 200, h: 40, text: 'Titre', ...fields });
+  for (const [object, attach, code] of [
+    [{ id: randomUUID(), type: 'card', x: 0, y: 0, w: 240, h: 120, text: 'Livrer', cardStatus: 'todo' },
+      card => write({ kind: 'update', objectId: card.id, patch: { cardAssigneeId: f.owner.id } }), 'scene_placement_referenced'],
+    [{ id: randomUUID(), type: 'frame', x: 900, y: 0, w: 300, h: 200, text: 'Étape' }, async frame => {
+      const path = `/api/boards/${f.board}/presenter-notes/${frame.id}`;
+      const { frameRevision, version } = (await f.ask(other, path)).data.note;
+      const { status, data } = await f.ask(other, path, 'PUT', { frameRevision, expectedVersion: version, text: 'À dire' });
+      assert.equal(status, 200, JSON.stringify(data));
+    }, 'scene_placement_referenced'],
+    [text(), (object, { revision }) => write({ kind: 'update', objectId: object.id, patch: {}, expectedTextBackground: { observedRevision: revision, expectedColor: null, color: '#ffe08a' } },
+      { type: 'op-text-background', draftScope: snapshot.draftScope }), 'scene_placement_changed'],
+    [note('Rendu'), async object => {
+      await write({ kind: 'delete', objectId: object.id });
+      await write({ kind: 'create', object });
+    }, 'scene_placement_changed'],
+  ]) {
+    const own = await placed(f, [object]);
+    await live.next(message => message.type === 'op' && message.op.object?.id === object.id);
+    await attach(object, own);
+    denied(await own.undo(), 409, code);
+    assert.ok((await f.ask(f.owner, `/api/boards/${f.board}`)).data.objects.some(({ id }) => id === object.id), object.type);
+  }
+});
+
+test('un fond de texte arrive avec son texte et repart avec lui', async t => {
+  const f = await launch(t);
+  const query = [...everything, ['textBackgrounds', '1']];
+  const { live, snapshot } = await f.open(f.board, f.owner, query);
+  const text = { id: randomUUID(), type: 'text', x: 0, y: 0, w: 200, h: 40, text: 'Titre' };
+  const scene = { objects: [text], textBackgrounds: [{ objectId: text.id, color: '#ffe08a' }] };
+  const id = randomUUID();
+  assert.equal((await placing(f, f.board, { action: 'place', id, draftScope: snapshot.draftScope, scene })).status, 201);
+  assert.equal((await live.next(message => message.op?.id === id)).textBackground, '#ffe08a');
+  const shown = async () => (await f.open(f.board, f.owner, query)).snapshot.textBackgrounds;
+  assert.deepEqual(await shown(), [{ objectId: text.id, color: '#ffe08a' }]);
+  assert.equal((await placing(f, f.board, { action: 'undo', id: randomUUID(), draftScope: snapshot.draftScope, previousId: id })).status, 201);
+  assert.deepEqual(await shown(), []);
+  const plain = randomUUID();
+  assert.equal((await placing(f, f.board, { action: 'place', id: plain, draftScope: snapshot.draftScope, scene: { objects: [text] } })).status, 201);
+  assert.deepEqual(await shown(), []);
+  for (const textBackgrounds of ['#ffe08a', [{ objectId: text.id }], [{ objectId: text.id, color: 'jaune' }], [{ objectId: randomUUID(), color: '#ffe08a' }],
+    [{ objectId: text.id, color: '#ffe08a' }, { objectId: text.id, color: '#ffe08a' }]]) {
+    denied(await placing(f, f.board, { action: 'place', id: randomUUID(), draftScope: snapshot.draftScope, scene: { objects: [{ ...text }], textBackgrounds } }), 400, 'invalid_request');
+  }
+});
+
+test('un tableau bien rempli refuse un contenu lourd, pas un contenu léger, et s’ouvre toujours', async t => {
+  const f = await launch(t);
+  const photos = count => Array.from({ length: count }, (_, index) => ({ id: randomUUID(), type: 'image', x: index * 120, y: 0, w: 100, h: 100, url: picture(740_000) }));
+  const { draftScope } = await placed(f, photos(7));
+  const heavy = await placing(f, f.board, { action: 'place', id: randomUUID(), draftScope, scene: { objects: photos(2) } });
+  denied(heavy, 413, 'scene_placement_board_full');
+  assert.equal((await f.ask(f.owner, `/api/boards/${f.board}`)).data.objects.length, 7);
+  assert.equal((await placing(f, f.board, { action: 'place', id: randomUUID(), draftScope, scene: { objects: [note('Léger')] } })).status, 201);
+  assert.equal((await f.open(f.board)).snapshot.objects.length, 8);
+});
+
+test('un numéro déjà refusé par le tableau ne désigne aucune pose', async t => {
+  const f = await launch(t);
+  const { live, snapshot } = await f.open(f.board);
+  const id = randomUUID();
+  live.send({ type: 'op', op: { id, kind: 'update', objectId: randomUUID(), patch: { x: 10 } } });
+  const refused = await live.next(message => message.op?.id === id || message.opId === id);
+  assert.equal(refused.type, 'error');
+  denied(await placing(f, f.board, { action: 'place', id, draftScope: snapshot.draftScope, scene: { objects: [note()] } }), 409, 'scene_placement_conflict');
+  denied(await placing(f, f.board, { action: 'undo', id: randomUUID(), draftScope: snapshot.draftScope, previousId: id }), 409, 'scene_placement_conflict');
 });
 
 test('l’annulation garde un contenu verrouillé, ou auquel quelqu’un a ajouté quelque chose', async t => {
