@@ -1,3 +1,4 @@
+import { newFrameTitle } from './frame-appearance.mjs';
 import { boardObjectInput, coordinate, invalid, RequestError } from './validation.mjs';
 
 const frameMargin = 32;
@@ -47,7 +48,7 @@ function frameForGroup(id, title, x, y, w, h) {
     // Bounds include the far edges as well as the frame origin and dimensions.
     coordinate(x + w);
     coordinate(y + h);
-    return boardObjectInput({ id, type: 'frame', text: title, x, y, w, h });
+    return boardObjectInput({ id, type: 'frame', text: title, ...newFrameTitle, x, y, w, h });
   } catch (error) {
     if (!(error instanceof RequestError) || error.code !== 'invalid_request') throw error;
     throw invalid('La disposition dépasse les limites du tableau. Rapprochez ou réduisez la sélection, puis réessayez.');

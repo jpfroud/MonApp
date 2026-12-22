@@ -9,6 +9,7 @@ export type FrameAppearance = {
   frameTitleHidden: boolean;
 };
 export const frameAppearanceProperties: readonly (keyof FrameAppearance)[];
+export const newFrameTitle: { readonly fontSize: 24; readonly fontWeight: 'bold' };
 export function frameAppearance(object: BoardObject): FrameAppearance;
 export function frameOutlineDash(pattern: LinePattern, strokeWidth: number): number[];
 export function frameTitleBox(object: BoardObject, fontSize: number): { x: number; y: number; width: number; height: number };

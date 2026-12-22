@@ -76,7 +76,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
       const canvas = page.getByTestId('board-canvas');
       const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
       const announce = page.getByTestId('canvas-object-announcement');
-      const labels = { frame: 'Cadre', sticky: 'Note', text: 'Texte', rect: 'Rectangle arrondi' };
+      const labels = { frame: 'Zone', sticky: 'Note', text: 'Texte', rect: 'Rectangle arrondi' };
       const row = object => plan.getByRole('button', { name: new RegExp('^' + object.text + ' ' + labels[object.type] + '(?:$| )', 'u') });
       async function selected(object) {
         await canvas.press('Alt+KeyD');
@@ -237,7 +237,7 @@ test('flat and per-level navigation preserve the reading order for a reader on a
     const announcement = reader.getByTestId('canvas-object-announcement');
     async function selected(shortcut, target) {
       for (const key of shortcut ? [shortcut, 'Alt+KeyD'] : ['Alt+KeyD']) await canvas.press(key);
-      await expect(announcement).toHaveText(`${target.type === 'frame' ? 'Cadre' : 'Note'} · ${target.text}`);
+      await expect(announcement).toHaveText(`${target.type === 'frame' ? 'Zone' : 'Note'} · ${target.text}`);
       await expect(canvas).toBeFocused();
     }
 
@@ -316,8 +316,8 @@ test('per-level navigation exposes visible descendants through a hidden frame in
     const announcement = member.getByTestId('canvas-object-announcement');
     await canvas.press('Alt+KeyN');
     await expect(announcement).toHaveText('Navigation par niveau.');
-    for (const [key, expected] of [['Alt+Home', 'Cadre · Cadre de synthèse'], ['Alt+End', 'Note · Post-it du groupe'],
-      ['Alt+ArrowRight', 'Cadre · Cadre de synthèse']]) {
+    for (const [key, expected] of [['Alt+Home', 'Zone · Cadre de synthèse'], ['Alt+End', 'Note · Post-it du groupe'],
+      ['Alt+ArrowRight', 'Zone · Cadre de synthèse']]) {
       await canvas.press(key);
       await canvas.press('Alt+KeyD');
       await expect(announcement).toHaveText(expected);
@@ -339,7 +339,7 @@ test('per-level navigation exposes visible descendants through a hidden frame in
     await expect(announcement).toHaveText('Navigation à plat.');
     await canvas.press('Alt+KeyH');
     await canvas.press('Alt+KeyD');
-    await expect(announcement).toHaveText('Cadre · Cadre de synthèse');
+    await expect(announcement).toHaveText('Zone · Cadre de synthèse');
     await canvas.press('Alt+End');
     await canvas.press('Alt+KeyD');
     await expect(announcement).toHaveText('Note · Autre post-it de synthèse');

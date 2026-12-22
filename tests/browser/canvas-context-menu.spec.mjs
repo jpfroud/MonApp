@@ -279,8 +279,8 @@ test('adds free and grid areas at the canvas context point while keeping the rea
     }
     await rightAt(editorBoard.canvas, editorBoard.view(), points[0]);
     await action(boardActions(page), labels[0]).press('Enter');
-    await expect.poll(() => frameAt('Cadre')).toMatchObject({ w: 560, h: 340 });
-    const free = await frameAt('Cadre');
+    await expect.poll(() => frameAt('Zone')).toMatchObject({ w: 560, h: 340 });
+    const free = await frameAt('Zone');
     expect(Math.abs(free.x - points[0].x)).toBeLessThanOrEqual(1);
     expect(Math.abs(free.y - points[0].y)).toBeLessThanOrEqual(1);
     expect(free.gridArea).toBeUndefined();

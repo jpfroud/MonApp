@@ -10,23 +10,24 @@ const centre = ({ x, y, w, h }) => ({ x: x + w / 2, y: y + h / 2 });
 
 test.use({ viewport, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
+// Vue annoncée par chaque page : l’ajout d’une zone recentre légèrement le tableau.
+const views = new WeakMap();
+
 async function openBoard(page, boardId, objectId) {
   let publishedView;
   const observeView = socket => {
     if (new URL(socket.url()).pathname !== `/api/boards/${boardId}/live`) return;
     socket.on('framesent', ({ payload }) => {
       const { type, view } = JSON.parse(String(payload));
-      if (type === 'view') publishedView = view;
+      if (type === 'view') views.set(page, publishedView = view);
     });
   };
   page.on('websocket', observeView);
-  try {
-    const sameBoard = objectId && new URL(page.url()).searchParams.get('board') === boardId;
-    await page.goto(`/?board=${boardId}${objectId ? '#object=' + objectId : ''}`);
-    if (sameBoard) await page.reload();
-    await expect(page.locator('#connection-status')).toContainText('En direct');
-    if (!objectId) await expect.poll(() => publishedView).toEqual(startView);
-  } finally { page.off('websocket', observeView); }
+  const sameBoard = objectId && new URL(page.url()).searchParams.get('board') === boardId;
+  await page.goto(`/?board=${boardId}${objectId ? '#object=' + objectId : ''}`);
+  if (sameBoard) await page.reload();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  if (!objectId) await expect.poll(() => publishedView).toEqual(startView);
   return page.getByTestId('board-canvas');
 }
 
@@ -52,7 +53,8 @@ async function scene(page, board) {
 async function canvasPoint(canvas, { x, y }) {
   const box = await canvas.boundingBox();
   expect(box).toBeTruthy();
-  return { x: box.x + box.width / 2 + x - startView.x, y: box.y + box.height / 2 + y - startView.y };
+  const view = views.get(canvas.page());
+  return { x: box.x + box.width / 2 + x - view.x, y: box.y + box.height / 2 + y - view.y };
 }
 
 async function drag(page, canvas, from, to) {
@@ -96,9 +98,9 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
     const before = await scene(reader, board);
     expect(before.board.role).toBe('viewer');
 
-    await button(page, 'Ajouter').click();
-    const createGrid = page.getByRole('menuitem', { name: 'Zone en grille', exact: true });
-    await expect(createGrid, 'Le menu Ajouter doit offrir la création d’une zone en grille').toBeVisible();
+    await button(page, 'Tableaux et zones').click();
+    const createGrid = button(page.locator('#tables-panel'), 'Zone en grille');
+    await expect(createGrid, 'Le panneau doit offrir la création d’une zone en grille').toBeVisible();
     await createGrid.click();
     const readGrid = async () => [...(await scene(reader, board)).objects.values()].find(item => item.gridArea?.version === 1);
     await expect.poll(readGrid).toMatchObject({ type: 'frame', text: 'Zone en grille', w: 420, h: 80,
@@ -157,7 +159,7 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
     await page.mouse.click(title.x, title.y);
     await showObjectProperties(page, 'Disposition et position');
     await expect(width(page)).toHaveValue('420');
-    const east = { x: grid.x + 425, y: grid.y + 92 };
+    const east = { x: grid.x + 420, y: grid.y + 92 };
     const grip = await canvasPoint(board.canvas, east);
     await page.mouse.move(grip.x, grip.y);
     await expect(board.canvas).toHaveCSS('cursor', 'ew-resize');
@@ -175,6 +177,7 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
     await expect(height(reader)).toHaveValue('184');
 
     await openBoard(page, board.id, notes[1].id);
+    await showObjectProperties(page, 'Disposition et position');
     const up = button(page, 'Monter dans la zone');
     const down = button(page, 'Descendre dans la zone');
     const remove = button(page, 'Retirer de la zone');
@@ -226,6 +229,7 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
     const { user: readerAccount } = await (await reader.request.get('/api/auth/me')).json();
     await grantByApi(page, board.id, readerAccount.email, 'editor');
     await openBoard(reader, board.id, notes[0].id);
+    await showObjectProperties(reader, 'Disposition et position');
     const readerRemove = button(reader, 'Retirer de la zone');
     await expect(readerRemove).toBeEnabled();
     await reader.bringToFront();
@@ -254,8 +258,8 @@ test('a pending deposit paints the grid slot locally and records one undo after 
     const [page, reader] = await Promise.all([editorContext.newPage(), readerContext.newPage()]);
     const note = object('sticky', 'Idée en attente', -125, 102, 164, 60, { fill: '#d83b40' });
     const board = await fixture(page, reader, [note]);
-    await button(page, 'Ajouter').click();
-    await page.getByRole('menuitem', { name: 'Zone en grille', exact: true }).click();
+    await button(page, 'Tableaux et zones').click();
+    await button(page.locator('#tables-panel'), 'Zone en grille').click();
     const readGrid = async () => [...(await scene(reader, board)).objects.values()].find(item => item.gridArea?.version === 1);
     await expect.poll(readGrid).toMatchObject({ w: 420, h: 80, gridArea: { version: 1, noteIds: [] } });
     const grid = await readGrid();

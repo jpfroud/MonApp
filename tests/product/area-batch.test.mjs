@@ -153,3 +153,29 @@ test('a crowded area still accepts every object, up to its published limit', { t
   await refuse([enters(), leaves()], 'frame_hierarchy_limit');
   assert.equal(members(await apply([leaves(), enters()])), frameHierarchyLimits.members - 1);
 });
+
+test('removed areas and objects find their place again whatever the order of the undo', { timeout: 15_000 }, async t => {
+  const zone = area('zone');
+  const nested = area('nested', { x: 300, y: 40, w: 300, h: 300, frameParentId: zone.id });
+  const deep = note('deep', { x: 340, y: 80, frameParentId: nested.id });
+  const [inside, far] = [note('inside', { frameParentId: zone.id }), note('far', { x: 100, frameParentId: zone.id })];
+  const { apply, writer, scene } = await workshop(t, [zone, nested, inside, deep, far]);
+  const single = async op => {
+    writer.send({ type: 'op', op });
+    const reply = await writer.next(message => message.op?.id === op.id || message.opId === op.id);
+    return reply.code ?? (await scene()).get(op.object?.id ?? op.objectId);
+  };
+
+  const both = [change(inside, { frameParentId: null }), change(far, { frameParentId: null }), change(deep, { frameParentId: null }), remove(nested), remove(zone)];
+  assert.deepEqual([...(await apply(both)).keys()].sort(), ['deep', 'far', 'inside']);
+  const back = object => change({ ...object, frameParentId: undefined }, { frameParentId: object.frameParentId });
+  const restored = await apply([create(zone), create(nested), ...[deep, far, inside].map(back)]);
+  assert.deepEqual(['nested', 'deep', 'inside'].map(id => restored.get(id).frameParentId), ['zone', 'nested', 'zone'], 'both areas return in one batch');
+
+  for (const object of [inside, far, deep, nested, zone]) await single(remove(object));
+  assert.equal((await scene()).size, 0);
+  await single(create(zone));
+  assert.equal((await single(create(inside))).frameParentId, zone.id, 'an area restored later takes its object back');
+  const moved = { ...far, x: 5000 };
+  assert.equal(await single(create(moved)), 'frame_parent_unavailable', 'an object it no longer surrounds is not forced into it');
+});

@@ -90,8 +90,9 @@ const reference = ({ id, generation, kind }) => kind ? { id, generation, kind } 
 function publicOutline(boardId, live, options) {
   const nesting = options.nesting && supportsKind('frame', options);
   const eligible = live.filter(step => step.eligible && supportsKind(step.kind ?? 'sticky', options)
-    && (step.parentId === null || (nesting && step.kind === 'frame')));
-  const children = Map.groupBy(eligible, step => step.parentId);
+    && (step.kind !== 'frame' || step.parentId === null || nesting));
+  // Un post-it ou un texte garde sa place dans le plan quand une zone le prend. Seules les zones se rangent sous la leur.
+  const children = Map.groupBy(eligible, step => step.kind === 'frame' ? step.parentId : null);
   const visible = [];
   // Only walk from eligible roots. Orphans and cycles have no path into this projection.
   function visit(parentId, depth) {
@@ -121,8 +122,11 @@ const eligiblePin = `
   AND json_extract(item.payload, '$.prototypeTargetId') IS NULL
   AND json_extract(item.payload, '$.prototypeBranch') IS NULL
   AND json_extract(item.payload, '$.prototypeControl') IS NULL
+  AND (json_extract(item.payload, '$.frameParentId') IS NULL OR ${objectType} = 'frame' OR NOT EXISTS (SELECT 1 FROM board_objects zone
+    WHERE zone.board_id = item.board_id AND zone.id = json_extract(item.payload, '$.frameParentId')
+      AND json_type(zone.payload, '$.gridArea') IS NOT NULL))
 `;
-const eligibleRoot = `${eligiblePin} AND json_extract(item.payload, '$.frameParentId') IS NULL`;
+const eligibleRoot = `${eligiblePin} AND (${objectType} <> 'frame' OR json_extract(item.payload, '$.frameParentId') IS NULL)`;
 
 const outlineObjectChanged = () => new RequestError(409, 'presentation_outline_object_changed',
   'Un repère a changé ou ne peut plus faire partie du plan.');
@@ -227,7 +231,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
       const roots = new Set(input.noteIds);
       return {
         version: createHash('sha256').update(JSON.stringify(live)).digest('hex'),
-        nestedStepCount: live.filter(step => step.eligible && step.parentId === null && roots.has(step.id)).length,
+        nestedStepCount: live.filter(step => step.eligible && step.kind === 'frame' && step.parentId === null && roots.has(step.id)).length,
         append(generation) {
           const frame = oneStep.get(boardId, input.requestId);
           if (frame?.kind !== 'frame' || frame.generation !== generation || linkedCopy(boardId, frame.id, generation)) {

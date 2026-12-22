@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const label = 'Créer une zone autour de la sélection';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
-const item = page => page.getByRole('menuitem', { name: label, exact: true });
+// Le menu de la sélection range la création d’une zone dans « Ajouter à ».
+const item = page => contextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Nouvelle zone');
 const dialog = page => page.getByRole('dialog', { name: label, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
 
@@ -38,8 +39,7 @@ async function fixture(page, peer, role = 'viewer') {
 async function begin(page) {
   await canvas(page).press('Control+a');
   await canvas(page).press('Shift+F10');
-  await expect(item(page)).toBeVisible();
-  await item(page).press('Enter');
+  await (await item(page)).press('Enter');
   const form = dialog(page);
   await expect(form.getByRole('combobox')).toHaveCount(0);
   await expect(form).toContainText('3 objets');
@@ -73,7 +73,7 @@ test('entourer plusieurs objets et un cadre sans déplacer le contenu, annuler, 
       expect(current.objects.find(object => object.id === note.id)).toMatchObject(note);
     };
     await check(first.id);
-    await expect(peer.locator('.outline-list')).toContainText('Atelier complet');
+    await expect((await openBoardSearch(peer)).locator('.outline-list')).toContainText('Atelier complet');
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(parent).toBeUndefined();
     await check(null);
@@ -83,11 +83,11 @@ test('entourer plusieurs objets et un cadre sans déplacer le contenu, annuler, 
     expect(restored.id).not.toBe(first.id);
     await check(restored.id);
     await load(page, id);
-    await expect(page.locator('.outline-list')).toContainText('Atelier complet');
+    await expect((await openBoardSearch(page)).locator('.outline-list')).toContainText('Atelier complet');
     await check(restored.id);
     await canvas(peer).press('Control+a');
     await canvas(peer).press('Shift+F10');
-    await expect(item(peer)).toHaveCount(0);
+    await expect(await item(peer)).toHaveCount(0);
   } finally { await other.close(); }
 });
 
@@ -95,7 +95,8 @@ test('la création depuis les propriétés peut être annulée sans toucher aux 
   const { scene } = await fixture(page);
   const before = await scene();
   await canvas(page).press('Control+a');
-  await showObjectProperties(page);
+  await canvas(page).press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
   const trigger = button(page.getByRole('complementary', { name: 'Propriétés', exact: true }), label);
   await trigger.click();
   await button(dialog(page), 'Annuler').click();
@@ -116,8 +117,8 @@ test('le regroupement mixte reste absent sur un serveur antérieur', async ({ pa
   await fixture(page);
   await canvas(page).press('Control+a');
   await canvas(page).press('Shift+F10');
-  await expect(page.getByRole('menuitem', { name: 'Ajuster à la sélection' })).toBeVisible();
-  await expect(item(page)).toHaveCount(0);
+  await expect(page.getByRole('menu', { name: 'Actions de la sélection', exact: true })).toBeVisible();
+  await expect(await item(page)).toHaveCount(0);
 });
 
 test('un enfant déplacé par un collègue pendant l’aperçu protège toute la sélection', async ({ page, browser, baseURL }) => {
@@ -156,7 +157,7 @@ test('le clic droit offre aussi le cadre unique pour deux objets autonomes sans 
   await surface.click({ position: await point(rect) });
   await surface.click({ position: await point(title), modifiers: ['Control'] });
   await surface.click({ position: await point(title), button: 'right' });
-  await item(page).click();
+  await (await item(page)).click();
   const form = dialog(page);
   await expect(form).toContainText('2 objets');
   await expect(form).not.toContainText('pages indépendantes');
@@ -178,7 +179,7 @@ test('un retrait reçu avant l’aperçu ne peut pas exclure en silence un enfan
     const before = await scene();
     await canvas(page).press('Control+a');
     await canvas(page).press('Shift+F10');
-    await item(page).press('Enter');
+    await (await item(page)).press('Enter');
     const form = dialog(page);
     await expect(form.getByLabel('Titre de la zone')).toBeVisible();
     const pos = await canvas(peer).evaluate((node, note) => ({
@@ -188,8 +189,8 @@ test('un retrait reçu avant l’aperçu ne peut pas exclure en silence un enfan
     await canvas(peer).click({ position: pos });
     const properties = await showObjectProperties(peer, 'Disposition et position');
     await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(note.text);
-    await button(properties, 'Modifier le cadre parent').click();
-    await peer.getByRole('combobox', { name: 'Cadre parent' }).selectOption('');
+    await button(properties, 'Modifier la zone parente').click();
+    await peer.getByRole('combobox', { name: 'Zone parente' }).selectOption('');
     await expect.poll(async () => (await scene()).revision).toBe(before.revision + 1);
     const edited = await scene();
     expect(edited.objects.find(item => item.id === note.id).frameParentId).toBeNull();

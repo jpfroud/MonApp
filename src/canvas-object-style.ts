@@ -83,8 +83,20 @@ export function canonicalFillColor(value: string) {
   return `#${expanded.length === 8 && expanded.endsWith('ff') ? expanded.slice(0, 6) : expanded}`;
 }
 
-export function orderObjects(a: BoardObject, b: BoardObject) {
-  if (a.type === 'frame' && b.type !== 'frame') return -1;
-  if (b.type === 'frame' && a.type !== 'frame') return 1;
-  return (a.layer ?? 0) - (b.layer ?? 0);
+/** Ordre de peinture : les zones d’abord, celle du dessus après celle qui la contient, puis le reste par calque. */
+export function orderObjects<T extends BoardObject>(objects: readonly T[]): T[] {
+  const parents = new Map(objects.flatMap(object => object.type === 'frame' ? [[object.id, object.frameParentId] as const] : []));
+  const levels = new Map<string, number>();
+  function level(id: string): number {
+    const known = levels.get(id);
+    if (known !== undefined) return known;
+    levels.set(id, 0);
+    const parentId = parents.get(id);
+    const depth = parentId != null && parents.has(parentId) ? level(parentId) + 1 : 0;
+    levels.set(id, depth);
+    return depth;
+  }
+  return [...objects].sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame')
+    || (a.type === 'frame' && b.type === 'frame' ? level(a.id) - level(b.id) : 0)
+    || (a.layer ?? 0) - (b.layer ?? 0));
 }

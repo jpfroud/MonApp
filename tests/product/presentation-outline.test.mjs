@@ -162,7 +162,7 @@ test('a pinned editor registers notes in their own CAS outline without changing 
   await status(f.patch(id, f.reader, proposed), 403);
   await status(f.patch(id, f.editor, { ...proposed, draftScope: randomUUID() }), 403, 'write_scope_changed');
   await status(f.patch(id, f.editor, { ...proposed, object: first }), 400);
-  for (const incompatible of [firstFrame, nested, grouped, concealed, paragraph, linked]) {
+  for (const incompatible of [firstFrame, grouped, concealed, paragraph, linked]) {
     await status(f.patch(id, f.editor, command(initial, before, incompatible)), 409, 'presentation_outline_object_changed');
   }
   assert.deepEqual(await status(f.read(id), 200), { outline: initial });
@@ -321,6 +321,28 @@ async function nestedFixture(t) {
   return { ...f, id, path, pins, get, read, scene, patch, edit, update, attach, instruction, client };
 }
 
+test('a note can be pinned from an area, but not from a grid area that owns its order', async t => {
+  const f = await nestedFixture(t);
+  await f.attach('sticky', 'root');
+  let outline = await f.edit(await f.read(), 'remove', 'sticky');
+  assert.equal(outline.steps.some(step => step.id === 'sticky'), false);
+  outline = await f.edit(outline, 'add', 'sticky', { kind: 'sticky' });
+  assert.deepEqual(outline.steps.at(-1), { id: 'sticky', generation: f.pins.steps[6].generation });
+  const db = new DatabaseSync(f.dbPath);
+  try {
+    db.exec('PRAGMA busy_timeout = 1000');
+    db.exec('BEGIN IMMEDIATE');
+    for (const id of ['root', 'sticky']) db.prepare('INSERT INTO board_grid_area_permits(board_id, object_id) VALUES (?, ?)').run(f.id, id);
+    db.prepare("UPDATE board_objects SET payload = json_set(payload, '$.gridArea', json(?)) WHERE board_id = ? AND id = 'root'")
+      .run(JSON.stringify({ version: 1, noteIds: ['sticky'] }), f.id);
+    db.prepare('DELETE FROM board_grid_area_permits WHERE board_id = ?').run(f.id);
+    db.exec('COMMIT');
+  } finally { db.close(); }
+  const grid = await f.read();
+  assert.equal(grid.steps.some(step => step.id === 'sticky'), false);
+  await status(f.patch(grid, 'add', 'sticky', { kind: 'sticky' }), 409, 'presentation_outline_object_changed');
+});
+
 test('nesting requires HTTP negotiation and only projects two generations of eligible pinned areas', async t => {
   const f = await nestedFixture(t);
   for (const headers of [{ 'X-MonApp-Outline-Nesting': '1' }, { ...flat, 'X-MonApp-Outline-Nesting': '0' },
@@ -331,13 +353,13 @@ test('nesting requires HTTP negotiation and only projects two generations of eli
   assert.deepEqual(await f.read(), { ...f.pins, nestingSupported: true });
   for (const [id, parent] of [['deep', 'leaf'], ['leaf', 'chapter'], ['chapter', 'root'], ['sibling', 'root'],
     ['text', 'root'], ['sticky', 'root'], ['extra', 'other']]) await f.attach(id, parent);
-  const [chapter, root, leaf, other, sibling, , , , extra] = f.pins.steps;
+  const [chapter, root, leaf, other, sibling, , sticky, text, extra] = f.pins.steps;
   const roots = await f.read(flat);
-  assert.deepEqual(roots.steps, [root, other]);
+  assert.deepEqual(roots.steps, [root, other, sticky, text], 'a note keeps its place when an area takes it');
   assert.equal(roots.nestingSupported, undefined);
   const outline = await f.read();
   assert.deepEqual(outline.steps, [root, { ...chapter, parentId: 'root' }, { ...leaf, parentId: 'chapter' },
-    { ...sibling, parentId: 'root' }, other, { ...extra, parentId: 'other' }]);
+    { ...sibling, parentId: 'root' }, other, { ...extra, parentId: 'other' }, sticky, text]);
   assert.notEqual(outline.version, roots.version);
   await status(f.patch(outline, 'add', 'chapter', { kind: 'frame' }), 409, 'presentation_outline_object_changed');
   await status(f.patch(outline, 'add', 'deep', { kind: 'frame' }), 409, 'presentation_outline_object_changed');

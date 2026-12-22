@@ -396,7 +396,7 @@ test('parent areas preserve mixed roots and descendants in one batch, including 
   const { frame, token, members } = await preview(f, input);
   assert.deepEqual(members, [freeFrame, nestedFrame, child, ...roots.slice(1)].map(({ id, type, frameParentId = null, x, y, w, h }) =>
     ({ id, type, frameParentId, x, y, w, h })));
-  assert.deepEqual(frame, { type: 'frame', id: input.requestId, text: input.title, x: -32, y: -32, w: 1024, h: 314 });
+  assert.deepEqual(frame, { type: 'frame', id: input.requestId, text: input.title, fontSize: 24, fontWeight: 'bold', x: -32, y: -32, w: 1024, h: 314 });
   const confirmation = { ...input, previewToken: token };
   assertError(await f.cluster(f.reader, confirmation), 403, 'forbidden');
   assertError(await f.cluster({ ...f.editor, cookie: '' }, confirmation), 401, 'unauthorized');
@@ -509,6 +509,34 @@ test('parent areas count all descendants and reserve one level and one object fo
   assert.equal((await f.cluster(f.editor, undo, { action: 'history' })).status, 200);
 });
 
+test('a selection taken from an area joins the new one, and undo gives each object back to its own area', async t => {
+  const held = { ...first, frameParentId: freeFrame.id };
+  const nestedNote = { ...second, frameParentId: nestedFrame.id };
+  const f = await fixture(t, [freeFrame, nestedFrame, held, nestedNote, outside]);
+  const { draftScope } = await f.open(f.editor);
+  const parents = async () => Object.fromEntries((await f.snapshot()).objects.map(object => [object.id, object.frameParentId ?? null]));
+  const before = await parents();
+  for (const parentArea of [false, true]) {
+    const roots = [held, nestedNote, outside];
+    const input = parentArea ? areaIntent(draftScope, roots) : { ...intent(draftScope), noteIds: roots.map(({ id }) => id) };
+    const { token } = await preview(f, input);
+    const applied = await f.cluster(f.editor, { ...input, previewToken: token });
+    assert.equal(applied.status, 201, JSON.stringify(applied.data));
+    assert.deepEqual(await parents(), { ...before, [input.requestId]: null, ...Object.fromEntries(roots.map(({ id }) => [id, input.requestId])) });
+    const history = (direction, previousRequestId) => ({ draftScope, requestId: randomUUID(), previousRequestId, direction });
+    const undo = history('undo', input.requestId);
+    assert.equal((await f.cluster(f.editor, undo, { action: 'history' })).status, 200);
+    assert.deepEqual(await parents(), before);
+    const redo = history('redo', undo.requestId);
+    assert.equal((await f.cluster(f.editor, redo, { action: 'history' })).status, 200);
+    assert.equal((await parents())[held.id], redo.requestId);
+    assert.equal((await f.cluster(f.editor, history('undo', redo.requestId), { action: 'history' })).status, 200);
+    assert.deepEqual(await parents(), before);
+  }
+  const overlap = await f.cluster(f.editor, areaIntent(draftScope, [freeFrame, held]), { action: 'preview' });
+  assertError(overlap, 409, 'note_cluster_changed');
+});
+
 test('parent area preview checks unsupported roots, locked descendants, private preparations and grids', async t => {
   const bad = [sticky('invisible', 30, { opacity: 0 }), sticky('groupe', 60, { groupId: 'objets' }),
     sticky('carte', 90, { type: 'rect', mindMapParentId: null }), sticky('trait', 120, { type: 'line' })];
@@ -532,7 +560,8 @@ test('parent area preview checks unsupported roots, locked descendants, private 
   assert.equal(linked.status, 201, JSON.stringify(linked.data));
   const before = await f.snapshot();
   const tryRoot = object => f.cluster(f.editor, areaIntent(draftScope, [second, object]), { action: 'preview' });
-  for (const object of [...bad, first]) assertError(await tryRoot(object), 400, 'invalid_request');
+  for (const object of bad) assertError(await tryRoot(object), 400, 'invalid_request');
+  assertError(await tryRoot(first), 409, 'grid_area_managed');
   assertError(await tryRoot(rotated), 409, 'note_cluster_changed');
   assertError(await tryRoot(freeFrame), 409, 'object_locked');
   assertError(await tryRoot(prepared), 409, 'frame_stage_protected');

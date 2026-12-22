@@ -60,7 +60,7 @@ const test = base.extend({
       }
       const before = await scene();
       const legacyChange = async data => patch(await flat(), data, before.revision);
-      await use({ id, path, endpoint, headers, draftScope, flat, legacyChange, root, branch, leaf, sibling, end, before, scene, apply });
+      await use({ id, path, endpoint, headers, draftScope, flat, legacyChange, root, branch, leaf, sibling, note, end, before, scene, apply });
     } finally { await writer.close(); }
   },
 });
@@ -118,13 +118,14 @@ test('le lecteur déplie les trois niveaux, lit la consigne et cadre la zone int
       });
     });
     const plan = await open(reader, board);
-    await order(plan, 'Atelier', 'Suite');
+    // La note reste une étape du plan même si une zone l’a prise.
+    await order(plan, 'Atelier', 'Note intégrée', 'Suite');
     await expand(plan, 'Atelier');
-    await order(plan, 'Atelier', 'Idées', 'Bilan', 'Suite');
+    await order(plan, 'Atelier', 'Idées', 'Bilan', 'Note intégrée', 'Suite');
     await expand(plan, 'Idées');
-    await order(plan, 'Atelier', 'Idées', 'Vote', 'Bilan', 'Suite');
+    await order(plan, 'Atelier', 'Idées', 'Vote', 'Bilan', 'Note intégrée', 'Suite');
     await expect(list(plan).getByRole('button', { name: /^Déplacer / })).toHaveCount(0);
-    for (const [index, level] of ['1', '2', '3', '2', '1'].entries()) {
+    for (const [index, level] of ['1', '2', '3', '2', '1', '1'].entries()) {
       await expect(list(plan).getByRole('listitem').nth(index)).toHaveAttribute('aria-level', level);
     }
     expect(await list(plan).evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -139,7 +140,8 @@ test('le lecteur déplie les trois niveaux, lit la consigne et cadre la zone int
     await button(plan, 'Cadrer Vote').getByText('Vote', { exact: true }).click();
     await expect(reader.getByTestId('board-canvas')).toBeFocused();
     const { x, y, w, h } = board.leaf;
-    await expect.poll(() => view && Math.hypot(view.x - x - w / 2, view.y - y - h / 2) * view.zoom).toBeLessThan(32);
+    // À 340 px, la zone est centrée entre l’en-tête et les barres du bas, pas au milieu de la fenêtre.
+    await expect.poll(() => view && [Math.abs(view.x - x - w / 2) * view.zoom < 32, Math.abs(view.y - y - h / 2) * view.zoom < 60]).toEqual([true, true]);
   } finally { await reader.close(); }
 });
 
@@ -160,17 +162,19 @@ test('à 340 px les flèches et la poignée déplacent une branche parmi ses fr�
   await grip.press('Space');
   await page.keyboard.press('End');
   await page.keyboard.press('Enter');
-  await order(plan, 'Atelier', 'Bilan', 'Idées', 'Vote', 'Suite');
+  await order(plan, 'Atelier', 'Bilan', 'Idées', 'Vote', 'Note intégrée', 'Suite');
   await expect(grip).toBeFocused();
   await chooseOutlineAction(plan, 'Atelier', 'Descendre', 'keyboard');
-  await order(plan, 'Suite', 'Atelier', 'Bilan', 'Idées', 'Vote');
+  await order(plan, 'Note intégrée', 'Atelier', 'Bilan', 'Idées', 'Vote', 'Suite');
+  await chooseOutlineAction(plan, 'Atelier', 'Descendre', 'keyboard');
+  await order(plan, 'Note intégrée', 'Suite', 'Atelier', 'Bilan', 'Idées', 'Vote');
   await expect(outlineActionsTrigger(plan, 'Atelier')).toBeFocused();
   await button(plan, 'Tuiles').press('Enter');
-  await order(plan, 'Suite', 'Atelier');
+  await order(plan, 'Note intégrée', 'Suite', 'Atelier');
   await button(plan, 'Liste').press('Enter');
-  await order(plan, 'Suite', 'Atelier', 'Bilan', 'Idées', 'Vote');
+  await order(plan, 'Note intégrée', 'Suite', 'Atelier', 'Bilan', 'Idées', 'Vote');
   await button(plan, 'Replier Idées').press('Space');
-  await order(plan, 'Suite', 'Atelier', 'Bilan', 'Idées');
+  await order(plan, 'Note intégrée', 'Suite', 'Atelier', 'Bilan', 'Idées');
   const { revision, objects } = await board.scene();
   expect({ revision, objects }).toEqual({ revision: board.before.revision, objects: board.before.objects });
 });
@@ -184,22 +188,22 @@ test('une réorganisation du plan plat puis le retrait et le réépinglage du pa
   const input = plan.getByRole('textbox', { name: 'Titre du repère' });
   await input.fill(title);
   await input.press('Enter');
-  await order(plan, 'Atelier', 'Idées', title, 'Bilan', 'Suite');
+  await order(plan, 'Atelier', 'Idées', title, 'Bilan', 'Note intégrée', 'Suite');
   await expect(outlineActionsTrigger(plan, title)).toBeFocused();
 
   const flat = await board.flat();
-  expect(flat.steps.map(step => step.id)).toEqual([board.root.id, board.end.id]);
+  expect(flat.steps.map(step => step.id)).toEqual([board.root.id, board.note.id, board.end.id]);
   expect(flat.nestingSupported).toBeUndefined();
   await board.legacyChange({ action: 'move', objectId: board.end.id, anchorId: board.root.id, side: 'before' });
-  await order(plan, 'Suite', 'Atelier', 'Idées', title, 'Bilan');
+  await order(plan, 'Suite', 'Atelier', 'Idées', title, 'Bilan', 'Note intégrée');
   await chooseOutlineAction(plan, 'Atelier', 'Retirer du plan', 'keyboard');
-  await order(plan, 'Suite');
+  await order(plan, 'Suite', 'Note intégrée');
   await expect(plan).not.toContainText(instruction);
   await board.legacyChange({ action: 'add', kind: 'frame', objectId: board.root.id });
-  await order(plan, 'Suite', 'Atelier');
+  await order(plan, 'Suite', 'Note intégrée', 'Atelier');
   await expand(plan, 'Atelier');
   await expand(plan, 'Idées');
-  await order(plan, 'Suite', 'Atelier', 'Idées', title, 'Bilan');
+  await order(plan, 'Suite', 'Note intégrée', 'Atelier', 'Idées', title, 'Bilan');
   await chooseOutlineAction(plan, title, 'Modifier la consigne', 'keyboard');
   await expect(plan.getByRole('textbox', { name: 'Texte de la consigne' })).toHaveValue(instruction);
 });
@@ -222,12 +226,12 @@ test('un glissement garde les enfants avec leur branche et refuse un autre paren
   await drag('Vote');
   await expect(plan.getByRole('status').filter({ hasText: 'Relâchez pour annuler.' })).toBeVisible();
   await page.mouse.up();
-  await order(plan, 'Atelier', 'Idées', 'Vote', 'Bilan', 'Suite');
+  await order(plan, 'Atelier', 'Idées', 'Vote', 'Bilan', 'Note intégrée', 'Suite');
   expect(writes).toEqual([]);
   await drag('Idées');
   await expect(plan.getByRole('status').filter({ hasText: 'Position 1 sur 2' })).toBeVisible();
   await page.mouse.up();
-  await order(plan, 'Atelier', 'Bilan', 'Idées', 'Vote', 'Suite');
+  await order(plan, 'Atelier', 'Bilan', 'Idées', 'Vote', 'Note intégrée', 'Suite');
   expect(writes).toMatchObject([{ action: 'move', side: 'before', objectId: board.sibling.id, anchorId: board.branch.id }]);
   if (testInfo.project.name === 'chromium') await plan.screenshot({ path: testInfo.outputPath('plan-par-zones.png') });
 });
@@ -238,9 +242,9 @@ test('un détachement rend la zone déplaçable avec les autres racines du plan'
   const { branch, root } = board;
   await board.apply({ kind: 'update', objectId: branch.id, patch: { frameParentId: null },
     expectedFrameLayout: { x: branch.x, y: branch.y, parentId: root.id } });
-  await order(plan, 'Idées', 'Atelier', 'Bilan', 'Suite');
+  await order(plan, 'Idées', 'Atelier', 'Bilan', 'Note intégrée', 'Suite');
   await chooseOutlineAction(plan, 'Idées', 'Descendre');
-  await order(plan, 'Atelier', 'Bilan', 'Idées', 'Suite');
+  await order(plan, 'Atelier', 'Bilan', 'Idées', 'Note intégrée', 'Suite');
 });
 
 test('replier un parent ou passer aux tuiles conserve la consigne en cours de rédaction', async ({ page, board }) => {
@@ -282,7 +286,7 @@ test.describe('Inversion des réponses du plan', () => {
       const plan = await open(page, board);
       await expect.poll(() => fetched).toMatchObject({ nestingSupported: true, steps: [
         { id: board.root.id }, { id: board.branch.id, parentId: board.root.id }, { id: board.leaf.id, parentId: board.branch.id },
-        { id: board.sibling.id, parentId: board.root.id }, { id: board.end.id },
+        { id: board.sibling.id, parentId: board.root.id }, { id: board.note.id }, { id: board.end.id },
       ] });
       const deletion = await board.apply({ kind: 'delete', objectId: board.leaf.id });
       const restore = await page.request.post(board.path + '/history/' + deletion, {
@@ -292,7 +296,7 @@ test.describe('Inversion des réponses du plan', () => {
       await expect.poll(() => revision).toBe(deletion + 1);
       release.resolve();
       await expand(plan, 'Atelier');
-      await order(plan, 'Atelier', 'Idées', 'Bilan', 'Suite');
+      await order(plan, 'Atelier', 'Idées', 'Bilan', 'Note intégrée', 'Suite');
       await expect(button(plan, 'Déplier Idées')).toHaveCount(0);
     } finally { release.resolve(); }
   });
@@ -315,7 +319,7 @@ test.describe('Inversion des réponses du plan', () => {
       await board.legacyChange({ action: 'remove', objectId: board.root.id });
       await expect(button(plan, 'Cadrer Atelier')).toHaveCount(0);
     } finally { release.resolve(); }
-    await order(plan, 'Suite');
+    await order(plan, 'Note intégrée', 'Suite');
     await expect(button(plan, 'Cadrer Suite')).toBeEnabled();
     await expect(plan).toBeVisible();
   });

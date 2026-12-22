@@ -291,14 +291,14 @@ test('un seul cadre parent reste proposé après recoloration du pictogramme', a
   await show(page);
   await button(palette(page), 'Ampoule').click();
   const properties = await showObjectProperties(page);
-  const parent = button(properties, 'Modifier le cadre parent');
+  const parent = button(properties, 'Modifier la zone parente');
   for (const name of ['Violet', 'Sarcelle']) {
     await color(colors(page), name).click();
     await expect(color(colors(page), name)).toHaveAttribute('aria-pressed', 'true');
     await expect(parent).toHaveCount(1, { timeout: 2500 });
   }
   await parent.click();
-  const choices = page.getByRole('combobox', { name: 'Cadre parent' });
+  const choices = page.getByRole('combobox', { name: 'Zone parente' });
   await expect(choices).toBeFocused();
   await choices.press('Escape');
   await canvas(page).click({ position: { x: 110, y: 180 } });

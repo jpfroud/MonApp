@@ -1,5 +1,8 @@
 export const frameAppearanceProperties = ['fill', 'stroke', 'strokeWidth', 'linePattern', 'fontSize', 'frameTitleHidden'];
 
+/** Titre d’une zone que l’on crée. Les zones déjà enregistrées sans taille gardent 14. */
+export const newFrameTitle = Object.freeze({ fontSize: 24, fontWeight: 'bold' });
+
 export function frameAppearance(object) {
   return {
     fill: object.fill ?? '#ffffffc9',
@@ -18,7 +21,9 @@ export function frameOutlineDash(pattern, strokeWidth) {
 }
 
 export function frameTitleBox(object, fontSize) {
-  return { x: object.x + 8, y: object.y - fontSize - 8, width: Math.max(0, object.w - 16), height: fontSize + 4 };
+  // Une ligne entière : sinon les jambages d’un grand titre sont rognés.
+  const height = Math.max(fontSize + 4, Math.floor(fontSize * 1.35));
+  return { x: object.x + 8, y: object.y - height - 4, width: Math.max(0, object.w - 16), height };
 }
 
 export function omitDefaultFrameAppearance(object) {

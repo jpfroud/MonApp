@@ -31,8 +31,8 @@ function groupByTag(notes) {
   let memberships = 0;
   for (const candidate of notes) {
     const note = requireRecord(candidate);
-    if (note.type !== 'sticky' || note.frameParentId != null || note.groupId != null) {
-      throw invalid('Sélectionnez des notes à la racine du tableau et hors des groupes existants.');
+    if (note.type !== 'sticky' || note.groupId != null) {
+      throw invalid('Sélectionnez des notes hors des groupes existants.');
     }
     const { id, x, y, w, h, locked } = boardObjectInput({ id: note.id, type: 'sticky', x: note.x, y: note.y, w: note.w, h: note.h,
       ...(note.locked !== undefined && { locked: note.locked }) });
@@ -46,7 +46,7 @@ function groupByTag(notes) {
       if (!groups.has(tag)) groups.set(tag, { tag, title: label, members: [] });
       const group = groups.get(tag);
       if (compareClusterKeys(label, group.title) < 0) group.title = label;
-      group.members.push({ id, x, y, w, h, copy: tag !== originalTag });
+      group.members.push({ id, x, y, w, h, parentId: note.frameParentId ?? null, copy: tag !== originalTag });
       memberships += 1;
     }
   }
@@ -86,7 +86,7 @@ export function planNoteTagClusters(notes, options) {
         copies.push({ id: reserve('tag-cluster-copy', [requestId, note.id, tag]), sourceId: note.id, x, y, parentId: frame.id });
         copyCount += 1;
       } else {
-        originals.push({ id: note.id, x, y, parentId: frame.id, before: { x: note.x, y: note.y, parentId: null } });
+        originals.push({ id: note.id, x, y, parentId: frame.id, before: { x: note.x, y: note.y, parentId: note.parentId } });
       }
     }
     groups.push({ tag, frame, originalCount: placements.length - copyCount, copyCount });

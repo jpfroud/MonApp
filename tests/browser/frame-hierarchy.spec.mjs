@@ -38,10 +38,10 @@ test('a nested frame and its contents move and undo together while presentation 
       openObject(reader, id, note.id, 'Disposition et position'),
     ]);
     await expect(horizontal(reader)).toBeDisabled();
-    await expect(button(reader, 'Modifier le cadre parent')).toHaveCount(0);
+    await expect(button(reader, 'Modifier la zone parente')).toHaveCount(0);
 
-    await button(page, 'Modifier le cadre parent').click();
-    const chooseParent = page.getByRole('combobox', { name: 'Cadre parent', exact: true });
+    await button(page, 'Modifier la zone parente').click();
+    const chooseParent = page.getByRole('combobox', { name: 'Zone parente', exact: true });
     await expect(chooseParent).toBeFocused();
     await chooseParent.selectOption(outer.id);
     await expect(chooseParent).toHaveCount(0);
@@ -94,7 +94,7 @@ test('canvas dragging nests frames, moves their contents together and allows a C
     socket.on('framesent', ({ payload }) => {
       const message = JSON.parse(payload.toString());
       if (message.type === 'view') view = message.view;
-      if (message.type === 'op' || message.type === 'op-batch') sent.push(message);
+      if (message.type === 'op' || message.type === 'op-batch-area') sent.push(message);
     });
   });
   await page.goto(`/?board=${id}`);
@@ -106,12 +106,13 @@ test('canvas dragging nests frames, moves their contents together and allows a C
     return { revision: board.revision, root: board.objects.find(object => object.id === root.id), leaf: board.objects.find(object => object.id === leaf.id) };
   };
 
+  // Saisir sous le bord : le bord lui-même redimensionne une zone déjà sélectionnée.
   async function drag(frame, destination, revision, ctrl = false) {
     const { from, to } = await canvas.evaluate((node, { frame, destination, view }) => {
       const rect = node.getBoundingClientRect();
       const screen = ({ x, y }) => ({
         x: rect.left + node.clientWidth / 2 + (x + frame.w / 2 - view.x) * view.zoom,
-        y: rect.top + node.clientHeight / 2 + (y + 2 - view.y) * view.zoom,
+        y: rect.top + node.clientHeight / 2 + (y + 14 - view.y) * view.zoom,
       });
       return { from: screen(frame), to: screen(destination) };
     }, { frame, destination, view });
@@ -139,11 +140,11 @@ test('canvas dragging nests frames, moves their contents together and allows a C
   expect(nested.leaf.frameParentId).toBe(root.id);
   expect(nested.root).toEqual(root);
 
-  // The child's toolbar must not intercept the next pointerdown on the parent's top edge.
+  // The child's toolbar must not intercept the next pointerdown near the parent's top edge.
   await expect.poll(() => canvas.evaluate((node, { frame, view }) => {
     const rect = node.getBoundingClientRect();
     const x = rect.left + node.clientWidth / 2 + (frame.x + frame.w / 2 - view.x) * view.zoom;
-    const y = rect.top + node.clientHeight / 2 + (frame.y + 2 - view.y) * view.zoom;
+    const y = rect.top + node.clientHeight / 2 + (frame.y + 14 - view.y) * view.zoom;
     return document.elementFromPoint(x, y) === node;
   }, { frame: nested.root, view })).toBe(true);
   const beforeParentDrag = sent.length;
@@ -153,7 +154,7 @@ test('canvas dragging nests frames, moves their contents together and allows a C
   expect(moved.leaf).toMatchObject({ x: nested.leaf.x + dx, y: nested.leaf.y + dy, frameParentId: root.id });
   const parentGesture = sent.slice(beforeParentDrag);
   expect(parentGesture).toHaveLength(1);
-  expect(parentGesture[0].type).toBe('op-batch');
+  expect(parentGesture[0].type).toBe('op-batch-area');
   expect(new Set(parentGesture[0].operations.map(operation => operation.objectId))).toEqual(new Set([root.id, leaf.id]));
 
   const detached = await drag(moved.leaf, leaf, 4);

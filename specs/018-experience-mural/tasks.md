@@ -6,7 +6,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 
 | Lot | Tâches | Après | État |
 |---|---|---|---|
-| [01 Zones](lots/01-zones.md) | T25 | | serveur livré, navigateur à écrire |
+| [01 Zones](lots/01-zones.md) | T25 | | livré, écarts dans la fiche |
 | [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | à faire, en parallèle du 01 |
 | [03 Objets](lots/03-objets.md) | T26 | 01 | à faire |
 | [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | à faire |
@@ -37,7 +37,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T11 Barre d’objet par famille, une ligne, sous-panneaux
 - [ ] T12 Sélection multiple : filtre, ranger, aligner, réglages communs
 - [ ] T13 Menus contextuels courts avec sous-menus
-- [ ] T25 Zones : prendre, emporter, montrer, supprimer avec ou sans contenu
+- [x] T25 Zones : prendre, emporter, montrer, supprimer avec ou sans contenu
 - [ ] T26 Tableaux saisis en place, légendes d’image, étiquettes, bascule libre ou grille
 
 ## Tranche 3 · Collaboration

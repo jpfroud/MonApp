@@ -112,7 +112,8 @@ test('a duplicate page title still selects one native Draw.io scene with atomic 
     await expect(choice.locator('option')).toHaveText(['1. Circuit', '2. Circuit']);
     await expect.poll(svg).toContain('PremierTemoin');
     await choice.selectOption('1');
-    await expect.poll(svg).toContain('>Forme');
+    // Le libellé « Forme A » est coupé en plusieurs lignes dans ces petites formes.
+    await expect.poll(svg).toContain('>For<');
     expect(await svg()).not.toContain('PremierTemoin');
     expect(await svg()).not.toContain(drawioDocumentationUrl);
     expect(await svg()).not.toMatch(/<a[\s>]/u);
@@ -193,8 +194,8 @@ test('workshop Draw.io insertion nests a page, then rolls back a full branch wit
     const [, email] = await Promise.all([registerByApi(page, 'Nora Atelier'), registerByApi(editor, editorName)]);
     const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 900, h: 600, text: 'Cadre de livraison' };
     const other = { id: randomUUID(), type: 'frame', x: 1400, y: 120, w: 530, h: 380, text: 'Groupe voisin' };
-    const members = Array.from({ length: 189 }, (_, index) => ({ id: randomUUID(), type: 'sticky', text: `Note ${index + 1}`,
-      x: 150 + index % 20 * 40, y: 200 + Math.floor(index / 20) * 40, w: 30, h: 30, frameParentId: assigned.id }));
+    const members = Array.from({ length: 589 }, (_, index) => ({ id: randomUUID(), type: 'sticky', text: `Note ${index + 1}`,
+      x: 150 + index % 30 * 28, y: 200 + Math.floor(index / 30) * 28, w: 24, h: 24, frameParentId: assigned.id }));
     const id = await importBoard(page, 'Dessins en groupes', [assigned, other, ...members]);
     await grantByApi(page, id, email, 'editor');
     const published = observe(page, id, 'ops');
@@ -230,7 +231,7 @@ test('workshop Draw.io insertion nests a page, then rolls back a full branch wit
     await showDialog(editor);
     await fileInput(editor).setInputFiles(sourceFile(groupedDrawioFixture));
     await submit(editor).click();
-    await expect(dialog(editor).getByRole('alert')).toContainText('branche de cadres accepte jusqu’à 200 objets');
+    await expect(dialog(editor).getByRole('alert')).toContainText('Une zone et son contenu réunissent jusqu’à 600 objets');
     expect(writes).toHaveLength(2);
     expect(published).toHaveLength(1);
     expect(await snapshot(page, id)).toMatchObject({ revision: 8, objects: accepted.objects });

@@ -173,7 +173,7 @@ function pageXml(selection: readonly BoardObject[]) {
   if (!selection.length || selection.length > selectionLimit) {
     throw new Error(`Sélectionnez entre 1 et ${selectionLimit} éléments pour l’export Visio.`);
   }
-  const ordered = [...selection].sort(orderObjects);
+  const ordered = orderObjects(selection);
   const ids = new Map(ordered.map((object, index) => [object.id, index + 1]));
   if (ids.size !== ordered.length) throw new Error('La sélection contient un objet en double.');
   const nodes = new Map<string, Shape>();

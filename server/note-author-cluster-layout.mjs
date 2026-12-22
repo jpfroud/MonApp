@@ -22,15 +22,15 @@ function collectAuthors(notes, attributions) {
   const unknown = { kind: 'unknown', title: unknownTitle, members: [] };
   for (const candidate of notes) {
     const note = requireRecord(candidate);
-    if (note.type !== 'sticky' || note.frameParentId != null || note.groupId != null) {
-      throw invalid('Sélectionnez des notes à la racine du tableau et hors des groupes existants.');
+    if (note.type !== 'sticky' || note.groupId != null) {
+      throw invalid('Sélectionnez des notes hors des groupes existants.');
     }
     const { id, x, y, w, h, locked } = boardObjectInput({ id: note.id, type: 'sticky', x: note.x, y: note.y, w: note.w, h: note.h,
       ...(note.locked !== undefined && { locked: note.locked }) });
     if (locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
     if (ids.has(id)) throw invalid('Les identifiants des notes doivent être distincts.');
     ids.add(id);
-    const member = { id, x, y, w, h };
+    const member = { id, x, y, w, h, parentId: note.frameParentId ?? null };
     const attribution = attributions.get(id);
     switch (attribution?.kind ?? 'unknown') {
       case 'active': {
@@ -101,7 +101,7 @@ export function planNoteAuthorClusters(notes, attributions, options) {
   for (const { frame, group, placements } of layouts) {
     groups.push({ kind: group.kind, ...(group.kind === 'active' && { displayName: group.name }), noteCount: placements.length, frame });
     for (const { note, x, y } of placements) {
-      placed.push({ id: note.id, x, y, parentId: frame.id, before: { x: note.x, y: note.y, parentId: null } });
+      placed.push({ id: note.id, x, y, parentId: frame.id, before: { x: note.x, y: note.y, parentId: note.parentId } });
     }
   }
   return { groups, notes: placed, copies: [] };
