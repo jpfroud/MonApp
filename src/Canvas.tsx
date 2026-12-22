@@ -17,6 +17,7 @@ import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
 import { defaultBrushPresets, resolveBrushPreset } from './brush-settings';
 import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
+import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption';
 import { canvasInk as INK, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, objectBodyFill, orderObjects, renderedLabelColor, textBackgroundInk, textStyle } from './canvas-object-style';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
@@ -287,6 +288,21 @@ function drawWrappedText(context: CanvasRenderingContext2D, text: string, box: B
   context.clip();
   for (const [index, line] of lines.entries()) context.fillText(line.replaceAll('\t', '    '), x, baseline + index * leading);
   context.restore();
+}
+
+/** Légende d’une image, sur un bandeau clair au bas de son cadre. */
+function drawImageCaption(context: CanvasRenderingContext2D, object: BoardObject, zoom: number) {
+  if (!hasImageCaption(object) || imageCaptionHidden(object)) return;
+  const text = object.text!;
+  const { fontSize: size, fontStyle, fontWeight, textColor } = textStyle({ ...object, fontSize: object.fontSize ?? 14 });
+  if (size * zoom < 5) return;
+  context.font = `${fontStyle} ${fontWeight} ${size}px ${BOARD_FONT}`;
+  const { band, text: area, leading } = imageCaptionLayout(object, width =>
+    plainCanvasLines(text, { width, height: object.h }, size * 1.35, value => context.measureText(value).width).length);
+  context.fillStyle = imageCaptionBand;
+  context.fillRect(band.x, band.y, band.w, band.h);
+  context.fillStyle = textColor;
+  drawWrappedText(context, text, { x: area.x, y: area.y, width: area.w, height: area.h }, size, leading, object.textAlign ?? 'center');
 }
 
 function stickyLabelBox(object: BoardObject): Box {
@@ -1019,6 +1035,7 @@ function drawObject(
         const width = picture.naturalWidth * scale;
         const height = picture.naturalHeight * scale;
         context.drawImage(picture, box.x + (box.width - width) / 2, box.y + (box.height - height) / 2, width, height);
+        drawImageCaption(context, object, zoom);
       }
     }
     if (isSticky && object.stickySketch?.length && box.width > 0 && box.height > 0) {
@@ -1041,7 +1058,7 @@ function drawObject(
       context.restore();
     }
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
-    const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.text || imageLabel;
+    const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.type === 'image' ? imageLabel : object.text || imageLabel;
     const tag = !editing && isSticky && stickyTagBadgeStyle.size * zoom >= 7 ? stickyTagBadge(object) : null;
     const hasRichList = Boolean(richTextFormat?.label.list?.length);
     if (!editing && (text || hasRichList) && isSticky) drawStickyLabel(context, object, text, zoom, richTextFormat);

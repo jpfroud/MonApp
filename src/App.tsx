@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Accessibility, Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
   MousePointer2, Network, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  Smile, SmilePlus, Square, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap } from 'lucide-react';
+  Smile, SmilePlus, Square, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
@@ -17,6 +17,8 @@ import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } 
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, typeIcon } from './object-bar/SelectionControls';
 import TableControls, { type TableContentChange } from './object-bar/TableControls';
 import TagPicker from './object-bar/TagPicker';
+import ImageCaption, { type ImageCaptionText } from './object-bar/ImageCaption';
+import { hasImageCaption, imageCaptionHidden, imageCaptionPatch } from './image-caption';
 import type { TableCellEdit, TableCellSelection } from './table-cells/table-cells-model';
 import { axisOrder, followCell, layoutTable, readTableStyle, reorderTableStyle, tableRange, writeTableStyle } from './table-style';
 import { AlignControl, TextControls } from './object-bar/TextControls';
@@ -14142,6 +14144,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       content.push(menuItem('Contenu', 'Étiquettes', 'tag', () => openBarPanel('tags')));
     }
 
+    if (single?.type === 'image' && canEdit && !single.locked && !linkedCopyIds.has(single.id)) {
+      content.push(menuItem('Contenu', hasImageCaption(single) ? 'Modifier la légende' : 'Ajouter une légende', 'text', () => openBarPanel('caption')));
+      if (hasImageCaption(single)) content.push(menuItem('Contenu', imageCaptionHidden(single) ? 'Afficher la légende' : 'Masquer la légende', 'text',
+        () => updateObject(imageCaptionPatch(!imageCaptionHidden(single)))));
+    }
+
     const organization: BoardContextAction[] = [];
     if (canEdit && !pendingStep && selection.every(object => !object.locked)) {
       const { forward, backward } = steps;
@@ -14714,7 +14722,27 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       {quickDestinationTarget?.id === image.id && <BarAction label={image.linkUrl ? 'Modifier le lien associé' : 'Ajouter un lien associé'} expanded={false}
         icon={<Link2 size={17} aria-hidden="true"/>} className={image.linkUrl ? 'object-bar__button--set' : ''} busy={sync.pendingByObject.has(image.id)}
         run={() => openQuickDestination(image)}/>}
+      {canEdit && !linkedCopyIds.has(image.id) && <BarPanel key={image.id} id="caption" label={hasImageCaption(image) ? 'Modifier la légende' : 'Ajouter une légende'}
+        icon={<Captions size={17} aria-hidden="true"/>} className={hasImageCaption(image) ? 'object-bar__button--set' : ''}>
+        {close => <ImageCaption key={image.id} image={image} close={() => close(true)} save={saveImageCaption}/>}
+      </BarPanel>}
+      {canEdit && hasImageCaption(image) && !linkedCopyIds.has(image.id) && <BarAction label={imageCaptionHidden(image) ? 'Afficher la légende' : 'Masquer la légende'}
+        icon={imageCaptionHidden(image) ? <CaptionsOff size={17} aria-hidden="true"/> : <Eye size={17} aria-hidden="true"/>} busy={sync.pendingByObject.has(image.id)}
+        run={() => updateObject(imageCaptionPatch(!imageCaptionHidden(image)))}/>}
     </BarGroup>;
+  }
+
+  function saveImageCaption(image: BoardObject, { caption, description }: ImageCaptionText) {
+    const text = caption.trim();
+    const imageAlt = description.trim() || (image.imageAlt === '' ? '' : null);
+    const describes = imageAlt !== (image.imageAlt ?? null);
+    const writes = text !== (image.text ?? '');
+    if (!writes && !describes) return;
+    const saved = enqueueOperations([newOperation({ kind: 'update', objectId: image.id,
+      patch: { ...(writes && { text, ...(!hasImageCaption(image) && imageCaptionPatch(false)) }), ...(describes && { imageAlt }) },
+      ...(writes && { expectedText: image.text ?? null }), ...(describes && { expectedImageAlt: image.imageAlt ?? null }) })], true, undefined,
+    { reject: message => setNotice(`${message || 'La légende n’a pas pu être enregistrée.'} Texte non enregistré : « ${text || imageAlt} »`) });
+    if (!saved) setNotice(`La légende n’a pas pu être enregistrée. Texte non enregistré : « ${text || imageAlt} »`);
   }
 
   function reactionControl() {

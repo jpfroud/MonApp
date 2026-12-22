@@ -1,0 +1,3 @@
+.image-caption-form { display: grid; gap: 10px; width: 260px; max-width: calc(100vw - 48px); }
+.image-caption-form label { display: grid; gap: 4px; font-size: 12px; font-weight: 600; }
+.image-caption-form input { width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid #c9cbd6; border-radius: 8px; font: inherit; font-size: 14px; font-weight: 400; }
