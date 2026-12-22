@@ -197,7 +197,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       connectorAttachmentActions: true, diagramMoves: true, documentMerges: true,
       contentLibrary: true,
       imageCropActions: true,
-      ...(client.pictogramColorPrincipal && { pictogramColors: true }),
+      ...(client.pictogramColorPrincipal && { pictogramColors: true, iconLibrary: true }),
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
       ...(client.selectionLockBatches && { selectionLockBatches: true }),
       ...(client.facilitatorLockBatches && { facilitatorLockBatches: true }),
@@ -235,7 +235,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.objectShapeParagraphs && { objectShapeParagraphs: true }),
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
-      ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools) }),
+      ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools, client.participantTools) }),
       ...(client.workshopShapeCopy && { workshopShapeCopy: true }),
       ...(client.workshopShapeBatch && { workshopShapeBatch: true }),
       ...(client.workshopShapeBatchMixed && { workshopShapeBatchMixed: true }),
@@ -294,6 +294,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     send: sendGroupEvent, distribute: distributeGroupEvent, flushOperations,
     readDeck: store.presentationSequences.sharedDeck,
     isLiveRootFrame: store.presentationSequences.isLiveRootFrame,
+    requireFreeView: client => followControl.requireFreeView(client),
     canReceiveOutlineTarget(client) {
       return client.presentationOutlineFocus && !client.room.privateRoundActive && !client.room.breakoutSession
         && hasPresentationSession(client) && Boolean(workshopRights(client));
@@ -348,6 +349,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const rights = store.access(boardId, userId);
       return rights && canEdit(rights.role) ? rights.draft_scope : null;
     },
+    canFacilitate: store.canFacilitate,
   });
   function callDeadline(client) {
     if (!canDeliver(client)) return null;
@@ -746,7 +748,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function receiveLaser(client, input, byteLength, time) {
-    requireEditor(client);
+    requireFacilitator(client, 'Seules les personnes qui animent le tableau utilisent le pointeur laser.');
     const { points } = input;
     if (byteLength > laserMessageLimit || !Array.isArray(points) || points.length < 1 || points.length > laserPointLimit) {
       throw invalid('Traînée du pointeur invalide.');
@@ -963,7 +965,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     });
   }
 
-  const followControl = createFollowControl({ send, unfollow, votingOpen: boardId => store.voting.isOpen(boardId), refreshCursorChat });
+  const followControl = createFollowControl({ send, unfollow, votingOpen: boardId => store.voting.isOpen(boardId), refreshCursorChat,
+    facilitates: ({ boardId, session }) => store.canFacilitate(boardId, session.user.id) });
 
   const cursorChatAllowed = client => canEdit(client.role) && !client.room.privateRoundActive && !followControl.cursorHidden(client);
 
@@ -1048,6 +1051,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
 
   function requireEditor(client) {
     if (!canEdit(client.role)) throw new RequestError(403, 'forbidden', 'Ce tableau est en lecture seule pour ce compte.');
+  }
+
+  /** Relu à chaque commande : le rôle d’animateur se donne et se retire en direct, parfois depuis une autre instance. */
+  function requireFacilitator(client, message) {
+    requireEditor(client);
+    if (!store.canFacilitate(client.boardId, client.session.user.id)) throw new RequestError(403, 'forbidden', message);
   }
 
   function writeScope(client, supplied) {
@@ -1679,6 +1688,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const canvasBounds = url.searchParams.getAll('canvasBounds');
       const workshopTools = url.searchParams.getAll('workshopTools');
       const workshopShapeTools = url.searchParams.getAll('workshopShapeTools');
+      const participantTools = url.searchParams.getAll('participantTools');
       const workshopShapeCopy = url.searchParams.getAll('workshopShapeCopy');
       const workshopShapeBatch = url.searchParams.getAll('workshopShapeBatch');
       const workshopShapeBatchMixed = url.searchParams.getAll('workshopShapeBatchMixed');
@@ -1774,6 +1784,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         textBackgrounds: accounts.length === 1 && textBackgrounds.length === 1 && textBackgrounds[0] === '1',
         workshopTools: canUseWorkshopTools,
         workshopShapeTools: canUseWorkshopTools && workshopShapeTools.length === 1 && workshopShapeTools[0] === '1',
+        participantTools: canUseWorkshopTools && participantTools.length === 1 && participantTools[0] === '1',
         workshopShapeCopy: canUseWorkshopTools && workshopShapeCopy.length === 1 && workshopShapeCopy[0] === '1',
         workshopShapeBatch: canUseWorkshopShapeBatch,
         workshopShapeBatchMixed: canUseWorkshopShapeBatch && workshopShapeBatchMixed.length === 1 && workshopShapeBatchMixed[0] === '1',
@@ -1972,10 +1983,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     broadcastContribution(boardId, message) { broadcastContribution(rooms.get(boardId), message); },
     publishWorkshopTools(boardId, workshopTools) {
-      const legacy = JSON.stringify({ type: 'workshop-tools', workshopTools: workshopToolsProjection(workshopTools, false) });
-      const full = JSON.stringify({ type: 'workshop-tools', workshopTools });
+      const messages = new Map();
       for (const client of rooms.get(boardId)?.clients ?? []) {
-        if (client.workshopTools && canReceiveContribution(client)) send(client, client.workshopShapeTools ? full : legacy);
+        if (!client.workshopTools || !canReceiveContribution(client)) continue;
+        const variant = `${client.workshopShapeTools}${client.participantTools}`;
+        if (!messages.has(variant)) messages.set(variant, JSON.stringify({ type: 'workshop-tools',
+          workshopTools: workshopToolsProjection(workshopTools, client.workshopShapeTools, client.participantTools) }));
+        send(client, messages.get(variant));
       }
     },
     publishOperation(boardId, commit, textFormat) {
@@ -2175,10 +2189,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           room.reactions.delete(userId);
           client.presentationCommentView = undefined;
         }
-        if (!isEditing) {
-          clearLaser(client);
-          room.cursorChat?.clear(client);
-        }
+        followControl.refreshAnimator(client);
+        if (!client.animator) clearLaser(client);
+        if (!isEditing) room.cursorChat?.clear(client);
         if (room.sharedPresentation) presentations.revalidate(client, isEditing);
         let members;
         if (roleChanged && (!sceneUnchanged || ownershipChanged)) {

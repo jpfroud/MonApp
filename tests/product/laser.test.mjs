@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import { clearLaserTrails, laserPointLimit, laserTrailLifetime, laserTrailOpacity, pruneLaserTrails, updateLaserTrails } from '../../src/laser-trail.ts';
-import { account, connectBoard, request, startServer } from './support.mjs';
+import { account, connectBoard, designate, request, startServer } from './support.mjs';
 
 async function laserBoard(t) {
   const app = await startServer(':memory:', { secureCookies: false });
@@ -21,6 +21,8 @@ async function laserBoard(t) {
   for (const [member, role] of [[editor, 'editor'], [reader, 'viewer'], [commenter, 'commenter']]) {
     assert.equal((await grant(member, role)).status, 200);
   }
+  const animate = (person, facilitator) => designate(app.url, boardId, owner, person, facilitator);
+  await animate(editor);
   async function open(member, id = boardId) {
     const live = connectBoard(app.url, id, member.cookie);
     sockets.push(live);
@@ -28,7 +30,7 @@ async function laserBoard(t) {
     await live.next(message => message.type === 'snapshot');
     return live;
   }
-  return { owner, editor, reader, commenter, path, grant, send, open };
+  return { owner, editor, reader, commenter, path, animate, grant, send, open };
 }
 
 function trace(socket, x) {
@@ -130,7 +132,7 @@ test('a batch of delayed contiguous pointer fragments preserves the end within t
 });
 
 test('laser clears on explicit exit, role changes and disconnect without affecting another account', { timeout: 15_000 }, async (t) => {
-  const { owner, editor, reader, path, grant, open, send } = await laserBoard(t);
+  const { owner, editor, reader, path, animate, grant, open, send } = await laserBoard(t);
   const [host, writer, writerTab, viewer] = await Promise.all([open(owner), open(editor), open(editor), open(reader)]);
   const clear = (socket, id) => socket.next(message => message.type === 'laser-clear' && message.ids.includes(id));
 
@@ -157,6 +159,19 @@ test('laser clears on explicit exit, role changes and disconnect without affecti
 
   assert.equal((await grant(editor, 'editor')).status, 200);
   await writer.next(message => message.type === 'snapshot' && message.board.role === 'editor');
+  const refused = () => writer.fresh(message => message.type === 'error');
+  let refusal = refused();
+  trace(writer, 7050);
+  assert.equal((await refusal).code, 'forbidden', 'un droit rendu ne rend pas le rôle');
+  await animate(editor);
+  trace(writer, 7051);
+  const withdrawn = await trailAt(viewer, 7051);
+  await animate(editor, false);
+  assert.deepEqual(await clear(viewer, withdrawn.id), { type: 'laser-clear', ids: [withdrawn.id] }, 'le trait s’efface au retrait du rôle');
+  refusal = refused();
+  trace(writer, 7052);
+  assert.equal((await refusal).code, 'forbidden');
+  await animate(editor);
   trace(writer, 705);
   const third = await trailAt(viewer, 705);
   const closed = once(writer.socket, 'close');

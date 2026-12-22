@@ -503,7 +503,7 @@ test.describe('server answers', () => {
     await button(page, 'Retour à l’accueil').click();
     await expect(spaceButton(page, 'Atelier neuf')).toBeVisible();
     await searchContents(page, 'Salon du voisin');
-    await expect(button(page.getByRole('alert'), 'Réessayer')).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'Le service est indisponible pour le moment.' })).toBeVisible();
   });
 
   test('the browser history leaves a dialog in place while it saves', async ({ page, browser, baseURL }) => {

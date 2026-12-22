@@ -62,7 +62,7 @@ Pour 50 tableaux chargés, 127 224 objets : 21,7 Mo au lieu de 41,6 Mo. La premi
 
 - **Suite produit** complète sur `74fe912d` : 2 124 tests, 2 065 réussis, 0 échec, 59 ignorés par leurs propres conditions. Après la dernière fusion, les tests des deux côtés : 161 réussis, 3 ignorés, 0 échec.
 - **Parcours navigateur**, tous les fichiers sous Chromium, sur `51e01ee6` : 368 fichiers, 1 295 réussis, 4 ignorés, 1 échec. L’échec, `private-workshop:508`, est déjà relevé dans [integration.md](integration.md) ; rejoué seul, il échouait une fois sur trois, et passe six fois sur six après la fusion. Après la dernière correction et une fusion de la branche, 84 fichiers, tous ceux qui passent par l’accueil, l’administration ou le compte et ceux que les autres lots venaient de changer : 398 réussis, 0 échec. Après la fusion suivante, 11 fichiers des deux côtés : 64 réussis, 0 échec. Avant ces fusions, les parcours d’historique et de refus avaient été répétés 18 fois : 180 réussis, 0 échec.
-- **Firefox et WebKit** : joués par la CI, pas ici. Sur `e076df06`, qui contient le lot, ses 12 parcours passent sous les deux moteurs. Les dernières corrections attendent la passe suivante.
+- **Firefox et WebKit** : joués par la CI, pas ici. Sur `12f3ffc8`, qui contient le lot et ses premières corrections, ses 13 parcours passent sous les deux moteurs. Les corrections de `9771deea` et `8538c11c`, avec leurs quatre parcours nouveaux, attendent la passe suivante.
 - **Écrans regardés** à 1440 et 390 px : les six rubriques, les boîtes de retrait et d’accès, l’accueil avec 50 tableaux. Après ces fusions, revus : la table des membres, les boîtes d’accès et de retrait, l’accueil et ses miniatures. Largeurs 1 240, 1 100 et 900 px contrôlées par un parcours.
 - **Tableaux tirés au hasard** : 526 tableaux et 116 955 objets dessinés sans erreur, préparation de 26 ms au plus.
 
@@ -77,7 +77,7 @@ Pour 50 tableaux chargés, 127 224 objets : 21,7 Mo au lieu de 41,6 Mo. La premi
 - **Seconde relecture des corrections** : « Précédent » pendant l’enregistrement des accès fermait la boîte et abandonnait les salons restants sans le dire, défaut né de la correction précédente ; après « Précédent », le focus restait sur un bouton caché ; la panne d’un espace voisin s’affichait encore en haut de la page ; des salons pas encore relus étaient dits absents ; un test ne prouvait pas ce qu’il annonçait.
 - **Troisième relecture**, rien d’important : « Suivant » vers un tableau coupait encore un enregistrement ; la correction précédente faisait perdre le focus après la création du premier espace, et la recherche ne disait plus que des salons manquaient. L’accueil a repris son code d’avant : seule l’administration lit les salons espace par espace.
 
-**Reste à faire.** Rien dans ce lot, hors échec que la CI montrerait sous Firefox ou WebKit.
+**Reste à faire.** Côté code, rien, hors échec que la CI montrerait sous Firefox ou WebKit. Une personne doit encore valider la page, qui change des droits d’accès, et essayer dans Chrome deux « Précédent » de suite pendant un enregistrement : le navigateur peut sauter l’adresse que la page remet, et aucun parcours automatique ne le reproduit.
 
 ## Décisions prises en autonomie
 

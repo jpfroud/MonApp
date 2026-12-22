@@ -6,7 +6,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import {
-  armTool, chooseContextCommand, chooseLibraryImport, grantByApi, makeBoard, openBoardSearch, openFacilitation,
+  armTool, chooseContextCommand, chooseLibraryImport, grantByApi, makeBoard, openBoardSearch, openFacilitation, openWorkshopEntry,
   register, registerByApi, selectFromSearch, setTimerDuration, share, showBoardOptionsGroup, showObjectProperties,
 } from './support.mjs';
 
@@ -181,17 +181,15 @@ test('two participants share a timer and only see vote counts after closure', as
     await audience.goto(page.url());
     await expect(audience.locator('#connection-status')).toContainText('En direct');
     await openFacilitation(page, 'Minuteur');
-    await openFacilitation(audience, 'Minuteur');
     await setTimerDuration(page.getByRole('dialog', { name: 'Minuteur', exact: true }), 60);
     await page.getByRole('button', { name: 'Démarrer le minuteur' }).click();
     await expect(audience.getByRole('timer', { name: 'Temps restant de l’atelier' })).toBeVisible();
     await page.getByRole('button', { name: 'Régler le minuteur' }).click();
     await page.getByRole('button', { name: 'Arrêter le minuteur' }).click();
-    for (const view of [page, audience]) {
-      await view.getByRole('button', { name: 'Animer', exact: true }).click();
-      await view.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
-      await view.getByRole('menuitem', { name: 'Question à choix', exact: true }).click();
-    }
+    await page.getByRole('button', { name: 'Animer', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'Question à choix', exact: true }).click();
+    await openWorkshopEntry(audience, 'Question à choix');
     await page.getByRole('button', { name: 'Créer un vote' }).click();
     await page.getByLabel('Question', { exact: true }).fill('Quel parcours examiner ?');
     await page.getByLabel('Option 1', { exact: true }).fill('Navigation');

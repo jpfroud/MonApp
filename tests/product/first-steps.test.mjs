@@ -11,20 +11,21 @@ const shared = (id, extra = {}) => board(id, { role: 'editor', ownerId: other, .
 const newcomer = (opened, boards, current = boards[0], revisited = false) => isNewcomer({ board: current, userId: me, opened, revisited, boards });
 
 test('the guide names the board only for its owner and skips what a workshop removed', () => {
-  assert.deepEqual(guideSteps({ canName: true, canIllustrate: true }), ['name', 'note', 'shape', 'move', 'share']);
-  assert.deepEqual(guideSteps({ canName: false, canIllustrate: true }), ['note', 'shape', 'move', 'share']);
-  assert.deepEqual(guideSteps({ canName: false, canIllustrate: false }), ['note', 'move', 'share']);
+  assert.deepEqual(guideSteps({ canName: true, canNote: true, canIllustrate: true }), ['name', 'note', 'shape', 'move', 'share']);
+  assert.deepEqual(guideSteps({ canName: false, canNote: true, canIllustrate: true }), ['note', 'shape', 'move', 'share']);
+  assert.deepEqual(guideSteps({ canName: false, canNote: true, canIllustrate: false }), ['note', 'move', 'share']);
+  assert.deepEqual(guideSteps({ canName: false, canNote: false, canIllustrate: false }), ['move', 'share']);
 });
 
 test('a step already done by its gesture is not asked again', () => {
-  const steps = guideSteps({ canName: true, canIllustrate: true });
+  const steps = guideSteps({ canName: true, canNote: true, canIllustrate: true });
   assert.equal(followingStep(steps, 'name', []), 'note');
   assert.equal(followingStep(steps, 'name', ['note', 'shape']), 'move');
   assert.equal(followingStep(steps, 'share', []), 'end');
   assert.equal(followingStep(steps, 'name', ['note', 'shape', 'move', 'share']), 'end');
   assert.equal(followingStep(steps, 'end', []), 'end');
   // Un propriétaire devenu éditeur perd l’étape du nom et reprend à la première qui reste.
-  assert.equal(followingStep(guideSteps({ canName: false, canIllustrate: true }), 'name', []), 'note');
+  assert.equal(followingStep(guideSteps({ canName: false, canNote: true, canIllustrate: true }), 'name', []), 'note');
 });
 
 test('only a person without any trace of work in Canevif is a newcomer', () => {

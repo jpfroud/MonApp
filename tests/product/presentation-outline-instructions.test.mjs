@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 const previous = process.env.MONAPP_OUTLINE_INSTRUCTIONS_PREVIOUS_SERVER;
 const previousParagraphs = process.env.MONAPP_OUTLINE_PARAGRAPHS_PREVIOUS_SERVER;
@@ -44,6 +44,7 @@ async function fixture(t, withParagraph = false, extraObjects = [], gridAreas = 
   const path = '/api/boards/' + board.id;
   await Promise.all([[editor, 'editor'], [viewer, 'viewer']].map(([actor, role]) =>
     status(call(owner, path + '/share', 'POST', { email: actor.email, role }), 200)));
+  await designate(app.url, board.id, owner, editor);
 
   const outlinePath = path + '/presentation-outline';
   const instructionPath = outlinePath + '/instructions';

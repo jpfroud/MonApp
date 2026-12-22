@@ -24,7 +24,7 @@ export function PrivateSetup({ mode, active, canStart, blocked, started }: {
       <input type="checkbox" role="switch" checked={round.allowSelfReveal} disabled={busy} onChange={event => void mode.perform({ action: 'settings', allowSelfReveal: event.target.checked })}/></label>}
     {error && <p className="form-error" role="alert">{error}</p>}
   </div> : <p className="field-hint" role="status">Connexion au mode privé…</p>;
-  if (blocked || !canStart) return <p className="field-hint">{blocked ?? 'Une personne qui modifie le tableau peut lancer le mode privé.'}</p>;
+  if (blocked || !canStart) return <p className="field-hint">{blocked ?? 'Reconnectez-vous au tableau pour lancer le mode privé.'}</p>;
   return <form className="facilitation-form" aria-busy={busy} onSubmit={event => {
     event.preventDefault();
     void mode.perform({ action: 'start', anonymous: !authors, allowOthersToClose: othersClose, allowSelfReveal: ownReveal }).then(done => { if (done) started(); });
@@ -68,6 +68,36 @@ function PrivateList({ mode, getCenter }: { mode: PrivateMode; getCenter: () => 
   </>;
 }
 
+/** Ce qui n’est pas parti pendant la manche. Ce texte n’existe plus qu’ici : une copie refusée le montre, au lieu de se taire. */
+function UnsavedBar({ mode, active }: { mode: PrivateMode; active: boolean }) {
+  const { texts, removals } = mode.unsaved;
+  const text = texts.join('\n\n');
+  const [attempt, setAttempt] = useState<{ text: string; copied: boolean }>();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const answer = attempt?.text === text ? attempt : undefined;
+  useEffect(() => { if (answer?.copied === false) field.current?.select(); }, [answer]);
+  async function copy() {
+    let copied = true;
+    try { await navigator.clipboard.writeText(text); } catch { copied = false; }
+    setAttempt({ text, copied });
+  }
+
+  const writing = active && mode.permissions?.canSubmit;
+  return <section className="voting-bar private-bar" data-wide aria-label={writing ? 'Texte à reprendre' : 'Mode privé terminé'}>
+    <VenetianMask size={20} aria-hidden="true"/>
+    <p role="alert"><strong>{writing ? 'À vérifier avant de continuer' : active ? 'Vous ne pouvez plus écrire' : 'Le mode privé est terminé'}</strong>
+      {texts.length > 0 && <span>Texte non confirmé : {count(texts.length)}. Regardez le tableau avant de le reposer.</span>}
+      {removals > 0 && <span>Retrait non confirmé : {count(removals)}. Supprimez-le s’il est sur le tableau.</span>}</p>
+    <div>{texts.length > 0 && <button type="button" className="voting-bar__quiet" onClick={() => void copy()}>Copier le texte</button>}
+      <button type="button" className="voting-bar__main" onClick={mode.dismissUnsaved}>Fermer</button></div>
+    {answer?.copied && <p className="voting-bar__hint" role="status">Texte copié.</p>}
+    {answer?.copied === false && <>
+      <p className="voting-bar__hint" role="alert">Le navigateur a refusé la copie. Le texte est sélectionné : copiez-le depuis ce champ.</p>
+      <textarea ref={field} readOnly rows={3} aria-label="Texte à copier" value={text}/>
+    </>}
+  </section>;
+}
+
 /** Barre noire du mode privé, visible de tous jusqu’à la révélation. */
 export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateMode; active: boolean; getCenter: () => Point }) {
   const [list, setList] = useState<HTMLElement | null>(null);
@@ -76,18 +106,7 @@ export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateM
   useEffect(() => { setList(null); setConfirming(undefined); }, [round?.id]);
 
   // Un texte non confirmé passe avant le reste, même pendant la manche suivante : quitter la page le perdrait.
-  const { texts, removals } = unsaved;
-  if (texts.length || removals) {
-    const writing = active && permissions?.canSubmit;
-    return <section className="voting-bar private-bar" data-wide aria-label={writing ? 'Texte à reprendre' : 'Mode privé terminé'}>
-      <VenetianMask size={20} aria-hidden="true"/>
-      <p role="alert"><strong>{writing ? 'À vérifier avant de continuer' : active ? 'Vous ne pouvez plus écrire' : 'Le mode privé est terminé'}</strong>
-        {texts.length > 0 && <span>Texte non confirmé : {count(texts.length)}. Regardez le tableau avant de le reposer.</span>}
-        {removals > 0 && <span>Retrait non confirmé : {count(removals)}. Supprimez-le s’il est sur le tableau.</span>}</p>
-      <div>{texts.length > 0 && <button type="button" className="voting-bar__quiet" onClick={() => void navigator.clipboard?.writeText(texts.join('\n\n')).catch(() => undefined)}>Copier le texte</button>}
-        <button type="button" className="voting-bar__main" onClick={mode.dismissUnsaved}>Fermer</button></div>
-    </section>;
-  }
+  if (unsaved.texts.length || unsaved.removals) return <UnsavedBar mode={mode} active={active}/>;
   if (!active) return null;
 
   const others = outlines.length ? `${count(outlines.length)} des autres` : 'rien des autres pour l’instant';
