@@ -2,12 +2,12 @@
 
 ## Lots
 
-Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur. T04 attend la bibliothèque de contenu (lot 17).
+Un lot est développé par une sous-session ([méthode](../../docs/engineering/cloud-sessions.md)). Une tâche n’est cochée qu’après son contrôle dans un navigateur. T01 à T03, T05 à T13 et T27 le sont sur la [passe Chromium](https://github.com/jpfroud/MonApp/actions/runs/51154797231) de `7b23d29d`, entièrement verte (1 274 réussis, 4 ignorés). T04 attend la bibliothèque de contenu (lot 19). Les lots 19 à 42 viennent du [relevé des écarts avec Mural](../../docs/project/ecarts-mural.md).
 
 | Lot | Tâches | Après | Effort | État |
 |---|---|---|---|---|
 | [01 Zones](lots/01-zones.md) | T25 | | – | livré, écarts dans la fiche |
-| [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | `high` | en cours |
+| [02 Parcours navigateur](lots/02-parcours-navigateur.md) | T27, T01 à T13 | | `high` | livré, sauf T04 |
 | [03 Objets](lots/03-objets.md) | T26 | 01 | – | livré, écarts dans la fiche |
 | [04 Préversion](lots/04-preversion.md) | T24 | 01, 02, 03 | `high` | en cours |
 | [05 Animation](lots/05-animation.md) | T14 | 01 | – | livré, écarts dans la fiche |
@@ -21,8 +21,32 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | `max` | en cours, accord du propriétaire pour des droits et champs nouveaux |
 | [15 Administration](lots/15-administration.md) | T30 | 04 | `high` | en cours |
 | [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | en cours |
-| 17 Audit des écarts avec Mural | T32 | | `max` | en cours, écrit les fiches 19 et suivantes |
+| [17 Audit des écarts avec Mural](../../docs/project/ecarts-mural.md) | T32 | | `max` | livré, 237 écarts et 21 fiches |
 | 18 Administration avancée | T33 | 15 | `max` | fiche écrite par le lot 15 |
+| [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `max` | en cours |
+| 20 Gestes directs | T35 |  | `high` | en cours, fiche écrite par le lot |
+| 21 Icônes | T36 |  | `medium` | en cours, fiche écrite par le lot |
+| 24 Aucune commande perdue sur un réseau lent | T37 |  | `max` | en cours, fiche écrite par le lot |
+| [28 Premiers pas, aide, mini-carte](lots/28-premiers-pas-aide.md) | T38 |  | `medium` | en cours |
+| [33 Zones et grilles](lots/33-zones.md) | T39 |  | `high` | en cours, points 1 et 2 |
+| [35 Exports, versions, journal](lots/35-exports-versions-journal.md) | T40 | 09 pour les versions | `max` | en cours, exports |
+| [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `max` | à faire, point 1 en premier |
+| [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `max` | à faire, point 1 en premier |
+| [36 Accueil et salons](lots/36-accueil-salons.md) | T43 | 15 | `max` | à faire |
+| [22 Lien avec niveaux d’accès](lots/22-lien-niveaux-acces.md) | T44 | 14 | `max` | à faire |
+| [23 Liens en carte](lots/23-liens-en-carte.md) | T45 | 16 | `high` | à faire |
+| [31 Tableaux](lots/31-tableaux.md) | T46 | 20 | `high` | à faire |
+| [29 Déplacer, dupliquer, aligner](lots/29-deplacer.md) | T47 | 16, 20, 33 point 2 | `high` | à faire |
+| [32 Fenêtre Actions](lots/32-fenetre-actions.md) | T48 | 35 | `medium` | à faire |
+| [27 Téléphone et tablette](lots/27-telephone.md) | T49 | 20 | `medium` | à faire |
+| [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `high` | à faire |
+| [41 Cartes mentales](lots/41-cartes-mentales.md) | T51 | 20, 29 | `high` | à faire |
+| [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `high` | à faire |
+| [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `high` | à faire |
+| [26 Inviter, être prévenu, compte](lots/26-partage-compte-notifications.md) | T54 | 09, 11, 14, 22 | `max` | à faire |
+| [37 Documents](lots/37-documents.md) | T55 | 25 | `high` | à faire |
+| [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `high` | à faire |
+| [39 Tableau dynamique, planificateur](lots/39-tableau-dynamique-planificateur.md) | T57 | 13, 31, 33 | `medium` | à faire |
 | [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `max` | à faire, puis arrêt pour la recette du propriétaire |
 
 ## Tranche 1 · Coquille et gestes
@@ -54,7 +78,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T14 Menu Animer, minuteur visible, outils visibles, verrouillage
 - [x] T15 Session de vote sur les objets et page de résultats
 - [x] T16 Mode privé sur le canevas
-- [ ] T17 Personnes, suivi, rassemblement, curseurs
+- [x] T17 Personnes, suivi, rassemblement, curseurs
 - [ ] T18 Commentaires, recherche, plan et présentation
 - [ ] T19 Partage, historique des versions, informations
 
@@ -63,8 +87,35 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T20 Accueil, salons, recherche, création
 - [ ] T21 Visiteur dans la même coquille
 - [ ] T30 Administration : navigation, vue d’ensemble, table des membres
-- [ ] T32 Audit des écarts avec Mural et fiches des lots à ajouter, bibliothèque de contenu comprise
+- [x] T32 Audit des écarts avec Mural et fiches des lots à ajouter, bibliothèque de contenu comprise
 - [ ] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités
+
+## Tranche 5 · Écarts relevés avec Mural
+
+- [ ] T34 Bibliothèque de contenu : enregistrer, retrouver, reposer dans un autre tableau
+- [ ] T35 Taper sur un objet choisi, dans une zone ou un tableau neuf ; glisser un outil ; post-it au téléphone
+- [ ] T36 Icônes et émojis avec leur recherche
+- [ ] T37 Aucune commande perdue sur un réseau lent
+- [ ] T38 Guide de démarrage, aide, mini-carte
+- [ ] T39 Zones et grilles
+- [ ] T40 Exports complets, versions et journal
+- [ ] T41 Deux personnes dans le même texte sans perte, texte des autres visible pendant la frappe
+- [ ] T42 Mode privé lancé pendant une saisie, compléments du menu Animer
+- [ ] T43 Accueil et salons : un tableau garde son salon
+- [ ] T44 Lien de partage avec niveaux d’accès
+- [ ] T45 Adresse collée affichée en carte
+- [ ] T46 Tableaux : tailles, saisie, copie
+- [ ] T47 Déplacer, dupliquer, aligner avec repères
+- [ ] T48 Fenêtre Actions
+- [ ] T49 Téléphone et tablette
+- [ ] T50 Coller et déposer images et textes
+- [ ] T51 Cartes mentales au clavier et à la souris
+- [ ] T52 Formes, liaisons, dessin
+- [ ] T53 Barre d’objet, menus, verrous visibles
+- [ ] T54 Inviter, être prévenu, compte
+- [ ] T55 Documents
+- [ ] T56 Objets dans les cellules
+- [ ] T57 Tableau dynamique, planificateur
 
 ## Clôture
 

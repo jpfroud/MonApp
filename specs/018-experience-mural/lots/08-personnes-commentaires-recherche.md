@@ -67,7 +67,7 @@
 | B. Commentaires (moitié de T18) | en cours | |
 | C. Recherche et remplacement (moitié de T18) | en cours | |
 
-**Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé.
+**Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé ; une proposition reçue au retour de la connexion disparaissait ; un éditeur guidé pouvait mettre fin à la retenue en lançant une présentation commune.
 
 **À valider par le propriétaire à la recette**
 

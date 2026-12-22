@@ -22,6 +22,7 @@ export type PresencePerson = {
 };
 
 const hoverDelay = 300;
+const placeOf = ({ clientX, clientY }: { clientX: number; clientY: number }) => `${clientX}:${clientY}`;
 const leaveDelay = 250;
 const longPressDelay = 500;
 
@@ -40,6 +41,9 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
   const [menu, setMenu] = useState<{ id: string; anchor: HTMLButtonElement; hovered: boolean }>();
   const timer = useRef(0);
   const longPressed = useRef(false);
+  /** Où le pointeur s’est arrêté, et où il était quand un avatar est apparu dessous. */
+  const resting = useRef('');
+  const appeared = useRef('');
   const [reacting, setReacting] = useState<HTMLButtonElement>();
   const bar = useRef<HTMLDivElement>(null);
   const focused = useRef<HTMLElement | null>(null);
@@ -57,7 +61,14 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
     setReacting(undefined);
   }, [reacting]);
 
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    const track = (event: globalThis.PointerEvent) => { resting.current = placeOf(event); };
+    window.addEventListener('pointermove', track, true);
+    return () => {
+      window.removeEventListener('pointermove', track, true);
+      window.clearTimeout(timer.current);
+    };
+  }, []);
 
   function openMenu(id: string, anchor: HTMLButtonElement) {
     window.clearTimeout(timer.current);
@@ -65,7 +76,7 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
   }
 
   // La souris ouvre le menu au survol. Le court délai de sortie laisse passer de l’avatar au menu.
-  function enterPerson(id: string, event: PointerEvent<HTMLElement>) {
+  function hoverPerson(id: string, event: PointerEvent<HTMLElement>) {
     if (event.pointerType !== 'mouse' || event.buttons) return;
     window.clearTimeout(timer.current);
     if (menu?.id === id || menu && !menu.hovered) return;
@@ -74,7 +85,20 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
     timer.current = window.setTimeout(() => setMenu({ id, anchor, hovered: true }), menu ? 0 : hoverDelay);
   }
 
+  // Un avatar qui apparaît sous un pointeur immobile n’est pas survolé : il attend un mouvement.
+  function enterPerson(id: string, event: PointerEvent<HTMLElement>) {
+    appeared.current = placeOf(event) === resting.current ? resting.current : '';
+    if (!appeared.current) hoverPerson(id, event);
+  }
+
+  function moveOverPerson(id: string, event: PointerEvent<HTMLElement>) {
+    if (!appeared.current || appeared.current === placeOf(event)) return;
+    appeared.current = '';
+    hoverPerson(id, event);
+  }
+
   function leavePerson(event: PointerEvent<HTMLElement>) {
+    appeared.current = '';
     if (event.pointerType !== 'mouse') return;
     window.clearTimeout(timer.current);
     if (menu?.hovered) timer.current = window.setTimeout(() => setMenu(current => current?.hovered ? undefined : current), leaveDelay);
@@ -126,7 +150,8 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
     </Popover>}
     {shown.map(shownPerson => {
       const { id, name, color, own, animator, following, toggleFollow } = shownPerson;
-      return <span key={id} className="presence-person" onPointerEnter={event => enterPerson(id, event)} onPointerLeave={leavePerson}>
+      return <span key={id} className="presence-person" onPointerEnter={event => enterPerson(id, event)}
+        onPointerMove={event => moveOverPerson(id, event)} onPointerLeave={leavePerson}>
         <button type="button" className="presence-avatar" aria-label={own ? `${name} (vous)` : name} data-tooltip={own ? `${name} (vous)` : name}
           data-following={following || undefined} aria-pressed={own ? undefined : Boolean(following)}
           aria-description={toggleFollow ? `${following ? 'Arrêter de suivre' : 'Suivre'} sa vue. Flèche haut pour les autres options.` : undefined}

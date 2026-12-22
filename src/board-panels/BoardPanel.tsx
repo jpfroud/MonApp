@@ -11,7 +11,8 @@ export default function BoardPanel({ title, icon, heading, closeButton, blockSho
   /** Reçoit le clavier quand le volet doit s’annoncer à l’ouverture. */
   heading?: RefObject<HTMLHeadingElement | null>;
   closeButton?: RefObject<HTMLButtonElement | null>;
-  blockShortcuts?: boolean;
+  /** `plain` ne retient que les touches seules. */
+  blockShortcuts?: boolean | 'plain';
   /** `always` ferme même depuis un champ rempli. */
   closeOnEscape?: 'always' | 'idle';
   close: () => void;

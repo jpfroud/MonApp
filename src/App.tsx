@@ -6107,6 +6107,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             overlay.repaint?.();
             if (samePeerRoster(state.peers, present)) return;
             state.peers = present.map(({ userId, name, color }) => ({ userId, name, color }));
+            setFocusOffer(offer => offer && state.peers.some(peer => peer.userId === offer.userId) ? offer : null);
             break;
           }
           case 'follow-view':
@@ -7334,6 +7335,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   function startSharedPresentation() {
     setMenu(false);
+    if (viewIsHeld) { setNotice(followPaused!); return; }
     sharingIntent.current = sendSharedPresentation({ type: 'shared-presentation-start' });
     if (!sharingIntent.current) setNotice('Reconnectez le tableau pour lancer la présentation.');
   }
@@ -7844,8 +7846,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       previousPanel.current = panel === 'presentation-outline' ? null : panel;
       setPanel(null);
       setSelectedIds([]);
+      changeFollowing(null);
     }
-  }, [activeShared, panel, sharedCanvas]);
+  }, [activeShared, changeFollowing, panel, sharedCanvas]);
 
   useEffect(() => {
     if (!presentationOffer) return;
@@ -11261,7 +11264,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   useEffect(() => {
     function outsideClipboardContext(event: ClipboardEvent) {
-      return blocksCanvasShortcuts(event.target) || (desktopOutlineOpen && !isBoardCanvasSurface(event.target));
+      return blocksCanvasShortcuts(event.target, true) || (desktopOutlineOpen && !isBoardCanvasSurface(event.target));
     }
 
     function editingField(event: ClipboardEvent) {
@@ -11385,8 +11388,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         if (!event.repeat) focusBoardSurface();
         return;
       }
-      if (blocksCanvasShortcuts(event.target) || (desktopOutlineOpen && event.target === document.body)) {
-        if (event.key === 'Delete' || event.key === 'Backspace') event.preventDefault();
+      const removal = event.key === 'Delete' || event.key === 'Backspace';
+      if (blocksCanvasShortcuts(event.target, (event.ctrlKey || event.metaKey) && !removal) || (desktopOutlineOpen && event.target === document.body)) {
+        if (removal) event.preventDefault();
         return;
       }
       const canvasFocused = isBoardCanvasSurface(event.target) || event.target === document.body;
@@ -15710,11 +15714,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const boardOwner = board.role === 'owner';
   const canAskFocus = canEdit && status === 'live';
   const canGather = canAskFocus && (boardOwner || !followControls.available);
-  const followBlocked = viewIsHeld ? `${following?.name} guide votre vue.` : privateRoundActive ? 'Le suivi reprend à la fin du mode privé.'
-    : voting.round && followControls.available ? 'Le suivi reprend à la fin du vote.' : navigationFrame ? 'La navigation est limitée à la zone du groupe.'
-      : canFollowParticipant ? undefined : 'Le suivi reprend avec la connexion au tableau.';
-  // Une proposition ne survit ni au départ de la personne, ni à une activité qui arrête le suivi.
-  if (focusOffer && followBlocked) setFocusOffer(null);
+  const followPaused = viewIsHeld ? `${following?.name} guide votre vue.` : privateRoundActive ? 'Le suivi reprend à la fin du mode privé.'
+    : voting.round && followControls.available ? 'Le suivi reprend à la fin du vote.' : navigationFrame ? 'La navigation est limitée à la zone du groupe.' : undefined;
+  const followBlocked = followPaused ?? (canFollowParticipant ? undefined : 'Le suivi reprend avec la connexion au tableau.');
+  // Une proposition ne survit pas à une activité qui arrête le suivi ; reçue à la reconnexion, elle attend que le tableau soit prêt.
+  if (focusOffer && followPaused) setFocusOffer(null);
   const followOffer = focusOffer && !followBlocked && peers.some(peer => peer.userId === focusOffer.userId) ? focusOffer : null;
   const canRejoinPresentation = !sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id;
   const unreadLabel = inbox.unread ? ` (${inbox.unread} ${inbox.unread === 1 ? 'notification non lue' : 'notifications non lues'})` : '';
@@ -16507,7 +16511,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       <div className="side-panel-column" ref={sidePanelColumn}>
       {showBoardPanel && panel && <BoardPanel title={panelTitles[panel]} icon={panelIcons[panel]} heading={panelHeadingRef}
         closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
-        blockShortcuts={desktopOutlineOpen || panel === 'people' || panel === 'comments' && !!commentPinFocus}
+        blockShortcuts={desktopOutlineOpen || (panel === 'people' ? 'plain' : panel === 'comments' && !!commentPinFocus)}
         closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus || panel === 'outline' ? 'always' : panel === 'comments' || panel === 'people' ? 'idle' : undefined}>
         {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} held={viewIsHeld} follow={followFromPanel}
           ask={canAskFocus && followControls.available ? person => requestFocusFromPanel('ask', person) : undefined}

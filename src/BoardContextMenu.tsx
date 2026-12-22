@@ -35,8 +35,10 @@ function shortcutLabel(shortcut: string) {
     .replace('Delete', 'Suppr').replace('Backspace', '⌫');
 }
 
-export function blocksCanvasShortcuts(target: EventTarget | null) {
-  return target instanceof Element && Boolean(target.closest('[data-block-canvas-shortcuts]'));
+/** `plain` : un volet posé à côté du tableau retient les touches seules et laisse passer Annuler, Copier ou Rechercher. */
+export function blocksCanvasShortcuts(target: EventTarget | null, modified = false) {
+  const area = target instanceof Element && target.closest<HTMLElement>('[data-block-canvas-shortcuts]');
+  return Boolean(area) && !(modified && area && area.dataset.blockCanvasShortcuts === 'plain');
 }
 
 /** Boutons du menu lui-même, sans ceux du sous-menu ouvert. */
@@ -270,7 +272,7 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
     const dismissOnResize = () => close(!passive);
     // Ouvert au survol, il n’a pas le clavier : Échap le ferme d’où que vienne la touche, et seulement lui.
     const dismissPassive = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.isComposing) return;
+      if (event.key !== 'Escape' || event.isComposing || menu.current?.contains(document.activeElement)) return;
       event.preventDefault();
       event.stopPropagation();
       close(false);
