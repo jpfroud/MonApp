@@ -210,4 +210,37 @@ Deux sont acceptés, avec leur raison dans les décisions : la zone écartée pu
 - Au retour : le tableau s’ouvre, seul le propriétaire anime, images et icônes restent fermées, les post-it reviennent, le minuteur continue, la fiche reste intacte. `856a63a` la montre parmi les activités, close et vide ; `6f90e49d` non.
 - À la nouvelle mise en service : les animateurs restés éditeurs retrouvent leur rôle ; une personne retirée puis réinvitée par l’ancienne version ne l’a pas ; un réglage d’outils changé entre-temps l’emporte ; après une propriété transmise par l’ancienne version, plus personne n’est animateur, même si elle revient ensuite à la première personne.
 
-**Résultat.** À compléter après les relectures du code et les parcours.
+**Résultat.** Livré le 22 décembre 2026. Code : `server/facilitation.mjs`, `server/participant-tools.mjs`, `server/workshop-tools.mjs`, `src/facilitation/`, `src/LeaveBoardDialog.tsx`. Le schéma SQLite n’a pas changé.
+
+- **Quitter un tableau** : « Quitter le tableau », dans le menu ⋮ de l’accueil et en bas du menu du titre. La confirmation dit ce qui est effacé et ce qui reste. Propriétaire, ou accès reçu par un salon ou un groupe : la raison du refus est expliquée.
+- **Plusieurs animateurs** : le propriétaire coche « Peut animer » depuis l’avatar, « Personnes » ou « Partager ». Une étoile signale qui anime. Le rôle s’ouvre et se ferme en direct, sans recharger la page. Cela lève l’écart « Animation » du lot 06 : un animateur lance et supprime aussi un vote.
+- **Une case par outil** : « Animer › Outils des participants », dix cases dans l’ordre de la barre. Un outil retiré quitte la barre, les menus, les raccourcis et les choix de collage. Le serveur refuse le reste ; un texte déjà écrit est rendu à son auteur. Dupliquer un objet présent reste possible, comme dans Mural.
+- **Son commun** : « Le même pour tout le monde », choisi dans la carte du minuteur, qui s’entend aussi chez les visiteurs. Chacun peut « Couper le son sur cet appareil ». La carte et l’horloge du haut changent de seconde ensemble.
+- **Menu « Animer »** : il n’apparaît que chez qui anime. Les autres trouvent les résultats, la question à choix et les activités dans le menu du titre, sous « Atelier ».
+
+**À savoir pour le propriétaire.** À la mise en service, les éditeurs actuels perdent le mode privé, « Rassembler », le laser et la modification du plan tant qu’ils ne sont pas désignés (A-007). Présenter, réagir, voter et suivre quelqu’un ne changent pas.
+
+**Contrôles**
+
+| Contrôle | Résultat |
+|---|---|
+| Types, règles et construction | passent sur le code livré |
+| Suite produit | @@PRODUIT@@ |
+| Bascule et retour, versions exactes `856a63a` et `6f90e49d` | 2 essais sur 2 avec chacune, rejoués après fusion |
+| Parcours du lot, 20 fichiers, trois moteurs | Chromium : 92 réussis. Firefox : 87 réussis, 5 ignorés. WebKit : 87 réussis, 5 ignorés. Aucun échec. Les 5 ignorés l’étaient avant ce lot : micro synthétique et deux doigts natifs n’existent que sous Chromium |
+| Parcours voisins sous Chromium | @@VOISINS@@ |
+| Toute la suite navigateur sous Chromium, avant les deux dernières fusions | 375 fichiers : 1 320 réussis, 16 échecs, 4 ignorés. 5 échecs venaient de la nouvelle règle et sont adaptés ; les 11 autres échouaient de la même façon sur la branche commune sans ce lot |
+| Écrans regardés à 1440 et 390 px | menu « Animer », menu du titre et « Atelier », « Personnes », outils retirés, texte rendu, collage, minuteur réglé et lancé, « Quitter le tableau » |
+| Essais nouveaux | 41 sur le serveur et les règles ; 11 parcours, dont sept avec trois personnes, chacune dans son navigateur (six à 1440 px, un à 390 px) |
+
+La suite navigateur complète sous Firefox et WebKit reste à la CI.
+
+**Fichiers d’autres lots touchés au minimum** : suivi et « Personnes » (08), ordre des zones et présentation commune (09), visiteur (11), journal (15), collage (16), et leurs essais.
+
+**Écarts qui restent**
+
+- **Copie puis réécriture** : « Post-it » retiré, un participant peut encore doubler un post-it présent et l’écrire, comme dans Mural.
+- **Fichier lu dans le navigateur** (CSV, Excel, Word, Mermaid, Draw.io) : la page le refuse quand « Importer » est retiré ; le serveur ne distingue pas ces objets d’objets posés à la main et n’applique que la case de leur outil.
+- **Zone liée** : elle montre tout son contenu, même d’un outil retiré.
+- **Après un retour à `856a63a`** : la fiche d’animation paraît parmi les activités, close et vide.
+- **Mode privé lancé pendant que quelqu’un écrit** : la note en cours reste commune ; prévu au lot 30.
