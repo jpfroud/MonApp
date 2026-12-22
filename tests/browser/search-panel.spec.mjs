@@ -79,6 +79,9 @@ test('the keyboard opens the search, reads its numbers, filters, steps, selects,
   await expect(searchFamily(panel, 'Étiquettes')).toHaveCount(0);
   await expect(searchFamily(panel, 'Dernière modification par')).toHaveCount(0);
   await expect(panel.getByText('6 éléments', { exact: true })).toBeVisible();
+  // Seul un résultat s’annonce : le nombre d’objets change à chaque ajout, d’où qu’il vienne.
+  const announced = panel.locator('.search-results [aria-live]');
+  await expect(announced).toBeEmpty();
   await expect(resultLine(panel)).toHaveCount(0);
   await expect(button(panel, 'Tout sélectionner')).toBeDisabled();
 
@@ -91,6 +94,7 @@ test('the keyboard opens the search, reads its numbers, filters, steps, selects,
   await page.keyboard.press('Space');
   await expect(type('Post-it')).toHaveAttribute('aria-pressed', 'true');
   await expect(resultLine(panel)).toContainText('4 résultats');
+  await expect(announced).toHaveText('4 résultats');
   await expect(color('Jaune')).toHaveAccessibleName('Jaune, 3 objets');
   await tabTo(page, color('Bleu'));
   await page.keyboard.press('ArrowRight');
@@ -160,11 +164,22 @@ test('the keyboard opens the search, reads its numbers, filters, steps, selects,
   await canvas.press('Control+z');
   await expect.poll(texts).toEqual(Object.fromEntries(original.map(({ id, text }) => [id, text])));
 
-  // Échap efface d’abord le texte et les filtres, puis ferme et rend le clavier au tableau.
+  // Ailleurs que dans le champ, Échap n’efface rien : un remplacement écrit le retient, un filtre le laisse fermer le volet.
   await canvas.press('Control+f');
   await expect(field).toBeFocused();
   await type('Formes').click();
-  await field.focus();
+  await replacement.press('Escape');
+  await expect(replacement).toHaveValue('phase');
+  await expect(replacement).toBeFocused();
+  await type('Formes').press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expectBoardFocused(page);
+  await page.keyboard.press('Control+f');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('lot');
+  await expect(type('Formes')).toHaveAttribute('aria-pressed', 'true');
+
+  // Dans le champ, il efface d’abord le texte et les filtres, puis ferme et rend le clavier au tableau.
   await page.keyboard.press('Escape');
   await expect(field).toHaveValue('');
   await expect(field).toBeFocused();
@@ -174,6 +189,122 @@ test('the keyboard opens the search, reads its numbers, filters, steps, selects,
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await expectBoardFocused(page);
+});
+
+test('the filters keep plain keys away from the board, even when a pressed button is left without the keyboard', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Inès Raccourcis');
+  const place = (type, text, index) => ({ id: randomUUID(), type, text, x: index * 400, y: 0, w: 180, h: 140 });
+  const objects = [place('sticky', 'Lot A', 0), place('sticky', 'Lot B', 1), place('rect', 'Lot C', 2)];
+  const boardId = await importBoard(page, 'Touches de la recherche', objects);
+  const read = async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects.map(({ id }) => id).sort();
+  const ids = objects.map(({ id }) => id).sort();
+  await openAtStartView(page, boardId);
+  const panel = await openBoardSearch(page);
+  const field = searchField(panel);
+  const notes = searchChoice(panel, 'Type', 'Post-it');
+  const select = button(page, 'Sélection (V)');
+  await field.fill('lot');
+  await button(panel, 'Résultat suivant').click();
+  await expect(resultLine(panel)).toContainText('Résultat 1 sur 3');
+
+  async function typeFrom(control) {
+    await control.click();
+    await expect(control).toBeFocused();
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Delete');
+    await page.keyboard.type('texte');
+    await expect(control).toBeFocused();
+    await expect(select).toHaveAttribute('aria-pressed', 'true');
+    expect(await read()).toEqual(ids);
+  }
+  await typeFrom(notes);
+  await expect(resultLine(panel)).toContainText('Résultat 1 sur 2');
+  await typeFrom(button(panel, 'Respecter la casse'));
+  // Safari laisse sans clavier le bouton cliqué : ce réglage fait pareil dans les autres navigateurs.
+  await page.evaluate(() => addEventListener('mousedown', event => {
+    if (!event.target.closest('button')) return;
+    event.preventDefault();
+    document.activeElement.blur();
+  }, true));
+  await typeFrom(notes);
+  await typeFrom(searchChoice(panel, 'Couleur', 'Jaune'));
+  await field.fill('');
+  await typeFrom(button(panel, 'Remplacer du texte'));
+
+  // Depuis les résultats, les mêmes touches agissent sur la sélection.
+  await rows(panel).filter({ hasText: 'Lot B' }).getByRole('button').first().click();
+  await page.keyboard.press('Delete');
+  await expect.poll(read).toEqual(ids.filter(id => id !== objects[1].id));
+});
+
+test('the last page keeps the keyboard on its button, and a replacement shows the page the next result has moved to', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Inès Pages');
+  const notes = Array.from({ length: 60 }, (_, index) => ({ id: randomUUID(), type: 'sticky', text: `Lot numéro ${index + 1}`, x: index % 10 * 260, y: Math.floor(index / 10) * 220, w: 180, h: 140 }));
+  const boardId = await importBoard(page, 'Pages de la recherche', notes);
+  await openAtStartView(page, boardId);
+  const panel = await openBoardSearch(page);
+  await searchField(panel).fill('lot');
+  await expect(resultLine(panel)).toContainText('60 résultats');
+  const pages = panel.getByRole('navigation', { name: 'Pages des objets', exact: true });
+  const [previous, next] = ['Page précédente', 'Page suivante'].map(name => button(pages, name));
+  await expect(previous).toBeDisabled();
+  await next.focus();
+  for (const _ of ['va à la dernière page', 'n’y fait plus rien']) {
+    await page.keyboard.press('Enter');
+    await expect(pages).toContainText('Page 2 / 2');
+    await expect(next).toBeDisabled();
+    await expect(next).toBeFocused();
+  }
+  await expect(rows(panel)).toHaveCount(12);
+  await expect(rows(panel).first()).toContainText('Lot numéro 49');
+  await previous.press('Enter');
+  await expect(pages).toContainText('Page 1 / 2');
+  await expect(previous).toBeFocused();
+
+  // Le dernier résultat de la page 1 est réécrit et s’en va : le suivant, qui ouvrait la page 2, prend sa place.
+  await rows(panel).last().getByRole('button').first().click();
+  await expect(resultLine(panel)).toContainText('Résultat 48 sur 60');
+  await button(panel, 'Remplacer du texte').click();
+  const replacement = panel.getByRole('textbox', { name: 'Remplacer par', exact: true });
+  await expect(replacement).toBeFocused();
+  await replacement.fill('Phase');
+  await replacement.press('Enter');
+  await expect(resultLine(panel)).toContainText('Résultat 48 sur 59');
+  await expect(pages).toContainText('Page 1 / 2');
+  await expect(panel.locator('.outline-list .is-selected')).toContainText('Lot numéro 49');
+});
+
+test('the replacement field takes the keyboard when asked for, not when the right to edit comes back', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', locale: 'fr-FR', viewport: { width: 1440, height: 900 } });
+  try {
+    const editor = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Jules Droits'), registerByApi(editor, 'Malo Remplacement')]);
+    const boardId = await importBoard(page, 'Droit de modifier', [{ id: randomUUID(), type: 'sticky', text: 'Lot A', x: 0, y: 0, w: 160, h: 160 }]);
+    await grantByApi(page, boardId, email, 'editor');
+    await editor.goto(`/?board=${boardId}`);
+    await expect(editor.locator('#connection-status')).toContainText('En direct');
+    const panel = await openBoardSearch(editor);
+    const field = searchField(panel);
+    const toggle = button(panel, 'Remplacer du texte');
+    const replacement = panel.getByRole('textbox', { name: 'Remplacer par', exact: true });
+    // Sans texte à remplacer, le clavier reste sur le bouton : c’est le champ de recherche qui manque.
+    await toggle.click();
+    await expect(replacement).toBeVisible();
+    await expect(toggle).toBeFocused();
+    await toggle.click();
+    await field.fill('lot');
+    await toggle.click();
+    await expect(replacement).toBeFocused();
+    await field.focus();
+    await grantByApi(page, boardId, email, 'viewer');
+    await expect(toggle).toHaveCount(0);
+    await expect(replacement).toHaveCount(0);
+    await grantByApi(page, boardId, email, 'editor');
+    await expect(replacement).toBeVisible();
+    await expect(field).toBeFocused();
+  } finally { await context.close(); }
 });
 
 test('an author chosen before a failed reading hides nothing, keeps through typing, and filters again once the authors are read', async ({ page, baseURL }) => {

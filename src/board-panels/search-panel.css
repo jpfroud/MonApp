@@ -17,7 +17,7 @@
 .search-find { height: 34px; margin-block-end: 6px; font-size: 13px; }
 
 .search-results { display: flex; min-height: 32px; align-items: center; gap: 2px; color: #45596a; font-size: 13px; font-weight: 620; font-variant-numeric: tabular-nums; }
-.search-results > span { flex: 1; }
+.search-results > span:not(:empty) { flex: 1; }
 .search-results .icon-button { width: 32px; height: 32px; }
 
 .search-actions { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -64,6 +64,7 @@
 .search-parts button[aria-checked='true'] { background: #fff; box-shadow: 0 1px 2px #1b20331f; color: #111; font-weight: 600; }
 .search-part { color: #5b6d7c; font-size: 12px; }
 .search-family .outline-pages { padding: 0; font-size: 12px; }
+.search-family .outline-pages .icon-button[aria-disabled] { opacity: .39; cursor: default; }
 .search-family .outline-reveal { font-size: 13px; font-weight: 620; }
 
 @media (max-width: 839px), (pointer: coarse) {

@@ -369,7 +369,12 @@ test('a reader sees which filters hide everything and clears them with the keybo
   await expect(plan(page).getByText('Aucun objet correspondant.')).toBeVisible();
   await expect(notes).toHaveAttribute('aria-pressed', 'true');
   await expect(matchCase).toHaveAttribute('aria-pressed', 'true');
-  await button(plan(page), 'Effacer les filtres').press('Enter');
+  await search.focus();
+  for (const name of ['Respecter la casse', 'Mot entier', 'Effacer la recherche', 'Tout sélectionner', 'Effacer les filtres']) {
+    await page.keyboard.press('Tab');
+    await expect(button(plan(page), name)).toBeFocused();
+  }
+  await page.keyboard.press('Enter');
 
   await expect(search).toHaveValue('Livraison');
   await expect(search).toBeFocused();

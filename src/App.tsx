@@ -162,7 +162,7 @@ import { isDragCopySource, noteDragBatchType } from '../server/note-drag.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
-import { chartSearchText, readBoardChart } from './board-chart-view';
+import { readBoardChart } from './board-chart-view';
 import { boardDocumentPreview } from './board-document-preview';
 import type { BoardClassification, ClassificationLabel } from './board-classification';
 import type { BoardCoverRegion } from './board-cover-region';
@@ -224,7 +224,7 @@ import PresentationOutline, { type PresentationOutlineState } from './Presentati
 import { outlineSources } from './outline-branches';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
 import type { OutlineTitleProof } from './OutlineTitleEditor';
-import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags';
+import { stickyTagKey, stickyTagLabel, stickyTagLimit } from './sticky-tags';
 import { maximumSummaryNotes } from './note-summary';
 import { parseTableText, serializeTableText, tableFromCsv, tableFromNotes, type TableRows } from './table';
 import { validateTableFieldCells } from '../server/table-field-data.mjs';
@@ -12802,12 +12802,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const outlineResultIndex = panel === 'outline' && isSearching(activeSearch) && selectedIds.length === 1
     ? outlineObjects.findIndex(object => object.id === selectedIds[0]) : -1;
   // Un groupe retenu dans sa zone ne la quitte pas en cherchant.
-  const showOutlineResult = (id: string) => selectAndCenter(id, navigationFrame ? { frame: navigationFrame } : 'outline');
+  function showOutlineResult(id: string, results = outlineObjects) {
+    if (selectAndCenter(id, navigationFrame ? { frame: navigationFrame } : 'outline')) {
+      setOutlinePage(Math.floor(results.findIndex(object => object.id === id) / outlinePageSize) + 1);
+    }
+  }
   function stepOutlineResult(step: -1 | 1) {
     const total = outlineObjects.length;
     if (!activeOutlineResults || !total) return;
     const index = outlineResultIndex < 0 ? (step === 1 ? 0 : total - 1) : (outlineResultIndex + step + total) % total;
-    if (showOutlineResult(outlineObjects[index].id)) setOutlinePage(Math.floor(index / outlinePageSize) + 1);
+    showOutlineResult(outlineObjects[index].id);
   }
   function enterOutlineResult(step: -1 | 1) {
     if (outlineObjects.length !== 1) stepOutlineResult(step);
@@ -13050,11 +13054,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!canEdit || !pattern || !replaceable.length || syncingBatch) return;
     const current = outlineObjects[outlineResultIndex];
     const next = nextReplaceable(outlineObjects, replaceable, outlineResultIndex);
-    const showNext = () => {
-      if (next && showOutlineResult(next.id)) setOutlinePage(Math.floor(outlineObjects.indexOf(next) / outlinePageSize) + 1);
-    };
     // On ne réécrit que ce qu’on voit : sans résultat courant, « Remplacer » montre d’abord le premier.
-    if (!all && !replaceable.includes(current)) { showNext(); return; }
+    if (!all && !replaceable.includes(current)) {
+      if (next) showOutlineResult(next.id);
+      return;
+    }
     const targets = all ? replaceable : [current];
     if (targets.length > 200) { setNotice('Affinez la recherche pour modifier au plus 200 objets à la fois.'); return; }
     if (targets.some(object => sync.richTextFormats.has(object.id))) {
@@ -13070,7 +13074,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     if (!operations.length) { setNotice('Le texte est identique après remplacement.'); return; }
     const sent = enqueueOperations(operations, true, { accept: () => setNotice(operations.length === 1 ? 'Texte remplacé.' : `Texte remplacé dans ${operations.length} objets.`) });
-    if (sent && !all && next !== current) showNext();
+    if (!sent || all || !next || next === current) return;
+    // Un objet réécrit quitte les résultats quand il ne contient plus le texte cherché : la page se compte sans lui.
+    showOutlineResult(next.id, outlineObjects.filter(object => object !== current || pattern.test(replaceObjectText(object.text ?? '', pattern, replacement))));
   }
 
   function boardCanvasConnection() {
@@ -16645,7 +16651,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       {showBoardPanel && panel && <BoardPanel title={panelTitles[panel]} icon={panelIcons[panel]} heading={panelHeadingRef}
         closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
         blockShortcuts={desktopOutlineOpen || (panel === 'people' ? 'plain' : panel === 'comments' && !!commentPinFocus)}
-        closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus || panel === 'outline' ? 'always' : panel === 'comments' || panel === 'people' ? 'idle' : undefined}>
+        closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' ? 'idle' : undefined}>
         {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} held={viewIsHeld} follow={followFromPanel}
           ask={canAskFocus && followControls.available ? person => requestFocusFromPanel('ask', person) : undefined}
           gather={canGather ? person => requestFocusFromPanel('gather', person) : undefined}
@@ -16656,11 +16662,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             step: activeOutlineResults && outlineObjects.length ? stepOutlineResult : undefined, selectAll: outlineCanvasMatches.length ? selectOutlineResults : undefined }}
           replacement={canEdit ? { open: replaceVisible, toggle: () => { showReplace(current => !current); setOutlinePage(1); }, text: replacement, change: setReplacement,
             replace: replaceable.length && !syncingBatch ? replaceMatchingText : undefined, readOnly: searchedText.pattern && replacing ? outlineObjects.length - replaceable.length : 0 } : undefined}
-          pages={outlinePageCount > 1 && <nav className="outline-pages" aria-label="Pages des objets">
-            <IconButton icon="chevron" label="Page précédente" className="outline-prev" disabled={currentOutlinePage === 1} onClick={() => setOutlinePage(currentOutlinePage - 1)}/>
-            <span aria-live="polite">Page {currentOutlinePage} / {outlinePageCount}</span>
-            <IconButton icon="chevron" label="Page suivante" disabled={currentOutlinePage === outlinePageCount} onClick={() => setOutlinePage(currentOutlinePage + 1)}/>
-          </nav>}>
+          pages={{ current: currentOutlinePage, count: outlinePageCount, show: setOutlinePage }}>
           {outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
              <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
                editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}

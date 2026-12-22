@@ -1,11 +1,12 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { CaseSensitive, ChevronDown, FileText, Frame, IdCard, Image as ImageIcon, Network, PenLine, Replace, Search, Shapes, Spline,
   SquareDashedMousePointer, StickyNote, Table2, Type, UserRound, WholeWord, X, type LucideIcon } from 'lucide-react';
 import type { SearchColorMode } from '../board-find';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import type { ObjectKind } from '../object-kinds';
 import { stickyTagKey } from '../sticky-tags';
-import { Avatar, IconButton } from '../ui';
+import { Avatar, Icon, IconButton } from '../ui';
 import { catalogueChoices, catalogueLimit, colorChoices, editorChoices, emptySearch, hasFilter, isSearching, kindChoices, leadingChoices, tagChoices, withKind, withoutFilters,
   type BoardSearch, type Choice, type ObjectEditor, type SearchScene } from './search-filters';
 import './search-panel.css';
@@ -18,12 +19,15 @@ const partName = (part: SearchColorMode, kind?: ObjectKind) => part === 'stroke'
 const number = (value: number) => value.toLocaleString('fr');
 const counted = (value: number, noun: string) => `${number(value)} ${noun}${value > 1 ? 's' : ''}`;
 
+/** Le champ, les filtres et le remplacement gardent les touches seules ; depuis les résultats, elles agissent sur la sélection. */
+const ownKeys = { 'data-block-canvas-shortcuts': 'plain' };
+
 /** Au-delà, la liste complète s’ouvre avec un champ pour y chercher. */
 const longCatalogue = 24;
 
 function Family({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   const heading = useId();
-  return <div className="search-family" role="group" aria-labelledby={heading}>
+  return <div className="search-family" role="group" aria-labelledby={heading} {...ownKeys}>
     <div className="search-family__heading"><h3 id={heading}>{title}</h3>{action}</div>
     {children}
   </div>;
@@ -71,6 +75,25 @@ function FieldToggle({ label, icon: Glyph, pressed, toggle }: { label: string; i
   return <button type="button" className="icon-button" aria-label={label} title={label} aria-pressed={pressed} onClick={toggle}><Glyph size={17} aria-hidden="true"/></button>;
 }
 
+export interface ResultPages {
+  current: number;
+  count: number;
+  show: (page: number) => void;
+}
+
+/** Au bout de la liste, un bouton désactivé perdrait le clavier : il reste en place et se dit indisponible. */
+function Pages({ current, count, show }: ResultPages) {
+  function turn(step: -1 | 1) {
+    const end = step < 0 ? current === 1 : current === count;
+    const label = step < 0 ? 'Page précédente' : 'Page suivante';
+    return <button type="button" className={`icon-button ${step < 0 ? 'outline-prev' : ''}`} aria-label={label} title={label} aria-disabled={end || undefined}
+      onClick={() => { if (!end) show(current + step); }}><Icon name="chevron"/></button>;
+  }
+  return <nav className="outline-pages" aria-label="Pages des objets">
+    {turn(-1)}<span aria-live="polite">Page {current} / {count}</span>{turn(1)}
+  </nav>;
+}
+
 export interface SearchResults {
   total: number;
   /** Rang de l’objet sélectionné parmi les résultats, ou -1. */
@@ -105,7 +128,7 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
   results: SearchResults;
   /** Absent pour qui ne peut pas modifier le tableau. */
   replacement?: TextReplacement;
-  pages: ReactNode;
+  pages: ResultPages;
   children: ReactNode;
 }) {
   const { kind, colorPart, color, tag, editor } = search;
@@ -133,6 +156,12 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
     if (part !== colors.part) change({ colorPart: part, color: undefined });
   }
 
+  const replaceField = useRef<HTMLInputElement>(null);
+  function toggleReplacement() {
+    flushSync(() => replacement?.toggle());
+    if (search.text) replaceField.current?.focus();
+  }
+
   function stepWithArrows(event: KeyboardEvent) {
     const direction = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : undefined;
     if (!direction || !step || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -141,19 +170,21 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
     step(direction);
   }
 
-  return <div className="search-panel" onFocus={() => { holdsFocus.current = true; }} onBlur={() => { holdsFocus.current = false; }} onKeyDown={event => {
-    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !search.text && !filtered) return;
-    event.preventDefault();
-    event.stopPropagation();
-    clear(emptySearch);
+  return <div className="search-panel" onFocus={() => { holdsFocus.current = true; }} onBlur={() => { holdsFocus.current = false; }} onClickCapture={event => {
+    // Safari ne donne pas le clavier au bouton cliqué : les touches suivantes iraient au tableau.
+    (event.target as Element).closest('button')?.focus({ preventScroll: true });
   }}>
     <div className="search-panel__head">
-      <div className="search-field">
+      <div className="search-field" {...ownKeys}>
         <Search size={16} aria-hidden="true"/>
         <input ref={field} type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet" maxLength={160} value={search.text}
           onChange={event => change({ text: event.target.value })} onKeyDown={event => {
             if (event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
-            if (event.key === 'Enter') {
+            if (event.key === 'Escape' && (search.text || filtered)) {
+              event.preventDefault();
+              event.stopPropagation();
+              change(emptySearch);
+            } else if (event.key === 'Enter') {
               event.preventDefault();
               results.enter(event.shiftKey ? -1 : 1);
             } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') stepWithArrows(event);
@@ -167,27 +198,24 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
       </div>
       <div className="search-line" onKeyDown={stepWithArrows}>
         <div className="search-results" role={step && 'navigation'} aria-label={step && 'Résultats de recherche'}>
-          <span aria-live="polite">{ready && (!searching ? counted(total, 'élément') : !total ? 'Aucun objet correspondant.'
+          {ready && !searching && <span>{counted(total, 'élément')}</span>}
+          <span aria-live="polite">{ready && searching && (!total ? 'Aucun objet correspondant.'
             : index < 0 ? counted(total, 'résultat') : <><span className="sr-only">Résultat </span>{number(index + 1)} sur {number(total)}</>)}</span>
           {step && ([-1, 1] as const).map(direction => <IconButton key={direction} icon="chevron" className={direction < 0 ? 'outline-prev' : ''}
-            label={direction < 0 ? 'Résultat précédent' : 'Résultat suivant'} onClick={event => {
-              // Certains navigateurs ne donnent pas le clavier au bouton cliqué : les flèches doivent pouvoir continuer.
-              event.currentTarget.focus({ preventScroll: true });
-              step(direction);
-            }}/>)}
+            label={direction < 0 ? 'Résultat précédent' : 'Résultat suivant'} onClick={() => step(direction)}/>)}
         </div>
         <div className="search-actions">
           <button type="button" aria-disabled={!selectAll || undefined} onClick={event => selectAll?.(event.currentTarget)}>
             <SquareDashedMousePointer size={16} aria-hidden="true"/>Tout sélectionner</button>
-          {replacement && <button type="button" aria-label="Remplacer du texte" aria-expanded={replacement.open} onClick={replacement.toggle}>
+          {replacement && <button type="button" aria-label="Remplacer du texte" aria-expanded={replacement.open} onClick={toggleReplacement} {...ownKeys}>
             <Replace size={16} aria-hidden="true"/>Remplacer<ChevronDown size={14} aria-hidden="true"/></button>}
         </div>
       </div>
-      {replacement?.open && <form className="search-replace" aria-label="Remplacer" onSubmit={event => {
+      {replacement?.open && <form className="search-replace" aria-label="Remplacer" {...ownKeys} onSubmit={event => {
         event.preventDefault();
         replacement.replace?.(false);
       }}>
-        <input autoFocus={search.text !== ''} aria-label="Remplacer par" placeholder="Remplacer par" value={replacement.text} maxLength={8192} autoComplete="off"
+        <input ref={replaceField} aria-label="Remplacer par" placeholder="Remplacer par" value={replacement.text} maxLength={8192} autoComplete="off"
           onChange={event => replacement.change(event.currentTarget.value)}/>
         <div className="search-actions">
           <button type="submit" aria-disabled={!replacement.replace || undefined}>Remplacer</button>
@@ -226,7 +254,7 @@ export default function SearchPanel({ field, ready, search, change, scene, edito
           {({ label, person }) => <>{person ? <Avatar name={label} small decorative/> : <UserRound size={16} aria-hidden="true"/>}<span>{label}</span></>}</Choices>
       </Family>}
       {total > 0 && <div className="search-family">
-        <div className="search-family__heading"><h3>{searching ? 'Objets trouvés' : 'Objets'}</h3>{pages}</div>
+        <div className="search-family__heading"><h3>{searching ? 'Objets trouvés' : 'Objets'}</h3>{pages.count > 1 && <Pages {...pages}/>}</div>
         <ul className="outline-list">{children}</ul>
       </div>}
       {ready && !searching && !total && <p className="panel-empty">Les objets apparaîtront ici.</p>}
