@@ -220,10 +220,17 @@ export async function openActivity(view) {
 }
 
 /** Arme un outil comme le fait sa touche, sans passer par le panneau. */
+/** Un raccourci d’une lettre choisit un outil quand rien n’est sélectionné ; sinon la lettre s’écrit dans l’objet. */
 export async function armTool(view, key) {
   const canvas = view.getByTestId('board-canvas');
   await canvas.focus();
+  await canvas.press('Escape');
   await canvas.press(key);
+}
+
+/** Le tableau reçoit le clavier : par son canevas, ou par le champ discret d’un objet choisi à la souris, prêt pour la frappe. */
+export async function expectBoardFocused(view) {
+  await expect(view.locator('[data-testid="board-canvas"]:focus, [data-testid="canvas-typing-field"]:focus')).toHaveCount(1);
 }
 
 export async function showObjectProperties(page, section) {

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, openBoardSearch, openFacilitation, openWorkshopEntry, registerByApi, setCanvasWheelMode, showBoardOptionsGroup,
+import { armTool, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, openWorkshopEntry, registerByApi, setCanvasWheelMode, showBoardOptionsGroup,
   showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -316,7 +316,7 @@ test('compact Plan keeps the assigned camera scope when a result lies outside it
 
     await button(plan, `Afficher ${inside.text} sur le canevas`).click();
     await expect(plan).toHaveCount(0);
-    await expect(canvas(editor)).toBeFocused();
+    await expectBoardFocused(editor);
     await expect(lockStatus(editor)).toBeVisible();
     await expect.poll(() => wire.views.length).toBeGreaterThan(outgoing);
     await expect.poll(() => wire.latest()?.x).toBeCloseTo(inside.x + inside.w / 2, 1);

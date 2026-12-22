@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { contextCommand, grantByApi, registerByApi } from './support.mjs';
+import { contextCommand, expectBoardFocused, grantByApi, registerByApi } from './support.mjs';
 
 const zoom = page => page.getByRole('button', { name: /^Niveau de zoom/u });
 const levels = page => page.getByRole('menu', { name: 'Niveaux de zoom', exact: true });
@@ -62,7 +62,7 @@ test('le menu du post-it zone la sélection et celui du zoom choisit un niveau p
   await expect(toolbar(page)).toBeVisible();
   await canvas(page).press('Shift+F10');
   await (await fit(page)).press('Enter');
-  await expect(canvas(page)).toBeFocused();
+  await expectBoardFocused(page);
   await expect.poll(() => latestView().zoom).toBeGreaterThan(1.5);
   await expect(toolbar(page)).toBeVisible();
   const fitted = latestView();

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { contextCommand, grantByApi, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
+import { contextCommand, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const item = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
@@ -81,7 +81,7 @@ test('enters nested frames and groups without moving objects or escaping the vis
       async function selected(object) {
         await canvas.press('Alt+KeyD');
         await expect(announce).toHaveText(labels[object.type] + ' · ' + object.text);
-        await expect(canvas).toBeFocused();
+        await expectBoardFocused(page);
       }
       return { canvas, announce, selected,
         async choose(object) {
