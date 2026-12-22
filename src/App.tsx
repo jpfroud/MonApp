@@ -137,6 +137,7 @@ import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSna
 import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
 import { pasteUntouched, placePastedForm, type PasteChangeStep, type PastedForm } from './paste-change';
 import { followCopies } from './history-copies';
+import { pasteChangeLost, withoutLostForms } from './paste-history';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
@@ -3148,6 +3149,14 @@ function bodyOf(operation: BoardOperation): OperationBody {
   }
 }
 
+/** Valeur que l’annulation d’un réglage laisse sur cet objet : son apparence d’avant, écrite en clair. */
+function undoneValue(object: BoardObject, field: string, background: BoardBackground): unknown {
+  const operation = { id: object.id, kind: 'update', objectId: object.id, patch: { [field]: null } } as BoardOperation;
+  const ink = object.type === 'text' && object.textColor === undefined ? renderedParagraphInk(object, background) : undefined;
+  const inverse = invertOperation(operation, object, undefined, ink);
+  return inverse?.kind === 'update' ? inverse.patch[field as keyof typeof inverse.patch] : undefined;
+}
+
 function invertOperation(operation: BoardOperation, previous: BoardObject | undefined, styleBackground?: BoardBackground, paragraphInk?: string): OperationBody | null {
   if (operation.kind === 'create') return { kind: 'delete', objectId: operation.object.id };
   if (!previous) return null;
@@ -5815,6 +5824,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.areaGrids = data.areaGrids === true;
             state.areaLayouts = data.areaLayouts === true;
             state.pasteChanges = data.pasteChanges === true;
+            if (!state.pasteChanges) {
+              setUndoHistory(entries => withoutLostForms(entries, 'undo'));
+              setRedoHistory(entries => withoutLostForms(entries, 'redo'));
+            }
             state.connectorStepActions = data.connectorStepActions === true;
             state.stickyResizeBatches = data.stickyResizeBatches === true;
             state.stickyFillBatches = data.stickyFillBatches === true;
@@ -9499,7 +9512,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [pasted, setPasted] = useState<PastedForm>();
   /** Rien n’a été écrit ni mis en forme sur le collage depuis qu’il a été posé. */
   const pasteIntact = useCallback((laid: readonly BoardObject[]) => laid.every(object => !sync.richTextFormats.has(object.id)
-    && !sync.textBackgrounds.has(object.id) && pasteUntouched(object, getProjectedObject(sync, object.id))), [sync]);
+    && !sync.textBackgrounds.has(object.id) && pasteUntouched(object, getProjectedObject(sync, object.id), field => undoneValue(object, field, background))),
+  [background, sync]);
   const showPasted = useCallback((form: Omit<PastedForm, 'objects'>, ids: string[]) => {
     onSelection(ids);
     setTool('select');
@@ -9511,10 +9525,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!step) return;
     const undo = action === 'undo';
     const from = undo ? setUndoHistory : setRedoHistory;
-    const retire = () => from(history => history.filter(candidate => candidate !== entry));
+    const lose = () => from(history => withoutLostForms(history, action, entry));
     const laid = entry[undo ? 'redo' : 'undo'].flatMap(body => body.kind === 'create' ? [body.object] : []);
     if (!pasteIntact(laid)) {
-      retire();
+      lose();
       setNotice('Le collage a été modifié depuis. La dernière version reste en place.');
       return;
     }
@@ -9525,7 +9539,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     enqueueOperations(operations, false, {
       pasteChange: step,
       accept: () => {
-        retire();
+        from(history => history.filter(candidate => candidate !== entry));
         if (!undo) setUndoHistory(history => [...history, { ...entry, order }].sort((a, b) => a.order - b.order).slice(-50));
         else if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
         if (shown && selectionContext.current === selectionScope) {
@@ -9533,9 +9547,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             operations.flatMap(operation => operation.kind === 'create' ? [operation.object.id] : []));
         }
       },
-      reject: (_message, code) => {
-        if (code === 'paste_form_changed' || code === 'object_locked' || code && staleLayoutHistoryCodes.has(code)) retire();
-      },
+      reject: (_message, code) => { if (pasteChangeLost(code)) lose(); },
     });
   }, [enqueueOperations, members, pasteIntact, pasted, showPasted, sync]);
 
@@ -14508,7 +14520,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         accept: () => {
           if (selectionContext.current === selectionScope) showPasted({ ...form, kind: mode.kind }, placed.map(({ id }) => id));
         },
-        reject: (_message, code) => { if (code === 'paste_form_changed' || code === 'object_locked') setPasted(undefined); },
+        reject: (_message, code) => { if (pasteChangeLost(code)) setPasted(undefined); },
       });
     } catch (error) { setNotice(errorText(error)); }
   }

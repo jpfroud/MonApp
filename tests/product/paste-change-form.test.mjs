@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { prepareExternalBoardPaste } from '../../src/external-board-paste.ts';
 import { followCopies } from '../../src/history-copies.ts';
 import { pasteForms, pasteUntouched, placePastedForm } from '../../src/paste-change.ts';
+import { pasteChangeLost, withoutLostForms } from '../../src/paste-history.ts';
 import { selectionCornerPlace } from '../../src/selection-corner.ts';
 
 const note = { id: 'note', type: 'sticky', text: 'Une idée', color: '#fff1a5', x: 0, y: 0, w: 160, h: 160 };
@@ -31,6 +32,44 @@ test('moving a paste keeps it changeable; any other edit does not', () => {
   const paragraph = { id: 'texte', type: 'text', text: 'Une idée', x: 0, y: 0, w: 320, h: 36 };
   assert.equal(pasteUntouched(paragraph, { ...paragraph, h: 64 }), true);
   assert.equal(pasteUntouched(paragraph, { ...paragraph, w: 400 }), false);
+});
+
+test('a style set then undone keeps the paste changeable, though the undo writes its default in full', () => {
+  const written = { fill: '#fff1a5', fontWeight: 'normal', strokeWidth: 1, textAlign: 'center', tags: [], fontSize: null };
+  const undone = field => written[field];
+  assert.equal(pasteUntouched(note, { ...note, ...written }, undone), true);
+  assert.equal(pasteUntouched(note, { ...note, ...written }), false);
+  for (const patch of [{ fill: '#c9d3e1' }, { fontWeight: 'bold' }, { tags: ['À revoir'] }, { text: 'normal' }]) {
+    assert.equal(pasteUntouched(note, { ...note, ...written, ...patch }, undone), false, JSON.stringify(patch));
+  }
+  const { color, ...bare } = note;
+  assert.equal(pasteUntouched(note, bare, undone), false, color);
+});
+
+test('a change of form that cannot be played back takes along the earlier steps about the lost form, and nothing else', () => {
+  const create = id => ({ kind: 'create', object: { id } });
+  const remove = objectId => ({ kind: 'delete', objectId });
+  const laid = (...ids) => ({ undo: ids.map(remove), redo: ids.map(create) });
+  const moved = (...ids) => ({ undo: ids.map(objectId => ({ kind: 'update', objectId, patch: { x: 0 } })), redo: [] });
+  const changed = (from, to) => ({ pasteChange: {}, undo: [...to.map(remove), ...from.map(create)], redo: [...from.map(remove), ...to.map(create)] });
+  const [paragraphs, notes, block] = [['p1', 'p2'], ['n1', 'n2'], ['b']];
+  const [mark, paste, slide, first, shift, second, later] = [laid('repère'), laid(...paragraphs), moved(...paragraphs),
+    changed(paragraphs, notes), moved(...notes), changed(notes, block), moved('repère')];
+  const history = [mark, paste, slide, first, shift, second, later];
+  assert.deepEqual(withoutLostForms(history, 'undo', second), [mark, later]);
+  assert.deepEqual(withoutLostForms(history, 'undo', first), [mark, shift, second, later]);
+  assert.deepEqual(withoutLostForms(history, 'undo'), [mark, later]);
+  assert.deepEqual(withoutLostForms([mark, paste, later], 'undo'), [mark, paste, later]);
+  // À rétablir, la prochaine étape est la dernière de la liste : la suite d’une forme perdue l’est aussi.
+  assert.deepEqual(withoutLostForms([later, moved('b'), second, first], 'redo', first), [later]);
+  assert.deepEqual(withoutLostForms([later, laid('b2'), moved('b'), second], 'redo', second), [later, laid('b2')]);
+});
+
+test('only a refusal that can end keeps the step', () => {
+  for (const code of ['paste_change_private_workshop', 'workshop_tool_restricted', 'forbidden', undefined]) assert.equal(pasteChangeLost(code), false, code);
+  for (const code of ['paste_form_changed', 'object_locked', 'object_replaced', 'rich_cell_edit_required', 'grid_area_managed', 'invalid_request']) {
+    assert.equal(pasteChangeLost(code), true, code);
+  }
 });
 
 test('the new form takes the top left corner of the objects it replaces', () => {

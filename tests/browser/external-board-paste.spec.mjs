@@ -473,6 +473,95 @@ test('the corner button turns a paste into another form in place, and one undo g
   await expect.poll(async () => (await objectsOf(page, id)).map(({ text }) => text)).toEqual([threeLines]);
 });
 
+/** Clique sur un objet. `centered` est le collage d’abord posé : il est au centre de la partie libre tant que la vue n’a pas bougé. */
+async function selectOne(page, centered, object) {
+  await canvasOf(page).focus();
+  await page.keyboard.press('Escape');
+  const center = await freeAreaCenter(page);
+  const middle = (from, to) => (Math.min(...centered.map(from)) + Math.max(...centered.map(to))) / 2;
+  await canvasOf(page).click({ position: {
+    x: center.x + object.x + 20 - middle(({ x }) => x, ({ x, w }) => x + w),
+    y: center.y + object.y + object.h / 2 - middle(({ y }) => y, ({ y, h }) => y + h),
+  } });
+}
+
+const objectBar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+const refusedChange = page => page.getByText('Le collage a été modifié depuis. La dernière version reste en place.', { exact: true });
+async function undo(page) {
+  await canvasOf(page).focus();
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+}
+
+test('a style set on one pasted object then undone leaves the change of form undoable', async ({ page }) => {
+  await registerByApi(page, 'Émile Réglage');
+  const { id } = await openEmptyBoard(page, 'Un réglage annulé');
+  await pasteAs(page, 'Coller en paragraphes');
+  await expect.poll(async () => (await objectsOf(page, id)).length).toBe(3);
+  const paragraphs = await objectsOf(page, id);
+  await selectOne(page, paragraphs, paragraphs[0]);
+  await objectBar(page).getByRole('button', { name: 'Gras', exact: true }).click();
+  await expect.poll(async () => (await objectsOf(page, id)).filter(({ fontWeight }) => fontWeight === 'bold').length).toBe(1);
+  await undo(page);
+  await expect.poll(async () => (await objectsOf(page, id)).filter(({ fontWeight }) => fontWeight === 'bold').length).toBe(0);
+
+  await canvasOf(page).press('Control+a');
+  await expect(changeButton(page)).toHaveCount(0);
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => (await objectsOf(page, id)).length).toBe(0);
+  await pasteAs(page, 'Coller en paragraphes');
+  await expect.poll(async () => (await objectsOf(page, id)).length).toBe(3);
+  const centered = await objectsOf(page, id);
+  await changeButton(page).click();
+  await form(page, 'Plusieurs post-it').click();
+  await expect.poll(async () => (await objectsOf(page, id)).map(({ type }) => type)).toEqual(['sticky', 'sticky', 'sticky']);
+  const notes = await objectsOf(page, id);
+  await selectOne(page, centered, notes[0]);
+  await objectBar(page).getByRole('button', { name: 'Couleur du post-it', exact: true }).click();
+  await objectBar(page).getByRole('group', { name: 'Couleur du post-it', exact: true }).getByRole('button').nth(3).click();
+  await expect.poll(async () => (await objectsOf(page, id)).some(({ fill }) => fill && fill !== notes[0].color)).toBe(true);
+  await undo(page);
+  await expect.poll(async () => (await objectsOf(page, id)).some(({ fill }) => fill && fill !== notes[0].color)).toBe(false);
+  await undo(page);
+  await expect.poll(async () => (await objectsOf(page, id)).map(({ type }) => type)).toEqual(['text', 'text', 'text']);
+  await expect(refusedChange(page)).toHaveCount(0);
+  await undo(page);
+  await expect.poll(async () => (await objectsOf(page, id)).length).toBe(0);
+});
+
+test('a change of form that can no longer be undone does not block the earlier steps', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const member = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Fanny Suite'), registerByApi(member, 'Gilles Retouche')]);
+    const { id } = await openEmptyBoard(page, 'Annuler plus loin');
+    await grantByApi(page, id, email, 'editor');
+    await member.goto('/');
+    await canvasOf(page).focus();
+    expect(await paste(canvasOf(page), 'Posé avant')).toBe(true);
+    await expect.poll(async () => (await objectsOf(page, id)).length).toBe(1);
+    await pasteAs(page, 'Coller en paragraphes');
+    for (const name of ['Plusieurs post-it', 'Un seul paragraphe']) {
+      await changeButton(page).click();
+      await form(page, name).click();
+      await expect(changeMenu(page)).toHaveCount(0);
+      await expect(changeButton(page)).toBeVisible();
+    }
+    await expect.poll(async () => (await objectsOf(page, id)).length).toBe(2);
+    const [block] = (await objectsOf(page, id)).filter(({ text }) => text === threeLines);
+    await writeAs(member, id, { kind: 'update', objectId: block.id, patch: { text: 'Retouché ailleurs' } });
+    await expect(changeButton(page)).toHaveCount(0);
+
+    // Le texte retouché reste ; ni la forme d’avant ni les étapes qui la concernaient ne peuvent revenir.
+    await undo(page);
+    await expect(refusedChange(page)).toBeVisible();
+    expect((await objectsOf(page, id)).map(({ text }) => text).sort()).toEqual(['Posé avant', 'Retouché ailleurs']);
+    await undo(page);
+    await expect.poll(async () => (await objectsOf(page, id)).map(({ text }) => text)).toEqual(['Retouché ailleurs']);
+    await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeDisabled();
+  } finally { await context.close(); }
+});
+
 test('the corner button works from the keyboard and keeps the focus after a change', async ({ page }) => {
   await registerByApi(page, 'Basile Clavier');
   const { id } = await openEmptyBoard(page, 'Changer au clavier');

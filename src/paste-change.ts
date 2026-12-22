@@ -31,13 +31,18 @@ export function pasteForms({ modes, refused }: ExternalBoardPaste) {
 /** Déplacer un collage ou en régler l’espacement ne change ni son texte ni son style. */
 const layoutFields = new Set<string>(['x', 'y', 'frameParentId'] satisfies (keyof BoardObject)[]);
 
-export function pasteUntouched(laid: BoardObject, current: BoardObject | undefined) {
+/**
+ * `undone` donne la valeur que l’annulation d’un réglage laisse sur l’objet. Elle est écrite en clair, même quand l’objet posé
+ * n’en portait pas : un réglage annulé vaut un réglage jamais posé.
+ */
+export function pasteUntouched(laid: BoardObject, current: BoardObject | undefined, undone: (field: string) => unknown = () => undefined) {
   if (!current) return false;
   // Un réglage remis à zéro vaut un réglage jamais posé.
   const [before, after] = [laid, current].map(object => new Map(Object.entries(object).filter(([, value]) => value != null && value !== false)));
   // La hauteur d’un texte s’ajuste toute seule à son contenu.
-  return [...new Set([...before.keys(), ...after.keys()])].every(key => layoutFields.has(key)
-    || key === 'h' && laid.type === 'text' || JSON.stringify(before.get(key)) === JSON.stringify(after.get(key)));
+  const same = (first: unknown, second: unknown) => JSON.stringify(first) === JSON.stringify(second);
+  return [...new Set([...before.keys(), ...after.keys()])].every(key => layoutFields.has(key) || key === 'h' && laid.type === 'text'
+    || same(after.get(key), before.get(key)) || after.has(key) && same(after.get(key), undone(key)));
 }
 
 /** Pose le même texte sous une autre forme, au coin haut gauche de celle qu’elle remplace. */
