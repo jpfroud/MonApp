@@ -342,15 +342,6 @@ a { color: inherit; }
 .history-list li { display: flex; align-items: center; gap: 7px; padding: 8px 3px; border-bottom: 1px solid #edf2f5; font-size: 12px; }
 .history-list li > span:nth-child(2) { display: grid; flex: 1; gap: 2px; }
 .history-list li small, .history-number { color: #6b8192; font-size: 10px; }
-.versions-section { display: grid; justify-items: start; gap: 7px; margin-bottom: 14px; padding-bottom: 13px; border-bottom: 1px solid var(--border); }
-.versions-section .revision-label { margin-bottom: 1px; }
-.versions-section .button { min-height: 32px; padding: 0 8px; font-size: 11px; }
-.version-list { display: grid; width: 100%; gap: 3px; }
-.version-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; padding: 7px; border: 1px solid transparent; border-radius: 8px; background: #f3f8fb; color: #344f62; text-align: left; }
-.version-row:is(:hover, :focus-visible) { border-color: #aed4cf; background: #edf9f6; }
-.version-row > span { display: grid; min-width: 0; gap: 3px; font-size: 12px; }
-.version-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.version-row small { color: #526a7e; font-size: 10px; }
 
 .comments-panel { display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; }
 .comments-list { flex: 1 1 auto; }
@@ -386,11 +377,6 @@ a { color: inherit; }
 .dialog { width: min(calc(100% - 24px), 459px); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid #dce6ee; border-radius: 16px; background: #fff; color: var(--ink); box-shadow: 0 20px 70px #132a4760; }
 .dialog::backdrop { background: #202f495b; backdrop-filter: blur(2px); }
 .dialog-wide { width: min(calc(100% - 24px), 960px); }
-.version-preview-entry { margin: 0 7px 5px auto; }
-.version-filter { display: grid; gap: 4px; color: var(--muted); font-size: .76rem; }
-.version-filter select { width: 100%; padding: 5px; border: 1px solid var(--border); border-radius: 6px; }
-.history-filter { margin-block: 8px; }
-.history-actions { display: grid; justify-items: end; gap: 4px; }
 .object-activity-pagination { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .object-activity-pagination button[aria-disabled='true'] { opacity: .55; cursor: default; }
 .version-preview { display: grid; grid-template-columns: minmax(0, 1fr) minmax(155px, 26%); min-width: 0; gap: 10px; }

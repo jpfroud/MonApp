@@ -5,10 +5,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import {
-  armTool, chooseContextCommand, chooseLibraryImport, grantByApi, makeBoard, openBoardSearch, openFacilitation,
-  register, registerByApi, selectFromSearch, setTimerDuration, share, showBoardOptionsGroup, showObjectProperties,
-} from './support.mjs';
+import { armTool, chooseContextCommand, chooseLibraryImport, grantByApi, makeBoard, openBoardSearch, openFacilitation, register, registerByApi, selectFromSearch, setTimerDuration, share, showBoardOptionsGroup, showObjectProperties, openVersionHistory, chooseVersionAction, closeVersionHistory } from './support.mjs';
 
 async function boardObjects(page, id) {
   const response = await page.request.get(`/api/boards/${id}`);
@@ -610,20 +607,20 @@ test('restores a named version as a private board while current edits stay on th
   const { board } = await response.json();
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-  await page.locator('#board-options-panel').getByRole('button', { name: 'Historique', exact: true }).click();
-  await page.getByRole('button', { name: 'Enregistrer une version', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('textbox', { name: 'Nom de la version' }).fill('Avant la réunion');
-  await dialog.getByRole('button', { name: 'Enregistrer la version', exact: true }).click();
-  const version = page.getByRole('button', { name: 'Ouvrir la version Avant la réunion' });
-  await expect(version).toBeVisible();
+  const history = await openVersionHistory(page);
+  await history.getByRole('button', { name: 'Enregistrer une version', exact: true }).click();
+  const saving = page.getByRole('dialog', { name: 'Enregistrer une version', exact: true });
+  await saving.getByRole('textbox', { name: 'Nom de la version' }).fill('Avant la réunion');
+  await saving.getByRole('button', { name: 'Enregistrer la version', exact: true }).click();
+  await expect(history.getByRole('button', { name: 'Afficher la version Avant la réunion', exact: true })).toBeVisible();
+  await closeVersionHistory(page);
   const canvas = page.getByTestId('board-canvas');
   await clipboard(canvas, 'paste', [['text/plain', 'Ajout du mardi']]);
   await expect.poll(async () => (await boardObjects(page, board.id)).length).toBe(2);
-  await version.click();
-  await dialog.getByRole('textbox', { name: 'Nom de la copie' }).fill('Reprise du lundi');
-  await dialog.getByRole('button', { name: 'Créer la copie privée', exact: true }).click();
+  await chooseVersionAction(page, 'Avant la réunion', 'Créer un tableau depuis cette version');
+  const copying = page.getByRole('dialog', { name: 'Restaurer en copie privée', exact: true });
+  await copying.getByRole('textbox', { name: 'Nom de la copie' }).fill('Reprise du lundi');
+  await copying.getByRole('button', { name: 'Créer la copie privée', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Reprise du lundi' })).toBeVisible();
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const copy = new URL(page.url()).searchParams.get('board');

@@ -75,6 +75,7 @@ const auditLabels: Record<string, string> = {
   'board.replay.revoked': 'Partage d’un parcours retiré',
   'board.duplicated': 'Tableau dupliqué',
   'board.version_restored': 'Version restaurée dans un tableau',
+  'board.version.deleted': 'Version supprimée d’un tableau',
   'board.archived': 'Tableau archivé',
   'board.restored': 'Tableau restauré',
   'board.retention_hold.placed': 'Gel d’archive appliqué',

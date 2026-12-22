@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { Accessibility, Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
   DoorOpen, ExternalLink, FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
   MousePointer2, Network, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
-  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, ListCollapse, ListPlus, ListTree } from 'lucide-react';
+  LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, ListChecks, ListCollapse, ListPlus, ListTree } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
@@ -208,6 +208,10 @@ import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource, is
 import { createMindMapBranch, createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
 import PresentationOutline, { type PresentationOutlineState } from './PresentationOutline';
+import ActivityLog from './activity-log/ActivityLog';
+import type { ActivityEntry } from './activity-log/activity-days';
+import PlaceRecovered from './versions/PlaceRecovered';
+import type { RecoveredScene } from './versions/recovered-scene';
 import { outlineSources, type OutlineRow } from './outline-branches';
 import { coveredView, underCover, withoutCovered, type OutlineCover } from './outline/covers';
 import OutlineCovers from './outline/OutlineCovers';
@@ -273,6 +277,7 @@ const loadLiveBoardEmbed = () => import('./VersionEmbedControls');
 const loadExcelGridImport = () => import('./ExcelGridImport');
 const loadWordDocumentImport = () => import('./WordDocumentImport');
 const loadVersionPreview = () => import('./VersionPreview');
+const loadVersionHistory = () => import('./versions/VersionHistory');
 const loadBoardClassificationDialog = () => import('./BoardClassificationDialog');
 const loadBoardSpaceMove = () => import('./BoardSpaceMove');
 const loadBoardAccessibility = () => import('./BoardAccessibility');
@@ -1890,7 +1895,7 @@ type ImageCropCommand = { proof: string; crop: ImageCropRect; outputUrl: string 
 type ImageCropReceipt = { requestId: string; objectId: string; generation: number; revision: number; version: number | null;
   action: 'crop' | 'undo' | 'redo' };
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'create' | 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'create' | 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'version-history' | 'shared-replay' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'people' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; observedRevision: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
@@ -3643,8 +3648,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const wordImportOrigin = useRef<HTMLButtonElement | null>(null);
   const [wordImportSaving, setWordImportSaving] = useState(false);
   const [versionModule, versionLoadError] = useBoardModule(!accessLost && !loggingOut
-    && (dialog === 'preview-version' && board.role === 'owner' || dialog === 'shared-replay' && !!linkedReplayId), loadVersionPreview);
+    && (dialog === 'version-history' && board.role === 'owner' || dialog === 'shared-replay' && !!linkedReplayId), loadVersionPreview);
   const VersionPreview = versionModule?.default;
+  const [versionHistoryModule, versionHistoryLoadError] = useBoardModule(!accessLost && !loggingOut
+    && dialog === 'version-history' && board.role === 'owner', loadVersionHistory);
+  const VersionHistory = versionHistoryModule?.default;
+  const [versionListRevision, setVersionListRevision] = useState(0);
+  const [recoveredScene, setRecoveredScene] = useState<RecoveredScene>();
   const [prototypeModule, prototypeLoadError] = useBoardModule(dialog === 'prototype', loadPrototypePlayer);
   const PrototypePlayer = prototypeModule?.default;
   const [sequenceEditorModule, sequenceEditorLoadError] = useBoardModule(dialog === 'presentation-sequence', loadPresentationSequenceEditor);
@@ -3945,15 +3955,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [noteFrameId, setNoteFrameId] = useState<string | null>(null);
   const presenterNotesTrigger = useRef<HTMLButtonElement | null>(null);
   const presenterDrafts = useRef<PresenterNoteDrafts>(new Map());
-  const [selectedVersion, setSelectedVersion] = useState<BoardVersion>();
-  const versionPreviewButton = useRef<HTMLButtonElement | null>(null);
   const boardOptionsButton = useRef<HTMLButtonElement | null>(null);
   const participantsButton = useRef<HTMLButtonElement | null>(null);
   const closeRecording = useCallback(() => {
     setRecordingOpen(false);
     boardOptionsButton.current?.focus();
   }, []);
-  const [versionListRevision, setVersionListRevision] = useState(0);
   const [commentsOnlySelection, setCommentsOnlySelection] = useState(false);
   const [commentFollowsRevision, setCommentFollowsRevision] = useState(0);
   const [roomChatRevision, setRoomChatRevision] = useState(0);
@@ -9723,7 +9730,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
     canReplicateContent, presenting, privateRoundActive, redoHistory, sync]);
 
-  async function recoverHistoryObject(entry: HistoryRevision, operationId: string) {
+  async function recoverHistoryObject(entry: ActivityEntry, operationId: string) {
     const draftScope = sync.draftScope;
     if (!canEdit || !sync.ready || !sync.writeAllowed || !draftScope || sync.pendingByObject.has(entry.objectId)) {
       throw new Error('Attendez la synchronisation de l’objet avant de le récupérer.');
@@ -11549,10 +11556,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     if (board.role !== 'owner' || accessLost || loggingOut) {
       stageDrafts.current.clear();
-      if (dialog === 'preview-version' || dialog === 'start-view' || dialog === 'frame-stage') {
-        setSelectedVersion(undefined);
-        setDialog(null);
-      }
+      if (dialog === 'version-history' || dialog === 'start-view' || dialog === 'frame-stage') setDialog(null);
     }
   }, [accessLost, board.role, dialog, loggingOut]);
 
@@ -12959,7 +12963,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const panelTitles: Record<Panel, string> = { outline: 'Rechercher', 'presentation-outline': 'Plan de présentation',
-    properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection] };
+    properties: 'Propriétés', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Journal d’activité', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection] };
   const panelHeadingRef = desktopOutlineOpen ? presentationOutlineHeading : panel === 'outline' ? outlineHeading
     : panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : panel === 'object-history' ? objectActivityHeading
       : panel === 'history' ? boardHistoryHeading : undefined;
@@ -14252,6 +14256,18 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (url === undefined) return;
     return placeImageObject({ ...choice, url }, choice.kind === 'emoji', 'Déposez l’image à l’intérieur du canevas.', position, commit);
   };
+
+  /** Objets repris d’une version, posés comme une copie : de nouveaux objets, détachés de ceux du tableau. */
+  function placeRecovered({ scene, w, h, losses }: RecoveredScene, position: PlacementPointer | undefined, commit: boolean) {
+    return canvasPlacement.current?.place({ w, h, refusal: 'Déposez les objets récupérés à l’intérieur du canevas.', create: origin => {
+      const copy = copyClipboardScene(scene, { x: origin.x + w / 2, y: origin.y + h / 2 }, { shapeLabels: supportsShapeLabels(sync) });
+      if (!createObjects(copy.objects, copy.textFormats, copy.gridAreas)) return false;
+      setRecoveredScene(undefined);
+      requestAnimationFrame(focusBoardSurface);
+      if (losses.length) setNotice(['Objets récupérés.', ...losses].join(' '));
+      return true;
+    } }, position, commit);
+  }
 
   const tableChoiceAvailable = (kind: TablesPanelChoice) => canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable && !gridAreaSettling);
   const placeTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => {
@@ -15916,6 +15932,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     void logout(() => discardPresentationCommentAttempt(true)).catch(error => setNotice(errorText(error)));
   }
 
+  const versionDialog = (version: BoardVersion | undefined, close: () => void, saved: () => void = close) => <VersionDialog boardId={board.id} version={version}
+    ready={boardOwner && status === 'live' && pendingCount === 0 && processingFiles === 0} canSubmit={() => boardOwner && sync.ready && canLeave()}
+    close={close} onSaved={saved} openBoard={openBoard}/>;
+
   /** Menu du titre : les actions courantes d’abord, le reste rangé dans des sous-menus. */
   function boardMenuSections(): BoardMenuSection[] {
     const origin = boardOptionsButton.current;
@@ -16029,7 +16049,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         ]] },
         { label: 'Discussion du tableau', icon: <MessageSquareText size={16}/>, run: () => setPanel('discussion'),
           badge: roomChatUnread && <span className="board-menu__unread">Nouveaux messages</span> },
-        { label: 'Historique', icon: <History size={16}/>, run: () => {
+        boardOwner && { label: 'Historique des versions', icon: <History size={16}/>, opensDialog: true, run: () => setDialog('version-history') },
+        { label: 'Journal d’activité', icon: <ListChecks size={16}/>, run: () => {
           setPanel('history');
           requestAnimationFrame(() => boardHistoryHeading.current?.focus({ preventScroll: true }));
         } },
@@ -16501,6 +16522,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         {coverPicking && CoverPicker && board.role === 'owner' && !accessLost && !loggingOut
           && <CoverPicker currentView={() => viewCenter.current} onSelect={reviewCoverArea} onCancel={() => reviewCoverArea()}/>}
         <div className="board-banners">
+          {recoveredScene && canReplicateSelection && !privateRoundActive && <PlaceRecovered count={recoveredScene.scene.objects.length} surface={canvasArea.current}
+            place={(position, commit) => placeRecovered(recoveredScene, position, commit)}
+            cancel={() => { setRecoveredScene(undefined); focusBoardSurface(); }}/>}
           {notePlacement && <div className="board-attention">
             <Icon name="move" size={16}/><span role="status">Indiquez la nouvelle position ou utilisez les flèches.</span>
             <button type="button" className="button button-secondary" onClick={() => {
@@ -16923,13 +16947,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               objectText={objectActivityObject(activeObjectActivity.id)?.text?.trim().slice(0, 100)}
               current={() => objectActivityScopeCurrent(activeObjectActivity) && checkOrganizationProof.current()}
               refresh={() => openObjectActivity(activeObjectActivity.id, true)} back={returnToBoardHistory}/>
-          : <div className="panel-body"><button type="button" className="button button-secondary" onClick={returnToBoardHistory}>Historique du tableau</button>
+          : <div className="panel-body"><button type="button" className="button button-secondary" onClick={returnToBoardHistory}>Journal d’activité</button>
               <p className="panel-empty" role="status">L’activité de cet objet n’est plus disponible.</p></div>)}
-        {panel === 'history' && <HistoryPanel boardId={board.id} revision={revision} objects={objects} canRecover={canEdit && status === 'live'}
-          openObject={id => selectAndCenter(id, 'history')} recoverObject={recoverHistoryObject}
-          canManageVersions={board.role === 'owner'} versionListRevision={versionListRevision} onSaveVersion={() => setDialog('save-version')}
-          onPreviewVersion={(version, trigger) => { setSelectedVersion(version); versionPreviewButton.current = trigger; setDialog('preview-version'); }}
-          onRestoreVersion={version => { setSelectedVersion(version); setDialog('restore-version'); }}/>}
+        {panel === 'history' && <ActivityLog boardId={board.id} revision={revision} objects={objects} covers={{ steps: coveredIds, content: coveredSteps.hidden }}
+          describe={objectLabel} request={request} canRecover={canEdit && status === 'live'}
+          openObject={id => selectAndCenter(id, 'history')} recoverObject={recoverHistoryObject}/>}
         {panel === 'workshop' && !loggingOut && (BoardWorkshop ? <BoardWorkshop key={`${board.id}/${user.id}`} section={workshopSection} boardId={board.id}
           role={board.role} accountId={user.id}
           allowActivityAudience={allowActivityAudience && board.role === 'owner'} activityAudienceOrganization={Boolean(board.organizationId)}
@@ -17091,6 +17113,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {dialog === 'rename' && <RenameDialog board={board} close={() => setDialog(null)} onBoard={setBoard}/>}
     {noteFrame && <Dialog title="Notes du présentateur" icon="note" restoreFocus={presenterNotesTrigger.current} onClose={() => setDialog(null)}>{renderPresenterNotes(noteFrame)}</Dialog>}
     {dialog === 'presentation-sequence' && <Dialog title="Ordre de présentation" icon="layers" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+      <p className="field-hint">Cet ordre sert à la présentation commune, au PDF, à PowerPoint et aux versions présentées. « Présenter » suit d’abord le plan.</p>
       {sequenceError && <p className="form-error" role="alert">{sequenceError} <button type="button" className="text-button" onClick={() => setSequenceRefresh(value => value + 1)}>Réessayer</button></p>}
       {presentationSequence && PresentationSequenceEditor ? <PresentationSequenceEditor frames={presentationFrames} sequence={presentationSequence} canEdit={canEdit && status === 'live'} save={savePresentationSequence}/>
         : sequenceEditorLoadError ? <p className="form-error" role="alert">L’éditeur de présentation n’a pas pu être chargé.</p>
@@ -17166,30 +17189,30 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           : <p className="field-hint" role="status">Chargement de la couverture…</p>}
     </Dialog>}
     {dialog === 'archive' && <ArchiveDialog board={board} accountId={user.id} close={() => setDialog(null)} onArchive={openLibrary} canArchive={canLeave}/>}
-    {dialog === 'preview-version' && selectedVersion && board.role === 'owner' && !loggingOut && <Dialog title={selectedVersion.name} icon="history" wide restoreFocus={versionPreviewButton.current} onClose={() => setDialog(null)}>
-      {VersionPreview ? <VersionPreview Canvas={Canvas} boardId={board.id} accountId={user.id} versionId={selectedVersion.id} describe={objectLabel} request={request}
-        comparison={{ available: hasVersionComparisonAccess(), liveRevision: revision,
-          canRead: canReadVersionComparison, read: readConfirmedVersionScene,
-          restoreNote: (input, signal) => restoreVersionNote(selectedVersion.id, input, signal) }}
-        versionEmbeds={Boolean(initialSnapshot.versionEmbeds)} onRestore={() => setDialog('restore-version')}/>
-        : versionLoadError ? <p className="form-error" role="alert">L’aperçu de la version n’a pas pu être chargé.</p>
-          : <p className="field-hint" role="status">Chargement de l’aperçu…</p>}
-    </Dialog>}
+    {dialog === 'version-history' && boardOwner && !accessLost && !loggingOut && (VersionHistory
+      ? <VersionHistory Canvas={Canvas} boardId={board.id} accountId={user.id} request={request} restoreFocus={boardOptionsButton.current}
+        refresh={versionListRevision} live={{ objects, background: board.background, textFormats: scene.richTextFormats, view: viewCenter.current }}
+        canRecover={canReplicateSelection && !privateRoundActive} onRecover={recovered => { setDialog(null); setRecoveredScene(recovered); }} onClose={() => setDialog(null)}
+        renderSave={(close, saved) => versionDialog(undefined, close, saved)} renderCopy={(version, close) => versionDialog(version, close)}
+        renderDetails={(version, close, copy) => <Dialog title={version.name} icon="history" wide onClose={close}>
+          {VersionPreview ? <VersionPreview Canvas={Canvas} boardId={board.id} accountId={user.id} versionId={version.id} describe={objectLabel} request={request}
+            comparison={{ available: hasVersionComparisonAccess(), liveRevision: revision,
+              canRead: canReadVersionComparison, read: readConfirmedVersionScene,
+              restoreNote: (input, signal) => restoreVersionNote(version.id, input, signal) }}
+            versionEmbeds={Boolean(initialSnapshot.versionEmbeds)} onRestore={copy}/>
+            : versionLoadError ? <p className="form-error" role="alert">L’aperçu de la version n’a pas pu être chargé.</p>
+              : <p className="field-hint" role="status">Chargement de l’aperçu…</p>}
+        </Dialog>}/>
+      : <Dialog title="Historique des versions" icon="history" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
+        {versionHistoryLoadError ? <p className="form-error" role="alert">L’historique des versions n’a pas pu être chargé.</p>
+          : <p className="field-hint" role="status">Chargement de l’historique…</p>}
+      </Dialog>)}
     {dialog === 'shared-replay' && linkedReplayId && !accessLost && !loggingOut && <Dialog title="Parcours partagé" icon="play" wide restoreFocus={boardOptionsButton.current}
       onClose={() => { setDialog(null); onReplayClosed(); }}>
       {VersionPreview ? <VersionPreview Canvas={Canvas} boardId={board.id} accountId={user.id} replayId={linkedReplayId} describe={objectLabel} request={request}/>
         : versionLoadError ? <p className="form-error" role="alert">Le parcours partagé n’a pas pu être chargé.</p>
           : <p className="field-hint" role="status">Chargement du parcours…</p>}
     </Dialog>}
-    {(dialog === 'save-version' || dialog === 'restore-version') && <VersionDialog
-      boardId={board.id}
-      version={dialog === 'restore-version' ? selectedVersion : undefined}
-      ready={board.role === 'owner' && status === 'live' && pendingCount === 0 && processingFiles === 0}
-      canSubmit={() => board.role === 'owner' && sync.ready && canLeave()}
-      close={() => setDialog(null)}
-      onSaved={() => { setVersionListRevision(value => value + 1); setDialog(null); setNotice('Version enregistrée.'); }}
-      openBoard={openBoard}
-    />}
     {dialog === 'shortcuts' && <ShortcutsDialog canClearNotes={canReplicateSelection && sync.stickyClearBatches} canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection}
       workshopDrawingAllowed={workshopDrawingAllowed} workshopShapesAllowed={workshopShapesAllowed}
       canInsertImages={canEdit && workshopImagesAllowed} canCreateLines={canEdit && workshopShapesAllowed} canReorder={canEdit}
@@ -17491,6 +17514,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           : <p role="status">Chargement de la préparation…</p>}
     </Dialog>}
     {(dialog === 'commands' || exportCommandMode) && <CommandDialog title={exportCommandMode ? 'Exporter' : undefined}
+      note={exportCommandMode && coveredIds.size ? 'Les étapes masquées du plan sont exportées avec leur contenu.' : undefined}
       close={() => setDialog(null)} items={exportCommandMode ? exportCommands : [
       ...commandGroup('Outils', [
       ...commandTools.filter(item => workshopCanvasToolVisible(item.id, workshopDrawingAllowed, workshopShapesAllowed)
@@ -18507,28 +18531,12 @@ function StartViewDialog({ boardId, saved, currentView, close, onSave }: { board
   </Dialog>;
 }
 
-interface HistoryRevision {
-  revision: number;
-  kind: BoardOperation['kind'];
-  objectId: string;
-  authorName: string;
-  userId: string | null;
-  createdAt: string;
-  restorable?: boolean;
-  restoredFromRevision?: number;
-  visitorHistoryAction?: 'undo' | 'redo';
-}
-const historyLabels: Record<HistoryRevision['kind'], string> = { create: 'Objet ajouté', update: 'Objet modifié', delete: 'Objet supprimé' };
+const historyLabels: Record<ActivityEntry['kind'], string> = { create: 'Objet ajouté', update: 'Objet modifié', delete: 'Objet supprimé' };
 const visitorHistoryLabels = { undo: 'Contribution annulée', redo: 'Contribution rétablie' };
-
-function historyLabel(entry: HistoryRevision) {
-  if (entry.visitorHistoryAction) return visitorHistoryLabels[entry.visitorHistoryAction];
-  return entry.restoredFromRevision === undefined ? historyLabels[entry.kind] : 'Objet récupéré';
-}
 
 type ObjectActivityPage = {
   scope: 'object-activity-v1'; objectId: string; createdRevision: number; observedRevision: number; nextBefore: number | null;
-  history: (Pick<HistoryRevision, 'revision' | 'kind' | 'authorName' | 'createdAt' | 'visitorHistoryAction'> & { restored?: true })[];
+  history: (Pick<ActivityEntry, 'revision' | 'kind' | 'authorName' | 'createdAt' | 'visitorHistoryAction'> & { restored?: true })[];
 };
 type ObjectActivityQuery = { createdRevision?: number; before?: number };
 const objectActivityDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
@@ -18579,7 +18587,7 @@ function ObjectActivityPanel({ boardId, accountId, target, objectTitle, objectTe
 
   const next = page?.nextBefore;
   return <div className="panel-body">
-    <button type="button" className="button button-secondary" onClick={back}>Historique du tableau</button>
+    <button type="button" className="button button-secondary" onClick={back}>Journal d’activité</button>
     <h3 className="revision-label">{objectTitle} · Révision {target.observedRevision}</h3>
     {objectText && <p className="field-hint" style={{ overflowWrap: 'anywhere' }}>{objectText}</p>}
     <button type="button" className="text-button" onClick={() => { setQuery({}); refresh(); }}>Actualiser l’activité</button>
@@ -18600,106 +18608,6 @@ function ObjectActivityPanel({ boardId, accountId, target, objectTitle, objectTe
       }}>Activité plus ancienne</button>
     </div>
   </div>;
-}
-
-function HistoryPanel({ boardId, revision, objects, canRecover, openObject, recoverObject, canManageVersions, versionListRevision, onSaveVersion, onPreviewVersion, onRestoreVersion }: { boardId: string; revision: number; objects: BoardObject[]; canRecover: boolean; openObject: (id: string) => boolean; recoverObject: (entry: HistoryRevision, operationId: string) => Promise<void>; canManageVersions: boolean; versionListRevision: number; onSaveVersion: () => void; onPreviewVersion: (version: BoardVersion, trigger: HTMLButtonElement) => void; onRestoreVersion: (version: BoardVersion) => void }) {
-  const [entries, setEntries] = useState<HistoryRevision[] | null>(null);
-  const [error, setError] = useState('');
-  const [recoveryError, setRecoveryError] = useState('');
-  const [filter, setFilter] = useState<'recent' | 'deleted'>('recent');
-  const [updateList, setUpdateList] = useState(0);
-  const [recovering, setRecovering] = useState(false);
-  const pendingRecovery = useRef(false);
-  const retries = useRef(new Map<number, string>());
-  const lookup = useMemo(() => new Set(objects.map(object => object.id)), [objects]);
-  const deletedOnly = canRecover && filter === 'deleted';
-  useEffect(() => {
-    let active = true;
-    let timer: number;
-    async function refreshHistory() {
-      try {
-        const path = `/boards/${encodeURIComponent(boardId)}/history${deletedOnly ? '?kind=deleted' : ''}`;
-        const { history } = await request<{ history: HistoryRevision[] }>(path);
-        if (active) { setEntries(history); setError(''); }
-      } catch (failure) { if (active) setError(errorText(failure)); }
-      if (active) timer = window.setTimeout(refreshHistory, 2000);
-    }
-    void refreshHistory();
-    return () => { active = false; window.clearTimeout(timer); };
-  }, [boardId, deletedOnly, updateList]);
-
-  async function recover(entry: HistoryRevision) {
-    if (!canRecover || pendingRecovery.current) return;
-    pendingRecovery.current = true;
-    setRecovering(true);
-    setRecoveryError('');
-    const id = retries.current.get(entry.revision) ?? crypto.randomUUID();
-    retries.current.set(entry.revision, id);
-    const earliest = retries.current.keys().next().value;
-    if (retries.current.size > 100 && earliest !== undefined) retries.current.delete(earliest);
-    try { await recoverObject(entry, id); setUpdateList(value => value + 1); }
-    catch (failure) { setRecoveryError(errorText(failure)); }
-    finally { pendingRecovery.current = false; setRecovering(false); }
-  }
-
-  return <div className="panel-body">
-    {canManageVersions && <VersionsList boardId={boardId} refresh={versionListRevision} onSave={onSaveVersion} onPreview={onPreviewVersion} onRestore={onRestoreVersion}/>}
-    <h3 className="revision-label">Activité · Révision {revision}</h3>
-    {canRecover && <label className="version-filter history-filter">Afficher l’activité<select value={filter} onChange={event => {
-      setFilter(event.currentTarget.value === 'deleted' ? 'deleted' : 'recent');
-      setEntries(null);
-      setRecoveryError('');
-    }}><option value="recent">Modifications récentes</option><option value="deleted">Suppressions récupérables</option></select></label>}
-    {error && <p className="form-error" role="alert">{error}</p>}
-    {recoveryError && <p className="form-error" role="alert">{recoveryError}</p>}
-    {!entries && !error && <p className="panel-empty" role="status">Chargement de l’historique…</p>}
-    {entries?.length === 0 && <p className="panel-empty">{deletedOnly ? 'Aucune suppression récupérable.' : 'Les modifications du tableau apparaîtront ici.'}</p>}
-    {entries && <ul className="history-list">{entries.map(entry => <li key={entry.revision}>
-      <Icon name="history" size={15}/><span><strong>{historyLabel(entry)}</strong><small>{entry.authorName} · {formatDate(entry.createdAt)}</small></span>
-      <div className="history-actions"><span className="history-number">#{entry.revision}</span>
-        {entry.kind !== 'delete' && lookup.has(entry.objectId) && <button className="text-button" type="button" aria-label={`Voir l’objet de la révision ${entry.revision}`} onClick={() => openObject(entry.objectId)}>Voir</button>}
-        {entry.restorable && canRecover && <button className="text-button" type="button" disabled={recovering} aria-label={`Récupérer l’objet de la révision ${entry.revision}`} onClick={() => void recover(entry)}>Récupérer</button>}
-      </div>
-    </li>)}</ul>}
-  </div>;
-}
-
-function VersionsList({ boardId, refresh, onSave, onPreview, onRestore }: { boardId: string; refresh: number; onSave: () => void; onPreview: (version: BoardVersion, trigger: HTMLButtonElement) => void; onRestore: (version: BoardVersion) => void }) {
-  const [versions, setVersions] = useState<BoardVersion[] | null>(null);
-  const [error, setError] = useState('');
-  const [retry, setRetry] = useState(0);
-  const [filter, setFilter] = useState<'all' | 'manual' | 'automatic'>('all');
-  useEffect(() => {
-    let active = true;
-    request<{ versions: BoardVersion[] }>(`/boards/${encodeURIComponent(boardId)}/versions`).then(result => {
-      if (active) { setVersions(result.versions); setError(''); }
-    }).catch(failure => { if (active) setError(errorText(failure)); });
-    return () => { active = false; };
-  }, [boardId, refresh, retry]);
-
-  const manualCount = versions?.filter(version => version.kind !== 'automatic').length ?? 0;
-  const hasAutomatic = versions?.some(version => version.kind === 'automatic') ?? false;
-  const visible = versions?.filter(version => !hasAutomatic || filter === 'all' || (version.kind ?? 'manual') === filter) ?? [];
-
-  return <section className="versions-section" aria-labelledby="versions-heading">
-    <h3 className="revision-label" id="versions-heading">Versions enregistrées</h3>
-    <button type="button" className="button button-secondary" onClick={onSave} disabled={manualCount >= 20}><Icon name="plus" size={15}/> Enregistrer une version</button>
-    {error && <p className="form-error" role="alert">{error} <button type="button" className="text-button" onClick={() => setRetry(value => value + 1)}>Réessayer</button></p>}
-    {!versions && !error && <p className="panel-empty" role="status">Chargement des versions…</p>}
-    {versions?.length === 0 && <p className="panel-empty">Enregistrez une version pour retrouver cet état du tableau.</p>}
-    {manualCount === 20 && <p className="field-hint">Capacité de 20 versions nommées atteinte.</p>}
-    {hasAutomatic && <label className="version-filter">Afficher<select value={filter} onChange={event => setFilter(event.currentTarget.value as typeof filter)}>
-      <option value="all">Toutes les versions</option><option value="manual">Versions nommées</option><option value="automatic">Versions automatiques</option>
-    </select></label>}
-    {hasAutomatic && !visible.length && <p className="panel-empty">Aucune version dans cette catégorie.</p>}
-    {!!visible.length && <ul className="version-list">{visible.map(version => <li key={version.id}>
-      <button type="button" className="version-row" onClick={() => onRestore(version)} aria-label={`Ouvrir la version ${version.name}`}>
-        <span><strong>{version.name}</strong><small>{formatDate(version.createdAt)} · Rév. {version.revision} · {version.objectCount} {version.objectCount === 1 ? 'objet' : 'objets'}</small></span>
-        <Icon name="chevron" size={14}/>
-      </button>
-      <button type="button" className="text-button version-preview-entry" aria-label={`Aperçu de la version ${version.name}`} onClick={event => onPreview(version, event.currentTarget)}>Aperçu</button>
-    </li>)}</ul>}
-  </section>;
 }
 
 function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, openBoard }: { boardId: string; version: BoardVersion | undefined; ready: boolean; canSubmit: () => boolean; close: () => void; onSaved: () => void; openBoard: (id: string) => void }) {
@@ -18826,7 +18734,7 @@ type CommandItem = { icon: IconName; label: string; action: () => void; group?: 
 
 const commandGroup = (group: string, items: readonly CommandItem[]) => items.map(item => ({ ...item, group }));
 
-function CommandDialog({ close, items, title = 'Actions' }: { close: () => void; items: CommandItem[]; title?: string }) {
+function CommandDialog({ close, items, title = 'Actions', note }: { close: () => void; items: CommandItem[]; title?: string; note?: string }) {
   const search = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -18839,6 +18747,7 @@ function CommandDialog({ close, items, title = 'Actions' }: { close: () => void;
     if (item) { close(); item.action(); }
   }
   return <Dialog title={title} icon="search" onClose={close} initialFocus={search}>
+    {note && <p className="field-hint">{note}</p>}
     <label className="panel-search"><Icon name="search" size={16}/><input ref={search} type="search" aria-label="Rechercher une action" placeholder="Rechercher une action" value={query} onChange={event => { setQuery(event.target.value); setSelectedIndex(0); }} onKeyDown={event => {
       if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && results.length) {
         event.preventDefault();

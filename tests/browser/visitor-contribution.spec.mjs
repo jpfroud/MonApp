@@ -284,14 +284,14 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await expect(redo).toBeDisabled();
 
     await openBoardHistory(owner);
-    const history = owner.getByRole('complementary', { name: 'Historique', exact: true });
-    const undoneEntry = history.getByRole('listitem').filter({ hasText: 'Contribution annulée' });
-    const redoneEntry = history.getByRole('listitem').filter({ hasText: 'Contribution rétablie' });
+    const history = owner.getByRole('complementary', { name: 'Journal d’activité', exact: true });
+    const undoneEntry = history.getByRole('listitem').filter({ hasText: 'a annulé une contribution' });
+    const redoneEntry = history.getByRole('listitem').filter({ hasText: 'a rétabli une contribution' });
     await expect(undoneEntry.getByText(`#${undoneRevision}`, { exact: true })).toBeVisible();
     await expect(redoneEntry.getByText(`#${redoneRevision}`, { exact: true })).toBeVisible();
-    const [visitorName] = (await undoneEntry.locator('small').innerText()).split(' · ');
+    const visitorName = await undoneEntry.locator('strong').innerText();
     expect(visitorName).toMatch(/^Visiteur \S+$/u);
-    await expect(redoneEntry.locator('small')).toContainText(`${visitorName} · `);
+    await expect(redoneEntry.locator('strong')).toHaveText(visitorName);
     await showObjectProperties(owner, 'Disposition et position');
     await expectMemberPosition(relocated);
 

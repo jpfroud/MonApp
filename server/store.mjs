@@ -151,6 +151,7 @@ import { initializeVersionShapeFormats } from './version-shape-formats.mjs';
 import { createVersionEmbeds, versionEmbedSchema } from './version-embeds.mjs';
 import { createLiveBoardEmbeds, liveBoardEmbedSchema } from './live-board-embeds.mjs';
 import { createVersionReplays, versionReplaySchema } from './version-replays.mjs';
+import { createVersionManagement } from './version-management.mjs';
 import { createWorkshop, workshopSchema } from './workshop.mjs';
 
 export const canEdit = (role) => role === 'owner' || role === 'editor';
@@ -6111,6 +6112,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     versionEmbeds,
     liveBoardEmbeds,
     versionReplays,
+    versionManagement: createVersionManagement(db, {
+      requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction, recordEvent: recordBoardEvent, versionReplays,
+    }),
     versions: createVersions(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
       iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), copyBoard: boardWithObjects,

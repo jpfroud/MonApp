@@ -122,3 +122,36 @@ test('anyone with the link gets nothing by default, then the chosen right until 
     await expect(button(dialog, 'Copier le lien visiteur')).toHaveCount(0);
   });
 });
+
+test('two tabs replacing one link: the second says the old link is gone, creates nothing, then shows the link in service', async ({ browser }) => {
+  await secureApp(browser, 2, async ([owner, guest]) => {
+    await registerByApi(owner, 'Kim Propriété');
+    const boardId = await createBoardByApi(owner, 'Atelier à deux onglets');
+    const anyone = dialog => dialog.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+    const replace = async (dialog, right) => {
+      await anyone(dialog).getByRole('combobox').selectOption({ label: right });
+      await button(anyone(dialog).getByRole('group', { name: 'Créer un nouveau lien visiteur ?', exact: true }), 'Créer un nouveau lien').click();
+    };
+    const first = await openSharing(owner, boardId);
+    await anyone(first).getByRole('combobox').selectOption({ label: 'Peut voir' });
+    await expect(anyone(first).getByRole('textbox', { name: 'Lien de lecture seule', exact: true })).toHaveValue(/#visiteur=/u);
+    const tab = await owner.context().newPage();
+    const second = await openSharing(tab, boardId);
+    await expect(anyone(second).getByRole('combobox')).toHaveValue('read');
+
+    await replace(first, 'Peut modifier');
+    const address = anyone(first).getByRole('textbox', { name: 'Lien de contribution', exact: true });
+    await expect(address).toHaveValue(/&contribution=1$/u);
+    await replace(second, 'Peut modifier');
+    await expect(anyone(second).getByRole('alert')).toHaveText('L’ancien lien est retiré ; le nouveau n’a pas pu être créé. Ce tableau a déjà un lien visiteur actif.');
+    await expect(anyone(second).getByRole('textbox')).toHaveCount(0);
+    await button(anyone(second), 'Actualiser le lien visiteur').click();
+    await expect(anyone(second).getByRole('combobox')).toHaveValue('contribute');
+    await expect(anyone(second).getByRole('alert')).toHaveCount(0);
+
+    // Le lien créé par le premier onglet reste en service.
+    await guest.goto(await address.inputValue());
+    await guest.getByRole('button', { name: /^Ouvrir/u }).click();
+    await expect(guest.getByTestId('board-canvas')).toBeVisible();
+  });
+});

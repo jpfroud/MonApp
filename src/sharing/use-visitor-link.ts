@@ -134,9 +134,11 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     // La fermeture de la fenêtre n’annule pas un changement déjà demandé : son adresse serait perdue.
     const send = <T,>(target: string, method: string, body?: unknown) => request<T>(target, method, body, AbortSignal.timeout(8000), headers);
     const report = (change: () => void) => { if (!current.signal.aborted) change(); };
+    let closed = '';
     try {
       if (link) {
         await send(`${path}/${encodeURIComponent(link.id)}`, 'DELETE');
+        closed = 'L’ancien lien est retiré ; le nouveau n’a pas pu être créé. ';
         remembered.addresses.delete(link.id);
         report(() => { setLink(null); setAddress(''); });
       }
@@ -158,7 +160,7 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
       report(() => { setLink(result.link); setAddress(destination.href); setNotice('Lien visiteur créé.'); });
     } catch (error) {
       report(() => {
-        setFailure(errorText(error, 'Le lien visiteur est momentanément indisponible.'));
+        setFailure(closed + errorText(error, 'Le lien visiteur est momentanément indisponible.'));
         setAddress('');
         const refused = typeof error === 'object' && error !== null && 'status' in error && error.status === 400;
         if (!refused) setLink(undefined);

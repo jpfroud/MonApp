@@ -138,10 +138,10 @@ for (const viewport of [{ width: 1280, height: 800 }, { width: 350, height: 640 
     await expect(page.getByRole('complementary', { name: 'Commentaires', exact: true })).toBeVisible();
     if (!compact) await expect(button(commands, 'Commentaires')).toHaveAttribute('aria-pressed', 'true');
 
-    await button(await openBoardMenu(page, 'keyboard'), 'Historique').press('Enter');
-    const history = page.getByRole('complementary', { name: 'Historique', exact: true });
+    await button(await openBoardMenu(page, 'keyboard'), 'Journal d’activité').press('Enter');
+    const history = page.getByRole('complementary', { name: 'Journal d’activité', exact: true });
     await expect(history).toBeVisible();
-    await expect(history.getByRole('heading', { name: 'Historique', exact: true })).toBeFocused();
+    await expect(history.getByRole('heading', { name: 'Journal d’activité', exact: true })).toBeFocused();
   });
 }
 

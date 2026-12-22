@@ -367,6 +367,23 @@ test('an expired, archived or transferred publication cannot revive its token or
   await expectStatus(f.write(managePath(organizationPath), successor, attempt(privateVersion.id).body), 404, 'version_embed_unavailable');
 });
 
+test('renaming a version updates its publication, and deleting it closes public access for good', { timeout: 12_000 }, async t => {
+  const f = await fixture(t);
+  const board = await f.importBoard([frame('Page de recette', 0)]);
+  const version = await f.save(board);
+  const path = `${board}/versions/${version.id}`;
+  const access = attempt(version.id);
+  await expectStatus(f.write(managePath(board), f.owner, access.body), 201);
+  const read = () => f.send(publicApi(access.id), { token: access.token });
+  assert.equal((await expectStatus(read(), 200)).data.title, version.name);
+  await expectStatus(f.write(path, f.owner, { name: 'Version publiée', expectedName: version.name }, 'PATCH'), 200);
+  assert.equal((await expectStatus(read(), 200)).data.title, 'Version publiée');
+  await expectStatus(f.send(path, { method: 'DELETE', actor: f.owner }), 200);
+  await expectStatus(read(), 404, 'version_embed_unavailable');
+  await expectStatus(f.send(publicPage(access.id)), 404);
+  assert.deepEqual((await expectStatus(f.send(managePath(board), { actor: f.owner }), 200)).data, { embed: null });
+});
+
 test('a focused publication commits both rows and rejects widening or changing its replay', { timeout: 16_000 }, async t => {
   const f = await fixture(t);
   const outer = frame('Sommaire privé', 0);

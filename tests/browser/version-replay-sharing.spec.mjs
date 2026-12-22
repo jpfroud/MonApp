@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, registerByApi, openBoardSearch, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApi, openBoardSearch, showObjectProperties, openVersionDetails } from './support.mjs';
 
 const button = (container, name) => container.getByRole('button', { name, exact: true });
 const unavailable = 'Cette relecture partagée n’est plus accessible.';
@@ -64,9 +64,7 @@ test('an owner shares a historical replay with a reader and can revoke the open 
     await expect.poll(async () => (await readJson(page, boardPath)).objects.find(object => object.id === frame.id)?.text).toBe(liveTitle);
     const beforeShare = await readJson(page, boardPath);
 
-    await openBoardHistory(page);
-    await button(page, `Aperçu de la version ${name}`).click();
-    const preview = page.getByRole('dialog', { name, exact: true });
+    const preview = await openVersionDetails(page, name);
     await preview.getByText('Partager la relecture', { exact: true }).click();
     await button(preview, 'Créer un lien de relecture').click();
     const confirmation = preview.getByRole('group', { name: 'Confirmer le partage de la relecture', exact: true });

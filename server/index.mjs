@@ -150,6 +150,13 @@ function requestUrl(request) {
   try { return new URL(request.url, 'http://monapp.local'); } catch { throw invalid('Adresse de requête invalide.'); }
 }
 
+function requireVersionAccount(request, userId) {
+  const pins = request.headersDistinct['x-monapp-account'];
+  if (pins?.length !== 1 || pins[0] !== userId) {
+    throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
+  }
+}
+
 function segment(value) {
   try { return identifier(decodeURIComponent(value)); } catch { throw invalid('Identifiant invalide.'); }
 }
@@ -2094,7 +2101,12 @@ export function createMonAppServer({
       }
       case 'versions': {
         const principal = organizationMemberPrincipal(request, user, hash);
-        if (!itemId && method === 'GET') return json(response, 200, { versions: store.versions.list(boardId, user.id, principal) });
+        if (!itemId && method === 'GET') return json(response, 200, { versions: store.versions.list(boardId, user.id, principal), manage: true });
+        if (itemId && method === 'DELETE' && !url.search) {
+          requireVersionAccount(request, user.id);
+          requirePrincipalSession(request, principal);
+          return json(response, 200, store.versionManagement.remove(boardId, user.id, hash, segment(itemId), principal));
+        }
         if (itemId && method === 'GET') {
           const pins = request.headersDistinct['x-monapp-account'];
           if (pins && (pins.length !== 1 || pins[0] !== user.id)) throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
@@ -2120,11 +2132,15 @@ export function createMonAppServer({
             { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks) }));
         }
         if (itemId && method === 'PATCH' && !url.search) {
-          const pin = request.headersDistinct['x-monapp-account'];
-          if (pin?.length !== 1 || pin[0] !== user.id) {
-            throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
-          }
+          requireVersionAccount(request, user.id);
           const input = requireRecord(await readJson(request, false, 96 * 1024));
+          if (Object.hasOwn(input, 'name')) {
+            if (Object.keys(input).length !== 2 || typeof input.expectedName !== 'string') throw invalid('Renommage de la version invalide.');
+            const name = requiredText(input.name, 'Le nom de la version', 120);
+            requirePrincipalSession(request, principal);
+            return json(response, 200, { version: store.versionManagement.rename(boardId, user.id, hash, segment(itemId),
+              { name, expectedName: input.expectedName }, principal) });
+          }
           const { operationId, draftScope, objectId, expectedText, expectedTextFormat } = input;
           const richText = Object.hasOwn(input, 'expectedTextFormat');
           if (Object.keys(input).length !== (richText ? 5 : 4)
