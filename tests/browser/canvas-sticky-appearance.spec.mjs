@@ -4,7 +4,7 @@ import { WebSocket } from 'ws';
 import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const defaultSize = { w: 188, h: 160 };
+const defaultSize = { w: 160, h: 160 };
 
 async function findNote(page, board, text) {
   const response = await page.request.get(`/api/boards/${board}`);
@@ -21,6 +21,24 @@ async function addNote(page, board, canvas, position, text, size) {
   await expect.poll(() => findNote(page, board, text)).toMatchObject(size);
 }
 
+/** Choisit dans un menu de la barre d’objet, refermé par le choix. */
+async function choose(page, control, choice) {
+  const menu = page.getByRole('menu', { name: control, exact: true });
+  await button(page, control).click();
+  await menu.getByRole('menuitemradio', { name: choice, exact: true }).click();
+  await expect(menu).toHaveCount(0);
+}
+
+async function expectChosen(page, control, choice) {
+  const menu = page.getByRole('menu', { name: control, exact: true });
+  await button(page, control).press('Enter');
+  await expect(menu.getByRole('menuitemradio', { name: choice, exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(menu.locator('[aria-checked="true"]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(button(page, control)).toBeFocused();
+}
+
 test('sticky size presets and the border change the existing note and preserve its text', async ({ page }) => {
   await registerByApi(page, 'Anne Apparence');
   const board = await createBoardByApi(page, 'Apparence du post-it');
@@ -31,15 +49,12 @@ test('sticky size presets and the border change the existing note and preserve i
   await addNote(page, board, canvas, { x: 290, y: 210 }, text, defaultSize);
   const original = await findNote(page, board, text);
 
-  const appearance = button(page, 'Apparence du post-it');
-  await appearance.focus();
-  await appearance.press('Enter');
-  const controls = page.getByRole('group', { name: 'Apparence du post-it', exact: true });
-  await expect(controls).toBeVisible();
-  await button(controls, 'Grand').click();
-  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, w: 282, h: 240 });
-  await button(controls, 'Taille par défaut').click();
+  await choose(page, 'Redimensionner', 'Grand');
+  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, w: 240, h: 240 });
+  await expectChosen(page, 'Redimensionner', 'Grand');
+  await choose(page, 'Redimensionner', 'Taille par défaut');
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, ...defaultSize });
+  await expectChosen(page, 'Redimensionner', 'Taille par défaut');
   const border = button(page, 'Bordure du post-it');
   await border.click();
   await expect(border).toHaveAttribute('aria-pressed', 'true');
@@ -47,9 +62,6 @@ test('sticky size presets and the border change the existing note and preserve i
   await border.click();
   await expect(border).toHaveAttribute('aria-pressed', 'false');
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, strokeWidth: 0 });
-  await button(controls, 'Taille par défaut').press('Escape');
-  await expect(controls).toHaveCount(0);
-  await expect(appearance).toBeFocused();
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, strokeWidth: 2 });
 
@@ -69,10 +81,14 @@ test('square and round keep the same note, update the silhouette, and round resi
   const text = 'Une note toujours éditable';
   await addNote(page, board, canvas, position, text, defaultSize);
   const { id } = await findNote(page, board, text);
-  await button(page, 'Apparence du post-it').click();
-  const controls = page.getByRole('group', { name: 'Apparence du post-it', exact: true });
-  await button(controls, 'Carré').click();
-  await expect(button(controls, 'Carré')).toHaveAttribute('aria-pressed', 'true');
+  // Le double-clic centre le nouveau post-it sous le pointeur.
+  const corner = { x: position.x - defaultSize.w / 2, y: position.y - defaultSize.h / 2 };
+  await choose(page, 'Changer de type', 'Post-it rectangulaire');
+  await expect.poll(async () => (await findNote(page, board, text)).w).toBeCloseTo(160 * 5 / 3, 8);
+  expect(await findNote(page, board, text)).toMatchObject({ id, h: 160 });
+  await expectChosen(page, 'Changer de type', 'Post-it rectangulaire');
+  await choose(page, 'Changer de type', 'Post-it carré');
+  await expectChosen(page, 'Changer de type', 'Post-it carré');
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ id, w: 160, h: 160 });
   const probe = () => canvas.evaluate((surface, at) => {
     const ratio = surface.width / surface.getBoundingClientRect().width;
@@ -81,28 +97,25 @@ test('square and round keep the same note, update the silhouette, and round resi
     ).data);
     const same = (left, right) => left.every((value, index) => Math.abs(value - right[index]) < 4);
     return { cornerPainted: same(pixel(9, 9), pixel(80, 19)), bodyPainted: !same(pixel(80, 19), pixel(174, 28)) };
-  }, position);
+  }, corner);
   await expect.poll(probe).toEqual({ cornerPainted: true, bodyPainted: true });
-  await button(controls, 'Rond').click();
-  await expect(button(controls, 'Rond')).toHaveAttribute('aria-pressed', 'true');
+  await choose(page, 'Changer de type', 'Post-it rond');
+  await expectChosen(page, 'Changer de type', 'Post-it rond');
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ id, shape: 'ellipse', w: 160, h: 160 });
   await expect.poll(probe).toEqual({ cornerPainted: false, bodyPainted: true });
-  await button(controls, 'Rond').press('Escape');
 
   const view = await canvas.boundingBox();
   expect(view).toBeTruthy();
-  const east = { x: view.x + position.x + 160, y: view.y + position.y + 80 };
+  const east = { x: view.x + corner.x + 160, y: view.y + corner.y + 80 };
   await page.mouse.move(east.x, east.y);
   await expect(canvas).toHaveCSS('cursor', 'ew-resize');
   await page.mouse.down();
   await page.mouse.move(east.x + 24, east.y, { steps: 4 });
   await page.mouse.up();
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ id, shape: 'ellipse', w: 184, h: 184 });
-  await button(page, 'Apparence du post-it').click();
-  await button(controls, 'Taille par défaut').click();
+  await choose(page, 'Redimensionner', 'Taille par défaut');
   await expect.poll(() => findNote(page, board, text)).toMatchObject({ id, shape: 'ellipse', w: 160, h: 160 });
-  await button(controls, 'Taille par défaut').press('Escape');
-  await canvas.dblclick({ position: { x: position.x + 85, y: position.y + 82 } });
+  await canvas.dblclick({ position: { x: corner.x + 85, y: corner.y + 82 } });
   await expect(page.getByTestId('canvas-text-editor')).toHaveValue(text);
 });
 
@@ -174,24 +187,26 @@ test.describe('compact touch controls', () => {
     expect(surface).toBeTruthy();
     await canvas.tap({ position: { x: surface.width / 2, y: surface.height / 2 } });
     const color = button(page, 'Couleur du post-it');
-    await expect(color.locator('.sticky-color-chip')).toHaveCSS('background-color', 'rgb(255, 241, 165)');
+    await expect(color.locator('.color-chip')).toHaveCSS('background-color', 'rgb(255, 241, 165)');
     await color.tap();
     await button(page, 'Appliquer la couleur Menthe').tap();
     await expect(color).toHaveAttribute('aria-expanded', 'false');
     await expect.poll(() => findNote(page, board.id, text)).toMatchObject({ fill: '#bde9e1' });
-    await button(page, 'Apparence du post-it').tap();
-    const controls = page.getByRole('group', { name: 'Apparence du post-it', exact: true });
-    await expect(controls).toBeVisible();
-    await expect.poll(() => controls.evaluate(panel => Array.from(panel.querySelectorAll('button')).every(control => {
-      const { left, right, top, bottom } = control.getBoundingClientRect();
-      return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
-    }))).toBe(true);
+    for (const label of ['Changer de type', 'Redimensionner']) {
+      await button(page, label).tap();
+      const controls = page.getByRole('menu', { name: label, exact: true });
+      await expect(controls).toBeVisible();
+      await expect.poll(() => controls.evaluate(panel => Array.from(panel.querySelectorAll('button')).every(control => {
+        const { left, right, top, bottom } = control.getBoundingClientRect();
+        return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
+      }))).toBe(true);
+    }
     await button(page, 'Bordure du post-it').tap();
     await expect.poll(() => findNote(page, board.id, text)).toMatchObject({ strokeWidth: 2 });
   });
 });
 
-test('sticky toolbar switches between appearance, colors and text without stacking panels', async ({ page }) => {
+test('sticky toolbar switches between size, colors and text without stacking panels', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await registerByApi(page, 'Anne Barre');
   const board = await createBoardByApi(page, 'Barre compacte');
@@ -200,43 +215,44 @@ test('sticky toolbar switches between appearance, colors and text without stacki
   const canvas = page.getByTestId('board-canvas');
   await addNote(page, board, canvas, { x: 85, y: 310 }, 'Atelier mobile', defaultSize);
   const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
-  const appearance = button(toolbar, 'Apparence du post-it');
+  const resize = button(toolbar, 'Redimensionner');
   const color = button(toolbar, 'Couleur du post-it');
   const format = button(toolbar, 'Format du texte');
 
-  await appearance.click();
-  const formats = toolbar.getByRole('group', { name: 'Apparence du post-it', exact: true });
-  await expect(formats).toBeVisible();
+  await resize.click();
+  const sizes = toolbar.getByRole('menu', { name: 'Redimensionner', exact: true });
+  await expect(sizes).toBeVisible();
   await color.click();
   const colors = toolbar.getByRole('group', { name: 'Couleur du post-it', exact: true });
   await expect(colors).toBeVisible();
-  await expect(formats).toHaveCount(0);
-  await expect(appearance).toHaveAttribute('aria-expanded', 'false');
+  await expect(sizes).toHaveCount(0);
+  await expect(resize).toHaveAttribute('aria-expanded', 'false');
 
   await format.click();
   await expect(format).toHaveAttribute('aria-expanded', 'true');
   await expect(colors).toHaveCount(0);
 
-  await appearance.press('Enter');
+  await resize.press('Enter');
   await expect(format).toHaveAttribute('aria-expanded', 'false');
-  await expect(button(formats, 'Rectangle')).toBeFocused();
+  await expect(sizes.getByRole('menuitemradio', { name: 'Taille par défaut', exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(appearance).toBeFocused();
-  await expect(formats).toHaveCount(0);
+  await expect(resize).toBeFocused();
+  await expect(sizes).toHaveCount(0);
 
-  await appearance.press('Enter');
-  await appearance.press('Escape');
-  await expect(appearance).toBeFocused();
-  await expect(formats).toHaveCount(0);
+  await resize.press('Enter');
+  await expect(sizes).toBeVisible();
+  await resize.press('Escape');
+  await expect(resize).toBeFocused();
+  await expect(sizes).toHaveCount(0);
 
-  await appearance.press('Enter');
-  await button(formats, 'Taille par défaut').focus();
+  await resize.press('Enter');
+  await sizes.getByRole('menuitemradio', { name: 'Petit', exact: true }).focus();
   await page.keyboard.press('Tab');
-  await expect(format).toBeFocused();
-  await expect(formats).toHaveCount(0);
+  await expect(resize).toBeFocused();
+  await expect(sizes).toHaveCount(0);
 });
 
-test('opening sticky details stays within one toolbar gap on a desktop', async ({ page }) => {
+test('opening sticky details never moves or resizes the toolbar on a desktop', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await registerByApi(page, 'Anne Barre');
   const board = await createBoardByApi(page, 'Largeur de la barre');
@@ -247,19 +263,27 @@ test('opening sticky details stays within one toolbar gap on a desktop', async (
   const toolbar = page.locator('.monapp-canvas__selection-toolbar');
   const initial = await toolbar.boundingBox();
   expect(initial).toBeTruthy();
-  const gap = await toolbar.locator('.selection-formatting').evaluate(element => parseFloat(getComputedStyle(element).columnGap));
 
-  for (const label of ['Format du texte', 'Apparence du post-it', 'Couleur du post-it']) {
+  for (const label of ['Format du texte', 'Changer de type', 'Redimensionner', 'Couleur du post-it']) {
     const trigger = button(toolbar, label);
     await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    await expect.poll(async () => Math.abs((await toolbar.boundingBox()).width - initial.width)).toBeLessThanOrEqual(gap + 1);
+    await expect.poll(() => toolbar.boundingBox()).toEqual(initial);
+    await page.keyboard.press('Escape');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    // Un clic laisse le clavier au canevas ; ouvert au clavier, le réglage rend le focus à son bouton.
+    await expect(canvas).toBeFocused();
+    await trigger.press('Enter');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(() => toolbar.boundingBox()).toEqual(initial);
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();
+    await trigger.press('Escape');
+    await expect(canvas).toBeFocused();
   }
 });
 
-test('creation controls remain in place before the receipt', async ({ page }) => {
+for (const command of ['reaction', 'lock']) test(`creation controls remain in place and a ${command} requested before the receipt waits for it`, async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await registerByApi(page, 'Anne Barre');
   const board = await createBoardByApi(page, 'Barre pendant la création');
@@ -286,14 +310,24 @@ test('creation controls remain in place before the receipt', async ({ page }) =>
   await expect(editor).toHaveCount(0);
   const toolbar = page.locator('.monapp-canvas__selection-toolbar');
   const reaction = toolbar.getByRole('button', { name: 'Réactions du post-it', exact: true });
-  const lockOptions = toolbar.getByRole('button', { name: 'Options de verrouillage du post-it', exact: true });
+  const lockOptions = toolbar.getByRole('button', { name: 'Options de verrouillage', exact: true });
   await expect(reaction).toBeVisible();
-  await expect(reaction).toBeDisabled();
   await expect(lockOptions).toBeVisible();
-  await expect(lockOptions).toBeDisabled();
   const initial = await toolbar.boundingBox();
-  publishSticky();
-  await expect(reaction).toBeEnabled();
-  await expect(lockOptions).toBeEnabled();
+  const picker = page.getByRole('dialog', { name: 'Réactions du post-it', exact: true });
+  const note = async () => (await (await page.request.get(`/api/boards/${board}`)).json()).objects.find(object => object.type === 'sticky');
+  if (command === 'reaction') await reaction.click();
+  else await choose(page, 'Options de verrouillage', 'Tout membre peut déverrouiller');
+  await expect(picker).toHaveCount(0);
+  expect((await note()).locked).not.toBe(true);
   expect((await toolbar.boundingBox()).width).toBeCloseTo(initial.width, 0);
+  publishSticky();
+  if (command === 'reaction') {
+    await expect(picker).toBeVisible();
+    expect((await toolbar.boundingBox()).width).toBeCloseTo(initial.width, 0);
+    expect((await note()).locked).not.toBe(true);
+  } else {
+    await expect.poll(async () => (await note()).locked).toBe(true);
+    await expect(picker).toHaveCount(0);
+  }
 });

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { chooseContextCommand, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { contextCommand, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const inFrame = '#2070c0';
@@ -129,9 +129,7 @@ test('member board, frame and selection exports include only the confirmed text 
     expect(await paintedColors(page, await download(page, button(properties, 'Exporter le cadre en JPEG')), 'jpeg')).toEqual([true, false, false]);
     await page.getByTestId('board-canvas').press('Shift+F10');
     const selection = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    await chooseContextCommand(selection, 'Image PNG');
-    const formats = page.getByRole('menu', { name: 'Exporter la sélection en image', exact: true });
-    expect(await paintedColors(page, await download(page, formats.getByRole('menuitem', { name: 'Télécharger en PNG', exact: true })), 'png'))
+    expect(await paintedColors(page, await download(page, await contextCommand(selection, 'Image PNG')), 'png'))
       .toEqual([true, false, false]);
 
     editor = await context.newPage();
@@ -151,15 +149,16 @@ test('member board, frame and selection exports include only the confirmed text 
       };
     });
     await editor.goto(`/?board=${board.id}#object=${free.id}`);
-    const palette = editor.getByRole('combobox', { name: 'Arrière-plan du texte', exact: true });
-    await expect(palette).toHaveValue(outside);
+    const palette = editor.getByRole('button', { name: 'Arrière-plan du texte', exact: true });
+    await expect(palette).toHaveAccessibleDescription(`Couleur actuelle ${outside}.`);
     // WebKit can delay repaint callbacks on the editor while another tab
-    // exports. A confirmed background must reach its select before another write.
+    // exports. A confirmed background must reach its control before another write.
     await editor.evaluate(() => window.holdExportEditorFrames());
-    const changeOutside = async value => {
-      await palette.selectOption(value);
+    const changeOutside = async (value, name) => {
+      await palette.click();
+      await editor.getByRole('group', { name: 'Arrière-plan du texte', exact: true }).getByRole('button', { name: `Appliquer la couleur ${name}`, exact: true }).click();
       await expect.poll(() => page.evaluate(() => window.observedExportBackground)).toBe(value);
-      await expect(palette).toHaveValue(value);
+      await expect(palette).toHaveAccessibleDescription(`Couleur actuelle ${name.toLowerCase()}.`);
       await expect(palette).toBeEnabled();
     };
     const pendingPdf = await holdRaster(page, 'image/jpeg');
@@ -168,7 +167,7 @@ test('member board, frame and selection exports include only the confirmed text 
       (async () => {
         await (await boardAction('Exporter en PDF')).click();
         await pendingPdf.wait();
-        await changeOutside('#d8d2fc');
+        await changeOutside('#d8d2fc', 'Lilas');
         await pendingPdf.resume();
       })(),
     ]);
@@ -183,7 +182,7 @@ test('member board, frame and selection exports include only the confirmed text 
     const pendingPng = await holdRaster(page, 'image/png');
     await (await boardAction('Exporter en PNG')).click();
     await pendingPng.wait();
-    await changeOutside('#f9e1a9');
+    await changeOutside('#f9e1a9', 'Sable');
     await pendingPng.resume();
     await expect(page.getByText('Le tableau ou ses fonds de texte ont changé pendant cet export.', { exact: false })).toBeVisible();
     expect(unwanted).toEqual([]);

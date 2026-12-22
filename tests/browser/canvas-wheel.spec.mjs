@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, registerByApi, setCanvasWheelMode } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, setCanvasWheelMode, showBoardOptionsGroup } from './support.mjs';
 
 async function observeNavigation(page, boardId) {
   const views = [];
@@ -74,9 +74,11 @@ test('an invited reader can keep a local trackpad preference and zoom with Contr
 
     await reader.reload();
     await expect(reader.locator('#connection-status')).toContainText('En direct');
-    await reader.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-    await reader.getByRole('button', { name: 'Navigation du canevas', exact: true }).click();
-    await expect(reader.getByRole('combobox', { name: 'Périphérique de navigation' })).toHaveValue('trackpad');
+    const navigation = await showBoardOptionsGroup(reader, 'Navigation');
+    const mode = name => navigation.getByRole('button', { name, exact: true });
+    await expect(mode('Pavé tactile · le défilement déplace la vue')).toHaveAttribute('aria-pressed', 'true');
+    await expect(mode('Détection automatique')).toHaveAttribute('aria-pressed', 'false');
+    await expect(mode('Souris · la molette zoome')).toHaveAttribute('aria-pressed', 'false');
   } finally {
     await readerContext.close();
   }

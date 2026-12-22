@@ -52,7 +52,7 @@ async function assertDropPosition({ page, browser, baseURL }, type) {
     const status = page.locator('#connection-status');
     await expect(status).toHaveText('En direct');
     await expect(reader.locator('#connection-status')).toHaveText('En direct');
-    if (type === 'sticky') await page.getByRole('button', { name: 'Fermer le volet', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Fermer le volet', exact: true })).toHaveCount(0);
     const canvas = page.getByTestId('board-canvas');
     const readerCanvas = reader.getByTestId('board-canvas');
     const position = async element => (await canvasPixels(element)).map(color);

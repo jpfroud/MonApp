@@ -21,10 +21,6 @@ async function importedBoard(page, objects) {
 async function openBoard(page, board) {
   await page.goto(`/?board=${board}`);
   await expect(page.locator('#connection-status')).toHaveText('En direct');
-  const openOutline = page.locator('.show-panel').getByRole('button', { name: 'Rechercher', exact: true });
-  if (await openOutline.isVisible()) await openOutline.click();
-  await showObjectProperties(page);
-  await expect(properties(page)).toBeVisible();
   return page.getByTestId('board-canvas');
 }
 
@@ -58,10 +54,10 @@ async function clickObject(page, canvas, object) {
 async function selectPair(page, canvas, first, second) {
   await canvas.press('Escape');
   await clickObject(page, canvas, first);
+  await showObjectProperties(page);
   await page.keyboard.down('Shift');
   try { await clickObject(page, canvas, second); }
   finally { await page.keyboard.up('Shift'); }
-  await showObjectProperties(page);
   await expect(properties(page).getByText('2 objets', { exact: true })).toBeVisible();
 }
 

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties, expectedDownloadFilename } from './support.mjs';
 
 const viewName = 'Table des cartes';
 const card = (text, fields) => ({ id: randomUUID(), type: 'card', x: 40, y: 60, w: 228, h: 125, text, ...fields });
@@ -99,7 +99,7 @@ test('the card table shares edits, summarizes filtered cards and exports a safe 
 
     await writeView.getByRole('button', { name: `Afficher ${changedTitle} sur le canevas`, exact: true }).click();
     await expect(writeView).toHaveCount(0);
-    const properties = editor.getByRole('complementary', { name: 'Propriétés', exact: true });
+    const properties = await showObjectProperties(editor);
     await expect(properties.getByText(changedDescription, { exact: true })).toBeVisible();
     await expect(properties.getByText('Estimation · 10 points', { exact: true })).toBeVisible();
     const { members } = await snapshot(page, boardId);

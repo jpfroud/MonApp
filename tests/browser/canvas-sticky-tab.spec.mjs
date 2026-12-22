@@ -94,7 +94,7 @@ async function holdFirstStickyCreationReceipt(page, board) {
   return { outgoingCreations, received: () => replies.length > 0, release: () => release() };
 }
 
-test('Tab and the accessible next-note action write three individually edited sticky notes', async ({ page }) => {
+test('Tab writes three individually edited sticky notes', async ({ page }) => {
   const board = await fixture(page);
   const canvas = await openBoard(page, board.boardId);
   const field = await writeNote(page, canvas, board.note);
@@ -105,7 +105,7 @@ test('Tab and the accessible next-note action write three individually edited st
   await expect(field).toHaveValue('');
 
   await field.fill('Deuxième idée');
-  await button(page, 'Enregistrer et ajouter le suivant').click();
+  await field.press('Tab');
   await expectNotes(page, board, ['Première idée', 'Deuxième idée', '']);
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('');
@@ -117,6 +117,12 @@ test('Tab and the accessible next-note action write three individually edited st
   const complete = await snapshot(page, board);
   await writeNote(page, canvas, third);
   await field.press('Shift+Tab');
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })
+    .getByRole('button', { name: 'Redimensionner', exact: true })).toBeFocused();
+  await expect(field).toHaveValue('Troisième idée');
+  await page.keyboard.press('Escape');
+  await expect(field).toBeFocused();
+  await page.keyboard.press('Escape');
   await expect(field).toHaveCount(0);
   expect(await snapshot(page, board)).toEqual(complete);
 });
@@ -133,7 +139,7 @@ test('Tab indents an existing rich list before considering a new sticky note', a
   await expect(field).toBeFocused();
   await expect(field).toHaveValue(board.note.text);
   expect(await snapshot(page, board)).toEqual(before);
-  await button(page, 'Terminer').click();
+  await field.press('Escape');
   await expect(field).toHaveCount(0);
   await expect.poll(async () => {
     const reply = await page.request.get(board.path + '/native-archive', { headers: {
@@ -252,7 +258,7 @@ test('retrying after a late neighbor receipt reopens the existing sticky note wi
   await field.press('Control+End');
   const caret = await field.evaluate(input => [input.selectionStart, input.selectionEnd]);
   expect(caret).toEqual([sourceText.length, sourceText.length]);
-  await button(page, 'Enregistrer et ajouter le suivant').click();
+  await field.press('Tab');
   await expect(field).toBeFocused();
   await expect(field).toHaveValue('');
   expect(await snapshot(page, board)).toEqual({ revision: confirmed.revision + 1, objects: confirmed.objects });

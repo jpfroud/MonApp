@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { armTool, createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
-const defaultSize = { w: 188, h: 160 };
+const defaultSize = { w: 160, h: 160 };
 const firstPoint = { x: 290, y: 210 };
 const secondPoint = { x: 720, y: 455 };
 
@@ -41,7 +41,9 @@ test('sticky resize cursors match the grips and only a finished resize sets the 
   const board = await createBoardByApi(page, 'Prises du post-it');
   const canvas = await openBoard(page, board);
   const original = await addSticky(page, canvas, board, firstPoint, 'Post-it repère', defaultSize);
-  const x = firstPoint.x, y = firstPoint.y, w = original.w, h = original.h;
+  const { w, h } = original;
+  // Le double-clic centre le nouveau post-it sous le pointeur.
+  const x = firstPoint.x - w / 2, y = firstPoint.y - h / 2;
   const east = { x: x + w + 5, y: y + h / 2 };
   const southEast = { x: x + w + 5, y: y + h + 5 };
   await canvas.click({ position: { x: x + 36, y: y + 32 } });
@@ -133,7 +135,7 @@ test('a pending resize does not set the size and the confirmed size is local to 
   const canvas = await openBoard(page, board);
   const note = await addSticky(page, canvas, board, firstPoint, 'Premier post-it', defaultSize);
   const dx = 36, dy = 27;
-  await beginDrag(page, canvas, { x: firstPoint.x + note.w, y: firstPoint.y + note.h }, { x: dx, y: dy });
+  await beginDrag(page, canvas, { x: firstPoint.x + note.w / 2, y: firstPoint.y + note.h / 2 }, { x: dx, y: dy });
   await page.mouse.up();
   await expect.poll(() => typeof releaseResize).toBe('function');
   await addSticky(page, canvas, board, secondPoint, 'Avant confirmation', defaultSize);

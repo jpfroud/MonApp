@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
-const properties = page => page.getByRole('complementary', { name: 'Propriétés', exact: true });
-const plan = page => page.getByRole('complementary', { name: 'Rechercher', exact: true });
 const label = scope => scope.getByRole('textbox', { name: 'Texte', exact: true });
 const horizontal = scope => scope.getByRole('spinbutton', { name: 'Position horizontale', exact: true });
 const place = scope => button(scope, 'Poser une carte synchronisée');
@@ -35,7 +33,7 @@ test('editing a synchronized card writes to its source while its position and th
     };
     await Promise.all([page.goto(`${url}#object=${source.id}`), reader.goto(url)]);
     for (const view of [page, reader]) await expect(view.locator('#connection-status')).toContainText('En direct');
-    const authorProps = properties(page);
+    const authorProps = await showObjectProperties(page);
     await expect(label(authorProps)).toHaveValue(source.text);
     const initialRevision = (await snapshot()).revision;
     await place(authorProps).press('Enter');
@@ -50,9 +48,9 @@ test('editing a synchronized card writes to its source while its position and th
     expect(mirror.x).not.toBe(source.x);
     expect(mirror.text).toBeUndefined();
 
-    await expect(button(plan(reader), `${source.text} Carte`)).toBeVisible();
-    await button(plan(reader), `${source.text} Carte synchronisée`).click();
-    const readerProps = properties(reader);
+    await expect(button(await openBoardSearch(reader), `${source.text} Carte`)).toBeVisible();
+    await button(await openBoardSearch(reader), `${source.text} Carte synchronisée`).click();
+    const readerProps = await showObjectProperties(reader);
     await expect(readerProps.getByText('Carte synchronisée', { exact: true })).toBeVisible();
     await expect(label(readerProps)).toHaveValue(source.text);
     await expect(label(readerProps)).not.toBeEditable();
