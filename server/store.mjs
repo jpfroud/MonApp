@@ -48,6 +48,7 @@ import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
+import { createVoting } from './voting.mjs';
 import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema }
   from './presentation-quiz.mjs';
 import { activityMaterializationsSchema, createActivityExportBudget, materializeActivity } from './activity-materialization.mjs';
@@ -4855,6 +4856,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     projectTextFormat: (object, format) => projectBoardTextFormat(object, format, { lists: true, links: false }),
   });
+  const voting = createVoting(db, { requireBoard: requireBoardWithSso, transaction: activityTransaction,
+    authorizeVisitor: visitorLinks.votingBoard, privateRoundActive: privateWorkshop.isActive });
 
   function memberVisitorCommentTopic(boardId, userId, principal, objectId, createdRevision) {
     if (principal?.kind !== 'member' || principal.accountId !== userId || !principal.sessionHash
@@ -6055,6 +6058,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     notifications,
     workshop,
     activities,
+    voting,
     activityAudience,
     organizationActivityAudience,
     organizationVisitorPolicy,
