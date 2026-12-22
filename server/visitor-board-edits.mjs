@@ -306,23 +306,27 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     return written;
   }
 
-  function depth(boardId, object, created) {
+  function depth(boardId, object, created, parent, limit) {
     let level = 0;
-    for (let id = object.frameParentId; id && level < 32; level++) id = (created.get(id) ?? live(boardId, id)?.object)?.frameParentId;
+    for (let id = object[parent]; id && level < limit; level++) id = (created.get(id) ?? live(boardId, id)?.object)?.[parent];
     return level;
   }
 
-  /** Les zones avant leur contenu, les connecteurs après leurs extrémités ; l’inverse pour les suppressions. */
+  /**
+   * Les zones avant leur contenu, une branche de carte après son parent, les connecteurs après leurs extrémités ;
+   * l’inverse pour les suppressions, afin que l’annulation, qui reprend le geste à l’envers, retrouve toujours le parent d’abord.
+   */
   function ordered(boardId, operations) {
     const created = new Map(operations.filter(({ kind }) => kind === 'create').map(({ object }) => [object.id, object]));
     const rank = operation => {
       const object = operation.object ?? live(boardId, operation.objectId)?.object;
       if (!object) return 0;
       const zone = object.type === 'frame';
-      const level = zone ? depth(boardId, object, created) : 0;
-      if (operation.kind === 'create') return zone ? level : lineTypes.has(object.type) ? 200 : object.mindMapParentId ? 150 : 100;
+      const level = zone ? depth(boardId, object, created, 'frameParentId', 32) : 0;
+      const branch = object.mindMapParentId ? depth(boardId, object, created, 'mindMapParentId', visitorEditLimit) / 1000 : 0;
+      if (operation.kind === 'create') return zone ? level : lineTypes.has(object.type) ? 200 : 100 + branch;
       if (operation.kind === 'update' || operation.kind === 'text') return zone ? 300 + level : 400;
-      return zone ? 800 - level : lineTypes.has(object.type) ? 500 : 600;
+      return zone ? 800 - level : lineTypes.has(object.type) ? 500 : 600 - branch;
     };
     return operations.map((operation, index) => ({ operation, index, order: rank(operation) }))
       .sort((a, b) => a.order - b.order || a.index - b.index).map(({ operation }) => operation);

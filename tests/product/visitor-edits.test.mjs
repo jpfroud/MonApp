@@ -263,6 +263,40 @@ test('the V13 option alone opens the appearance of an existing sticky, with the 
   assert.deepEqual(await current(note.id), note);
 });
 
+test('a mind map is created, removed and given back whole, whatever the order in which the guest sends its branches', async t => {
+  const node = (text, x, mindMapParentId) => ({ id: randomUUID(), type: 'rect', shape: 'rounded-rectangle', text, x, y: 0, w: 176, h: 56, mindMapParentId });
+  const root = node('Projet', 0, null);
+  const branch = node('Étape', 260, root.id);
+  const leaf = node('Détail', 520, branch.id);
+  const { guest, scene } = await workshop(t);
+  const map = [leaf, branch, root];
+  const sorted = objects => objects.toSorted((a, b) => a.id.localeCompare(b.id));
+  const created = await accepted(guest.edit(map.map(create)));
+  const original = sorted((await scene()).objects);
+  assert.deepEqual(original.map(({ id, mindMapParentId }) => [id, mindMapParentId]), sorted(map).map(({ id, mindMapParentId }) => [id, mindMapParentId]));
+  await accepted(guest.history('undo', created.history.undo));
+  assert.deepEqual((await scene()).objects, []);
+  await accepted(guest.history('redo', (await guest.read()).contribution.edits.history.redo));
+  assert.deepEqual(sorted((await scene()).objects), original);
+
+  for (const order of [[root, branch, leaf], [leaf, root, branch]]) {
+    const operations = await Promise.all(order.map(async ({ id }) => ({ kind: 'delete', objectId: id, createdRevision: await guest.generation(id) })));
+    const removed = await accepted(guest.edit(operations));
+    assert.deepEqual((await scene()).objects, []);
+    const back = await accepted(guest.history('undo', removed.history.undo));
+    assert.deepEqual(sorted((await scene()).objects), original);
+    const again = await accepted(guest.history('redo', back.history.redo));
+    assert.deepEqual((await scene()).objects, []);
+    await accepted(guest.history('undo', again.history.undo));
+    assert.deepEqual(sorted((await scene()).objects), original);
+  }
+  // Comme pour un membre, un nœud supprimé seul laisse ses branches sur le tableau ; l’annuler les raccroche.
+  const alone = await accepted(guest.edit([{ kind: 'delete', objectId: root.id, createdRevision: await guest.generation(root.id) }]));
+  assert.deepEqual(sorted((await scene()).objects), original.filter(({ id }) => id !== root.id));
+  await accepted(guest.history('undo', alone.history.undo));
+  assert.deepEqual(sorted((await scene()).objects), original);
+});
+
 test('a guest removes nothing that a comment or another object still needs', async t => {
   const [first, second] = [sticky(0, 0), sticky(400, 0)];
   const link = { id: randomUUID(), type: 'connector', x: 160, y: 80, w: 240, h: 0, fromId: first.id, toId: second.id };
