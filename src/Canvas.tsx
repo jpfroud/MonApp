@@ -77,8 +77,11 @@ import { richTextTarget, TextEditingContext, type TextEditing } from './object-b
 import { paintTextCaret } from './text-caret-layer';
 import { connectorSidePoints, sideMiddle, type ConnectionSide } from './connector-route';
 import { selectionCornerPlace } from './selection-corner';
-import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupOutline, drawLockBadge, hasConnectionPoints,
+import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawSpacing, groupOutlinePadding, hasConnectionPoints,
   drawLineEnds, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
+import { boxCorner, scaledFromMiddle, scaledSelection, selectionBounds, type SelectionHandle } from './selection-scale';
+import { bandGap, draggedGap, spacedPositions, spacingAxes, spacingGrid, spacingIntervals, spacingLineAt, type SpacingAxis, type SpacingGrid } from './selection-spacing';
+import SpacingSliders, { placeSpacingSliders, type SpacingGaps } from './SpacingSliders';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { applyBoardObjectPatch } from './model';
 import './canvas.css';
@@ -119,6 +122,8 @@ const MIN_ZOOM = 0.12;
 const MIN_FRAME_ZOOM = 0.0001;
 const MAX_ZOOM = 4;
 const MAX_INTERACTION_CHANGES = 200;
+const smallestSpacedSide = 28;
+const spacingCursor: Record<SpacingAxis, string> = { x: 'ew-resize', y: 'ns-resize' };
 const ERASER_RADIUS = 7;
 const CAMERA_DURATION = { command: 180, wheel: 72, follow: 80, keyboard: 125 };
 const KEYBOARD_PAN_STEP = 48;
@@ -1263,8 +1268,11 @@ function drawShapeRotationGrip(context: CanvasRenderingContext2D, { x, y }: Vect
   context.restore();
 }
 
-function drawRotationAngle(context: CanvasRenderingContext2D, { x, y }: Vector, angle: number) {
-  const label = `${String(angle).replace('.', ',')}°`;
+function drawRotationAngle(context: CanvasRenderingContext2D, point: Vector, angle: number) {
+  drawPointerValue(context, point, `${String(angle).replace('.', ',')}°`);
+}
+
+function drawPointerValue(context: CanvasRenderingContext2D, { x, y }: Vector, label: string) {
   context.save();
   context.font = '600 12px system-ui, sans-serif';
   const width = context.measureText(label).width + 12;
@@ -1452,7 +1460,7 @@ export function panelObjectSize(kind: PanelObjectKind | 'grid') {
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se';
 type ResizeHandle = Corner | 'n' | 's' | 'w' | 'e';
-type StickyResizeSelection = { objects: BoardObject[]; observedRevision: number };
+type StickyResizeSelection = { objects: BoardObject[]; observedRevision: number; handle: SelectionHandle };
 type ResizeTarget = { object: BoardObject; handle: ResizeHandle; anchor: Vector; grip: Vector; selection?: StickyResizeSelection;
   keepProportions?: boolean; textRevision?: number };
 const resizeCursor: Record<ResizeHandle, string> = {
@@ -1505,6 +1513,7 @@ type Interaction =
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
   | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation; gridRevision?: number;
       areas?: AreaScene })
+  | { kind: 'spacing'; axis: SpacingAxis; index: number; bands: number; ids: readonly string[]; start: Vector; end: Vector; gap?: number }
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
@@ -1726,44 +1735,6 @@ function resized({ anchor, end, grip, handle, object, keepProportions, textRevis
   if (handle === 'w' || handle === 'e') return { x: box.x, w: Math.max(16, box.width) };
   if (handle === 'n' || handle === 's') return { y: box.y, h: Math.max(16, box.height) };
   return { x: box.x, y: box.y, w: Math.max(16, box.width), h: Math.max(16, box.height) };
-}
-
-function stickyResizeAxis(objects: BoardObject[], position: 'x' | 'y', size: 'w' | 'h', fromStart: boolean, distance: number) {
-  let minimum = -Infinity;
-  let maximum = Infinity;
-  for (const object of objects) {
-    minimum = Math.max(minimum, Math.min(0, 16 - object[size]));
-    maximum = Math.min(maximum, 1e6 - object[size]);
-    if (fromStart) {
-      minimum = Math.max(minimum, object[position] - 1e8);
-      maximum = Math.min(maximum, object[position] + 1e8);
-    }
-  }
-  return clamp(fromStart ? -distance : distance, minimum, maximum);
-}
-
-function resizedStickySelection({ end, grip, handle }: Extract<Interaction, { kind: 'resize' }>, objects: BoardObject[]) {
-  const west = handle.includes('w');
-  const north = handle.includes('n');
-  if (objects.some(roundedSticky)) {
-    const horizontal = (end.x - grip.x) * (west ? -1 : 1);
-    const vertical = (end.y - grip.y) * (north ? -1 : 1);
-    const wanted = handle === 'w' || handle === 'e' ? horizontal : handle === 'n' || handle === 's' ? vertical : (horizontal + vertical) / 2;
-    const boundedW = stickyResizeAxis(objects, 'x', 'w', west, west ? -wanted : wanted);
-    const boundedH = stickyResizeAxis(objects, 'y', 'h', north, north ? -wanted : wanted);
-    const delta = wanted < 0 ? Math.max(boundedW, boundedH) : Math.min(boundedW, boundedH);
-    return { dw: delta, dh: delta, dx: west ? -delta : 0, dy: north ? -delta : 0 };
-  }
-  const dw = handle === 'n' || handle === 's' ? 0 : stickyResizeAxis(objects, 'x', 'w', west, end.x - grip.x);
-  const dh = handle === 'w' || handle === 'e' ? 0 : stickyResizeAxis(objects, 'y', 'h', north, end.y - grip.y);
-  return { dw, dh, dx: west ? -dw : 0, dy: north ? -dh : 0 };
-}
-
-function stickyResizePatch(object: BoardObject, { dx, dy, dw, dh }: ReturnType<typeof resizedStickySelection>) {
-  return {
-    ...(dx !== 0 && { x: object.x + dx }), ...(dy !== 0 && { y: object.y + dy }),
-    ...(dw !== 0 && { w: object.w + dw }), ...(dh !== 0 && { h: object.h + dh }),
-  };
 }
 
 function textHandles(box: Box): Record<TextGrip, Vector> {
@@ -2191,6 +2162,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!element && selectionCorner.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
     selectionCorner.current = element;
   }, []);
+  const spacingLayer = useRef<HTMLDivElement>(null);
+  const hoverSpacing = useRef<{ axis: SpacingAxis; index: number }>(undefined);
+  const [spacingGaps, setSpacingGaps] = useState<SpacingGaps>({});
   const hasSelectionCorner = Boolean(props.selectionCorner);
   useLayoutEffect(() => { if (hasSelectionCorner) requestDraw(); }, [hasSelectionCorner, props.selectedIds]);
   const minimap = useRef<MinimapHandle>(null);
@@ -2300,7 +2274,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function mappedObjects(action: Interaction | null) {
     const { gridAreaPreview: preview } = current.current;
     if (action?.kind !== 'move' && action?.kind !== 'resize' && action?.kind !== 'rotate-shape'
-      && action?.kind !== 'line-end' && !preview?.size) return objectsById.current;
+      && action?.kind !== 'line-end' && action?.kind !== 'spacing' && !preview?.size) return objectsById.current;
     if (action?.kind === 'resize' && action.selection && !stickyResizeSelectionCurrent(action.selection)) return objectsById.current;
     const positions = new Map(objectsById.current);
     reuseConnectionLanes(objectsById.current, positions);
@@ -2318,9 +2292,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
       }
     } else if (action?.kind === 'resize' && action.selection) {
-      const { objects } = action.selection;
-      const delta = resizedStickySelection(action, objects);
-      for (const object of objects) positions.set(object.id, { ...object, ...stickyResizePatch(object, delta) });
+      const { objects, handle } = action.selection;
+      const boxes = scaledSelection(objects, handle, action.end);
+      for (const object of objects) positions.set(object.id, { ...object, ...boxes.get(object.id) });
     } else if (action?.kind === 'resize') {
       const object = positions.get(action.object.id);
       if (isGridArea(object)) {
@@ -2331,6 +2305,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (note) positions.set(id, { ...note, x, y });
         }
       } else if (object) positions.set(object.id, { ...object, ...resizedGeometry(action) });
+    } else if (action?.kind === 'spacing') {
+      const bands = action.gap === undefined ? undefined : spacingSelection()?.[action.axis];
+      for (const [id, position] of bands ? spacedPositions(bands, action.axis, action.gap!) : []) {
+        positions.set(id, { ...positions.get(id)!, [action.axis]: position });
+      }
     } else if (action?.kind === 'rotate-shape' && action.moved) {
       positions.set(action.object.id, { ...action.object, rotation: action.angle, rotationActive: action.angle !== 0 });
     } else if (action?.kind === 'line-end' && distance(action.start, action.end) * viewport.current.zoom > contextDragThreshold) {
@@ -2420,7 +2399,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     context.translate(camera.x, camera.y);
     context.scale(camera.zoom, camera.zoom);
     const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape'
-      || action?.kind === 'line-end' || Boolean(current.current.gridAreaPreview?.size);
+      || action?.kind === 'line-end' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size);
     let useOverview = !sketch && !searchMatchIds && !previewingPosition && !focusedFrame.current
       && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300;
     if (useOverview && syncedCopies) {
@@ -2619,11 +2598,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     let parentTop: number | undefined;
     let group: Box | null = null;
     let whole: Box | null = null;
-    const showSelectionToolbar = selectionToolbar.current && (!action || action.kind === 'move' || action.kind === 'resize') && !pendingSuggestion.current && !touchGesture.current.navigating
+    const showSelectionToolbar = selectionToolbar.current && (!action || action.kind === 'move' || action.kind === 'resize' || action.kind === 'spacing') && !pendingSuggestion.current && !touchGesture.current.navigating
       && (!editing.current || barServesEditing(editing.current));
     const screen = { x: 0, y: 0, width, height };
     const showStickyResizeHandles = canEdit && current.current.tool === 'select' && !current.current.prototypeLink
-      && !current.current.notePlacement && Boolean(stickyResizeSelection());
+      && !current.current.notePlacement && Boolean(resizableStickies());
     for (const id of selected) {
       const object = paintedDraft?.object.id === id ? paintedDraft.object : objects.get(id);
       if (!object) continue;
@@ -2641,9 +2620,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       whole = unionBoxes(whole, box);
       if (intersects(box, view)) {
         const paintedBounds = { ...toScreen(box, camera), width: box.width * camera.zoom, height: box.height * camera.zoom };
-        const handles = !sketch && (showStickyResizeHandles || (canEdit && selected.size === 1
+        const handles = !sketch && canEdit && selected.size === 1
           && !(current.current.textResizeBusy && canResizeText(object))
-          && !gridAreaParent(object) && !isGridArea(object) && canResizeSelection(object, current.current.notePermissions)));
+          && !gridAreaParent(object) && !isGridArea(object) && canResizeSelection(object, current.current.notePermissions);
         const angle = shapeRotationDegrees(object);
         if (lineObject(object)) {
           if (action?.kind !== 'line-end' || action.object.id !== id) drawLineEnds(context, lineScreenEnds(object, objects, camera), !sketch && canStartLineEnd(id));
@@ -2653,9 +2632,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const height = object.h * camera.zoom;
           context.save();
           rotateContext(context, x + width / 2, y + height / 2, angle);
-          drawSelection(context, { x, y, width, height }, handles, canResizeText(object));
+          if (selected.size > 1) drawGroupMember(context, { x, y, width, height });
+          else drawSelection(context, { x, y, width, height }, handles, canResizeText(object));
           context.restore();
-        } else drawSelection(context, paintedBounds, handles, canResizeText(object));
+        } else if (selected.size > 1) drawGroupMember(context, paintedBounds);
+        else drawSelection(context, paintedBounds, handles, canResizeText(object));
         if (!sketch && selected.size === 1 && canStartShapeRotation(object.id)) {
           const grip = shapeRotationGrip(object, camera);
           if (touched.current) drawShapeRotationGrip(context, grip);
@@ -2695,7 +2676,22 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
       }
     }
-    if (group) drawGroupOutline(context, { ...toScreen(group, camera), width: group.width * camera.zoom, height: group.height * camera.zoom });
+    if (group) {
+      drawGroupOutline(context, { ...toScreen(group, camera), width: group.width * camera.zoom, height: group.height * camera.zoom },
+        !sketch && showStickyResizeHandles);
+    }
+    const spacing = sketch ? undefined : spacingSelection(objects);
+    showSpacing(spacing, camera);
+    if (spacing && (!action || action.kind === 'spacing' || action.kind === 'resize')) {
+      const pulled = action?.kind === 'spacing' ? action : undefined;
+      const marked = pulled ?? (action ? undefined : hoverSpacing.current);
+      drawSpacing(context, spacing, camera, marked && { axis: marked.axis, index: marked.index, pulled: pulled?.gap !== undefined });
+      if (pulled?.gap !== undefined) {
+        // La valeur reste dans la vue, et au-dessus du doigt qui la cacherait.
+        const { x, y } = toScreen(pulled.end, camera);
+        drawPointerValue(context, { x: Math.min(x, width - 60), y: touched.current ? Math.max(0, y - 60) : Math.min(y, height - 34) }, String(pulled.gap));
+      }
+    }
     if (action?.kind === 'create' && action.type === 'connector' || action?.kind === 'line-end') {
       const target = action.targetId ? objects.get(action.targetId) : undefined;
       if (target) {
@@ -2806,7 +2802,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     positionSelectionToolbar(toolbarAnchor ?? undefined, parentTop);
-    positionSelectionCorner((!action || action.kind === 'move') && !editing.current && !touchGesture.current.navigating ? whole : null, camera);
+    positionSelectionCorner((!action || action.kind === 'move' || action.kind === 'spacing') && !editing.current && !touchGesture.current.navigating ? whole : null, camera);
     if (damage) context.restore();
     return tiles;
   }
@@ -3194,7 +3190,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!toolbar.hasAttribute('data-positioned')) toolbar.setAttribute('data-positioned', '');
     const { current: gesture } = interaction;
     const dimmed = gesture?.kind === 'move' && distance(gesture.start, gesture.end) * viewport.current.zoom > 3
-      || gesture?.kind === 'resize' && gesture.end !== gesture.grip;
+      || gesture?.kind === 'resize' && gesture.end !== gesture.grip || gesture?.kind === 'spacing' && gesture.gap !== undefined;
     if (toolbar.hasAttribute('data-dimmed') !== dimmed) toolbar.toggleAttribute('data-dimmed', dimmed);
     if (focusRequest?.current) {
       const request = focusRequest.current;
@@ -3543,6 +3539,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const alreadyPartial = sceneDirty.current !== null && sceneDirty.current !== 'full';
     if (captureDamage && tileDamage && (needsDraw || alreadyPartial)) requestOverviewDraw(tileDamage);
     else if (needsDraw) requestDraw();
+    cancelChangedSelectionGesture();
   }, [props.objects]);
 
   useLayoutEffect(() => {
@@ -3861,7 +3858,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const active = interaction.current;
     const obsoleteResize = active?.kind === 'resize' && active.note
       && (!props.canEdit || props.tool !== 'select' || !sameNoteResizeTarget(active.note, noteResizeTarget));
-    const obsoleteStickyResize = active?.kind === 'resize' && active.selection && !stickyResizeSelectionCurrent(active.selection);
     const obsoleteTextResize = active?.kind === 'resize' && active.textRevision !== undefined && !textResizeCurrent(active.object);
     const obsoleteStickyCreation = active?.kind === 'create' && active.type === 'sticky'
       && (!props.canEdit || props.tool !== 'sticky' || active.stickyEpoch !== stickyEpoch || active.stickyGeometry?.shape && !roundNotes);
@@ -3872,12 +3868,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       && (!props.canEdit || props.tool !== 'connector' || !connectorGestureCurrent(active.connector));
     const obsoletePen = active?.kind === 'create' && active.penEpoch && active.penEpoch !== penEpoch;
     const obsoleteToolbarMove = active?.kind === 'move' && active.toolbar && !toolbarMoveCurrent(active.toolbar.source);
-    if (obsoleteResize || obsoleteStickyResize || obsoleteTextResize || obsoleteStickyCreation || obsoleteShape || obsoleteConnector || obsoletePen || obsoleteToolbarMove) {
+    if (obsoleteResize || obsoleteTextResize || obsoleteStickyCreation || obsoleteShape || obsoleteConnector || obsoletePen || obsoleteToolbarMove) {
       resetCameraGesture(canvas);
       if (obsoleteTextResize && props.canEdit) props.onInteractionError?.('Le texte a changé. Reprenez le redimensionnement.');
-      if (obsoleteStickyResize && props.canEdit) props.onInteractionError?.('La sélection a changé pendant le redimensionnement. Réessayez.');
       requestDraw();
     }
+    cancelChangedSelectionGesture();
     refreshResizeCursor(canvas);
   }, [props.canEdit, props.tool, props.prototypeLink, props.notePlacement, props.selectedIds, props.objects, props.stickyResizeRevision, props.textResizeRevision, props.textResizeBusy, props.linkedCopyIds, props.shapeRotationDrag?.objectId,
     props.selectionToolbarMove?.object,
@@ -5225,8 +5221,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       else if (operations.length && onOperations) onOperations(operations);
       return;
     }
-    const changes: { operation: BoardOperation; groupId?: string | null }[] = [];
-    const batches = new Map<string, BoardOperation[]>();
+    const moves = new Map<string, BoardOperation[]>();
     const visible = ids.flatMap(id => {
       const object = objectsById.current.get(id);
       return object ? [object] : [];
@@ -5244,28 +5239,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         continue;
       }
       const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch: { x: object.x + dx, y: object.y + dy } };
-      changes.push({ operation, groupId: object.groupId });
-      if (onOperations && object.groupId) {
-        const batch = batches.get(object.groupId);
-        if (batch) batch.push(operation);
-        else batches.set(object.groupId, [operation]);
-      }
+      const unit = object.groupId ?? object.id;
+      moves.set(unit, [...(moves.get(unit) ?? []), operation]);
     }
-    if (onOperations && changes.length <= MAX_INTERACTION_CHANGES && [...batches.values()].some((batch) => batch.length > 1)) {
-      onOperations(changes.map(({ operation }) => operation));
-      return;
+    // Un déplacement est un seul geste : il part d’un bloc et s’annule d’un coup, dans la limite d’un envoi. Un groupe n’est jamais coupé.
+    const batches: BoardOperation[][] = [];
+    for (const unit of moves.values()) {
+      const batch = batches.at(-1);
+      if (batch && batch.length + unit.length <= MAX_INTERACTION_CHANGES) batch.push(...unit);
+      else batches.push([...unit]);
     }
-    const dispatched = new Set<string>();
-    for (const { operation, groupId } of changes) {
-      const batch = groupId ? batches.get(groupId) : undefined;
-      if (onOperations && groupId && batch && batch.length > 1) {
-        if (!dispatched.has(groupId)) {
-          dispatched.add(groupId);
-          onOperations(batch);
-        }
-      } else {
-        onOperation(operation);
-      }
+    for (const batch of batches) {
+      if (onOperations && batch.length > 1) onOperations(batch);
+      else batch.forEach(operation => onOperation(operation));
     }
   }
 
@@ -5951,7 +5937,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     };
   }
 
-  function stickyResizeSelection(): StickyResizeSelection | undefined {
+  /** Post-it d’une sélection multiple qui se redimensionne d’un bloc. */
+  function resizableStickies(): Omit<StickyResizeSelection, 'handle'> | undefined {
     const { selectedIds, stickyResizeRevision, onOperations, notePermissions, linkedCopyIds } = current.current;
     if (stickyResizeRevision === undefined || !onOperations || notePermissions
       || selectedIds.length < 2 || selectedIds.length > MAX_INTERACTION_CHANGES) return;
@@ -5967,9 +5954,89 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function stickyResizeSelectionCurrent(selection: StickyResizeSelection) {
     const { canEdit, tool, prototypeLink, notePlacement } = current.current;
     if (!canEdit || tool !== 'select' || prototypeLink || notePlacement) return false;
-    const latest = stickyResizeSelection();
+    const latest = resizableStickies();
     return latest?.objects.length === selection.objects.length
       && selection.objects.every((object, index) => latest.objects[index] === object);
+  }
+
+  /** Arrête le geste sur plusieurs objets que quelqu’un d’autre vient de changer : rien n’est écrit. */
+  function cancelChangedSelectionGesture() {
+    const active = interaction.current;
+    const resizing = active?.kind === 'resize' && active.selection && !stickyResizeSelectionCurrent(active.selection);
+    if (!surface.current || !resizing && (active?.kind !== 'spacing' || spacingCurrent(active))) return;
+    resetCameraGesture(surface.current);
+    if (current.current.canEdit) current.current.onInteractionError?.(`La sélection a changé pendant le ${resizing ? 'redimensionnement' : 'réglage de l’écart'}. Réessayez.`);
+    requestDraw();
+  }
+
+  /** Colonnes et rangées de la sélection, quand on peut en régler l’écart. */
+  function spacingSelection(objects: ReadonlyMap<string, BoardObject> = objectsById.current): SpacingGrid | undefined {
+    const { canEdit, tool, prototypeLink, notePlacement, selectedIds, notePermissions, onOperations, selectedMindMapBranchId } = current.current;
+    if (!canEdit || tool !== 'select' || prototypeLink || notePlacement || notePermissions || !onOperations || selectedMindMapBranchId || editing.current
+      || selectedIds.length < 2 || selectedIds.length > MAX_INTERACTION_CHANGES) return;
+    const members: BoardObject[] = [];
+    for (const id of selectedIds) {
+      const object = objects.get(id);
+      if (!object || !canMove(object) || object.groupId || object.type === 'frame' || lineObject(object) || isMindMapNode(object)
+        || gridAreaParent(object) || shapeRotationDegrees(object)) return;
+      members.push(object);
+    }
+    // Sur un objet minuscule à l’écran, les traits prendraient la place de l’objet.
+    if (members.some(({ w, h }) => Math.min(w, h) * viewport.current.zoom < smallestSpacedSide)) return;
+    return spacingGrid(members);
+  }
+
+  function spacingTargetAt(point: Vector) {
+    const { zoom } = viewport.current;
+    const grid = spacingSelection();
+    const line = grid && spacingLineAt(grid, point, (touched.current ? 16 : 6) / zoom);
+    return line && { ...line, bands: grid[line.axis].length, ids: current.current.selectedIds };
+  }
+
+  function spacingCurrent({ axis, bands, ids }: Extract<Interaction, { kind: 'spacing' }>) {
+    const { selectedIds } = current.current;
+    return selectedIds.length === ids.length && ids.every((id, index) => selectedIds[index] === id) && spacingSelection()?.[axis].length === bands;
+  }
+
+  /** Curseurs du clavier : posés sur le premier intervalle de chaque direction, avec la valeur en cours. */
+  function showSpacing(grid: SpacingGrid | undefined, camera: Viewport) {
+    const gaps: SpacingGaps = {};
+    const boxes: Partial<Record<SpacingAxis, Box>> = {};
+    for (const axis of spacingAxes) {
+      if (!grid || grid[axis].length < 2) continue;
+      gaps[axis] = Math.round(bandGap(grid[axis], 0));
+      const [first] = spacingIntervals(grid, axis);
+      boxes[axis] = { ...toScreen(first, camera), width: first.width * camera.zoom, height: first.height * camera.zoom };
+    }
+    setSpacingGaps(shown => shown.x === gaps.x && shown.y === gaps.y ? shown : gaps);
+    placeSpacingSliders(spacingLayer.current, boxes, dimensions.current);
+  }
+
+  /** Toutes les colonnes ou toutes les rangées prennent cet écart, en une seule annulation. */
+  function changeSpacing(axis: SpacingAxis, gap: number) {
+    const { onOperation, onOperations, onInteractionError } = current.current;
+    const bands = spacingSelection()?.[axis];
+    const positions = bands && spacedPositions(bands, axis, gap);
+    if (!positions?.size) return;
+    const moved = new Map<string, Vector>();
+    const parents = new Map<string, string | null>();
+    const areas = areaGesturesActive() ? currentAreas() : undefined;
+    for (const [id, position] of positions) {
+      const object = objectsById.current.get(id)!;
+      const place = { x: object.x, y: object.y, [axis]: position };
+      moved.set(id, place);
+      const drag = areas && prepareAreaDrag(areas, [id]);
+      if (!drag) continue;
+      if (!drag.ok) return onInteractionError?.(drag.error.message);
+      for (const [member, parent] of resolveAreaDrag(drag.drag, place.x - object.x, place.y - object.y).parents) parents.set(member, parent);
+    }
+    const updates = areas ? areaUpdates(areas.objects, parents, moved)
+      : { ok: true as const, operations: [...moved].map(([objectId, patch]) => ({ kind: 'update' as const, objectId, patch })) };
+    if (!updates.ok) return onInteractionError?.(updates.error.message);
+    const operations: BoardOperation[] = updates.operations.map(operation => ({ id: crypto.randomUUID(), ...operation }));
+    if (operations.length > 1) onOperations?.(operations, Boolean(areas));
+    else onOperation(operations[0]);
+    current.current.onMoveFinished?.();
   }
 
   function canResizeText(object: BoardObject) {
@@ -6066,12 +6133,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function selectedResizeTarget(point: Vector, shift: boolean): ResizeTarget | undefined {
     const { canEdit, tool, prototypeLink, notePlacement, selectedIds, notePermissions, linkedCopyIds } = current.current;
     if (!canEdit || tool !== 'select' || prototypeLink || notePlacement || current.current.selectedMindMapBranchId) return;
-    const selection = stickyResizeSelection();
+    const selection = resizableStickies();
     if (selection) {
-      for (let index = selection.objects.length - 1; index >= 0; index--) {
-        const target = resizeTargetAt(point, selection.objects[index]);
-        if (target) return { ...target, selection };
-      }
+      const { zoom } = viewport.current;
+      const whole = selectionBounds(selection.objects);
+      const padding = groupOutlinePadding / zoom;
+      const frame = { x: whole.x - padding, y: whole.y - padding, w: whole.w + 2 * padding, h: whole.h + 2 * padding };
+      const handle = (Object.keys(oppositeCorner) as Corner[]).find(corner => distance(boxCorner(frame, corner), point) <= (touched.current ? 20 : 10) / zoom);
+      return handle && { object: selection.objects[0], handle, anchor: boxCorner(whole, oppositeCorner[handle]), grip: boxCorner(whole, handle),
+        selection: { ...selection, handle } };
     }
     if (selectedIds.length !== 1) return;
     const object = objectsById.current.get(selectedIds[0]);
@@ -6112,6 +6182,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     const hover = hoverResize.current;
     const target = !space.current && hover && selectedResizeTarget(toWorld(hover.screen, viewport.current), hover.shift);
+    const spaced = !space.current && hover && !target && !zoomKey.current && !laserKey.current ? spacingTargetAt(toWorld(hover.screen, viewport.current)) : undefined;
+    if (hoverSpacing.current?.axis !== spaced?.axis || hoverSpacing.current?.index !== spaced?.index) {
+      hoverSpacing.current = spaced;
+      requestDraw();
+    }
     const turning = hover && rotationGripAt(hover.screen);
     const cursor = laserKey.current && laserKey.current.timer === undefined ? 'crosshair'
       : space.current ? 'grab' : zoomKey.current ? (zoomKey.current.out ? 'zoom-out' : 'zoom-in')
@@ -6119,7 +6194,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       : hover && !target && turning ? rotationCursor(rotationCornerAt(turning, viewport.current, hover.screen) ?? 135)
       : hover && lineEndAt(hover.screen) ? 'grab'
       : target && target.textRevision !== undefined && current.current.textResizeBusy ? 'wait'
-      : target ? resizeTargetCursor(target) : hover && stickyReactionAt(hover.screen) ? 'pointer'
+      : target ? resizeTargetCursor(target) : spaced ? spacingCursor[spaced.axis] : hover && stickyReactionAt(hover.screen) ? 'pointer'
       : hover && overOpenableCell(hover.screen) ? 'text' : toolCursor(current.current);
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
@@ -6715,6 +6790,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       canvas.style.cursor = resizeTargetCursor(resizeTarget);
       return;
     }
+    const spacingTarget = event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey ? spacingTargetAt(start) : undefined;
+    if (spacingTarget) {
+      interaction.current = { kind: 'spacing', ...spacingTarget, start, end: start };
+      canvas.style.cursor = spacingCursor[spacingTarget.axis];
+      event.preventDefault();
+      requestDraw();
+      return;
+    }
     if (event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
       const reaction = stickyReactionAt(screen);
       if (reaction) {
@@ -7035,6 +7118,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const end = anchoredToGrip ? { x: grip.x + dx, y: grip.y + dy } : point;
       action.end = (anchoredToGrip || spacing) && Math.hypot(dx, dy) * viewport.current.zoom <= 3 ? grip
         : spacing ? snapGridPoint(end, spacing) : end;
+    } else if (action.kind === 'spacing') {
+      const pulled = point[action.axis] - action.start[action.axis];
+      const bands = spacingSelection()?.[action.axis];
+      action.end = point;
+      if (bands && (action.gap !== undefined || Math.abs(pulled) * viewport.current.zoom > 3)) action.gap = draggedGap(bands, action.index, pulled);
     } else if (action.kind === 'move') updateMovePosition(action, point, event.shiftKey, event.ctrlKey || event.metaKey);
     else if (action.kind !== 'pan') action.end = point;
     if (action.kind === 'move') updateGridMovePreview(action, event.ctrlKey || event.metaKey);
@@ -7286,16 +7374,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         moveSelection(action.ids, dx, dy, action.frameLayout, nesting, action.observations, !autoParent);
       }
       current.current.onMoveFinished?.();
+    } else if (action.kind === 'spacing') {
+      if (action.gap !== undefined && spacingCurrent(action)) changeSpacing(action.axis, action.gap);
     } else if (action.kind === 'resize') {
       const { selection } = action;
       if (selection) {
-        if (!stickyResizeSelectionCurrent(selection)) return;
-        const delta = resizedStickySelection(action, selection.objects);
-        if (delta.dw === 0 && delta.dh === 0) return;
-        current.current.onOperations?.(selection.objects.map(object => ({ id: crypto.randomUUID(), kind: 'update', objectId: object.id,
-          patch: stickyResizePatch(object, delta), expectedFrameLayout: { ...frameLayoutGuard(object),
-            stickyResize: { w: object.w, h: object.h, observedRevision: selection.observedRevision } } })));
-        current.current.onMoveFinished?.();
+        if (stickyResizeSelectionCurrent(selection) && action.end !== action.grip) resizeStickies(selection, scaledSelection(selection.objects, selection.handle, action.end));
         return;
       }
       const object = objectsById.current.get(action.object.id);
@@ -7415,6 +7499,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
   }
 
+  /** Nouvelle taille de plusieurs post-it, en une seule annulation. */
+  function resizeStickies({ objects, observedRevision }: Omit<StickyResizeSelection, 'handle'>, boxes: ReturnType<typeof scaledSelection>) {
+    const operations = objects.flatMap((object): BoardOperation[] => {
+      const box = boxes.get(object.id)!;
+      const patch = Object.fromEntries(Object.entries(box).filter(([field, value]) => object[field as keyof typeof box] !== value));
+      return box.w === object.w && box.h === object.h ? [] : [{ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
+        expectedFrameLayout: { ...frameLayoutGuard(object), stickyResize: { w: object.w, h: object.h, observedRevision } } }];
+    });
+    if (operations.length !== objects.length) return;
+    current.current.onOperations?.(operations);
+    current.current.onMoveFinished?.();
+  }
+
   function resizeSelectedFromKeyboard(object: BoardObject, scale: number) {
     const { navigationFrame, onOperation } = current.current;
     const frame = navigationFrame ?? activeBoardBounds();
@@ -7519,13 +7616,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if ((increase || decrease) && event.altKey && event.shiftKey && event.ctrlKey !== event.metaKey
       && !event.nativeEvent.isComposing && !event.nativeEvent.getModifierState('AltGraph')) {
       const { linkedCopyIds, notePermissions, tool } = current.current;
-      const object = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
-      if (!canEdit || current.current.keyboardPan === false || notePermissions || tool !== 'select' || !object || !canResizeSelection(object)
-        || (object.type !== 'sticky' && !basicShape(object.type)) || object.groupId || object.rotation || gridAreaParent(object)
-        || linkedCopyIds?.has(object.id) || object.w <= 0 || object.h <= 0 || editing.current || prototypeLink || notePlacement
+      if (!canEdit || current.current.keyboardPan === false || notePermissions || tool !== 'select' || editing.current || prototypeLink || notePlacement
         || space.current || zoomKey.current || activePointer.current !== null || touchGesture.current.navigating) return;
+      const scale = increase ? keyboardResizeScale : 1 / keyboardResizeScale;
+      const stickies = resizableStickies();
+      const object = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
+      if (!stickies && (!object || !canResizeSelection(object) || (object.type !== 'sticky' && !basicShape(object.type)) || object.groupId
+        || object.rotation || gridAreaParent(object) || linkedCopyIds?.has(object.id) || object.w <= 0 || object.h <= 0)) return;
       event.preventDefault();
-      if (!event.repeat) resizeSelectedFromKeyboard(object, increase ? keyboardResizeScale : 1 / keyboardResizeScale);
+      if (event.repeat) return;
+      if (stickies) resizeStickies(stickies, scaledFromMiddle(stickies.objects, scale));
+      else resizeSelectedFromKeyboard(object!, scale);
       return;
     }
     const preset = stickyCreationShortcuts.get(key);
@@ -7686,7 +7787,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.preventDefault();
       space.current = true;
       event.currentTarget.style.cursor = 'grab';
-    } else if (event.key === 'Escape' && interaction.current?.kind === 'move' && interaction.current.toolbar) {
+    } else if (event.key === 'Escape' && (interaction.current?.kind === 'move' && interaction.current.toolbar || interaction.current?.kind === 'spacing')) {
       event.preventDefault();
       event.stopPropagation();
       resetCameraGesture(event.currentTarget);
@@ -8095,6 +8196,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           authorizePreview={textLinkPreview ? () => confirmTextLink(textLinkPreview.link, textLinkPreview.object, textLinkPreview.point) : undefined}
           onClosePreview={textLinkPreview ? () => setTextLinkPreview(null) : undefined}/>}
       </div>}
+      <SpacingSliders gaps={spacingGaps} layer={spacingLayer} change={changeSpacing} leave={() => surface.current?.focus({ preventScroll: true })}/>
       {hasSelectionCorner && <div className="monapp-canvas__selection-corner" ref={setSelectionCorner}>{props.selectionCorner}</div>}
       {props.showShapeDimensions && <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel}
         data-testid="shape-dimensions" aria-hidden="true" hidden/>}
