@@ -542,6 +542,75 @@ test('un lecteur garde une copie de ce qu’il voit, dans sa propre bibliothèqu
   } finally { await context.close(); }
 });
 
+test('une vidéo et une copie liée restent sur leur tableau, et la fenêtre le dit', async ({ page }) => {
+  await registerByApi(page, 'Anne Contenu');
+  const original = note('Original', { x: 0, y: 0 });
+  const sourceBoardId = await boardWith(page, 'Source', [original]);
+  const video = { id: randomUUID(), type: 'video', x: -80, y: 160, w: 160, h: 90, text: 'Entretien', attachmentId: null };
+  const id = await boardWith(page, 'Origine', [note('À garder', { x: -380 }), video]);
+  const { draftScope } = await (await page.request.get(boardPath(id))).json();
+  const linked = await page.request.post(`${boardPath(id)}/synced-copies`, { headers: await headersOf(page),
+    data: { id: randomUUID(), sourceBoardId, sourceObjectId: original.id, draftScope, x: 300, y: 0 } });
+  expect(linked.status(), await linked.text()).toBe(201);
+  expect(await objectsOf(page, id)).toHaveLength(3);
+  const at = await open(page, id);
+
+  await expect(await addAll(page)).toHaveValue('À garder');
+  await expect(naming(page).getByText('2 vidéos ou copies liées de la sélection restent sur ce tableau.', { exact: true })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('« À garder » est dans votre bibliothèque.', { exact: true })).toBeVisible();
+  const [item] = await kept(page);
+  const { scene } = await (await page.request.get(`/api/content-library/${item.id}`, { headers: await headersOf(page) })).json();
+  expect(scene.objects.map(({ type, text }) => [type, text])).toEqual([['sticky', 'À garder']]);
+
+  // Seule, une vidéo n’a rien à enregistrer.
+  await page.keyboard.press('Escape');
+  const place = at(0, 205);
+  await page.mouse.click(place.x, place.y, { button: 'right' });
+  await expect(selectionMenu(page)).toBeVisible();
+  await expect(await contextCommand(selectionMenu(page), 'Bibliothèque de contenu')).toHaveCount(0);
+});
+
+test('la copie réservée au propriétaire retire l’enregistrement, pas la pose', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const member = await context.newPage();
+    await Promise.all([registerByApi(page, 'Anne Contenu'), registerByApi(member, 'Mia Membre')]);
+    const { user } = await (await member.request.get('/api/auth/me')).json();
+    const send = async (from, method, route, data) => {
+      const response = await from.request.fetch(route, { method, headers: await headersOf(from), data });
+      expect(response.ok(), await response.text()).toBe(true);
+      return response.json();
+    };
+    const { organization } = await send(page, 'POST', '/api/organizations', { name: 'Organisation de recette' });
+    const root = `/api/organizations/${organization.id}`;
+    const { space } = await send(page, 'POST', `${root}/spaces`, { name: 'Espace de recette' });
+    const { token } = await send(page, 'POST', `${root}/invites`);
+    await send(member, 'POST', '/api/organization-invites/redeem', { token });
+    await send(page, 'PUT', `/api/spaces/${space.id}/members/${user.id}`, { role: 'editor' });
+    const labels = [{ id: 'team', name: 'Interne', description: '', color: 'teal', guidelineUrl: null, restrictReplication: true }];
+    const { state } = await send(page, 'PUT', `${root}/classification`, { expectedVersion: 0, catalog: { labels, defaultId: 'team' } });
+    await send(page, 'POST', `${root}/classification/publish`, { expectedVersion: state.version });
+    const { board } = await send(page, 'POST', '/api/boards', { name: 'Classé', spaceId: space.id });
+    const own = await createBoardByApi(member, 'Le mien');
+    await keep(member, own, 'Mon contenu', { objects: [note('Apporté')] });
+
+    await join(member, board.id);
+    await openLibrary(member);
+    await tile(member, 'Mon contenu').click();
+    await expect.poll(() => textsOf(member, board.id)).toEqual(['Apporté']);
+    await canvas(member).focus();
+    await member.keyboard.press('Control+a');
+    await member.keyboard.press('Shift+F10');
+    await expect(await contextCommand(selectionMenu(member), 'Bibliothèque de contenu')).toHaveCount(0);
+
+    await join(page, board.id);
+    await expect(await addAll(page)).toHaveValue('Apporté');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('« Apporté » est dans votre bibliothèque.', { exact: true })).toBeVisible();
+  } finally { await context.close(); }
+});
+
 test('images retirées pendant l’atelier : un contenu qui en contient ne se pose pas', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
