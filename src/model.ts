@@ -376,6 +376,7 @@ export interface Snapshot {
   objectActivity?: true;
   imageCropActions?: true;
   pictogramColors?: true;
+  iconLibrary?: true;
   connectorAttachmentActions?: true;
   activityAudience?: boolean;
   audienceQuizRanking?: boolean;

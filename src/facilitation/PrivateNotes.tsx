@@ -12,6 +12,7 @@ import type { PrivateMode } from './use-private-mode';
 import './private-mode.css';
 
 const dragThreshold = 4;
+const copyRefused = 'Le navigateur a refusé la copie. Ouvrez le post-it, puis copiez son texte.';
 const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const;
 type Box = Pick<PrivateNote, 'x' | 'y' | 'w' | 'h'>;
 
@@ -109,6 +110,11 @@ function Note({ note, mode, saved, readOnly, surface }: { note: PrivateNote; mod
     mode.select(keep ? note.id : undefined);
     if (keep) root.current?.focus({ preventScroll: true });
   }
+  async function copyText() {
+    let refused = false;
+    try { await navigator.clipboard.writeText(note.text); } catch { refused = true; }
+    mode.setError(error => refused ? copyRefused : error === copyRefused ? '' : error);
+  }
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.nativeEvent.isComposing) return;
     const command = event.ctrlKey || event.metaKey;
@@ -129,7 +135,7 @@ function Note({ note, mode, saved, readOnly, surface }: { note: PrivateNote; mod
       // Une sélection du tableau ne doit pas partir à la place du texte de la note.
       event.stopPropagation();
       event.preventDefault();
-      void navigator.clipboard?.writeText(note.text).catch(() => undefined);
+      void copyText();
       return;
     }
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); mode.select(undefined); surface()?.focus({ preventScroll: true }); return; }

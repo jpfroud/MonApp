@@ -135,7 +135,8 @@ test('a keyboard command rotates a shape for both roles and preserves it in SVG 
       y: (transform.b * x + transform.d * y + transform.f) * transform.ratio,
     });
     const corner = bodyPoint(shape.x + 23, shape.y + shape.h / 2);
-    await page.mouse.click(frame.x + 20, frame.y + frame.height - 70);
+    // À droite de la barre d’outils, qui descend presque jusque-là.
+    await page.mouse.click(frame.x + 120, frame.y + frame.height - 70);
     const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
     await expect(toolbar).toHaveCount(0);
     await page.mouse.click(frame.x + corner.x, frame.y + corner.y);
