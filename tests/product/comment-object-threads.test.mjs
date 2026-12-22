@@ -120,6 +120,23 @@ test('la place suit la rotation, et une ligne garde son milieu', { timeout: 20_0
   assert.deepEqual(placeOf(comments.get(onLine.id)), at(400, 340));
 });
 
+test('un connecteur garde son fil entre les objets qu’il relie, même déplacés depuis', { timeout: 20_000 }, async t => {
+  const [from, to] = [note({ x: 0, y: 0, w: 100, h: 100 }), note({ x: 400, y: 0, w: 100, h: 100 })];
+  const connector = { id: randomUUID(), type: 'connector', x: 50, y: 50, w: 400, h: 0, fromId: from.id, toId: to.id };
+  const f = await fixture(t, [from, to, connector]);
+  const thread = await f.post(f.owner, 'Sur le lien', { objectId: connector.id });
+  assert.equal((await f.operation({ kind: 'update', objectId: to.id, patch: { x: 400, y: 600 } })).type, 'op');
+  await f.remove(connector.id);
+  assert.deepEqual(placeOf((await f.comments()).get(thread.id)), at(250, 350));
+  await f.restore(connector);
+  assert.deepEqual(placeOf((await f.comments()).get(thread.id)), { objectId: connector.id });
+
+  // L’objet relié part le premier : la ligne se dessine alors avec sa propre extrémité.
+  await f.remove(to.id);
+  await f.remove(connector.id);
+  assert.deepEqual(placeOf((await f.comments()).get(thread.id)), at(250, 50));
+});
+
 test('une suppression refusée ne déplace ni n’annonce aucun fil', { timeout: 20_000 }, async t => {
   const object = note();
   const f = await fixture(t, [object]);

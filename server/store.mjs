@@ -2874,6 +2874,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const commentFollows = createCommentFollows(db, { requireBoard: requireBoardWithSso, transaction });
   objectThreads = createObjectThreads(db, {
+    objectById(boardId, id) {
+      const row = statement.objectById.get(boardId, id);
+      return row && !row.deleted ? JSON.parse(row.payload) : undefined;
+    },
     move(boardId, id, place) {
       const { comment_version, edited_at, deleted_at } = statement.commentById.get(id, boardId);
       statement.setCommentPlace.run(place, id, boardId);

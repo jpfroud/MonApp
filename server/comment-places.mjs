@@ -19,18 +19,26 @@ export function decodeCommentPoint(place) {
   return Math.abs(x) <= pointLimit && Math.abs(y) <= pointLimit ? { x, y } : null;
 }
 
-/** Où un fil reste quand son objet disparaît : le coin de sa pastille, ou le milieu d’une ligne. */
-function departurePoint(object) {
-  if (['line', 'arrow', 'connector'].includes(object.type)) return { x: object.x + object.w / 2, y: object.y + object.h / 2 };
-  const { x, y, w } = rotatedShapeBounds(object);
-  return { x: x + w, y };
+/** Où un fil reste quand son objet disparaît : le coin de sa pastille, ou le milieu d’une ligne entre les objets qu’elle relie. */
+function departurePoint(object, linkedObject) {
+  if (!['line', 'arrow', 'connector'].includes(object.type)) {
+    const { x, y, w } = rotatedShapeBounds(object);
+    return { x: x + w, y };
+  }
+  const [start = { x: 0, y: 0 }, end = { x: object.w, y: object.h }] = object.points ?? [];
+  const [from, to] = [[object.fromId, start], [object.toId, end]].map(([id, point]) => {
+    const linked = id ? linkedObject(id) : undefined;
+    return linked ? { x: linked.x + linked.w / 2, y: linked.y + linked.h / 2 } : { x: object.x + point.x, y: object.y + point.y };
+  });
+  return { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
 }
 
 /**
  * Fils d’un objet supprimé. Ils gardent sa place, suivie de son identifiant : si la suppression est annulée,
- * ils retrouvent l’objet. `move` écrit la nouvelle place d’un commentaire, `publish` part après la transaction.
+ * ils retrouvent l’objet. `objectById` lit un objet présent, `move` écrit la nouvelle place d’un commentaire,
+ * `publish` part après la transaction.
  */
-export function createObjectThreads(db, { move, publish }) {
+export function createObjectThreads(db, { objectById, move, publish }) {
   const commentPlaces = db.prepare('SELECT id, object_id AS place FROM comments WHERE board_id = ? AND object_id IS NOT NULL');
   const boards = new Map();
   const moved = new Map();
@@ -68,7 +76,9 @@ export function createObjectThreads(db, { move, publish }) {
     },
     leave(boardId, object) {
       const { attached, left } = threadsOf(boardId);
-      if (attached.has(object.id)) transfer(boardId, object.id, attached, left, `${encodeCommentPoint(departurePoint(object))}:${object.id}`);
+      if (!attached.has(object.id)) return;
+      const point = departurePoint(object, id => objectById(boardId, id));
+      transfer(boardId, object.id, attached, left, `${encodeCommentPoint(point)}:${object.id}`);
     },
     rejoin(boardId, objectId) {
       const { attached, left } = threadsOf(boardId);
