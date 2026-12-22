@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import {
+  areaMemberLimit, areaScene, areaUpdates, createArea, frameContentSelection, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag,
+} from '../../src/frame-layout.ts';
+
+const area = (id, x, y, w, h, fields = {}) => ({ id, type: 'frame', x, y, w, h, ...fields });
+const note = (id, x, y, fields = {}) => ({ id, type: 'sticky', x, y, w: 100, h: 100, ...fields });
+const link = (id, fromId, toId, fields = {}) => ({ id, type: 'connector', x: 0, y: 0, w: 10, h: 10, fromId, toId, ...fields });
+const drag = (objects, ids, options) => {
+  const prepared = prepareAreaDrag(areaScene(objects, options), ids);
+  assert.equal(prepared.ok, true, prepared.error?.message);
+  return prepared.drag;
+};
+const moved = result => result.objects.map(object => object.id).sort();
+const parents = drop => Object.fromEntries([...drop.parents].sort(([a], [b]) => a < b ? -1 : 1));
+const apply = (objects, operations) => objects.map(object => {
+  const operation = operations.find(item => item.objectId === object.id);
+  return operation ? { ...object, ...operation.patch } : object;
+});
+
+test('an area carries its content, nested areas and the free objects already on it', () => {
+  const objects = [area('zone', 0, 0, 1000, 800), area('nested', 400, 40, 500, 500, { frameParentId: 'zone' }),
+    note('inside', 20, 20, { frameParentId: 'zone' }), note('loose', 200, 200), note('deep', 450, 100), note('outside', 950, 100),
+    area('free', 20, 600, 300, 150), note('in-free', 40, 620)];
+  const gesture = drag(objects, ['zone']);
+  assert.deepEqual(moved(gesture), ['deep', 'free', 'in-free', 'inside', 'loose', 'nested', 'zone']);
+  assert.deepEqual(parents(resolveAreaDrag(gesture, 5000, 0)), { deep: 'nested', free: 'zone', 'in-free': 'free', loose: 'zone' });
+  assert.deepEqual(parents(resolveAreaDrag(gesture, 5000, 0, true)), {}, 'Ctrl keeps every current area');
+});
+
+test('a dropped selection enters the smallest open area and leaves it when it comes out', () => {
+  const objects = [area('zone', 0, 0, 1000, 1000), area('small', 100, 100, 400, 400, { frameParentId: 'zone' }), area('locked', 600, 600, 300, 300, { locked: true }),
+    area('grid', 600, 0, 300, 300, { gridArea: { noteIds: [] } }), note('a', 2000, 120), note('turned', 2200, 120, { rotation: 45, rotationActive: true })];
+  const gesture = drag(objects, ['a', 'turned']);
+  const drop = resolveAreaDrag(gesture, -1850, 100);
+  assert.deepEqual(parents(drop), { a: 'small', turned: 'small' });
+  assert.deepEqual([...drop.targetIds], ['small']);
+  assert.deepEqual(parents(resolveAreaDrag(gesture, -1890, 100)), { a: 'small', turned: 'small' });
+  assert.deepEqual(parents(resolveAreaDrag(gesture, -1990, 100)), { a: 'zone', turned: 'small' }, 'a note must be entirely inside');
+  // La même note tournée dépasse là où elle tiendrait droite.
+  const single = drag(objects, ['turned']);
+  assert.deepEqual(parents(resolveAreaDrag(single, -2095, 100)), { turned: 'zone' });
+  assert.deepEqual(parents(resolveAreaDrag(gesture, -1350, 530)), { a: 'zone', turned: 'zone' }, 'a locked area takes nothing');
+  assert.deepEqual(parents(resolveAreaDrag(gesture, -1350, -70)), { a: 'zone', turned: 'zone' }, 'a grid is filled by its own command');
+  const inside = objects.map(object => object.id === 'a' ? { ...object, x: 120, frameParentId: 'small' } : object);
+  assert.deepEqual(parents(resolveAreaDrag(drag(inside, ['a']), 5000, 0)), { a: null });
+  assert.deepEqual(parents(resolveAreaDrag(drag(inside, ['a']), 20, 0)), {});
+});
+
+test('a mixed selection of an area and notes is dropped in one gesture', () => {
+  const objects = [area('host', 0, 0, 2000, 2000), area('zone', 3000, 0, 400, 400), note('inside', 3020, 20, { frameParentId: 'zone' }), note('next', 3500, 0)];
+  const gesture = drag(objects, ['zone', 'next']);
+  assert.deepEqual(moved(gesture), ['inside', 'next', 'zone']);
+  assert.deepEqual(parents(resolveAreaDrag(gesture, -2900, 100)), { next: 'host', zone: 'host' });
+});
+
+test('a moved area picks up what it covers, except what a smaller area already holds', () => {
+  const objects = [area('zone', 0, 0, 600, 600), area('other', 2000, 0, 300, 300), note('held', 2020, 20, { frameParentId: 'other' }),
+    note('met', 2400, 50), note('across', 2550, 50), note('locked', 2400, 300, { locked: true }), area('fixed', 2320, 420, 120, 120, { locked: true })];
+  const gesture = drag(objects, ['zone']);
+  const drop = resolveAreaDrag(gesture, 1980, -10);
+  assert.deepEqual(parents(drop), { met: 'zone', other: 'zone' });
+  assert.deepEqual([...drop.takenIds].sort(), ['met', 'other']);
+  const smaller = [area('zone', 0, 0, 600, 600), area('open', 2000, 0, 5000, 5000), note('member', 2100, 100, { frameParentId: 'open' }), note('free', 2300, 100)];
+  assert.deepEqual(parents(resolveAreaDrag(drag(smaller, ['zone']), 2010, 10)), { free: 'zone', member: 'zone', zone: 'open' },
+    'an area dropped inside another takes the notes it covers there');
+});
+
+test('a group enters whole or stays out, and follows the area it shares', () => {
+  const group = { groupId: 'g' };
+  const objects = [area('zone', 0, 0, 400, 400), note('a', 20, 20, group), note('b', 350, 20, group), note('c', 1000, 0, { groupId: 'h' }),
+    note('d', 1200, 0, { groupId: 'h' }), link('line', 'c', 'd', { groupId: 'h' })];
+  assert.deepEqual(moved(drag(objects, ['zone'])), ['zone'], 'half a group stays on the board');
+  const gesture = drag(objects, ['c']);
+  assert.deepEqual(moved(gesture), ['c', 'd', 'line']);
+  assert.deepEqual(parents(resolveAreaDrag(gesture, -950, 50)), { c: 'zone', d: 'zone' }, 'the tied line follows without an area');
+  assert.deepEqual(parents(resolveAreaDrag(gesture, -850, 50)), {});
+  const shared = objects.map(object => object.id === 'a' ? { ...object, frameParentId: 'zone' } : object);
+  const carried = drag(shared, ['zone']);
+  assert.deepEqual(moved(carried), ['a', 'b', 'zone']);
+  assert.deepEqual(parents(resolveAreaDrag(carried, 100, 0)), {}, 'a group shared with the outside keeps its areas');
+});
+
+test('locks keep free objects in place and block the content of an area', () => {
+  const free = [area('zone', 0, 0, 400, 400), note('locked', 20, 20, { locked: true }), note('a', 200, 200)];
+  assert.deepEqual(moved(drag(free, ['zone', 'locked'])), ['a', 'zone']);
+  const member = free.map(object => object.id === 'locked' ? { ...object, frameParentId: 'zone' } : object);
+  assert.equal(prepareAreaDrag(areaScene(member), ['zone']).error.code, 'frame_layout_locked');
+  assert.equal(prepareAreaDrag(areaScene(free), ['locked']).error.code, 'frame_layout_locked');
+  assert.equal(prepareAreaDrag(areaScene(free), ['unknown']).error.code, 'frame_layout_changed');
+  const sealed = [area('zone', 0, 0, 400, 400, { locked: true }), note('a', 20, 20, { frameParentId: 'zone' })];
+  assert.deepEqual(parents(resolveAreaDrag(drag(sealed, ['a']), 50, 50)), {}, 'moving inside a locked area keeps it');
+  assert.deepEqual(parents(resolveAreaDrag(drag(sealed, ['a']), 900, 50)), { a: null });
+});
+
+test('tied lines, mind map nodes and linked copies never take an area', () => {
+  const objects = [area('zone', 0, 0, 800, 800), note('a', 20, 20), note('b', 220, 20), link('tied', 'a', 'b'), link('half', 'a', undefined, { x: 300, y: 300 }),
+    { ...note('node', 400, 400), type: 'rect', mindMapParentId: null }, note('copy', 500, 500)];
+  const gesture = drag(objects, ['zone'], { fixed: object => object.id === 'copy' });
+  assert.deepEqual(moved(gesture), ['a', 'b', 'half', 'zone']);
+  assert.deepEqual(frameContentSelection([area('zone', 0, 0, 800, 800), note('a', 0, 0, { frameParentId: 'zone' }), note('b', 0, 0, { frameParentId: 'zone' }),
+    note('c', 0, 0), link('tied', 'a', 'b'), link('away', 'a', 'c')], ['zone']).map(object => object.id), ['zone', 'a', 'b', 'tied']);
+});
+
+test('resizing an area takes what it covers and releases what comes out to the area above', () => {
+  const objects = [area('host', -1000, -1000, 5000, 5000), area('zone', 0, 0, 400, 400, { frameParentId: 'host' }), note('stay', 20, 20, { frameParentId: 'zone' }),
+    note('out', 280, 20, { frameParentId: 'zone' }), note('spill', 350, 350, { frameParentId: 'zone' }), note('near', 20, 500, { frameParentId: 'host' }), note('free', 200, 500)];
+  const scene = areaScene(objects);
+  const [, zone] = objects;
+  assert.deepEqual(parents(resizeArea(scene, zone, { x: 0, y: 0, w: 300, h: 700 })), { free: 'zone', near: 'zone', out: 'host' });
+  assert.deepEqual(parents(resizeArea(scene, zone, { x: 0, y: 0, w: 410, h: 410 })), {}, 'an object that already crossed the edge does not change');
+  assert.deepEqual(parents(resizeArea(scene, objects[0], { x: -1000, y: -1000, w: 6000, h: 6000 })), { free: 'host' });
+  assert.deepEqual(parents(resizeArea(scene, zone, { x: -2000, y: -2000, w: 9000, h: 9000 })), {}, 'an area never takes the area that holds it, which stays the smallest around its objects');
+});
+
+test('a new area takes what it surrounds and joins the area around it', () => {
+  const objects = [area('host', 0, 0, 2000, 2000), note('member', 100, 100, { frameParentId: 'host' }), note('loose', 300, 100), note('beside', 900, 100)];
+  const created = createArea(areaScene(objects), area('new', 50, 50, 600, 400));
+  assert.equal(created.parentId, 'host');
+  assert.deepEqual(parents(created), { loose: 'new', member: 'new' });
+  assert.equal(createArea(areaScene(objects), area('wide', -50, -50, 4000, 4000)).parentId, null);
+  assert.deepEqual(parents(createArea(areaScene(objects), area('wide', -50, -50, 4000, 4000))), { beside: 'host', host: 'wide', loose: 'host' });
+  const fresh = [note('fresh', 50, 50), note('edge', 1950, 50), link('tied', 'member', 'loose'), note('held', 60, 60, { frameParentId: 'other' }),
+    note('pair', 60, 60, { groupId: 'g' }), note('mate', 1950, 60, { groupId: 'g' })];
+  assert.deepEqual(joinAreas(areaScene([...objects, ...fresh]), fresh).map(object => object.frameParentId), ['host', undefined, undefined, 'other', undefined, undefined]);
+});
+
+test('an area stops at 600 objects and says so', () => {
+  const crowd = Array.from({ length: areaMemberLimit }, (_, index) => note(`n${index}`, 20 + index % 30 * 120, 20 + Math.floor(index / 30) * 120));
+  const created = createArea(areaScene(crowd), area('zone', 0, 0, 4000, 4000));
+  assert.equal(created.parents.size, areaMemberLimit - 1);
+  assert.equal(created.crowded, true);
+  const full = [area('zone', 0, 0, 4000, 4000), ...crowd.map((object, index) => index ? { ...object, frameParentId: 'zone' } : object), note('next', 5000, 0)];
+  assert.equal(drag(full, ['zone']).objects.length, areaMemberLimit);
+  const drop = resolveAreaDrag(drag(full, ['next']), -4000, 20);
+  assert.deepEqual([drop.parents.size, drop.crowded], [0, true]);
+  const over = [...full, note('extra', 3000, 3000, { frameParentId: 'zone' })];
+  assert.match(prepareAreaDrag(areaScene(over), ['zone']).error.message, /600/);
+});
+
+test('an area gesture frees places first, and deleting an area alone keeps its content', () => {
+  const objects = [area('host', 0, 0, 3000, 3000), area('zone', 0, 0, 900, 900, { frameParentId: 'host' }), area('deep', 10, 10, 500, 500, { frameParentId: 'zone' }),
+    note('a', 20, 20, { frameParentId: 'deep' }), note('b', 700, 700, { frameParentId: 'zone' })];
+  const byId = new Map(objects.map(object => [object.id, object]));
+  const updates = areaUpdates(byId, new Map([['a', 'zone'], ['b', null]]), new Map([['a', { x: 60, y: 60 }], ['zone', { x: 1, y: 1 }]]));
+  assert.deepEqual(updates.operations.map(operation => operation.objectId), ['b', 'zone', 'a']);
+  assert.deepEqual(updates.operations[2], { kind: 'update', objectId: 'a', patch: { x: 60, y: 60, frameParentId: 'zone' }, expectedFrameLayout: { x: 20, y: 20, parentId: 'deep' } });
+  assert.equal(areaUpdates(byId, new Map(), new Map([['a', { x: 2e8, y: 0 }]])).error.code, 'frame_layout_coordinates');
+
+  const alone = releaseAreas(objects, new Set(['zone']));
+  assert.deepEqual(apply(objects, alone.operations).slice(2).map(object => object.frameParentId), ['host', 'deep', 'host']);
+  const chain = releaseAreas(objects, new Set(['zone', 'deep']));
+  assert.deepEqual(apply(objects, chain.operations).slice(3).map(object => object.frameParentId), ['host', 'host']);
+  assert.equal(releaseAreas(objects.map(object => object.id === 'b' ? { ...object, locked: true } : object), new Set(['zone'])).error.code, 'frame_layout_locked');
+});
+
+test('previewing the move of a full area stays well under one frame', () => {
+  const objects = [area('zone', 0, 0, 4000, 4000)];
+  for (let index = 0; index < 599; index += 1) objects.push(note(`in${index}`, 20 + index % 30 * 120, 20 + Math.floor(index / 30) * 120, { frameParentId: 'zone' }));
+  for (let index = 0; index < 4000; index += 1) objects.push(note(`out${index}`, 9000 + index % 80 * 120, Math.floor(index / 80) * 120));
+  const gesture = drag(objects, ['zone']);
+  const start = performance.now();
+  for (let step = 0; step < 20; step += 1) resolveAreaDrag(gesture, 5200 + step, 0);
+  assert.ok((performance.now() - start) / 20 < 16, 'one preview fits in one frame');
+});

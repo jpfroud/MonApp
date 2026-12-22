@@ -5445,7 +5445,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const time = revisionTime();
       let fieldChanges;
       let notificationRecipients;
-      const restoredFrameParents = gridIds && richCopy.deletions ? new Set() : undefined;
+      const restoredFrameParents = richCopy?.deletions ? new Set() : undefined;
       const cutExpiry = cutScopeHash ? Date.parse(time) + deletedObjectRecoveryWindowMs : undefined;
       const areaMembers = areaBatch ? new Map() : undefined;
       const writeBatch = () => operations.map((operation, index) => {
@@ -5481,7 +5481,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return revision;
       });
       // Restoring ordinary objects from the same undo also requires a permit so no item can be recovered separately.
-      const permittedIds = gridIds && (restoredFrameParents ? operations.map(({ object }) => object.id) : gridIds);
+      const permittedIds = gridIds && (richCopy.deletions ? operations.map(({ object }) => object.id) : gridIds);
       const revisions = permittedIds ? gridAreas.withPermits(boardId, permittedIds, writeBatch) : writeBatch();
       if (richCopy?.expected && (richCopy.expected.requireRecovery || gridIds)) {
         const cutoff = deletedObjects.now();

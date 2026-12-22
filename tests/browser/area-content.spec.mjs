@@ -1,0 +1,270 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+
+const view = { x: 0, y: 0, zoom: 0.5 };
+const item = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });
+const area = (text, x, y, w, h, fields) => item('frame', text, x, y, w, h, fields);
+const note = (text, x, y, fields) => item('sticky', text, x, y, 100, 100, fields);
+
+async function importBoard(page, objects) {
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Zones et contenu', objects } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: view })).status()).toBe(200);
+  return board.id;
+}
+
+async function open(page, board) {
+  await page.goto(`/?board=${board}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await page.waitForTimeout(500);
+  return page.getByTestId('board-canvas');
+}
+
+async function start(page, objects) {
+  await registerByApi(page, 'Camille');
+  const board = await importBoard(page, objects);
+  return { board, canvas: await open(page, board) };
+}
+
+async function layout(page, board) {
+  const response = await page.request.get(`/api/boards/${board}`);
+  const { objects } = await response.json();
+  const names = new Map(objects.map(object => [object.id, object.text]));
+  return Object.fromEntries(objects.map(object => [object.text, [Math.round(object.x), Math.round(object.y), names.get(object.frameParentId) ?? null]]));
+}
+
+const expectLayout = (page, board, expected) => expect.poll(async () => {
+  const all = await layout(page, board);
+  return Object.fromEntries(Object.keys(expected).map(name => [name, all[name]]));
+}).toEqual(expected);
+
+async function pointer(page, canvas) {
+  const box = await canvas.boundingBox();
+  const at = ({ x, y }) => [box.x + box.width / 2 + (x - view.x) * view.zoom, box.y + box.height / 2 + (y - view.y) * view.zoom];
+  return {
+    at,
+    click: (point, options) => page.mouse.click(...at(point), options),
+    async press(from, to) {
+      await page.mouse.move(...at(from));
+      await page.mouse.down();
+      await page.mouse.move(...at(to), { steps: 8 });
+    },
+    async drag(from, to) {
+      await this.press(from, to);
+      await page.mouse.up();
+    },
+  };
+}
+
+/** Un geste de zone attend l’accusé du serveur : l’annulation n’est offerte qu’ensuite. */
+const history = { undo: 'Annuler (Ctrl+Z)', redo: 'Rétablir (Ctrl+Maj+Z)' };
+async function step(page, name, shortcut, reverse) {
+  await expect(page.getByRole('button', { name, exact: true })).toBeEnabled();
+  await page.evaluate(() => new Promise(done => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+  await page.keyboard.press(shortcut);
+  await expect(page.getByRole('button', { name: reverse, exact: true })).toBeEnabled();
+}
+const undo = page => step(page, history.undo, 'Control+z', history.redo);
+const redo = page => step(page, history.redo, 'Control+Shift+z', history.undo);
+
+/** Couleur du canevas à cet endroit, telle que l’écran la montre. */
+async function pixel(page, [x, y]) {
+  const shot = await page.screenshot({ clip: { x: Math.round(x), y: Math.round(y), width: 1, height: 1 } });
+  return page.evaluate(async bytes => {
+    const image = await createImageBitmap(new Blob([new Uint8Array(bytes)], { type: 'image/png' }));
+    const context = new OffscreenCanvas(1, 1).getContext('2d');
+    context.drawImage(image, 0, 0);
+    return [...context.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+  }, [...shot]);
+}
+
+test('une zone déplacée emporte son contenu, prend ce qu’elle couvre et le rend en une seule annulation', async ({ page, browser, baseURL }) => {
+  const zone = area('Zone', -900, -500, 600, 400);
+  const { board, canvas } = await start(page, [zone, area('Imbriquée', -640, -460, 300, 300, { frameParentId: zone.id }),
+    note('Dedans', -860, -440, { frameParentId: zone.id }), note('Libre', -860, -260), note('Couverte', 300, -300), note('Ailleurs', 700, 300)]);
+  const context = await browser.newContext({ baseURL, locale: 'fr-FR' });
+  try {
+    const watcher = await context.newPage();
+    const email = await registerByApi(watcher, 'Alix');
+    await grantByApi(page, board, email, 'viewer');
+    const batches = [];
+    watcher.on('websocket', socket => socket.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'op' || message.type === 'ops') batches.push(message.type === 'ops' ? message.operations.length : 1);
+    }));
+    await open(watcher, board);
+    const mouse = await pointer(page, canvas);
+    const before = await layout(page, board);
+    await mouse.drag({ x: -700, y: -140 }, { x: 300, y: -140 });
+    const after = { Zone: [100, -500, null], Imbriquée: [360, -460, 'Zone'], Dedans: [140, -440, 'Zone'], Libre: [140, -260, 'Zone'],
+      Couverte: [300, -300, 'Zone'], Ailleurs: [700, 300, null] };
+    await expectLayout(page, board, after);
+    await expect.poll(() => batches).toEqual([5]);
+    await undo(page);
+    await expectLayout(page, board, before);
+    await redo(page);
+    await expectLayout(page, board, after);
+    await expect.poll(() => batches).toEqual([5, 5, 5]);
+  } finally { await context.close(); }
+});
+
+test('un objet déposé dans une zone y entre, seul, tourné, en groupe ou avec une autre zone, puis en ressort', async ({ page }) => {
+  const group = randomUUID();
+  const { board, canvas } = await start(page, [area('Zone', -100, -500, 1000, 900), item('rect', 'Tournée', -700, -400, 100, 60, { shape: 'rectangle', rotation: 30, rotationActive: true }),
+    note('Groupe A', -800, 0, { groupId: group }), note('Groupe B', -650, 0, { groupId: group }), area('Petite', -800, 200, 200, 200), note('Voisine', -560, 200)]);
+  const mouse = await pointer(page, canvas);
+  await mouse.drag({ x: -650, y: -370 }, { x: 50, y: -370 });
+  await expectLayout(page, board, { Tournée: [0, -400, 'Zone'] });
+  await mouse.drag({ x: -750, y: 50 }, { x: 100, y: 50 });
+  await expectLayout(page, board, { 'Groupe A': [50, 0, 'Zone'], 'Groupe B': [200, 0, 'Zone'] });
+  await mouse.drag({ x: 100, y: 50 }, { x: -90, y: 50 });
+  await expectLayout(page, board, { 'Groupe A': [-140, 0, null], 'Groupe B': [10, 0, null] });
+  await undo(page);
+  await expectLayout(page, board, { 'Groupe A': [50, 0, 'Zone'], 'Groupe B': [200, 0, 'Zone'] });
+
+  await mouse.click({ x: -700, y: 350 });
+  await page.keyboard.down('Shift');
+  await mouse.click({ x: -510, y: 250 });
+  await page.keyboard.up('Shift');
+  await mouse.drag({ x: -510, y: 250 }, { x: 390, y: 200 });
+  await expectLayout(page, board, { Petite: [100, 150, 'Zone'], Voisine: [340, 150, 'Zone'] });
+  await undo(page);
+  await expectLayout(page, board, { Petite: [-800, 200, null], Voisine: [-560, 200, null] });
+});
+
+test('une zone tracée ou agrandie prend les objets qu’elle entoure, et chaque geste s’annule d’un coup', async ({ page }) => {
+  const { board, canvas } = await start(page, [note('A', -600, -300), note('B', -400, -300), note('C', 100, -300), note('Verrouillée', -500, -150, { locked: true })]);
+  const mouse = await pointer(page, canvas);
+  await canvas.focus();
+  await page.keyboard.press('f');
+  await mouse.drag({ x: -700, y: -400 }, { x: -100, y: 0 });
+  await expect.poll(async () => Object.keys(await layout(page, board)).length).toBe(5);
+  const title = Object.keys(await layout(page, board)).find(name => !['A', 'B', 'C', 'Verrouillée'].includes(name));
+  await expectLayout(page, board, { A: [-600, -300, title], B: [-400, -300, title], C: [100, -300, null], Verrouillée: [-500, -150, null] });
+  await undo(page);
+  await expect.poll(async () => Object.keys(await layout(page, board)).length).toBe(4);
+  await expectLayout(page, board, { A: [-600, -300, null], B: [-400, -300, null] });
+  await redo(page);
+  await expectLayout(page, board, { A: [-600, -300, title], B: [-400, -300, title] });
+
+  await mouse.click({ x: -200, y: -50 });
+  await mouse.drag({ x: -100, y: 0 }, { x: 300, y: 0 });
+  await expectLayout(page, board, { C: [100, -300, title] });
+  await undo(page);
+  await expectLayout(page, board, { C: [100, -300, null] });
+});
+
+test('la zone de destination et les objets pris bleuissent pendant le geste, et la barre s’estompe', async ({ page }) => {
+  const { canvas } = await start(page, [area('Zone', -100, -400, 700, 700), note('A', -600, -200)]);
+  const mouse = await pointer(page, canvas);
+  await mouse.click({ x: -550, y: -150 });
+  const bar = page.locator('.monapp-canvas__selection-toolbar');
+  await expect(bar).toHaveCSS('opacity', '1');
+  const free = await pixel(page, mouse.at({ x: -585, y: -110 }));
+  await mouse.press({ x: -550, y: -150 }, { x: -80, y: -150 });
+  expect(await pixel(page, mouse.at({ x: -115, y: -110 })), 'une note qui dépasse garde sa couleur').toEqual(free);
+  await page.mouse.move(...mouse.at({ x: 200, y: -150 }), { steps: 4 });
+  await expect(bar).toHaveCSS('opacity', '0.25');
+  const taken = await pixel(page, mouse.at({ x: 165, y: -110 }));
+  expect(taken[2]).toBeGreaterThan(free[2] + 20);
+  expect(taken[0]).toBeLessThan(free[0]);
+  const [red, , blue] = await pixel(page, mouse.at({ x: 250, y: 300 }));
+  expect(blue - red, 'le bord de la zone est bleu').toBeGreaterThan(100);
+  await page.mouse.up();
+  await expect(bar).toHaveCSS('opacity', '1');
+});
+
+test('supprimer une zone pleine demande quoi faire de son contenu', async ({ page }) => {
+  const zone = area('Idées', -500, -300, 600, 400);
+  const inner = area('Tri', -450, -250, 300, 300, { frameParentId: zone.id });
+  const { board, canvas } = await start(page, [zone, inner, note('A', -400, -200, { frameParentId: inner.id }), note('B', -100, -200, { frameParentId: zone.id }), area('Vide', 300, -300, 300, 300)]);
+  const mouse = await pointer(page, canvas);
+  const count = async () => Object.keys(await layout(page, board)).length;
+  const dialog = page.getByRole('dialog', { name: 'Supprimer la zone « Idées » ?' });
+  const remove = async choice => {
+    await mouse.click({ x: 0, y: 60 });
+    await page.keyboard.press('Delete');
+    await expect(dialog.locator('.dialog-actions').getByRole('button')).toHaveText(['Zone seule', 'Annuler', 'Zone et son contenu']);
+    await dialog.getByRole('button', { name: choice, exact: true }).click();
+    await expect(dialog).toBeHidden();
+  };
+  await remove('Annuler');
+  expect(await count()).toBe(5);
+  await remove('Zone seule');
+  await expectLayout(page, board, { Idées: undefined, Tri: [-450, -250, null], A: [-400, -200, 'Tri'], B: [-100, -200, null] });
+  await undo(page);
+  await expectLayout(page, board, { Idées: [-500, -300, null], Tri: [-450, -250, 'Idées'], B: [-100, -200, 'Idées'] });
+  await remove('Zone et son contenu');
+  await expect.poll(count).toBe(1);
+  await undo(page);
+  await expectLayout(page, board, { Idées: [-500, -300, null], Tri: [-450, -250, 'Idées'], A: [-400, -200, 'Tri'], B: [-100, -200, 'Idées'] });
+
+  await mouse.click({ x: 450, y: -50 });
+  await page.keyboard.press('Delete');
+  await expect.poll(count).toBe(4);
+  await expect(page.getByRole('dialog')).toBeHidden();
+});
+
+test('les objets d’une zone s’alignent, et ceux qu’on y crée lui appartiennent', async ({ page }) => {
+  const zone = area('Zone', -600, -400, 900, 700);
+  const { board, canvas } = await start(page, [zone, note('A', -500, -300, { frameParentId: zone.id }), note('B', -300, -250, { frameParentId: zone.id })]);
+  const mouse = await pointer(page, canvas);
+  await mouse.click({ x: -450, y: -250 });
+  await page.keyboard.down('Shift');
+  await mouse.click({ x: -250, y: -200 });
+  await page.keyboard.up('Shift');
+  await page.getByRole('button', { name: 'Aligner la sélection', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Aligner en haut', exact: true }).click();
+  await expectLayout(page, board, { A: [-500, -300, 'Zone'], B: [-300, -300, 'Zone'] });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('n');
+  await mouse.click({ x: 0, y: 0 });
+  await page.keyboard.type('Nouvelle');
+  await mouse.click({ x: 700, y: 400 });
+  await expect.poll(async () => (await layout(page, board)).Nouvelle?.[2]).toBe('Zone');
+});
+
+test('sans lot de zone sur le serveur, les gestes gardent leur comportement précédent', async ({ page }) => {
+  await page.routeWebSocket(/\/live/u, socket => {
+    const server = socket.connectToServer();
+    server.onMessage(message => {
+      const data = JSON.parse(String(message));
+      if (data.type === 'snapshot') delete data.areaBatches;
+      socket.send(JSON.stringify(data));
+    });
+  });
+  const zone = area('Zone', -600, -300, 500, 400);
+  const { board, canvas } = await start(page, [zone, note('Dedans', -560, -260, { frameParentId: zone.id }), note('Libre', -400, -260)]);
+  const mouse = await pointer(page, canvas);
+  await mouse.drag({ x: -200, y: 60 }, { x: 400, y: 60 });
+  await expectLayout(page, board, { Zone: [0, -300, null], Dedans: [40, -260, 'Zone'], Libre: [-400, -260, null] });
+  await mouse.click({ x: 400, y: 60 });
+  await page.keyboard.press('Delete');
+  await expect(page.getByText('Sortez le contenu de la zone avant de la supprimer.')).toBeVisible();
+});
+
+test('une zone de 600 objets se déplace sans saccade', async ({ page }) => {
+  const zone = area('Zone', -700, -400, 1000, 800);
+  const { board, canvas } = await start(page, [zone, ...Array.from({ length: 599 }, (_, index) =>
+    item('sticky', `N${index}`, -690 + index % 40 * 24, -350 + Math.floor(index / 40) * 45, 20, 20, { frameParentId: zone.id }))]);
+  const mouse = await pointer(page, canvas);
+  await mouse.press({ x: 280, y: 380 }, { x: 300, y: 380 });
+  const steps = await page.evaluate(() => {
+    const gaps = [];
+    let last = performance.now();
+    globalThis.areaFrames = gaps;
+    const tick = now => { gaps.push(now - last); last = now; requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    return gaps.length;
+  });
+  expect(steps).toBe(0);
+  await page.mouse.move(...mouse.at({ x: 700, y: 480 }), { steps: 60 });
+  const gaps = await page.evaluate(() => globalThis.areaFrames.slice(1).sort((a, b) => a - b));
+  test.info().annotations.push({ type: 'images', description: `médiane ${gaps[Math.floor(gaps.length / 2)]?.toFixed(1)} ms, 95 % ${gaps[Math.floor(gaps.length * .95)]?.toFixed(1)} ms` });
+  console.log(test.info().annotations.at(-1).description);
+  expect(gaps[Math.floor(gaps.length * .95)]).toBeLessThan(100);
+  await page.mouse.up();
+  await expect.poll(async () => (await layout(page, board)).N598).toEqual([-690 + 38 * 24 + 420, -350 + 14 * 45 + 100, 'Zone']);
+});

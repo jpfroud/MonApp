@@ -175,7 +175,7 @@ function textContrast(object: BoardObject, appearance: typeof boardBackgrounds[B
 
 export function inspectBoardAccessibility(objects: readonly BoardObject[], background: BoardBackground, grid: GridStyle): BoardAccessibilityReport {
   const report: BoardAccessibilityReport = { findings: [], objects: objects.length, measuredText: 0, unmeasuredText: 0 };
-  const ordered = [...objects].sort(orderObjects);
+  const ordered = orderObjects(objects);
   const isCovered = overlapIndex(ordered);
   const hasMindMap = ordered.some(object => object.mindMapParentId != null);
   const appearance = boardBackgrounds[background];

@@ -3,7 +3,7 @@ import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor } from '../server/text-background.mjs';
-import { textBackgroundInk, textStyle } from './canvas-object-style.ts';
+import { orderObjects, textBackgroundInk, textStyle } from './canvas-object-style.ts';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
@@ -454,7 +454,7 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
   };
   const index = new Map(referenceScene.map(object => [object.id, object]));
   const branches = deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }));
-  const ordered = [...objects, ...branches].sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame') || (a.layer ?? 0) - (b.layer ?? 0));
+  const ordered = orderObjects([...objects, ...branches]);
   if (fonts) definitions.push(bounded(fonts));
   const content = ordered.map(object => {
     const angle = shapeRotationDegrees(object);

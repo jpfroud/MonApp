@@ -500,6 +500,35 @@ test('a restorable cut rolls back if retention evicts part of its preimages', as
   assert.deepEqual((await f.archive()).objects, []);
 });
 
+test('an area removed with its content comes back with it in one batch, and never into another generation', async t => {
+  const f = await fixture(t);
+  const owner = await f.connect(f.owner, full, true);
+  const outer = { id: 'zone', type: 'frame', text: 'Zone', x: 0, y: 0, w: 800, h: 600 };
+  const inner = { id: 'zone-interne', type: 'frame', text: 'Tri', x: 0, y: 0, w: 400, h: 400, frameParentId: outer.id };
+  const member = { ...note, frameParentId: inner.id };
+  const start = create([outer, inner, member], textFormats);
+  send(owner, start);
+  await published(owner, start);
+  const before = await f.archive();
+  const packet = remove({ ...before, objects: before.objects.toReversed() });
+  const cut = { ...packet, expectedScene: { ...packet.expectedScene, requireRecovery: true } };
+  send(owner, cut);
+  const removed = await published(owner, cut);
+  assert.deepEqual((await f.archive()).objects, []);
+  const deletions = cut.operations.map(({ objectId }, index) => ({ objectId, revision: removed - 2 + index })).toReversed();
+
+  const orphan = create([inner, member], textFormats, deletions.slice(1));
+  send(owner, orphan);
+  assert.equal((await rejection(owner, orphan)).code, 'frame_parent_unavailable');
+
+  const restore = create([outer, inner, member], textFormats, deletions);
+  send(owner, restore);
+  await published(owner, restore);
+  const after = await f.archive();
+  assert.deepEqual(after.objects, before.objects);
+  assert.deepEqual(after.textFormats, before.textFormats);
+});
+
 test('a restorable rich cut does not discard a card assignment', async t => {
   const f = await fixture(t);
   const author = await f.connect(f.owner, full, true);

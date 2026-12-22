@@ -43,6 +43,10 @@ a { color: inherit; }
 .button-secondary:not(:disabled):hover { background: #edf3f7; border-color: #c8d5e0; }
 .button-danger { background: #fff4f4; color: #a2343c; border-color: #f2d5da; }
 .button-danger:not(:disabled):hover { background: #ffe7e9; }
+.area-removal-actions { flex-wrap: wrap; }
+.area-removal-actions :first-child { margin-right: auto; }
+.area-removal-all { background: #c4313d; color: #fff; border-color: #c4313d; }
+.area-removal-all:not(:disabled):hover { background: #a92833; }
 .icon-button { display: inline-grid; width: 36px; height: 36px; flex: 0 0 auto; align-items: center; justify-items: center; padding: 0; border-radius: 8px; color: #586779; background: transparent; }
 .icon-button:not(:disabled):hover { background: #edf2f7; color: #1c4651; }
 .icon-button.is-active { background: var(--accent-surface); color: #006362; }

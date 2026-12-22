@@ -164,8 +164,8 @@ export function buildEditablePowerPointScene(
     count += branch.length;
     if (count > limits.objects) refuse('la présentation dépasse ' + limits.objects + ' objets, cadres compris.');
     if (new Set(branch.map(object => object.id)).size !== branch.length) refuse('la hiérarchie du cadre est invalide.');
-    const shapes = branch.filter(object => object.id !== frame.id)
-      .sort(orderObjects).map(object => projectShape(object, frame, linkedCopyIds, formats, refuse));
+    const shapes = orderObjects(branch.filter(object => object.id !== frame.id))
+      .map(object => projectShape(object, frame, linkedCopyIds, formats, refuse));
     return { title, width: frame.w, height: frame.h, shapes };
   });
 }

@@ -26,7 +26,8 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { framePreviewDrawing, linkedCellLinks, syncedCellFormatMap } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
 import { hiddenMembersOfSelectedGroups } from './arrange';
-import { frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, selectionFrameDropParents } from './frame-layout';
+import { areaMemberLimit, areaUpdates, createArea, frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, prepareAreaDrag, resizeArea, resolveAreaDrag, selectionFrameDropParents, type AreaDrag, type AreaDrop, type AreaScene } from './frame-layout';
+import { boardAreaScene } from './board-areas';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
 import { frameAppearance, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
@@ -1437,15 +1438,17 @@ type Interaction =
       gridDrag?: GridDrag;
       observations?: Map<string, CanvasNoteObservation>;
       toolbar?: { source: BoardObject; moved: boolean };
+      area?: { ids: string[]; drag: AreaDrag }; keepParent?: boolean; drop?: { x: number; y: number; keepParent: boolean; result: AreaDrop };
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
-  | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation; gridRevision?: number })
+  | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation; gridRevision?: number;
+      areas?: AreaScene })
   | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
       assistedDrawing?: boolean; stickyEpoch?: symbol; shapeEpoch?: symbol; penEpoch?: symbol; rawLineEnd?: Vector; stickyGeometry?: StickyGeometry;
       connector?: { epoch: symbol; from: VisitorConnectorAnchor; hoveredId?: string; to?: VisitorConnectorAnchor };
       memberDrop?: ConnectorDropDraft; sourceId?: string; sourceSide?: ConnectionSide; targetId?: string; targetSide?: ConnectionSide; fromPoint?: boolean;
-      snap?: { pointer: Vector; rawEnd: Vector; spacing: number } };
+      snap?: { pointer: Vector; rawEnd: Vector; spacing: number }; areas?: AreaScene };
 
 type ConnectorSuggestion = { draft: ConnectorDropDraft; object: BoardObject; side?: ConnectionSide; point: Point; screen: Point; temporary: boolean };
 type LaserStroke = Extract<Interaction, { kind: 'laser' }>;
@@ -1795,7 +1798,8 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
 }
 
 function sameObjectOrder(before: BoardObject, after: BoardObject) {
-  return before.id === after.id && before.type === after.type && before.layer === after.layer;
+  return before.id === after.id && before.type === after.type && before.layer === after.layer
+    && (before.type !== 'frame' || before.frameParentId === after.frameParentId);
 }
 
 function positionChangeIndices(changes: CanvasProps['positionChanges'], before: BoardObject[], after: BoardObject[]) {
@@ -1937,7 +1941,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     context.rect(bounds.x, bounds.y, bounds.width, bounds.height);
     context.clip();
   }
-  for (const object of [...visible].sort(orderObjects)) {
+  for (const object of orderObjects(visible)) {
     drawObject(context, object, indexed, false, (url) => images.get(url), 1, undefined, formats?.get(object.id),
       undefined, undefined, textBackgrounds?.get(object.id));
   }
@@ -2480,6 +2484,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         drawObject(context, { ...stroke, stroke: SELECTED, strokeWidth: (stroke.strokeWidth ?? 2.5) + 3 / camera.zoom, opacity: .5 }, objects, false, makeImage);
       }
     }
+    const areaDrop = areaPreview(action);
+    if (areaDrop) drawAreaPreview(context, areaDrop, objects, view, camera.zoom);
     if (action?.kind === 'move' && action.alignment?.guides.length) {
       context.save();
       context.globalAlpha = 1;
@@ -2534,7 +2540,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     let toolbarAnchor: Box | null = null;
     let parentTop: number | undefined;
     let group: Box | null = null;
-    const showSelectionToolbar = selectionToolbar.current && !action && !pendingSuggestion.current && !touchGesture.current.navigating
+    const showSelectionToolbar = selectionToolbar.current && (!action || action.kind === 'move' || action.kind === 'resize') && !pendingSuggestion.current && !touchGesture.current.navigating
       && (!editing.current || barServesEditing(editing.current));
     const screen = { x: 0, y: 0, width, height };
     const showStickyResizeHandles = canEdit && current.current.tool === 'select' && !current.current.prototypeLink
@@ -3052,6 +3058,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     if (toolbar.style.transform !== transform) toolbar.style.transform = transform;
     if (!toolbar.hasAttribute('data-positioned')) toolbar.setAttribute('data-positioned', '');
+    const { current: gesture } = interaction;
+    const dimmed = gesture?.kind === 'move' && distance(gesture.start, gesture.end) * viewport.current.zoom > 3
+      || gesture?.kind === 'resize' && gesture.end !== gesture.grip;
+    if (toolbar.hasAttribute('data-dimmed') !== dimmed) toolbar.toggleAttribute('data-dimmed', dimmed);
     if (focusRequest?.current) {
       const request = focusRequest.current;
       focusRequest.current = null;
@@ -3278,7 +3288,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     let laneTopologyChanged = orderChanged;
     if (orderChanged) {
       overview.current = undefined;
-      const ordered = [...next].sort(orderObjects);
+      const ordered = orderObjects(next);
       orderedObjects.current = ordered;
       orderedIndices.current.clear();
       objectsById.current.clear();
@@ -4723,6 +4733,114 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return layoutGridArea({ x: area.x, y: area.y, w: Math.max(1, right - area.x) }, gridAreaNotes(area));
   }
 
+  function areaGesturesActive() {
+    const { areaBatches, notePermissions, onOperations } = current.current;
+    return Boolean(areaBatches && onOperations && !notePermissions);
+  }
+
+  function currentAreas() {
+    const { layoutObjects, linkedCopyIds } = current.current;
+    return boardAreaScene(layoutObjects ?? previousObjects.current, object => Boolean(linkedCopyIds?.has(object.id)));
+  }
+
+  /** Relève tout ce que le geste emporte. Les zones en grille et leurs notes ont leur propre commande. */
+  function observeAreaDrag(ids: readonly string[]) {
+    if (!areaGesturesActive() || !ids.length || ids.some(id => {
+      const object = objectsById.current.get(id);
+      return !object || isGridArea(object) || gridAreaParent(object);
+    })) return undefined;
+    return prepareAreaDrag(currentAreas(), ids);
+  }
+
+  function dropArea({ ids, drag }: { ids: string[]; drag: AreaDrag }, dx: number, dy: number, keepParent: boolean) {
+    const { onOperation, onOperations, onInteractionError } = current.current;
+    // Le contenu d’une zone a pu changer pendant le geste : ce qui s’y trouve maintenant part avec elle.
+    const latest = prepareAreaDrag(currentAreas(), ids);
+    if (!latest.ok) return onInteractionError?.(latest.error.message);
+    const { objects, scene } = latest.drag;
+    if (ids.some(id => {
+      const [before, after] = [drag.scene.objects.get(id), scene.objects.get(id)];
+      return !before || !after || !sameDropGeometry(before, after);
+    })) return onInteractionError?.('La sélection a changé pendant le déplacement. Faites-la glisser de nouveau.');
+    const drop = resolveAreaDrag(latest.drag, dx, dy, keepParent);
+    const updates = areaUpdates(scene.objects, drop.parents,
+      new Map(objects.map(({ id, x, y }) => [id, { x: x + dx, y: y + dy }])));
+    if (!updates.ok) return onInteractionError?.(updates.error.message);
+    if (drop.crowded) onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
+    const operations: BoardOperation[] = updates.operations.map(operation => ({ id: crypto.randomUUID(), ...operation }));
+    if (operations.length > 1) onOperations?.(operations, true);
+    else if (operations.length) onOperation(operations[0]);
+  }
+
+  /** Une zone redimensionnée rend les objets qui en sortent et prend ceux qu’elle couvre. */
+  function commitAreaResize(area: BoardObject, geometry: FrameBounds, intent?: Parameters<CanvasProps['onOperation']>[1]) {
+    const { onOperation, onOperations, onInteractionError } = current.current;
+    const areas = currentAreas();
+    const drop = resizeArea(areas, area, geometry);
+    const updates = areaUpdates(areas.objects, drop.parents, new Map([[area.id, geometry]]));
+    if (!updates.ok) return onInteractionError?.(updates.error.message);
+    if (drop.crowded) onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
+    const operations: BoardOperation[] = updates.operations.map(operation => ({ id: crypto.randomUUID(), ...operation }));
+    if (operations.length > 1) onOperations?.(operations, true);
+    else onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: area.id, patch: geometry }, intent);
+  }
+
+  /** Zones qui recevront des objets si le geste s’arrête ici, et objets concernés. */
+  function areaPreview(action: Interaction | null): AreaDrop | undefined {
+    if (action?.kind === 'move' && action.area) {
+      const x = action.end.x - action.start.x;
+      const y = action.end.y - action.start.y;
+      if (Math.hypot(x, y) * viewport.current.zoom <= 3) return undefined;
+      const keepParent = Boolean(action.keepParent);
+      if (action.drop?.x !== x || action.drop.y !== y || action.drop.keepParent !== keepParent) {
+        action.drop = { x, y, keepParent, result: resolveAreaDrag(action.area.drag, x, y, keepParent) };
+      }
+      return action.drop.result;
+    }
+    if (action?.kind === 'resize' && action.areas && action.end !== action.grip) {
+      const { x, y, w, h } = { ...action.object, ...resizedGeometry(action) };
+      return resizeArea(action.areas, action.object, { x, y, w, h });
+    }
+    if (action?.kind === 'create' && action.type === 'frame' && areaGesturesActive() && !isCreationClick(action, viewport.current.zoom)) {
+      action.areas ??= currentAreas();
+      const box = dragBox(action.start, action.end);
+      return createArea(action.areas, { id: action.id, type: 'frame', x: box.x, y: box.y, w: box.width, h: box.height });
+    }
+  }
+
+  /** Contour bleu de la zone de destination, objets pris teintés en bleu. */
+  function drawAreaPreview(context: CanvasRenderingContext2D, drop: AreaDrop, objects: Map<string, BoardObject>, view: Box, zoom: number) {
+    context.save();
+    context.globalAlpha = 1;
+    context.setLineDash([]);
+    context.fillStyle = '#2f66e861';
+    for (const id of drop.takenIds) {
+      const object = objects.get(id);
+      if (!object || object.type === 'frame' || !objectIsVisible(object, view, objects, zoom)) continue;
+      if (lineObject(object) || object.type === 'pen') {
+        drawObject(context, { ...object, stroke: SELECTED, color: SELECTED, opacity: .6 }, objects, false, makeImage, zoom);
+        continue;
+      }
+      context.save();
+      const angle = shapeRotationDegrees(object);
+      if (angle) rotateContext(context, object.x + object.w / 2, object.y + object.h / 2, angle);
+      if (object.type === 'text' || object.type === 'sticky' && object.shape !== 'ellipse') {
+        context.fillRect(object.x, object.y, object.w, object.h);
+      } else {
+        shapePath(context, object, bounds(object));
+        context.fill();
+      }
+      context.restore();
+    }
+    context.strokeStyle = SELECTED;
+    context.lineWidth = 3 / zoom;
+    for (const id of drop.targetIds) {
+      const area = objects.get(id);
+      if (area) context.strokeRect(area.x, area.y, area.w, area.h);
+    }
+    context.restore();
+  }
+
   function observeGridDrag(source: BoardObject, ids: readonly string[]): GridDrag | undefined {
     const { gridAreaControls, linkedCopyIds } = current.current;
     if (!gridAreaControls || ids.length !== 1 || linkedCopyIds?.has(source.id)
@@ -4767,12 +4885,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       gridAreaControls.edit({ kind: 'note', source, destination: { areaId: preview.areaId, index: preview.index,
         expectedArea: preview.expectedArea }, observedRevision: revision });
     } else if (!keepParent) {
-      const parent = frameDropParent(layoutObjects ?? previousObjects.current, source, { x, y, w: source.w, h: source.h });
+      const parent = frameDropParent(layoutObjects ?? previousObjects.current, source, { x, y, w: source.w, h: source.h }, areaLimit());
       gridAreaControls.edit({ kind: 'note', source, destination: { outside: { x, y, parentId: parent?.id ?? null,
         ...(parent && { frame: { ...frameLayoutGuard(parent), w: parent.w, h: parent.h } }) } }, observedRevision: revision });
     }
     return true;
   }
+
+  const areaLimit = () => current.current.areaBatches ? areaMemberLimit : undefined;
 
   function canDropFrameObject(source: BoardObject) {
     return source.type !== 'frame' && source.rotationActive !== true && !source.fromId && !source.toId && !Object.hasOwn(source, 'mindMapParentId')
@@ -4835,14 +4955,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     const movement = frameTranslation(selection.sources, { x: dx, y: dy });
     if (!movement.ok) return onInteractionError?.(movement.error.message);
-    const parents = autoParent ? selectionFrameDropParents(layoutObjects ?? previousObjects.current, frameDropUnits(selection.sources, dx, dy)) : undefined;
+    const parents = autoParent ? selectionFrameDropParents(layoutObjects ?? previousObjects.current, frameDropUnits(selection.sources, dx, dy), areaLimit()) : undefined;
     const operations: BoardOperation[] = [];
     for (const [index, update] of movement.operations.entries()) {
       const source = selection.sources[index];
       const originalParent = update.expectedFrameLayout.parentId;
       const parentId = parents ? parents.get(source.id) ?? null : originalParent;
       const frames = dropWitnessFrames(originalParent, parentId);
-      if (!frames) return onInteractionError?.('Un cadre du déplacement a changé. Faites glisser la sélection de nouveau.');
+      if (!frames) return onInteractionError?.('Une zone du déplacement a changé. Faites glisser la sélection de nouveau.');
       operations.push({ id: crypto.randomUUID(), ...update, patch: { ...update.patch, ...(parentId !== originalParent && { frameParentId: parentId }) },
         expectedFrameLayout: { ...update.expectedFrameLayout,
           drop: { ...frameObjectDropGuard(source, selection.revision, frames), groupId: source.groupId ?? null } } });
@@ -4881,12 +5001,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (!autoParent) return false;
     const { x, y, width: w, height: h } = objectBounds(source, objectsById.current, viewport.current.zoom);
-    const parent = frameDropParent(layoutObjects ?? previousObjects.current, source, { x: x + dx, y: y + dy, w, h });
+    const parent = frameDropParent(layoutObjects ?? previousObjects.current, source, { x: x + dx, y: y + dy, w, h }, areaLimit());
     const parentId = parent?.id ?? null;
     if (parentId === (source.frameParentId ?? null)) return false;
     const frames = dropWitnessFrames(source.frameParentId ?? null, parentId);
     if (!frames) {
-      onInteractionError?.('Le cadre de départ a changé. Sélectionnez de nouveau l’objet.');
+      onInteractionError?.('La zone de départ a changé. Sélectionnez de nouveau l’objet.');
       return true;
     }
     onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: source.id,
@@ -4904,6 +5024,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return object && (isGridArea(object) || gridAreaParent(object));
     })) {
       return current.current.onInteractionError?.('Déplacez la zone ou ses post-it individuellement.');
+    }
+    const area = prepared ? undefined : observeAreaDrag(ids);
+    if (area?.ok && (area.drag.objects.some(object => object.type === 'frame') || resolveAreaDrag(area.drag, dx, dy).parents.size)) {
+      return dropArea({ ids, drag: area.drag }, dx, dy, false);
     }
     const layout = notePermissions ? undefined : prepared ?? prepareFrameMove(ids);
     if (layout) {
@@ -6041,10 +6165,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     options: Pick<Extract<Interaction, { kind: 'move' }>, 'lockMoveAxis' | 'clickSelection' | 'dragSelection' | 'toolbar' | 'background'>) {
     const { notePermissions, alignObjects } = current.current;
     const nestingFrame = target.type === 'frame' && ids.length === 1 ? target : undefined;
-    const frameLayout = notePermissions ? undefined : prepareFrameMove(ids, nestingFrame);
+    const area = observeAreaDrag(ids);
+    const frameLayout = notePermissions || area ? undefined : prepareFrameMove(ids, nestingFrame);
     // Un lien attaché aux deux bouts suit ses objets : le glisser seul ne le déplace pas.
     const held = ids.length === 1 && lineObject(target) && target.fromId && target.toId;
-    let movingIds = held ? [] : frameLayout ? frameLayout.ok ? frameLayout.objects.map(object => object.id) : [] : ids;
+    let movingIds = held ? [] : area ? area.ok ? area.drag.objects.map(object => object.id) : [] : frameLayout ? frameLayout.ok ? frameLayout.objects.map(object => object.id) : [] : ids;
     let observations;
     if (notePermissions) {
       observations = new Map<string, CanvasNoteObservation>();
@@ -6056,7 +6181,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       movingIds = [...observations.keys()];
     }
-    interaction.current = { kind: 'move', start, end: start, ids: movingIds, frameLayout, nestingFrame, observations, ...options,
+    interaction.current = { kind: 'move', start, end: start, ids: movingIds, nestingFrame,
+      frameLayout: area && !area.ok ? area : frameLayout, area: !held && area?.ok ? { ids, drag: area.drag } : undefined, observations, ...options,
       frameObject: ids.length === 1 ? observeFrameObject(target) : undefined,
       frameSelection: observeFrameSelection(ids), gridDrag: observeGridDrag(target, ids),
       snap: spacing ? { origin: { x: target.x, y: target.y }, spacing } : undefined,
@@ -6356,7 +6482,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const { x, y, w, h } = resizeTarget.object;
       const note = target && { ...target, geometry: { x, y, w, h } };
       interaction.current = { kind: 'resize', ...resizeTarget, start, end: resizeTarget.grip, spacing, note,
-        gridRevision: isGridArea(resizeTarget.object) ? current.current.gridAreaControls?.observedRevision : undefined };
+        gridRevision: isGridArea(resizeTarget.object) ? current.current.gridAreaControls?.observedRevision : undefined,
+        areas: resizeTarget.object.type === 'frame' && !isGridArea(resizeTarget.object) && areaGesturesActive() ? currentAreas() : undefined };
       canvas.style.cursor = resizeTargetCursor(resizeTarget);
       return;
     }
@@ -6502,6 +6629,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function updateGridMovePreview(action: Extract<Interaction, { kind: 'move' }>, keepParent: boolean) {
+    action.keepParent = keepParent;
     if (!action.gridDrag) return;
     const dx = action.end.x - action.start.x;
     const dy = action.end.y - action.start.y;
@@ -6905,6 +7033,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         return object && gridAreaParent(object);
       })) return current.current.onInteractionError?.('Déplacez les post-it de la zone individuellement.');
       if (action.frameSelection) dropFrameSelection(action.frameSelection, action.ids, dx, dy, autoParent);
+      else if (action.area && !action.frameObject) dropArea(action.area, dx, dy, !autoParent);
       else if (!action.frameObject || !dropFrameObject(action.frameObject, dx, dy, autoParent)) {
         const frame = action.nestingFrame;
         const nesting = frame && autoParent ? { frame, parentId: frameDropParent(previousObjects.current,
@@ -6954,6 +7083,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const { x = object.x, y = object.y, w = object.w, h = object.h } = patch;
       const sizeChanged = object.w !== w || object.h !== h;
       if (!sizeChanged && object.x === x && object.y === y) return;
+      if (action.areas) return commitAreaResize(object, { x, y, w, h });
       if (action.textRevision !== undefined) {
         if (!textResizeCurrent(action.object)) return;
         if (patch.fontSize === undefined) {
@@ -7056,6 +7186,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const x = center.x - w / 2;
     const y = center.y - h / 2;
     if (Math.abs(x) > 1e8 || Math.abs(y) > 1e8) return;
+    if (object.type === 'frame' && !isGridArea(object) && areaGesturesActive()) return commitAreaResize(object, { x, y, w, h }, { keyboardShapeResize: object });
     onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch: { x, y, w, h } },
       object.type === 'sticky' ? 'sticky-resize' : { keyboardShapeResize: object });
   }

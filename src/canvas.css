@@ -131,6 +131,8 @@
   pointer-events: auto;
 }
 
+.monapp-canvas__selection-toolbar[data-dimmed] { opacity: .25; pointer-events: none; }
+
 .monapp-canvas__selection-toolbar:has(> :is(.selection-formatting--member, .object-bar)) {
   max-width: calc(100% - 16px - var(--selection-toolbar-side-inset, 0px));
 }
