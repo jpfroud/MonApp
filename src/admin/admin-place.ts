@@ -34,6 +34,7 @@ function write(hash: string, replace = false) {
 export function forgetAdminAddress() { if (adminFromUrl()) write('', true); }
 
 let held = '';
+export const addressHeld = () => held !== '';
 
 /** Une boîte qui enregistre refuse toute fermeture : « Précédent » et « Suivant » la laissent en place, avec son adresse. */
 export function useHeldAddress(saving: boolean) {

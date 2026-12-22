@@ -79,6 +79,11 @@ test('la palette Zones crée au centre au clavier et conserve l’outil Zone', a
     { type: 'frame', x: -210, y: -40, w: 420, h: 80, gridArea: { noteIds: [] } },
   ]);
 
+  // La zone créée est sélectionnée : une lettre y écrirait son titre. Échap la quitte, et F redevient l’outil.
+  const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  await expect(selection).toBeVisible();
+  await canvas(page).press('Escape');
+  await expect(selection).toHaveCount(0);
   await canvas(page).press('f');
   await expect(button(page, 'Tableaux et zones')).toHaveAttribute('aria-pressed', 'true');
   await expect(palette(page)).toHaveCount(0);

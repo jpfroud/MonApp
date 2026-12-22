@@ -19,6 +19,7 @@ import { richCopyBatchInput } from './board-rich-copy.mjs';
 import { noteDragBatchType } from './note-drag.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
+import { scenePlacementRuns } from './scene-placement.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
 import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
 import { canComment, canEdit, maximumTableCopies } from './store.mjs';
@@ -194,6 +195,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       stickyTagBatches: true,
       stickyAppearanceBatches: true,
       connectorAttachmentActions: true, diagramMoves: true, documentMerges: true,
+      contentLibrary: true,
       imageCropActions: true,
       ...(client.pictogramColorPrincipal && { pictogramColors: true }),
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
@@ -262,8 +264,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           const projected = projectTableRichCellFormat(format, client.richTextFeatures);
           return projected ? [{ objectId, format: projected }] : [];
         }) }),
+      // Les colonnes de tous les tableaux, et non du seul tableau choisi : une copie doit pouvoir les emporter sans attendre.
+      ...(copiesTables(client) && { tableLayouts: store.boardTableLayoutsForSnapshot(client.boardId, snapshot.objects) }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
       organizationProofRemainingMs: remaining }));
+  }
+
+  function copiesTables({ richCopy, richTextFeatures }) {
+    return Boolean(richCopy && richTextFeatures.cellLists && richTextFeatures.cellLinks);
   }
 
   function deliveryOpen(client) {
@@ -927,8 +935,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (room.breakoutSession && operations.some(({ op }) => breakouts.affects(room, op))) refreshBreakouts(room, operations);
   }
 
-  function broadcastRichBatch(room, operations, formats, shapeUpdates = false, stickyFontUpdates = false, objectFontShapes) {
+  function broadcastRichBatch(room, operations, formats, shapeUpdates = false, stickyFontUpdates = false, objectFontShapes, cellFormats = []) {
     const byId = new Map(formats.map(({ objectId, format }) => [objectId, format]));
+    const cellsById = new Map(cellFormats.map(({ objectId, format }) => [objectId, format]));
     broadcastOperationBatch(room, operations, (currentRoom, frame) => {
       const byCapability = new Map();
       const plain = JSON.stringify(frame);
@@ -943,17 +952,20 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           || shapeUpdates && client.mindMapRichFontBatches || stickyFontUpdates && client.stickyRichFontBatches
           || objectFontShapes && client.objectRichFontBatches);
         const key = Number(features.lists) + 2 * Number(features.links)
-          + 4 * Number(grouped) + 8 * Number(features.shapeLabels);
+          + 4 * Number(grouped) + 8 * Number(features.shapeLabels)
+          + (cellsById.size && 16 * Number(features.cells) + 32 * Number(features.cellLists) + 64 * Number(features.cellLinks));
         let payloads = byCapability.get(key);
         if (!payloads) {
           const entries = frame.operations.map(entry => {
+            const cells = features.cells && cellsById.get(entry.op.object?.id);
+            if (cells) return { ...entry, tableTextFormat: projectTableRichCellFormat(cells, features) };
             if (!features.shapeLabels && (shapeUpdates || objectFontShapes?.has(entry.op.objectId) || richTextShapeLabelTypes.includes(entry.op.object?.type))) return entry;
             const format = byId.get(entry.op.object?.id ?? entry.op.objectId);
             return format === undefined ? entry : { ...entry, textFormat: projectEditableLabelFormat(format, features) };
           });
-          payloads = grouped
-            ? [JSON.stringify({ type: 'ops', operations: entries })]
-            : entries.map(entry => JSON.stringify({ type: 'op', ...entry }));
+          // Encodé une fois pour tous : un contenu de plusieurs images ne se recopie pas pour chaque participant.
+          payloads = (grouped ? [{ type: 'ops', operations: entries }] : entries.map(entry => ({ type: 'op', ...entry })))
+            .map(message => Buffer.from(JSON.stringify(message)));
           byCapability.set(key, payloads);
         }
         for (const payload of payloads) send(client, payload);
@@ -1220,7 +1232,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     } else {
       result = store.applyOperationBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal);
     }
-    const { duplicate, revisions, tableFields, notificationRecipients, settled = [] } = result;
+    const { duplicate, revisions, tableFields, tableTextFormats, notificationRecipients, settled = [] } = result;
     client.atomicOperations += settled.length;
     if (duplicate) {
       flushOperations(client.room);
@@ -1233,8 +1245,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }));
       // Le rangement d’une grille part dans le même message : chacun voit la grille déjà en ordre.
       commits.push(...settled);
-      if (richCopyKind === 'create' && richCopy.textFormats.length) broadcastRichBatch(client.room, commits, richCopy.textFormats);
-      else if (stickyClearBatch) {
+      if (richCopyKind === 'create' && (richCopy.textFormats.length || tableTextFormats)) {
+        broadcastRichBatch(client.room, commits, richCopy.textFormats, false, false, undefined, tableTextFormats);
+      } else if (stickyClearBatch) {
         broadcastRichBatch(client.room, commits, stickyClearBatch.items.map(({ objectId, textFormat }) =>
           ({ objectId, format: stickyClearBatch.direction === 'clear' ? null : textFormat })));
       } else if (mindMapRichFontBatch) {
@@ -1976,9 +1989,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (client.workshopTools && canReceiveContribution(client)) send(client, client.workshopShapeTools ? full : legacy);
       }
     },
-    publishOperation(boardId, commit, textFormat) {
+    publishOperation(boardId, commit, textFormat, tableTextFormat) {
       const room = rooms.get(boardId);
-      if (room) commitOperation(room, commit, textFormat);
+      if (room) commitOperation(room, commit, textFormat, undefined, tableTextFormat && { format: tableTextFormat });
     },
     publishObjectConversion(boardId, { commit, shapeConversion, shapeTargetConversion, shapeParagraphConversion }) {
       const room = rooms.get(boardId);
@@ -1995,6 +2008,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     publishWorkshopShapeBatch(boardId, operations, formats) {
       broadcastRichBatch(rooms.get(boardId), operations, formats);
+    },
+    publishScenePlacement(boardId, placed, boardTags) {
+      const room = rooms.get(boardId);
+      if (!room) return;
+      broadcastBoardTags(room, { boardTags });
+      for (const { commits, formats, tableTextFormat } of scenePlacementRuns(placed)) {
+        if (tableTextFormat) commitOperation(room, commits[0], undefined, false, { format: tableTextFormat });
+        else broadcastRichBatch(room, commits, formats);
+      }
     },
     publishOperations(boardId, operations) { broadcastOperationBatch(rooms.get(boardId), operations); },
     publishContributionOperations(boardId, operations) {
