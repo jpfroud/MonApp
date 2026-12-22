@@ -1,0 +1,103 @@
+import { expect, test } from '@playwright/test';
+import { createBoardByApi, openAtStartView, registerByApi, undoReady } from './support.mjs';
+
+const button = (view, name) => view.getByRole('button', { name, exact: true });
+const title = page => page.getByTestId('canvas-text-editor');
+const cell = page => page.getByTestId('table-cell-editor');
+const panel = page => page.getByRole('group', { name: 'Tableaux et zones', exact: true });
+
+async function open(page) {
+  await registerByApi(page, 'Anne Zones');
+  const id = await createBoardByApi(page, 'Zones et tableaux neufs');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openAtStartView(page, id);
+  const objects = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects;
+  return {
+    texts: async () => (await objects()).map(({ text }) => text),
+    firstCells: async () => (await objects()).map(({ text }) => text && JSON.parse(text.slice(text.indexOf('\n')))[0]),
+  };
+}
+
+for (const [name, initial] of [['Zone libre', 'Zone'], ['Zone en grille', 'Zone en grille']]) {
+  test(`${name} : le titre reçoit la frappe dès la pose`, async ({ page }) => {
+    const { texts } = await open(page);
+    await button(page, 'Tableaux et zones').click();
+    await button(panel(page), name).click();
+    await expect(title(page)).toBeFocused();
+    await expect(title(page)).toHaveValue(initial);
+    // « f » et « n » sont aussi des raccourcis d’outil.
+    await page.keyboard.type('finances');
+    await expect(title(page)).toHaveValue('finances');
+    await page.keyboard.press('Escape');
+    await expect.poll(texts).toEqual(['finances']);
+    await undoReady(page);
+    await page.keyboard.press('Control+z');
+    await expect.poll(texts).toEqual([initial]);
+  });
+}
+
+test('la première cellule d’un tableau neuf reçoit la frappe, puis Tab passe à la suivante', async ({ page }) => {
+  const { firstCells } = await open(page);
+  await button(page, 'Tableaux et zones').click();
+  await button(panel(page), 'Tableau').click();
+  await expect(cell(page)).toBeFocused();
+  await page.keyboard.type('note');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('échéance');
+  await expect(cell(page)).toHaveValue('échéance');
+  await page.keyboard.press('Escape');
+  await expect.poll(firstCells).toEqual([['note', 'échéance', '']]);
+});
+
+test('une zone tracée ou posée en glissant s’ouvre par son titre, et Échap le garde tel quel', async ({ page }) => {
+  const { texts } = await open(page);
+  await page.keyboard.press('f');
+  await page.mouse.move(700, 200);
+  await page.mouse.down();
+  await page.mouse.move(980, 380, { steps: 4 });
+  await page.mouse.up();
+  await expect(title(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(title(page)).toHaveCount(0);
+  await expect.poll(texts).toEqual(['Zone']);
+
+  await button(page, 'Tableaux et zones').click();
+  const tile = await button(panel(page), 'Zone libre').boundingBox();
+  await page.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(700, 520, { steps: 6 });
+  await page.mouse.up();
+  await expect(title(page)).toBeFocused();
+  await page.keyboard.type('Suite');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Zone', 'Suite']);
+});
+
+test('Annuler, sans avoir rien écrit, retire la zone ou la note à peine posée ; après une frappe, il revient sur la frappe', async ({ page }) => {
+  const { texts } = await open(page);
+  await page.keyboard.press('f');
+  await page.mouse.move(700, 200);
+  await page.mouse.down();
+  await page.mouse.move(980, 380, { steps: 4 });
+  await page.mouse.up();
+  await expect(title(page)).toBeFocused();
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(texts).toEqual([]);
+  await expect(title(page)).toHaveCount(0);
+
+  await page.keyboard.press('n');
+  await page.mouse.click(700, 420);
+  await expect(title(page)).toBeFocused();
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(texts).toEqual([]);
+
+  await page.keyboard.press('n');
+  await page.mouse.click(700, 420);
+  await page.keyboard.type('Idée');
+  await page.keyboard.press('Control+z');
+  await expect(title(page)).toBeFocused();
+  await expect(title(page)).not.toHaveValue('Idée');
+  await expect.poll(async () => (await texts()).length).toBe(1);
+});

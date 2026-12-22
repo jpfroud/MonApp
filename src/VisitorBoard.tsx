@@ -27,6 +27,7 @@ import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
   type UnchangedVisitorSnapshot, type VisitorBasicShapeType, type VisitorConnectorStyleTarget, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
   type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import { useCompactBoard } from './use-compact-board';
+import { holdsBoardFocus } from './typing/typed-keys';
 import { acceptsVote } from '../server/voting-objects.mjs';
 import { useVoting } from './facilitation/use-voting';
 import { visitorVoting } from './facilitation/voting-api';
@@ -518,7 +519,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     };
     // A right click can change the selection. Canvas positions its toolbar on the next paint.
     if (toolbar.hasAttribute('data-positioned')) open();
-    else requestAnimationFrame(() => { if (document.activeElement instanceof HTMLCanvasElement) open(); });
+    else requestAnimationFrame(() => { if (holdsBoardFocus(document.activeElement)) open(); });
   }
 
   function focusNoteColor(field: 'color' | 'stroke' = 'color') {
