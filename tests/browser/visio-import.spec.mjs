@@ -171,6 +171,7 @@ test('Visio imports foreground pages in order with metric positions, editable sh
     expect(moved.x - original.x).toBeCloseTo(nextX - source.x, 2);
     await page.reload();
     await expect(page.locator('#connection-status')).toContainText('En direct');
+    await showObjectProperties(page);
     await expect(xPosition(page)).toHaveValue(String(nextX));
     const latest = await json(await reader.request.get(path));
     expect(latest.revision).toBe(1);

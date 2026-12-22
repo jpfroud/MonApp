@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApi, showObjectProperties, openBoardSearch } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const grid = scope => scope.getByRole('table', { name: 'Cellules du tableau', exact: true });
@@ -200,7 +200,7 @@ test('a typed text cell confirms stable row and column identities and paints its
     const colors = draft.getByRole('group', { name: 'Couleur du texte', exact: true });
     await button(colors, 'Couleur personnalisée').click();
     await colors.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#345678');
-    await button(colors, 'Appliquer').click();
+    await button(colors, 'Ajouter').click();
     await expect(draft.locator('.table-rich-cell-preview').getByText('Retrouver', { exact: true })).toHaveCSS('color', 'rgb(52, 86, 120)');
     await page.locator('.home-mark').click();
     await expect(page.getByText('Enregistrez ou annulez le brouillon de texte avant de quitter le tableau.', { exact: true })).toBeVisible();
@@ -240,8 +240,7 @@ test('a typed text cell confirms stable row and column identities and paints its
     await expect(input(grid(edit), 'B2')).toBeVisible();
     await peer.close();
 
-    const views = page.getByRole('group', { name: 'Vues du tableau', exact: true });
-    await button(views, 'Rechercher').click();
+    await openBoardSearch(page);
     await expect(edit).toHaveCount(0);
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect(grid(reloaded).getByText('Retrouver', { exact: true })).toHaveCSS('font-weight', '700');

@@ -254,6 +254,7 @@ async function verifyProtectedRecovery({ browser, owner, baseURL }, relations) {
     }
 
     holdFreshOps = true;
+    await showObjectProperties(renewed);
     const newGrid = renewed.getByRole('region', { name: 'Données du tableau', exact: true });
     await changeGrid(newGrid, 'A * 4', 'remove');
     await expect.poll(async () => (await savedDrafts(renewed, filters)).length).toBe(1);

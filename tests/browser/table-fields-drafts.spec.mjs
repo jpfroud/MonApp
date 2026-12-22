@@ -231,6 +231,7 @@ async function verifyReplay({ page, context }, mode) {
   const replay = { sent: [], events: [], acks: [] };
   await routeOperations(reopened, boardPath, replay);
   await reopened.goto(tableEntry);
+  await showObjectProperties(reopened);
   const recoveredGrid = tablePanel(reopened);
   if (relations) {
     await recoveredGrid.getByText('Dépendances entre les lignes', { exact: true }).click();
