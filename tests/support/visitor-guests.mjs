@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocket } from 'ws';
@@ -99,6 +100,28 @@ export async function visitorServer(t, { v13Styles = false } = {}) {
           const found = (await read()).contribution.edits.objects.find(([objectIdentifier]) => objectIdentifier === objectId);
           return found?.[1];
         } };
+    },
+    /** Une personne membre qui modifie un objet par sa liaison en direct ; l’écriture est finie quand elle se relit. */
+    async member({ account, cookie }, boardId) {
+      const ws = socket(`/api/boards/${boardId}/live?account=${account}`, cookie);
+      t.after(() => ws.terminate());
+      const frames = [];
+      ws.on('message', raw => frames.push(JSON.parse(raw.toString())));
+      const next = async found => {
+        const signal = AbortSignal.timeout(4000);
+        for (;;) {
+          const frame = frames.find(found);
+          if (frame) return frame;
+          await once(ws, 'message', { signal });
+        }
+      };
+      const { draftScope } = await next(({ type }) => type === 'snapshot');
+      return { async write(objectId, patch) {
+        const id = randomUUID();
+        ws.send(JSON.stringify({ type: 'op', draftScope, op: { id, kind: 'update', objectId, patch } }));
+        const { type, code } = await next(frame => (frame.op?.id ?? frame.opId) === id || frame.operations?.some(({ op }) => op.id === id));
+        assert.notEqual(type, 'error', code);
+      } };
     },
     async scene(owner, boardId) { return (await call(`/api/boards/${boardId}`, owner)).data; },
   };

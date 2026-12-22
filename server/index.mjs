@@ -807,11 +807,14 @@ export function createMonAppServer({
           connectorStyles: visitorConnectorStylesCapability(request), noteRemoval: visitorNoteRemovalCapability(request), pen: visitorPenCapability(request),
           roundNotes: visitorRoundNotesCapability(request), freeTextStyle: visitorFreeTextStyleCapability(request),
           stickyTagsHistory: visitorStickyTagsHistoryCapability(request), stickyTags: visitorStickyTagsCapability(request), stickyStrokeHistory: visitorStickyStrokeHistoryCapability(request), stickyStroke: visitorStickyStrokeCapability(request), stickyStrokeWidthHistory: visitorStickyStrokeWidthHistoryCapability(request), stickyStrokeWidth: visitorStickyStrokeWidthCapability(request), stickyShapeHistory: visitorStickyShapeHistoryCapability(request), stickyShape: visitorStickyShapeCapability(request), edits: visitorEditsCapability(request) };
+        // En lecture seule, une page récente suit aussi le tableau en direct ; les précédentes continuent de le relire.
+        const answer = snapshot => json(response, 200, visitorLive && caps.edits && !snapshot.unchanged && snapshot.role !== 'contribute'
+          ? { ...snapshot, live: true } : snapshot);
         if (channel && version === null) {
           if (!visitorLive) throw new RequestError(409, 'visitor_projection_channel_unavailable', 'Reconnectez le flux de ce tableau.');
-          return json(response, 200, visitorLive.snapshotForProjection(channel, sessionHash, linkId, caps));
+          return answer(visitorLive.snapshotForProjection(channel, sessionHash, linkId, caps));
         }
-        return json(response, 200, store.visitorLinks.snapshot(sessionHash, version, linkId, caps.freeText, caps.basicShapes,
+        return answer(store.visitorLinks.snapshot(sessionHash, version, linkId, caps.freeText, caps.basicShapes,
           caps.shapeColors, caps.connectors, caps.connectorStyles, caps.noteRemoval, caps.pen, caps.roundNotes, caps.freeTextStyle, caps.stickyTagsHistory, caps.stickyTags, caps.stickyStrokeHistory, caps.stickyStroke, caps.stickyStrokeWidthHistory, caps.stickyStrokeWidth, caps.stickyShapeHistory, caps.stickyShape, caps.edits));
       }
       if (method === 'POST' && path === '/api/visitors/notes' && visitorContributionEnabled) {

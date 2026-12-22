@@ -464,7 +464,7 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
       x: 300, y: 100, w: 320, h: newNoteY + blank.h + 20 - area.y, gridArea: { version: 1, noteIds: [...area.noteIds, blank.id] },
     });
 
-    await expect.poll(() => visitReads.has(after.revision), { timeout: 15_000 }).toBe(true);
+    // Le texte arrive en direct, avec ou sans relecture du tableau selon ce que la grille a déplacé.
     await expect.poll(() => visitor.evaluate(() => [...window.visitorGridLabels].sort())).toEqual(['Plan A', 'Plan B', newText]);
     expect(await visitor.evaluate(() => performance.timeOrigin)).toBe(activeDocument);
     const updated = await visitor.request.get(publicBoard);

@@ -213,6 +213,9 @@ export function visitorRoundNotesCapability(request) {
 }
 
 const contributionScope = sessionHash => hash('contribution-continuity', sessionHash);
+/** Continuité d’une lecture en direct : aucune commande ne l’accepte, toutes exigent celle d’une contribution. */
+const readingScope = sessionHash => hash('reading-continuity', sessionHash);
+const liveScope = (session, sessionHash) => session.contribution ? contributionScope(sessionHash) : readingScope(sessionHash);
 
 export function visitorSessionHash(request) {
   const cookies = request.headers.cookie?.split(';').map(part => part.trim()) ?? [];
@@ -577,7 +580,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const stickyStrokeWidthHistory = history?.stickyStrokeWidth ? { history: history.stickyStrokeWidth } : null;
     const stickyShapeHistory = history?.stickyShape ? { history: history.stickyShape } : null;
     const boardEdits = history?.edits ? { writable, tools: editTools(id), appearance: historyV13StylesEnabled, objects: [], history: history.edits } : null;
-    const scope = contribution ? contributionScope(sessionHash) : null;
+    const scope = liveScope(session, sessionHash);
     const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
       ...(contribution ? [scope, contribution] : []), ...(freeText ? [freeText.history] : []),
       ...(freeTextStyle ? [['freeTextStyle', freeTextStyle.history]] : []),
@@ -596,7 +599,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
 
   function projectionBasis(context, budget) {
     const { board, visit, startView, revision, scope, contribution, freeText, freeTextStyle, basicShapes, shapeColors, connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, stickyShapeHistory, boardEdits } = context;
-    const { history, ...permissions } = contribution;
+    const { history, ...permissions } = contribution ?? {};
     const metadataVersion = hash('projection-metadata', JSON.stringify([snapshotProjectionVersion, board, startView, visit.linkId,
       visit.expiresAt, permissions, Boolean(freeText), Boolean(basicShapes), Boolean(shapeColors), ...(freeTextStyle ? ['freeTextStyle'] : []), ...(connectors ? [true] : []),
       ...(connectorStyles ? ['connectorStyles'] : []), ...(noteRemoval ? ['noteRemoval'] : []), ...(pen ? [['pen', pen.writable]] : []), ...(stickyTagsHistory ? ['stickyTagsHistory'] : []),
@@ -604,7 +607,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       ...(stickyStrokeWidthHistory ? ['stickyStrokeWidthHistory'] : []),
       ...(stickyShapeHistory ? ['stickyShapeHistory'] : []),
       ...(boardEdits ? [['edits', boardEdits.writable, boardEdits.tools, boardEdits.appearance]] : [])]));
-    return { boardId: board.id, scope, revision, version: visit.version, metadataVersion, budget, writable: contribution.writable };
+    return { boardId: board.id, scope, revision, version: visit.version, metadataVersion, budget, writable: Boolean(contribution?.writable) };
   }
 
   function readSnapshot(sessionHash, cachedVersion, linkPin, capabilities, withProjectionBasis = false) {
@@ -716,7 +719,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           ...(shapeColors && { shapeColors }), ...(connectors && { connectors }), ...(connectorStyles && { connectorStyles }),
           ...(noteRemoval && { noteRemoval }), ...(pen && { pen }), ...(stickyTagsHistory && { stickyTagsHistory }), ...(stickyStrokeHistory && { stickyStrokeHistory }), ...(stickyStrokeWidthHistory && { stickyStrokeWidthHistory }), ...(stickyShapeHistory && { stickyShapeHistory }),
           ...(boardEdits && { edits: boardEdits }) } }) };
-      return withProjectionBasis ? { snapshot, basis: contribution ? projectionBasis(context, bytes) : null } : snapshot;
+      return withProjectionBasis ? { snapshot, basis: projectionBasis(context, bytes) } : snapshot;
     }, 'DEFERRED');
   }
 
@@ -809,9 +812,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     projectionDelta(sessionHash, linkId, capabilities, basis) {
       return transaction(() => {
         const session = linkId ? activeSession(sessionHash, linkId, now()) : null;
-        if (!session?.contribution) return { kind: 'ended' };
+        if (!session) return { kind: 'ended' };
         const refresh = { kind: 'refresh' };
-        if (basis?.boardId !== session.id || basis.scope !== contributionScope(sessionHash)
+        if (basis?.boardId !== session.id || basis.scope !== liveScope(session, sessionHash)
           || !Number.isSafeInteger(basis.revision) || basis.revision < 0 || basis.revision > session.revision
           || session.revision - basis.revision > maximumProjectionRevisions
           || !Number.isSafeInteger(basis.budget) || basis.budget < 0 || basis.budget > snapshotByteLimit) return refresh;
@@ -821,12 +824,12 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const nextBasis = projectionBasis(context, basis.budget);
         if (nextBasis.metadataVersion !== basis.metadataVersion) return refresh;
         if (revision === basis.revision) return nextBasis.version === basis.version ? { kind: 'unchanged' } : refresh;
-        if (!contribution.writable) return refresh;
+        if (privateRound(session.id)) return refresh;
 
         const rows = projectionRevisions(session.id, basis.revision, revision, maximumProjectionRevisions + 1);
         const touched = touchedProjectionObjects(rows, basis.revision, revision);
         if (!touched) return refresh;
-        const projection = { history: contribution.history,
+        const projection = { history: contribution?.history ?? { undo: null, redo: null },
           ...(freeText && { freeTextHistory: freeText.history }),
           ...(freeTextStyle && { freeTextStyleHistory: freeTextStyle.history }),
           ...(basicShapes && { basicShapesHistory: basicShapes.history }),
@@ -865,13 +868,13 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const boards = new Map();
         return connections.map(({ sessionHash, linkId }) => {
           const session = activeSession(sessionHash, linkId, time);
-          if (!session?.contribution) return null;
+          if (!session) return null;
           let state = boards.get(session.id);
           if (!state) {
             state = { boardId: session.id, revision: session.revision, writable: !privateRound(session.id) };
             boards.set(session.id, state);
           }
-          return { ...state, expiresAt: session.expires_at, scope: contributionScope(sessionHash) };
+          return { ...state, writable: Boolean(session.contribution) && state.writable, expiresAt: session.expires_at, scope: liveScope(session, sessionHash) };
         });
       }, 'DEFERRED');
     },

@@ -7,7 +7,8 @@ import { isContributionVisitorSession, visitorSessionHash } from './visitor-link
 
 const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const projectionTokenPattern = /^[a-f0-9]{64}$/u;
-const maximumConnections = 512;
+// Les lectures en direct laissent toujours de la place aux invités qui contribuent.
+const maximumConnections = { contributing: 512, reading: 384 };
 const maximumSessionConnections = 2;
 const maximumBufferedBytes = 16 * 1024;
 const joinDeadlineMs = 5_000;
@@ -46,7 +47,7 @@ function readJoin(message) {
 }
 
 export function createVisitorLive({ origin, allowsHost, limit, readStates, projectionSnapshot, projectionDelta,
-  visitorComments, canWatchComments }) {
+  visitorComments, canWatchComments, places = maximumConnections }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const clients = new Set();
   const connectionCounts = new Map();
@@ -319,8 +320,9 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         return error.status === 429 ? reject(socket, 429, 'Too Many Requests') : reject(socket, 403, 'Forbidden');
       }
       const sessionHash = visitorSessionHash(request);
-      if (!isContributionVisitorSession(sessionHash)) return reject(socket, 401, 'Unauthorized');
-      if (wss.clients.size >= maximumConnections || (connectionCounts.get(sessionHash) ?? 0) >= maximumSessionConnections) {
+      if (!sessionHash) return reject(socket, 401, 'Unauthorized');
+      if (wss.clients.size >= places[isContributionVisitorSession(sessionHash) ? 'contributing' : 'reading']
+        || (connectionCounts.get(sessionHash) ?? 0) >= maximumSessionConnections) {
         return reject(socket, 429, 'Too Many Requests');
       }
       const [admission] = readStates([{ sessionHash, linkId: null }]);
@@ -359,7 +361,8 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       }
       const { snapshot, basis } = offered;
       const projection = client.projection;
-      if (!matchesBasis(projection, basis) || snapshot?.linkId !== linkId || snapshot.role !== 'contribute'
+      if (!matchesBasis(projection, basis) || snapshot?.linkId !== linkId
+        || (snapshot.role === 'contribute') !== isContributionVisitorSession(sessionHash)
         || snapshot.board?.id !== basis.boardId || snapshot.version !== basis.version || snapshot.revision !== basis.revision) {
         resetProjection(client, true);
         throw channelUnavailable();

@@ -77,7 +77,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   setCommentDraft: (draft: VisitorCommentDraft | undefined) => void;
 }) {
   const { default: Canvas } = module;
-  const { connection, contributionLink, snapshotRead, readyEpoch, currentSnapshot, watchComments, setCameraCommand, cameraCommand } = visit;
+  const { connection, contributionLink, liveLink, snapshotRead, readyEpoch, currentSnapshot, watchComments, setCameraCommand, cameraCommand } = visit;
   const compact = useCompactBoard();
   const [chosenTool, setTool] = useState<Tool>('select');
   const [temporaryConnector, setTemporaryConnector] = useState(false);
@@ -366,8 +366,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const ownName = visitorName(identity);
   const own: PresencePerson = { id: 'visitor', name: ownName, role: contributes ? 'Visiteur' : 'Visiteur en lecture seule', own: true,
     avatar: <VisitorAvatar identity={identity}/>, actions: visitorActions };
-  const status = !contributionLink ? undefined : connection ? 'live' : 'connecting';
-  const paused = Boolean(connection && !connection.writable);
+  const status = !liveLink ? undefined : connection ? 'live' : 'connecting';
+  const paused = Boolean(contributionLink && connection && !connection.writable);
   const focused = focusMode && !paused;
   const leaveFocusMode = () => {
     flushSync(() => setFocusMode(false));

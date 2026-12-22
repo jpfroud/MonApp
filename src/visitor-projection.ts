@@ -43,7 +43,7 @@ export function visitorProjectionDelta(input: unknown): input is VisitorProjecti
 
 export function applyVisitorProjection(snapshot: VisitorSnapshot, delta: VisitorProjectionDelta): VisitorSnapshot | undefined {
   const { contribution } = snapshot;
-  if (snapshot.revision !== delta.fromRevision || !contribution || Boolean(contribution.edits) !== Boolean(delta.editsHistory)) return;
+  if (snapshot.revision !== delta.fromRevision || Boolean(contribution?.edits) !== Boolean(delta.editsHistory)) return;
   const replacements = new Map(delta.objects.map(object => [object.id, object]));
   if (replacements.size !== delta.objects.length) return;
   let valid = true;
@@ -55,6 +55,6 @@ export function applyVisitorProjection(snapshot: VisitorSnapshot, delta: Visitor
     return replacement;
   });
   if (!valid || replacements.size) return;
-  return { ...snapshot, version: delta.version, revision: delta.revision, objects, contribution: { ...contribution, history: delta.history,
-    ...(contribution.edits && delta.editsHistory && { edits: { ...contribution.edits, history: delta.editsHistory } }) } };
+  return { ...snapshot, version: delta.version, revision: delta.revision, objects, ...(contribution && { contribution: { ...contribution, history: delta.history,
+    ...(contribution.edits && delta.editsHistory && { edits: { ...contribution.edits, history: delta.editsHistory } }) } }) };
 }

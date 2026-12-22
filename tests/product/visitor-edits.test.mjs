@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { test } from 'node:test';
 import { visitorEditLimit } from '../../server/visitor-board-edits.mjs';
 import { visitorServer } from '../support/visitor-guests.mjs';
@@ -462,4 +463,63 @@ test('the height of a text follows what the guest types, in the same step, and n
   assert.deepEqual(await shown(note.id), { text: 'Un post-it garde son format', h: 160 });
   for (const h of ['64', -4, null]) assert.equal((await write(text, 'Une ligne\nDeux', 'Non', { h })).status, 400);
   assert.deepEqual(await shown(text.id), { text: 'Une ligne\nDeux', h: 120 });
+});
+
+test('a read-only guest follows the board live and gains no right from that channel', async t => {
+  const server = await visitorServer(t);
+  const owner = await server.account('Membre de recette');
+  const note = sticky(0, 0, { text: 'Avant' });
+  const boardId = await server.board(owner, 'Lecture en direct', [note, sticky(400, 0)]);
+  const reading = await server.link(owner, boardId, null);
+  const reader = await server.guest(reading, { contributes: false });
+  const first = await reader.read();
+  assert.equal(first.live, true);
+  assert.equal(Object.hasOwn(first, 'role') || Object.hasOwn(first, 'contribution'), false);
+  // Une page antérieure n’annonce rien et ne reçoit rien de nouveau.
+  assert.equal(Object.hasOwn(await reader.read({ 'X-MonApp-Visitor-Edits': undefined }), 'live'), false);
+
+  const frames = [];
+  const live = server.socket('/api/visitors/live', reader.cookie, { type: 'join', linkId: reading.id });
+  live.on('message', raw => frames.push(JSON.parse(raw.toString())));
+  const next = async type => {
+    const signal = AbortSignal.timeout(4000);
+    for (;;) {
+      const index = frames.findIndex(frame => frame.type === type);
+      if (index >= 0) return frames.splice(0, index + 1).at(-1);
+      await once(live, 'message', { signal });
+    }
+  };
+  const ready = await next('ready');
+  assert.deepEqual({ writable: ready.writable, projection: ready.projection }, { writable: false, projection: 1 });
+  const follow = async () => {
+    const { projectionBasis, live: followed } = await reader.read({ 'X-MonApp-Visit-Projection-Channel': ready.projectionChannel });
+    assert.equal(followed, true);
+    live.send(JSON.stringify({ type: 'projection-base', basis: projectionBasis }));
+  };
+  await follow();
+  const member = await server.member(owner, boardId);
+  await member.write(note.id, { text: 'Après' });
+  const delta = await next('projection-delta');
+  assert.deepEqual(delta.objects.map(({ id, text }) => ({ id, text })), [{ id: note.id, text: 'Après' }]);
+  assert.deepEqual(delta.history, { undo: null, redo: null });
+  assert.equal(Object.hasOwn(delta, 'editsHistory'), false);
+  live.send(JSON.stringify({ type: 'projection-applied', ack: delta.ack }));
+  await member.write(note.id, { locked: true });
+  await next('projection-refresh');
+
+  // La continuité de lecture n’ouvre ni écriture, ni annulation, ni commentaire, ni vote.
+  const scope = { 'X-MonApp-Visit-Scope': ready.scope };
+  const before = (await server.scene(owner, boardId)).revision;
+  assert.equal((await reader.post({ id: randomUUID(), kind: 'edit', operations: [create(sticky(0, 400))] }, scope)).data.code, 'visitor_read_only');
+  assert.equal((await reader.post({ id: randomUUID(), kind: 'undo', edit: true, targetOperationId: randomUUID() }, scope)).data.code, 'visitor_read_only');
+  for (const [path, options] of [['/api/visitors/voting', {}], [`/api/visitors/comments?objectId=${note.id}&createdRevision=0`, {}]]) {
+    const refused = await server.call(path, { cookie: reader.cookie, headers: { ...reader.headers, ...scope }, ...options });
+    assert.ok([401, 403, 404].includes(refused.status), `${path} ${refused.status}`);
+  }
+  assert.equal((await server.scene(owner, boardId)).revision, before);
+
+  // Retirer le lien ferme la lecture en direct aussitôt.
+  assert.equal((await server.call(`/api/boards/${boardId}/visitor-link/${reading.id}`, { ...owner, method: 'DELETE' })).status, 200);
+  await next('ended');
+  assert.equal((await reader.read()).code, 'visitor_access_unavailable');
 });

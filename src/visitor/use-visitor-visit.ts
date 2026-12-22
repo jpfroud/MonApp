@@ -67,19 +67,21 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
     return true;
   }, []);
   const contributionLink = snapshot?.contribution ? snapshot.linkId : undefined;
-  const { connection, readyEpoch, reads, watchComments } = useVisitorLive(contributionLink, refresh, closeVisit, applyProjection);
+  // Un serveur antérieur ne propose pas le direct en lecture seule : la page y relit le tableau toutes les dix secondes.
+  const liveLink = snapshot?.live ? snapshot.linkId : contributionLink;
+  const { connection, readyEpoch, reads, watchComments } = useVisitorLive(liveLink, refresh, closeVisit, applyProjection);
   const confirmed = useCallback((revision: number) => {
     if (reads.current) reads.current.expect(revision);
     else refresh();
   }, [reads, refresh]);
   const connectedScope = connection?.scope;
   const connectionEpoch = connection?.epoch;
-  const contributes = snapshot?.contribution !== undefined;
+  const followed = liveLink !== undefined;
 
   useLayoutEffect(() => { readScope.current = connectedScope; }, [connectedScope]);
   useEffect(() => {
-    if (connectedScope && connectionEpoch && contributes && reads.current?.shouldPoll() !== false && !reads.current?.current()) refresh(true);
-  }, [connectedScope, connectionEpoch, contributes, reads, refresh]);
+    if (connectedScope && connectionEpoch && followed && reads.current?.shouldPoll() !== false && !reads.current?.current()) refresh(true);
+  }, [connectedScope, connectionEpoch, followed, reads, refresh]);
 
   useEffect(() => {
     if (!active) return;
@@ -296,6 +298,6 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
   }
 
   return { token, state, busy, failure, setFailure, needsPassphrase, snapshot, currentSnapshot, snapshotRead, reads: appliedReads, canvasModule,
-    cameraCommand, setCameraCommand, contributionLink, connection, readyEpoch, watchComments, refresh, confirmed, closeVisit, redeem, leave, retry };
+    cameraCommand, setCameraCommand, contributionLink, liveLink, connection, readyEpoch, watchComments, refresh, confirmed, closeVisit, redeem, leave, retry };
 }
 export type VisitorVisit = ReturnType<typeof useVisitorVisit>;

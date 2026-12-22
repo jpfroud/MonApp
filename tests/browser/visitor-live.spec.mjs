@@ -194,9 +194,12 @@ test('everyone sees a guest’s gesture where it lands, and a read-only guest ca
     const reading = await board.link({ role: 'read' });
     const reader = await board.open();
     const writes = board.watchWrites(reader);
+    let reads = 0;
+    reader.on('request', request => { if (new URL(request.url()).pathname === visitorBoardPath) reads++; });
     await enterVisit(reader, reading.address);
     const looks = await canvasStage(reader);
     await expect(reader.getByText('Lecture seule', { exact: true })).toBeVisible();
+    await expect(reader.getByText('En direct', { exact: true })).toBeAttached();
     await expect.poll(() => looks.painted(0, 126)).toBe(ink);
     for (const tool of ['sticky', 'text', 'shapes', 'pen', 'more']) await expect(visitorTool(reader, tool)).toHaveCount(0);
     const before = await board.scene();
@@ -213,9 +216,20 @@ test('everyone sees a guest’s gesture where it lands, and a read-only guest ca
     expect(writes).toEqual([]);
     expect((await board.scene()).revision).toBe(before.revision);
 
-    // Ce qu’un membre retire disparaît aussi en lecture seule, à la relecture suivante : une toutes les dix secondes.
-    await (await board.member()).erase(distant.id);
-    await expect.poll(() => looks.painted(-286, 174), { timeout: 15_000 }).toBe(empty);
+    // En lecture seule aussi, un déplacement arrive en direct, sans relire le tableau ; une suppression coûte une lecture.
+    const member = await board.member();
+    await expect.poll(() => reads).toBe(2);
+    await member.write(box.id, { x: -500, y: -80 });
+    await expect.poll(() => looks.painted(-486, -66)).toBe('#fff1a5');
+    expect(reads).toBe(2);
+    await member.erase(distant.id);
+    await expect.poll(() => looks.painted(-286, 174)).toBe(empty);
+    expect(reads).toBe(3);
+
+    // Retirer le lien ferme la page aussitôt.
+    expect((await board.revoke(reading.id)).status()).toBe(200);
+    await expect(reader.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible();
+    await expect(looks.canvas).toHaveCount(0);
   });
 });
 
@@ -317,5 +331,24 @@ test('a stroke and the style of a line reach every canvas, and each guest undoes
     await everywhere(corner, true);
     expect(await saved('connector')).toMatchObject({ lineStartArrow: 'arrow', lineEndArrow: 'none' });
     await expect(button(second, 'Annuler (Ctrl+Z)')).toBeDisabled();
+  });
+});
+
+test('on an earlier server a read-only page has no live link and still finds what changed', async ({ browser }) => {
+  const idea = note('Idée', -80, -80);
+  await withBoard(browser, { objects: [idea] }, async board => {
+    // Un serveur antérieur ne connaît pas l’annonce de la page et n’ouvre pas le direct en lecture seule.
+    board.hooks.intercept = request => {
+      delete request.headersDistinct['x-monapp-visitor-edits'];
+      return false;
+    };
+    const reader = await board.open();
+    await enterVisit(reader, (await board.link({ role: 'read' })).address);
+    const looks = await canvasStage(reader);
+    await expect.poll(() => looks.painted(-66, -66)).toBe('#fff1a5');
+    await (await board.member()).write(idea.id, { x: 200, y: -80 });
+    await expect.poll(() => looks.painted(214, -66), { timeout: 15_000 }).toBe('#fff1a5');
+    expect(board.liveSockets).toHaveLength(0);
+    await expect(reader.locator('#connection-status')).toHaveCount(0);
   });
 });

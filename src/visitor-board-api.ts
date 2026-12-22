@@ -63,6 +63,8 @@ export interface VisitorSnapshot {
   objects: BoardObject[];
   textFormats?: { objectId: string; format: BoardLabelTextFormat }[];
   role?: 'contribute';
+  /** Lecture seule suivie en direct ; absent d’un serveur antérieur. */
+  live?: true;
   contribution?: {
     writable: boolean;
     notes: VisitorNotePermission[];
