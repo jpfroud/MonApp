@@ -15,7 +15,7 @@ async function fixture(t) {
   const sockets = [];
   t.after(async () => { await Promise.all(sockets.map(({ live }) => live.close())); await app.close(); await database.close(); });
   const [owner, author, editor, viewer] = await Promise.all(['Nour Animation', 'Zélie Autrice', 'Luc Édition', 'Camille Lecture'].map(name => account(app.url, name)));
-  const send = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body });
+  const send = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user.cookie, method, body, headers });
   const { board } = (await send(owner, '/api/boards', 'POST', { name: 'Rétrospective' })).data;
   const path = `/api/boards/${board.id}`;
   for (const [user, role] of [[author, 'editor'], [editor, 'editor'], [viewer, 'viewer']]) {
@@ -91,7 +91,7 @@ test('nobody else receives the text, the style or the author of a private note b
   for (const user of others) {
     const state = await f.round(user);
     assert.deepEqual(state.data.notes, []);
-    assert.deepEqual(state.data.outlines, [{ x: 912, y: -347, w: 267, h: 163 }], 'une place et une taille, sans rien qui désigne l’auteur');
+    assert.deepEqual(state.data.outlines, [{ x: 910, y: -350, w: 267, h: 163 }], 'une place à dix unités près et une taille, sans rien qui désigne l’auteur');
     const answers = await Promise.all([
       state, f.send(user, f.path), f.send(user, `${f.path}?metadata=1`), f.send(user, `${f.path}/history`), f.send(user, '/api/boards'), f.send(user, '/api/search', 'POST', query),
       f.send(user, `${f.path}/note-last-editors`), f.send(user, `${f.path}/versions`), f.send(user, `${f.path}/activities`), f.send(user, `${f.path}/voting`),
@@ -112,7 +112,7 @@ test('nobody else receives the text, the style or the author of a private note b
     assert.equal(userId, 'private-workshop');
     const { id, ...object } = op.object;
     assert.notEqual(id, 'secrete-1');
-    assert.deepEqual(object, { type: 'sticky', text: secret, x: 912, y: -347, w: 267, h: 163, color: '#a1b2c3', shape: 'ellipse' });
+    assert.deepEqual(object, { type: 'sticky', text: secret, x: 910, y: -350, w: 267, h: 163, color: '#a1b2c3', shape: 'ellipse' });
   }
   // Une arrivée force l’envoi des présences : la place du curseur pendant la manche n’y reparaît pas.
   await f.listen(f.editor);
@@ -209,6 +209,68 @@ test('an anonymous reveal follows the place of the notes, never the order in whi
   }
   assert.equal((await f.round(f.owner, { action: 'close', roundId: round.id })).status, 200);
   assert.deepEqual((await f.send(f.viewer, f.path)).data.objects.map(({ text }) => text), ['B1', 'A2', 'A1']);
+});
+
+test('without authors, a place never tells whose screen it came from, and notes sharing one stay readable', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  // Les décimales d’un écran zoomé sont les mêmes que celles du curseur montré, avec un nom, juste avant la manche.
+  const places = { a: [912.4375, 347.8125], b: [908.9, 351.2], c: [-4.9, -1004.999], d: [1e8, -1e8] };
+  const put = (user, round, id) => f.round(user, { ...save(round.id, id, id, { style: plain }), x: places[id][0], y: places[id][1] });
+  const aligned = objects => objects.forEach(({ x, y }) => assert.deepEqual([x % 10, y % 10].map(Math.abs), [0, 0], `${x}, ${y}`));
+
+  const { round } = (await f.round(f.owner, start({ allowSelfReveal: true }))).data;
+  assert.equal((await put(f.author, round, 'a')).data.notes[0].x, 912.4375, 'son autrice la voit exactement où elle l’a posée');
+  await put(f.author, round, 'c');
+  aligned((await f.round(f.viewer)).data.outlines);
+  // Révélées en deux fois, deux notes tombées sur la même place arrondie restent côte à côte.
+  assert.equal((await f.round(f.author, { action: 'reveal-own', roundId: round.id })).status, 200);
+  await put(f.editor, round, 'b');
+  await put(f.editor, round, 'd');
+  assert.equal((await f.round(f.owner, { action: 'close', roundId: round.id })).status, 200);
+  const { objects } = (await f.send(f.viewer, f.path)).data;
+  assert.deepEqual(Object.fromEntries(objects.map(({ text, x, y }) => [text, [x, y]])),
+    { a: [910, 350], b: [910 + 160 + 24, 350], c: [0, -1000], d: [1e8, -1e8] });
+
+  // Avec les auteurs, la place exacte ne dit rien de plus que le nom ; seuls les contours restent anonymes.
+  const named = (await f.round(f.owner, start({ anonymous: false }))).data.round;
+  await put(f.author, named, 'a');
+  aligned((await f.round(f.viewer)).data.outlines);
+  assert.equal((await f.round(f.owner, { action: 'close', roundId: named.id })).status, 200);
+  assert.ok((await f.send(f.viewer, f.path)).data.objects.some(({ x, y }) => x === 912.4375 && y === 347.8125));
+});
+
+test('a page left open under another account neither reads nor writes private notes', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const { round } = (await f.round(f.owner, start())).data;
+  const path = `${f.path}/private-workshop`;
+  const as = (user, page, body) => f.send(user, path, body ? 'POST' : 'GET', body, { 'X-MonApp-Account': page });
+  assert.equal((await as(f.author, f.author.id, save(round.id, 'sienne', secret))).status, 200);
+  // La page de l’autrice, restée ouverte, alors que quelqu’un d’autre s’est connecté dans le même navigateur.
+  for (const body of [undefined, save(round.id, 'dormante', 'Texte de l’autrice'), { action: 'close', roundId: round.id }]) {
+    for (const page of [f.author.id, `${f.editor.id}, ${f.author.id}`, 'inconnu']) {
+      const refused = await as(f.editor, page, body);
+      assert.deepEqual([refused.status, refused.data.code], [403, 'private_account_changed']);
+      assert.ok(!JSON.stringify(refused.data).includes(secret));
+    }
+  }
+  const own = await as(f.editor, f.editor.id);
+  assert.deepEqual([own.status, own.data.round.id, own.data.notes], [200, round.id, []], 'rien n’est écrit au nom de l’autre compte');
+});
+
+test('the private mode waits for the end of a vote, as a vote waits for the end of the private mode', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const { live, create } = await f.listen(f.owner);
+  create({ id: 'choix', type: 'sticky', text: 'Choix', x: 0, y: 0, w: 160, h: 160, color: '#fff1a5' });
+  await live.next(({ type, op }) => type === 'op' && op.object?.id === 'choix');
+  const vote = body => f.send(f.owner, `${f.path}/voting`, 'POST', body, { 'X-MonApp-Account': f.owner.id });
+  const session = { action: 'start', id: randomUUID(), name: 'Priorités', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null };
+  assert.equal((await vote(session)).status, 200);
+  const refused = await f.round(f.editor, start());
+  assert.deepEqual([refused.status, refused.data.code], [409, 'private_voting_open']);
+  assert.equal((await f.round(f.owner)).data.round, null);
+  assert.equal((await vote({ action: 'close', id: session.id })).status, 200);
+  assert.equal((await f.round(f.editor, start())).status, 200);
+  assert.equal((await vote({ ...session, id: randomUUID() })).data.code, 'voting_private_round');
 });
 
 test('a pause keeps the spaces being typed, and only the notes present count towards the limit', { timeout: 30_000 }, async t => {

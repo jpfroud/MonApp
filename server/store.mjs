@@ -2841,7 +2841,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return publishNotes(board, notes, anonymous, time);
   }
 
-  const privateWorkshop = createPrivateWorkshop(db, { canEdit, requireBoard: requireBoardWithSso, transaction, publish: publishPrivateNotes });
+  const privateWorkshop = createPrivateWorkshop(db, { canEdit, requireBoard: requireBoardWithSso, transaction, publish: publishPrivateNotes,
+    votingOpen: boardId => voting.isOpen(boardId) });
   const frameStages = createFrameStages(db, {
     requireBoard, requireWriteBoard, requireOrganizationSso, transaction,
     readBoardObject: (boardId, frameId) => statement.objectById.get(boardId, frameId),

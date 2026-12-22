@@ -47,6 +47,10 @@ const maxTrackedUsers = 8192;
 const gridColumns = 4;
 const coordinateLimit = 1e8;
 const gridGap = 24;
+// Une place au dixième d’unité près redit le zoom et le défilement de son auteur, que son curseur montre à côté de son nom.
+// Ce pas dépasse l’écart entre deux pixels au zoom le plus éloigné, 12 % : la place ne désigne plus personne.
+const placeStep = 10;
+const coarse = ({ x, y }) => ({ x: Math.round(x / placeStep) * placeStep, y: Math.round(y / placeStep) * placeStep });
 
 function boolean(value) {
   if (typeof value !== 'boolean') throw invalid('Option d’atelier privé invalide.');
@@ -85,7 +89,7 @@ export function privateWorkshopAction(input) {
 
 const forbidden = () => new RequestError(403, 'forbidden', 'Ce rôle ou les réglages du tour interdisent cette action.');
 
-export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, publish }) {
+export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, publish, votingOpen }) {
   const statement = Object.fromEntries(Object.entries({
     hasRound: 'SELECT 1 FROM private_workshop_rounds WHERE board_id = ?',
     round: 'SELECT * FROM private_workshop_rounds WHERE board_id = ?',
@@ -152,7 +156,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
   function outlines(roundId, userId) {
     return statement.outlines.all(roundId, userId).map(({ text, x, y }) => {
       const { w, h } = unpackPrivateNote(text).style;
-      return { x: Math.round(x), y: Math.round(y), w, h };
+      return { ...coarse({ x, y }), w, h };
     }).sort((a, b) => a.y - b.y || a.x - b.x || a.w - b.w || a.h - b.h);
   }
 
@@ -198,10 +202,16 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
 
   function revealNotes(board, round, rows, time) {
     if (!rows.length) return [];
+    const originOf = round.anonymous ? coarse : ({ x, y }) => ({ x, y });
     const originKey = ({ x, y }) => `${x},${y}`;
-    const occupied = new Map(statement.publishedOrigins.all(round.id).map((row) => [originKey(row), row.count]));
+    const occupied = new Map();
+    for (const { count, ...origin } of statement.publishedOrigins.all(round.id)) {
+      const key = originKey(originOf(origin));
+      occupied.set(key, (occupied.get(key) ?? 0) + count);
+    }
     const notes = [];
-    // Sans auteurs, l’ordre de publication ne redit pas l’ordre d’écriture : il suit la place, puis le hasard.
+    rows = rows.map(row => ({ ...row, ...originOf(row) }));
+    // Sans auteurs, l’ordre de publication ne redit pas l’ordre d’écriture : il suit la place montrée, puis le hasard.
     if (round.anonymous) rows = rows.map(row => ({ row, tie: randomInt(2 ** 32) })).sort((a, b) => a.row.y - b.row.y || a.row.x - b.row.x || a.tie - b.tie).map(({ row }) => row);
     for (const row of rows) {
       const key = originKey(row);
@@ -225,7 +235,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     const allowed = permissions(board, round, userId);
     const time = new Date().toISOString();
     if (input.action === 'start') {
-      requireNoRound(round);
+      requireStart(board.id, round);
       statement.start.run(randomUUID(), board.id, userId, Number(input.anonymous), Number(input.allowOthersToClose),
         Number(input.allowSelfReveal), time);
       return { notify: 'all', commits: [] };
@@ -257,8 +267,9 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     }
   }
 
-  function requireNoRound(round) {
+  function requireStart(boardId, round) {
     if (round) throw new RequestError(409, 'private_round_active', 'Un tour privé est déjà en cours.');
+    if (votingOpen(boardId)) throw new RequestError(409, 'private_voting_open', 'Terminez le vote avant de lancer le mode privé.');
   }
 
   return {
@@ -270,7 +281,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       return transaction(() => {
         requireBoard(boardId, userId, canEdit, principal);
         rateLimit(userId, false);
-        requireNoRound(statement.hasRound.get(boardId));
+        requireStart(boardId, statement.hasRound.get(boardId));
       }, 'DEFERRED');
     },
     change(boardId, userId, input, principal) {

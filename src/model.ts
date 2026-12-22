@@ -614,6 +614,8 @@ export type CanvasPlacement = {
 export type CanvasPlacementSurface = {
   place: (target: CanvasPlacement, position: { clientX: number; clientY: number } | undefined, commit: boolean) =>
     (Point & { width: number; height: number }) | undefined;
+  /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
+  takeText: (id: string) => string | undefined;
 };
 
 export interface CanvasProps {
