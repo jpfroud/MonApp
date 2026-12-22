@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { bubble, button, card, expectTip, field, pin, pins, screenPoint, viewport, workshop } from './comment-support.mjs';
+import { announcedKeys, shortcutsPanel } from './shortcuts-support.mjs';
 import { openCommandPalette, openFacilitation } from './support.mjs';
 
 const surface = view => view.getByTestId('board-canvas');
@@ -221,11 +222,14 @@ test('un commentateur n’a que l’outil Commentaire et C l’arme aussitôt ; 
     await expect(bubble(reader)).toHaveCount(0);
     await expect(hint(reader)).toHaveCount(0);
     await expect(pins(reader)).toHaveCount(2);
-    await surface(reader).press('?');
-    const shortcuts = reader.getByRole('dialog', { name: 'Raccourcis clavier', exact: true });
-    await expect(shortcuts.getByText('Texte', { exact: true })).toBeVisible();
-    await expect(shortcuts.getByText('Commentaire, sans objet sélectionné', { exact: true })).toHaveCount(0);
-    await reader.keyboard.press('Escape');
+    for (const view of [commenter, reader]) {
+      await surface(view).press('?');
+      await expect(await announcedKeys(view, 'Sélection')).toHaveText('V');
+      const announced = await announcedKeys(view, 'Commentaire');
+      if (view === commenter) await expect(announced).toHaveText('C');
+      else await expect(announced).toHaveCount(0);
+      await button(shortcutsPanel(view), 'Fermer le volet').click();
+    }
     await openCommandPalette(reader);
     await expect(reader.getByRole('dialog', { name: 'Actions', exact: true }).getByRole('button', { name: 'Commentaire', exact: true })).toHaveCount(0);
   } finally { await Promise.all(contexts.map(context => context.close())); }

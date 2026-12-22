@@ -321,14 +321,14 @@ test('cut waits for the clipboard, then undo and redo only affect the original g
       const restored = await archive(page, f.source, f.owner);
       expect(restored.gridAreas).toEqual(before.gridAreas);
       expect(restored.textFormats).toEqual(before.textFormats);
-      expect(packets[1].type).toBe('op-batch-create-grid-areas');
+      await expect.poll(() => packets[1]?.type).toBe('op-batch-create-grid-areas');
       expect(packets[1].expectedDeletions).toEqual(packets[0].operations.map(({ objectId }, index) => ({
         objectId, revision: before.revision + index + 1,
       })));
 
       await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
       await expect.poll(async () => (await archive(page, f.source, f.owner)).objects).toEqual([]);
-      expect(packets[2].type).toBe('op-batch-cut-grid-areas');
+      await expect.poll(() => packets[2]?.type).toBe('op-batch-cut-grid-areas');
       expect(packets[2].operations.map(({ objectId }) => objectId)).toEqual(deletedIds);
       expect(writes).toEqual([encoded]);
       expect(await archive(receiving, f.destination, f.owner)).toEqual(destination);

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { armTool, contextCommand, createBoardByApi, expectBoardFocused, expectedDownloadFilename, grantByApi, openBoardHistory, openBoardSearch, registerByApi, searchChoice, showObjectProperties, undoReady } from './support.mjs';
+import { announcedKeys, shortcutsPanel } from './shortcuts-support.mjs';
 
 const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
 const objectActions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -892,9 +893,9 @@ test('maintenir C enchaîne les liaisons et rend la main après le dernier gliss
     .map(object => [object.fromId, object.toId]);
 
   await canvas.press('?');
-  const shortcuts = page.getByRole('dialog', { name: 'Raccourcis clavier' });
-  await expect(shortcuts.getByText('Maintenir C et glisser', { exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(await announcedKeys(page, 'Relier plusieurs objets à la suite')).toHaveText('Maintenir C et glisser');
+  await canvas.press('?');
+  await expect(shortcutsPanel(page)).toHaveCount(0);
   await canvas.press('h');
   await expect(hand).toHaveAttribute('aria-pressed', 'true');
   await moveTo(first);
@@ -1006,8 +1007,8 @@ test('C respecte la saisie, Échap, la perte du focus et le retrait du droit', a
     await expect(hand).toHaveAttribute('aria-pressed', 'true');
     await editor.keyboard.up('c');
     await canvas.press('?');
-    await expect(editor.getByRole('dialog', { name: 'Raccourcis clavier' })).toBeVisible();
-    await expect(editor.getByText('Maintenir C et glisser', { exact: true })).toHaveCount(0);
+    await expect(await announcedKeys(editor, 'Voir tout le contenu')).toBeVisible();
+    await expect(await announcedKeys(editor, 'Relier plusieurs objets à la suite')).toHaveCount(0);
     expect(writes).toHaveLength(saved);
     expect(await snapshot(page, boardId)).toEqual(original);
   } finally { await context.close(); }
@@ -1211,7 +1212,7 @@ test('Control and Command plus Alt restore canvas zoom without accepting AltGr',
       expect(writes).toEqual([]);
     }
     await openShortcuts(reader);
-    await expect(reader.getByRole('dialog', { name: 'Raccourcis clavier' }).getByText('Ctrl / ⌘ + Alt + 0', { exact: true })).toBeVisible();
+    await expect(await announcedKeys(reader, 'Revenir à 100 %')).toHaveText(/^(?:Ctrl|⌘) \+ (?:Alt|Option) \+ 0$/u);
     expect(await snapshot(page, boardId)).toEqual(before);
   } finally { await context.close(); }
 });
@@ -1835,12 +1836,12 @@ test('a reader returns to the canvas from the outline and pans without writing',
     await filter.press('Alt+Equal');
     await expect(canvas).toBeFocused();
     await openShortcuts(reader);
-    const shortcutsDialog = reader.getByRole('dialog', { name: 'Raccourcis clavier', exact: true });
-    const closeShortcuts = shortcutsDialog.getByRole('button', { name: 'Fermer', exact: true });
-    await closeShortcuts.press('Alt+Equal');
-    await expect(closeShortcuts).toBeFocused();
-    await closeShortcuts.press('Escape');
-    await expect(shortcutsDialog).toHaveCount(0);
+    // La liste reste à côté du tableau : la même touche en revient, sans la fermer.
+    await shortcutsPanel(reader).getByRole('button', { name: 'Fermer le volet', exact: true }).press('Alt+Equal');
+    await expect(canvas).toBeFocused();
+    await expect(shortcutsPanel(reader)).toBeVisible();
+    await canvas.press('?');
+    await expect(shortcutsPanel(reader)).toHaveCount(0);
 
     await canvas.click({ position: await positionAt(canvas, view(), { x: object.x + 60, y: object.y + 60 }) });
     await canvas.press('ArrowRight');
