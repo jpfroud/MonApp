@@ -448,7 +448,8 @@ function watchInterruption(button: HTMLButtonElement, interrupted: () => void) {
   document.addEventListener('pointercancel', release);
 }
 
-function moveInMenu(event: KeyboardEvent<HTMLDivElement>) {
+/** Flèches, début et fin dans une liste de choix. */
+export function moveInMenu(event: KeyboardEvent<HTMLDivElement>) {
   const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
   if (!step && event.key !== 'Home' && event.key !== 'End') return;
   const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
@@ -459,7 +460,19 @@ function moveInMenu(event: KeyboardEvent<HTMLDivElement>) {
   items[next].focus({ preventScroll: false });
 }
 
-export function ChoiceList({ choices, done }: { choices: readonly BarChoice[]; done: () => void }) {
+/** Un choix attend comme toute commande, puis se cherche dans la liste à jour. */
+export function useReadyChoices(choices: readonly BarChoice[], readiness: Readiness): readonly BarChoice[] {
+  const { drop } = useObjectBar();
+  const choose = useWhenReady((name: string) => {
+    const choice = choices.find(({ label, disabled }) => label === name && !disabled);
+    if (choice) choice.run();
+    else drop();
+  }, readiness);
+  return choices.map(choice => ({ ...choice, run: () => choose(choice.label) }));
+}
+
+/** `tabbable` : dans un panneau, chaque choix s’atteint aussi avec Tab ; un menu se parcourt aux flèches. */
+export function ChoiceList({ choices, tabbable, done }: { choices: readonly BarChoice[]; tabbable?: boolean; done: () => void }) {
   const press = usePressAction();
   return choices.map((choice, index) => {
     const separated = index > 0 && choice.group !== choices[index - 1].group;
@@ -467,7 +480,7 @@ export function ChoiceList({ choices, done }: { choices: readonly BarChoice[]; d
     const { interrupted } = choice;
     return <button key={choice.label} type="button" className="object-bar__choice" data-separated={separated || undefined}
       role={choice.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={choice.checked} aria-label={choice.label}
-      aria-keyshortcuts={choice.shortcut} disabled={choice.disabled} tabIndex={-1}
+      aria-keyshortcuts={choice.shortcut} disabled={choice.disabled} tabIndex={tabbable ? undefined : -1}
       {...pressing} onPointerDown={event => {
         pressing.onPointerDown?.(event);
         if (interrupted && !choice.disabled && event.isPrimary && event.button === 0) watchInterruption(event.currentTarget, interrupted);
@@ -496,11 +509,7 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
   const expanded = bar.open?.id === id && !disabled;
   const show = useWhenReady((keyboard: boolean) => bar.show(id, keyboard), { disabled, endsText, view: true });
   const done = () => bar.close(true);
-  const choose = useWhenReady((name: string) => {
-    const choice = choices.find(({ label: named, disabled: refused }) => named === name && !refused);
-    if (choice) choice.run();
-    else bar.drop();
-  }, { busy, disabled });
+  const ready = useReadyChoices(choices, { busy, disabled });
   return <>
     <button ref={trigger} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''}${chevron ? ' object-bar__button--menu' : ''} ${className}`.trimEnd()}
       aria-label={label} aria-haspopup="menu" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} aria-pressed={pressed}
@@ -512,10 +521,10 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
       }}>{icon}{text && <span>{text}</span>}{chevron && <ChevronDown size={11} strokeWidth={2.4} aria-hidden="true"/>}</button>
     {expanded && <PanelSurface id={panelId} role="menu" trigger={trigger} label={menuLabel ?? label} align={align}
       className={inline ? 'object-bar__icons' : 'object-bar__menu'} onKeyDown={moveInMenu}>
-      {inline ? choices.map(choice => <button key={choice.label} type="button" className="object-bar__button" role="menuitemradio" tabIndex={-1}
+      {inline ? ready.map(choice => <button key={choice.label} type="button" className="object-bar__button" role="menuitemradio" tabIndex={-1}
         aria-label={choice.label} aria-checked={choice.checked ?? false} data-tooltip={choice.text ?? choice.label} disabled={choice.disabled}
-        {...press(() => { done(); if (busy) choose(choice.label); else choice.run(); }, choice.disabled)}>{choice.icon}</button>)
-        : <ChoiceList choices={busy ? choices.map(choice => ({ ...choice, run: () => choose(choice.label) })) : choices} done={done}/>}
+        {...press(() => { done(); choice.run(); }, choice.disabled)}>{choice.icon}</button>)
+        : <ChoiceList choices={ready} done={done}/>}
     </PanelSurface>}
   </>;
 }

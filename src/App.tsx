@@ -2582,6 +2582,11 @@ function markProjectionChanged(state: SyncState, existing?: BoardObject, next?: 
   else state.positionEdits = null;
 }
 
+function formatsUnpublished(state: SyncState) {
+  return state.richTextFormats !== state.publishedRichTextFormats
+    || state.tableTextFormats !== state.publishedTableTextFormats || state.textBackgrounds !== state.publishedTextBackgrounds;
+}
+
 function invalidateProjection(state: SyncState) {
   state.objectsDirty = true;
   state.framesDirty = true;
@@ -3458,7 +3463,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     discardPresentationCommentAttempt();
   }, [discardPresentationCommentAttempt]);
 
-  const [scene, setScene] = useState<BoardScene>(() => ({ objects: initialSnapshot.objects }));
+  const [scene, renderScene] = useState<BoardScene>(() => ({ objects: initialSnapshot.objects }));
+  /** Dernière scène remise à React, affichée ou non. */
+  const latestScene = useRef(scene);
+  const shownScene = useRef(scene);
+  useLayoutEffect(() => { shownScene.current = scene; }, [scene]);
+  const setScene = useCallback((next: BoardScene) => { latestScene.current = next; renderScene(next); }, []);
   const [richTextEditRequest, setRichTextEditRequest] = useState<{ id: string }>();
   const [connectionLabelEditRequest, setConnectionLabelEditRequest] = useState<{ object: BoardObject; epoch: number }>();
   const [richTextWriting, setRichTextWriting] = useState(false);
@@ -3620,10 +3630,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (prototypeReading.current && prototypeProjection.current.incarnations.size) {
       const prototype = { ...prototypeProjection.current, incarnations: new Map<string, number>() };
       prototypeProjection.current = prototype;
-      setScene(current => ({ ...current, prototype }));
+      setScene({ ...latestScene.current, prototype });
     }
     return () => { prototypeReading.current = false; };
-  }, [dialog]);
+  }, [dialog, setScene]);
   const viewedPrototypeLink = useRef(linkedPrototypeId);
   useEffect(() => {
     const previous = viewedPrototypeLink.current;
@@ -4562,8 +4572,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     return { ...object, x: point.x - object.w / 2, y: point.y - object.h / 2 };
   }), [readLocalFile]);
   const publishScene = useCallback(() => {
-    const formatsChanged = sync.richTextFormats !== sync.publishedRichTextFormats
-      || sync.tableTextFormats !== sync.publishedTableTextFormats || sync.textBackgrounds !== sync.publishedTextBackgrounds;
+    const formatsChanged = formatsUnpublished(sync);
     if (!sync.objectsDirty && !formatsChanged) return;
     const previous = sync.publishedObjects;
     const projection = sync.objectsDirty ? publishProjection(sync) : { objects: previous };
@@ -4589,7 +4598,26 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         tableTextFormats: sync.tableTextFormats, textBackgrounds: sync.textBackgrounds, observedRevision: sync.revision });
     }
     sync.framesDirty = false;
-  }, [sync]);
+  }, [setScene, sync]);
+  useEffect(() => {
+    // Une touche ou un appui part du dernier état reçu : une commande donnée juste avant son affichage serait refusée.
+    const catchUp = () => {
+      if (!sync.objectsDirty && !formatsUnpublished(sync) && latestScene.current === shownScene.current) return;
+      flushSync(() => {
+        publishScene();
+        // Déjà transmise, mais pas encore rendue.
+        setScene(latestScene.current);
+      });
+    };
+    // Après les écoutes de la fenêtre et du document, que ce rendu peut remplacer ; avant celles de React.
+    const page = document.documentElement;
+    page.addEventListener('keydown', catchUp, true);
+    page.addEventListener('pointerdown', catchUp, true);
+    return () => {
+      page.removeEventListener('keydown', catchUp, true);
+      page.removeEventListener('pointerdown', catchUp, true);
+    };
+  }, [publishScene, setScene, sync]);
   const finishCanvasMove = useCallback(() => {
     // Replace the drag preview with the optimistic scene before the canvas paints again.
     if (sync.objectsDirty) flushSync(publishScene);
@@ -15707,7 +15735,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const barControls = selectionToolbarEnabled && (!boardContext || boardContext.anchor) ? selectionControls() : undefined;
   const selectionToolbar = barControls && <ObjectBar focusCanvas={focusBoardSurface} request={barRequest}
     unsettled={() => sync.objectsDirty || scene.objects !== sync.publishedObjects || (scene.richTextFormats ?? sync.richTextFormats) !== sync.richTextFormats
-      || Boolean(sync.richTextWrite || sync.richCellWrite) || selectedIds.some(id => sync.pendingByObject.has(id))}
+      || Boolean(sync.richTextWrite || sync.richCellWrite || conversionFlight.current || shapeCopyFlight.current)
+      || selectedIds.some(id => sync.pendingByObject.has(id))}
     onDrop={() => setNotice('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.')}
     label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
