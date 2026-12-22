@@ -55,6 +55,13 @@ test('le PDF et le PowerPoint du tableau contiennent aussi ce qui est posé hors
   await registerByApi(page, 'Inès Export');
   await openScene(page, 'Exports complets', scene.objects);
 
+  // Un message ne reste que quelques secondes : relever tous ceux qui passent.
+  await page.evaluate(() => {
+    window.shownMessages = [];
+    new MutationObserver(() => {
+      if (document.body.innerText.includes('en dehors du fichier. L’export')) window.shownMessages.push(document.body.innerText);
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  });
   const pdf = await exportBoard(page, 'Exporter en PDF');
   expect(pdf.name).toBe(expectedDownloadFilename('Exports complets.pdf', browserName));
   const reader = await openPdf(browser, pdf.bytes);
@@ -64,9 +71,9 @@ test('le PDF et le PowerPoint du tableau contiennent aussi ce qui est posé hors
     const colors = await reader.colors(1, boardPoints(scene.objects, placed));
     for (const [index, object] of placed.entries()) expect(near(colors[index], object.fill), `${object.fill} → ${colors[index]}`).toBe(true);
   } finally { await reader.close(); }
-  await expect(page.getByText('restent en dehors du fichier', { exact: false })).toHaveCount(0);
 
   const deck = unzipSync((await exportBoard(page, 'Exporter en PowerPoint')).bytes);
+  expect(await page.evaluate(() => window.shownMessages)).toEqual([]);
   const slides = Object.keys(deck).filter(name => /^ppt\/slides\/slide\d+\.xml$/u.test(name));
   expect(slides).toHaveLength(1);
   const inks = await page.evaluate(async ({ jpeg, fills }) => {
@@ -116,10 +123,11 @@ test('l’export par zone annonce ce qu’il laisse de côté, avant puis après
 
 test('un tableau de cent vingt objets tient sur une page nette, sans raccord visible', async ({ page, browser }) => {
   const band = { id: randomUUID(), type: 'rect', shape: 'rectangle', x: 0, y: 5400, w: 7200, h: 300, fill: blue, strokeWidth: 0 };
-  const notes = Array.from({ length: 119 }, (_, index) => ({ id: randomUUID(), type: 'sticky', text: '', fill: '#ffe066',
+  const column = { ...band, id: randomUUID(), x: 6880, y: 0, w: 280, h: 5000 };
+  const notes = Array.from({ length: 118 }, (_, index) => ({ id: randomUUID(), type: 'sticky', text: '', fill: '#ffe066',
     x: (index % 15) * 480, y: Math.floor(index / 15) * 640, w: 160, h: 160 }));
   await registerByApi(page, 'Inès Netteté');
-  await openScene(page, 'Grand tableau', [band, ...notes]);
+  await openScene(page, 'Grand tableau', [band, column, ...notes]);
   const { bytes } = await exportBoard(page, 'Exporter en PDF');
 
   const images = [...bytes.toString('latin1').matchAll(/\/Subtype \/Image\s+\/Width (\d+)\s+\/Height (\d+)/gu)].map(([, width, height]) => [Number(width), Number(height)]);
@@ -132,12 +140,13 @@ test('un tableau de cent vingt objets tient sur une page nette, sans raccord vis
   const reader = await openPdf(browser, bytes);
   try {
     expect(reader.pages).toEqual([{ width: 10896, height: 8646 }]);
-    const [first, ...rest] = await reader.colors(1, boardPoints([band, ...notes], [notes[0], ...notes.slice(1)]), 0.12);
+    const [first, ...rest] = await reader.colors(1, boardPoints([band, column, ...notes], notes), 0.12);
     expect(first[2]).toBeLessThan(140);
-    expect(rest.filter(color => Math.abs(color[0] - first[0]) + Math.abs(color[1] - first[1]) + Math.abs(color[2] - first[2]) < 12)).toHaveLength(118);
-    // L’aplat traverse toutes les images d’une rangée : un raccord y laisserait un trait clair.
+    expect(rest.filter(color => Math.abs(color[0] - first[0]) + Math.abs(color[1] - first[1]) + Math.abs(color[2] - first[2]) < 12)).toHaveLength(117);
+    // Les deux aplats traversent toutes les images d’une rangée et d’une colonne : un raccord y laisserait un trait clair.
     const row = Array.from({ length: 1200 }, (_, index) => [60 + index * 8.95, (5550 + 32) * 1.5]);
-    expect((await reader.colors(1, row, 0.12)).filter(color => !near(color, blue))).toEqual([]);
+    const fall = Array.from({ length: 830 }, (_, index) => [(7020 + 32) * 1.5, 60 + index * 8.95]);
+    expect((await reader.colors(1, [...row, ...fall], 0.12)).filter(color => !near(color, blue))).toEqual([]);
   } finally { await reader.close(); }
 
   // La diapositive du tableau entier garde au moins un pixel pour deux unités : 2 048 pixels rendaient le texte flou.
@@ -156,4 +165,19 @@ test('un tableau de cent vingt objets tient sur une page nette, sans raccord vis
   expect(Math.abs(width / height - 7264 / 5764)).toBeLessThan(0.01);
   expect(corner[0]).toBeGreaterThan(240);
   expect(corner[2]).toBeLessThan(140);
+});
+
+test('un grand titre de zone entre dans la page, un objet transparent ne l’agrandit pas', async ({ page, browser }) => {
+  const area = { id: randomUUID(), type: 'frame', text: 'MMMM', fontSize: 96, x: 0, y: 0, w: 600, h: 400 };
+  const forgotten = block(blue, 40_000, 40_000, { opacity: 0 });
+  await registerByApi(page, 'Inès Titre');
+  await openScene(page, 'Grand titre', [area, forgotten]);
+  const reader = await openPdf(browser, (await exportBoard(page, 'Exporter en PDF')).bytes);
+  try {
+    // Le titre occupe 129 unités, 4 au-dessus du bord : (400 + 133 + 64) × 1,5.
+    expect(reader.pages).toEqual([{ width: 996, height: 895.5 }]);
+    // Le haut des lettres est là : de l’encre dans la première moitié de la ligne du titre.
+    const line = Array.from({ length: 400 }, (_, index) => [62 + index, (32 + 40) * 1.5]);
+    expect((await reader.colors(1, line)).filter(color => color[0] < 190).length).toBeGreaterThan(20);
+  } finally { await reader.close(); }
 });
