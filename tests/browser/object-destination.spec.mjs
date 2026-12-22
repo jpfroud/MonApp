@@ -283,3 +283,34 @@ test('a resynchronized board closes a link draft after a removal and restoration
     expect(after.objects[0].linkUrl ?? null).toBeNull();
   } finally { await context.close(); }
 });
+
+test('a menu opened right after saving a link stays open when the next frame comes late', async ({ page }) => {
+  await registerByApi(page, 'Image tardive');
+  const note = { id: randomUUID(), type: 'sticky', x: -95, y: -70, w: 190, h: 140, text: 'Référence' };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Lien puis menu', objects: [note] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  await page.addInitScript(() => {
+    const nextFrame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = callback => nextFrame(time => {
+      if (window.lateFrames) setTimeout(() => callback(performance.now()), 600);
+      else callback(time);
+    });
+  });
+  await page.goto(`/?board=${board.id}#object=${note.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await canvas.press('Shift+F10');
+  await (await contextCommand(menu, 'Lien associé')).click();
+  const dialog = page.getByRole('dialog', { name: 'Lien du post-it', exact: true });
+  await dialog.getByRole('textbox', { name: 'Lien associé' }).fill('https://links.example.test/fiche');
+  await page.evaluate(() => { window.lateFrames = true; });
+  await dialog.getByRole('button', { name: 'Enregistrer le lien' }).click();
+  await expect(dialog).toHaveCount(0);
+  await canvas.press('Shift+F10');
+  await expect(menu).toBeVisible();
+  // Cette image est demandée après celles de l’enregistrement : à son arrivée, toutes sont passées.
+  await page.evaluate(() => new Promise(resolve => { requestAnimationFrame(resolve); }));
+  await expect(menu).toBeVisible();
+});
