@@ -3,12 +3,17 @@
 # scripts/agent/browser-suite.sh [nom…]     noms de tests/browser sans extension ; tous les fichiers sans argument
 # nom:ligne rejoue un seul scénario : plusieurs scénarios d’un même fichier passent ainsi en parallèle.
 # JOBS : nombre de fichiers simultanés (4). PORT_BASE : premier port (4400). Les journaux restent dans .local/logs/browser.
+# SLOW=250 : chaque message du direct arrive 250 ms plus tard, comme depuis un serveur distant. Journaux dans .local/logs/browser-250.
 # Chromium refuse certains ports (5060, 5061, 6000…) : une plage qui en contient un est refusée d’emblée, au lieu d’échouer à l’ouverture.
 cd "$(dirname "$0")/../.." || exit 1
 [ -d /opt/node24/bin ] && export PATH="/opt/node24/bin:$PATH"
 # Certificats jetables : sans eux, les parcours visiteurs, TLS et OIDC se déclarent ignorés.
 if [ -z "${MONAPP_OIDC_BROWSER_CERTS:-}" ]; then certificates=$(scripts/agent/tls-certs.sh) || exit 1; eval "$certificates"; fi
 export results=.local/logs/browser base=${PORT_BASE:-4400}
+if [ "${SLOW:-0}" != 0 ]; then
+  results=$results-$SLOW
+  export MONAPP_SLOW_LIVE=$SLOW NODE_OPTIONS="${NODE_OPTIONS:+$NODE_OPTIONS }--import $PWD/scripts/agent/slow-live.mjs"
+fi
 mkdir -p "$results"
 if [ $# -eq 0 ]; then set -- $(ls tests/browser/*.spec.mjs | xargs -n1 basename -s .spec.mjs); fi
 for port in 1719 1720 1723 2049 3659 4045 4190 5060 5061 6000 6566 6665 6666 6667 6668 6669 6679 6697 10080; do
