@@ -28,6 +28,7 @@ Le 21 décembre 2026, 72 scénarios navigateur ont réussi sous Chromium, Firefo
 
 La revue indépendante a vérifié la projection des copies liées et les droits. Le choix « Tous les objets » annonce maintenant le nombre de repères indisponibles inclus dans la vue générale. Les compteurs de types et d’étiquettes les excluent. Le tri du catalogue est mémorisé par scène et type, et la saisie parcourt la liste déjà ordonnée jusqu’aux 200 premiers choix correspondants, en conservant la sélection. Choisir la saisie exacte rend immédiatement son champ actif au clavier. Le typage, la compilation et les 57 passages de recherche, Plan et téléchargement sur les trois moteurs ont réussi après intégration de ces ajustements au candidat.
 
+Le 22 décembre 2026, le lot 08 remplace la liste déroulante et la saisie exacte par des choix visibles dès l’ouverture, chacun avec son nombre. **Voir tout** ouvre le catalogue et son champ « Chercher une étiquette ». La limite de 200 choix, le choix actif gardé à zéro et l’exclusion des copies illisibles ne changent pas. Les types se regroupent en familles, les mêmes que pour filtrer une sélection : rectangles et ellipses sont des **Formes**.
 
 ## Dernier éditeur des textes et formes (21 décembre 2026)
 
