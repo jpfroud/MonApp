@@ -1,5 +1,5 @@
 import { unpackPreview, type PackedPreview, type PreviewObject } from '../../server/board-preview-format.mjs';
-import { readTagColors, type TagColors } from '../board-tags';
+import { readTagColors, type TagColors } from '../board-tags.ts';
 import type { BoardObject, BoardSummary, Snapshot } from '../model';
 
 export type PreviewState = { url?: string; failed?: boolean };
@@ -26,17 +26,16 @@ function remember(key: string, state: PreviewState) {
   if (url) URL.revokeObjectURL(url);
 }
 
-async function takeTurn(signal: AbortSignal) {
-  if (running >= limits.simultaneous) await new Promise<void>(resolve => {
-    waiting.push(resolve);
-    signal.addEventListener('abort', () => {
-      if (!waiting.includes(resolve)) return;
-      waiting = waiting.filter(entry => entry !== resolve);
-      running++;
-      resolve();
-    }, { once: true });
+/** Attend une place de dessin ; `false` pour une tuile partie avant d’en avoir une, qui n’a donc rien à rendre. */
+async function takeTurn(signal: AbortSignal): Promise<boolean> {
+  if (signal.aborted) return false;
+  if (running < limits.simultaneous) { running++; return true; }
+  return new Promise(resolve => {
+    const enter = () => { signal.removeEventListener('abort', leave); resolve(true); };
+    const leave = () => { waiting = waiting.filter(entry => entry !== enter); resolve(false); };
+    waiting.push(enter);
+    signal.addEventListener('abort', leave, { once: true });
   });
-  else running++;
 }
 
 function endTurn() {
@@ -65,9 +64,8 @@ export async function paint(svg: Blob, { width, height, margin, enlarge } = tile
   try {
     const image = new Image();
     image.src = source;
-    // Une image démesurée ne retient pas la place des suivantes : son tableau garde l’illustration.
-    const decoded = await Promise.race([image.decode().then(() => true), new Promise<false>(resolve => { setTimeout(resolve, limits.decoding, false); })]);
-    if (!decoded) return null;
+    // Une image démesurée ne retient pas la place des suivantes. L’échec n’est pas gardé : un onglet caché ne décode rien, et reprend au retour.
+    await Promise.race([image.decode(), new Promise((_, reject) => { setTimeout(reject, limits.decoding, new Error('decoding')); })]);
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
@@ -125,9 +123,8 @@ export async function readBoardPreview(accountId: string, board: Pick<BoardSumma
   const key = `${board.id} ${board.updatedAt}`;
   const known = kept.get(key);
   if (known) return known;
-  await takeTurn(signal);
+  if (!await takeTurn(signal)) return {};
   try {
-    signal.throwIfAborted();
     const content = await readContent(accountId, board.id, signal);
     if (!content) return { failed: true };
     const { objects, tagColors } = content;

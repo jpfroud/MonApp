@@ -30,24 +30,43 @@ function write(hash: string, replace = false) {
   if (url.href !== window.location.href) window.history[replace ? 'replaceState' : 'pushState'](null, '', url);
 }
 
-/** Une adresse refusée disparaît de l’historique : « Précédent » ne doit pas y ramener. */
+/** Une adresse refusée est remplacée dans l’historique. */
 export function forgetAdminAddress() { if (adminFromUrl()) write('', true); }
+
+let held = '';
+
+/** Une boîte qui enregistre refuse toute fermeture : « Précédent » et « Suivant » la laissent en place, avec son adresse. */
+export function useHeldAddress(saving: boolean) {
+  useEffect(() => {
+    if (!saving) return;
+    held = window.location.href;
+    return () => { held = ''; };
+  }, [saving]);
+}
 
 type Place = { view: HomeView; organizationId: string; section?: AdminSection };
 
-/** Accorde l’adresse et la rubrique ouverte. Quitter l’administration par « Précédent » rend la page d’où l’on venait. */
-export function useAdminAddress<P extends Place>(place: P, go: (view: HomeView, change: Partial<P>) => void) {
+/**
+ * Accorde l’adresse et la rubrique ouverte. Quitter l’administration par « Précédent » rend la page d’où l’on venait.
+ * `refused` : l’espace que le serveur vient de refuser ; « Précédent » n’y ramène pas.
+ */
+export function useAdminAddress<P extends Place>(place: P, go: (view: HomeView, change: Partial<P>) => void, refused = '') {
   const hash = place.view === 'organization' ? adminHref(place.organizationId, place.section) : '';
-  const latest = useRef({ hash, go });
-  latest.current = { hash, go };
+  const latest = useRef({ hash, go, refused });
+  latest.current = { hash, go, refused };
   const origin = useRef<P | null>(null);
   useEffect(() => { if (place.view !== 'organization') origin.current = place; }, [place]);
   useEffect(() => { if (hash || adminFromUrl()) write(hash); }, [hash]);
   useEffect(() => {
     function follow() {
+      if (held) {
+        if (window.location.href !== held) window.history.pushState(null, '', held);
+        return;
+      }
       const target = adminFromUrl();
-      const { hash, go } = latest.current;
-      if (target) {
+      const { hash, go, refused } = latest.current;
+      if (target && target.organizationId === refused) forgetAdminAddress();
+      else if (target) {
         if (adminHref(target.organizationId, target.section) !== hash) go('organization', target as Partial<P>);
       } else if (hash) go(origin.current?.view ?? 'home', origin.current ?? {});
     }

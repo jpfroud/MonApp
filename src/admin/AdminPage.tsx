@@ -43,7 +43,7 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
     {section === 'apercu' && <div className="admin-section"><AdminOverview organizationId={organization.id} overview={overview.data} failure={overview.failure}
       refresh={overview.refresh} openRooms={openRooms}/></div>}
     <Kept open={section === 'membres'}>
-      <AdminMembers organization={organization} accountId={accountId} members={members.items} error={members.error} rooms={rooms} roomError={roomError}
+      <AdminMembers visible={section === 'membres'} organization={organization} accountId={accountId} members={members.items} error={members.error} rooms={rooms} roomError={roomError}
         refreshRooms={refreshRooms} refresh={members.refresh}
         removed={userId => {
           members.update(items => items.filter(member => member.userId !== userId));

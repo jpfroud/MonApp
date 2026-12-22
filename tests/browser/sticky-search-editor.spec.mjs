@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { contextCommand, grantByApi, registerByApi } from './support.mjs';
+import { contextCommand, grantByApi, registerByApi, searchChoice, searchFamily } from './support.mjs';
 
 test('a reader combines the latest confirmed editor and color filters without an author for imported notes', async ({ browser, page, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL });
@@ -55,32 +55,36 @@ test('a reader combines the latest confirmed editor and color filters without an
     await reader.bringToFront();
     await reader.getByTestId('board-canvas').press('ControlOrMeta+f');
     const plan = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
-    await plan.getByRole('button', { name: 'Filtres', exact: true }).click();
-    const lastEditor = plan.getByRole('combobox', { name: 'Dernier éditeur', exact: true });
-    const color = plan.getByRole('combobox', { name: 'Couleur de remplissage', exact: true });
+    const lastEditor = searchFamily(plan, 'Dernière modification par');
+    const [unknown, malo, jules] = ['Attribution indisponible', 'Malo Édition', 'Jules Propriétaire'].map(name => searchChoice(plan, 'Dernière modification par', name));
     const rows = plan.locator('.outline-list li');
-    await lastEditor.selectOption({ label: 'Attribution indisponible · 1' });
+    await expect(unknown).toHaveAccessibleName('Attribution indisponible, 1 objet');
+    await unknown.click();
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText(imported.text);
-    await lastEditor.selectOption({ label: 'Malo Édition · 2' });
+    await expect(malo).toHaveAccessibleName('Malo Édition, 2 objets');
+    await malo.click();
+    await expect(malo).toHaveAttribute('aria-pressed', 'true');
+    await expect(unknown).toHaveAttribute('aria-pressed', 'false');
     await expect(rows).toHaveCount(2);
-    await color.selectOption('#ff0000');
+    await searchChoice(plan, 'Couleur', '#ff0000').click();
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('Nouvelle idée');
     await writeAsOwner(edited.id, { x: 8 });
-    await expect(lastEditor.locator('option:checked')).toHaveText('Malo Édition · 2');
+    await expect(malo).toHaveAccessibleName('Malo Édition, 2 objets');
     const shapeRevision = await writeAsOwner(edited.id, { shape: 'ellipse' });
-    await expect(lastEditor.locator('option:checked')).toHaveText('Malo Édition · 1');
+    await expect(malo).toHaveAccessibleName('Malo Édition, 1 objet');
     await expect(rows).toHaveCount(0);
     await write(edited.id, { stickySketch: [[[200, 320], [800, 570]]] }, {
       x: 8, y: 0, parentId: null, stickySketch: { observedRevision: shapeRevision, strokes: null },
     });
-    await expect(lastEditor.locator('option:checked')).toHaveText('Malo Édition · 2');
+    await expect(malo).toHaveAccessibleName('Malo Édition, 2 objets');
     await expect(rows).toHaveCount(1);
     await writeAsOwner(edited.id, { text: 'Idée révisée' });
-    await expect(lastEditor.locator('option:checked')).toHaveText('Malo Édition · 1');
+    await expect(malo).toHaveAccessibleName('Malo Édition, 1 objet');
     await expect(rows).toHaveCount(0);
-    await lastEditor.selectOption({ label: 'Jules Propriétaire · 1' });
+    await expect(jules).toHaveAccessibleName('Jules Propriétaire, 1 objet');
+    await jules.click();
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('Idée révisée');
 
