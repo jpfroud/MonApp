@@ -42,6 +42,7 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
   const readSequence = useRef(0);
   const readScope = useRef<string | undefined>(undefined);
   const refreshBoard = useRef<(full?: boolean) => number>(() => 0);
+  const hurry = useRef<(revision: number) => void>(() => {});
   const refresh = useCallback((full?: boolean) => refreshBoard.current(full), []);
   const closeVisit = useCallback(() => {
     sessionEpoch.current++;
@@ -71,9 +72,15 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
   const liveLink = snapshot?.live ? snapshot.linkId : contributionLink;
   const { connection, readyEpoch, reads, watchComments } = useVisitorLive(liveLink, refresh, closeVisit, applyProjection);
   const confirmed = useCallback((revision: number) => {
+    hurry.current(revision);
     if (reads.current) reads.current.expect(revision);
     else refresh();
   }, [reads, refresh]);
+  /** Relecture attendue par la personne elle-même : elle ne patiente pas derrière celles des autres. */
+  const refreshNow = useCallback((full?: boolean) => {
+    hurry.current((currentSnapshot.current?.revision ?? 0) + 1);
+    return refresh(full);
+  }, [refresh]);
   const connectedScope = connection?.scope;
   const connectionEpoch = connection?.epoch;
   const followed = liveLink !== undefined;
@@ -91,8 +98,10 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
     let queued = false;
     let fullSnapshot = false;
     let retryAt = 0;
-    // Des changements rapprochés se lisent ensemble, à un rythme propre à chaque page : une salle entière partage souvent une adresse.
+    // Les changements rapprochés des autres se lisent ensemble, à un rythme propre à chaque page : une salle entière partage
+    // souvent une adresse. Le geste de cette page, lui, se lit aussitôt.
     let nextFullRead = 0;
+    let awaited = -1;
     let spacing: number | undefined;
     let retryTimer: number | undefined;
     let advertised: ReturnType<typeof capabilities> = [];
@@ -108,7 +117,8 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
         return;
       }
       const requestFullSnapshot = fullSnapshot || Boolean(reads.current?.current());
-      const rest = requestFullSnapshot && currentSnapshot.current ? nextFullRead - Date.now() : 0;
+      const shown = currentSnapshot.current?.revision;
+      const rest = requestFullSnapshot && shown !== undefined && shown >= awaited ? nextFullRead - Date.now() : 0;
       if (rest > 0) {
         spacing ??= window.setTimeout(() => {
           spacing = undefined;
@@ -190,6 +200,13 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
       }
     }
 
+    hurry.current = revision => {
+      awaited = Math.max(awaited, revision);
+      if (spacing === undefined) return;
+      window.clearTimeout(spacing);
+      spacing = undefined;
+      void load();
+    };
     refreshBoard.current = full => {
       const next = readSequence.current + 1;
       fullSnapshot ||= full === true;
@@ -207,6 +224,7 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
     return () => {
       controller.abort();
       refreshBoard.current = () => 0;
+      hurry.current = () => {};
       window.clearInterval(timer);
       window.clearTimeout(retryTimer);
       window.clearTimeout(spacing);
@@ -313,6 +331,6 @@ export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: s
   }
 
   return { token, state, busy, failure, setFailure, needsPassphrase, snapshot, currentSnapshot, snapshotRead, reads: appliedReads, canvasModule,
-    cameraCommand, setCameraCommand, contributionLink, liveLink, connection, readyEpoch, watchComments, refresh, confirmed, closeVisit, redeem, leave, retry };
+    cameraCommand, setCameraCommand, contributionLink, liveLink, connection, readyEpoch, watchComments, refresh: refreshNow, confirmed, closeVisit, redeem, leave, retry };
 }
 export type VisitorVisit = ReturnType<typeof useVisitorVisit>;
