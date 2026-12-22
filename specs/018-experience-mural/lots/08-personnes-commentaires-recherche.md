@@ -74,4 +74,10 @@
 - Les réactions déjà posées sur un post-it l’ont été sans que les noms soient visibles. Elles deviennent signées à la mise en service ; la base ne garde pas leur date, elles ne peuvent donc pas être traitées à part. Une page ouverte avant la mise à jour ne prévient pas que les réactions sont signées.
 - Mural ne décrit pas le contenu de son volet Personnes. Celui-ci montre nom, rôle et présence.
 
-**Reste** : les visiteurs ne sont ni rassemblés ni comptés (lot 11) ; ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).
+**Mesuré** : sur le post-it le plus chargé que le serveur accepte (8 192 réactions de 1 366 personnes), les noms d’une réaction se lisent en 5 ms, ceux des six en 13 ms (médianes, conteneur de développement chargé). La réponse reste sous 3 Ko : vingt noms au plus par réaction.
+
+**Reste**
+
+- Les visiteurs ne sont ni rassemblés ni comptés (lot 11).
+- Ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).
+- L’inscription accepte dans un nom des caractères qui inversent le sens d’écriture (`server/auth.mjs`). Les noms des réactions sont isolés à l’affichage ; le refus à l’inscription revient au lot 15.
