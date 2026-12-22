@@ -74,7 +74,7 @@ test('PDF uses explicit sequence membership and current geometry, rejecting an a
   assert.deepEqual(areas, [{ x: -290, y: 10, w: 150, h: 300 }, { x: 120, y: -20, w: 320, h: 200 }]);
   assert.deepEqual(await pageSizes(pdf), [[3.75, 6], [6, 3.75]]);
 
-  await assert.rejects(renderBoardPdf(objects, () => assert.fail('An all-omitted deck rendered a page'), []), /Aucun cadre inclus/);
+  await assert.rejects(renderBoardPdf(objects, () => assert.fail('An all-omitted deck rendered a page'), []), /Aucune zone incluse/);
   const overview = await renderBoardPdf([], async (_source, area) => {
     assert.equal(area, undefined);
     return landscape;
@@ -100,7 +100,7 @@ test('nested frames are included inside the root crop without taking their own P
 
 test('PDF stops before encoding an excessive page count or image budget', async () => {
   const frames = Array.from({ length: 31 }, (_, i) => ({ type: 'frame', id: `${i}`, x: 0, y: 0, w: 30, h: 50 }));
-  await assert.rejects(renderBoardPdf(frames, async () => assert.fail('PDF rendered too many pages')), /30 cadres/);
+  await assert.rejects(renderBoardPdf(frames, async () => assert.fail('PDF rendered too many pages')), /30 zones/);
 
   const largeJpeg = new Blob([new Uint8Array(25 * 1024 ** 2)], { type: 'image/jpeg' });
   await assert.rejects(renderBoardPdf(frames.slice(0, 2), async () => {

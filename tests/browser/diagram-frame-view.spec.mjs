@@ -118,7 +118,7 @@ test('the owner consults a live branch without sending camera, cursor or write m
 test('the board camera returns to the previous center and zoom on both exits', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Alix Caméra');
-  const root = frame('Cadre de navigation', 90);
+  const root = frame('Zone de navigation', 90);
   const witness = shape('Repère du tableau complet', 760);
   const boardId = await importedBoard(page, [root, witness]);
   const endpoint = '/api/boards/' + boardId;
@@ -180,7 +180,7 @@ test('the board camera returns to the previous center and zoom on both exits', a
 test('the diagram keeps the confirmed position until a held local move is accepted', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await registerByApi(page, 'Noa Confirmation');
-  const root = frame('Cadre de confirmation', 0);
+  const root = frame('Zone de confirmation', 0);
   const object = { ...shape('Déplacement à confirmer', 60, root.id), shape: 'rectangle', fill: '#07a270' };
   const boardId = await importedBoard(page, [root, object]);
   const endpoint = '/api/boards/' + boardId;
@@ -243,9 +243,9 @@ test('a reader leaves consultation and recovers focus on reconnect, removal and 
   let live;
   try {
     const reader = await readerContext.newPage();
-    const [, address] = await Promise.all([registerByApi(page, 'Lou Cadres'), registerByApi(reader, 'Noa Lecteur')]);
-    const root = frame('Cadre consultable', 0);
-    const second = frame('Cadre avant retrait', 560);
+    const [, address] = await Promise.all([registerByApi(page, 'Lou Zones'), registerByApi(reader, 'Noa Lecteur')]);
+    const root = frame('Zone consultable', 0);
+    const second = frame('Zone avant retrait', 560);
     const boardId = await importedBoard(page, [root, second]);
     const endpoint = '/api/boards/' + boardId;
     await grantByApi(page, boardId, address, 'viewer');

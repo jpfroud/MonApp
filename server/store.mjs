@@ -195,7 +195,7 @@ const richCellChanged = () => new RequestError(409, 'rich_cell_changed', 'La gri
 const richCellUnavailable = () => new RequestError(409, 'rich_cell_unavailable', 'Sélectionnez une cellule de texte hors en-tête dans une grille locale.');
 const richTextListRequired = () => new RequestError(409, 'rich_text_list_required', 'Ouvrez une version de Canevif qui prend en charge les listes pour modifier ce texte.');
 const richTextLinkRequired = () => new RequestError(409, 'rich_text_link_required', 'Ouvrez une version de Canevif qui prend en charge les liens de sélection pour modifier ce texte.');
-const frameStageProtected = () => new RequestError(409, 'frame_stage_protected', 'Révélez ou effacez la préparation avant de modifier la géométrie ou de supprimer ce cadre.');
+const frameStageProtected = () => new RequestError(409, 'frame_stage_protected', 'Révélez ou effacez la préparation avant de modifier la géométrie ou de supprimer cette zone.');
 const frameLayoutChanged = () => new RequestError(409, 'frame_layout_changed', 'Un objet ou son rattachement a changé. Vérifiez la disposition avant de réessayer.');
 const frameDropPrivateWorkshop = () => new RequestError(409, 'frame_drop_private_workshop', 'Quittez l’atelier privé pour modifier ce rattachement.');
 const stickyAppearanceWorkshop = () => new RequestError(409, 'sticky_appearance_private_workshop', 'Quittez l’atelier privé pour modifier l’apparence de ce post-it.');
@@ -1440,9 +1440,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const frame = JSON.parse(container.payload);
     if (frame.type !== 'frame' || (object.type !== 'rect' && object.type !== 'ellipse') || object.groupId != null
       || Object.hasOwn(object, 'mindMapParentId')) {
-      throw invalid('Choisissez une forme native non groupée dans ce cadre.');
+      throw invalid('Choisissez une forme native non groupée dans cette zone.');
     }
-    if (object.locked || frame.locked) throw new RequestError(409, 'object_locked', 'La forme ou son cadre est verrouillé.');
+    if (object.locked || frame.locked) throw new RequestError(409, 'object_locked', 'La forme ou sa zone est verrouillée.');
     if (boardSyncedCopies.isLinked(board.id, objectId, target.created_revision)
       || boardSyncedCopies.isLinked(board.id, frameId, container.created_revision)) throw syncedCopyReadOnly();
     checkFrameLayout(object, { x, y, parentId: frameId });
@@ -1463,7 +1463,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const formattedNotes = [];
     const updates = operations.filter(operation => operation.kind === 'update');
     const batch = new Map(updates.map(operation => [operation.objectId, operation]));
-    if (batch.size !== updates.length) throw invalid('Un déplacement de cadre exige des objets distincts.');
+    if (batch.size !== updates.length) throw invalid('Un déplacement de zone exige des objets distincts.');
     for (const operation of updates) {
       const current = statement.objectById.get(boardId, operation.objectId);
       if (!current || current.deleted) throw stickyFormat ? objectReplaced() : missingObject();
@@ -3582,7 +3582,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
     requireUnpinnedClusterFrames(board.id, previous.receipt.frameIds);
     if (clusterObjectsReferenced(board.id, previous.receipt.frameIds)) {
-      throw new RequestError(409, 'note_cluster_referenced', 'Un cadre est utilisé par un lien, un connecteur ou un commentaire. Retirez cette référence avant d’annuler le regroupement.');
+      throw new RequestError(409, 'note_cluster_referenced', 'Une zone est utilisée par un lien, un connecteur ou un commentaire. Retirez cette référence avant d’annuler le regroupement.');
     }
     const operations = [...clusterPositionOperations(selection, previous.original), ...removed];
     return saveColorClusterAction(board, userId, 'undo', input, { groups: previous.groups, original: previous.original, selection,
@@ -5728,7 +5728,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const sequence = presentationSequences.editableRootOrder(boardId);
         const { slides, objects: objectLimit, sceneBytes } = editablePresentationLimits;
         if (sequence.frames.length > slides) {
-          throw new RequestError(409, 'editable_presentation_limit', 'Réduisez la présentation à ' + slides + ' cadres pour l’export PowerPoint modifiable.');
+          throw new RequestError(409, 'editable_presentation_limit', 'Réduisez la présentation à ' + slides + ' zones pour l’export PowerPoint modifiable.');
         }
         const objects = [];
         const linkedCopyIds = [];
@@ -5743,7 +5743,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const members = frameHierarchy.publishedDescendants(boardId, frame).sort((a, b) =>
             a.generation - b.generation || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
           if (objects.length + members.length + 1 > objectLimit) {
-            throw new RequestError(409, 'editable_presentation_limit', 'La présentation dépasse ' + objectLimit + ' objets, cadres compris.');
+            throw new RequestError(409, 'editable_presentation_limit', 'La présentation dépasse ' + objectLimit + ' objets, zones comprises.');
           }
           add(row, frame);
           for (const member of members) {
@@ -5752,7 +5752,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
               || (includeTextFormats && member.type === 'sticky');
             if (!supported) {
               const label = frame.text?.trim().slice(0, 160) || 'sans titre';
-              throw new RequestError(409, 'editable_presentation_object', 'Le cadre « ' + label
+              throw new RequestError(409, 'editable_presentation_object', 'La zone « ' + label
                 + ' » ne peut pas être exporté en PowerPoint modifiable : un objet rattaché est incompatible.');
             }
             add(statement.objectById.get(boardId, member.id));
@@ -7492,7 +7492,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           requireUnpinnedClusterFrames(boardId, [frame.id]);
           if (clusterObjectsReferenced(boardId, [frame.id])) {
-            throw new RequestError(409, 'note_cluster_referenced', 'Le cadre est utilisé par un lien, un connecteur ou un commentaire. Retirez cette référence avant d’annuler le regroupement.');
+            throw new RequestError(409, 'note_cluster_referenced', 'La zone est utilisée par un lien, un connecteur ou un commentaire. Retirez cette référence avant d’annuler le regroupement.');
           }
           const operations = [...clusterUpdates(selection, id => previous.parents?.[id] ?? null), { id: randomUUID(), kind: 'delete', objectId: frame.id,
             expectedCreatedRevision: row.created_revision }];
@@ -7804,7 +7804,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             throw new RequestError(409, 'shared_presentation_host_unavailable', 'L’animation de cette présentation est terminée.');
           }
           if (privateWorkshop.isActive(boardId) || !presentationSequences.isLiveRootFrame(boardId, frame.id, frame.generation)) {
-            throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Les commentaires du cadre sont indisponibles.');
+            throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Les commentaires de la zone sont indisponibles.');
           }
           objectId = frame.id;
           // The same request can be acknowledged again without writing or broadcasting.

@@ -142,7 +142,7 @@ function usePrototypePreview(job: RenderJob | null, sameRaster: SameRaster) {
 }
 
 function frameLabel(frame: BoardObject, index: number) {
-  return frame.text?.trim().replace(/\s+/gu, ' ').slice(0, 140) || `Cadre ${index + 1}`;
+  return frame.text?.trim().replace(/\s+/gu, ' ').slice(0, 140) || `Zone ${index + 1}`;
 }
 
 export default function PrototypePlayer({ objects, initialFrameId, incarnations, renderPage, sameRaster, close,
@@ -267,7 +267,7 @@ export default function PrototypePlayer({ objects, initialFrameId, incarnations,
     event.stopPropagation();
   }
 
-  if (!selected) return <p className="dialog-subtitle">Créez un cadre pour définir le premier écran du prototype.</p>;
+  if (!selected) return <p className="dialog-subtitle">Créez une zone pour définir le premier écran du prototype.</p>;
 
   return <section className="prototype-player" aria-label="Lecteur du prototype" onKeyDown={keyboard}>
     <div className="prototype-player__bar">

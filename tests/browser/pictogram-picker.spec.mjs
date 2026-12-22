@@ -280,7 +280,7 @@ test('confirmer une couleur personnalisée écrit une seule fois et remplacer l�
   await expect(colors(page)).toHaveCount(0);
 });
 
-test('un seul cadre parent reste proposé après recoloration du pictogramme', async ({ page }) => {
+test('une seule zone parente reste proposé après recoloration du pictogramme', async ({ page }) => {
   await registerByApi(page, 'Mise en page');
   const frame = { id: crypto.randomUUID(), type: 'frame', text: 'Atelier', x: -380, y: -120, w: 200, h: 140 };
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Disposition', objects: [frame] } });

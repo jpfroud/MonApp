@@ -1378,7 +1378,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (bytes > 32 * 1024 || Object.keys(input).length !== 6) throw invalid('Commentaire de présentation invalide.');
       const text = requiredText(input.text, 'Le commentaire', 4000);
       if (client.presentationCommentView !== presentationCommentKey(input)) {
-        throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Ouvrez les commentaires du cadre avant de publier.');
+        throw new RequestError(409, 'shared_presentation_comments_unavailable', 'Ouvrez les commentaires de la zone avant de publier.');
       }
       flushOperations(room);
       const { comment, duplicate, notificationRecipients } = store.createComment(boardId, user.id, {

@@ -256,7 +256,7 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     await expect(activities.getByText('Votre réponse a été enregistrée.', { exact: true })).toBeVisible();
     expect([boardSnapshots, boardSockets]).toEqual([0, 0]);
 
-    const frameTitle = 'Cadre de la relecture SSO';
+    const frameTitle = 'Zone de la relecture SSO';
     const pinned = { 'X-MonApp-Account': user.id, Origin: origin };
     const imported = await page.request.post('/api/boards/import', { headers: pinned, data: {
       name: 'Parcours de recette SSO',
@@ -318,12 +318,12 @@ test('cross-site HTTPS identity proof links and signs in to the normal board ses
     const replayDialog = page.getByRole('dialog', { name: 'Parcours partagé', exact: true });
     const playback = replayDialog.getByRole('group', { name: 'Lecture de la version', exact: true });
     await expect(page).toHaveURL(replayDestination);
-    await expect(playback.getByRole('button', { name: 'Lire les cadres', exact: true })).toBeVisible();
+    await expect(playback.getByRole('button', { name: 'Lire les zones', exact: true })).toBeVisible();
     expect(await page.evaluate(key => ({ priorIntentSafe: window.__observedReplayIntent === true,
       sessionIntent: sessionStorage.getItem(key) !== null, permanentIntent: localStorage.getItem(key) !== null }), replayIntentKey))
       .toEqual({ priorIntentSafe: true, sessionIntent: false, permanentIntent: false });
-    await playback.getByRole('button', { name: 'Lire les cadres', exact: true }).click();
-    await expect(playback.getByRole('status')).toHaveText(`Cadre 1 sur 1 · ${frameTitle}`);
+    await playback.getByRole('button', { name: 'Lire les zones', exact: true }).click();
+    await expect(playback.getByRole('status')).toHaveText(`Zone 1 sur 1 · ${frameTitle}`);
     expect((await context.cookies(origin)).some(cookie => cookie.name === '__Host-monapp-oidc')).toBe(false);
   } finally {
     await context?.close();

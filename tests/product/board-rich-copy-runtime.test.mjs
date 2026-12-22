@@ -364,7 +364,7 @@ test('classified editors can remove and restore an exact rich selection without 
   assert.equal(editor.snapshot.richText.deleteBatch, true);
   assert.equal(old.snapshot.richText?.deleteBatch, undefined);
 
-  const frame = { id: 'repere-frame', type: 'frame', text: 'Cadre', x: 0, y: 0, w: 600, h: 450 };
+  const frame = { id: 'repere-frame', type: 'frame', text: 'Zone', x: 0, y: 0, w: 600, h: 450 };
   const shape = { ...note, id: 'repere-forme', type: 'ellipse', frameParentId: frame.id };
   const label = { objectId: shape.id, format };
   const creation = create([frame, shape, text], [label]);

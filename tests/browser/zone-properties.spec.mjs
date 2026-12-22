@@ -32,7 +32,7 @@ test('a zone properties panel keeps its title first, folds advanced actions, and
         expect(await summary.evaluate(item => item.closest('details').open)).toBe(false);
       }
       await expect(panel.getByRole('spinbutton', { name: 'Position horizontale', exact: true })).toBeHidden();
-      await expect(button(panel, 'Exporter le cadre en SVG')).toBeHidden();
+      await expect(button(panel, 'Exporter la zone en SVG')).toBeHidden();
       await expect(button(panel, 'Notes du présentateur')).toBeHidden();
     }
     await expect(button(ownerPanel, 'Ouvrir le diagramme')).toBeVisible();
@@ -49,8 +49,8 @@ test('a zone properties panel keeps its title first, folds advanced actions, and
     await expect(notes).toBeFocused();
     await reader.bringToFront();
     await showObjectProperties(reader, 'Exporter la zone');
-    await expect(button(readerPanel, 'Exporter le cadre en SVG')).toBeEnabled();
-    await expect(button(readerPanel, 'Exporter le cadre en JPEG')).toBeEnabled();
+    await expect(button(readerPanel, 'Exporter la zone en SVG')).toBeEnabled();
+    await expect(button(readerPanel, 'Exporter la zone en JPEG')).toBeEnabled();
     await showObjectProperties(reader, 'Animation et présentation');
     await expect(button(readerPanel, 'Préparer une révélation')).toHaveCount(0);
     await showObjectProperties(reader, 'Disposition et position');

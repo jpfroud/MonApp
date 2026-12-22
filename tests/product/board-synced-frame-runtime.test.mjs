@@ -144,15 +144,15 @@ async function unchanged(f, actor, board, tag) {
 test('frame previews are negotiated, local and conditional over the currently visible explicit branch', { timeout: 24_000 }, async t => {
   const f = await fixture(t);
   const [owner, reader, targetOnly] = await Promise.all(['Noa Propriétaire', 'Lou Deux tableaux', 'Camille Destination'].map(f.actor));
-  const root = object('frame', 'Cadre privé Opale', { x: 100, y: 200, w: 600, h: 400, fill: '#f2f4e6' });
-  const nested = object('frame', 'Sous-cadre privé Opale', { x: 110, y: 215, w: 300, h: 180, layer: 50, frameParentId: root.id });
-  const sibling = object('frame', 'Autre cadre', { x: 1_000, y: 200, w: 300, h: 400 });
+  const root = object('frame', 'Zone privé Opale', { x: 100, y: 200, w: 600, h: 400, fill: '#f2f4e6' });
+  const nested = object('frame', 'Sous-zone privé Opale', { x: 110, y: 215, w: 300, h: 180, layer: 50, frameParentId: root.id });
+  const sibling = object('frame', 'Autre zone', { x: 1_000, y: 200, w: 300, h: 400 });
   const groupId = randomUUID();
-  const first = object('sticky', 'Note du sous-cadre', { frameParentId: nested.id, layer: -10, groupId,
+  const first = object('sticky', 'Note de la sous-zone', { frameParentId: nested.id, layer: -10, groupId,
     linkUrl: 'https://example.test/prive-opale', fill: '#fce5b6', fontSize: 23 });
   const second = object('rect', 'Forme de la branche', { id: 'fixture-zzz-forme', frameParentId: root.id, layer: 2, textColor: '#2b3040' });
-  const partial = object('ellipse', 'Bord partiellement dans le cadre', { id: 'fixture-aaa-bord', x: 90, w: 24, layer: 2, frameParentId: root.id });
-  const outside = object('sticky', 'Enfant géométriquement hors cadre', { x: 710, frameParentId: root.id });
+  const partial = object('ellipse', 'Bord partiellement dans la zone', { id: 'fixture-aaa-bord', x: 90, w: 24, layer: 2, frameParentId: root.id });
+  const outside = object('sticky', 'Enfant géométriquement hors zone', { x: 710, frameParentId: root.id });
   const unattached = object('sticky', 'Membre du groupe sans rattachement', { groupId });
   const image = object('image', 'Légende média privée', { url: pixel, frameParentId: root.id });
   const scalarSource = object('text', 'Texte de secours');
@@ -236,7 +236,7 @@ test('frame previews are negotiated, local and conditional over the currently vi
 
 test('oversized branches keep their frame shell and distinct preview origins share a bounded budget', { timeout: 26_000 }, async t => {
   const f = await fixture(t);
-  const owner = await f.actor('Noa Limites des cadres');
+  const owner = await f.actor('Noa Limites des zones');
   const roots = Array.from({ length: 9 }, (_, index) => object('frame', `Aperçu ${index}`, { x: index * 1_000, y: 0, w: 600, h: 500 }));
   const branchSizes = [16, 15, 15, 15, 15, 15, 199, 1, 1];
   const branches = roots.map((root, index) => Array.from({ length: branchSizes[index] }, (_, child) =>
@@ -294,7 +294,7 @@ async function writeRichLabel({ live, snapshot }, object, prior, next, observedR
 test('negotiated scalar and frame copies project visible styles and lists under current dual grants', async t => {
   const f = await fixture(t);
   const [owner, reader, targetOnly] = await Promise.all(['Lou original', 'Sam deux accès', 'Noa destination'].map(f.actor));
-  const root = object('frame', 'Cadre publié', { x: 100, y: 200, w: 400, h: 300 });
+  const root = object('frame', 'Zone publiée', { x: 100, y: 200, w: 400, h: 300 });
   const shape = object('ellipse', 'Repère public', { frameParentId: root.id, layer: 0 });
   const note = object('sticky', 'Une idée\nAutre idée', { frameParentId: root.id, layer: 10 });
   const outside = object('sticky', 'Note hors champ cachet', { x: 600, frameParentId: root.id });

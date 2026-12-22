@@ -113,7 +113,7 @@ test('negotiated mixed facilitator locks preserve ordinary locks, publish only c
 });
 
 test('facilitator batch reads, changes and replays require the pinned current owner and live edit context', async t => {
-  const frames = ['Cadre A', 'Cadre B'].map((text, i) => object('frame', { text, w: 640, h: 480, x: i * 800 }));
+  const frames = ['Zone A', 'Zone B'].map((text, i) => object('frame', { text, w: 640, h: 480, x: i * 800 }));
   const f = await fixture(t, frames);
   const editor = await f.member('Édition');
   const reader = await f.member('Lecture');

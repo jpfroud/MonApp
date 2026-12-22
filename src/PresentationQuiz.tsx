@@ -72,7 +72,7 @@ function audienceRankingMessage(ranking: AudienceRanking) {
   switch (ranking.reason) {
     case 'invitation_unavailable': return 'Aucune invitation valide pour ce classement.';
     case 'cohort_closed': return 'L’invitation liée est fermée.';
-    case 'round_unavailable': return 'Le classement des invités est indisponible pour ce cadre.';
+    case 'round_unavailable': return 'Le classement des invités est indisponible pour cette zone.';
     case 'rounds_open': return 'Fermez toutes les manches avant de publier le classement des invités.';
     case 'fixed_only': return 'Le classement des invités est disponible pour les manches au barème fixe.';
     default: return ranking.state === 'bound' ? 'L’invitation est liée à ce classement.'
@@ -221,7 +221,7 @@ function Configure({ frames, busy, save, cancel }: { frames: BoardObject[]; busy
   const attempt = useRef<{ id: string; key: string } | null>(null);
   const { named, labels } = useMemo(() => {
     const named = frames.map((frame, position) => {
-      const label = frame.text?.trim().replace(/\s+/gu, ' ') || `Cadre ${position + 1}`;
+      const label = frame.text?.trim().replace(/\s+/gu, ' ') || `Zone ${position + 1}`;
       return { id: frame.id, label, search: label.toLocaleLowerCase('fr-FR') };
     });
     return { named, labels: new Map(named.map(frame => [frame.id, frame.label])) };
@@ -243,23 +243,23 @@ function Configure({ frames, busy, save, cancel }: { frames: BoardObject[]; busy
   }
   return <form className="activity-form presentation-quiz-form" onSubmit={submit}>
     <fieldset disabled={busy}>
-      <p className="workshop-muted">Choisissez de 2 à 20 cadres pour les quiz et un cadre distinct pour les résultats.</p>
-      <label>Rechercher un cadre<input type="search" value={filter} onChange={event => setFilter(event.currentTarget.value)}/></label>
-      {matched.length > visible.length && <p className="workshop-muted">Affinez la recherche pour trouver les autres cadres.</p>}
-      <label>Cadre à ajouter<select value={proposed} onChange={event => setChoice(event.currentTarget.value)}>
-        <option value="">Sélectionner un cadre de quiz</option>
+      <p className="workshop-muted">Choisissez de 2 à 20 zones pour les quiz et une zone distincte pour les résultats.</p>
+      <label>Rechercher une zone<input type="search" value={filter} onChange={event => setFilter(event.currentTarget.value)}/></label>
+      {matched.length > visible.length && <p className="workshop-muted">Affinez la recherche pour trouver les autres zones.</p>}
+      <label>Zone à ajouter<select value={proposed} onChange={event => setChoice(event.currentTarget.value)}>
+        <option value="">Sélectionner une zone de quiz</option>
         {candidates.map(frame => <option value={frame.id} key={frame.id}>{frame.label}</option>)}
       </select></label>
       <button className="button button-secondary" type="button" disabled={!proposed || picked.length >= 20}
-        onClick={() => { setPicked(current => [...current, proposed]); setChoice(''); }}>Ajouter le cadre de quiz</button>
+        onClick={() => { setPicked(current => [...current, proposed]); setChoice(''); }}>Ajouter la zone de quiz</button>
       {picked.length > 0 && <ul className="presentation-quiz-picked">{picked.map(id => <li key={id}>
-        <span>{labels.get(id) ?? 'Cadre indisponible'}</span>
-        <button className="workshop-text-button" type="button" aria-label={`Retirer ${labels.get(id) ?? 'ce cadre'}`}
+        <span>{labels.get(id) ?? 'Zone indisponible'}</span>
+        <button className="workshop-text-button" type="button" aria-label={`Retirer ${labels.get(id) ?? 'cette zone'}`}
           onClick={() => setPicked(current => current.filter(value => value !== id))}>Retirer</button>
       </li>)}</ul>}
-      <label>Cadre des résultats<select value={finalFrame} onChange={event => setFinal(event.currentTarget.value)}>
-        <option value="">Sélectionner le cadre final</option>
-        {finalFrame && !finalChoices.some(frame => frame.id === finalFrame) && <option value={finalFrame}>{labels.get(finalFrame) ?? 'Cadre indisponible'}</option>}
+      <label>Zone des résultats<select value={finalFrame} onChange={event => setFinal(event.currentTarget.value)}>
+        <option value="">Sélectionner la zone finale</option>
+        {finalFrame && !finalChoices.some(frame => frame.id === finalFrame) && <option value={finalFrame}>{labels.get(finalFrame) ?? 'Zone indisponible'}</option>}
         {finalChoices.map(frame => <option value={frame.id} key={frame.id}>{frame.label}</option>)}
       </select></label>
       <div className="activity-actions">
@@ -445,13 +445,13 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
       {canConfigure && snapshot && (configuring ? <Configure frames={rootFrames} busy={busy} cancel={() => { setConfiguring(false); panel.current?.focus({ preventScroll: true }); }}
         save={async command => { const changed = await mutate(command); if (changed) { setConfiguring(false); panel.current?.focus({ preventScroll: true }); } return changed; }}/>
         : <button type="button" className="button button-secondary" disabled={busy} onClick={() => setConfiguring(true)}>Nouveau classement de quiz</button>)}
-      {moderator && snapshot && !run && !canConfigure && <p className="workshop-muted">La présentation doit inclure au moins trois cadres racines.</p>}
+      {moderator && snapshot && !run && !canConfigure && <p className="workshop-muted">La présentation doit inclure au moins trois zones racines.</p>}
       {run?.status === 'draft' && frame?.kind === 'round' && frame.status === 'pending'
         && (moderator ? opening ? <StartActivity quizOnly busy={busy} cancel={finishOpening} finish={finishOpening}
           write={(activity, quizOptions) => mutate({ action: 'open', id: run.id, activity, ...quizOptions })}/>
-          : <button type="button" className="button button-primary" disabled={busy} onClick={() => setOpening(true)}>Ouvrir le quiz de ce cadre</button>
+          : <button type="button" className="button button-primary" disabled={busy} onClick={() => setOpening(true)}>Ouvrir le quiz de cette zone</button>
           : <p className="workshop-muted">En attente de l’ouverture du quiz.</p>)}
-      {frame?.kind === 'round' && frame.status === 'unavailable' && <p className="workshop-muted">La manche de ce cadre est indisponible.</p>}
+      {frame?.kind === 'round' && frame.status === 'unavailable' && <p className="workshop-muted">La manche de cette zone est indisponible.</p>}
       {frame?.kind === 'round' && frame.status === 'open' && run &&
         <OpenActivity key={frame.activity.id} activity={frame.activity} facilitator={moderator} busy={busy} write={command => mutate(command, true)}
           renderBeforeAnswer={expired => frame.consent === 'joined'

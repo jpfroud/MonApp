@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { syncedCopyContent } from '../../server/board-synced-copies.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
-const frame = { id: 'cadre', type: 'frame', text: 'Atelier', x: 100, y: 80, w: 360, h: 220 };
+const frame = { id: 'zone', type: 'frame', text: 'Atelier', x: 100, y: 80, w: 360, h: 220 };
 
 const previous = process.env.MONAPP_FRAME_APPEARANCE_PREVIOUS_VALIDATION;
 
@@ -34,7 +34,7 @@ test('a zone protects its observed style fields while preserving its branch and 
     cookie: actor.cookie, method, body, headers: { 'X-MonApp-Account': actor.id, ...extra },
   });
   const child = { id: 'note', type: 'sticky', text: 'Idée', x: 135, y: 110, w: 120, h: 100, frameParentId: frame.id };
-  const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Cadre de recette', objects: [frame, child] });
+  const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Zone de recette', objects: [frame, child] });
   assert.equal(imported.status, 201);
   const { board } = imported.data;
   const path = `/api/boards/${board.id}`;

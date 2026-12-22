@@ -158,7 +158,7 @@ export default function FrameStage({ boardId, frameId, frameTitle, userId, draft
       {!snapshot && !denied && <button type="button" className="text-button" onClick={() => { setFailure(''); setRefresh(value => value + 1); }}>Réessayer</button>}
     </div>}
     {snapshot && !denied && <form className="frame-stage-form" onSubmit={save}>
-      <p className="frame-stage-summary">{frameTitle?.trim() || 'Cadre'} · Préparation privée jusqu’à la révélation sur le tableau.</p>
+      <p className="frame-stage-summary">{frameTitle?.trim() || 'Zone'} · Préparation privée jusqu’à la révélation sur le tableau.</p>
       {conflict && <div className="frame-stage-conflict" role="alert"><p>Une préparation plus récente a été enregistrée.</p>
         <button type="button" className="text-button" onClick={discard}>Reprendre la préparation enregistrée</button>
         <button type="button" className="text-button" onClick={() => {

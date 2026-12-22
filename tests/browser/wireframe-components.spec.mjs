@@ -186,8 +186,8 @@ test('a restricted workshop frame refuses an oversized wireframe and accepts the
     const editor = await context.newPage();
     const editorName = 'Lina Maquette';
     const [, email] = await Promise.all([registerByApi(page, 'Nora Atelier'), registerByApi(editor, editorName)]);
-    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 290, h: 200, text: 'Cadre compact' };
-    const other = { id: randomUUID(), type: 'frame', x: 1000, y: 120, w: 530, h: 380, text: 'Cadre voisin' };
+    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 290, h: 200, text: 'Zone compact' };
+    const other = { id: randomUUID(), type: 'frame', x: 1000, y: 120, w: 530, h: 380, text: 'Zone voisin' };
     const imported = await page.request.post('/api/boards/import', {
       data: { name: 'Maquettes en groupes', objects: [assigned, other] },
     });
@@ -204,17 +204,17 @@ test('a restricted workshop frame refuses an oversized wireframe and accepts the
     await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of [assigned, other]) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
-    await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
     await groups.getByRole('combobox', { name: 'Groupe de ' + editorName, exact: true }).selectOption(assigned.id);
     await button(groups, 'Démarrer les groupes').click();
-    await expect(editor.getByText('Navigation limitée au cadre du groupe.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
 
     const before = await snapshot(page, board.id);
     await addButton(editor).click();
     await paletteItem(editor).click();
     const chooser = palette(editor);
     await button(chooser, 'Écran d’ordinateur').press('Enter');
-    await expect(editor.getByText('Choisissez un composant qui tient dans le cadre d’atelier.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Choisissez un composant qui tient dans la zone d’atelier.', { exact: true })).toBeVisible();
     await expect(chooser).toBeVisible();
     expect(editorWire.written).toEqual([]);
     expect(ownerWire.committed).toEqual([]);

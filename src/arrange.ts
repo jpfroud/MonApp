@@ -114,7 +114,7 @@ function packingUnits(objects: BoardObject[], selection: BoardObject[]): Packing
       && first.fromId && first.toId && indexed.has(first.fromId) && indexed.has(first.toId)) continue;
     const ids = new Set(members.map(object => object.id));
     if (members.some(object => isConnectionLine(object) && [object.fromId, object.toId].some(id => id && indexed.has(id) && !ids.has(id)))) {
-      throw new Error('Placez le connecteur et ses points d’ancrage dans le même groupe ou cadre avant de les ranger.');
+      throw new Error('Placez le connecteur et ses points d’ancrage dans le même groupe ou la même zone avant de les ranger.');
     }
     const types = new Set(members.filter(object => !object.frameParentId || !ids.has(object.frameParentId)).map(object => object.type));
     units.push({ members, bounds: members.map(object => positionBounds(object, indexed)).reduce(mergeBounds),

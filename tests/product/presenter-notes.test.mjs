@@ -7,7 +7,7 @@ import { account, connectBoard, request, startServer, temporaryDatabase } from '
 
 const emptyNote = frameRevision => ({ text: null, version: null, frameRevision });
 const change = ({ frameRevision, version }, text) => ({ frameRevision, expectedVersion: version, text });
-const frameObject = () => ({ id: randomUUID(), type: 'frame', x: 10, y: 10, w: 420, h: 260, text: 'Cadre visible' });
+const frameObject = () => ({ id: randomUUID(), type: 'frame', x: 10, y: 10, w: 420, h: 260, text: 'Zone visible' });
 
 async function fixture(t, roles = [], objects = [frameObject()]) {
   const database = await temporaryDatabase();

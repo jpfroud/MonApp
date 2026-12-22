@@ -46,7 +46,7 @@ test('presentation frame validation bounds lists, IDs, duplicates and the exact 
   const frames = Array.from({ length: 10_000 }, (_, index) => ({ id: `frame-${index}`, omitted: index % 3 === 0 }));
   assert.deepEqual(presentationFramesInput(frames), frames);
   for (const invalid of [null, {}, [...frames, { id: 'spare', omitted: false }], [frames[0], frames[0]],
-    [{ id: 'valide', omitted: 1 }], [{ id: '/cadre', omitted: false }], [{ ...frames[0], generation: 0 }],
+    [{ id: 'valide', omitted: 1 }], [{ id: '/zone', omitted: false }], [{ ...frames[0], generation: 0 }],
   ]) assert.throws(() => presentationFramesInput(invalid), { status: 400 });
 });
 
@@ -107,9 +107,9 @@ test('current editors commit a complete CAS sequence and only the board receives
 });
 
 test('new and recovered frame generations append visibly, and persisted ranked frames survive restart', async t => {
-  const first = frame('Cadre masqué');
-  const second = frame('Cadre à présenter');
-  const newest = frame('Cadre ajouté');
+  const first = frame('Zone masquée');
+  const second = frame('Zone à présenter');
+  const newest = frame('Zone ajoutée');
   const f = await fixture(t);
   const { id } = (await f.make([first, second])).data.board;
   const { draftScope } = await f.snapshot(id);
@@ -138,8 +138,8 @@ test('new and recovered frame generations append visibly, and persisted ranked f
 });
 
 test('portable JSON, duplication and board archive recovery preserve sequence while historical copies use their frame order', async t => {
-  const first = frame('Premier cadre');
-  const second = frame('Second cadre');
+  const first = frame('Première zone');
+  const second = frame('Seconde zone');
   const f = await fixture(t);
   const objects = [first, second];
   const custom = [rank(second, true), rank(first)];

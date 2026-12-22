@@ -74,7 +74,7 @@ async function startHandleDrag(page, handle, dx, dy) {
 test('dragging the toolbar handle previews, cancels and drops a note into a frame', async ({ page }, testInfo) => {
   await registerByApi(page, 'Autrice de note');
   const sticky = { ...note(), color: '#71d2ae' };
-  const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de tri', x: 118, y: -20, w: 440, h: 300 };
+  const frame = { id: randomUUID(), type: 'frame', text: 'Zone de tri', x: 118, y: -20, w: 440, h: 300 };
   const boardId = await install(page, [sticky, frame]);
   const canvas = await open(page, boardId);
   const handle = await moveHandle(page, canvas, sticky);
@@ -887,7 +887,7 @@ test('standalone native object locks work from the toolbar, context menu and key
 test('direct ordinary locking excludes grouped, contained, mirrored and connected native objects', async ({ page }) => {
   await registerByApi(page, 'Cibles exclues du cadenas');
   const native = (type, x, y, extra = {}) => ({ id: randomUUID(), type, x, y, w: 118, h: 84, ...extra });
-  const frame = native('frame', -400, -160, { w: 180, h: 170, text: 'Cadre' });
+  const frame = native('frame', -400, -160, { w: 180, h: 170, text: 'Zone' });
   const contained = native('code', -380, -110, { frameParentId: frame.id, text: 'code' });
   const group = randomUUID();
   const grouped = [native('code', -130, -110, { groupId: group, text: 'Groupe A' }), native('code', 20, -110, { groupId: group, text: 'Groupe B' })];

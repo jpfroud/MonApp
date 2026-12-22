@@ -370,7 +370,7 @@ test('an expired, archived or transferred publication cannot revive its token or
 test('a focused publication commits both rows and rejects widening or changing its replay', { timeout: 16_000 }, async t => {
   const f = await fixture(t);
   const outer = frame('Sommaire privé', 0);
-  const focused = { ...frame('Cadre de livraison', 24), frameParentId: outer.id };
+  const focused = { ...frame('Zone de livraison', 24), frameParentId: outer.id };
   const other = frame('Autre chapitre', 480);
   const released = { id: randomUUID(), type: 'sticky', x: 60, y: 73, w: 160, h: 90,
     frameParentId: focused.id, text: 'Contenu publié' };
@@ -379,7 +379,7 @@ test('a focused publication commits both rows and rejects widening or changing i
     frameParentId: focused.id, fromId: released.id, toId: overlapped.id };
   const board = await f.importBoard([outer, focused, other, released, overlapped, crossing], { background: 'night' });
   const version = await f.save(board, f.owner, 'Nom interne de la version');
-  const foreign = frame('Cadre d’une autre version', 0);
+  const foreign = frame('Zone d’une autre version', 0);
   const foreignBoard = await f.importBoard([foreign]);
   await f.save(foreignBoard);
   const managed = managePath(board);
@@ -435,8 +435,8 @@ test('a focused publication commits both rows and rejects widening or changing i
 
 test('focused public reads fail closed when the stored scope changes and survive a valid restart until retired', { timeout: 16_000 }, async t => {
   const f = await fixture(t);
-  const focused = frame('Cadre publié', 0);
-  const other = frame('Cadre à garder privé', 460);
+  const focused = frame('Zone publiée', 0);
+  const other = frame('Zone à garder privé', 460);
   const board = await f.importBoard([focused, other]);
   const version = await f.save(board);
   const managed = managePath(board);

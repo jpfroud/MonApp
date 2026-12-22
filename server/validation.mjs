@@ -97,7 +97,7 @@ export function operationInput(input, allowStickyBatch = false) {
   if (comparesTags && kind !== 'update') throw invalid('Les étiquettes attendues doivent accompagner une modification d’étiquettes.');
   if (comparesCardDates && kind !== 'update') throw invalid('Les dates attendues doivent accompagner une modification de dates.');
   if (comparesCardDetails && kind !== 'update') throw invalid('Les champs attendus doivent accompagner une modification de carte.');
-  if (comparesFrameLayout && kind !== 'update') throw invalid('La position attendue doit accompagner une modification de cadre.');
+  if (comparesFrameLayout && kind !== 'update') throw invalid('La position attendue doit accompagner une modification de zone.');
   if ((comparesPrototype || comparesPrototypeBranch) && kind !== 'update') {
     throw invalid('La navigation attendue doit accompagner une modification de prototype.');
   }
@@ -223,7 +223,7 @@ export function operationInput(input, allowStickyBatch = false) {
         if (Object.keys(fields).length !== 3 || !['x', 'y', 'frameParentId'].every(key => Object.hasOwn(fields, key))
           || frameLayout.parentId === fields.frameParentId || frameLayout.drop.frames.length !== parents.length
           || !parents.every(id => frameLayout.drop.frames.some(frame => frame.id === id))) {
-          throw invalid('Indiquez les cadres de départ et de destination pour ce dépôt.');
+          throw invalid('Indiquez les zones de départ et de destination pour ce dépôt.');
         }
       }
       if (frameLayout?.stickyAppearance && (!Object.keys(fields).length || Object.keys(fields).some(key => !stickyAppearanceFields.has(key))
@@ -382,7 +382,7 @@ function frameLayoutComparison(input, allowStickyBatch) {
     || (allowStickyBatch && (dropping || drawing || stylingFrame || stylingMindMapBranch || rotating || resizingText))
     || Object.keys(guard).length !== 3 + modeCount
     || !['x', 'y', 'parentId'].every(key => Object.hasOwn(guard, key))) {
-    throw invalid('Position de cadre attendue invalide.');
+    throw invalid('Position de zone attendue invalide.');
   }
   const layout = { x: coordinate(guard.x), y: coordinate(guard.y), parentId: guard.parentId === null ? null : identifier(guard.parentId) };
   if (stylingMindMapBranch) {
@@ -498,7 +498,7 @@ function frameDropComparison(input) {
 
 function frameDropWitness(raw) {
   const { id, x, y, w, h, parentId, locked } = requireRecord(raw);
-  if (Object.keys(raw).length !== 7 || typeof locked !== 'boolean') throw invalid('Cadre de dépôt invalide.');
+  if (Object.keys(raw).length !== 7 || typeof locked !== 'boolean') throw invalid('Zone de dépôt invalide.');
   return { id: identifier(id), x: coordinate(x), y: coordinate(y), w: dimension(w), h: dimension(h),
     parentId: parentId === null ? null : identifier(parentId), locked };
 }
@@ -517,7 +517,7 @@ export function frameDropBatchInput(input, id) {
   const frames = new Map();
   for (const raw of rawFrames) {
     const frame = frameDropWitness(raw);
-    if (frames.has(frame.id)) throw invalid('Un cadre de dépôt ne peut apparaître qu’une fois.');
+    if (frames.has(frame.id)) throw invalid('Une zone de dépôt ne peut apparaître qu’une fois.');
     frames.set(frame.id, frame);
   }
 
@@ -535,7 +535,7 @@ export function frameDropBatchInput(input, id) {
     const nextParent = frameParentId === null ? null : identifier(frameParentId);
     const witness = [...new Set([beforeParent, nextParent])].filter(parent => parent !== null).map(parent => {
       const frame = frames.get(parent);
-      if (!frame) throw invalid('Un cadre de départ ou de destination est absent du dépôt.');
+      if (!frame) throw invalid('Une zone de départ ou de destination est absente du dépôt.');
       usedFrames.add(parent);
       return frame;
     });
@@ -552,7 +552,7 @@ export function frameDropBatchInput(input, id) {
       },
     };
   });
-  if (operations[0].id !== id || usedFrames.size !== frames.size) throw invalid('L’identité ou les cadres du dépôt sont invalides.');
+  if (operations[0].id !== id || usedFrames.size !== frames.size) throw invalid('L’identité ou les zones du dépôt sont invalides.');
   return { observedRevision, frames: [...frames.values()], operations };
 }
 
@@ -569,7 +569,7 @@ export function boardObjectInput(input) {
   if (Object.hasOwn(fields, 'mindMapParentId') && (type !== 'rect' || fields.mindMapParentId === id)) {
     throw invalid('Nœud de carte mentale invalide.');
   }
-  if (fields.frameParentId !== null && fields.frameParentId === id) throw invalid('Un objet ne peut pas être son propre cadre parent.');
+  if (fields.frameParentId !== null && fields.frameParentId === id) throw invalid('Un objet ne peut pas être sa propre zone parente.');
   const validated = validateObjectFields(fields);
   if (Object.hasOwn(validated, 'mindMapBranchStyle') && (type !== 'rect' || validated.mindMapParentId === undefined)) {
     throw invalid('Le style de liaison doit viser un nœud de carte mentale.');
@@ -923,7 +923,7 @@ export function atomicUpdateOperations(input) {
   const objects = new Set();
   for (const operation of operations) {
     const keys = Object.keys(operation.patch);
-    if (guardedFrameMove && objects.has(operation.objectId)) throw invalid('Un déplacement de cadre exige des objets distincts.');
+    if (guardedFrameMove && objects.has(operation.objectId)) throw invalid('Un déplacement de zone exige des objets distincts.');
     if (stickyFormat?.guard === 'stickyTags' || stickyFormat?.guard === 'stickyAppearance') {
       objects.add(operation.objectId);
     } else if (comparesText) {

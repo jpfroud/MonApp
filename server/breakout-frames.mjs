@@ -26,7 +26,7 @@ function breakoutError(status, code, message) {
 
 const malformed = () => breakoutError(400, 'invalid', 'La commande de sous-groupes est invalide.');
 const closedSession = () => breakoutError(409, 'changed', 'Cet atelier en sous-groupes a changé ou est terminé.');
-const unavailableFrame = () => breakoutError(409, 'frame_unavailable', 'Ce cadre ne figure plus dans les sous-groupes.');
+const unavailableFrame = () => breakoutError(409, 'frame_unavailable', 'Cette zone ne figure plus dans les sous-groupes.');
 const unavailableEditor = () => breakoutError(409, 'editor_unavailable', 'Cette personne doit être connectée et pouvoir modifier le tableau.');
 
 function exactKeys(input, keys) {

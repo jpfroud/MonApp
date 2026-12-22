@@ -58,7 +58,7 @@ function compactLabel(value: string) {
 
 function hotspotLabel(object: BoardObject, target?: BoardObject) {
   const content = structuredText.has(object.type) ? '' : compactLabel(object.text ?? '');
-  return content || (target ? compactLabel(`Ouvrir ${compactLabel(target.text ?? '') || 'le cadre'}`) : 'Continuer');
+  return content || (target ? compactLabel(`Ouvrir ${compactLabel(target.text ?? '') || 'la zone'}`) : 'Continuer');
 }
 
 export function prototypeFrames(objects: readonly BoardObject[]): BoardObject[] {

@@ -53,7 +53,7 @@ async function center(page) {
   return { x: bounds.width / 2, y: bounds.height / 2 };
 }
 
-test('le menu du post-it cadre la sélection et celui du zoom choisit un niveau précis au clavier', async ({ page }) => {
+test('le menu du post-it zone la sélection et celui du zoom choisit un niveau précis au clavier', async ({ page }) => {
   const boardId = await boardWithNotes(page);
   const latestView = await openBoard(page, boardId);
   const before = await scene(page, boardId);
@@ -94,7 +94,7 @@ test('le menu du post-it cadre la sélection et celui du zoom choisit un niveau 
   expect(await scene(page, boardId)).toEqual(before);
 });
 
-test('à 390 pixels un lecteur cadre un post-it au toucher et change le zoom', async ({ page, browser, baseURL }) => {
+test('à 390 pixels un lecteur zone un post-it au toucher et change le zoom', async ({ page, browser, baseURL }) => {
   const boardId = await boardWithNotes(page);
   const context = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 390, height: 844 } });
   try {

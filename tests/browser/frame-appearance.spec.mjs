@@ -150,7 +150,7 @@ test('a zone keeps its content while members see the border, background and titl
 
 test('a zone palette follows another member’s color, and undo gives that color back', async ({ page, baseURL }) => {
   await registerByApi(page, 'Zone collaborative');
-  const frame = { id: randomUUID(), type: 'frame', text: 'Cadre partagé', x: -180, y: -100, w: 360, h: 220, fill: '#ffffff' };
+  const frame = { id: randomUUID(), type: 'frame', text: 'Zone partagée', x: -180, y: -100, w: 360, h: 220, fill: '#ffffff' };
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Apparence concurrente', objects: [frame] } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();

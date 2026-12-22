@@ -268,7 +268,7 @@ test('undo preserves a renamed frame or new child, then redo creates a fresh fra
   await mutate(owner, { kind: 'create', object: hotspot });
   await rejectsUndo('note_cluster_referenced');
   await mutate(owner, { kind: 'delete', objectId: hotspot.id });
-  const comment = await f.call(f.owner, '/comments', { method: 'POST', body: { text: 'Retour sur le cadre', objectId: frame.id } });
+  const comment = await f.call(f.owner, '/comments', { method: 'POST', body: { text: 'Retour sur la zone', objectId: frame.id } });
   assert.equal(comment.status, 201);
   await rejectsUndo('note_cluster_referenced');
   const removed = await f.call(f.owner, `/comments/${comment.data.comment.id}?expectedVersion=0`, { method: 'DELETE' });

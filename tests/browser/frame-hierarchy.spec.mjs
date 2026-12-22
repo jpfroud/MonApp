@@ -28,7 +28,7 @@ test('a nested frame and its contents move and undo together while presentation 
     const note = { id: randomUUID(), type: 'sticky', x: 130, y: 130, w: 150, h: 90, text: 'Consigne', frameParentId: inner.id };
     const last = { id: randomUUID(), type: 'frame', x: 800, y: 0, w: 640, h: 410, text: 'Décisions' };
     const imported = await page.request.post('/api/boards/import', {
-      data: { name: 'Cadres de l’atelier', objects: [note, inner, outer, last] },
+      data: { name: 'Zones de l’atelier', objects: [note, inner, outer, last] },
     });
     expect(imported.status()).toBe(201);
     const { id } = (await imported.json()).board;
@@ -66,9 +66,9 @@ test('a nested frame and its contents move and undo together while presentation 
 
     await button(page, 'Options du tableau').click();
     await showBoardOptionsGroup(page, 'Vues et présentation');
-    await button(page, 'Présenter les cadres').click();
+    await button(page, 'Présenter les zones').click();
     const controls = page.getByRole('region', { name: 'Commandes de présentation', exact: true });
-    const deck = controls.getByRole('combobox', { name: 'Cadre présenté', exact: true });
+    const deck = controls.getByRole('combobox', { name: 'Zone présentée', exact: true });
     await expect(deck.locator('option')).toHaveText([outer.text, last.text]);
   } finally {
     await context.close();
@@ -81,7 +81,7 @@ test('canvas dragging nests frames, moves their contents together and allows a C
   await registerByApi(page, 'Aline');
   const root = { id: randomUUID(), type: 'frame', x: 300, y: 80, w: 360, h: 270, text: 'Accueil' };
   const leaf = { id: randomUUID(), type: 'frame', x: 72, y: 160, w: 136, h: 86, text: 'Croquis' };
-  const imported = await page.request.post('/api/boards/import', { data: { name: 'Glisser les cadres', objects: [root, leaf] } });
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Glisser les zones', objects: [root, leaf] } });
   expect(imported.status()).toBe(201);
   const { id } = (await imported.json()).board;
   const startView = { x: 350, y: 220, zoom: 1 };

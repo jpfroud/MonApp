@@ -159,7 +159,7 @@ export default function PdfBoardImport({ close, create, setImporting }: Props) {
   const preparing = phase === 'building' || phase === 'posting';
   const maximumPages = Math.min(preview?.pageCount ?? 0, pdfImportLimits.selectedPages);
   return <form className="stack-form" onSubmit={submit}>
-    <p className="dialog-subtitle">Créez un tableau privé. Chaque page choisie devient une image placée dans un cadre.</p>
+    <p className="dialog-subtitle">Créez un tableau privé. Chaque page choisie devient une image placée dans une zone.</p>
     <label>Fichier PDF<input type="file" autoFocus accept=".pdf,application/pdf" disabled={preparing}
       onChange={event => void selectFile(event)}/></label>
     {fileName && <p className="field-hint">{fileName}</p>}

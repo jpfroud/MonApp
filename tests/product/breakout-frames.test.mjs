@@ -232,7 +232,7 @@ test('breakout bounds messages, room and participant counts, and permits leaving
   assert.throws(() => controller.handle(owner, { type: 'breakout-start' }, 100_000, 1000), { code: 'breakout_invalid' });
   assert.throws(() => command(owner, 'breakout-start', { rooms: [{ frameId: frames[0], name: 'Unique' }], assignments: [] }), { code: 'breakout_invalid' });
   assert.throws(() => command(owner, 'breakout-start', { rooms: [...roomDefinitions, roomDefinitions[0]], assignments: [] }), { code: 'breakout_invalid' });
-  assert.throws(() => command(owner, 'breakout-start', { rooms: [...roomDefinitions, { frameId: 'stale', name: 'Cadre perdu' }], assignments: [] }),
+  assert.throws(() => command(owner, 'breakout-start', { rooms: [...roomDefinitions, { frameId: 'stale', name: 'Zone perdu' }], assignments: [] }),
     { code: 'breakout_frame_unavailable' });
   const editors = Array.from({ length: 301 }, (_, index) => room.addUser(`editor-${index}`, 'editor'));
   const assignments = editors.map(client => ({ userId: client.session.user.id, frameId: frames[0] }));

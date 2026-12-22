@@ -81,8 +81,8 @@ export default function PresentationSequenceEditor({ frames, sequence, canEdit, 
   }
 
   return <form className="presentation-sequence" onSubmit={submit}>
-    {projected.length ? <ol className="presentation-sequence-list" aria-label="Cadres de la présentation">{projected.map(({ frame, omitted }, index) => {
-      const name = frame.text?.trim().replace(/\s+/g, ' ') || `Cadre ${index + 1}`;
+    {projected.length ? <ol className="presentation-sequence-list" aria-label="Zones de la présentation">{projected.map(({ frame, omitted }, index) => {
+      const name = frame.text?.trim().replace(/\s+/g, ' ') || `Zone ${index + 1}`;
       return <li key={frame.id} draggable={canEdit && !saving} onDragStart={event => {
         if (!canEdit || saving) { event.preventDefault(); return; }
         dragging.current = frame.id;
@@ -106,10 +106,10 @@ export default function PresentationSequenceEditor({ frames, sequence, canEdit, 
           <button type="button" className="button button-secondary" aria-label={`Descendre ${name}`} disabled={saving || index === projected.length - 1} onClick={() => move(frame.id, index + 1)}>↓</button>
         </div>}
       </li>;
-    })}</ol> : <p className="muted">Aucun cadre à organiser.</p>}
+    })}</ol> : <p className="muted">Aucune zone à organiser.</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {changed && dirty && <section aria-label="Ordre de présentation modifié" className="presentation-sequence-conflict">
-      <p role="status">Les cadres ou leur ordre ont changé pendant votre modification.</p>
+      <p role="status">Les zones ou leur ordre ont changé pendant votre modification.</p>
       <div className="button-row"><button type="button" className="button button-secondary" onClick={() => rebase(false)}>Charger l’ordre enregistré</button>
         <button type="button" className="button button-secondary" onClick={() => rebase(true)}>Réutiliser mes réglages</button></div>
     </section>}

@@ -184,7 +184,7 @@ export default function AttachmentPdfPages({ file, boardPath, accountId, draftSc
   return <section className="board-attachments-section" aria-labelledby={titleId}>
     <h3 id={titleId} ref={title} tabIndex={-1}>Extraire des pages du PDF</h3>
     <form className="stack-form" onSubmit={submit}>
-      <p className="dialog-subtitle"><bdi>{file.name}</bdi> reste dans les fichiers. Les pages choisies deviennent des images dans des cadres sur ce tableau.</p>
+      <p className="dialog-subtitle"><bdi>{file.name}</bdi> reste dans les fichiers. Les pages choisies deviennent des images dans des zones sur ce tableau.</p>
       {preview && <div className="office-import-preview">
         <PdfPagePreview preview={preview} busy={phase === 'previewing'} disabled={!!phase} turnPage={direction => void turnPage(direction)}/>
         <div className="stack-form">

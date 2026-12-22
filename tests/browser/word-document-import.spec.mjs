@@ -34,7 +34,7 @@ test('Word import previews literal editable text before an undoable insertion in
     const editor = await editorContext.newPage();
     const editorName = 'Nora Atelier';
     const [, email] = await Promise.all([registerByApi(page, 'Propriétaire de recette'), registerByApi(editor, editorName)]);
-    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 520, h: 380, text: 'Cadre de livraison' };
+    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 520, h: 380, text: 'Zone de livraison' };
     const other = { id: randomUUID(), type: 'frame', x: 1000, y: 120, w: 530, h: 380, text: 'Groupe voisin' };
     const imported = await page.request.post('/api/boards/import', {
       data: { name: 'Documents en groupes', objects: [assigned, other] },
@@ -52,10 +52,10 @@ test('Word import previews literal editable text before an undoable insertion in
     await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of [assigned, other]) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
-    await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
     await groups.getByRole('combobox', { name: 'Groupe de ' + editorName, exact: true }).selectOption(assigned.id);
     await button(groups, 'Démarrer les groupes').click();
-    await expect(editor.getByText('Navigation limitée au cadre du groupe.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
 
     await showImport(editor);
     const form = dialog(editor);

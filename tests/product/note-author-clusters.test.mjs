@@ -222,7 +222,7 @@ test('group by author separates namesakes, preserves anonymity, and only publish
   assert.deepEqual(await renewed.drain(), []);
 
   const frameId = receipt.frameId;
-  const { comment } = result(await b.call(owner, '/comments', { method: 'POST', body: { text: 'Contribution sur le cadre', objectId: frameId } }), 201);
+  const { comment } = result(await b.call(owner, '/comments', { method: 'POST', body: { text: 'Contribution sur la zone', objectId: frameId } }), 201);
   const undo = history(editing.draftScope, receipt.requestId, 'undo');
   result(await b.cluster(editor, undo, '/history'), 409, 'note_cluster_referenced');
   assert.deepEqual(await b.snapshot(reader), persisted);

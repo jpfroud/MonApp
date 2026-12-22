@@ -344,23 +344,23 @@ test('attaches a drop inside the assigned workshop frame and refuses a partial c
   try {
     const editor = await editorContext.newPage();
     const editorName = 'Lina Atelier';
-    const [, editorEmail] = await Promise.all([registerByApi(owner, 'Sacha Cadres'), registerByApi(editor, editorName)]);
+    const [, editorEmail] = await Promise.all([registerByApi(owner, 'Sacha Zones'), registerByApi(editor, editorName)]);
     const frames = [
       { id: randomUUID(), type: 'frame', text: 'Atelier Azur', x: 3400, y: 1200, w: 920, h: 610 },
       { id: randomUUID(), type: 'frame', text: 'Atelier Opale', x: 5700, y: 2200, w: 850, h: 610 },
     ];
     const [frame] = frames;
-    const fixture = await board(owner, 'Dépôt dans le cadre attribué', { x: 0, y: 0, zoom: 1 }, frames);
+    const fixture = await board(owner, 'Dépôt dans la zone attribué', { x: 0, y: 0, zoom: 1 }, frames);
     await grantByApi(owner, fixture.id, editorEmail, 'editor');
     const [ownerView, editorView] = await Promise.all([watchDrops(owner, fixture.path), watchDrops(editor, fixture.path)]);
     const [, canvas] = await Promise.all([open(owner, fixture.url, ownerView), open(editor, fixture.url, editorView)]);
     await openFacilitation(owner, 'Groupes d’atelier');
     const dialog = owner.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const candidate of frames) await dialog.getByRole('checkbox', { name: candidate.text, exact: true }).check();
-    await dialog.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();
+    await dialog.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
     await dialog.getByRole('combobox', { name: 'Groupe de ' + editorName, exact: true }).selectOption(frame.id);
     await button(dialog, 'Démarrer les groupes').click();
-    await expect(editor.getByText('Navigation limitée au cadre du groupe.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
     await expect.poll(() => editorView()?.x).toBeGreaterThan(frame.x);
     const before = await fixture.scene();
     const grouped = await drag(canvas, 'drop', 'batch', { x: 0.53, y: 0.51 });
@@ -398,7 +398,7 @@ test('attaches a drop inside the assigned workshop frame and refuses a partial c
     expect(edgeCenter.x + 10).toBeGreaterThan(frame.x + frame.w);
     expect(edge.handled).toBe(true);
     expect(edge.decodes).toBe(1);
-    await expect(editor.getByText('L’image doit tenir entièrement dans le cadre d’atelier.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('L’image doit tenir entièrement dans la zone d’atelier.', { exact: true })).toBeVisible();
     expect(await images()).toHaveLength(1);
     expect((await fixture.scene()).revision).toBe(before.revision + 3);
     await button(dialog, 'Terminer les groupes').click();

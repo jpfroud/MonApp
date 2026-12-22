@@ -378,10 +378,10 @@ test('readers fold branches locally and reveal the updated descendant through it
 test('keyboard movement translates a frame and a locally hidden mind-map descendant together', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 760 });
   await registerByApi(page, 'Jules Lenoir');
-  const frame = { id: randomUUID(), type: 'frame', text: 'Cadre à déplacer', x: 40, y: 80, w: 600, h: 320 };
-  const branch = { id: randomUUID(), type: 'rect', text: 'Branche du cadre', x: 100, y: 160, w: 170, h: 56,
+  const frame = { id: randomUUID(), type: 'frame', text: 'Zone à déplacer', x: 40, y: 80, w: 600, h: 320 };
+  const branch = { id: randomUUID(), type: 'rect', text: 'Branche de la zone', x: 100, y: 160, w: 170, h: 56,
     mindMapParentId: null, frameParentId: frame.id };
-  const leaf = { ...branch, id: randomUUID(), text: 'Détail du cadre', x: 340, mindMapParentId: branch.id };
+  const leaf = { ...branch, id: randomUUID(), text: 'Détail de la zone', x: 340, mindMapParentId: branch.id };
   const imported = await page.request.post('/api/boards/import', {
     data: { name: 'Déplacement et repli', objects: [frame, branch, leaf] },
   });
@@ -391,11 +391,11 @@ test('keyboard movement translates a frame and a locally hidden mind-map descend
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const outline = page.getByRole('complementary', { name: 'Rechercher', exact: true });
   const button = name => page.getByRole('button', { name, exact: true });
-  await selectFromSearch(page, /Branche du cadre/, { properties: true });
+  await selectFromSearch(page, /Branche de la zone/, { properties: true });
   await button('Replier la branche').press('Enter');
   await openBoardSearch(page);
-  await expect(outline.getByRole('button', { name: /Détail du cadre/ })).toHaveCount(0);
-  await outline.getByRole('button', { name: /Cadre à déplacer/ }).click();
+  await expect(outline.getByRole('button', { name: /Détail de la zone/ })).toHaveCount(0);
+  await outline.getByRole('button', { name: /Zone à déplacer/ }).click();
   await page.getByTestId('board-canvas').press('Shift+ArrowRight');
   await expect.poll(async () => {
     const response = await page.request.get('/api/boards/' + boardId);
@@ -404,7 +404,7 @@ test('keyboard movement translates a frame and a locally hidden mind-map descend
     return [frame, branch, leaf].map(source => objects.find(object => object.id === source.id)?.x);
   }).toEqual([frame.x + 10, branch.x + 10, leaf.x + 10]);
   await openBoardSearch(page);
-  await expect(outline.getByRole('button', { name: /Détail du cadre/ })).toHaveCount(0);
+  await expect(outline.getByRole('button', { name: /Détail de la zone/ })).toHaveCount(0);
 });
 
 test('keyboard group movement preserves a partial selection and moves the folded member with the full group', async ({ page }) => {

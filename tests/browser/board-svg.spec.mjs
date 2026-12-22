@@ -15,7 +15,7 @@ test('the board menu exports a standalone SVG with vector paths, text and an emb
   const fixture = await page.request.post('/api/boards/import', { data: { name, objects: [
     signal,
     star,
-    { id: 'frame', type: 'frame', x: -155, y: -48, w: 508, h: 315, text: 'Cadre d’essai', layer: 50 },
+    { id: 'frame', type: 'frame', x: -155, y: -48, w: 508, h: 315, text: 'Zone d’essai', layer: 50 },
     { id: 'label', type: 'text', x: -120, y: -15, w: 430, h: 82, fontSize: 28, text: 'Équipe & décision\n<qualité> prête' },
     { id: 'connection', type: 'connector', x: 0, y: 0, w: 0, h: 0, fromId: signal.id, toId: star.id, stroke: '#334955', layer: -1 },
     { id: 'image', type: 'image', x: 210, y: 80, w: 84, h: 84, url: inlinePng },
@@ -51,7 +51,7 @@ test('the board menu exports a standalone SVG with vector paths, text and an emb
     await expect(svg).toBeVisible();
     await expect(svg.locator('tspan').filter({ hasText: /^Équipe & décision$/ })).toBeVisible();
     await expect(svg.locator('tspan').filter({ hasText: /^<qualité> prête$/ })).toBeVisible();
-    await expect(svg.locator('tspan').filter({ hasText: /^Cadre d’essai$/ })).toBeVisible();
+    await expect(svg.locator('tspan').filter({ hasText: /^Zone d’essai$/ })).toBeVisible();
     await expect(svg.locator('path')).toHaveAttribute('d', /^M -30 150 L 124 219 /);
     expect(await svg.locator('polygon').evaluate(element => element.getBBox().width)).toBe(88);
     await expect(svg.locator('image')).toHaveCount(1);

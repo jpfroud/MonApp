@@ -551,7 +551,7 @@ test('reorders pinned notes by keyboard and projects the same order to the reade
   }
 });
 
-test('un lecteur cadre toute une zone depuis son unique repère et le retrait préserve le tableau', async ({ browser, baseURL, page }, testInfo) => {
+test('un lecteur zone toute une zone depuis son unique repère et le retrait préserve le tableau', async ({ browser, baseURL, page }, testInfo) => {
   const reader = await browser.newPage({ baseURL, reducedMotion: 'reduce' });
   try {
     await registerByApi(page, 'Anne Plan');

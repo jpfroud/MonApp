@@ -28,7 +28,7 @@ test('viewers see the same paused timer during presentation, clock advance and r
     await showBoardOptionsGroup(page, 'Vues et présentation');
     await button(page, 'Lancer une présentation commune').click();
     await button(reader, 'Rejoindre la présentation').click();
-    const shownFrame = reader.getByRole('combobox', { name: 'Cadre présenté', exact: true });
+    const shownFrame = reader.getByRole('combobox', { name: 'Zone présentée', exact: true });
     await expect(shownFrame).toHaveValue(frame.id);
     await button(control, 'Atelier').click();
     await workshop(control).getByLabel('Durée (en secondes)', { exact: true }).fill('90');

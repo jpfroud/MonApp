@@ -8,7 +8,7 @@ import { atomicUpdateOperations, operationInput } from '../../server/validation.
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const note = (id, fields = {}) => ({ id, type: 'sticky', text: id, x: 30, y: 40, w: 150, h: 90, ...fields });
-const frame = { id: 'cadre', type: 'frame', text: 'Cadre', x: 0, y: 0, w: 400, h: 300 };
+const frame = { id: 'zone', type: 'frame', text: 'Zone', x: 0, y: 0, w: 400, h: 300 };
 const first = note('premiere', { frameParentId: frame.id });
 const second = note('seconde', { x: 450, y: 200, w: 60, h: 80 });
 const textFormats = [{ objectId: first.id, format: { version: 1, label: { basis: first.text,

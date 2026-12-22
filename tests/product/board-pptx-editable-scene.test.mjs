@@ -4,7 +4,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { editableBoardPresentationPptxLimits as limits, renderEditableBoardPresentationPptx } from '../../src/board-pptx.ts';
 import { buildEditablePowerPointScene } from '../../src/board-pptx-editable-scene.ts';
 
-const frame = (id, patch = {}) => ({ id, type: 'frame', text: 'Cadre repère', x: -40, y: 20, w: 340, h: 220, ...patch });
+const frame = (id, patch = {}) => ({ id, type: 'frame', text: 'Zone repère', x: -40, y: 20, w: 340, h: 220, ...patch });
 const child = (id, frameParentId, patch = {}) => ({
   id, frameParentId, type: 'rect', shape: 'rectangle', x: -25.5, y: 44.25, w: 100, h: 60, ...patch,
 });
@@ -14,7 +14,7 @@ test('editable slides follow the presentation order and retain only attached nat
   const opening = frame('board-opening-id', { text: 'Ouverture & <décision>' });
   const conclusion = frame('board-conclusion-id', { x: 700, y: -300, w: 160, h: 240, text: '' });
   const omitted = frame('board-omit-id', { text: 'Délibération privée' });
-  const orphan = frame('board-orphan-frame-id', { text: 'Ancien cadre orphelin', frameParentId: 'missing-frame-id' });
+  const orphan = frame('board-orphan-frame-id', { text: 'Ancien zone orphelin', frameParentId: 'missing-frame-id' });
   const note = child('board-native-text-id', opening.id, {
     type: 'text', shape: undefined, text: 'Février 💡\n"Une décision" &lt; & <fin>', layer: 6,
     fontSize: 24, textColor: '#1A2b3C', textAlign: 'right', linkUrl: 'https://example.test/secret-note',
@@ -41,7 +41,7 @@ test('editable slides follow the presentation order and retain only attached nat
           text: note.text, textColor: '#1a2b3c', fontSize: 24, textAlign: 'right' },
       ],
     },
-    { title: 'Cadre 2', width: 160, height: 240, shapes: [] },
+    { title: 'Zone 2', width: 160, height: 240, shapes: [] },
   ]);
   assert.doesNotMatch(JSON.stringify(slides), /board-[a-z-]+-id|example\.test|privée|Superposition|orphelin/u);
 });
@@ -70,14 +70,14 @@ test('native branches reject a linked marker, incompatible attachment or nested 
   const opening = frame('A');
   const native = child('native', opening.id);
   for (const id of [opening.id, native.id]) {
-    assert.throws(() => project([opening, native], undefined, [id]), /Cadre repère.*copie liée/u);
+    assert.throws(() => project([opening, native], undefined, [id]), /Zone repère.*copie liée/u);
   }
   for (const patch of [{ shape: undefined }, { shape: 'star' }, { type: 'table' }, { type: 'connector' }]) {
-    assert.throws(() => project([opening, { ...native, ...patch }]), /Cadre repère.*objet rattaché/u);
+    assert.throws(() => project([opening, { ...native, ...patch }]), /Zone repère.*objet rattaché/u);
   }
   const nested = frame('B', { frameParentId: opening.id });
-  assert.throws(() => project([opening, nested, child('C', nested.id)]), /Cadre repère.*sous-cadre/u);
-  assert.throws(() => project([frame('bad', { frameParentId: 'bad' })]), /Aucun cadre principal/u);
+  assert.throws(() => project([opening, nested, child('C', nested.id)]), /Zone repère.*sous-zone/u);
+  assert.throws(() => project([frame('bad', { frameParentId: 'bad' })]), /Aucune zone principale/u);
 });
 
 test('editable slides reject both root and child mind-map nodes even when they use a supported shape', () => {
@@ -85,7 +85,7 @@ test('editable slides reject both root and child mind-map nodes even when they u
   const root = child('root', opening.id, { mindMapParentId: null });
   const branch = child('branch', opening.id, { mindMapParentId: root.id, shape: 'ellipse' });
   for (const attached of [root, branch]) {
-    assert.throws(() => project([opening, attached]), /Cadre repère.*nœud de carte mentale/u);
+    assert.throws(() => project([opening, attached]), /Zone repère.*nœud de carte mentale/u);
   }
   assert.deepEqual(project([opening, { ...root, frameParentId: undefined }])[0].shapes, []);
 });
@@ -94,10 +94,10 @@ test('bounds include the visible contour and reject invalid or partially outside
   const opening = frame('A', { x: 0, y: 0 });
   const exactlyInside = child('B', opening.id, { x: 0, y: 0, w: opening.w, h: opening.h, strokeWidth: 0 });
   assert.equal(project([opening, exactlyInside])[0].shapes[0].x, 0);
-  assert.throws(() => project([opening, { ...exactlyInside, strokeWidth: 2 }]), /Cadre repère.*dépasse/u);
-  assert.throws(() => project([opening, { ...exactlyInside, x: -0.5 }]), /Cadre repère.*dépasse/u);
+  assert.throws(() => project([opening, { ...exactlyInside, strokeWidth: 2 }]), /Zone repère.*dépasse/u);
+  assert.throws(() => project([opening, { ...exactlyInside, x: -0.5 }]), /Zone repère.*dépasse/u);
   for (const patch of [{ x: Infinity }, { h: 0 }, { w: limits.maxFrameSide + 1 }, { layer: NaN }]) {
-    assert.throws(() => project([opening, { ...exactlyInside, ...patch }]), /Cadre repère.*géométrie/u);
+    assert.throws(() => project([opening, { ...exactlyInside, ...patch }]), /Zone repère.*géométrie/u);
   }
 });
 
@@ -120,12 +120,12 @@ test('unsupported rendering and invisible content produce explicit refusals', ()
     [{ text: 'É'.repeat(limits.textUnits + 1) }, /trop long/u],
   ]) assert.throws(() => project([opening, { ...native, ...patch }]), match);
   assert.throws(() => project([{ ...opening, fill: '#448996' }]), /arrière-plan n’est pas blanc/u);
-  assert.throws(() => project([{ ...opening, text: 'Z'.repeat(161) }]), /Cadre 1.*titre est trop long/u);
+  assert.throws(() => project([{ ...opening, text: 'Z'.repeat(161) }]), /Zone 1.*titre est trop long/u);
 });
 
 test('presentation and scene budgets are bounded before serialization', () => {
-  assert.throws(() => project([]), /Aucun cadre principal/u);
-  assert.throws(() => project(Array.from({ length: limits.slides + 1 }, (_, index) => frame('frame-' + index))), /30 cadres/u);
+  assert.throws(() => project([]), /Aucune zone principale/u);
+  assert.throws(() => project(Array.from({ length: limits.slides + 1 }, (_, index) => frame('frame-' + index))), /30 zones/u);
   const scene = Array.from({ length: 3 }, (_, index) => {
     const root = frame('frame-' + index);
     return [root, ...Array.from({ length: 171 }, (_, item) => child('shape-' + index + '-' + item, root.id))];
@@ -157,7 +157,7 @@ test('editable PowerPoint rejects a list margin beyond DrawingML on a very small
 
 test('modern export projects a sticky and free text as editable runs, lists and user-activated relationships', async () => {
   const opening = frame('A');
-  const omitted = frame('B', { text: 'Cadre exclu' });
+  const omitted = frame('B', { text: 'Zone exclu' });
   const note = child('note', opening.id, {
     type: 'sticky', text: '  Déjà & Co\nDétail\nSuite\nRetour', color: '#feed99',
   });

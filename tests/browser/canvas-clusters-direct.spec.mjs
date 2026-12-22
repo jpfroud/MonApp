@@ -59,8 +59,8 @@ test('direct color and tag clustering opens the existing guarded preview and per
     expect(await snapshot(page, id)).toEqual(original);
   }
   for (const [label, modeValue, suffix, confirm, expectedNotes, context] of [
-    ['Regrouper par couleur', 'color', 'note-color-clusters', 'Cr\u00e9er les cadres', 2, false],
-    ['Regrouper par \u00e9tiquette', 'tag', 'note-tag-clusters', 'Cr\u00e9er les cadres et les copies', 3, true],
+    ['Regrouper par couleur', 'color', 'note-color-clusters', 'Cr\u00e9er les zones', 2, false],
+    ['Regrouper par \u00e9tiquette', 'tag', 'note-tag-clusters', 'Cr\u00e9er les zones et les copies', 3, true],
   ]) {
     await canvas.press('ControlOrMeta+a');
     const menu = await directMenu(page, canvas, context);

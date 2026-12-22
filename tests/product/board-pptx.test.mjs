@@ -39,8 +39,8 @@ test('PowerPoint preserves slide order, letterboxes the image and targets intern
 
 test('PowerPoint bounds render dimensions, media, file inputs and aborts', async () => {
   const limits = boardPresentationPptxLimits;
-  const valid = slide('Cadre', 720, 540);
-  await assert.rejects(renderBoardPresentationPptx([]), /Aucun cadre/u);
+  const valid = slide('Zone', 720, 540);
+  await assert.rejects(renderBoardPresentationPptx([]), /Aucune zone/u);
   await assert.rejects(renderBoardPresentationPptx(Array(limits.slides + 1).fill(valid)), /30 diapositives/u);
   await assert.rejects(renderBoardPresentationPptx([slide('Grand', limits.maxImageSide + 1, 2)]), /rendu/u);
   const wrongMime = new Blob([imageBytes], { type: 'image/png' });

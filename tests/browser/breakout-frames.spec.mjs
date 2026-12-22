@@ -79,8 +79,8 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
       registerByApi(secondEditor, secondName), registerByApi(viewer, 'Camille Lecture'),
     ]);
     const frames = [
-      { id: randomUUID(), type: 'frame', x: 180, y: 240, w: 540, h: 400, text: 'Cadre des idées' },
-      { id: randomUUID(), type: 'frame', x: 27_000, y: 12_000, w: 2200, h: 1400, text: 'Cadre des décisions' },
+      { id: randomUUID(), type: 'frame', x: 180, y: 240, w: 540, h: 400, text: 'Zone des idées' },
+      { id: randomUUID(), type: 'frame', x: 27_000, y: 12_000, w: 2200, h: 1400, text: 'Zone des décisions' },
     ];
     const outside = { id: randomUUID(), type: 'sticky', x: 46_000, y: 700, w: 240, h: 140, text: 'Repère hors groupe' };
     const imported = await page.request.post('/api/boards/import', { data: {

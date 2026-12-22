@@ -135,10 +135,10 @@ export default function BoardEmbed({ id, token, live }: { id: string; token: str
       <div className="embed-heading"><h1>{board.title}</h1><span>{live ? 'En direct · Lecture seule' : 'Lecture seule'}</span></div>
       {!board.frameId && <nav aria-label="Navigation de la publication">
         {frames.length > 0 && <>
-          <button type="button" className="button button-secondary" aria-label="Cadre précédent" disabled={navigation.index === null || navigation.index < 1}
+          <button type="button" className="button button-secondary" aria-label="Zone précédente" disabled={navigation.index === null || navigation.index < 1}
             onClick={() => go((navigation.index ?? 0) - 1)}>←</button>
           {frame && <span aria-live="polite" className="embed-frame-position">{(navigation.index ?? 0) + 1} / {frames.length}</span>}
-          <button type="button" className="button button-secondary" aria-label="Cadre suivant" disabled={navigation.index !== null && navigation.index >= frames.length - 1}
+          <button type="button" className="button button-secondary" aria-label="Zone suivante" disabled={navigation.index !== null && navigation.index >= frames.length - 1}
             onClick={() => go((navigation.index ?? -1) + 1)}>→</button>
         </>}
         <button type="button" className="button button-secondary" onClick={() => go(null)}>Vue d’ensemble</button>

@@ -70,12 +70,12 @@ test('editable PowerPoint writes ordered, native shape and text objects with loc
 });
 
 test('editable PowerPoint refuses a whole affected frame when an element cannot be represented', async () => {
-  const single = shape => [slide('Cadre de recette', [shape])];
+  const single = shape => [slide('Zone de recette', [shape])];
   for (const shape of [
     { ...rect, x: -1 }, { ...rect, x: 300 }, { ...rect, height: Infinity },
     { ...rect, width: Number.MIN_VALUE }, { ...rect, kind: 'unsupported' },
   ]) {
-    await assert.rejects(renderEditableBoardPresentationPptx(single(shape)), /Cadre « Cadre de recette »/u);
+    await assert.rejects(renderEditableBoardPresentationPptx(single(shape)), /Zone « Zone de recette »/u);
   }
   await assert.rejects(renderEditableBoardPresentationPptx(single({ ...rect, text: '\u0000' })), /interdit en XML/u);
   await assert.rejects(renderEditableBoardPresentationPptx(single({ ...rect, text: '\uD800' })), /interdit en XML/u);
@@ -88,11 +88,11 @@ test('editable PowerPoint refuses a whole affected frame when an element cannot 
 });
 
 test('editable PowerPoint checks slide, object and XML budgets and cancellation', async () => {
-  const valid = slide('Cadre', [rect]);
-  await assert.rejects(renderEditableBoardPresentationPptx([]), /Aucun cadre/u);
+  const valid = slide('Zone', [rect]);
+  await assert.rejects(renderEditableBoardPresentationPptx([]), /Aucune zone/u);
   await assert.rejects(renderEditableBoardPresentationPptx(Array(limits.slides + 1).fill(valid)), /30 diapositives/u);
   await assert.rejects(renderEditableBoardPresentationPptx([slide('Beaucoup', Array(limits.objects).fill(rect))]), /512 objets/u);
-  await assert.rejects(renderEditableBoardPresentationPptx([slide('Trop grand', [], limits.maxFrameSide + 1)]), /dimensions du cadre/u);
+  await assert.rejects(renderEditableBoardPresentationPptx([slide('Trop grand', [], limits.maxFrameSide + 1)]), /dimensions de la zone/u);
   await assert.rejects(renderEditableBoardPresentationPptx([slide('Trop de texte',
     Array(18).fill({ ...rect, text: 'x\n'.repeat(limits.textUnits / 2) }))]), /taille de l’export/u);
   await assert.rejects(renderEditableBoardPresentationPptx([valid], AbortSignal.abort()), { name: 'AbortError' });

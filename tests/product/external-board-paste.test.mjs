@@ -112,6 +112,6 @@ test('placements fit an authorized frame and fail without a partial lot if it is
     assert.ok(bounds.x + bounds.w <= frame.x + frame.w && bounds.y + bounds.h <= frame.y + frame.h);
     assert.ok(objects.every(object => object.frameParentId === frame.id));
   }
-  assert.throws(() => place(plan, 'table', { ...frame, w: 40 }), /cadre.*petit/iu);
-  assert.throws(() => place(plan, 'cell-notes', { ...frame, w: 40 }), /cadre.*petit/iu);
+  assert.throws(() => place(plan, 'table', { ...frame, w: 40 }), /zone.*petit/iu);
+  assert.throws(() => place(plan, 'cell-notes', { ...frame, w: 40 }), /zone.*petit/iu);
 });

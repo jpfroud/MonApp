@@ -181,8 +181,8 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
       } else expect(observing.snapshot.presentationOutlineParagraphFocus).toBeUndefined();
       expect(observing.view).toEqual(beforeInvitation);
     }
-    await button(owner, 'Revenir aux cadres').click();
-    await expect(reader.getByRole('combobox', { name: 'Cadre présenté', exact: true })).toHaveValue(frame.id);
+    await button(owner, 'Revenir aux zones').click();
+    await expect(reader.getByRole('combobox', { name: 'Zone présentée', exact: true })).toHaveValue(frame.id);
     await expect.poll(() => reading.presentation?.outlineTarget).toBeUndefined();
     expect([hosting.writes, reading.writes, observing.writes]).toEqual([[], [], []]);
     expect(await scene()).toEqual(before);
@@ -196,7 +196,7 @@ test('un lecteur qui rejoint la présentation en cours retrouve la zone entière
 
 for (const variant of ['eye', 'tiles', 'unsupported']) {
   const supported = variant !== 'unsupported';
-  const title = variant === 'eye' ? "L’œil du Plan couvre le cadre dès son affichage en présentation"
+  const title = variant === 'eye' ? "L’œil du Plan couvre la zone dès son affichage en présentation"
     : variant === 'tiles' ? 'les tuiles conservent la commande de projection sous voile dans leur menu'
       : 'le Plan conserve ses commandes quand la capacité voilée est absente';
   test(title, async ({ browser, baseURL, page: owner }, testInfo) => {
@@ -305,12 +305,12 @@ for (const variant of ['eye', 'tiles', 'unsupported']) {
       expect(transitions.every(state => state.veiled && state.canvas !== true && state.outlineTarget === undefined)).toBe(true);
       await expect(plan).toHaveCount(0);
       await expect(reader.locator('.presentation__veil')).toHaveText('Projection en pause.');
-      if (testInfo.project.name === 'chromium') await owner.screenshot({ path: testInfo.outputPath('cadre-sous-voile.png') });
+      if (testInfo.project.name === 'chromium') await owner.screenshot({ path: testInfo.outputPath('zone-sous-voile.png') });
 
       const veil = button(owner, 'Voile de projection');
       await expect(veil).toHaveAttribute('aria-pressed', 'true');
       await veil.click();
-      await expect(reader.getByRole('combobox', { name: 'Cadre présenté', exact: true })).toHaveValue(target.id);
+      await expect(reader.getByRole('combobox', { name: 'Zone présentée', exact: true })).toHaveValue(target.id);
       await expect.poll(() => reading.presentation?.veiled).toBeUndefined();
       await expect(reader.locator('.presentation__veil')).toHaveCount(0);
       expect([hosting.writes, reading.writes]).toEqual([[], []]);

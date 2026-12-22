@@ -283,7 +283,7 @@ test('mind-map styles respect hidden, linked and out-of-bounds targets and activ
   const root = node('Carte');
   const child = node('Piste', { x: 80, mindMapParentId: root.id });
   const hidden = node('Masqué', { x: 240, opacity: 0 });
-  const outside = node('Hors cadre', { x: 950 });
+  const outside = node('Hors zone', { x: 950 });
   const rooms = [node('Salle A', { type: 'frame', mindMapParentId: undefined, x: -310, y: -360, w: 300, h: 220 }),
     node('Salle B', { type: 'frame', mindMapParentId: undefined, x: 10, y: -360, w: 300, h: 220 })];
   const f = await fixture(t, [root, child, hidden, outside, ...rooms]);

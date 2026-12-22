@@ -29,7 +29,7 @@ function watchBoard(page, boardId) {
 }
 
 function fixtureObjects() {
-  const root = { id: randomUUID(), type: 'frame', text: 'Cadre modèle', x: 120, y: 125, w: 580, h: 360 };
+  const root = { id: randomUUID(), type: 'frame', text: 'Zone modèle', x: 120, y: 125, w: 580, h: 360 };
   const nested = { id: randomUUID(), type: 'frame', text: 'Consigne imbriquée', x: 160, y: 172, w: 290, h: 224, frameParentId: root.id };
   const from = { id: randomUUID(), type: 'sticky', text: 'Hypothèse', x: 196, y: 220, w: 135, h: 90, frameParentId: nested.id };
   const to = { id: randomUUID(), type: 'rect', text: 'Décision', x: 485, y: 222, w: 152, h: 83, frameParentId: root.id };
@@ -57,8 +57,8 @@ test('workshop copies keep the labels of formatted shapes in both new frames', a
 
   await openFacilitation(page, 'Groupes d’atelier');
   const host = groups(page);
-  await host.getByText('Créer des copies d’un cadre', { exact: true }).click();
-  await host.getByRole('combobox', { name: 'Cadre à copier', exact: true }).selectOption(fixture.root.id);
+  await host.getByText('Créer des copies d’une zone', { exact: true }).click();
+  await host.getByRole('combobox', { name: 'Zone à copier', exact: true }).selectOption(fixture.root.id);
   await host.getByRole('spinbutton', { name: 'Nombre de copies', exact: true }).fill('2');
   await button(host, 'Créer les copies').click();
   await expect.poll(() => wire.commits.length).toBe(1);
@@ -172,8 +172,8 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
 
     await openFacilitation(page, 'Groupes d’atelier');
     const host = groups(page);
-    await host.getByText('Créer des copies d’un cadre', { exact: true }).click();
-    await host.getByRole('combobox', { name: 'Cadre à copier', exact: true }).selectOption(fixture.root.id);
+    await host.getByText('Créer des copies d’une zone', { exact: true }).click();
+    await host.getByRole('combobox', { name: 'Zone à copier', exact: true }).selectOption(fixture.root.id);
     const count = host.getByRole('spinbutton', { name: 'Nombre de copies', exact: true });
     const createCopies = button(host, 'Créer les copies');
     await count.fill('101');
@@ -181,7 +181,7 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
     expect(ownerWire.sent).toEqual([]);
     await count.fill('2');
     await createCopies.click();
-    await expect(host.getByRole('status')).toHaveText('2 cadres créés et sélectionnés.');
+    await expect(host.getByRole('status')).toHaveText('2 zones créées et sélectionnées.');
     const copied = inspectCopies(await waitRevision(10), original, fixture);
     const copiedIds = copied.appended.map(object => object.id);
     const copiedGenerations = await expectBatch(ownerWire, editorWire, 0, 'create', 1, copiedIds);
@@ -215,7 +215,7 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
     expect(new Set(editorWire.sessions.at(-1).rooms.map(room => room.frameId))).toEqual(new Set(redone.roots.map(root => root.id)));
     await openFacilitation(editor, 'Groupes d’atelier');
     await expect(groups(editor).getByRole('status')).toHaveText(`Vous êtes dans « ${firstRoom.text} ».`);
-    await expect(groups(editor).getByText('Créer des copies d’un cadre', { exact: true })).toHaveCount(0);
+    await expect(groups(editor).getByText('Créer des copies d’une zone', { exact: true })).toHaveCount(0);
     await expect(button(groups(editor), 'Créer les copies')).toHaveCount(0);
     await stop.click();
     await expect.poll(() => editorWire.sessions.at(-1)).toBeNull();
@@ -318,8 +318,8 @@ test('a committed frame-copy batch with a lost WebSocket receipt replays once fr
   expect(original.revision).toBe(0);
   await openFacilitation(page, 'Groupes d’atelier');
   const host = groups(page);
-  await host.getByText('Créer des copies d’un cadre', { exact: true }).click();
-  await host.getByRole('combobox', { name: 'Cadre à copier', exact: true }).selectOption(fixture.root.id);
+  await host.getByText('Créer des copies d’une zone', { exact: true }).click();
+  await host.getByRole('combobox', { name: 'Zone à copier', exact: true }).selectOption(fixture.root.id);
   await host.getByRole('spinbutton', { name: 'Nombre de copies', exact: true }).fill('2');
   await button(host, 'Créer les copies').click();
   await expect(status).toContainText('Synchronisation');

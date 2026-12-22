@@ -258,7 +258,7 @@ test('franchir 840 px dans les deux sens ferme le Plan et restitue son point d�
   await expect(page.getByTestId('board-canvas')).toBeFocused();
 });
 
-test('le lien copié au clavier dans le plan latéral cadre la zone intérieure seulement après attribution de la lecture', async ({ browser, baseURL, page }, testInfo) => {
+test('le lien copié au clavier dans le plan latéral zone la zone intérieure seulement après attribution de la lecture', async ({ browser, baseURL, page }, testInfo) => {
   const board = await fixture(page, baseURL);
   await board.nest();
   const plan = await open(page, board.url);
@@ -404,7 +404,7 @@ test('la copie suivante retire immédiatement le lien de secours précédent', a
   await expect(plan.getByText('Lien du repère copié.', { exact: true })).toBeVisible();
 });
 
-test('un ancien lien ne cadre pas la même zone restaurée puis épinglée à nouveau', async ({ page, baseURL }) => {
+test('un ancien lien ne zone pas la même zone restaurée puis épinglée à nouveau', async ({ page, baseURL }) => {
   const board = await fixture(page, baseURL);
   const { headers, draftScope, endpoint, path, area } = board;
   const session = (await page.context().cookies()).find(cookie => cookie.name === 'monapp_session');

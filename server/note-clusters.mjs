@@ -30,7 +30,7 @@ const receiptSchema = table => `
 `;
 export const noteClusterSchema = Object.values(receiptModes).map(({ table }) => receiptSchema(table)).join('');
 
-export const noteClusterChanged = () => new RequestError(409, 'note_cluster_changed', 'Les notes ou leur cadre ont changé. Vérifiez de nouveau la sélection.');
+export const noteClusterChanged = () => new RequestError(409, 'note_cluster_changed', 'Les notes ou leur zone ont changé. Vérifiez de nouveau la sélection.');
 const requestChanged = () => new RequestError(409, 'note_cluster_request_changed', 'Cette tentative désigne un autre regroupement.');
 
 export function noteClusterLayoutDigest(anchors) {
@@ -96,7 +96,7 @@ export function noteClusterInput(value, action, mode = 'manual') {
   const normalized = { draftScope, requestId, noteIds };
   if (parentArea) normalized.parentArea = true;
   if (addToOutline) normalized.addToOutline = true;
-  if (mode === 'manual') normalized.title = requiredText(body.title, 'Le titre du cadre', 120);
+  if (mode === 'manual') normalized.title = requiredText(body.title, 'Le titre de la zone', 120);
   if (mode === 'color') normalized.titles = colorTitlesInput(body.titles);
   if (mode === 'authors') {
     if (typeof body.publishNames !== 'boolean') throw invalid('Indiquez si les noms doivent être inscrits dans les titres.');
@@ -116,7 +116,7 @@ function colorTitlesInput(value) {
     const entry = requireRecord(candidate);
     if (Object.keys(entry).length !== 2 || !Object.hasOwn(entry, 'color') || !Object.hasOwn(entry, 'title') || typeof entry.color !== 'string'
       || !/^(?:#[0-9a-f]{6}(?:[0-9a-f]{2})?|imported-[0-9a-f]{64})$/u.test(entry.color) || entries.has(entry.color)) throw invalidTitles();
-    entries.set(entry.color, requiredText(entry.title, 'Le titre du cadre', 120));
+    entries.set(entry.color, requiredText(entry.title, 'Le titre de la zone', 120));
   }
   return [...entries.keys()].sort().map(color => ({ color, title: entries.get(color) }));
 }

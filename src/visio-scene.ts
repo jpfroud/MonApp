@@ -490,7 +490,7 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal, ma
       page.shapes.push(item);
     }
     objectCount += 1 + page.shapes.length;
-    if (objectCount > objectLimit) invalid(`Un import Visio accepte jusqu’à ${objectLimit} objets, cadres inclus.`);
+    if (objectCount > objectLimit) invalid(`Un import Visio accepte jusqu’à ${objectLimit} objets, zones incluses.`);
     connectShapes(root, page.shapes);
     pages.push(page);
   }

@@ -7,7 +7,7 @@ const timer = page => page.getByRole('timer', { name: 'Temps restant de l’atel
 const finished = page => page.getByRole('status').filter({ hasText: /^Minuteur de l’atelier terminé$/u });
 const workshop = page => page.getByRole('complementary', { name: 'Atelier', exact: true });
 const presentation = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
-const currentFrame = page => presentation(page).getByRole('combobox', { name: 'Cadre présenté', exact: true });
+const currentFrame = page => presentation(page).getByRole('combobox', { name: 'Zone présentée', exact: true });
 
 function observeWorkshop(page, boardId) {
   const observed = { snapshots: [], changes: [], requests: [] };
@@ -79,14 +79,14 @@ test('a reading member follows the board timer in a common presentation without 
     await expect(currentFrame(reader)).toHaveValue(frames[0].id);
     await expect(timer(reader)).toBeVisible();
 
-    await button(page, 'Cadre suivant').click();
+    await button(page, 'Zone suivante').click();
     await expect(currentFrame(reader)).toHaveValue(frames[1].id);
     await expect(timer(reader)).toBeVisible();
     await button(page, 'Ouvrir le canevas').click();
-    await expect(button(page, 'Revenir aux cadres')).toBeVisible();
+    await expect(button(page, 'Revenir aux zones')).toBeVisible();
     await expect(currentFrame(reader)).toHaveCount(0);
     await expect(timer(reader)).toBeVisible();
-    await button(page, 'Revenir aux cadres').click();
+    await button(page, 'Revenir aux zones').click();
     await expect(currentFrame(reader)).toHaveValue(frames[1].id);
 
     const oldSnapshots = readerWire.snapshots.length;

@@ -142,7 +142,7 @@ export function restoreFacilitatorLocksV1(db) {
   if (inspectFacilitatorLocks(db).contract !== facilitatorLockV1) throw invalidRegistry();
 }
 
-const unavailableTarget = () => new RequestError(404, 'facilitator_lock_target_unavailable', 'Choisissez une note, un texte ou une ellipse sans cadre ni groupe.');
+const unavailableTarget = () => new RequestError(404, 'facilitator_lock_target_unavailable', 'Choisissez une note, un texte ou une ellipse sans zone ni groupe.');
 const lockChanged = () => new RequestError(409, 'facilitator_lock_changed', 'Le verrou ou l’objet a changé. Relisez son état.');
 
 export function requireFacilitatorLockPrincipal(userId, principal) {

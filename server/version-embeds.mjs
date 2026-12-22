@@ -205,7 +205,7 @@ export function createVersionEmbeds(db, { transaction, requireOwner, appOrigin =
         const version = publishable.get(boardId, versionId);
         if (!version) throw unavailable();
         if (frameId && !projectVersionEmbedFrame(JSON.parse(content.get(boardId, versionId).snapshot), frameId)) {
-          throw invalid('Choisissez un cadre de cette version.');
+          throw invalid('Choisissez une zone de cette version.');
         }
         const expiresAt = time + days * dayMs;
         expireBoard.run(boardId, time);
@@ -243,7 +243,7 @@ export function createVersionEmbeds(db, { transaction, requireOwner, appOrigin =
           const scoped = projectVersionEmbedFrame(objects, row.frame_id);
           if (!scoped) throw unavailable();
           const frame = scoped.find(object => object.id === row.frame_id);
-          const title = Array.from(frame.text?.trim() || 'Cadre publié').slice(0, 120).join('');
+          const title = Array.from(frame.text?.trim() || 'Zone publiée').slice(0, 120).join('');
           return { title, objects: scoped.map(portableObject), frameId: row.frame_id, frameIds: [row.frame_id], expiresAt };
         }
         const presentation = version.presentation ? JSON.parse(version.presentation) : null;

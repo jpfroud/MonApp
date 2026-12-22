@@ -128,7 +128,7 @@ test('a PowerPoint imports editable frames, preserves its slide order and retrie
     await expect(page.locator('#connection-status')).toContainText('En direct');
     expect((await json(await page.request.get(path))).objects).toEqual(committed.objects);
     await page.locator('#present-board').click();
-    await expect(page.getByRole('combobox', { name: 'Cadre présenté', exact: true }).locator('option')).toHaveText(expectedTitles);
+    await expect(page.getByRole('combobox', { name: 'Zone présentée', exact: true }).locator('option')).toHaveText(expectedTitles);
     await button(page, 'Quitter la présentation').click();
 
     await button(page, 'Options du tableau').click();

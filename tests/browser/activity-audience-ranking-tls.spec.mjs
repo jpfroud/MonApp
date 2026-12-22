@@ -12,7 +12,7 @@ const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const quizPanel = page => page.getByRole('region', { name: 'Quiz de la présentation', exact: true });
 const resultsPanel = page => page.getByRole('region', { name: 'Classement du quiz', exact: true });
-const present = page => page.getByRole('combobox', { name: 'Cadre présenté', exact: true });
+const present = page => page.getByRole('combobox', { name: 'Zone présentée', exact: true });
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off', actionTimeout: 15_000 });
 
@@ -31,7 +31,7 @@ function application(origin, dbPath) {
 
 async function openRound(page, prompt, withBonus = false) {
   const panel = quizPanel(page);
-  await button(panel, 'Ouvrir le quiz de ce cadre').press('Enter');
+  await button(panel, 'Ouvrir le quiz de cette zone').press('Enter');
   await panel.getByRole('textbox', { name: 'Question de l’activité', exact: true }).fill(prompt);
   await panel.getByRole('textbox', { name: 'Option 1', exact: true }).fill('Bonne réponse proposée');
   await panel.getByRole('textbox', { name: 'Option 2', exact: true }).fill('Autre réponse proposée');
@@ -123,10 +123,10 @@ for (const { title, withBonus } of paths) test(title, async ({ browser }) => {
     const quiz = quizPanel(host);
     await button(quiz, 'Nouveau classement de quiz').press('Enter');
     for (const frame of [first, second]) {
-      await quiz.getByRole('combobox', { name: 'Cadre à ajouter', exact: true }).selectOption(frame.id);
-      await button(quiz, 'Ajouter le cadre de quiz').press('Enter');
+      await quiz.getByRole('combobox', { name: 'Zone à ajouter', exact: true }).selectOption(frame.id);
+      await button(quiz, 'Ajouter la zone de quiz').press('Enter');
     }
-    await quiz.getByRole('combobox', { name: 'Cadre des résultats', exact: true }).selectOption(final.id);
+    await quiz.getByRole('combobox', { name: 'Zone des résultats', exact: true }).selectOption(final.id);
     await button(quiz, 'Préparer le classement').press('Enter');
     await openRound(host, 'Première manche');
 

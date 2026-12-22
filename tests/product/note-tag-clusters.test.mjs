@@ -259,7 +259,7 @@ test('one durable tag batch preserves originals and connections, and undo protec
   await protectedUndo('note_cluster_referenced');
   result(await f.call(owner, `/comments/${noteFeedback.id}?expectedVersion=0`, { method: 'DELETE' }), 200);
   const changedFrame = plan.groups[1].frame;
-  await mutate(ownerSocket, update(changedFrame.id, { text: 'Cadre renommé' }));
+  await mutate(ownerSocket, update(changedFrame.id, { text: 'Zone renommé' }));
   await protectedUndo('note_cluster_changed');
   await mutate(ownerSocket, update(changedFrame.id, { text: changedFrame.text }));
   const extra = { ...connector, id: 'new-connection-to-copy', fromId: copyId };

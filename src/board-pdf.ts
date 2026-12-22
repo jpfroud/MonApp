@@ -25,8 +25,8 @@ export async function renderBoardPdf(objects: BoardObject[], renderPage?: PageRe
       remaining.delete(id);
     }
   }
-  if (!frames.length && actualFrames.length) throw new Error('Aucun cadre inclus dans la présentation à exporter.');
-  if (frames.length > pageLimit) throw new Error(`Réduisez le tableau à ${pageLimit} cadres pour l’export PDF.`);
+  if (!frames.length && actualFrames.length) throw new Error('Aucune zone incluse dans la présentation à exporter.');
+  if (frames.length > pageLimit) throw new Error(`Réduisez le tableau à ${pageLimit} zones pour l’export PDF.`);
 
   const areas: (PageArea | undefined)[] = frames.length
     ? frames.map(({ x, y, w, h }) => ({ x, y, w, h }))
@@ -44,8 +44,8 @@ export async function renderSelectedFramesPdf(objects: BoardObject[], selection:
     frames.push(frame);
     available.delete(id);
   }
-  if (!frames.length) throw new Error('Sélectionnez au moins un cadre pour l’export PDF.');
-  if (frames.length > pageLimit) throw new Error(`Sélectionnez au plus ${pageLimit} cadres pour l’export PDF.`);
+  if (!frames.length) throw new Error('Sélectionnez au moins une zone pour l’export PDF.');
+  if (frames.length > pageLimit) throw new Error(`Sélectionnez au plus ${pageLimit} zones pour l’export PDF.`);
 
   const render = renderPage ?? (await import('./Canvas')).renderBoardPage;
   return encodeBoardPdf(frames.map(({ id, x, y, w, h }) => () => render(frameContentSelection(objects, [id]), { x, y, w, h }, objects)));
@@ -63,7 +63,7 @@ async function encodeBoardPdf(pages: Array<() => ReturnType<PageRenderer>>): Pro
     }
     bytes += image.size;
     if (bytes > imageBudgetMiB * 1024 ** 2) {
-      throw new Error(`Les images de l’export PDF dépassent ${imageBudgetMiB} Mio. Réduisez le nombre de cadres ou leur contenu.`);
+      throw new Error(`Les images de l’export PDF dépassent ${imageBudgetMiB} Mio. Réduisez le nombre de zones ou leur contenu.`);
     }
 
     // Set the page size at 96 pixels per inch and embed the original JPEG bytes.

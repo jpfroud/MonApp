@@ -73,7 +73,7 @@ test('member board, frame and selection exports include only the confirmed text 
   try {
     const page = await context.newPage();
     await registerByApi(page, 'Anne Exports');
-    const frame = { id: randomUUID(), type: 'frame', text: 'Cadre de couleur', x: -250, y: -170, w: 500, h: 340 };
+    const frame = { id: randomUUID(), type: 'frame', text: 'Zone de couleur', x: -250, y: -170, w: 500, h: 340 };
     const title = { id: randomUUID(), type: 'text', text: 'TitreDuCadre', x: -185, y: -95, w: 200, h: 90, frameParentId: frame.id, fill: historical };
     const free = { id: randomUUID(), type: 'text', text: 'HorsDuCadre', x: 470, y: -125, w: 230, h: 120, fill: historical };
     const plain = { ...title, id: randomUUID(), text: 'RemplissageAncien', x: -130, y: 30 };
@@ -108,7 +108,7 @@ test('member board, frame and selection exports include only the confirmed text 
     await page.goto(`/?board=${board.id}#object=${frame.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
     const properties = await showObjectProperties(page, 'Exporter la zone');
-    await expect(button(properties, 'Exporter le cadre en JPEG')).toBeVisible();
+    await expect(button(properties, 'Exporter la zone en JPEG')).toBeVisible();
     const boardAction = async name => {
       await button(page, 'Options du tableau').click();
       return button(await showBoardOptionsGroup(page, 'Exporter'), name);
@@ -116,7 +116,7 @@ test('member board, frame and selection exports include only the confirmed text 
     const exportBoard = async name => download(page, await boardAction(name));
 
     const boardSvg = (await exportBoard('Exporter en SVG')).toString('utf8');
-    const frameSvg = (await download(page, button(properties, 'Exporter le cadre en SVG'))).toString('utf8');
+    const frameSvg = (await download(page, button(properties, 'Exporter la zone en SVG'))).toString('utf8');
     expect(boardSvg).toContain(`fill="${inFrame}"`);
     expect(boardSvg).toContain(`fill="${outside}"`);
     expect(frameSvg).toContain(`fill="${inFrame}"`);
@@ -126,7 +126,7 @@ test('member board, frame and selection exports include only the confirmed text 
     expect(boardSvg).not.toContain(historical);
 
     expect(await paintedColors(page, await exportBoard('Exporter en PNG'), 'png')).toEqual([true, true, false]);
-    expect(await paintedColors(page, await download(page, button(properties, 'Exporter le cadre en JPEG')), 'jpeg')).toEqual([true, false, false]);
+    expect(await paintedColors(page, await download(page, button(properties, 'Exporter la zone en JPEG')), 'jpeg')).toEqual([true, false, false]);
     await page.getByTestId('board-canvas').press('Shift+F10');
     const selection = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
     expect(await paintedColors(page, await download(page, await contextCommand(selection, 'Image PNG')), 'png'))
@@ -172,7 +172,7 @@ test('member board, frame and selection exports include only the confirmed text 
       })(),
     ]);
     const boardPdf = firstPdfRaster(await readFile(await downloadedPdf.path()));
-    const framePdf = firstPdfRaster(await download(page, button(properties, 'Exporter les cadres sélectionnés en PDF')));
+    const framePdf = firstPdfRaster(await download(page, button(properties, 'Exporter les zones sélectionnées en PDF')));
     for (const pdf of [boardPdf, framePdf]) {
       expect(await paintedColors(page, pdf, 'jpeg')).toEqual([true, false, false]);
     }

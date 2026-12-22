@@ -90,7 +90,7 @@ test('prototype links require an editor, a current comparison and a live frame o
   assert.equal((await submit(host, link(first, null, next.id))).code, 'invalid_request');
   assert.equal((await submit(host, link(first, null, null))).code, 'invalid_request');
   for (const prototypeTargetId of [next.id, null]) {
-    assert.equal((await submit(host, operation({ kind: 'create', object: { ...frame('Cadre incompatible'), prototypeTargetId } }))).code,
+    assert.equal((await submit(host, operation({ kind: 'create', object: { ...frame('Zone incompatible'), prototypeTargetId } }))).code,
       'invalid_request');
   }
   assert.equal((await submit(host, operation({ kind: 'update', objectId: source.id, patch: { prototypeTargetId: first.id } }))).code,
@@ -402,7 +402,7 @@ test('conditional batch creation is atomic and keeps archive and history scopes 
   const f = await fixture(t);
   const first = frame('Entrée');
   const last = frame('Sortie');
-  const control = checkbox('Choix dans un autre cadre', last);
+  const control = checkbox('Choix dans une autre zone', last);
   const branch = { checkboxId: control.id, checkedTargetId: last.id, uncheckedTargetId: first.id };
   const hotspot = { ...box('Bouton natif'), prototypeBranch: branch };
   const board = await f.importObjects([box('Fond')]);

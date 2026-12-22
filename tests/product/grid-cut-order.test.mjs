@@ -22,7 +22,7 @@ test('a restorable cut orders frames, prototype conditions and card endpoints be
 });
 
 test('a cut refuses ambiguous objects, excluded parent frames and circular restoration', () => {
-  assert.throws(() => orderGridCutObjects([{ id: 'a', frameParentId: 'cadre' }]), { code: 'invalid_request' });
+  assert.throws(() => orderGridCutObjects([{ id: 'a', frameParentId: 'zone' }]), { code: 'invalid_request' });
   assert.throws(() => orderGridCutObjects([{ id: 'a' }, { id: 'a' }]), { code: 'invalid_request' });
   assert.throws(() => orderGridCutObjects([
     { id: 'a', prototypeTargetId: 'b' }, { id: 'b', prototypeTargetId: 'a' },

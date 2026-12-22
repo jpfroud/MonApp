@@ -10,12 +10,12 @@ const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 const drawingColors = { connector: '#d13678', pen: '#125c91', crossing: '#815b27' };
 
 function frameFixture() {
-  const frame = { id: randomUUID(), type: 'frame', x: 1300, y: 900, w: 540, h: 360, text: 'Cadre Racine' };
-  const nested = { id: randomUUID(), type: 'frame', frameParentId: frame.id, x: 1370, y: 967, w: 390, h: 230, text: 'Cadre Interne' };
+  const frame = { id: randomUUID(), type: 'frame', x: 1300, y: 900, w: 540, h: 360, text: 'Zone Racine' };
+  const nested = { id: randomUUID(), type: 'frame', frameParentId: frame.id, x: 1370, y: 967, w: 390, h: 230, text: 'Zone Interne' };
   const first = { id: randomUUID(), type: 'rect', frameParentId: nested.id, x: 1400, y: 1030, w: 134, h: 64, text: 'Jeton Azur' };
   const second = { id: randomUUID(), type: 'ellipse', frameParentId: nested.id, x: 1560, y: 1030, w: 145, h: 72, text: 'Jeton Nacre' };
   const free = { id: randomUUID(), type: 'sticky', x: 1324, y: 1130, w: 160, h: 92, text: 'Note Libre' };
-  const outside = { id: randomUUID(), type: 'sticky', frameParentId: frame.id, x: 1892, y: 975, w: 160, h: 92, text: 'Note Hors Cadre' };
+  const outside = { id: randomUUID(), type: 'sticky', frameParentId: frame.id, x: 1892, y: 975, w: 160, h: 92, text: 'Note Hors Zone' };
   const connector = { id: randomUUID(), type: 'connector', frameParentId: nested.id, fromId: first.id, toId: second.id,
     x: 1475, y: 1060, w: 110, h: 45, points: [{ x: 0, y: 0 }, { x: 110, y: 45 }],
     stroke: drawingColors.connector, strokeWidth: 3, lineAnchors: 'outline', lineRoute: 'elbow', linePattern: 'dashed',
@@ -150,12 +150,12 @@ test('a linked frame paints only its published visible branch and keeps the targ
       ...Object.values(fixture).map(object => object.id)])];
     await context.addInitScript(observeFramePaint, { labels: [...originalLabels, ...updatedLabels, free.text, outside.text, placeholder], colors });
     const reader = await context.newPage();
-    const [, email] = await Promise.all([registerByApi(owner, 'Noa Cadres'), registerByApi(reader, 'Camille Lecture Cadres')]);
+    const [, email] = await Promise.all([registerByApi(owner, 'Noa Zones'), registerByApi(reader, 'Camille Lecture Zones')]);
     const { user } = await json(await owner.request.get('/api/auth/me'));
     const { board: source } = await json(await owner.request.post('/api/boards/import', { data: {
-      name: 'Cadres originaux de recette', objects: Object.values(fixture),
+      name: 'Zones originaux de recette', objects: Object.values(fixture),
     } }), 201);
-    const targetName = 'Cadre lié de recette';
+    const targetName = 'Zone liée de recette';
     const target = await createBoardByApi(owner, targetName);
     const sourcePath = `/api/boards/${source.id}`;
     const targetPath = `/api/boards/${target}`;
@@ -364,7 +364,7 @@ test('a linked frame falls back one negotiated version at a time and paints the 
       const version = route.request().headers()['x-monapp-frame-projection'];
       versions.push(version);
       if (version === '1') await route.continue();
-      else await route.fulfill({ status: 400, json: { code: 'invalid_request', message: 'Format d’aperçu de cadre invalide.' } });
+      else await route.fulfill({ status: 400, json: { code: 'invalid_request', message: 'Format d’aperçu de zone invalide.' } });
     });
     const rendered = waitForProjection(reader, copiesPath);
     await reader.bringToFront();

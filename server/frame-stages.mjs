@@ -59,7 +59,7 @@ function uuidInput(value, errorMessage) {
 }
 
 function stageGuard(input) {
-  if (!Number.isSafeInteger(input.frameRevision)) throw invalid('Version du cadre invalide.');
+  if (!Number.isSafeInteger(input.frameRevision)) throw invalid('Version de la zone invalide.');
   return {
     frameRevision: input.frameRevision,
     draftScope: identifier(input.draftScope),
@@ -104,7 +104,7 @@ export function frameStageLayout(frame, count) {
     const score = Math.min(w, h);
     if (score >= minNoteSide && (!best || score > best.score)) best = { columns, rows, w, h, score };
   }
-  if (!best) throw new RequestError(409, 'frame_stage_no_room', 'Agrandissez le cadre pour y placer les notes préparées.');
+  if (!best) throw new RequestError(409, 'frame_stage_no_room', 'Agrandissez la zone pour y placer les notes préparées.');
   const { columns, rows, w, h } = best;
   const left = frame.x + (width - columns * w - (columns - 1) * gap) / 2;
   const top = frame.y + (height - rows * h - (rows - 1) * gap) / 2;
@@ -148,7 +148,7 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
 
   function requireStageOwner(board, userId, principal) {
     if (board.role !== 'owner' || board.owner_id !== userId) {
-      throw new RequestError(403, 'forbidden', 'Seul le propriétaire peut préparer ou révéler les notes de ce cadre.');
+      throw new RequestError(403, 'forbidden', 'Seul le propriétaire peut préparer ou révéler les notes de cette zone.');
     }
     requireOrganizationSso(board.organization_id, userId, principal);
     return board;
@@ -157,13 +157,13 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
   function target(boardId, frameId) {
     const record = readBoardObject(boardId, frameId);
     const frame = record && !record.deleted ? JSON.parse(record.payload) : null;
-    if (frame?.type !== 'frame') throw new RequestError(404, 'frame_stage_frame_not_found', 'Cadre introuvable.');
+    if (frame?.type !== 'frame') throw new RequestError(404, 'frame_stage_frame_not_found', 'Zone introuvable.');
     return { frame, frameRevision: record.created_revision };
   }
 
   function requireGeneration(expectedRevision, currentRevision) {
     if (expectedRevision !== currentRevision) {
-      throw new RequestError(409, 'frame_stage_frame_changed', 'Ce cadre a été recréé. Rouvrez sa préparation.');
+      throw new RequestError(409, 'frame_stage_frame_changed', 'Cette zone a été recréée. Rouvrez sa préparation.');
     }
   }
 
@@ -222,7 +222,7 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
         }
         const stage = currentStage(boardId, frameId, frameRevision);
         if (stage?.version !== input.expectedVersion) throw stageChanged();
-        if (!stage.note_count) throw new RequestError(409, 'frame_stage_empty', 'Ajoutez des notes avant de révéler le cadre.');
+        if (!stage.note_count) throw new RequestError(409, 'frame_stage_empty', 'Ajoutez des notes avant de révéler la zone.');
         const boxes = frameStageLayout(frame, stage.note_count);
         const objects = JSON.parse(stage.notes).map((text, index) => {
           const box = boxes[index];

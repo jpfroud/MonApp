@@ -24,7 +24,7 @@ const maximumTotalPhrases = 500;
 const textLimit = 80;
 const objectLabels = {
   sticky: 'Notes', text: 'Textes', rect: 'Formes', ellipse: 'Ellipses', code: 'Blocs de code',
-  document: 'Documents', chart: 'Graphiques', frame: 'Cadres', card: 'Cartes',
+  document: 'Documents', chart: 'Graphiques', frame: 'Zones', card: 'Cartes',
   table: 'Grilles', line: 'Lignes', arrow: 'Flèches', connector: 'Connecteurs',
 } satisfies Partial<Record<ObjectType, string>>;
 const orderedTypes = Object.entries(objectLabels);

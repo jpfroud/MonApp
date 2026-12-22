@@ -569,7 +569,7 @@ test('dragging a prototype link on the canvas saves only its destination and sup
   await registerByApi(page, 'Noa Liaison');
   const first = { id: randomUUID(), type: 'frame', x: -380, y: -170, w: 340, h: 280, text: 'Départ du prototype' };
   const last = { id: randomUUID(), type: 'frame', x: 25, y: -170, w: 320, h: 280, layer: 5, text: 'Écran de confirmation' };
-  const behind = { id: randomUUID(), type: 'frame', x: 135, y: -90, w: 140, h: 130, layer: 2, text: 'Cadre arrière plus petit' };
+  const behind = { id: randomUUID(), type: 'frame', x: 135, y: -90, w: 140, h: 130, layer: 2, text: 'Zone arrière plus petit' };
   const control = { id: randomUUID(), type: 'rect', x: -310, y: -65, w: 130, h: 62, text: 'Continuer', frameParentId: first.id };
   const imported = await page.request.post('/api/boards/import', {
     data: { name: 'Liaison visuelle', objects: [first, last, control, behind] },

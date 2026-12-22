@@ -76,12 +76,12 @@ test('separates two active homonyms and publishes neutral author titles unless t
     await expect(viewer.locator('#connection-status')).toContainText('En direct');
 
     await owner.getByTestId('board-canvas').press('Control+a');
-    await button(await showSelectionProperties(owner), 'Regrouper dans un cadre').click();
+    await button(await showSelectionProperties(owner), 'Regrouper dans une zone').click();
     const dialog = owner.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
     await dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true }).selectOption({ label: 'Par auteur' });
     const publish = dialog.getByRole('checkbox', { name: 'Inscrire les noms dans les titres', exact: true });
-    const confirm = button(dialog, 'Créer les cadres');
-    const preview = dialog.getByRole('region', { name: 'Aperçu des cadres par auteur', exact: true });
+    const confirm = button(dialog, 'Créer les zones');
+    const preview = dialog.getByRole('region', { name: 'Aperçu des zones par auteur', exact: true });
     const prepare = () => submit('/preview', 200, () => button(dialog, 'Prévisualiser le regroupement').click());
     await expect(publish).not.toBeChecked();
     await expect(publish).toHaveAccessibleDescription(/visibles dans les exports et les vues de lecture/u);

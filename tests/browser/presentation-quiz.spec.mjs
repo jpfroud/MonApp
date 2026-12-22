@@ -4,12 +4,12 @@ import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs'
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const panel = page => page.getByRole('region', { name: 'Quiz de la présentation', exact: true });
-const current = page => page.getByRole('combobox', { name: 'Cadre présenté', exact: true });
+const current = page => page.getByRole('combobox', { name: 'Zone présentée', exact: true });
 const mobileReader = { viewport: { width: 390, height: 760 }, hasTouch: true };
 
 async function openRound(page, prompt, configure) {
   const scope = panel(page);
-  await button(scope, 'Ouvrir le quiz de ce cadre').press('Enter');
+  await button(scope, 'Ouvrir le quiz de cette zone').press('Enter');
   const question = scope.getByRole('textbox', { name: 'Question de l’activité', exact: true });
   await question.fill(prompt);
   await question.press('Home');
@@ -101,10 +101,10 @@ async function prepareFirstRound(host, readers, openFirst = true) {
   await expect(panel(host)).toBeFocused();
   await button(panel(host), 'Nouveau classement de quiz').press('Enter');
   for (const frame of [first, second]) {
-    await panel(host).getByRole('combobox', { name: 'Cadre à ajouter', exact: true }).selectOption(frame.id);
-    await button(panel(host), 'Ajouter le cadre de quiz').press('Enter');
+    await panel(host).getByRole('combobox', { name: 'Zone à ajouter', exact: true }).selectOption(frame.id);
+    await button(panel(host), 'Ajouter la zone de quiz').press('Enter');
   }
-  await panel(host).getByRole('combobox', { name: 'Cadre des résultats', exact: true }).selectOption(final.id);
+  await panel(host).getByRole('combobox', { name: 'Zone des résultats', exact: true }).selectOption(final.id);
   await button(panel(host), 'Préparer le classement').press('Enter');
   if (openFirst) await openRound(host, 'Première manche');
   return { board, second, final };
@@ -153,7 +153,7 @@ test('a timed round keeps its opening identity and stops keyboard answers withou
     const hostQuiz = panel(page);
     const readerQuiz = panel(reader);
     const endpoint = /\/api\/boards\/[^/?]+\/presentation-quiz\?/u;
-    await expect(button(hostQuiz, 'Ouvrir le quiz de ce cadre')).toBeVisible();
+    await expect(button(hostQuiz, 'Ouvrir le quiz de cette zone')).toBeVisible();
     await page.evaluate(() => {
       const request = window.fetch;
       const attempts = window.quizOpenAttempts = [];
@@ -170,7 +170,7 @@ test('a timed round keeps its opening identity and stops keyboard answers withou
     });
     const openingAttempts = () => page.evaluate(() => window.quizOpenAttempts);
 
-    await button(hostQuiz, 'Ouvrir le quiz de ce cadre').press('Enter');
+    await button(hostQuiz, 'Ouvrir le quiz de cette zone').press('Enter');
     await hostQuiz.getByRole('textbox', { name: 'Question de l’activité', exact: true }).fill('Manche chronométrée');
     await hostQuiz.getByRole('textbox', { name: 'Option 1', exact: true }).fill('Premier choix');
     await hostQuiz.getByRole('textbox', { name: 'Option 2', exact: true }).fill('Second choix');

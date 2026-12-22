@@ -71,13 +71,13 @@ test('groups notes sharing a keyword and restores their original identities and 
     const original = await scene();
 
     await owner.getByTestId('board-canvas').press('Control+a');
-    await button(await showSelectionProperties(owner), 'Regrouper dans un cadre').click();
+    await button(await showSelectionProperties(owner), 'Regrouper dans une zone').click();
     const dialog = owner.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
     const mode = dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true });
     await expect(mode).toHaveValue('manual');
-    await expect(dialog.getByRole('textbox', { name: 'Titre du cadre', exact: true })).toHaveValue('Notes regroupées');
+    await expect(dialog.getByRole('textbox', { name: 'Titre de la zone', exact: true })).toHaveValue('Notes regroupées');
     await mode.selectOption({ label: 'Par mots-clés' });
-    const confirm = button(dialog, 'Créer les cadres');
+    const confirm = button(dialog, 'Créer les zones');
     await expect(confirm).toHaveCount(0);
 
     const prepared = await submit('/preview', 200, () => button(dialog, 'Prévisualiser le regroupement').click());
@@ -94,7 +94,7 @@ test('groups notes sharing a keyword and restores their original identities and 
       .toEqual(new Set(notes.slice(0, 2).map(note => note.id)));
     expect(new Set(placements.filter(note => note.parentId === unmatchedGroup.frame.id).map(note => note.id)))
       .toEqual(new Set(notes.slice(2).map(note => note.id)));
-    const preview = dialog.getByRole('region', { name: 'Aperçu des cadres par mots-clés', exact: true });
+    const preview = dialog.getByRole('region', { name: 'Aperçu des zones par mots-clés', exact: true });
     await expect(preview.getByRole('heading')).toBeFocused();
     await expect(preview.getByText(keywordGroup.frame.text, { exact: true })).toBeVisible();
     await expect(preview.getByText('Aucun mot-clé commun', { exact: true })).toBeVisible();

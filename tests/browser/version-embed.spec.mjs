@@ -13,8 +13,8 @@ const certificates = process.env.MONAPP_EMBED_BROWSER_CERTS ?? process.env.MONAP
 const address = '127.0.0.1';
 const markerCookie = 'monapp_embed_recipe_cookie';
 const unavailable = 'Cette publication n’est plus accessible.';
-const historical = 'Cadre publié · Améthyste';
-const privateLive = 'Cadre courant · Silex';
+const historical = 'Zone publiée · Améthyste';
+const privateLive = 'Zone courante · Silex';
 const privateNote = 'Note personnelle · AigretteViolette';
 const externalLink = 'https://example.test/adresse-privee-recette';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -341,8 +341,8 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
     expect((await viewerContext.cookies(appOrigin)).some(cookie => cookie.name === markerCookie)).toBe(true);
     const [owner, viewer] = await Promise.all([ownerContext.newPage(), viewerContext.newPage()]);
     await registerByApi(owner, 'Propriétaire de recette en direct');
-    const original = 'Cadre actuel';
-    const amended = 'Cadre édité en direct';
+    const original = 'Zone actuel';
+    const amended = 'Zone édité en direct';
     const shape = { id: randomUUID(), type: 'frame', x: 20, y: 20, w: 520, h: 365, text: original };
     const seeded = await owner.request.post('/api/boards/import', { data: { name: 'Tableau publié en direct', objects: [shape] } });
     expect(seeded.status()).toBe(201);

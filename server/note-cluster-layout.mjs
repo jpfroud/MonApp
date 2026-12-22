@@ -11,7 +11,7 @@ export function planNoteCluster(notes, options) {
   }
   const { frameId, title, parentArea } = requireRecord(options);
   const id = identifier(frameId);
-  const text = requiredText(title, 'Le titre du cadre', 120);
+  const text = requiredText(title, 'Le titre de la zone', 120);
   const ids = new Set([id]);
   const positions = [];
   let left = Infinity;
@@ -25,7 +25,7 @@ export function planNoteCluster(notes, options) {
       if (!parentAreaTypes.has(note.type) || note.groupId != null
         || note.fromId || note.toId || Object.hasOwn(note, 'mindMapParentId') || note.rotationActive || note.gridArea
         || note.opacity === 0 || note.w <= 0 || note.h <= 0) {
-        throw invalid('Sélectionnez des objets visibles et autonomes ou des cadres libres.');
+        throw invalid('Sélectionnez des objets visibles et autonomes ou des zones libres.');
       }
     } else if (note.type !== 'sticky' || note.groupId != null) {
       throw invalid('Sélectionnez des notes hors des groupes existants.');
@@ -35,7 +35,7 @@ export function planNoteCluster(notes, options) {
       ...(note.locked !== undefined && { locked: note.locked }),
     });
     if (locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
-    if (ids.has(noteId)) throw invalid('Le cadre et les notes doivent avoir des identifiants distincts.');
+    if (ids.has(noteId)) throw invalid('La zone et les notes doivent avoir des identifiants distincts.');
     ids.add(noteId);
     positions.push({ id: noteId, x, y, parentId: note.frameParentId ?? null });
 

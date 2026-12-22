@@ -136,7 +136,7 @@ function escapeXml(value: string) {
 
 function slideName(value: string, number: number) {
   const printable = value.replace(/\s+/gu, ' ').replace(/[\u0000-\u001F\u007F-\u009F\uD800-\uDFFF\uFFFE\uFFFF]/gu, '').trim();
-  return Array.from(printable).slice(0, 160).join('') || `Cadre ${number}`;
+  return Array.from(printable).slice(0, 160).join('') || `Zone ${number}`;
 }
 
 function slideGeometry(width: number, height: number) {
@@ -194,7 +194,7 @@ function addSlideParts(files: PresentationParts, number: number, markup: string,
 
 export async function renderBoardPresentationPptx(slides: readonly BoardPresentationSlide[], signal?: AbortSignal): Promise<Blob> {
   const limits = boardPresentationPptxLimits;
-  if (!slides.length) throw new Error('Aucun cadre inclus dans la présentation à exporter.');
+  if (!slides.length) throw new Error('Aucune zone incluse dans la présentation à exporter.');
   if (slides.length > limits.slides) throw new Error(`Réduisez la présentation à ${limits.slides} diapositives pour l’export PowerPoint.`);
   let imageBytes = 0;
   for (const { image, width, height } of slides) {
@@ -336,7 +336,7 @@ function editableShapePart(shape: EditableBoardPresentationShape, slide: Editabl
   const { kind, x, y, width, height, fill, stroke } = shape;
   if (!Object.hasOwn(editablePresets, kind) || ![x, y, width, height].every(Number.isFinite)
     || x < 0 || y < 0 || width <= 0 || height <= 0 || x + width > slide.width || y + height > slide.height) {
-    throw new Error('Une forme est incompatible ou dépasse les limites du cadre.');
+    throw new Error('Une forme est incompatible ou dépasse les limites de la zone.');
   }
   const { scale } = geometry;
   const left = Math.round(x * scale);
@@ -364,12 +364,12 @@ export async function renderEditableBoardPresentationPptx(
 ): Promise<Blob> {
   const limits = editableBoardPresentationPptxLimits;
   signal?.throwIfAborted();
-  if (!slides.length) throw new Error('Aucun cadre inclus dans la présentation à exporter.');
+  if (!slides.length) throw new Error('Aucune zone incluse dans la présentation à exporter.');
   if (slides.length > limits.slides) throw new Error(`Réduisez la présentation à ${limits.slides} diapositives pour l’export PowerPoint.`);
   let objectCount = slides.length;
   for (const slide of slides) {
     objectCount += slide.shapes.length;
-    if (objectCount > limits.objects) throw new Error(`Réduisez la présentation à ${limits.objects} objets, cadres inclus.`);
+    if (objectCount > limits.objects) throw new Error(`Réduisez la présentation à ${limits.objects} objets, zones incluses.`);
   }
 
   const { strToU8, zipSync } = await import('fflate');
@@ -390,15 +390,15 @@ export async function renderEditableBoardPresentationPptx(
     signal?.throwIfAborted();
     const slide = slides[number - 1];
     if (slide.title.length > limits.textUnits || invalidXmlText.test(slide.title)) {
-      throw new Error(`Le titre du cadre ${number} est trop long ou contient un caractère interdit en XML.`);
+      throw new Error(`Le titre de la zone ${number} est trop long ou contient un caractère interdit en XML.`);
     }
     const name = slideName(slide.title, number);
     try {
       if (![slide.width, slide.height].every(side => Number.isFinite(side) && side > 0 && side <= limits.maxFrameSide)) {
-        throw new Error('Les dimensions du cadre sont invalides.');
+        throw new Error('Les dimensions de la zone sont invalides.');
       }
       const geometry = slideGeometry(slide.width, slide.height);
-      if (!Number.isFinite(geometry.scale) || geometry.w < 1 || geometry.h < 1) throw new Error('Le cadre est trop étroit à l’échelle de la diapositive.');
+      if (!Number.isFinite(geometry.scale) || geometry.w < 1 || geometry.h < 1) throw new Error('La zone est trop étroite à l’échelle de la diapositive.');
       const open = countXml(`${xml}<p:sld ${namespaces}><p:cSld name="${escapeXml(name)}">${frameBackground}<p:spTree>${group}`);
       const links = new Map<string, string>();
       const shapes = slide.shapes.map((shape, index) => countXml(editableShapePart(shape, slide, geometry, index + 2, links)));
@@ -406,7 +406,7 @@ export async function renderEditableBoardPresentationPptx(
       const relationshipBytes = addSlideParts(files, number, open + shapes.join('') + close, strToU8, undefined, links);
       if (links.size) addXmlBytes(relationshipBytes);
     } catch (error) {
-      throw new Error(`Cadre « ${name} ». ${error instanceof Error ? error.message : 'Le rendu PowerPoint est indisponible.'}`);
+      throw new Error(`Zone « ${name} ». ${error instanceof Error ? error.message : 'Le rendu PowerPoint est indisponible.'}`);
     }
   }
   signal?.throwIfAborted();

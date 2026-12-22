@@ -4,8 +4,8 @@ import { createCardDependency } from '../../src/card-dependencies.ts';
 import { copyObjects, detachExternalLinks, readSelection, writeSelection } from '../../src/clipboard.ts';
 import { frameContentSelection } from '../../src/frame-layout.ts';
 
-const root = { id: 'root', type: 'frame', x: 10, y: 20, w: 400, h: 350, text: 'Cadre principal' };
-const nested = { ...root, id: 'nested', x: 30, y: 60, w: 180, h: 160, text: 'Sous-cadre', frameParentId: root.id, locked: true };
+const root = { id: 'root', type: 'frame', x: 10, y: 20, w: 400, h: 350, text: 'Zone principale' };
+const nested = { ...root, id: 'nested', x: 30, y: 60, w: 180, h: 160, text: 'Sous-zone', frameParentId: root.id, locked: true };
 const leaf = { id: 'leaf', type: 'sticky', x: 50, y: 70, w: 80, h: 50, text: 'Note', frameParentId: nested.id, groupId: 'group' };
 const unrelated = { ...leaf, id: 'unrelated', frameParentId: null };
 

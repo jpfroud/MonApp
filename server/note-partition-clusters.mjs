@@ -106,7 +106,7 @@ export function createNotePartitionClusterCommands(receipts, {
       return { id: randomUUID(), kind: 'delete', objectId: id, expectedCreatedRevision: generation };
     });
     if (objectsReferenced(board.id, deleted.map(({ objectId }) => objectId))) {
-      throw new RequestError(409, 'note_cluster_referenced', 'Un cadre ou une copie a reçu une référence. Retirez cette référence avant d’annuler le regroupement.');
+      throw new RequestError(409, 'note_cluster_referenced', 'Une zone ou une copie a reçu une référence. Retirez cette référence avant d’annuler le regroupement.');
     }
     const { frameIds, copyIds } = previous.receipt;
     const operations = [...clusterPositionOperations(selection, previous.original), ...deleted];

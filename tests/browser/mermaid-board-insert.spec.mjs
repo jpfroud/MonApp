@@ -138,7 +138,7 @@ test('diagram insertion in a workshop respects its assigned frame and preserves 
     const editor = await editorContext.newPage();
     const editorName = 'Lina Atelier';
     const [, email] = await Promise.all([registerByApi(page, 'Nora Atelier'), registerByApi(editor, editorName)]);
-    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 340, h: 330, text: 'Cadre de livraison' };
+    const assigned = { id: randomUUID(), type: 'frame', x: 120, y: 180, w: 340, h: 330, text: 'Zone de livraison' };
     const other = { id: randomUUID(), type: 'frame', x: 1000, y: 120, w: 530, h: 380, text: 'Groupe voisin' };
     const imported = await page.request.post('/api/boards/import', {
       data: { name: 'Diagrammes en groupes', objects: [assigned, other] },
@@ -151,16 +151,16 @@ test('diagram insertion in a workshop respects its assigned frame and preserves 
     await openFacilitation(page, 'Groupes d’atelier');
     const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
     for (const frame of [assigned, other]) await groups.getByRole('checkbox', { name: frame.text, exact: true }).check();
-    await groups.getByRole('checkbox', { name: 'Limiter la navigation au cadre du groupe', exact: true }).check();
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
     await groups.getByRole('combobox', { name: 'Groupe de ' + editorName, exact: true }).selectOption(assigned.id);
     await button(groups, 'Démarrer les groupes').click();
-    await expect(editor.getByText('Navigation limitée au cadre du groupe.', { exact: true })).toBeVisible();
+    await expect(editor.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
 
     await showDialog(editor);
     await sourceOf(editor).fill(flow);
     await button(dialog(editor), 'Prévisualiser').click();
     await submit(editor).click();
-    await expect(dialog(editor).getByRole('alert')).toHaveText('Le diagramme doit tenir dans le cadre d’atelier déverrouillé.');
+    await expect(dialog(editor).getByRole('alert')).toHaveText('Le diagramme doit tenir dans la zone d’atelier déverrouillée.');
     expect((await snapshot(page, board.id)).revision).toBe(0);
     expect(remoteWrites).toHaveLength(0);
 

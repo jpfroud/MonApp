@@ -115,7 +115,7 @@ function checkedGridCopy(input, objects, kind) {
     const member = indices.get(id);
     const parent = indices.get(frameParentId);
     if (parent === undefined || (kind === 'create' ? member <= parent : member >= parent)) {
-      throw invalid('Les cadres et leurs objets doivent faire partie du même lot dans l’ordre prévu.');
+      throw invalid('Les zones et leurs objets doivent faire partie du même lot dans l’ordre prévu.');
     }
   }
   return { gridAreas, gridIds: new Set(gridAreas.flatMap(({ objectId, noteIds }) => [objectId, ...noteIds])) };

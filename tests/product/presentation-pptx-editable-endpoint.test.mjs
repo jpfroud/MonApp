@@ -52,7 +52,7 @@ async function commit({ socket, draftScope }, body) {
 
 test('editable scene requires the exact account pin and current membership, and refuses a private round', { timeout: 12_000 }, async t => {
   const f = await fixture(t);
-  const root = frame('Cadre accessible');
+  const root = frame('Zone accessible');
   const board = await f.importBoard([root, shape('Carte autorisée', root)]);
   const path = boardPath(board.id);
   assert.equal((await f.call(f.owner, path + '/share', 'POST', { role: 'viewer', email: f.reader.email })).status, 200);
@@ -91,8 +91,8 @@ test('editable scene requires the exact account pin and current membership, and 
 
 test('editable scene emits only the ordered published branches and identifies linked copies by live generation', { timeout: 12_000 }, async t => {
   const f = await fixture(t);
-  const first = frame('Premier cadre');
-  const second = frame('Second cadre', 500);
+  const first = frame('Première zone');
+  const second = frame('Seconde zone', 500);
   const omitted = frame('MarqueurCadreOmis', 900);
   const internalLink = 'https://example.test/usage-prive-endpoint';
   const included = { ...shape('Élément attendu', first), linkUrl: internalLink };
@@ -182,7 +182,7 @@ test('classification permits board reads while restricting editable exports to i
   const createdBoard = await f.call(f.owner, '/api/boards', 'POST', { name: 'Présentation classifiée', spaceId });
   assert.equal(createdBoard.status, 201, createdBoard.data?.code);
   const boardId = createdBoard.data.board.id;
-  const root = frame('Cadre classifié');
+  const root = frame('Zone classifié');
   const owner = await f.open(boardId);
   await commit(owner, { kind: 'create', object: root });
   await commit(owner, { kind: 'create', object: shape('Texte à accès restreint', root) });
@@ -204,10 +204,10 @@ test('classification permits board reads while restricting editable exports to i
 
 test('an opted-in editable export includes only the format of a published object it can replicate', async t => {
   const f = await fixture(t);
-  const root = frame('Cadre inclus');
-  const hidden = frame('Cadre omis', 500);
+  const root = frame('Zone incluse');
+  const hidden = frame('Zone omise', 500);
   const target = { ...shape('Plan du jour', root), type: 'text', linkUrl: 'https://links.example.test/objet' };
-  const hiddenText = { ...shape('Données du cadre omis', hidden), type: 'text' };
+  const hiddenText = { ...shape('Données de la zone omise', hidden), type: 'text' };
   const outside = { ...shape('Données du canevas libre'), type: 'text' };
   const destination = 'https://links.example.test/document?a=1&b=2';
   const entry = (object, link) => ({ objectId: object.id, format: { version: 1, label: { basis: object.text,
@@ -250,8 +250,8 @@ test('the modern editable export accepts a post-it as an editable object', async
 
 test('editable PowerPoint preserves an enriched native ellipse and refuses a legacy projection', async t => {
   const f = await fixture(t);
-  const root = frame('Cadre inclus');
-  const hidden = frame('Cadre omis', 500);
+  const root = frame('Zone incluse');
+  const hidden = frame('Zone omise', 500);
   const target = { ...shape('Plan & suite\nAutre étape', root), type: 'ellipse', shape: 'ellipse' };
   const ignored = shape('Données hors de la présentation', hidden);
   const destination = 'https://links.example.test/plan?a=1&b=2';
@@ -293,7 +293,7 @@ test('editable PowerPoint preserves an enriched native ellipse and refuses a leg
 
 test('editable scene counts UTF-8 format bytes against the existing scene limit', async t => {
   const f = await fixture(t);
-  const root = frame('Cadre de grande taille');
+  const root = frame('Zone de grande taille');
   const text = 'é'.repeat(7600);
   const labels = Array.from({ length: 150 }, () => ({ ...shape(text, root), type: 'text' }));
   const format = { version: 1, label: { basis: text, runs: [{ start: 0, end: 1, bold: true }] } };

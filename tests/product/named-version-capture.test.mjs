@@ -201,7 +201,7 @@ test('a warmed reader uses one worker without keeping SQLite open between reques
   };
   try {
     const owner = store.createUser('Propriétaire de recette', `${randomUUID()}@example.test`, 'inutilisable-fixture');
-    const id = store.importBoard(owner.id, 'Tableau du lecteur préchargé', [frame('Cadre stable', 0)]).id;
+    const id = store.importBoard(owner.id, 'Tableau du lecteur préchargé', [frame('Zone stable', 0)]).id;
     const sessionHash = randomBytes(32).toString('hex');
     const time = Date.now();
     store.replaceSession(null, sessionHash, owner.id, time, time + 60_000);

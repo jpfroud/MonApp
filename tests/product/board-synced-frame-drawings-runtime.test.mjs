@@ -94,7 +94,7 @@ function local(root, object, endpoints = {}) {
 test('frame projection V5 only delivers sketches of visible descendant notes', async t => {
   const f = await fixture(t);
   const [owner, reader, targetOnly] = await Promise.all(['Origine Croquis', 'Lecture Croquis', 'Destination Croquis'].map(f.actor));
-  const root = shape('frame', 'Cadre à croquis', { x: 100, y: 200, w: 300, h: 240 });
+  const root = shape('frame', 'Zone à croquis', { x: 100, y: 200, w: 300, h: 240 });
   const strokes = [[[25, 30], [930, 910]], [[360, 240]]];
   const inside = shape('sticky', 'Note incluse', { frameParentId: root.id, stickySketch: strokes });
   const outside = shape('sticky', 'Note extérieure', { x: 450, frameParentId: root.id, stickySketch: [[[999, 989]]] });
@@ -220,7 +220,7 @@ test('frame sketches use only bytes left after label styling and validate each p
 test('frame projections V6 through V9 negotiate cell formats and witness-only navigation with current grants', async t => {
   const f = await fixture(t);
   const [owner, reader, targetOnly] = await Promise.all(['Origine Grille', 'Lecture Grille', 'Destination Grille'].map(f.actor));
-  const root = shape('frame', 'Cadre à cellules', { x: 100, y: 200, w: 360, h: 270 });
+  const root = shape('frame', 'Zone à cellules', { x: 100, y: 200, w: 360, h: 270 });
   const basis = 'Préparer\nRelire';
   const rows = [['Ordre'], [basis]];
   const text = serializeTableText(rows);
@@ -419,7 +419,7 @@ test('direct sketches use the exact remaining allowance and add only normalized 
 test('frame drawings preserve local paths and restrict anchors to the final visible preview nodes', { timeout: 22_000 }, async t => {
   const f = await fixture(t);
   const [owner, reader, targetOnly] = await Promise.all(['Noa Origine', 'Camille Deux tableaux', 'Lou Destination'].map(f.actor));
-  const root = shape('frame', 'Cadre Quartz', { x: 100, y: 200, w: 400, h: 300 });
+  const root = shape('frame', 'Zone Quartz', { x: 100, y: 200, w: 400, h: 300 });
   const child = (type, text, fields) => shape(type, text, { frameParentId: root.id, ...fields });
   const from = child('rect', 'Ancre initiale', { x: 152, y: 280, shape: 'diamond', fill: '#dce8f3', layer: -10 });
   let to = child('ellipse', 'Ancre finale', { x: 360, y: 360, fill: '#a9e4d0', layer: 10 });
@@ -521,7 +521,7 @@ test('frame drawings preserve local paths and restrict anchors to the final visi
 
 test('ranked frame drawings keep the native lanes with the same paint order and authorized links', { timeout: 15_000 }, async t => {
   const f = await fixture(t);
-  const [owner, reader] = await Promise.all(['Propriétaire cadres de recette', 'Lectrice cadres de recette'].map(f.actor));
+  const [owner, reader] = await Promise.all(['Propriétaire zones de recette', 'Lectrice zones de recette'].map(f.actor));
   const root = shape('frame', 'Projection lexicale', { x: 100, y: 200, w: 600, h: 400 });
   const child = (type, text, fields) => shape(type, text, { frameParentId: root.id, ...fields });
   const from = child('rect', 'Origine', { id: 'z-private-origin', x: 150, y: 325, layer: -10 });
@@ -531,7 +531,7 @@ test('ranked frame drawings keep the native lanes with the same paint order and 
   const pathB = child('connector', 'Second parcours', { id: 'n-private-edge', layer: -2, ...link });
   const loopA = child('connector', 'Premier retour', { id: 's-private-loop', layer: 2, ...link, toId: from.id });
   const loopB = child('connector', 'Second retour', { id: 't-private-loop', layer: 3, ...link, toId: from.id });
-  const excluded = child('rect', 'Hors du cadre', { id: 'b-private-excluded', x: 950 });
+  const excluded = child('rect', 'Hors de la zone', { id: 'b-private-excluded', x: 950 });
   const orphan = child('connector', 'Vers la forme exclue', { id: 'c-private-orphan', ...link, toId: excluded.id });
   const members = [from, pathA, pathB, loopA, loopB, to];
   const source = await f.importBoard(owner, 'Source voies', [root, pathA, pathB, to, loopA, from, loopB, excluded, orphan]);

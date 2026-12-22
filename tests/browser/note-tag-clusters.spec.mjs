@@ -76,10 +76,10 @@ test('groups a multi-tag note with one copy and restores both original notes thr
     const original = await scene();
 
     await owner.getByTestId('board-canvas').press('Control+a');
-    await button(await showSelectionProperties(owner), 'Regrouper dans un cadre').click();
+    await button(await showSelectionProperties(owner), 'Regrouper dans une zone').click();
     const dialog = owner.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
     await dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true }).selectOption({ label: 'Par étiquette' });
-    const confirm = button(dialog, 'Créer les cadres et les copies');
+    const confirm = button(dialog, 'Créer les zones et les copies');
     await expect(confirm).toHaveCount(0);
     const prepared = await submit('/preview', 200, () => button(dialog, 'Prévisualiser le regroupement').click());
     expect(Object.keys(prepared.input).sort()).toEqual(['draftScope', 'noteIds', 'requestId']);
@@ -91,7 +91,7 @@ test('groups a multi-tag note with one copy and restores both original notes thr
     expect(copies).toHaveLength(1);
     const [copy] = copies;
     expect(copy).toMatchObject({ sourceId: tagged.id, parentId: groups[1].frame.id });
-    const preview = dialog.getByRole('region', { name: 'Aperçu des cadres par étiquette', exact: true });
+    const preview = dialog.getByRole('region', { name: 'Aperçu des zones par étiquette', exact: true });
     await expect(preview.getByRole('heading')).toBeFocused();
     await expect(preview.getByRole('listitem')).toHaveCount(3);
     await expect(preview.getByText('Sans étiquette', { exact: true })).toBeVisible();

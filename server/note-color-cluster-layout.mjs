@@ -60,7 +60,7 @@ function titlesByColor(value, groups) {
     const entry = requireRecord(candidate);
     if (Object.keys(entry).length !== 2 || !Object.hasOwn(entry, 'color') || !Object.hasOwn(entry, 'title')
       || typeof entry.color !== 'string' || titles.has(entry.color)) throw invalidTitles();
-    titles.set(entry.color, requiredText(entry.title, 'Le titre du cadre', 120));
+    titles.set(entry.color, requiredText(entry.title, 'Le titre de la zone', 120));
   }
   if (groups.some(([color]) => !titles.has(color))) throw invalidTitles();
   return titles;
@@ -73,7 +73,7 @@ export function planNoteColorClusters(notes, options) {
   const titles = titlesByColor(input.titles, classified.groups);
   const placements = placeClusterFrames(classified.groups.map(([color, members]) => ({ color, members })), ({ color }) => {
     const id = `color-cluster-${digest([requestId, color])}`;
-    if (classified.ids.has(id)) throw invalid('Le cadre et les notes doivent avoir des identifiants distincts.');
+    if (classified.ids.has(id)) throw invalid('La zone et les notes doivent avoir des identifiants distincts.');
     return id;
   }, ({ color }) => titles.get(color));
   const groups = [];
