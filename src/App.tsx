@@ -14988,7 +14988,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setError();
     // Demandée deux fois pendant une attente : rien à refaire.
     if (!listed && (others.length < expectedTags.length) !== remove) return true;
-    return changeStickyTags(id, tags, expectedTags, { reject: error => { setError(error || 'L’étiquette n’a pas pu être enregistrée.'); refused?.(); } }, listed);
+    return changeStickyTags(id, tags, expectedTags, { reject: error => {
+      // Le post-it reprend ses étiquettes en même temps que le message : sinon Entrée, juste après, croirait le nom refusé déjà posé.
+      immediatePublicationPending.current = true;
+      setError(error || 'L’étiquette n’a pas pu être enregistrée.');
+      refused?.();
+    } }, listed);
   }
 
   function openSelectionTags() {

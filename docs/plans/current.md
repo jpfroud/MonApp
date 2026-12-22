@@ -1,4 +1,16 @@
 # Plan actif et passage de relais
+## 22 décembre 2026, 23 h UTC · Lots 04, 15 et 17 livrés, premiers points des lots 33 et 35
+
+**Livré et rejoué par la session parente, sous Chromium.** 15 (`769d47d3`), administration et miniatures : 22 scénarios et 24 tests du serveur réussis, écrans regardés à 1440 px. 33 point 1 (`d31c258c`), supprimer un post-it d’une grille : 25 scénarios. 35 point 1 (`0b6d344b`), PDF et PowerPoint de tout le tableau : 4 scénarios. 04 : préversion remise. 17 : audit rendu.
+
+**En cours, quatorze sessions.** 08, 09, 11, 13, 14, 16, 19, 20, 21, 24, 28, 33 et l’intégration ; 04 reste ouverte pour l’installation. Aucune nouvelle tant qu’il en reste sept ou plus.
+
+**À reprendre plus tard, section « Reprise » des fiches.** 33 : points 2 à 8, le 2 d’abord, attendu par 29, 31, 38 et 39. 35 : points 2 à 6.
+
+**Prochaine préversion.** Aucun commit antérieur à `32c68c0e` : « Précédent » pendant l’enregistrement des accès pouvait arrêter les écritures restantes sans le dire.
+
+**CI de `12f3ffc8`.** Chromium 5 échecs, Firefox 2, WebKit non terminé à la lecture ; suivi dans la [fiche d’intégration](../../specs/018-experience-mural/lots/integration.md). Défaut trouvé et transmis : dans le mode privé, « Copier le texte » peut échouer sans le dire.
+
 ## 22 décembre 2026, 21 h 05 UTC · Préversion choisie, audit rendu, sept sessions au plus
 
 **Consignes du propriétaire ce soir.** Sept sessions en parallèle au plus, sans interrompre celles en cours ; pause propre à 95 % du quota, qu’il réinitialise lui-même. Méthode : [sessions](../engineering/cloud-sessions.md#parallélisme).
