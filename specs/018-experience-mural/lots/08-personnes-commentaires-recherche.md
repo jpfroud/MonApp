@@ -55,6 +55,17 @@
 | Un post-it révélé sans auteur garde ses nombres, sans aucun nom | Nommer comme ailleurs | Dans un petit groupe, la seule personne absente des réactions serait celle qui a écrit | `anonymousNote` dans `server/sticky-reactions.mjs` |
 | Une personne partie, suspendue ou devenue lectrice est comptée, pas nommée | Nommer tous ceux qui ont réagi | Elle ne pourrait plus retirer sa réaction | Jointure `board_members` de la requête `names`, même fichier |
 | Les visiteurs ne sont ni rassemblés ni comptés ici | Les inclure | Leur canal est à part et son option reste fermée | Lot 11 |
+| Rechercher : un choix par famille, les familles se combinent, un second clic enlève | Plusieurs choix dans une famille | Le nombre affiché est celui des objets que ce choix montre à lui seul | `BoardSearch` et `findObjects` dans `search-filters.ts` |
+| Rechercher : les seize types tiennent en onze familles. Rectangles et ellipses sont des Formes ; connecteurs, flèches et lignes vont ensemble ; code, documents, graphiques et vidéos aussi ; les cartes mentales ont la leur | Garder un choix par type | Ce sont les familles déjà utilisées pour filtrer une sélection et verrouiller par type | Dans `search-filters.ts`, compter et comparer `object.type` au lieu de `objectKind(object)` ; dans `SearchPanel.tsx`, une icône et un nom par type |
+| Un groupe retenu dans sa zone ne trouve, ne compte et ne remplace que les objets dont le centre y est ; sa liste sans recherche reste entière | Chercher partout, et refuser seulement d’y aller | « Tout remplacer » réécrivait le travail des autres groupes sans le montrer | `reachableScene` dans `App.tsx` |
+| Entrée sur un résultat unique le montre et garde Rechercher ouvert ; sur un écran étroit, le volet se ferme sur lui | Ouvrir Propriétés, comme avant | Mural amène la vue sur l’objet et laisse chercher | `enterOutlineResult` dans `App.tsx` : passer `'properties'` à `selectAndCenter` |
+| Les nombres suivent le type choisi, pas le texte saisi | Les recalculer à chaque lettre | On lit ce que le tableau contient avant de filtrer ; la saisie reste fluide | Passer `outlineObjects` aux calculs de `SearchPanel` |
+| « Dernière modification par » disparaît tant qu’aucun auteur n’est connu, et pendant une manche privée | Montrer « Attribution indisponible » seule | Une famille sans vrai choix n’aide pas ; rien ne se déduit d’un nombre | `editorChoices` dans `search-filters.ts` |
+| Un auteur choisi que l’on ne peut plus lire n’écarte rien, et reprend dès qu’il est relu | Ne rien montrer en attendant | Une coupure ne vide pas les résultats | `activeSearch` dans `App.tsx` |
+| Les auteurs se relisent cinq secondes après une modification tant qu’aucun n’est choisi ; sinon, après quatre fois la durée de la dernière lecture. La dernière réponse reste affichée | Relire à chaque modification | Pour 5 000 objets attribués, une lecture occupe le serveur 0,11 s et pèse 700 ko. Relire sans attendre prenait près de la moitié d’un cœur par volet ouvert ; un cinquième au plus désormais | Dernier argument de `useNoteLastEditors` dans `App.tsx`, `restAfter` dans `use-note-last-editors.ts` |
+| Le champ, les filtres et le remplacement gardent les touches seules ; Échap n’efface la recherche que depuis son champ | Laisser les raccourcis du tableau dans tout le volet | Retour arrière sur un filtre supprimait l’objet montré | `ownKeys` dans `SearchPanel.tsx` |
+| « Remplacer » réécrit toutes les occurrences du résultat montré, puis passe au suivant ; il montre d’abord le premier | Réécrire le premier résultat sans le montrer | Rien ne change sans avoir été vu | `replaceMatchingText` dans `App.tsx` |
+| « Vérifier l’accessibilité » quitte Rechercher et reste dans Options › Affichage | Garder les deux entrées | Mural n’a que la recherche dans ce volet | Remettre le bouton dans `SearchPanel` |
 
 ## Résultat
 
@@ -63,7 +74,7 @@
 | A. Personnes, suivi, rassemblement, curseurs (T17) | livrée | `people-follow` (8 parcours à deux ou trois comptes), `board:723`, `canvas-remote-presence`, `tests/product/follow-control.test.mjs` |
 | Noms au survol d’une réaction de post-it | livrée | `sticky-reactions` sous les trois moteurs, `sticky-reactions.test.mjs`, `sticky-reaction-names-access.test.mjs` |
 | B. Commentaires (moitié de T18) | en cours | |
-| C. Recherche et remplacement (moitié de T18) | en cours | |
+| C. Recherche et remplacement (moitié de T18) | livrée | `search-panel` (8 parcours), `breakout-navigation-lock`, `board-outline-focus`, `find-replace`, `sticky-search-color`, `sticky-search-editor` et `object-search-editor` sous les trois moteurs, `tests/product/search-filters.test.mjs` |
 
 **Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé ; une proposition reçue au retour de la connexion disparaissait ; un éditeur guidé pouvait mettre fin à la retenue en lançant une présentation commune.
 
@@ -74,10 +85,13 @@
 - Les réactions déjà posées sur un post-it l’ont été sans que les noms soient visibles. Elles deviennent signées à la mise en service ; la base ne garde pas leur date, elles ne peuvent donc pas être traitées à part. Une page ouverte avant la mise à jour ne prévient pas que les réactions sont signées.
 - Mural ne décrit pas le contenu de son volet Personnes. Celui-ci montre nom, rôle et présence.
 
-**Mesuré** : sur le post-it le plus chargé que le serveur accepte (8 192 réactions de 1 366 personnes), les noms d’une réaction se lisent en 5 ms, ceux des six en 13 ms (médianes, conteneur de développement chargé). La réponse reste sous 3 Ko : vingt noms au plus par réaction.
+**Mesuré** : sur le post-it le plus chargé que le serveur accepte (8 192 réactions de 1 366 personnes), les noms d’une réaction se lisent en 5 ms, ceux des six en 13 ms (médianes, conteneur de développement chargé). La réponse reste sous 3 Ko : vingt noms au plus par réaction. Pour la recherche, lire les auteurs de 5 000 objets attribués à dix personnes prend 112 ms (médiane) et 700 Ko.
 
 **Reste**
 
 - Les visiteurs ne sont ni rassemblés ni comptés (lot 11).
 - Ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).
+- Inviter une personne en la mentionnant dans un commentaire, nouveauté de Mural du 22 décembre 2026 : ici la mention ne propose que les membres du tableau. L’invitation dépend des droits du lot 14.
+- Un objet créé ou importé, puis jamais modifié, n’a pas de dernier éditeur : la table existante n’attribue que les modifications.
+- Juste après un remplacement dans un bloc de texte, l’application ajuste sa hauteur ; un Ctrl+Z pressé pendant cet envoi est refusé avec un message, et passe à la seconde pression (taille automatique du texte, lot 16).
 - L’inscription accepte dans un nom des caractères qui inversent le sens d’écriture (`server/auth.mjs`). Les noms des réactions sont isolés à l’affichage ; le refus à l’inscription revient au lot 15.

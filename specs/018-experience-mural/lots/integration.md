@@ -23,6 +23,7 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | `fdab2022` | 1 273 · 1 | 1 239 · 11 | 1 233 · 17 |
 | `b864f213` | 1 274 · 0 | 1 239 · 11 | 1 231 · 19 |
 | `e076df06` | 1 299 · 0 | 1 265 · 10 | 1 259 · 16 |
+| `3dc1210b` | 1 350 · 13 | 1 319 · 20 | 1 315 · 24 |
 
 ## Causes établies
 
@@ -45,15 +46,24 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 - **`breakout-frame-copies:141`, Firefox, défaut du test** : il comptait les messages envoyés avant que Firefox ne les signale. Même cause que `table-independent-duplicate:299`.
 - **`external-board-paste:599`, Chromium et Firefox, défaut de Canevif sous Linux** : relâcher le bouton du milieu après avoir déplacé la vue collait sur le tableau le dernier texte sélectionné, d’où qu’il vienne. En CI, c’était le mot « Zone » d’un parcours précédent ; joué seul, le parcours passait. Le défaut datait de la première version du dépôt. Corrigé dans `App.tsx`, à côté de l’écoute du collage, avec un test qui échoue sans la correction sous Chromium et Firefox. Windows et macOS n’ont pas ce collage.
 - **Parcours du lot 20** : une lettre s’écrit dans l’objet sélectionné, et « Post-it » écrit la note tout de suite au téléphone. Treize parcours attendaient l’ancien comportement ; le lot 20 les adapte sans toucher à leurs vérifications.
+- **`canvas-shape-proportions:7`, tous moteurs, test à suivre** : il attendait que Canevif refuse une touche tant que l’écran n’a pas affiché la réponse du serveur. Depuis `b7136c42` (lot 04), la touche part de la taille confirmée et rien n’est perdu. Le test vérifie maintenant cette taille et l’écriture unique. Le refus reste vérifié dans le seul cas où il vaut encore : le changement d’une autre personne n’est pas affiché.
+- **`sticky-palette:255`, Chromium, défaut de Canevif** : après « Annuler » d’une note créée dans une zone en grille, la lettre suivante s’écrit dans la note qui disparaît. Reproduit 4 fois sur 4 avec une liaison retardée de 300 ms. Confié au lot 20, dont la correction `ba6bea3a` couvre les autres notes.
 - **`private-workshop:508`, Chromium, vu une fois ici** sous une charge de 22 sur 4 cœurs, jamais en CI. Non repris.
 - **`table-independent-duplicate:299`, Firefox, vu une fois** : la trace montre que le test compte les messages envoyés 8 ms après le relâchement, avant que Firefox ne les signale. Correction essayée et transmise au lot 04. 133 autres lignes des parcours comptent ainsi ; seules celles qui échouent sont à reprendre.
 
-`e076df06` est la première passe avec les lots 08 (première partie) et 15 et les exports. Ses 19 échecs distincts sont tous connus et corrigés, ici ou au lot 04. `fdab2022` et `b864f213` ne changent que la documentation : leurs passes rejouent le code de `f71e6d64`, et leurs échecs sont tous dans la liste ci-dessus ou corrigés par le lot 04. `f6971f29`, de même, rejoue le code de `42681b1f`. `eraser:16`, `facilitator-lock-batches:507` et `sticky-tag-manager:7` y passent sous Chromium : ils sont donc intermittents.
+`3dc1210b` est la première passe avec les lots 08, 16 et 20 : sous Chromium, douze tests attendaient l’ancien comportement du post-it et un révélait le collage au bouton du milieu. `e076df06` est la première passe avec les lots 08 (première partie) et 15 et les exports. Ses 19 échecs distincts sont tous connus et corrigés, ici ou au lot 04. `fdab2022` et `b864f213` ne changent que la documentation : leurs passes rejouent le code de `f71e6d64`, et leurs échecs sont tous dans la liste ci-dessus ou corrigés par le lot 04. `f6971f29`, de même, rejoue le code de `42681b1f`. `eraser:16`, `facilitator-lock-batches:507` et `sticky-tag-manager:7` y passent sous Chromium : ils sont donc intermittents.
 
 **Pour le lot « latence »** (commande refusée ou ignorée tant que la réponse précédente n’est pas traitée) :
 
 - `facilitator-lock-batches:507` : la page refuse le niveau de verrou suivant, et le dit. Depuis `7b23d29d`, le parcours attend que « Annuler » soit disponible ; l’application, elle, n’a pas changé.
 - `frame-appearance:151` : l’annulation ne rend pas la couleur de l’autre membre. Vu en CI seulement ; `7b23d29d` retient les réglages demandés trop tôt dans la barre d’objet. À confirmer sur plusieurs passes.
+
+**Reçu du lot 04 à la fin de son travail** :
+
+- « Vider le contenu » refusé juste après le déplacement d’un post-it : confié au lot 24, avec la cause et la piste du lot 04.
+- Focus encore rendu à l’image suivante : rien à corriger dans `StickyReactionPicker`, qui ne reprend le focus que si personne ne l’a pris. Dans « Zone parente » (`FrameParentControl`), l’intervalle est d’une image et aucun cas n’a été reproduit : laissé tel quel.
+- « Écouter le son » du minuteur reste muet sans rien dire quand l’appareil n’a pas de sortie audio. À reprendre avec le lot 30, qui complète l’animation.
+- `area-content:404` (WebKit, 600 objets sans saccade, seuil 100 ms) dépend de la charge de la machine : 131 ms avec quatre suites à la fois, 33 à 42 ms seul. Le seuil ne bouge pas.
 
 ## Décisions prises en autonomie
 

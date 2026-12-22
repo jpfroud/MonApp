@@ -48,8 +48,9 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 | Types et construction | Réussis à chaque fusion, sur le commit poussé compris. |
 | Suite produit, `a1b49039` | 2 123 tests, 2 064 réussis, 0 échec, 59 ignorés par la suite. |
 | Parcours Chromium, `a1b49039`, 20 fichiers, puis `4ccbac82`, 13 fichiers | 214 réussis, 0 échec ; puis 146 réussis, 0 échec, 1 ignoré. |
-| Parcours Chromium, `cc86b34c`, 28 fichiers | 247 réussis, 2 échecs : `touch-editor-qualification:82` et `:214`. Ils attendent la palette quand on touche « Post-it » au téléphone ; depuis le lot 20 (`629dbc74`), ce geste écrit la note. Mêmes échecs sur `3dc1210b`, sans les corrections de ce lot. |
-| Parcours Firefox et WebKit, `6f4ec885`, 24 fichiers | 222 réussis, 1 échec et 4 ignorés pour chacun. Les deux échecs lisaient un état trop tôt : corrigés, puis repassés quatre fois sur quatre. Pas rejoué en entier après la fusion des lots 13, 15, 16 et 20. |
+| Parcours Chromium, `cc86b34c`, 28 fichiers | 247 réussis, 2 échecs : `touch-editor-qualification:82` et `:214`. Ils attendent la palette quand on touche « Post-it » au téléphone ; depuis le lot 20 (`629dbc74`), ce geste écrit la note. Mêmes échecs sur `3dc1210b`, sans les corrections de ce lot. Parcours adapté depuis par le lot 20. |
+| Parcours Firefox et WebKit, `6f4ec885`, 24 fichiers | 222 réussis, 1 échec et 4 ignorés pour chacun. Les deux échecs lisaient un état trop tôt : corrigés, puis repassés quatre fois sur quatre. |
+| Parcours Firefox et WebKit, commit poussé `2c45aeeb`, 17 fichiers | Firefox : 149 réussis, 1 échec, 2 ignorés. WebKit : 148 réussis, 2 échecs, 2 ignorés. L’échec commun, `touch-editor-qualification:214`, venait du lot 20, qui a depuis adapté ce parcours (`ce8f03c7`) : vert dans les trois moteurs sur `ea77a74a`. L’autre est la mesure de fluidité `area-content:404` : 131 ms avec quatre suites à la fois sur cette machine, 33 à 42 ms seule, six fois sur six, pour un seuil de 100 ms. |
 | `Ctrl+Z` après une saisie qui change la hauteur | Une seule annulation rend le texte et sa hauteur. Essayé sous Chromium, sans test ajouté. |
 | Minuteur sur un poste sans sortie son | Sous Firefox, le message de fin s’affiche et tout reste utilisable. « Écouter le son » reste muet, sans explication. |
 
@@ -77,6 +78,6 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 - **Mettre la préversion en ligne** : par le propriétaire, avec le lien prérempli de la session du lot. Étiquette `recette-canevif-f71e6d6` sur `f71e6d64`, quatre fichiers, case « pre-release ».
 - **« Vider le contenu » refusé après un déplacement** (trouvé à la relecture, reproduit le 22 décembre) : déplacer un post-it, puis `Ctrl+Retour arrière` ; le message dit que la sélection a changé. Un déplacement seul ne publie pas de nouvelle scène : `scene.observedRevision` reste en retard, et le serveur refuse. À corriger sans perdre la protection contre le changement d’un autre membre, que `peerDirty` permet de reconnaître. Les autres commandes qui envoient `scene.observedRevision`, une trentaine d’endroits dans `src/App.tsx`, sont à vérifier en même temps.
 - **Focus rendu à l’image suivante**, encore à deux endroits : sélecteur de réactions et `FrameParentControl`. Un menu ouvert entre-temps peut se refermer.
-- Passe verte sur les trois moteurs : reprise par l’intégration.
+- Passe verte sur les trois moteurs : reprise par l’intégration. Tous les échecs Firefox et WebKit de la passe 51160758194 sont corrigés. Les autres fichiers n’ont pas été rejoués ici sous Firefox et WebKit après les fusions.
 
 **Refaire une préversion** : `scripts/agent/preversion.sh <commit> <dossier neuf> <contrôles.md>` construit l’image, le SBOM, le guide et les empreintes. Il ne publie rien ; son en-tête dit quoi préparer.

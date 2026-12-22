@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { openBoardSearch, register, share, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { openBoardSearch, register, searchChoice, share, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 test('sticky tags are searchable, reusable and protected from stale concurrent edits', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -72,9 +72,12 @@ test('sticky tags are searchable, reusable and protected from stale concurrent e
     await expect.poll(saved).toEqual([...concurrent, 'Sujet à vérifier']);
 
     await openBoardSearch(page);
-    await page.getByRole('button', { name: 'Filtres', exact: true }).click();
-    await page.getByRole('combobox', { name: 'Étiquette', exact: true }).selectOption('manual');
-    await page.getByRole('textbox', { name: 'Étiquette exacte' }).fill('données REQUISES');
+    const query = page.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
+    await query.fill('données REQUISES');
+    await expect(page.locator('.outline-list li')).toHaveCount(1);
+    await expect(page.locator('.outline-list')).toContainText(first.text);
+    await query.fill('');
+    await searchChoice(page, 'Étiquettes', 'Données requises').click();
     await expect(page.locator('.outline-list li')).toHaveCount(1);
     await expect(page.locator('.outline-list')).toContainText(first.text);
     const search = await page.request.post('/api/search', { data: { query: 'donnees requises' } });

@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { Accessibility, Archive, Bell, Boxes, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
-  DoorOpen, ExternalLink, FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
+import { Archive, Bell, Boxes, Camera, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
+  DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
   MousePointer2, Network, Palette, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
   LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, ListCollapse, ListPlus, ListTree } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
@@ -37,6 +37,8 @@ import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
 import NavigationBar from './board-shell/NavigationBar';
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
 import BoardPanel from './board-panels/BoardPanel';
+import SearchPanel from './board-panels/SearchPanel';
+import { emptySearch, findObjects, isSearching, nextReplaceable, readObjectEditors, replaceableObjects, sceneWithin, searchScene, textQuery, type BoardSearch } from './board-panels/search-filters';
 import { foldSearch } from './board-panels/fold-search';
 import { noFollowControls, updateFollowControls, type FollowControlRequest } from './board-panels/follow-state';
 import FollowBar, { FollowFrame } from './board-panels/FollowBar';
@@ -94,7 +96,6 @@ import type { BreakoutAction, BreakoutSession } from './BreakoutFrames';
 import type { DiagramBatchSubmission } from './DiagramBatchImport';
 import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameViewer';
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
-import { gridColorName } from './color-grid';
 import { boardColorSwatches as swatches, PropertyColorControl } from './SelectionColorSwatches';
 import { AccountColorPaletteProvider } from './AccountColorPalette';
 import CommentMentionField, { type CommentMention } from './CommentMentionField';
@@ -144,7 +145,7 @@ import { boardMindmapSelectionMermaid } from './board-mindmap-mermaid-export';
 import { forgetParticipationIntent, participationBoard, participationLink, rememberParticipationIntent, takeParticipationIntent } from './activity-participation';
 import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, takeReplayIntent } from './version-replay-link';
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
-import { matchesObjectText, objectSearchColor, objectSearchInk, replaceObjectText, searchableObjectTypes, searchColorModes, textSearchPattern, type SearchColorMode, type TextSearchType } from './board-find';
+import { replaceObjectText } from './board-find';
 import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
 import { pasteUntouched, placePastedForm, type PasteChangeStep, type PastedForm } from './paste-change';
@@ -152,7 +153,7 @@ import { followCopies } from './history-copies';
 import { pasteChangeLost, withoutLostForms } from './paste-history';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
-import { boardCanvasRectangle, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
+import { boardCanvasRectangle, canvasBoundsContainCenter, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { isLabelRotationType, isShapeRotationTarget, rotatedShapeBounds, shapeRotationDegrees, type RotatableObject } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor, isTextBackgroundTarget } from '../server/text-background.mjs';
 import { imageSizeBatchType, imageSizeWithinCanvas, isImageSizeTarget, proportionalImageSize, type ImageSizeGuard } from '../server/image-sizing.mjs';
@@ -166,7 +167,7 @@ import { isDragCopySource, noteDragBatchType } from '../server/note-drag.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
-import { chartSearchText, readBoardChart } from './board-chart-view';
+import { readBoardChart } from './board-chart-view';
 import { boardDocumentPreview } from './board-document-preview';
 import type { BoardClassification, ClassificationLabel } from './board-classification';
 import type { BoardCoverRegion } from './board-cover-region';
@@ -182,6 +183,7 @@ import { clearBoardPreviews } from './home/board-previews';
 import ContentResults, { type SearchResult } from './home/ContentResults';
 import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, CreateRoomDialog } from './home/CreateDialogs';
 import { countBoards, filterRooms, homeSections, matchesBoard, openedBoards, readOpenings, rememberOpening, type HomeView, type Organization, type Room, type RoomFilter } from './home/home-data';
+import { useFirstSteps } from './first-steps/use-first-steps';
 import HomeHelp from './home/HomeHelp';
 import HomeSearch from './home/HomeSearch';
 import HomeShell from './home/HomeShell';
@@ -230,7 +232,7 @@ import PresentationOutline, { type PresentationOutlineState } from './Presentati
 import { outlineSources } from './outline-branches';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
 import type { OutlineTitleProof } from './OutlineTitleEditor';
-import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags';
+import { stickyTagKey, stickyTagLabel, stickyTagLimit } from './sticky-tags';
 import { boardTagChoices, boardTagList, choosesTagColor, crowdsNote, editsTag, historicalNoteTagLimit, leadWithBoardTags, projectBoardTags, readBoardTags, registersTag, tagColorsOf,
   type BoardTag, type BoardTagRegistry, type BoardTagsChange } from './board-tags';
 import { maximumSummaryNotes } from './note-summary';
@@ -253,7 +255,7 @@ import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextF
 import { boardRichTextLinks } from './board-rich-text-links';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
 import { gridNoteAppearance, needsGridNoteAppearance } from '../server/grid-area-command.mjs';
-import { isCompactBoard, useCompactBoard } from './use-compact-board';
+import { isCompactBoard, useCompactBoard, usePhoneBoard } from './use-compact-board';
 import { defaultStickyColor, defaultStickyDimensions, nextStickyX, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyAppearancePatch } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
@@ -283,6 +285,8 @@ const emptyMembers: Member[] = [];
 type DiagramSession = { frameId: string; connection: WebSocket; role: Role; draftScope?: string; view: BoardView };
 const loadTimeline = () => import('./BoardTimeline');
 const loadRoomChat = () => import('./RoomChatPanel');
+const loadFirstSteps = () => import('./first-steps/FirstSteps');
+const loadShortcuts = () => import('./help/ShortcutsPanel');
 const loadBoardAppearance = () => import('./BoardAppearance');
 const loadBoardCover = () => import('./BoardCoverDialog');
 const loadLiveBoardEmbed = () => import('./VersionEmbedControls');
@@ -575,6 +579,7 @@ export default function App() {
   const [invitedOrganization, setInvitedOrganization] = useState<string | null>(null);
   const [demoBoardId, setDemoBoardId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<BoardOpening | null>(null);
+  const [revisited, setRevisited] = useState(false);
   const [canvasModule, setCanvasModule] = useState<CanvasModule>();
   const [boardError, setBoardError] = useState<Error | null>(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -867,6 +872,7 @@ export default function App() {
     const renderer = import('./Canvas').catch(() => { throw new Error('Le moteur de dessin n’a pas pu être chargé.'); });
     void Promise.all([metadata, renderer]).then(([data, module]) => {
       if (controller.signal.aborted) return;
+      setRevisited(data.board.id in readOpenings(accountId));
       setSnapshot(data);
       rememberOpening(accountId, data.board.id);
       setCanvasModule(module);
@@ -1051,7 +1057,7 @@ export default function App() {
     <div className="button-row"><button className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button><button className="button button-primary" onClick={() => { setBoardError(null); setLoadAttempt(value => value + 1); }}>Réessayer</button></div></main>;
   if (!snapshot || snapshot.board.id !== boardId || !canvasModule) return <main className="loading-page"><Mark large/><p role="status">Ouverture du tableau…</p></main>;
   return <AccountColorPaletteProvider key={`${user.id}:${boardId}`} accountId={user.id} request={request} active={!loggingOut}>
-    <BoardEditor initialSnapshot={snapshot} canvasModule={canvasModule} user={user} openLibrary={() => openBoard(null)} openBoard={openBoard} linkedObject={linkedObject} linkedComment={linkedComment} linkedPrototypeId={linkedPrototypeId} linkedReplayId={linkedReplayId} onReplayClosed={closeReplayLink} inbox={inbox} seedDemo={demoBoardId === boardId} finishDemo={() => setDemoBoardId(null)} logout={logout} onSessionEnded={endCurrentSession} loggingOut={loggingOut} logoutPending={logoutPending} registerLeaveGuard={registerLeaveGuard}
+    <BoardEditor initialSnapshot={snapshot} revisited={revisited} canvasModule={canvasModule} user={user} openLibrary={() => openBoard(null)} openBoard={openBoard} linkedObject={linkedObject} linkedComment={linkedComment} linkedPrototypeId={linkedPrototypeId} linkedReplayId={linkedReplayId} onReplayClosed={closeReplayLink} inbox={inbox} seedDemo={demoBoardId === boardId} finishDemo={() => setDemoBoardId(null)} logout={logout} onSessionEnded={endCurrentSession} loggingOut={loggingOut} logoutPending={logoutPending} registerLeaveGuard={registerLeaveGuard}
       onOrganizationVerificationRequired={requireBoardVerification}/>
   </AccountColorPaletteProvider>;
 }
@@ -1948,7 +1954,7 @@ function BoardImportDialog({ accountId, close, openBoard, restoreFocus }: {
 }
 
 type LocaleStatus = 'connecting' | 'live' | 'offline';
-type Panel = 'outline' | 'presentation-outline' | 'properties' | 'people' | 'comments' | 'discussion' | 'history' | 'object-history' | 'workshop';
+type Panel = 'outline' | 'presentation-outline' | 'properties' | 'people' | 'comments' | 'discussion' | 'history' | 'object-history' | 'workshop' | 'shortcuts';
 
 type NativeInformationType = 'text' | 'rect' | 'ellipse';
 type StickyInformationTarget = { id: string; type: 'sticky' | NativeInformationType; observedRevision: number; connection: WebSocket; role: Role };
@@ -1962,7 +1968,7 @@ type ImageCropCommand = { proof: string; crop: ImageCropRect; outputUrl: string 
 type ImageCropReceipt = { requestId: string; objectId: string; generation: number; revision: number; version: number | null;
   action: 'crop' | 'undo' | 'redo' };
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'create' | 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'shortcuts' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'create' | 'share' | 'rename' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'commands' | 'export-commands' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'save-version' | 'preview-version' | 'shared-replay' | 'restore-version' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
@@ -2713,6 +2719,11 @@ function getProjectedObject(state: SyncState, id: string) {
   return object;
 }
 
+/** Une écriture groupée, ou retrouvée au chargement, doit d’abord se terminer. */
+function awaitsBatch(state: SyncState, id: string) {
+  return Array.from(state.pendingByObject.get(id)?.keys() ?? []).some(id => state.batchByOperation.has(id) || state.recovered.has(id));
+}
+
 function confirmedProjectedObject(state: SyncState, shown?: BoardObject) {
   if (!shown) return undefined;
   const confirmed = state.objects.get(shown.id);
@@ -3158,10 +3169,6 @@ function commitOperation(state: SyncState, operation: BoardOperation, revision: 
 }
 
 const outlinePageSize = 48;
-const outlineTagOptionLimit = 200;
-const outlineColorOptionLimit = 200;
-const outlineTagCollator = new Intl.Collator('fr');
-const outlineColorName = (value: string) => gridColorName(value) ?? value;
 function outlineObjectLabel(object: BoardObject) {
   const type = objectLabel(object);
   return object.type === 'image' && object.imageAlt != null ? object.imageAlt || 'Image décorative'
@@ -3529,7 +3536,7 @@ function demoObjects(): BoardObject[] {
   ];
 }
 
-function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoard, linkedObject, linkedComment, linkedPrototypeId, linkedReplayId, onReplayClosed, inbox, seedDemo, finishDemo, logout, onSessionEnded, loggingOut, logoutPending, registerLeaveGuard, onOrganizationVerificationRequired }: { initialSnapshot: BoardOpening; canvasModule: CanvasModule; user: User; openLibrary: () => void; openBoard: (id: string, commentId?: string, objectId?: string) => boolean; linkedObject: ObjectLink; linkedComment: CommentLink; linkedPrototypeId: string | null; linkedReplayId: string | null; onReplayClosed: () => void; inbox: InboxControls; seedDemo: boolean; finishDemo: () => void; logout: (onStarted?: () => void) => Promise<void>; onSessionEnded: () => void; loggingOut: boolean; logoutPending: { readonly current: boolean }; registerLeaveGuard: (guard: () => boolean) => () => void;
+function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibrary, openBoard, linkedObject, linkedComment, linkedPrototypeId, linkedReplayId, onReplayClosed, inbox, seedDemo, finishDemo, logout, onSessionEnded, loggingOut, logoutPending, registerLeaveGuard, onOrganizationVerificationRequired }: { initialSnapshot: BoardOpening; /** Ce navigateur avait déjà ouvert ce tableau. */ revisited: boolean; canvasModule: CanvasModule; user: User; openLibrary: () => void; openBoard: (id: string, commentId?: string, objectId?: string) => boolean; linkedObject: ObjectLink; linkedComment: CommentLink; linkedPrototypeId: string | null; linkedReplayId: string | null; onReplayClosed: () => void; inbox: InboxControls; seedDemo: boolean; finishDemo: () => void; logout: (onStarted?: () => void) => Promise<void>; onSessionEnded: () => void; loggingOut: boolean; logoutPending: { readonly current: boolean }; registerLeaveGuard: (guard: () => boolean) => () => void;
   onOrganizationVerificationRequired: (boardId: string, accountId: string) => void }) {
   const { default: Canvas } = canvasModule;
   const { board: initialBoard } = initialSnapshot;
@@ -3679,6 +3686,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
   const [textStyleClipboard, setTextStyleClipboard] = useState<{ style: BoardRichTextStyleSample; scope: string; epoch: number } | null>(null);
   const compactBoard = useCompactBoard();
+  const phoneBoard = usePhoneBoard();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [canvasOnly, setCanvasOnly] = useState(false);
   const canvasOnlyTrigger = useRef<HTMLButtonElement>(null);
@@ -4035,25 +4043,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [undoHistory, setUndoHistory] = useState<HistoryEntry[]>([]);
   const recoveryAttempts = useRef(new Map<string, RecoveryAttempt>());
   const [redoHistory, setRedoHistory] = useState<HistoryEntry[]>([]);
-  const [outlineSearch, setOutlineSearch] = useState('');
+  const [boardSearch, setBoardSearch] = useState(emptySearch);
   const [outlinePage, setOutlinePage] = useState(1);
-  const [outlineFilters, showOutlineFilters] = useState(false);
-  const [outlineType, setOutlineType] = useState<TextSearchType>('all');
-  const [outlineCase, setOutlineCase] = useState(false);
-  const [outlineWholeWord, setOutlineWholeWord] = useState(false);
-  const [outlineTag, setOutlineTag] = useState('');
-  const [outlineTagManual, setOutlineTagManual] = useState(false);
-  const outlineTagManualInput = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (outlineTagManual) outlineTagManualInput.current?.focus();
-  }, [outlineTagManual]);
-  const [outlineColor, setOutlineColor] = useState('');
-  const [outlineColorMode, setOutlineColorMode] = useState<SearchColorMode>('fill');
-  const [outlineColorManual, setOutlineColorManual] = useState(false);
-  const [outlineColorInput, setOutlineColorInput] = useState('');
-  const outlineColorManualInput = useRef<HTMLInputElement>(null);
-  useEffect(() => { if (outlineColorManual) outlineColorManualInput.current?.focus(); }, [outlineColorManual]);
-  const [outlineEditor, setOutlineEditor] = useState('');
   const [noteEditorBadges, setNoteEditorBadges] = useState<boolean>();
   const [nativeObjectEditors, setNativeObjectEditors] = useState(false);
   const [stickyInformationSupported, setStickyInformationSupported] = useState(false);
@@ -4088,7 +4079,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const roomChatActive = useRef(false);
   const roomChatHeading = useRef<HTMLHeadingElement>(null);
   const peopleHeading = useRef<HTMLHeadingElement>(null);
+  const shortcutsHeading = useRef<HTMLHeadingElement>(null);
+  const [shortcutsModule, shortcutsLoadError] = useBoardModule(panel === 'shortcuts', loadShortcuts);
+  const ShortcutsPanel = shortcutsModule?.default;
   useLayoutEffect(() => { if (panel === 'people') peopleHeading.current?.focus({ preventScroll: true }); }, [panel]);
+  useLayoutEffect(() => { if (panel === 'shortcuts') shortcutsHeading.current?.focus({ preventScroll: true }); }, [panel]);
   const roomChatDraft = useRef<RoomChatDraft>({ text: '', id: null });
   const readRoomChat = useCallback(() => setRoomChatUnread(false), []);
   useLayoutEffect(() => {
@@ -4435,27 +4430,32 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (privateRoundActive && tool !== 'sticky' && tool !== 'hand') setTool('select');
   }, [privateRoundActive, tool]);
   const nativeEditorSearch = nativeObjectEditors && !breakoutSession && !sharedPresentation;
-  const noteEditorFiltersActive = panel === 'outline' && (outlineFilters || outlineEditor) && (outlineType === 'all' || outlineType === 'sticky'
-    || nativeEditorSearch && ['text', 'rect', 'ellipse'].includes(outlineType));
-  const readNativeEditors = Boolean(noteEditorFiltersActive && nativeEditorSearch);
   const noteEditorSurface = !accessLost && !loggingOut && !renewingSession && contentReady && status === 'live' && !presenting
     && !privateRoundActive && noteEditorBadges !== undefined;
-  const noteEditorScope = noteEditorSurface && (noteEditorBadges || noteEditorFiltersActive)
-    ? `${board.id}/${user.id}/${board.role}/${readNativeEditors ? 'objects' : noteEditorFiltersActive ? 'all' : 'badges'}` : undefined;
-  const loadNoteEditors = useCallback(async (signal: AbortSignal) => {
-    const path = `/boards/${encodeURIComponent(board.id)}/note-last-editors`;
-    const headers = { 'X-MonApp-Account': user.id };
-    if (readNativeEditors) {
-      try { return await request<NoteEditorSnapshot>(`${path}?objects=1`, 'GET', undefined, signal, headers); }
+  const noteEditorScope = noteEditorSurface ? `${board.id}/${user.id}/${board.role}` : undefined;
+  const readNoteEditors = useCallback((query: string, signal: AbortSignal) => request<NoteEditorSnapshot>(
+    `/boards/${encodeURIComponent(board.id)}/note-last-editors${query}`, 'GET', undefined, signal, { 'X-MonApp-Account': user.id }), [board.id, user.id]);
+  const loadBadgeEditors = useCallback((signal: AbortSignal) => readNoteEditors('?badges=1', signal), [readNoteEditors]);
+  const loadSearchEditors = useCallback(async (signal: AbortSignal) => {
+    if (nativeEditorSearch) {
+      try { return await readNoteEditors('?objects=1', signal); }
       catch (error) {
         // During a rolling upgrade the socket and the HTTP request can reach different versions.
         if (!(error instanceof ApiRequestError) || error.status !== 404 || signal.aborted) throw error;
       }
     }
-    return request<NoteEditorSnapshot>(`${path}${noteEditorFiltersActive ? '' : '?badges=1'}`, 'GET', undefined, signal, headers);
-  }, [board.id, noteEditorFiltersActive, readNativeEditors, user.id]);
+    return readNoteEditors('', signal);
+  }, [nativeEditorSearch, readNoteEditors]);
   const authorizeNoteEditor = useCallback(() => !logoutPending.current && checkOrganizationProof.current(), [logoutPending]);
-  const { editors: latestNoteEditors, invalidate: noteEditorChange } = useNoteLastEditors(noteEditorScope, loadNoteEditors, authorizeNoteEditor);
+  const { editors: latestNoteEditors, invalidate: noteEditorBadgeChange } = useNoteLastEditors(noteEditorScope && noteEditorBadges
+    ? `${noteEditorScope}/badges` : undefined, loadBadgeEditors, authorizeNoteEditor);
+  // Les auteurs d’un grand tableau coûtent cher à lire : tant qu’aucun n’est choisi, leurs nombres peuvent attendre.
+  const { latest: searchEditors, invalidate: searchEditorChange } = useNoteLastEditors(noteEditorScope && panel === 'outline'
+    ? `${noteEditorScope}/${nativeEditorSearch ? 'objects' : 'all'}` : undefined, loadSearchEditors, authorizeNoteEditor, boardSearch.editor ? 140 : 5_000);
+  const noteEditorChange = useCallback((changed?: number) => {
+    noteEditorBadgeChange.current?.(changed);
+    searchEditorChange.current?.(changed);
+  }, [noteEditorBadgeChange, searchEditorChange]);
   const noteEditorSnapshot = latestNoteEditors && latestNoteEditors.revision <= revision ? latestNoteEditors : undefined;
   const noteEditorLabels = useMemo(() => {
     if (noteEditorBadges && noteEditorSnapshot) {
@@ -5739,7 +5739,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
               'textAlign', 'opacity', 'tags', 'shape', 'stickySketch'].includes(field));
           if (changesEditorContent && (editorObjectType === 'sticky' || editorObjectType && ['text', 'rect', 'ellipse'].includes(editorObjectType)
             || operation.kind === 'update' && operation.patch.type === 'sticky')) {
-            noteEditorChange.current?.(revision);
+            noteEditorChange(revision);
             if (operation.kind === 'update') {
               setStickyInformation(current => current?.id === objectId && current.type === editorObjectType
                 && (operation.patch.type === undefined || operation.patch.type === current.type) ? { ...current } : current);
@@ -6163,7 +6163,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setObjectActivityTarget(undefined);
             setImageCropSupported(data.imageCropActions === true);
             setStickyInformation(undefined);
-            noteEditorChange.current?.(data.revision);
+            noteEditorChange(data.revision);
             backgroundChanges.current++;
             setCanvasBounds(isBoardCanvasBoundsState(data.canvasBounds) ? data.canvasBounds : undefined);
             if (data.board.organizationId) {
@@ -6398,7 +6398,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             return;
           case 'members': {
-            noteEditorChange.current?.();
+            noteEditorChange();
             setStickyInformation(current => current ? { ...current } : current);
             const currentMember = data.members.find(member => member.userId === user.id);
             applyPresentationCommentRole(currentMember?.role);
@@ -6463,7 +6463,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           case 'board-visitor-links-changed': setVisitorAccessRevision(value => value + 1); return;
           case 'note-editor-badges-changed':
             setNoteEditorBadges(data.hasBadges);
-            noteEditorChange.current?.();
+            noteEditorBadgeChange.current?.();
             return;
           case 'presentation-sequence-changed': setSequenceRefresh(value => value + 1); return;
           case 'presentation-outline-changed':
@@ -7014,8 +7014,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
     }
     const overlapsPending = operations.some(operation => {
-      const pending = sync.pendingByObject.get(operationObjectId(operation));
-      return pending && (atomic || Array.from(pending.keys()).some(id => sync.batchByOperation.has(id) || sync.recovered.has(id)));
+      const id = operationObjectId(operation);
+      return atomic ? sync.pendingByObject.has(id) : awaitsBatch(sync, id);
     });
     if (overlapsPending) {
       setNotice('Attendez la fin de la synchronisation pour modifier à nouveau ces objets.');
@@ -7286,14 +7286,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       }
       bounds = connectionLineBounds(object, linked);
     }
-    if (destination && typeof destination !== 'string' && destination.frame) {
-      const { frame } = destination;
-      const centerX = bounds.x + bounds.w / 2;
-      const centerY = bounds.y + bounds.h / 2;
-      if (centerX < frame.x || centerX > frame.x + frame.w || centerY < frame.y || centerY > frame.y + frame.h) {
-        setNotice('Cet objet est en dehors de la zone de votre groupe.');
-        return false;
-      }
+    if (destination && typeof destination !== 'string' && destination.frame && !canvasBoundsContainCenter(destination.frame, bounds)) {
+      setNotice('Cet objet est en dehors de la zone de votre groupe.');
+      return false;
     }
     revealMindMapObject(object);
     resumeNavigation();
@@ -7428,7 +7423,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
 
   useEffect(() => {
     if (outlineFocusRequest?.target === 'heading') outlineHeading.current?.focus({ preventScroll: true });
-    if (outlineFocusRequest?.target === 'search') outlineSearchInput.current?.focus();
+    if (outlineFocusRequest?.target === 'search') {
+      outlineSearchInput.current?.focus();
+      outlineSearchInput.current?.select();
+    }
   }, [outlineFocusRequest]);
 
   const command = useCallback((target: Exclude<CameraCommand['action'], 'focus' | 'center' | 'follow' | 'start' | 'zoom'> | { zoom: number },
@@ -11645,6 +11643,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     setQuickDestination({ id: object.id, scope: quickDestinationScope });
     setDialog('quick-destination');
   }, [quickDestinationScope, quickDestinationTarget]);
+  const openShortcuts = useCallback(() => {
+    setCanvasOnly(false);
+    setPanel('shortcuts');
+  }, []);
 
   useLayoutEffect(() => {
     const shortcuts = (event: KeyboardEvent) => {
@@ -11774,7 +11776,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         return;
       }
       if (event.key === 'Escape') { resumeNavigation(); onSelection([]); setTool('select'); setToolPanel(null); setMenu(false); return; }
-      if (event.key === '?') { event.preventDefault(); setDialog('shortcuts'); return; }
+      if (event.key === '?') {
+        event.preventDefault();
+        if (panel !== 'shortcuts' || canvasOnlyActive) { openShortcuts(); return; }
+        setPanel(null);
+        focusBoardSurface();
+        return;
+      }
       if (event.key === '/') { event.preventDefault(); setDialog('commands'); return; }
       if (event.key === '0') { event.preventDefault(); command('fit'); return; }
       if (event.key === '=' || event.key === '+') { event.preventDefault(); command('in'); return; }
@@ -11788,9 +11796,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     };
     window.addEventListener('keydown', shortcuts);
     return () => window.removeEventListener('keydown', shortcuts);
-  }, [accessLost, applySelectionStyle, canChat, canEdit, canReplicateContent, canReplicateSelection, closeDiagram, command, copySelectionStyle, coverPicking, cutGridSelection,
+  }, [accessLost, applySelectionStyle, canChat, canEdit, canReplicateContent, canReplicateSelection, canvasOnlyActive, closeDiagram, command, copySelectionStyle, coverPicking, cutGridSelection,
     desktopOutlineOpen, dialog, duplicateSelection, executeArrangement, focusBoardSurface, getSelection, getViewCenter, insertCanvasObject, loggingOut, presenting,
-    onSelection, openCursorChat, openOutline, openQuickDestination, performRedo, performUndo, quickDestinationTarget, removeSelected,
+    onSelection, openCursorChat, openOutline, openQuickDestination, openShortcuts, panel, performRedo, performUndo, quickDestinationTarget, removeSelected,
     resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed]);
 
   useEffect(() => {
@@ -13016,181 +13024,52 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     saveBrushPresets(user.id, next);
   }
   const replacing = replaceVisible && canEdit;
-  const activeOutlineCase = panel === 'outline' && outlineCase;
-  const activeOutlineWholeWord = panel === 'outline' && outlineWholeWord;
-  const exactSearch = panel === 'outline' && (replacing || activeOutlineCase || activeOutlineWholeWord);
-  const outlineQuery = panel === 'outline' && !exactSearch ? foldSearch(outlineSearch.trim()) : '';
-  const searchPattern = useMemo(() => exactSearch ? textSearchPattern(outlineSearch.trim(), activeOutlineCase, activeOutlineWholeWord) : null,
-    [exactSearch, outlineSearch, activeOutlineCase, activeOutlineWholeWord]);
-  const activeOutlineType = panel === 'outline' ? outlineType : 'all';
-  const activeOutlineTag = panel === 'outline' ? stickyTagKey(outlineTag.trim()) : '';
-  const outlineColorModes = searchColorModes(activeOutlineType);
-  const canFilterOutlineColor = outlineColorModes.includes(outlineColorMode);
-  const activeOutlineColor = panel === 'outline' && canFilterOutlineColor ? outlineColor : '';
-  const activeOutlineEditor = noteEditorScope && noteEditorFiltersActive
-    && (outlineType === 'all' || outlineType === 'sticky' || !noteEditorSnapshot || noteEditorSnapshot.nativeObjects) ? outlineEditor : '';
-  const hasActiveOutlineFilters = activeOutlineType !== 'all' || activeOutlineTag || activeOutlineColor || activeOutlineEditor
-    || activeOutlineCase || activeOutlineWholeWord;
-  function clearOutlineFilters() {
-    setOutlineType('all');
-    setOutlineTag('');
-    setOutlineTagManual(false);
-    setOutlineColor('');
-    setOutlineColorMode('fill');
-    setOutlineColorManual(false);
-    setOutlineColorInput('');
-    setOutlineEditor('');
-    setOutlineCase(false);
-    setOutlineWholeWord(false);
+  const searchedScene = useMemo(() => panel === 'outline' ? searchScene({ objects: mindMapView.objects, linkedCopyIds, syncedCopies,
+    textFormats: scene.richTextFormats, textBackgrounds: scene.textBackgrounds, background }) : undefined,
+    [background, linkedCopyIds, mindMapView.objects, panel, scene.richTextFormats, scene.textBackgrounds, syncedCopies]);
+  // Un groupe retenu dans sa zone ne trouve, ne compte et ne remplace rien ailleurs. Sans recherche, sa liste reste entière.
+  const reachableScene = useMemo(() => {
+    if (!searchedScene || !navigationFrame) return searchedScene;
+    const indexed = new Map(objects.map(object => [object.id, object]));
+    return sceneWithin(searchedScene, object => canvasBoundsContainCenter(navigationFrame, isConnectionLine(object) ? connectionLineBounds(object, indexed) : object));
+  }, [navigationFrame, objects, searchedScene]);
+  const objectEditors = useMemo(() => searchEditors && readObjectEditors(searchEditors, mindMapView.objects, { linkedCopyIds, bounds: declaredCanvasBounds }),
+    [declaredCanvasBounds, linkedCopyIds, mindMapView.objects, searchEditors]);
+  // Tant que les auteurs ne sont pas lus, leur filtre n’écarte rien ; le choix reste, et reprend avec eux.
+  const activeSearch = useMemo(() => objectEditors || !boardSearch.editor ? boardSearch : { ...boardSearch, editor: undefined }, [boardSearch, objectEditors]);
+  const searchedEditors = activeSearch.editor && objectEditors;
+  const searchedText = useMemo(() => textQuery(activeSearch, replacing), [activeSearch, replacing]);
+  const outlineObjects = useMemo(() => !searchedScene || !reachableScene ? [] : isSearching(activeSearch)
+    ? findObjects(reachableScene, activeSearch, searchedText, searchedEditors, objectLabel) : searchedScene.objects,
+    [activeSearch, reachableScene, searchedEditors, searchedScene, searchedText]);
+  const replaceable = useMemo(() => replacing && searchedText.pattern ? replaceableObjects(outlineObjects, linkedCopyIds, scene.richTextFormats) : [],
+    [linkedCopyIds, outlineObjects, replacing, scene.richTextFormats, searchedText]);
+  function changeBoardSearch(patch: Partial<BoardSearch>) {
+    setBoardSearch(current => ({ ...current, ...patch }));
     setOutlinePage(1);
-    outlineSearchInput.current?.focus();
   }
-  const [noteEditorIds, outlineEditors] = useMemo(() => {
-    const ids = new Map<string, string>();
-    const choices = new Map<string, { name: string; count: number }>();
-    if (noteEditorSnapshot && noteEditorFiltersActive) {
-      const editors = new Map(noteEditorSnapshot.editors.map(editor => [editor.objectId, editor]));
-      for (const object of mindMapView.objects) {
-        if (outlineType !== 'all' && object.type !== outlineType) continue;
-        if (object.type !== 'sticky' && (!noteEditorSnapshot.nativeObjects || !['text', 'rect', 'ellipse'].includes(object.type)
-          || object.opacity === 0 || declaredCanvasBounds && !canvasBoundsContainPoint(declaredCanvasBounds, { x: object.x + object.w / 2, y: object.y + object.h / 2 }))) continue;
-        if (linkedCopyIds.has(object.id)) continue;
-        const editor = editors.get(object.id);
-        const key = editor && 'key' in editor ? editor.key : editor?.kind ?? 'unknown';
-        const name = noteEditorName(editor);
-        ids.set(object.id, key);
-        const choice = choices.get(key);
-        if (choice) choice.count++;
-        else choices.set(key, { name, count: 1 });
-      }
-    }
-    return [ids, choices] as const;
-  }, [declaredCanvasBounds, linkedCopyIds, mindMapView.objects, noteEditorFiltersActive, noteEditorSnapshot, outlineType]);
-  const outlineVisibleObjects = useMemo(() => {
-    if (panel !== 'outline' || !syncedCopies.size) return mindMapView.objects;
-    return mindMapView.objects.map(object => {
-      const source = syncedCopies.get(object.id);
-      if (!source) return object;
-      const { type, text, shape, fill, color, stroke, strokeWidth, opacity, textColor } = source;
-      return { ...object, type, text, shape, fill, color, stroke, strokeWidth, opacity, textColor };
-    });
-  }, [mindMapView.objects, panel, syncedCopies]);
-  const readOutlineColors = outlineFilters || Boolean(outlineColor);
-  const outlineInkFormats = outlineColorMode === 'ink' ? scene.richTextFormats : undefined;
-  const outlineInkBackgrounds = outlineColorMode === 'ink' ? scene.textBackgrounds : undefined;
-  const outlineInkSurface = outlineColorMode === 'ink' ? background : defaultBoardBackground;
-  const outlineObjectColors = useMemo(() => {
-    const colors = new Map<string, string[]>();
-    if (panel !== 'outline' || !canFilterOutlineColor || !readOutlineColors) return colors;
-    for (const object of outlineVisibleObjects) {
-      if (activeOutlineType !== 'all' && object.type !== activeOutlineType || linkedCopyIds.has(object.id) && !syncedCopies.has(object.id)) continue;
-      if (outlineColorMode === 'ink') {
-        const source = syncedCopies.get(object.id);
-        const format = source ? source.type === 'frame' ? undefined : source.textFormat : outlineInkFormats?.get(object.id);
-        const ink = objectSearchInk(object, outlineInkSurface, format, source ? undefined : outlineInkBackgrounds?.get(object.id));
-        if (ink.length) colors.set(object.id, ink);
-      } else {
-        const color = objectSearchColor(object, outlineColorMode);
-        if (color) colors.set(object.id, [color]);
-      }
-    }
-    return colors;
-  }, [activeOutlineType, canFilterOutlineColor, linkedCopyIds, syncedCopies, outlineVisibleObjects,
-    outlineColorMode, readOutlineColors, panel, outlineInkFormats, outlineInkBackgrounds, outlineInkSurface]);
-  const outlineColors = useMemo(() => {
-    const counts = new Map<string, number>();
-    if (outlineColor) counts.set(outlineColor, 0);
-    for (const colors of outlineObjectColors.values()) for (const color of colors) counts.set(color, (counts.get(color) ?? 0) + 1);
-    return counts;
-  }, [outlineColor, outlineObjectColors]);
-  const sortedOutlineColors = useMemo(() => [...outlineColors].sort(([first], [second]) => first.localeCompare(second)), [outlineColors]);
-  const outlineColorChoices = useMemo(() => {
-    const choices: typeof sortedOutlineColors = [];
-    const query = outlineColorManual ? foldSearch(outlineColorInput.trim()) : '';
-    for (const entry of sortedOutlineColors) {
-      if (query && !foldSearch(entry[0]).includes(query) && !foldSearch(outlineColorName(entry[0])).includes(query)) continue;
-      choices.push(entry);
-      if (choices.length === outlineColorOptionLimit) break;
-    }
-    if (activeOutlineColor && !choices.some(([key]) => key === activeOutlineColor)) {
-      if (choices.length === outlineColorOptionLimit) choices.pop();
-      choices.push([activeOutlineColor, outlineColors.get(activeOutlineColor) ?? 0]);
-    }
-    return choices;
-  }, [activeOutlineColor, outlineColorInput, outlineColorManual, outlineColors, sortedOutlineColors]);
-  const { outlineTypeCounts, outlineTags, outlineUnavailableCopies } = useMemo(() => {
-    const outlineTypeCounts = new Map<BoardObject['type'], number>();
-    const outlineTags = new Map<string, { label: string; count: number }>();
-    let outlineUnavailableCopies = 0;
-    if (panel === 'outline' && outlineFilters) {
-      for (const object of outlineVisibleObjects) {
-        if (linkedCopyIds.has(object.id) && !syncedCopies.has(object.id)) {
-          outlineUnavailableCopies++;
-          continue;
-        }
-        outlineTypeCounts.set(object.type, (outlineTypeCounts.get(object.type) ?? 0) + 1);
-        if (activeOutlineType !== 'all' && object.type !== activeOutlineType) continue;
-        const counted = new Set<string>();
-        for (const label of object.tags ?? []) {
-          const key = stickyTagKey(label);
-          if (!key || counted.has(key)) continue;
-          counted.add(key);
-          const choice = outlineTags.get(key);
-          if (choice) choice.count++;
-          else outlineTags.set(key, { label, count: 1 });
-        }
-      }
-    }
-    return { outlineTypeCounts, outlineTags, outlineUnavailableCopies };
-  }, [activeOutlineType, linkedCopyIds, syncedCopies, outlineVisibleObjects, outlineFilters, panel]);
-  const sortedOutlineTags = useMemo(() => [...outlineTags].sort(([, first], [, second]) => outlineTagCollator.compare(first.label, second.label)), [outlineTags]);
-  const outlineTagChoices = useMemo(() => {
-    const choices: typeof sortedOutlineTags = [];
-    for (const entry of sortedOutlineTags) {
-      if (outlineTagManual && activeOutlineTag && !entry[0].includes(activeOutlineTag)) continue;
-      choices.push(entry);
-      if (choices.length === outlineTagOptionLimit) break;
-    }
-    if (outlineFilters && activeOutlineTag && !choices.some(([key]) => key === activeOutlineTag)) {
-      const active = outlineTags.get(activeOutlineTag) ?? { label: outlineTag.trim(), count: 0 };
-      if (choices.length === outlineTagOptionLimit) choices.pop();
-      choices.push([activeOutlineTag, active]);
-    }
-    return choices;
-  }, [activeOutlineTag, outlineFilters, outlineTag, outlineTagManual, outlineTags, sortedOutlineTags]);
-  const outlineObjects = useMemo(() => {
-    if (!searchPattern && !outlineQuery && activeOutlineType === 'all' && !activeOutlineTag && !activeOutlineColor && !activeOutlineEditor) return outlineVisibleObjects;
-    return outlineVisibleObjects.filter(object => {
-      const unavailableCopy = linkedCopyIds.has(object.id) && !syncedCopies.has(object.id);
-      if (activeOutlineType !== 'all' && (object.type !== activeOutlineType || unavailableCopy)) return false;
-      if (activeOutlineTag && (unavailableCopy || !object.tags?.some(tag => stickyTagKey(tag) === activeOutlineTag))) return false;
-      if (activeOutlineColor && (unavailableCopy || !outlineObjectColors.get(object.id)?.includes(activeOutlineColor))) return false;
-      if (activeOutlineEditor && noteEditorIds.get(object.id) !== activeOutlineEditor) return false;
-      if (searchPattern) return matchesObjectText(object, searchPattern, activeOutlineType);
-      const text = object.type === 'document' ? boardDocumentPreview(object).text
-        : object.type === 'chart' ? chartSearchText(object) : object.type === 'table' ? parseTableText(object.text).flat().join('\n') : object.text ?? '';
-      const type = unavailableCopy ? '' : objectLabel(object);
-      return !outlineQuery || foldSearch(`${text} ${object.imageAlt ?? ''} ${object.cardDescription ?? ''} ${type} ${object.tags?.join(' ') ?? ''}`).includes(outlineQuery);
-    });
-  }, [outlineVisibleObjects, searchPattern, activeOutlineType, activeOutlineTag, activeOutlineColor, outlineObjectColors, activeOutlineEditor,
-    linkedCopyIds, syncedCopies, noteEditorIds, outlineQuery]);
-  const replaceable = useMemo(() => replacing && searchPattern
-    ? outlineObjects.filter(object => !linkedCopyIds.has(object.id) && !object.locked && !scene.richTextFormats?.has(object.id)
-      && !['document', 'chart', 'image', 'pen', 'table'].includes(object.type)) : [],
-    [replacing, searchPattern, outlineObjects, linkedCopyIds, scene.richTextFormats]);
   const outlinePageCount = Math.max(1, Math.ceil(outlineObjects.length / outlinePageSize));
   const currentOutlinePage = Math.min(outlinePage, outlinePageCount);
   const outlineSelection = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const activeOutlineResults = contentReady && showBoardPanel && panel === 'outline' && !navigationFrame
-    && Boolean(outlineQuery || searchPattern || activeOutlineType !== 'all' || activeOutlineTag || activeOutlineColor || activeOutlineEditor);
-  const outlineResultNavigation = activeOutlineResults && outlineObjects.length > 1;
-  const outlineResultIndex = outlineResultNavigation && selectedIds.length === 1
+  const activeOutlineResults = contentReady && showBoardPanel && panel === 'outline' && !navigationFrame && isSearching(activeSearch);
+  const outlineResultIndex = panel === 'outline' && isSearching(activeSearch) && selectedIds.length === 1
     ? outlineObjects.findIndex(object => object.id === selectedIds[0]) : -1;
+  // Un groupe retenu dans sa zone ne la quitte pas en cherchant.
+  function showOutlineResult(id: string, results = outlineObjects) {
+    if (selectAndCenter(id, navigationFrame ? { frame: navigationFrame } : 'outline')) {
+      setOutlinePage(Math.floor(results.findIndex(object => object.id === id) / outlinePageSize) + 1);
+    }
+  }
   function stepOutlineResult(step: -1 | 1) {
-    if (!outlineResultNavigation) return;
     const total = outlineObjects.length;
+    if (!activeOutlineResults || !total) return;
     const index = outlineResultIndex < 0 ? (step === 1 ? 0 : total - 1) : (outlineResultIndex + step + total) % total;
-    if (selectAndCenter(outlineObjects[index].id, 'outline')) setOutlinePage(Math.floor(index / outlinePageSize) + 1);
+    showOutlineResult(outlineObjects[index].id);
+  }
+  function enterOutlineResult(step: -1 | 1) {
+    if (outlineObjects.length !== 1) stepOutlineResult(step);
+    else if (compactBoard && !replacing) revealOutlineResult(outlineObjects[0].id);
+    else showOutlineResult(outlineObjects[0].id);
   }
   const canShowOutlineResults = activeOutlineResults && !accessLost && !loggingOut && !renewingSession
     && !presenting && !privateRoundActive;
@@ -13202,16 +13081,17 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (object.opacity === 0) return false;
       if (!area || !indexed) return true;
       const bounds = isConnectionLine(object) ? connectionLineBounds(object, indexed) : object;
-      return canvasBoundsContainPoint(area, { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 });
+      return canvasBoundsContainCenter(area, bounds);
     }).map(object => object.id);
   }, [canShowOutlineResults, declaredCanvasBounds, mindMapView.objects, outlineObjects, showOutsideCanvas]);
   const searchMatchIds = useMemo(() => outlineCanvasMatches.length ? new Set(outlineCanvasMatches) : undefined, [outlineCanvasMatches]);
-  const outlineResultSelection = replacing ? [] : outlineCanvasMatches;
   function selectOutlineResults(trigger: HTMLButtonElement) {
-    if (!outlineResultSelection.length || sync.terminal || breakoutNavigation.current || logoutPending.current) return;
-    onSelection(outlineResultSelection);
+    if (!outlineCanvasMatches.length || sync.terminal || breakoutNavigation.current || logoutPending.current) return;
+    onSelection(outlineCanvasMatches);
     setTool('select');
-    command('selection', outlineResultSelection, trigger);
+    // Sur un petit écran, la barre de la sélection attend que le volet lui laisse le tableau.
+    if (compactBoard) closeBoardPanel();
+    command('selection', outlineCanvasMatches, compactBoard ? undefined : trigger);
   }
   const arrangementSelection = useMemo(() => canEdit && (panel === 'properties' || selectedIds.length > 1)
     ? selectionWithGroups(objects, selectedIds) : [], [canEdit, objects, panel, selectedIds]);
@@ -13248,12 +13128,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     || gridAreaSettling || unlockAllBusy || tableCopyBusy || imageCropWriting;
   const statusLabel = status === 'live' ? recoveringDrafts ? 'Récupération des brouillons…' : pendingCount || processingFiles ? 'Synchronisation' : 'En direct' : status === 'offline' ? 'Hors ligne' : 'Connexion…';
   const panelTitles: Record<Panel, string> = { outline: 'Rechercher', 'presentation-outline': 'Plan de présentation',
-    properties: 'Propriétés', people: 'Personnes', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection] };
+    properties: 'Propriétés', people: 'Personnes', comments: 'Commentaires', discussion: 'Discussion du tableau', history: 'Historique', 'object-history': 'Activité de l’objet', workshop: workshopTitles[workshopSection], shortcuts: 'Raccourcis clavier' };
   const panelHeadingRef = desktopOutlineOpen ? presentationOutlineHeading : panel === 'outline' ? outlineHeading
     : panel === 'properties' ? propertyHeading : panel === 'discussion' ? roomChatHeading : panel === 'object-history' ? objectActivityHeading
-      : panel === 'history' ? boardHistoryHeading : panel === 'people' ? peopleHeading : undefined;
+      : panel === 'history' ? boardHistoryHeading : panel === 'people' ? peopleHeading : panel === 'shortcuts' ? shortcutsHeading : undefined;
   const panelIcons: Record<Panel, IconName> = { outline: 'search', 'presentation-outline': 'layers',
-    properties: 'settings', people: 'people', comments: 'comment', discussion: 'discussion', history: 'history', 'object-history': 'history', workshop: 'people' };
+    properties: 'settings', people: 'people', comments: 'comment', discussion: 'discussion', history: 'history', 'object-history': 'history', workshop: 'people', shortcuts: 'keyboard' };
   function changeGrid(preferences: GridPreferences) {
     if (preferences.style !== 'none') lastVisibleGrid.current = preferences.style;
     setGrid(preferences);
@@ -13431,8 +13311,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   function replaceMatchingText(all: boolean) {
-    if (!canEdit || !searchPattern || !replaceable.length || syncingBatch) return;
-    const targets = all ? replaceable : [replaceable.find(object => selectedIds.includes(object.id)) ?? replaceable[0]];
+    const { pattern } = searchedText;
+    if (!canEdit || !pattern || !replaceable.length || syncingBatch) return;
+    const current = outlineObjects[outlineResultIndex];
+    const next = nextReplaceable(outlineObjects, replaceable, outlineResultIndex);
+    // On ne réécrit que ce qu’on voit : sans résultat courant, « Remplacer » montre d’abord le premier.
+    if (!all && !replaceable.includes(current)) {
+      if (next) showOutlineResult(next.id);
+      return;
+    }
+    const targets = all ? replaceable : [current];
     if (targets.length > 200) { setNotice('Affinez la recherche pour modifier au plus 200 objets à la fois.'); return; }
     if (targets.some(object => sync.richTextFormats.has(object.id))) {
       setNotice('La mise en forme du texte a changé. Vérifiez les résultats avant de remplacer.'); return;
@@ -13440,13 +13328,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     const operations: BoardOperation[] = [];
     for (const object of targets) {
       const previous = object.text ?? '';
-      const text = replaceObjectText(previous, searchPattern, replacement, all);
+      const text = replaceObjectText(previous, pattern, replacement);
       if (text === previous) continue;
       if (text.length > 8192) { setNotice('Le remplacement dépasse la longueur autorisée pour un objet.'); return; }
       operations.push(newOperation({ kind: 'update', objectId: object.id, patch: { text }, expectedText: previous }));
     }
     if (!operations.length) { setNotice('Le texte est identique après remplacement.'); return; }
-    enqueueOperations(operations, true, { accept: () => setNotice(operations.length === 1 ? 'Texte remplacé.' : `Texte remplacé dans ${operations.length} objets.`) });
+    const sent = enqueueOperations(operations, true, { accept: () => setNotice(operations.length === 1 ? 'Texte remplacé.' : `Texte remplacé dans ${operations.length} objets.`) });
+    if (!sent || all || !next || next === current) return;
+    // Un objet réécrit quitte les résultats quand il ne contient plus le texte cherché : la page se compte sans lui.
+    showOutlineResult(next.id, outlineObjects.filter(object => object !== current || pattern.test(replaceObjectText(object.text ?? '', pattern, replacement))));
   }
 
   function boardCanvasConnection() {
@@ -14471,6 +14362,31 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && !prototypeLink && !stickySketchTarget && !canvasSketchScope && !notePlacement && !(compactBoard && showBoardPanel);
   // Les outils Post-it et Texte armés au clavier montrent le même panneau que leur bouton.
   const toolPanel = !toolPanelsAvailable ? null : tool === 'sticky' || tool === 'text' ? tool : chosenToolPanel;
+  // Ce que la personne ne referme pas d’un geste : le guide n’est alors pas proposé.
+  const firstStepsHeld = Boolean(privateRoundActive || voting.round || breakoutSession || navigationFrame || presentationOpen
+    || sharedPresentation || presentationOffer || boardCallOpen || recordingOpen);
+  const dropToolPanel = useCallback(() => {
+    setToolPanel(null);
+    setTool(current => current === 'sticky' || current === 'text' ? 'select' : current);
+  }, []);
+  const { guide: firstSteps, start: startFirstSteps, giveUp: giveUpFirstSteps } = useFirstSteps({
+    account: user.id, opening: initialBoard, revisited, board, request, ready: toolPanelsAvailable, settled: status === 'live' && !seedDemo,
+    busy: firstStepsHeld || Boolean(dialog || menu || barMenu || boardContext || facilitation || showBoardPanel || canvasOnlyActive || drawing),
+    idle: tool === 'select' && !selectedIds.length && !toolPanel, panelOpen: Boolean(toolPanel), compact: compactBoard,
+    canIllustrate: workshopShapesAllowed || workshopImagesAllowed, history: undoHistory, sharing: dialog === 'share', view: viewCenter,
+    focusBoard: focusBoardSurface, closePanel: dropToolPanel, notify: setNotice,
+  });
+  const [firstStepsModule, firstStepsFailed] = useBoardModule(Boolean(firstSteps), loadFirstSteps);
+  const FirstSteps = firstStepsModule?.default;
+  useEffect(() => { if (firstStepsFailed) giveUpFirstSteps(); }, [firstStepsFailed, giveUpFirstSteps]);
+  function openFirstSteps(trigger?: HTMLElement) {
+    setPanel(null);
+    setFacilitation(undefined);
+    setCanvasOnly(false);
+    setToolPanel(null);
+    setTool('select');
+    startFirstSteps(trigger);
+  }
   const canPlaceFromPanel = canPlaceNote && Boolean(sync.draftScope) && !breakoutSession?.lockNavigation;
   useLayoutEffect(() => {
     if (chosenToolPanel && !toolPanelsAvailable) setToolPanel(null);
@@ -14870,6 +14786,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     // Avec ce qui est déjà en route, même si l’écran ne le montre pas encore.
     const expectedTags = getProjectedObject(sync, id)?.tags ?? [];
     const others = expectedTags.filter(label => stickyTagKey(label) !== stickyTagKey(tag.label));
+    const listed = listedTag(tag);
     const tags = remove ? others : [...others, tag.label];
     const note = sync.objects.get(id);
     const role = replication.current.role;
@@ -14880,7 +14797,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       || selectionContext.current.selectedIds.length !== 1 || selectionContext.current.selectedIds[0] !== id) return false;
     const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
     setError();
-    return changeStickyTags(id, tags, expectedTags, { reject: error => { setError(error || 'L’étiquette n’a pas pu être enregistrée.'); refused?.(); } }, listedTag(tag));
+    // Demandée deux fois pendant une attente : rien à refaire.
+    if (!listed && (others.length < expectedTags.length) !== remove) return true;
+    return changeStickyTags(id, tags, expectedTags, { reject: error => { setError(error || 'L’étiquette n’a pas pu être enregistrée.'); refused?.(); } }, listed);
   }
 
   function openSelectionTags() {
@@ -14914,8 +14833,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       return newOperation({ kind: 'update', objectId: note.id, patch: { tags }, expectedTags: current, ...(!index && listed && { boardTags: listed }),
         expectedFrameLayout: { ...frameLayoutGuard(note), stickyTags: { observedRevision: sync.revision } } });
     });
-    if (operations.some(op => op.kind !== 'update' || !op.patch.tags || op.patch.tags.length > noteTagLimit)
-      || operations.every(op => op.kind === 'update' && op.expectedTags?.length === op.patch.tags?.length)) return false;
+    if (operations.some(op => op.kind !== 'update' || !op.patch.tags || op.patch.tags.length > noteTagLimit)) return false;
+    if (operations.every(op => op.kind === 'update' && op.expectedTags?.length === op.patch.tags?.length)) return true;
     const setError = (error?: string) => setQuickNoteTags(current => current?.token === token ? { ...current, error } : current);
     setError();
     return enqueueOperations(operations, true, { reject: error => { setError(error || 'Les étiquettes n’ont pas pu être enregistrées.'); refused?.(); } });
@@ -15797,7 +15716,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <ColorControl id="fill" label="Couleur du post-it" kind="fill" value={canonicalFillColor(objectBodyFill(note))} choose={fill => updateObject({ fill })}/>
       </BarGroup>
       <BarGroup>
-        {canEditQuickNoteTags && note.opacity !== 0 && <TagControl notes={[note]} tags={boardTags} objects={scene.objects} limit={noteTagLimit} pending={!sync.objects.has(note.id)}
+        {canEditQuickNoteTags && note.opacity !== 0 && <TagControl notes={[note]} tags={boardTags} objects={scene.objects} limit={noteTagLimit} pending={!sync.objects.has(note.id) || awaitsBatch(sync, note.id)}
           error={quickNoteTags?.error} open={() => openQuickNoteTags(note)} change={writeQuickNoteTags} changeEverywhere={changeBoardTag}/>}
         {reactionControl()}
       </BarGroup>
@@ -16467,7 +16386,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   const helpActions = (trigger: HTMLButtonElement): BoardContextAction[] => [
-    { label: 'Raccourcis clavier', icon: <Keyboard size={16}/>, shortcut: '?', run: () => setDialog('shortcuts') },
+    ...(canEdit ? [{ label: 'Guide de démarrage', icon: <Footprints size={16}/>, disabled: firstStepsHeld, run: () => openFirstSteps(trigger) }] : []),
+    { label: 'Raccourcis clavier', icon: <Keyboard size={16}/>, shortcut: '?', run: openShortcuts },
     { label: 'Trouver une action', icon: <Zap size={16}/>, shortcut: 'Control+/ Meta+/', run: () => setDialog('commands') },
     ...(contentReady ? [{ label: 'Vérifier l’accessibilité', icon: <PersonStanding size={16}/>, run: () => openAccessibility(trigger) }] : []),
   ];
@@ -16708,9 +16628,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         </>}
         <BarButton id="share-board" className="bar-button--share" label="Partager" text="Partager" icon={<UserRoundPlus size={18} aria-hidden="true"/>}
           popup="dialog" onClick={() => setDialog('share')}/>
-        {compactBoard ? <BarButton ref={facilitateButton} label={`Plus de commandes${unreadLabel}`} hint="Plus de commandes" icon={<Ellipsis size={20} aria-hidden="true"/>} popup="menu"
+        {compactBoard ? <BarButton id="board-help" ref={facilitateButton} label={`Plus de commandes${unreadLabel}`} hint="Plus de commandes" icon={<Ellipsis size={20} aria-hidden="true"/>} popup="menu"
           expanded={barMenu?.id === 'overflow'} badge={inbox.unread > 0 && <i className="bar-dot" aria-hidden="true"/>} onClick={toggleBarMenu('overflow')}/> : <>
-          <BarButton label="Aide" icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={toggleBarMenu('help')}/>
+          <BarButton id="board-help" label="Aide" icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={toggleBarMenu('help')}/>
           <BarButton label={`Mon compte${unreadLabel}`} hint={user.name} className="account-button" icon={<Avatar name={user.name} decorative/>} popup="menu"
             expanded={barMenu?.id === 'account'} onClick={toggleBarMenu('account')}
             badge={inbox.unread > 0 && <span className="bar-badge" aria-hidden="true">{inbox.unread > 99 ? '99+' : inbox.unread}</span>}/>
@@ -16751,6 +16671,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       </div>
     </header>
     <main className="work-area" aria-label={presenting ? `Présentation de ${board.name}` : `Tableau ${board.name}`}>
+      {FirstSteps && firstSteps && <FirstSteps guide={firstSteps} compact={compactBoard} panel={toolPanel} minimap={showMinimap}
+        owner={boardOwner} grants={initialSnapshot.directGrants ?? true} shapes={workshopShapesAllowed} images={workshopImagesAllowed}/>}
       <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}
         onPointerDownCapture={event => {
           if (!(event.target instanceof HTMLCanvasElement)) return;
@@ -16852,8 +16774,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           selectionToolbarMove={toolbarMoveTarget && !selectedIds.some(id => sync.pendingByObject.has(id)) && !canvasSketchScope
             ? { object: toolbarMoveTarget, place: placeableTarget && (() => startNotePlacement(placeableTarget)) } : undefined}
           selectionToolbarFocus={selectionToolbarFocusRequest}
-          selectionToolbarTopBoundary={headerBars}
-          selectionToolbarRightBoundary={compactBoard ? undefined : sidePanelColumn}
+          selectionToolbarTopBoundary={phoneBoard && panel === 'outline' ? sidePanelColumn : headerBars}
+          selectionToolbarRightBoundary={compactBoard && (phoneBoard || panel !== 'outline') ? undefined : sidePanelColumn}
           selectionToolbarBottomBoundary={bottomBars}
           selectionToolbarBars={canvasBars}
           selectionToolbarSideBoundary={compactBoard ? undefined : boardToolbar}
@@ -17041,151 +16963,30 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       {showBoardPanel && panel && <BoardPanel title={panelTitles[panel]} icon={panelIcons[panel]} heading={panelHeadingRef}
         closeButton={desktopOutlineOpen ? presentationOutlineClose : undefined} close={closeBoardPanel}
         blockShortcuts={desktopOutlineOpen || (panel === 'people' ? 'plain' : panel === 'comments' && !!commentPinFocus)}
-        closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' ? 'idle' : undefined}>
+        closeOnEscape={desktopOutlineOpen || panel === 'comments' && commentPinFocus ? 'always' : panel === 'comments' || panel === 'people' || panel === 'outline' || panel === 'shortcuts' ? 'idle' : undefined}>
+        {panel === 'shortcuts' && (ShortcutsPanel ? <ShortcutsPanel heading={shortcutsHeading}
+          tools={commandTools.filter(({ id }) => id === 'select' || id === 'hand' || (canEdit && (!privateRoundActive || id === 'sticky')
+            && workshopCanvasToolVisible(id, workshopDrawingAllowed, workshopShapesAllowed)))}
+          can={{ edit: canEdit, notesOnly: privateRoundActive, copy: canReplicateContent, style: canReplicateSelection && !privateRoundActive,
+            clearNotes: canReplicateSelection && !privateRoundActive && sync.stickyClearBatches, lock: status === 'live' && !privateRoundActive,
+            shapes: workshopShapesAllowed, images: workshopImagesAllowed, drawing: workshopDrawingAllowed, laser: canLaser, chat: canChat,
+            animatorLock: ownerLocks && !privateRoundActive }}/>
+          : shortcutsLoadError && <p className="panel-empty" role="alert">La liste n’a pas pu être chargée. Rechargez le tableau pour réessayer.</p>)}
         {panel === 'people' && <PeoplePanel people={panelPeople()} blocked={followBlocked} held={viewIsHeld} follow={followFromPanel}
           ask={canAskFocus && followControls.available ? person => requestFocusFromPanel('ask', person) : undefined}
           gather={canGather ? person => requestFocusFromPanel('gather', person) : undefined}
           invite={() => setDialog('share')} manageAccess={boardOwner ? () => setDialog('share') : undefined}/>}
         {desktopOutlineOpen && <div className="panel-body presentation-outline-panel-body">{presentationOutlineContent}</div>}
-        {panel === 'outline' && <div className="panel-body outline-panel">
-          <label className="panel-search"><Icon name="search" size={15}/><input ref={outlineSearchInput} type="search" aria-label="Rechercher un objet" placeholder="Rechercher un objet" maxLength={160} value={outlineSearch} onChange={event => { setOutlineSearch(event.target.value); setOutlinePage(1); }} onKeyDown={event => {
-            if (event.nativeEvent.isComposing) return;
-            if (outlineResultNavigation && !event.ctrlKey && !event.metaKey && !event.altKey
-              && (event.key === 'Enter' || (!event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')))) {
-              event.preventDefault();
-              stepOutlineResult(event.key === 'ArrowUp' || event.shiftKey ? -1 : 1);
-              return;
-            }
-            if (event.key !== 'Enter' || outlineObjects.length !== 1) return;
-            event.preventDefault();
-            const { id } = outlineObjects[0];
-            if (replacing || !compactBoard) selectAndCenter(id, replacing ? 'outline' : 'properties');
-            else revealOutlineResult(id);
-          }}/></label>
-          {hasActiveOutlineFilters && <div className="outline-active-filters">
-            <ul aria-label="Filtres actifs" role="list">
-              {activeOutlineType !== 'all' && <li>{objectLabels[activeOutlineType]}</li>}
-              {activeOutlineTag && <li>Étiquette «{outlineTag.trim()}»</li>}
-              {activeOutlineColor && <li>{outlineColorMode === 'ink' ? 'Texte' : outlineColorMode === 'stroke' ? 'Trait' : 'Couleur'} {outlineColorName(activeOutlineColor)}</li>}
-              {activeOutlineEditor && <li>Dernier éditeur · {outlineEditors.get(activeOutlineEditor)?.name ?? noteEditorName(undefined)}</li>}
-              {activeOutlineCase && <li>Respecter la casse</li>}
-              {activeOutlineWholeWord && <li>Mot entier</li>}
-            </ul>
-            <button type="button" className="button button-secondary" onClick={clearOutlineFilters}>Effacer les filtres</button>
-          </div>}
-          <div className="outline-search-actions" role="group" aria-label="Outils du plan">
-            <button type="button" className="button button-secondary" aria-pressed={outlineFilters}
-              onClick={() => showOutlineFilters(current => !current)}>
-              <ListFilter aria-hidden="true" size={15}/> Filtres
-            </button>
-            {canEdit && <button type="button" className="button button-secondary" aria-pressed={replacing}
-              aria-label="Remplacer du texte" title="Remplacer du texte" onClick={() => {
-                showReplace(current => !current);
-                setOutlinePage(1);
-              }}>
-              <Replace aria-hidden="true" size={15}/> Remplacer
-            </button>}
-            {contentReady && <button type="button" className="button button-secondary" aria-label="Vérifier l’accessibilité"
-              title="Vérifier l’accessibilité" aria-haspopup="dialog" onClick={event => {
-                accessibilityOrigin.current = event.currentTarget;
-                setDialog('accessibility');
-              }}>
-              <Accessibility aria-hidden="true" size={17}/>
-            </button>}
-          </div>
-          {outlineFilters && <fieldset className="outline-search-options">
-            <legend className="sr-only">Filtres de recherche</legend>
-            <label>Type d’objet<select value={outlineType} onChange={event => {
-              const next = event.currentTarget.value as TextSearchType;
-              setOutlineType(next);
-              const modes = searchColorModes(next);
-              if (!modes.includes(outlineColorMode)) {
-                setOutlineColor('');
-                setOutlineColorManual(false); setOutlineColorInput('');
-                setOutlineColorMode(modes[0] ?? 'fill');
-              } else if (next === 'all' && !outlineColor) {
-                setOutlineColorMode('fill');
-                setOutlineColorManual(false); setOutlineColorInput('');
-              }
-              if (next !== 'sticky' && next !== 'all' && !(nativeEditorSearch && ['text', 'rect', 'ellipse'].includes(next))) setOutlineEditor('');
-              setOutlinePage(1);
-            }}>
-              <option value="all">Tous les objets · {outlineVisibleObjects.length}{outlineUnavailableCopies > 0
-                ? ` (${outlineUnavailableCopies} indisponible${outlineUnavailableCopies > 1 ? 's' : ''})` : ''}</option>
-              {searchableObjectTypes.map(type => <option key={type} value={type}>{objectLabels[type]} · {outlineTypeCounts.get(type) ?? 0}</option>)}
-            </select></label>
-            <label className="checkbox-field"><input type="checkbox" checked={outlineCase} onChange={event => { setOutlineCase(event.currentTarget.checked); setOutlinePage(1); }}/>Respecter la casse</label>
-            <label className="checkbox-field"><input type="checkbox" checked={outlineWholeWord} onChange={event => { setOutlineWholeWord(event.currentTarget.checked); setOutlinePage(1); }}/>Mot entier</label>
-            <label className="outline-tag-filter">Étiquette<select value={outlineTagManual ? 'manual' : activeOutlineTag ? `tag:${activeOutlineTag}` : ''} onChange={event => {
-              const value = event.currentTarget.value;
-              setOutlineTagManual(value === 'manual');
-              if (value !== 'manual') setOutlineTag(outlineTagChoices.find(([key]) => key === value.slice(4))?.[1].label ?? '');
-              setOutlinePage(1);
-            }}>
-              <option value="">Toutes les étiquettes</option>
-              {outlineTagChoices.map(([key, { label, count }]) =>
-                <option key={key} value={`tag:${key}`}>{label} · {count}</option>)}
-              <option value="manual">{outlineTags.size > outlineTagOptionLimit ? 'Chercher parmi toutes les étiquettes…' : 'Saisir une étiquette…'}</option>
-            </select></label>
-            {outlineTagManual && <label className="outline-tag-filter">Étiquette exacte<input ref={outlineTagManualInput} value={outlineTag} maxLength={stickyTagLength} onChange={event => { setOutlineTag(event.currentTarget.value); setOutlinePage(1); }}/></label>}
-            {outlineColorModes.length > 1 && <label className="outline-color-filter">Partie colorée<select value={outlineColorMode} onChange={event => {
-              setOutlineColorMode(event.currentTarget.value as SearchColorMode); setOutlineColor(''); setOutlineColorManual(false); setOutlineColorInput(''); setOutlinePage(1);
-            }}>
-              {outlineColorModes.includes('fill') && <option value="fill">Fond</option>}
-              {outlineColorModes.includes('stroke') && <option value="stroke">Trait et bordure</option>}
-              {outlineColorModes.includes('ink') && <option value="ink">Texte</option>}
-            </select></label>}
-            {canFilterOutlineColor && <label className="outline-color-filter">{outlineColorMode === 'ink' ? 'Couleur du texte' : outlineColorMode === 'stroke' ? 'Couleur du trait' : activeOutlineType === 'sticky' ? 'Couleur du post-it' : 'Couleur de remplissage'}<select value={outlineColorManual ? 'action:manual' : outlineColor}
-              onChange={event => {
-                const value = event.currentTarget.value;
-                setOutlineColorManual(value === 'action:manual');
-                if (value === 'action:manual') setOutlineColorInput(outlineColor);
-                else { setOutlineColor(value); setOutlineColorInput(''); }
-                setOutlinePage(1);
-              }}>
-              <option value="">Toutes les couleurs</option>
-              {outlineColorChoices.map(([value, count]) =>
-                <option key={value} value={value}>{outlineColorName(value)} · {count}</option>)}
-              <option value="action:manual">{outlineColors.size > outlineColorOptionLimit ? 'Chercher parmi toutes les couleurs…' : 'Saisir une couleur…'}</option>
-            </select></label>}
-            {canFilterOutlineColor && outlineColorManual && <label className="outline-color-filter">Couleur exacte<input ref={outlineColorManualInput}
-              value={outlineColorInput} maxLength={64} placeholder="#112233" onChange={event => {
-                setOutlineColorInput(event.currentTarget.value); setOutlineColor(canonicalFillColor(event.currentTarget.value)); setOutlinePage(1);
-              }}/></label>}
-            {noteEditorScope && (outlineType === 'all' || outlineType === 'sticky' || noteEditorSnapshot?.nativeObjects) && (noteEditorSnapshot || outlineEditor) && <label className="outline-color-filter">
-              Dernier éditeur<select value={outlineEditor} onChange={event => { setOutlineEditor(event.currentTarget.value); setOutlinePage(1); }}>
-                <option value="">Tous les éditeurs</option>
-                {outlineEditor && !outlineEditors.has(outlineEditor) && <option value={outlineEditor}>{noteEditorName(undefined)}</option>}
-                {[...outlineEditors].sort(([, a], [, b]) => a.name.localeCompare(b.name, 'fr')).map(([key, { name, count }]) =>
-                  <option key={key} value={key}>{name} · {count}</option>)}
-              </select>
-            </label>}
-          </fieldset>}
-          {replacing && <div className="outline-search-options outline-replace">
-            <label>Remplacer par<input value={replacement} maxLength={8192} onChange={event => setReplacement(event.currentTarget.value)}/></label>
-            <div className="outline-search-actions">
-              <button type="button" className="button button-secondary" disabled={!replaceable.length || syncingBatch} onClick={() => replaceMatchingText(false)}>Remplacer une fois</button>
-              <button type="button" className="button button-primary" disabled={!replaceable.length || syncingBatch} onClick={() => replaceMatchingText(true)}>Tout remplacer</button>
-            </div>
-            {searchPattern && replaceable.length < outlineObjects.length && <small>{outlineObjects.length - replaceable.length} résultat(s) en lecture seule.</small>}
-          </div>}
-          {outlineResultNavigation ? <nav className="outline-pages outline-result-steps" aria-label="Résultats de recherche">
-            <IconButton icon="chevron" label="Résultat précédent" className="outline-prev" onClick={() => stepOutlineResult(-1)}/>
-            <span aria-live="polite">{outlineResultIndex < 0 ? `${outlineObjects.length} résultats` : `Résultat ${outlineResultIndex + 1} sur ${outlineObjects.length}`}</span>
-            <IconButton icon="chevron" label="Résultat suivant" onClick={() => stepOutlineResult(1)}/>
-          </nav> : contentReady && <div className="outline-count">{outlineObjects.length} {outlineObjects.length === 1 ? 'élément' : 'éléments'}</div>}
-          {outlineResultSelection.length > 0 && <button type="button" className="button button-secondary"
-            onClick={event => selectOutlineResults(event.currentTarget)}>Sélectionner les résultats</button>}
-          {contentReady && outlineObjects.length === 0 && <p className="panel-empty">{objects.length ? 'Aucun objet correspondant.' : 'Les objets apparaîtront ici.'}</p>}
-          {outlinePageCount > 1 && <nav className="outline-pages" aria-label="Pages des objets">
-            <IconButton icon="chevron" label="Page précédente" className="outline-prev" disabled={currentOutlinePage === 1} onClick={() => setOutlinePage(currentOutlinePage - 1)}/>
-            <span aria-live="polite">Page {currentOutlinePage} / {outlinePageCount}</span>
-            <IconButton icon="chevron" label="Page suivante" disabled={currentOutlinePage === outlinePageCount} onClick={() => setOutlinePage(currentOutlinePage + 1)}/>
-          </nav>}
-          <ul className="outline-list">{outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
+        {panel === 'outline' && searchedScene && reachableScene && <SearchPanel field={outlineSearchInput} ready={contentReady} search={activeSearch} change={changeBoardSearch}
+          scene={reachableScene} editors={objectEditors} results={{ total: outlineObjects.length, index: outlineResultIndex, enter: enterOutlineResult,
+            step: activeOutlineResults && outlineObjects.length ? stepOutlineResult : undefined, selectAll: outlineCanvasMatches.length ? selectOutlineResults : undefined }}
+          replacement={canEdit ? { open: replaceVisible, toggle: () => { showReplace(current => !current); setOutlinePage(1); }, text: replacement, change: setReplacement,
+            replace: replaceable.length && !syncingBatch ? replaceMatchingText : undefined, readOnly: searchedText.pattern && replacing ? outlineObjects.length - replaceable.length : 0 } : undefined}
+          pages={{ current: currentOutlinePage, count: outlinePageCount, show: setOutlinePage }}>
+          {outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
              <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
-               editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={linkedCopyIds.has(object.id) && !syncedCopies.has(object.id)}/>)}</ul>
-        </div>}
+               editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
+        </SearchPanel>}
         {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
@@ -17609,11 +17410,6 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       onSaved={() => { setVersionListRevision(value => value + 1); setDialog(null); setNotice('Version enregistrée.'); }}
       openBoard={openBoard}
     />}
-    {dialog === 'shortcuts' && <ShortcutsDialog canClearNotes={canReplicateSelection && sync.stickyClearBatches} canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection}
-      workshopDrawingAllowed={workshopDrawingAllowed} workshopShapesAllowed={workshopShapesAllowed}
-      canInsertImages={canEdit && workshopImagesAllowed} canCreateLines={canEdit && workshopShapesAllowed} canReorder={canEdit}
-      canTogglePen={canEdit && workshopDrawingAllowed} canLaser={canLaser}
-      close={() => setDialog(null)}/>}
     {dialog === 'wireframe' && canEdit && !presenting && workshopShapesAllowed && <Dialog title="Composants de maquette" icon="frame"
       restoreFocus={wireframeTrigger.current} onClose={() => setDialog(null)}>
       {wireframeError && <p className="form-error" role="alert">{wireframeError}</p>}
@@ -17981,6 +17777,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(selectedIds.length ? [{ icon: 'expand' as const, label: 'Ajuster à la sélection', action: () => command('selection', selectedIds) }] : []),
       { icon: 'map', label: showMinimap ? 'Masquer la vue d’ensemble' : 'Afficher la vue d’ensemble', action: () => setShowMinimap(value => !value) },
       { icon: 'search', label: 'Rechercher un objet', action: () => openOutline('search') },
+      ...(canEdit ? [{ icon: 'search' as const, label: 'Remplacer du texte', action: () => { showReplace(true); openOutline('search'); } }] : []),
       ...(selected && !presenting ? [{ icon: 'settings' as const, label: 'Propriétés de l’objet', action: () => setPanel('properties') }] : []),
       ]),
       ...commandGroup('Collaborer', [
@@ -18005,6 +17802,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(presentationFrames.length ? [{ icon: 'play' as const, label: 'Présenter les zones', action: startPresentation }] : []),
       ]),
       ...commandGroup('Exporter', exportCommands),
+      ...commandGroup('Aide', [
+      ...(canEdit && !firstStepsHeld ? [{ icon: 'spark' as const, label: 'Guide de démarrage', action: () => openFirstSteps() }] : []),
+      ...(!presenting ? [{ icon: 'keyboard' as const, label: 'Raccourcis clavier', action: openShortcuts }] : []),
+      ]),
     ]}/>}
   </div>;
 }
@@ -19319,97 +19120,6 @@ function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, ope
       <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button><button className="button button-primary" disabled={!ready || !name.trim() || busy}>{version ? 'Créer la copie privée' : 'Enregistrer la version'}</button></div>
     </form>
   </Dialog>;
-}
-
-function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipboard, workshopDrawingAllowed, workshopShapesAllowed,
-  canInsertImages, canCreateLines, canReorder, canTogglePen, canLaser, close }: {
-  canClearNotes: boolean; canReplicateContent: boolean; canUseStyleClipboard: boolean; workshopDrawingAllowed: boolean; workshopShapesAllowed: boolean;
-  canInsertImages: boolean; canCreateLines: boolean; canReorder: boolean; canTogglePen: boolean; canLaser: boolean; close: () => void;
-}) {
-  const clipboard = canReplicateContent ? { label: 'Copier, couper et coller', key: 'Ctrl / ⌘ + C, X, V' }
-    : { label: 'Coller', key: 'Ctrl / ⌘ + V' };
-  const style = canUseStyleClipboard ? [
-    { label: 'Copier le style', key: 'Ctrl / ⌘ + Alt + C' },
-    { label: 'Appliquer le style', key: 'Ctrl / ⌘ + Alt + V' },
-  ] : [];
-  const toolShortcuts = commandTools.flatMap(tool => tool.shortcut && workshopCanvasToolVisible(tool.id, workshopDrawingAllowed, workshopShapesAllowed)
-    ? [{ label: tool.label, key: tool.shortcut }] : []);
-  const groups = [
-    { title: 'Outils', shortcuts: [
-      ...toolShortcuts,
-      { label: 'Actions', key: 'Ctrl / ⌘ + / ou K' },
-      ...(canReplicateContent ? [{ label: 'Ouvrir les commandes d’export', key: 'Ctrl / ⌘ + E' }] : []),
-      { label: 'Rechercher un objet', key: 'Ctrl / ⌘ + F' },
-      { label: 'Alterner la main et la sélection', key: 'Alt + M' },
-      ...(canTogglePen ? [{ label: 'Alterner le crayon et la sélection', key: 'D' }] : []),
-      ...(canLaser ? [{ label: 'Pointeur laser temporaire', key: 'Maintenir H et survoler' }] : []),
-    ] },
-    { title: 'Ajouter', shortcuts: [
-      { label: 'Ajouter un post-it carré', key: 'Ctrl + Alt + N' },
-      { label: 'Ajouter un post-it large', key: 'Ctrl + Alt + M' },
-      { label: 'Ajouter un post-it rond', key: 'Ctrl + Alt + X' },
-      { label: 'Ajouter un titre', key: 'Ctrl + Alt + H' },
-      { label: 'Ajouter un paragraphe', key: 'Ctrl + Alt + T' },
-      { label: 'Ajouter un rectangle', key: 'Ctrl + Alt + R' },
-      { label: 'Ajouter une ellipse', key: 'Ctrl + Alt + O' },
-      ...(canCreateLines ? [{ label: 'Ajouter une ligne', key: 'Ctrl + Alt + L' }, { label: 'Activer le connecteur sans sélection', key: 'Ctrl + Alt + C' }, { label: 'Relier plusieurs objets à la suite', key: 'Maintenir C et glisser' }] : []),
-      ...(canInsertImages ? [{ label: 'Importer une image', key: 'Ctrl + Alt + U' }] : []),
-    ] },
-    { title: 'Sélectionner', shortcuts: [
-      { label: 'Sélectionner les objets déverrouillés', key: 'Ctrl / ⌘ + A' },
-      { label: 'Inclure les objets verrouillés dans la sélection', key: 'Ctrl / ⌘ + Maj + A' },
-      { label: 'Ajouter ou retirer un objet', key: 'Ctrl / ⌘ ou Maj + clic' },
-      { label: 'Étendre la sélection depuis le fond', key: 'Ctrl / ⌘ ou Maj + glisser' },
-      { label: 'Inclure les verrous dans le rectangle', key: 'Ctrl / ⌘ + Maj + glisser' },
-      { label: 'Ouvrir les actions contextuelles du canevas', key: 'Ctrl / ⌘ + Entrée ou Maj + F10' },
-    ] },
-    { title: 'Modifier', shortcuts: [
-      { label: 'Écrire dans l’objet sélectionné', key: 'Taper le texte' },
-      { label: 'Ajouter le post-it suivant, pendant la saisie', key: 'Tab' },
-      { label: 'Quitter l’objet et retrouver les raccourcis d’une lettre', key: 'Échap' },
-      { label: 'Annuler', key: 'Ctrl / ⌘ + Z' },
-      { label: 'Rétablir', key: 'Ctrl / ⌘ + Maj + Z' },
-      clipboard, ...style,
-      { label: 'Dupliquer la sélection', key: 'Ctrl / ⌘ + D' },
-      { label: 'Placer une copie des post-it sélectionnés', key: 'Alt + glisser' },
-      { label: 'Grouper', key: 'Ctrl / ⌘ + G' },
-      { label: 'Dissocier', key: 'Ctrl / ⌘ + Maj + G' },
-      { label: 'Verrouiller ou déverrouiller la sélection', key: 'Ctrl / ⌘ + Maj + L' },
-      { label: 'Verrou d’animation du propriétaire', key: 'Ctrl / ⌘ + Maj + S' },
-      ...(canReorder ? [{ label: 'Modifier le lien associé à la sélection', key: 'Ctrl / ⌘ + Alt + K' }, { label: 'Mettre la sélection au premier plan', key: 'Ctrl / ⌘ + ] ou Ctrl / ⌘ + Maj + ↑' }, { label: 'Mettre la sélection à l’arrière-plan', key: 'Ctrl / ⌘ + [ ou Ctrl / ⌘ + Maj + ↓' }, { label: 'Suspendre l’alignement sur les objets', key: 'Ctrl / ⌘ + déplacer' }] : []),
-      { label: 'Redimensionner l’objet sélectionné', key: 'Ctrl / ⌘ + Alt + Maj avec + ou −' },
-      ...(canClearNotes ? [{ label: 'Vider le contenu des post-it sélectionnés', key: 'Ctrl / ⌘ + Retour arrière' }] : []),
-      { label: 'Supprimer la sélection', key: 'Suppr' },
-    ] },
-    { title: 'Se déplacer et zoomer', shortcuts: [
-      { label: 'Zoomer ou dézoomer', key: '+ ou −' },
-      { label: 'Ajuster au contenu', key: '0 ou Alt + 1' },
-      { label: 'Ajuster à la sélection', key: 'Alt + 2' },
-      { label: 'Revenir à la taille réelle', key: 'Ctrl / ⌘ + Alt + 0' },
-      { label: 'Zoomer au pointeur ou cadrer une zone', key: 'Maintenir Z + clic ou glisser' },
-      { label: 'Dézoomer au pointeur ou depuis une zone', key: 'Maintenir Alt + Z + clic ou glisser' },
-      { label: 'Déplacer la vue sans objet modifiable sélectionné', key: 'Flèches, plus vite avec Maj' },
-      { label: 'Déplacer la vue pendant l’édition', key: 'Maintenir Espace et glisser' },
-      { label: 'Agrandir temporairement un objet', key: 'Maintenir X et survoler' },
-    ] },
-    { title: 'Parcourir au clavier et avec un lecteur d’écran', shortcuts: [
-      { label: 'Revenir au canevas', key: 'Alt + =' },
-      { label: 'Parcourir les objets du canevas', key: 'Alt + ← / →' },
-      { label: 'Sélectionner le premier ou le dernier objet', key: 'Alt + Origine / Fin' },
-      { label: 'Passer au type d’objet précédent ou suivant', key: 'Alt + ↑ / ↓' },
-      { label: 'Entrer dans la zone ou le groupe sélectionné', key: 'Alt + H' },
-      { label: 'Revenir au niveau précédent', key: 'Alt + Maj + H' },
-      { label: 'Changer l’ordre de lecture des objets', key: 'Alt + R' },
-      { label: 'Alterner le parcours à plat et par niveau', key: 'Alt + N' },
-      { label: 'Annoncer la sélection (aussi dans le menu contextuel clavier)', key: 'Alt + D' },
-      { label: 'Annoncer le contenu du libellé sélectionné', key: 'Alt + C' },
-      { label: 'Annoncer le nombre et les types d’objets accessibles', key: 'Alt + I' },
-    ] },
-  ];
-  return <Dialog title="Raccourcis clavier" icon="keyboard" onClose={close}>{groups.map(({ title, shortcuts }) => <section key={title} className="shortcut-group">
-    <h3>{title}</h3>
-    <dl className="shortcut-list">{shortcuts.map(shortcut => <div key={shortcut.label}><dt>{shortcut.label}</dt><dd><kbd>{shortcut.key}</kbd></dd></div>)}</dl>
-  </section>)}</Dialog>;
 }
 
 type CommandItem = { icon: IconName; label: string; action: () => void; group?: string };
