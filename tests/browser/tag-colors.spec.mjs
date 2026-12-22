@@ -268,6 +268,25 @@ test('survoler une étiquette montre son nom entier sans ouvrir le post-it', asy
   } finally { await peer.close(); }
 });
 
+test('une réaction peinte sur une étiquette ne montre que ses personnes', async ({ page }) => {
+  const under = note('Dessous', -75, ['Entretiens avec les clients']);
+  // Ses réactions s’écrivent sous lui, au début de la puce de l’autre post-it.
+  const over = { ...note('Dessus', -75), h: 125 };
+  await registerByApi(page, 'Camille');
+  const { board } = await importBoard(page, [under, over], [{ label: 'Entretiens avec les clients', color: green }]);
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id };
+  const path = `/api/boards/${board.id}/sticky-reactions/${over.id}`;
+  const { createdRevision } = await (await page.request.get(`${path}?revision=0`, { headers })).json();
+  expect((await page.request.put(path, { headers, data: { kind: 'approve', createdRevision, present: true } })).status()).toBe(200);
+  await openAtStartView(page, board.id);
+  await live(page);
+  await hoverTags(page, under, 100);
+  await expect(page.getByRole('tooltip')).toHaveText(['Entretiens avec les clients']);
+  await hoverTags(page, under, 20);
+  await expect(page.getByRole('tooltip')).toHaveText([/Camille|Vous/]);
+});
+
 test('un visiteur voit les couleurs de ses post-it', async ({ browser }) => {
   const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
   test.skip(!certificates, 'Requires short-lived HTTPS certificates for the loopback fixture.');

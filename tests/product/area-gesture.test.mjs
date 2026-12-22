@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  areaMemberLimit, areaScene, areaUpdates, createArea, frameContentSelection, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag,
+  areaMemberLimit, areaScene, areaUpdates, createArea, frameContentSelection, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, placedMembers, resolveAreaDrag,
 } from '../../src/frame-layout.ts';
 
 const area = (id, x, y, w, h, fields = {}) => ({ id, type: 'frame', x, y, w, h, ...fields });
@@ -126,6 +126,22 @@ test('resizing an area takes what it covers and releases what comes out to the a
   assert.deepEqual(parents(resizeArea(scene, zone, { x: 0, y: 0, w: 410, h: 410 })), {}, 'an object that already crossed the edge does not change');
   assert.deepEqual(parents(resizeArea(scene, objects[0], { x: -1000, y: -1000, w: 6000, h: 6000 })), { free: 'host' });
   assert.deepEqual(parents(resizeArea(scene, zone, { x: -2000, y: -2000, w: 9000, h: 9000 })), {}, 'an area never takes the area that holds it, which stays the smallest around its objects');
+});
+
+test('objects resized together leave the area they outgrow and enter the smallest one around them', () => {
+  const objects = [area('host', 0, 0, 1000, 1000), area('zone', 0, 0, 400, 400, { frameParentId: 'host' }), area('sealed', 0, 500, 300, 300, { locked: true }),
+    note('a', 20, 20, { frameParentId: 'zone' }), note('b', 220, 20, { frameParentId: 'zone' }), note('kept', 20, 520, { frameParentId: 'sealed' })];
+  const scene = areaScene(objects);
+  const box = (x, y, side) => ({ x, y, w: side, h: side });
+  const resized = boxes => parents(placedMembers(scene, new Map(Object.entries(boxes))));
+  assert.deepEqual(resized({ a: box(20, 20, 150), b: box(200, 20, 150) }), {}, 'still inside');
+  assert.deepEqual(resized({ a: box(20, 20, 200), b: box(300, 20, 200) }), { b: 'host' });
+  assert.deepEqual(resized({ a: box(20, 20, 2000), b: box(3000, 20, 2000) }), { a: null, b: null });
+  assert.deepEqual(resized({ kept: box(20, 520, 200) }), {}, 'a locked area keeps what still fits in it');
+  assert.deepEqual(resized({ kept: box(20, 520, 400) }), { kept: 'host' });
+  const full = areaScene([area('zone', 0, 0, 400, 400), note('one', 10, 10, { frameParentId: 'zone' }), note('a', 350, 0), note('b', 350, 200)], { limit: 3 });
+  const drop = placedMembers(full, new Map([['a', box(200, 0, 50)], ['b', box(200, 200, 50)]]));
+  assert.deepEqual([parents(drop), drop.crowded], [{ a: 'zone' }, true], 'an area never takes more than it can hold');
 });
 
 test('a new area takes what it surrounds and joins the area around it', () => {

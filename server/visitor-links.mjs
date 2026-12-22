@@ -243,7 +243,7 @@ export function isContributionVisitorSession(sessionHash) {
 export function createVisitorRateLimits({ now = Date.now } = {}) {
   const windowMs = 60_000;
   const buckets = new Map();
-  const limits = { issue: 12, redeem: 120, read: 400, write: 1800, live: 120, voting: 6000, 'password-ip': 20, 'password-link': 60 };
+  const limits = { issue: 12, redeem: 120, read: 400, names: 400, write: 1800, live: 120, voting: 6000, 'password-ip': 20, 'password-link': 60 };
 
   function take(key, limit, time) {
     let bucket = buckets.get(key);

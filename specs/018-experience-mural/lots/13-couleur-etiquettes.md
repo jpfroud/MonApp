@@ -94,7 +94,7 @@ Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/b
 
 **Écarts qui restent**
 
-- Le survol d’une réaction (qui a réagi) et d’un état de tâche, cités par la même note de Mural, reste à faire hors de ce lot : `hintAt` dans `src/Canvas.tsx` peut les ajouter à la même bulle.
+- Le survol d’un état de tâche, cité par la même note de Mural, reste à faire hors de ce lot : `hintAt` dans `src/Canvas.tsx` peut l’ajouter à la même bulle. Celui d’une réaction est livré par le lot 08.
 - Renommer ou supprimer reste refusé si plus de 200 post-it la portent, ou si l’un d’eux est verrouillé, lié, transparent ou hors du tableau. Changer sa seule couleur n’a pas cette limite.
 - « Regrouper par étiquette » s’arrête à 8 étiquettes distinctes : un post-it qui en porte plus n’y entre pas.
 - Coller dans un autre tableau emporte les noms, pas les couleurs (zone du lot 16).

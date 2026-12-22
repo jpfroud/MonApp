@@ -84,6 +84,12 @@ export interface BoardView extends Point { zoom: number }
 export interface PresenterNote { text: string | null; version: string | null; frameRevision: number }
 export type ReactionKind = 'approve' | 'love' | 'laugh' | 'surprise' | 'think' | 'celebrate';
 export type StickyReactionCount = { kind: ReactionKind; count: number };
+/** Réaction peinte sous le pointeur ; sa boîte est en coordonnées de la fenêtre. */
+export type StickyReactionHover = StickyReactionCount & {
+  objectId: string;
+  observedRevision: number;
+  box: { x: number; y: number; width: number; height: number };
+};
 export type StickyReactionCounts = ReadonlyMap<string, readonly StickyReactionCount[]>;
 export type StickyReactionCountMessage = { type: 'sticky-reaction-counts-changed' | 'sticky-reaction-counts-retry'; watchId: string }
   | { type: 'sticky-reaction-counts'; watchId: string; notes: { objectId: string; reactions: StickyReactionCount[] }[] };
@@ -391,7 +397,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; pasteChanges?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -489,7 +495,7 @@ export interface TableIndependentCopyReceipt {
 }
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
     canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
@@ -642,6 +648,8 @@ export interface CanvasProps {
   onOpenCommentPin?: (pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) => void;
   stickyReactionCounts?: StickyReactionCounts;
   stickyReactionAction?: { observedRevision: number; activate: (objectId: string, kind: ReactionKind, observedRevision: number) => void };
+  /** Reçoit la réaction survolée, puis `null` quand le pointeur la quitte. */
+  stickyReactionNames?: { observedRevision: number; show: (target: StickyReactionHover | null) => void };
   reportStickyReactionViewport?: (objectIds: readonly string[]) => void;
   noteEditorLabels?: ReadonlyMap<string, string>;
   objects: BoardObject[];
@@ -688,6 +696,8 @@ export interface CanvasProps {
   /** Mode privé : un nouveau post-it reste hors de la scène commune. */
   placePrivateNote?: (note: BoardObject) => boolean;
   selectionToolbar?: ReactNode;
+  /** Petit bouton posé au coin bas droit de la sélection. */
+  selectionCorner?: ReactNode;
   /** La barre met aussi en forme le texte en cours de saisie et reste affichée pendant celle-ci. */
   selectionToolbarEditsText?: boolean;
   /** Poignée de déplacement ; un clic sans glisser confie l’objet au pointeur, s’il s’y prête. */
@@ -727,6 +737,8 @@ export interface CanvasProps {
   onInteractionError?: (message: string) => void;
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;
+  /** Opérations indépendantes d’un même geste : envoyées une à une, annulées ensemble. */
+  onSeparateOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;
   /** Un texte saisi vient d’être accepté : la scène peut le montrer tout de suite. */
   onTextFinished?: () => void;

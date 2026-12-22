@@ -173,6 +173,16 @@
 
 .monapp-canvas__selection-toolbar[data-dimmed] { opacity: .25; pointer-events: none; }
 
+.monapp-canvas__selection-corner {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+}
+
+.monapp-canvas__selection-corner[data-positioned] { visibility: visible; }
+
 .monapp-canvas__selection-toolbar:has(> :is(.selection-formatting--member, .object-bar)) {
   max-width: calc(100% - 16px - var(--selection-toolbar-side-inset, 0px));
 }
