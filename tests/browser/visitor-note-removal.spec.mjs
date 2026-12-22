@@ -175,8 +175,10 @@ async function pointOn(page, note) {
   return { x: bounds.width / 2 + note.x + note.w / 2, y: bounds.height / 2 + note.y + note.h / 2 };
 }
 
+/** Dans la marge du haut : sur le texte d’une note déjà choisie, un clic de plus placerait le curseur. */
 async function select(page, note, modifiers = []) {
-  await canvas(page).click({ position: await pointOn(page, note), modifiers });
+  const { x, y } = await pointOn(page, note);
+  await canvas(page).click({ position: { x, y: y - note.h / 2 + 12 }, modifiers });
 }
 
 async function openMenu(page, note) {
