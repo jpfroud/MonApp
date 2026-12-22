@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { roomRoleLabels, type Organization, type Room, type RoomRole } from '../home/home-data';
 import { ApiError, organizationsPath, request } from '../home/workspace-api';
 import { Dialog } from '../ui';
+import { useHeldAddress } from './admin-place';
 import type { AdminMember } from './AdminMembers';
 import { Feedback, useAction } from './shared';
 
@@ -13,6 +14,7 @@ export function RoomAccessDialog({ member, rooms, roomError, refreshRooms, accou
   refresh: () => void; saved: () => void; close: () => void;
 }) {
   const action = useAction();
+  useHeldAddress(action.busy);
   const [draft, setDraft] = useState<Record<string, RoomRole | ''>>({});
   const access = new Map(member.rooms?.map(room => [room.id, room]));
   const current = (id: string) => access.get(id)?.direct ?? '';
@@ -63,6 +65,7 @@ export function RemoveMemberDialog({ member, organization, accountId, restoreFoc
   member: AdminMember; organization: Organization; accountId: string; restoreFocus: HTMLElement; refresh: () => void; removed: () => void; close: () => void;
 }) {
   const action = useAction();
+  useHeldAddress(action.busy);
   const cancel = useRef<HTMLButtonElement>(null);
   const { active, archived } = member.boards ?? { active: 0, archived: 0 };
   const latest = useRef(refresh);

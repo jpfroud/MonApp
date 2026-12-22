@@ -105,7 +105,7 @@ export function useWorkspaces(accountId: string) {
           if (result.status === 'fulfilled' && Array.isArray(result.value.spaces)) { rooms.set(id, result.value.spaces); return; }
           const failure = result.status === 'rejected' ? result.reason : undefined;
           // Un accès retiré vide la liste ; une panne garde la dernière connue.
-          if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) return;
+          if (failure instanceof ApiError && [401, 403, 404].includes(failure.status)) { rooms.set(id, []); return; }
           rooms.set(id, previous?.rooms.get(id) ?? []);
           errors.set(id, failure instanceof ApiError ? failure.message : 'Certains salons n’ont pas pu être chargés.');
         });
@@ -134,8 +134,11 @@ export function useWorkspaces(accountId: string) {
     refreshRooms();
   }
 
+  /** Salons d’un espace, ou de tous sans espace choisi ; `null` tant qu’ils n’ont pas été lus. */
+  const roomsOf = (organizationId?: string) => !organizationId ? rooms
+    : reading?.rooms.has(organizationId) ? rooms?.filter(room => room.organizationId === organizationId) ?? null : null;
   // Une panne ne concerne que son espace : la page qui n’en montre qu’un lit la sienne.
   const roomError = (organizationId?: string) => (organizationId ? reading?.errors.get(organizationId) : [...reading?.errors.values() ?? []].at(-1)) ?? '';
-  return { organizations, rooms, roomError, refreshRooms, addRoom };
+  return { organizations, rooms, roomsOf, roomError, refreshRooms, addRoom };
 }
 export type Workspaces = ReturnType<typeof useWorkspaces>;
