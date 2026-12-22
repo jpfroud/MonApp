@@ -19,7 +19,7 @@ export default function CommentCard({ comments, members, sheet, objectName }: {
   /** Nom lu avec le titre de la carte. */
   objectName: (id: string) => string | undefined;
 }) {
-  const { card, openThread, closeCard, canComment, canEdit, drafts, setCardElement } = comments;
+  const { card, openThread, closeCard, neighbours, step, canComment, canEdit, drafts, setCardElement } = comments;
   const element = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = card?.kind === 'thread' ? card.id : newComment;
@@ -96,12 +96,19 @@ export default function CommentCard({ comments, members, sheet, objectName }: {
   }
 
   const close = <IconButton icon="close" label="Fermer" onClick={() => closeCard(true)}/>;
+  const rank = neighbours.findIndex(({ root }) => root.id === id) + 1;
   const place = card?.kind === 'new' ? card.place : openThread && commentPlace(openThread.root);
   const object = place && 'objectId' in place && objectName(place.objectId)?.replace(/\s+/gu, ' ').trim().slice(0, 60);
   return <div ref={element} className="comment-card" role="dialog" tabIndex={-1} data-block-canvas-shortcuts data-sheet={sheet ? '' : undefined}
     aria-label={(openThread ? `Fil de ${openThread.root.authorName}` : 'Nouveau commentaire') + (object ? ` sur « ${object} »` : '')} onKeyDown={keyDown}>
     {openThread ? <>
-      <CommentMessages key={id} thread={openThread} comments={comments} card={{ closeButton: close, list }}/>
+      {neighbours.length > 1 && <div className="comment-card__steps">
+        <IconButton icon="chevron" label="Fil précédent" className="comment-card__previous" onClick={() => step(-1)}/>
+        <span role="status">{rank} sur {neighbours.length}<span className="sr-only"> : fil de {openThread.root.authorName}</span></span>
+        <IconButton icon="chevron" label="Fil suivant" onClick={() => step(1)}/>
+        {close}
+      </div>}
+      <CommentMessages key={id} thread={openThread} comments={comments} card={{ closeButton: neighbours.length > 1 ? undefined : close, list }}/>
       {canComment && <CommentForm key={`reply:${id}`} name={id} drafts={drafts} label="Votre réponse" placeholder="Répondre…" members={members} allowBoard={canEdit}
         focus={!touch} send={async draft => { await comments.send({ parentId: id }, draft); }}/>}
     </> : <>

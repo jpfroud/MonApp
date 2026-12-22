@@ -611,6 +611,8 @@ export type CanvasCommentPin = {
   count: number;
   authorName: string;
   color: string;
+  /** Premier message lisible : sa date et son début. */
+  createdAt?: string;
   preview?: string;
   movable: boolean;
 };

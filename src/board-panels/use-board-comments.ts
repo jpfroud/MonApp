@@ -1,13 +1,19 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiRequest, CanvasCommentPin, Comment, CommentPlace, Point } from '../model';
 import type { CommentDraft, CommentDrafts } from './CommentForm';
-import { commentPlace, commentThreads, memberColor, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
+import { commentPlace, commentThreads, memberColor, neighbourThread, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
 import { useCommentFollows } from './use-comment-follows';
 
 /** Nom du brouillon, de la carte et de la pastille du commentaire qui s’écrit sur le canevas. */
 export const newComment = 'new';
 
 type OpenCard = { kind: 'thread'; id: string } | { kind: 'new'; place: CommentPlace };
+
+/** Pastille affichée en ce moment dans la vue. */
+function shownPin(id: string) {
+  const pin = document.querySelector<HTMLElement>(`[data-comment-id="${CSS.escape(id)}"]`);
+  return pin && pin.tabIndex >= 0 && pin.getClientRects().length ? pin : undefined;
+}
 
 export interface BoardCommentsOptions {
   boardId: string;
@@ -77,7 +83,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
       const messages = threadMessages(thread);
       if (root.resolved || !place || !messages.length || !live && root.id !== cardId) return [];
       return [{ id: root.id, place, count: messages.length, authorName: messages[0].authorName, color: memberColor(messages[0].userId),
-        preview: messages[0].text.replace(/\s+/gu, ' ').trim().slice(0, 140), movable: canMove(thread) }];
+        createdAt: messages[0].createdAt, preview: messages[0].text.replace(/\s+/gu, ' ').trim().slice(0, 280), movable: canMove(thread) }];
     });
     if (draftPlace) shown.push({ id: newComment, place: draftPlace, count: 0, authorName: user.name, color: memberColor(user.id), movable: places });
     return shown;
@@ -100,8 +106,8 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   }, [cardElement, notify]);
 
   const focusPin = useCallback((id: string) => {
-    const pin = document.querySelector<HTMLElement>(`[data-comment-id="${CSS.escape(id)}"]`);
-    if (pin && pin.tabIndex >= 0 && pin.getClientRects().length) { pin.focus({ preventScroll: true }); return; }
+    const pin = shownPin(id);
+    if (pin) { pin.focus({ preventScroll: true }); return; }
     pinFocus.current = id;
     focusCanvas();
   }, [focusCanvas]);
@@ -130,6 +136,24 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
     keepDraft();
     setActive(undefined);
     setCard(cardId === id ? null : { kind: 'thread', id });
+  }
+
+  /** Fils voisins de la carte : ceux qui ont une pastille, dans l’ordre du volet. */
+  const neighbours = card?.kind === 'thread' ? threads.filter(({ root }) => root.id === card.id || pins?.some(pin => pin.id === root.id)) : [];
+
+  /** Passe au fil voisin ; la vue ne le rejoint que si sa pastille est hors de l’écran. */
+  function step(direction: 1 | -1) {
+    if (!visible || !live || !allowed() || holdsRevision()) return;
+    let next = neighbourThread(neighbours, cardId ?? undefined, direction);
+    for (let left = neighbours.length; next && left > 1 && next.root.id !== cardId; left--) {
+      const place = commentPlace(next.root);
+      if (shownPin(next.root.id) || place && show(place)) {
+        keepDraft();
+        setCard({ kind: 'thread', id: next.root.id });
+        return;
+      }
+      next = neighbourThread(neighbours, next.root.id, direction);
+    }
   }
 
   /** Un point libre demande un serveur qui l’accepte et un canevas qui le montre. */
@@ -215,7 +239,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   }
 
   return { threads, openThread, card, pins, canvasCard, pinFocus, setCardElement, active, activate, deactivate, drafts, follows, user, canComment, canEdit, places, selectedId,
-    canPlace, canResolve, canMove, open, compose, closeCard, send, sendNew, resolve, move, accept, notify, request, link, viewCenter };
+    canPlace, canResolve, canMove, open, neighbours, step, compose, closeCard, send, sendNew, resolve, move, accept, notify, request, link, viewCenter };
 }
 
 export type BoardComments = ReturnType<typeof useBoardComments>;

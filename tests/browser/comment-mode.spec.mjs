@@ -157,7 +157,7 @@ test('C bref passe au mode commentaire, C tenu trace toujours une liaison, un ob
   await canvas.press('c');
   await expectSelecting(page);
   await page.mouse.click(from.x, from.y);
-  await expect(page.getByRole('toolbar', { name: 'Mise en forme', exact: true })).toBeVisible();
+  await expect(page.locator('.monapp-canvas__selection-toolbar[data-positioned]')).toBeVisible();
   await canvas.press('c');
   await expectSelecting(page);
   // L’icône reste un choix explicite ; Entrée commente alors l’objet sélectionné, et C quitte.

@@ -1,7 +1,8 @@
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent, type Ref, type RefObject } from 'react';
+import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent as ReactPointerEvent, type Ref, type RefObject } from 'react';
 import type { CanvasCommentPin, CommentPlace } from '../model';
 import type { PlacementPointer } from '../use-placement-drag';
 import { Avatar } from '../ui';
+import CommentPreview from './CommentPreview';
 import { commentCardSpot, layoutCommentPins, pointPinSpot, type ScreenBox } from './comment-pin-layout';
 import './comments.css';
 
@@ -9,6 +10,8 @@ const dragDistance = 5;
 /** Au toucher, la pastille se tient un instant avant de se glisser : un balayage ne la déplace pas. */
 const touchHold = 350;
 const edge = 8;
+/** Le temps de traverser une pastille sans la lire, puis de rejoindre son aperçu. */
+const previewDelay = 250;
 
 export interface CommentAim {
   place: CommentPlace;
@@ -74,6 +77,18 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
   armed.current = placing;
   const revealed = useRef<string | undefined>(undefined);
   const cardElement = card?.element;
+  const [previewId, setPreviewId] = useState<string>();
+  const previewTimer = useRef(0);
+  const previewElement = useRef<HTMLDivElement>(null);
+  const restoringFocus = useRef(false);
+  const previewName = useId();
+  const previewed = previewId === card?.id ? undefined : pins.find(pin => pin.id === previewId);
+
+  function preview(id: string | undefined, delay = previewDelay) {
+    window.clearTimeout(previewTimer.current);
+    if (delay) previewTimer.current = window.setTimeout(() => setPreviewId(id), delay);
+    else setPreviewId(id);
+  }
 
   function position(scene: CommentPinScene) {
     const root = layer.current;
@@ -126,7 +141,20 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
       if (focusRequest?.current === id) {
         focusRequest.current = null;
         const active = document.activeElement;
+        restoringFocus.current = true;
         if (!active || active === document.body || active === surface()) button.focus({ preventScroll: true });
+        restoringFocus.current = false;
+      }
+    }
+
+    if (previewElement.current && previewed) {
+      const spot = spots.get(previewed.id);
+      setHidden(previewElement.current, !spot || Boolean(dragged));
+      if (spot) {
+        const { offsetWidth: width, offsetHeight: height } = previewElement.current;
+        const { x, y } = commentCardSpot(spot, size, { width, height }, scene.free);
+        moveTo(previewElement.current, x, y);
+        previewElement.current.dataset.placed = '';
       }
     }
 
@@ -157,7 +185,21 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
 
   useImperativeHandle(ref, () => ({ position }));
 
-  useLayoutEffect(reposition, [pins, card?.id, card?.place, cardElement, placing]);
+  useLayoutEffect(reposition, [pins, card?.id, card?.place, cardElement, placing, previewed]);
+
+  const shown = Boolean(previewed);
+  useEffect(() => {
+    if (!shown) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      preview(undefined, 0);
+    };
+    window.addEventListener('keydown', dismiss, true);
+    return () => window.removeEventListener('keydown', dismiss, true);
+  }, [shown]);
+  useEffect(() => () => window.clearTimeout(previewTimer.current), []);
 
   useEffect(() => {
     if (!cardElement) return;
@@ -211,6 +253,7 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
   }, []);
 
   function pressPin(event: ReactPointerEvent<HTMLButtonElement>, { id, movable }: CanvasCommentPin) {
+    preview(undefined, 0);
     if (event.button !== 0 || !event.isPrimary) return;
     suppressClick.current = false;
     if (!movable || press.current) return;
@@ -239,25 +282,41 @@ export default function CommentPins({ ref, pins, card, focusRequest, placing, su
     if (dropped?.aim) move?.(dropped.id, dropped.aim.place);
   }
 
-  return <div className="canvas-comment-pins" ref={layer}>
+  /** Le clavier rendu à la pastille par sa carte ne rouvre pas l’aperçu de ce qui vient d’être lu. */
+  function focusPin(event: FocusEvent<HTMLButtonElement>, id: string) {
+    if (restoringFocus.current || event.relatedTarget?.closest('.comment-card') || !event.currentTarget.matches(':focus-visible')) return;
+    preview(id, 0);
+  }
+
+  return <><div className="canvas-comment-pins" ref={layer}>
     <div className="comment-drop-target" ref={target} hidden/>
     {pins.map(pin => <Pin key={pin.id} pin={pin} active={pin.id === card?.id} surface={surface} suppressClick={suppressClick} open={open}
-      handlers={{ onPointerDown: event => pressPin(event, pin), onPointerMove: dragPin, onPointerUp: dropPin, onPointerCancel: stop, onLostPointerCapture: stop }}/>)}
-  </div>;
+      describedBy={previewed === pin ? previewName : undefined} onFocus={event => focusPin(event, pin.id)} onBlur={() => preview(undefined, 0)}
+      handlers={{ onPointerDown: event => pressPin(event, pin), onPointerMove: dragPin, onPointerUp: dropPin, onPointerCancel: stop, onLostPointerCapture: stop,
+        onPointerEnter: event => { if (event.pointerType !== 'touch' && !event.buttons && pin.id !== 'new') preview(pin.id); },
+        onPointerLeave: event => { if (event.pointerType !== 'touch') preview(undefined); } }}/>)}
+  </div>
+  {previewed && <CommentPreview key={previewed.id} ref={previewElement} id={previewName} pin={previewed}
+    onPointerEnter={() => window.clearTimeout(previewTimer.current)} onPointerLeave={() => preview(undefined)}
+    onClick={() => { preview(undefined, 0); open?.(previewed.id); }}/>}</>;
 }
 
 type PinHandler = (event: ReactPointerEvent<HTMLButtonElement>) => void;
 
-function Pin({ pin, active, surface, suppressClick, open, handlers }: {
+function Pin({ pin, active, surface, suppressClick, open, describedBy, onFocus, onBlur, handlers }: {
   pin: CanvasCommentPin;
   active: boolean;
   surface: () => HTMLElement | null;
   suppressClick: RefObject<boolean>;
   open?: (id: string) => void;
-  handlers: Record<'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel' | 'onLostPointerCapture', PinHandler>;
+  /** Aperçu affiché à côté de la pastille. */
+  describedBy?: string;
+  onFocus: (event: FocusEvent<HTMLButtonElement>) => void;
+  onBlur: () => void;
+  handlers: Record<'onPointerDown' | 'onPointerMove' | 'onPointerUp' | 'onPointerCancel' | 'onLostPointerCapture' | 'onPointerEnter' | 'onPointerLeave', PinHandler>;
 }) {
   const button = useRef<HTMLButtonElement>(null);
-  const { id, place, count, authorName, color, preview, movable } = pin;
+  const { id, place, count, authorName, color, movable } = pin;
 
   useLayoutEffect(() => {
     const element = button.current;
@@ -267,7 +326,7 @@ function Pin({ pin, active, surface, suppressClick, open, handlers }: {
   return <button ref={button} type="button" className="comment-pin" hidden tabIndex={-1} aria-label={pinName(pin)} data-name={pinName(pin)}
     aria-haspopup={id === 'new' ? undefined : 'dialog'} aria-expanded={id === 'new' ? undefined : active}
     data-testid="canvas-comment-pin" data-comment-id={id} data-object-id={'objectId' in place ? place.objectId : undefined}
-    data-active={active || undefined} data-movable={movable || undefined} title={preview ? `${authorName} · ${preview}` : undefined}
+    data-active={active || undefined} data-movable={movable || undefined} aria-describedby={describedBy} onFocus={onFocus} onBlur={onBlur}
     onContextMenu={event => event.preventDefault()} {...handlers}
     // Déplacer la bulle en cours n’interrompt pas la saisie.
     onMouseDown={id === 'new' ? event => event.preventDefault() : undefined}

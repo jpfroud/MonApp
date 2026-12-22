@@ -32,7 +32,8 @@ export default function CommentForm({ name, drafts, label, placeholder, members,
 
   useEffect(() => {
     const element = focus && field();
-    if (!element) return;
+    // Les flèches de la carte gardent le clavier d’un fil au suivant.
+    if (!element || element.closest('.comment-card')?.querySelector('.comment-card__steps')?.contains(document.activeElement)) return;
     element.focus({ preventScroll: true });
     element.setSelectionRange(element.value.length, element.value.length);
   }, [focus]);
