@@ -31,14 +31,16 @@ Le serveur diffuse le registre (`board-tags`) avant l’opération. Drapeau `boa
 | Cas | Effet |
 |---|---|
 | Ancien onglet, nouveau serveur | message et champ inconnus ignorés, aspect d’avant. Un nom changé depuis cet onglet est sans couleur ; l’ancien reste dans la liste |
-| Nouvel onglet, ancien serveur | sans drapeau, pas de choix de couleur, 8 étiquettes par post-it. Une couleur encore en attente est refusée avec un message |
+| Nouvel onglet, ancien serveur | sans drapeau, pas de choix de couleur, 8 étiquettes par post-it. Poser un nom seul, retirer une étiquette et annuler une pose passent. Une couleur jamais envoyée est refusée avec un message |
+| Modification envoyée, sans réponse, puis ancien serveur | renvoyée. Reconnue si elle était enregistrée ; sinon le nom est enregistré sans sa couleur |
+| Étiquette posée sans connexion | gardée dans le brouillon avec sa couleur, puis enregistrée. L’onglet précédent relit ce brouillon sans la couleur. Au-delà de 8 étiquettes sur le post-it, elle n’est gardée que tant que l’onglet reste ouvert |
 | Retour arrière | registre ignoré et intact, couleurs retrouvées à la remise à niveau, sauf pour un nom changé entre-temps |
 | Opération enregistrée puis renvoyée à l’ancienne version | reconnue, jamais annoncée comme refusée |
 | Copie de tableau faite par l’ancienne version | sans couleurs, original intact |
 | Archive d’un tableau dont la liste n’est pas vide, importée par l’ancienne version | refus clair ; les autres archives sont inchangées |
-| Post-it de 9 à 20 étiquettes sous l’ancienne version | affiché, déplacé et copié avec son tableau, rien d’effacé. Refusés jusqu’à la remise à niveau : changer ses étiquettes, le couper, le supprimer avec d’autres, importer son archive, publier une version qui le montre |
+| Post-it de 9 à 20 étiquettes sous l’ancienne version | affiché, déplacé et copié avec son tableau. **Le supprimer est accepté, mais ni l’annulation ni « Récupérer » ne le rendent**, et sa copie de récupération expire après 30 minutes : contrôle et consigne dans le [guide d’exploitation](../../../docs/operations/runbook.md#retour-avec-des-post-it-de-plus-de-8-étiquettes). Refusés sans rien effacer : changer ses étiquettes, le dupliquer, le coller, le couper, importer l’archive de son tableau, publier une version qui le montre, afficher une zone déjà publiée qui le contient |
 
-**Copies.** Dupliquer un tableau et restaurer une version recopient le registre courant. L’archive native reçoit une clé facultative `stickyTags`. Les versions affichent les couleurs actuelles. Un visiteur ou une intégration ne reçoit que les couleurs des étiquettes de ses post-it visibles. Les sauvegardes copient la base entière. Une copie liée ne reprend pas les étiquettes, comme avant.
+**Copies.** Dupliquer un tableau et restaurer une version recopient le registre courant. L’archive native reçoit une clé facultative `stickyTags`. Les versions affichent les couleurs actuelles. Un visiteur ou une version publiée ne reçoit que les couleurs des étiquettes de ses post-it visibles. Les sauvegardes copient la base entière. Une copie liée ne reprend pas les étiquettes, comme avant.
 
 **Écran.** Icône, nom, pastille de couleur, +, dans l’ordre de Mural ; palette commune ; la liste et le post-it montrent la même puce, encre noire ou blanche selon le contraste. Sans couleur, aspect actuel.
 
@@ -48,7 +50,15 @@ Le serveur diffuse le registre (`board-tags`) avant l’opération. Drapeau `boa
 
 ## Résultat
 
-En cours.
+Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/board-tags.mjs`, `src/board-tags.ts`, `src/sticky-tag-badge.ts`, `src/object-bar/TagPicker.tsx` ; branchements dans `src/App.tsx` (`changeStickyTags`, `changeBoardTag`, `projectedBoardTags`).
+
+- **Créer** : icône d’étiquette de la barre du post-it, puis icône, nom, pastille de couleur, « + » ou Entrée. La pastille ouvre la palette commune, avec « Sans couleur ».
+- **Changer** : ⋮ › Modifier, puis l’icône, le nom ou la couleur, puis Enregistrer. Tous les post-it et tous les participants suivent aussitôt. Une seule annulation rend l’état d’avant.
+- **Retirer** d’un post-it : cliquer l’étiquette, « − » sous la souris. Elle reste proposée. **Supprimer** : ⋮ › Supprimer, puis confirmer.
+- **Voir** : la même puce de couleur sur le post-it, dans la liste, l’accueil, les versions et leur publication sur un site, le prototype, la consultation d’un diagramme, chez un visiteur, et dans les exports PNG, SVG, PDF et PowerPoint en images. L’archive et la copie d’un tableau gardent les couleurs.
+- **Limites de Mural atteintes ensemble** : 20 étiquettes par post-it, 25 caractères, 200 par tableau.
+
+@@CONTROLES@@
 
 ## Décisions prises en autonomie
 
@@ -60,10 +70,10 @@ En cours.
 4. **Une étiquette retirée de tous les post-it reste proposée**, comme dans Mural. Avant, elle disparaissait. Son nom suit donc les copies et l’archive du tableau, et ses membres le lisent dans la liste, jusqu’à « Supprimer ». Revenir en arrière : ne plus l’inscrire au retrait (`registersTag`).
 5. **Sans couleur au départ, et « Sans couleur » dans la palette.** Mural ne documente pas sa couleur par défaut. Raison : les étiquettes existantes et nouvelles se ressemblent tant que personne ne choisit. Revenir en arrière : une couleur initiale dans `TagPicker`.
 6. **Palette commune de Canevif et couleurs personnelles.** Mural ne documente pas la sienne. Raison : la fiche demande la palette commune.
-7. **Puces à la largeur du nom sur le post-it, puis « +N ».** Mural ne documente ni l’affichage de plusieurs étiquettes ni le débordement. Le bandeau garde sa hauteur : aucun texte ne bouge. Un post-it sans étiquette en couleur garde exactement son aspect.
+7. **Puces à la largeur du nom sur le post-it, puis « +N ».** Mural ne documente ni l’affichage de plusieurs étiquettes ni le débordement. Le bandeau garde sa hauteur : aucun texte ne bouge. Un trait léger détache une puce de la couleur de son post-it. De loin, la puce garde sa couleur sans son nom. Un post-it sans étiquette en couleur garde exactement son aspect.
 8. **Encre noire ou blanche, calculée.** Autre option : une encre choisie à la main. Raison : contraste d’au moins 4,5 sur toute couleur, personnelle comprise.
-9. **Les trois limites de Mural à la fois** : 25 caractères, 20 par post-it, 200 par tableau. Aucun nom existant n’est coupé ; un nom plus long reste modifiable à sa longueur. Contrepartie : la dernière ligne du tableau de compatibilité. Revenir en arrière : `historicalNoteTagLimit` partout, sans donnée à changer.
-10. **Mode privé.** Une étiquette s’y pose encore, sans couleur et sans entrer dans la liste ; la liste ne change qu’après. Raison : rien n’y révèle ce que quelqu’un prépare. Annuler une création d’avant la manche attend sa fin.
+9. **Les trois limites de Mural à la fois** : 25 caractères, 20 par post-it, 200 par tableau. Aucun nom existant n’est coupé ; un nom plus long reste modifiable à sa longueur. Autre option : en rester à 8 par post-it pour une livraison, puis passer à 20 une fois l’ancienne version hors service. Contrepartie de ce choix : la dernière ligne du tableau de compatibilité, à peser avant un retour arrière. Revenir en arrière : `historicalNoteTagLimit` partout, sans donnée à changer.
+10. **Mode privé.** La liste d’étiquettes n’y est pas proposée, comme dans Mural. Les propriétés d’un post-it commun acceptent encore un nom, comme avant, sans l’ajouter à la liste du tableau : rien n’y révèle ce que quelqu’un prépare. Annuler une création d’avant la manche attend sa fin.
 11. **Présentation partagée et sous-groupes.** Poser une étiquette reste possible ; changer un nom porté par plusieurs post-it reste refusé, comme tout réglage groupé.
 12. **Réunir deux étiquettes** : celle qui existait garde son nom et sa couleur, sauf si une autre couleur vient d’être choisie dans le formulaire.
 13. **Menu ⋮ « Modifier » ou « Supprimer »**, comme dans Mural ; le lot 03 ouvrait tout de suite le formulaire. Sous la souris, un « − » remplace la coche d’une étiquette posée.
@@ -75,4 +85,7 @@ En cours.
 - Coller dans un autre tableau emporte les noms, pas les couleurs (zone du lot 16).
 - Une version d’avant un changement de nom montre l’ancien nom sans couleur.
 - Chez un visiteur contributeur, la liste à choisir reste en texte, sans couleur (zone du lot 11).
+- L’intégration d’un tableau en direct, désactivée par défaut, ne montre aucune étiquette, comme avant.
+- Dans la barre du post-it, le champ se vide dès Entrée et un refus rend le nom saisi. Dans ses propriétés, il attend encore la réponse, comme avant.
+- Le PowerPoint modifiable et les exports de texte n’ont pas de puces : le premier n’a jamais porté les étiquettes, les autres donnent leur nom.
 - La page d’aide de Mural ne dit rien de la palette, de la couleur par défaut ni de l’affichage de plusieurs étiquettes : à comparer par le propriétaire avec un vrai mural.
