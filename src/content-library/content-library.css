@@ -30,3 +30,9 @@
   .library-tile__more { right: -6px; bottom: -11px; width: 44px; height: 44px; }
   .library-tile__name { min-height: 2.7em; padding-inline-end: 38px; }
 }
+
+/* Une attente dure plus qu’un message : elle laisse libre la barre du vote, où se trouve de quoi revenir au tableau, et les barres du bas. */
+.board-app:has(.voting-bar) .placement-wait { top: auto; bottom: 76px; }
+@media (max-width: 839px) {
+  .board-app:has(.voting-bar) .placement-wait { bottom: calc(126px + env(safe-area-inset-bottom, 0px)); }
+}
