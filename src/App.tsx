@@ -181,7 +181,7 @@ import BoardTile from './home/BoardTile';
 import { clearBoardPreviews } from './home/board-previews';
 import { clearContentLibrary, libraryMessage, readLibraryScene } from './content-library/library-data';
 import LibraryPanel, { type LibraryChoice } from './content-library/LibraryPanel';
-import { captureScene, copyLibraryScene, librarySelection, suggestedName } from './content-library/library-scene';
+import { captureScene, copyLibraryScene, librarySelection, restoredDefaults, suggestedName } from './content-library/library-scene';
 import SaveToLibrary from './content-library/SaveToLibrary';
 import { useScenePlacement, type PlacedScene } from './content-library/use-scene-placement';
 import ContentResults, { type SearchResult } from './home/ContentResults';
@@ -3818,6 +3818,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const noteClusterPreviewBinding = useRef<{ requestId: string; draftScope: string; endpoint: NoteClusterEndpoint }>(undefined);
   const noteClusterWriting = useRef(false);
   const gridAreaWriting = useRef(false);
+  const scenePlacementWriting = useRef(false);
   const gridCutWriting = useRef(false);
   const [gridAreaBusy, setGridAreaBusy] = useState(false);
   const [gridAreaPreview, setGridAreaPreview] = useState<{ draftScope: string; changes: GridAreaPreview; revision?: number }>();
@@ -4633,7 +4634,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const hasRichTextWork = useCallback(() => cellDraftDirty.current || richTextDraftDirty.current || richCellDraftDirty.current
     || Boolean(sync.richTextWrite || sync.richCellWrite), [sync]);
   const hasLocalWork = useCallback(() => !sync.terminal && (sync.pending.size > 0 || fileJobs.current > 0 ||
-    noteClusterWriting.current || gridAreaWriting.current || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
+    noteClusterWriting.current || gridAreaWriting.current || scenePlacementWriting.current || hasPrivateWork() || hasConnectorStepWork() || hasPresenterDraft() || hasRichTextWork()),
     [hasConnectorStepWork, hasPresenterDraft, hasPrivateWork, hasRichTextWork, sync]);
   const canLeave = useCallback(() => {
     if (!hasLocalWork()) return true;
@@ -4655,7 +4656,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   useEffect(() => {
     const unregister = registerLeaveGuard(canLeave);
     function beforeUnload(event: BeforeUnloadEvent) {
-      if (sync.terminal || (!hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !gridAreaWriting.current
+      if (sync.terminal || (!hasPrivateWork() && !hasConnectorStepWork() && !hasPresenterDraft() && !hasRichTextWork() && !fileJobs.current && !gridAreaWriting.current && !scenePlacementWriting.current
         && [...sync.pending.keys()].every(id => sync.draftStatus.get(id) === 'saved'))) return;
       event.preventDefault();
       event.returnValue = true;
@@ -5890,6 +5891,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             setWorkshopTimer(workshopLiveDeadline(data.workshopTimer));
             receiveWorkshopTools(data.workshopTools, true);
             state.contentLibrary = data.contentLibrary === true;
+            if (!state.contentLibrary) {
+              setUndoHistory(entries => entries.filter(entry => !entry.scenePlacement));
+              setRedoHistory(entries => entries.filter(entry => !entry.scenePlacement));
+            }
             state.workshopShapeCopy = data.workshopShapeCopy === true;
             state.workshopShapeBatch = data.workshopShapeBatch === true;
             state.workshopShapeBatchMixed = data.workshopShapeBatchMixed === true;
@@ -8778,9 +8783,11 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const scenePlacementScope = () => canEdit && sync.ready && sync.writeAllowed && !sync.terminal && !replication.current.revoked
     && !replication.current.renewingSession && checkOrganizationProof.current() && !logoutPending.current && !cursorChatPrivate.current
     && !breakoutNavigation.current ? sync.draftScope ?? null : null;
-  const { progress: scenePlacementProgress, resume: resumeScenePlacement, place: placeScene, undo: undoScenePlacement, redo: redoScenePlacement } = useScenePlacement({
-    boardId: initialBoard.id, accountId: user.id, live: status === 'live', scope: scenePlacementScope, clock: sync, setUndoHistory, setRedoHistory, notify: setNotice,
+  const { progress: scenePlacementProgress, resume: resumeScenePlacement, abandon: abandonScenePlacement, place: placeScene, undo: undoScenePlacement, redo: redoScenePlacement } = useScenePlacement({
+    boardId: initialBoard.id, accountId: user.id, scope: scenePlacementScope, writing: scenePlacementWriting, clock: sync, setUndoHistory, setRedoHistory, notify: setNotice,
+    access: accessLost || !editorRole ? 'revoked' : privateRoundActive ? 'private' : status === 'live' && canEdit ? 'ready' : 'offline',
     settled: ids => Promise.all(ids.map(id => objectSettled(sync, id))),
+    restored: objects => restoredDefaults(objects, id => getProjectedObject(sync, id), (object, field) => undoneValue(object, field, background)),
     record: (scenePlacement, order, afterRevision): HistoryEntry => ({ order, afterRevision, undo: [], redo: [], atomic: false, scenePlacement }),
     selection: () => selectionContext.current,
     placed: ({ scene, draftScope }, revision, selection) => setPlacedShapeCopy({ objectIds: scene.objects.map(({ id }) => id), revision,
@@ -17455,8 +17462,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           if (shapeCopyAttempt.current === confirmCopy && selectionReplicationAccess()) void sendWorkshopCopy(confirmCopy);
         }}>{'items' in confirmCopy.input && confirmCopy.input.paste ? 'Confirmer le collage' : 'Confirmer la duplication'}</button>}
     </div> : scenePlacementProgress ? <div className="toast">
-      <span role="status">{notice || scenePlacementProgress.message}</span>
-      {scenePlacementProgress.waiting && <button type="button" className="button button-secondary" onClick={resumeScenePlacement}>Réessayer</button>}
+      <span role="status">{scenePlacementProgress.message}{notice && ` ${notice}`}</span>
+      {scenePlacementProgress.retry && <button type="button" className="button button-secondary" onClick={resumeScenePlacement}>Réessayer</button>}
+      {scenePlacementProgress.waiting && <button type="button" className="button button-secondary" onClick={abandonScenePlacement}>Abandonner</button>}
     </div> : librarySaved && !notice ? <div className="toast">
       <span role="status">« {librarySaved} » est dans votre bibliothèque.</span>
       {toolPanelsAvailable && <button type="button" className="button button-secondary" onClick={() => {

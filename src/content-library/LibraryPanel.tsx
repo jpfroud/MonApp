@@ -91,6 +91,8 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
   const [attempt, setAttempt] = useState(0);
   const [query, setQuery] = useState('');
   const [drawings, setDrawings] = useState<ReadonlyMap<string, LibraryDrawing>>(new Map());
+  /** Contenu choisi avant d’être lu. */
+  const [reading, setReading] = useState<string>();
   const [menu, setMenu] = useState<{ item: LibraryItem; anchor: HTMLButtonElement }>();
   const [dialog, setDialog] = useState<{ kind: 'rename' | 'remove'; item: LibraryItem }>();
   const [announcement, setAnnouncement] = useState('');
@@ -148,7 +150,9 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
   async function placeOnceRead(item: LibraryItem) {
     const { signal } = lifetime.current!;
     clicked.current = item.id;
+    setReading(item.id);
     setProblem('');
+    setAnnouncement('');
     try {
       const drawing = await drawLibraryItem(accountId, item);
       if (!signal.aborted && clicked.current === item.id) pose.current({ ...item, ...drawing }, undefined, true);
@@ -157,6 +161,7 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
       if (isGone(failure)) gone(item.id);
       setProblem(libraryMessage(failure));
     }
+    if (!signal.aborted && clicked.current === item.id) setReading(undefined);
   }
 
   async function rename(item: LibraryItem, name: string) {
@@ -186,14 +191,17 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
   const margin = preview ? preview.choice.margin * preview.width / preview.choice.w : 0;
   return <><ToolPanel id="library-panel" title="Bibliothèque de contenu" className="library-panel" close={close}
     hint={items?.length ? 'Cliquez sur un contenu pour le poser, ou glissez-le sur le tableau.' : undefined}>
-    {Boolean(items?.length) && <PanelSearch ref={search} label="Rechercher dans la bibliothèque" placeholder="Nom du contenu" value={query} change={setQuery} onKeyDown={event => {
+    {Boolean(items?.length) && <PanelSearch ref={search} label="Rechercher dans la bibliothèque" placeholder="Nom du contenu" value={query} change={value => { setQuery(value); setAnnouncement(''); }} onKeyDown={event => {
       if (event.key !== 'ArrowDown' || !found.length) return;
       event.preventDefault();
       focusTile();
     }}/>}
     <div className="tool-panel__body">
       {error && <div className="library-panel__error" role="alert"><p>{error}</p>
-        <button type="button" className="button button-secondary" onClick={() => setAttempt(value => value + 1)}>Réessayer</button></div>}
+        <button type="button" className="button button-secondary" onClick={() => {
+          setAttempt(value => value + 1);
+          focusTile();
+        }}>Réessayer</button></div>}
       {problem && <p className="library-panel__problem" role="alert">{problem}</p>}
       {!items && !error && <p className="tool-panel__empty" role="status">Chargement…</p>}
       {items && !items.length && <div className="library-panel__welcome">
@@ -206,7 +214,7 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
       <ul ref={grid} className="library-panel__grid" aria-label="Contenus enregistrés" hidden={!found.length}
         onKeyDown={event => navigateChoiceGrid(event, '[data-library-item]')}>
         {found.map(item => <li key={item.id} className="library-tile">
-          <button type="button" className="library-tile__choice" data-library-item={item.id} title={item.name}
+          <button type="button" className="library-tile__choice" data-library-item={item.id} title={item.name} aria-busy={reading === item.id || undefined}
             aria-label={`${item.name}, ${item.objects === 1 ? '1 objet' : `${item.objects} objets`}`} {...pointer(item)}>
             <Drawing accountId={accountId} item={item} loaded={drawing => setDrawings(current => new Map(current).set(item.id, drawing))}/>
             <span className="library-tile__name">{item.name}</span>
@@ -222,7 +230,7 @@ export default function LibraryPanel({ accountId, place, surface, close }: {
       {restricted > 0 && <p className="library-panel__note">{restricted === 1 ? 'Un contenu vient d’une organisation qui demande de vous identifier de nouveau.'
         : `${restricted} contenus viennent d’une organisation qui demande de vous identifier de nouveau.`}</p>}
     </div>
-    <span className="sr-only" role="status">{announcement || (query && items ? found.length === 1 ? '1 résultat' : `${found.length} résultats` : '')}</span>
+    <span className="sr-only" role="status">{reading ? 'Lecture du contenu…' : announcement || (query && items ? found.length === 1 ? '1 résultat' : `${found.length} résultats` : '')}</span>
     {menu && <BoardContextMenu anchor={menu.anchor} align="start" downward label={`Actions pour ${menu.item.name}`} close={restoreFocus => {
       setMenu(undefined);
       if (restoreFocus) menu.anchor.focus({ preventScroll: true });

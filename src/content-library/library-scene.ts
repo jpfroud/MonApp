@@ -101,28 +101,45 @@ export async function captureScene(read: () => BoardObject[], board: {
   throw new Error('Ce contenu change encore. Réessayez dans un instant.');
 }
 
-/** Copie prête à poser autour d’un point : nouveaux identifiants, même disposition, mêmes colonnes. */
-export function copyLibraryScene(scene: LibraryScene, center: Point, { above, restoreExternalFrameParents }: {
+type CopyPlacement = {
   /** Objets déjà présents, sous lesquels la copie ne doit pas disparaître. */
   above?: readonly BoardObject[]; restoreExternalFrameParents?: boolean;
-} = {}): LibraryScene {
+};
+
+function copyWithIds(scene: LibraryScene, center: Point, { above, restoreExternalFrameParents }: CopyPlacement = {}): { scene: LibraryScene; copies: ReadonlyMap<string, string> } {
   const { scene: copy, ids } = copySceneWithIds({ objects: scene.objects, textFormats: scene.textFormats ?? [], ...(scene.gridAreas?.length && { gridAreas: scene.gridAreas }) },
     center, { shapeLabels: true, restoreExternalFrameParents });
   const top = above?.reduce((highest, { layer = 0 }) => Math.max(highest, layer), 0) ?? -Infinity;
   const rise = Math.max(0, top - copy.objects.reduce((lowest, { layer = 0 }) => Math.min(lowest, layer), Infinity));
   const follow = <Entry extends { objectId: string }>(entries: Entry[] | undefined) =>
     entries?.map(entry => ({ ...entry, objectId: ids.get(entry.objectId)! }));
-  return { ...copy, ...(rise && { objects: copy.objects.map(object => ({ ...object, layer: (object.layer ?? 0) + rise })) }),
+  return { copies: ids, scene: { ...copy, ...(rise && { objects: copy.objects.map(object => ({ ...object, layer: (object.layer ?? 0) + rise })) }),
     tableFields: follow(scene.tableFields), tableFormulas: follow(scene.tableFormulas),
     tableRowLayouts: follow(scene.tableRowLayouts), tableTextFormats: follow(scene.tableTextFormats),
-    textBackgrounds: follow(scene.textBackgrounds), stickyTags: scene.stickyTags };
+    textBackgrounds: follow(scene.textBackgrounds), stickyTags: scene.stickyTags } };
 }
+
+/** Copie prête à poser autour d’un point : nouveaux identifiants, même disposition, mêmes colonnes. */
+export const copyLibraryScene = (scene: LibraryScene, center: Point, placement?: CopyPlacement) => copyWithIds(scene, center, placement).scene;
 
 /**
  * Rétablir reprend les mêmes identifiants : les gestes suivants de l’historique les désignent encore. Une dépendance ou un
- * double de carte ne naît qu’une fois sous le sien ; le contenu entier en reçoit alors de nouveaux.
+ * double de carte ne naît qu’une fois sous le sien ; le contenu entier en reçoit alors de nouveaux, rendus dans `copies`.
  */
-export function repeatedLibraryScene(scene: LibraryScene): LibraryScene {
-  if (!scene.objects.some(object => object.cardDependency || object.cardMirrorOf)) return scene;
-  return copyLibraryScene(scene, clipboardSelectionCenter(scene.objects), { restoreExternalFrameParents: true });
+export function repeatedLibraryScene(scene: LibraryScene): { scene: LibraryScene; copies?: ReadonlyMap<string, string> } {
+  if (!scene.objects.some(object => object.cardDependency || object.cardMirrorOf)) return { scene };
+  return copyWithIds(scene, clipboardSelectionCenter(scene.objects), { restoreExternalFrameParents: true });
+}
+
+/**
+ * Réglages absents à la pose, dont la valeur est celle qu’un geste annulé laisse en clair : couche 0, couleur par défaut…
+ * Le serveur ne connaît pas ces valeurs ; il vérifie seulement que le tableau les porte encore avant de retirer le contenu.
+ */
+export function restoredDefaults(placed: readonly BoardObject[], current: (id: string) => BoardObject | undefined,
+  undone: (object: BoardObject, field: string) => unknown) {
+  return placed.flatMap(object => {
+    const fields = Object.entries(current(object.id) ?? {}).filter(([field, value]) => value != null && value !== false
+      && object[field as keyof BoardObject] === undefined && JSON.stringify(value) === JSON.stringify(undone(object, field)));
+    return fields.length ? [{ objectId: object.id, fields: Object.fromEntries(fields) }] : [];
+  });
 }

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { attachNativeGridAreas } from '../../server/board-native-grid-areas.mjs';
 import { portableScene } from '../../server/portable-scene.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { captureScene, copyLibraryScene, librarySceneLimits, librarySelection, repeatedLibraryScene, sceneBounds, suggestedName } from '../../src/content-library/library-scene.ts';
+import { captureScene, copyLibraryScene, librarySceneLimits, librarySelection, repeatedLibraryScene, restoredDefaults, sceneBounds, suggestedName } from '../../src/content-library/library-scene.ts';
 import { fullContent, picture } from './portable-content.mjs';
 
 const make = (type, more) => ({ id: randomUUID(), type, x: 0, y: 0, w: 160, h: 160, ...more });
@@ -136,13 +136,31 @@ test('rétablir garde les identifiants, sauf si une carte liée l’interdit', (
   const zone = randomUUID();
   const note = make('sticky', { frameParentId: zone });
   const simple = { objects: [note], textFormats: [] };
-  assert.equal(repeatedLibraryScene(simple), simple);
+  assert.deepEqual(repeatedLibraryScene(simple), { scene: simple });
+  assert.equal(repeatedLibraryScene(simple).scene, simple);
   const source = make('card', { text: 'Cadrer', cardStatus: 'todo' });
   const linked = { objects: [note, source, make('card', { x: 300, cardMirrorOf: source.id })], textFormats: [] };
-  const again = repeatedLibraryScene(linked);
+  const { scene: again, copies } = repeatedLibraryScene(linked);
   assert.ok(again.objects.every(({ id }) => !byId(linked.objects).has(id)));
   assert.equal(again.objects.find(({ type }) => type === 'sticky').frameParentId, zone);
   assert.deepEqual(sceneBounds(again.objects), sceneBounds(linked.objects));
+  // Chaque original désigne sa copie, pour que les gestes suivants de l’historique la visent.
+  const twin = again.objects.find(({ cardMirrorOf }) => cardMirrorOf);
+  assert.equal(copies.get(source.id), twin.cardMirrorOf);
+  assert.deepEqual([...copies.keys()].sort(), linked.objects.map(({ id }) => id).sort());
+  assert.deepEqual([...copies.values()].sort(), again.objects.map(({ id }) => id).sort());
+});
+
+test('seules les valeurs laissées par un geste annulé sont déclarées au serveur', () => {
+  const [plain, styled, gone] = [make('sticky'), make('sticky', { opacity: 0.5 }), make('sticky')];
+  const current = new Map([
+    [plain.id, { ...plain, layer: 0, opacity: 1, textColor: '#123456', locked: false, linkUrl: null, tags: [] }],
+    [styled.id, { ...styled, opacity: 1, layer: 4 }],
+  ]);
+  const defaults = { layer: 0, opacity: 1, textColor: '#29263d', tags: [] };
+  assert.deepEqual(restoredDefaults([plain, styled, gone], id => current.get(id), (_object, field) => defaults[field]),
+    [{ objectId: plain.id, fields: { layer: 0, opacity: 1, tags: [] } }]);
+  assert.deepEqual(restoredDefaults([plain], () => plain, () => 0), []);
 });
 
 test('l’enregistrement attend un contenu confirmé et refuse ce qui ne tiendrait pas', async () => {
