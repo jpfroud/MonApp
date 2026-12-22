@@ -92,7 +92,7 @@ for (const width of [390, 1280]) {
       await member.goto('/');
       await actions(member, updatedName).press('Enter');
       await expect(menu(member, updatedName).getByRole('menuitem')).toHaveText(['Ouvrir dans un onglet', 'Ajouter aux favoris', 'Partager',
-        'Copier le lien du tableau', 'Informations']);
+        'Copier le lien du tableau', 'Informations', 'Quitter le tableau']);
       const revoke = await page.request.delete(`/api/boards/${boardId}/share?email=${encodeURIComponent(email)}`,
         { headers: { 'X-MonApp-Account': user.id } });
       expect(revoke.status()).toBe(200);

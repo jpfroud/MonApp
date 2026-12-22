@@ -18,6 +18,7 @@ export const auditLabels: Record<string, string> = {
   'organization.classification.automation_disabled': 'Classification automatique désactivée',
   'board.classification.automatic_changed': 'Niveau du tableau ajusté automatiquement',
   'board.synced_copy.created': 'Copie liée ajoutée',
+  'board.content_saved': 'Contenu gardé dans une bibliothèque personnelle',
   'space.created': 'Salon privé créé',
   'space.classification.default_changed': 'Défaut de classification du salon modifié',
   'space.member.role_changed': 'Accès au salon modifié',
@@ -43,4 +44,7 @@ export const auditLabels: Record<string, string> = {
   'board.invite.created': 'Invitation au tableau créée',
   'board.invite.redeemed': 'Invitation au tableau utilisée',
   'board.member.role_changed': 'Accès au tableau modifié',
+  'board.facilitator.added': 'Animateur désigné',
+  'board.facilitator.removed': 'Animateur retiré',
+  'board.voting.deleted': 'Vote du tableau supprimé',
 };

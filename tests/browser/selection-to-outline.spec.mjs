@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseOutlineAction, contextCommand, grantByApi, openOutlineActions, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, contextCommand, facilitateByApi, grantByApi, openOutlineActions, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const add = 'Ajouter au plan de présentation';
 const create = 'Créer une zone autour de la sélection';
@@ -69,7 +69,7 @@ async function fixture(page, peer, role = 'viewer') {
   expect(saved.status()).toBe(200);
   if (peer) await load(peer, id);
   await load(page, id);
-  return { path, outlinePath, scene, plan, before, order, summary, note, paragraph, frame };
+  return { id, path, outlinePath, scene, plan, before, order, summary, note, paragraph, frame };
 }
 
 async function openPlan(page) {
@@ -260,10 +260,11 @@ test('une suppression pendant l’appui ne transforme pas le regroupement en ajo
   } finally { await peer.close(); }
 });
 
-test('le plan réordonné par un autre éditeur rend l’aperçu caduc sans rattachement partiel', async ({ page, browser, baseURL }) => {
+test('le plan réordonné par un animateur rend l’aperçu caduc sans rattachement partiel', async ({ page, browser, baseURL }) => {
   const peer = await browser.newPage({ baseURL });
   try {
-    const { scene, plan, before, note, summary, frame } = await fixture(page, peer, 'editor');
+    const { id, scene, plan, before, note, summary, frame } = await fixture(page, peer, 'editor');
+    await facilitateByApi(page, id, peer);
     const form = await previewAll(page);
     const panel = await openPlan(peer);
     await chooseOutlineAction(panel, note.text, 'Monter');

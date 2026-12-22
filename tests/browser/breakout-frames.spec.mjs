@@ -1,15 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, openBoardSearch, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, grantByApi, openBoardSearch, openFacilitation, openWorkshopEntry, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const groupsLabel = 'Groupes d’atelier';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 async function expectNoGroups(view) {
-  await button(view, 'Animer').click();
-  const menu = view.getByRole('menu', { name: 'Animer', exact: true });
-  await expect(menu.getByRole('menuitem', { name: 'Minuteur', exact: true })).toBeVisible();
-  await expect(menu.getByRole('menuitem', { name: groupsLabel, exact: true })).toHaveCount(0);
-  await menu.press('Escape');
+  await expect(button(view, 'Animer')).toHaveCount(0);
+  const menu = await showBoardOptionsGroup(view, 'Atelier');
+  await expect(button(menu, 'Activités')).toBeVisible();
+  await expect(button(menu, groupsLabel)).toHaveCount(0);
+  await view.keyboard.press('Escape');
+  await view.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
 }
 const groupsDialog = scope => scope.getByRole('dialog', { name: groupsLabel, exact: true });
@@ -157,7 +158,7 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
     await expect.poll(() => zoom(otherTab)).toBeGreaterThan(70);
     expect(tabWire.latest().rooms.map(room => room.count)).toEqual([1, 1]);
 
-    await openFacilitation(firstEditor, groupsLabel);
+    await openWorkshopEntry(firstEditor, groupsLabel);
     const firstDialog = groupsDialog(firstEditor);
     await expect(firstDialog.getByRole('status')).toHaveText('Vous êtes dans « Idées ».');
     await expect(button(firstDialog, 'Terminer les groupes')).toHaveCount(0);
@@ -182,7 +183,7 @@ test('breakout frames focus assigned editors but preserve navigation and keep as
     await expect.poll(async () => (await readBoard()).objects.find(object => object.id === outside.id)?.text).toBe(outsideText);
     expect(firstWire.latest().frameId).toBe(frames[1].id);
 
-    await openFacilitation(firstEditor, groupsLabel);
+    await openWorkshopEntry(firstEditor, groupsLabel);
     await expect(firstDialog.getByRole('status')).toHaveText('Vous êtes dans « Décisions ».');
     await button(firstDialog, 'Quitter mon groupe').click();
     await expect(firstDialog.getByRole('status')).toHaveText('Nora Animation a ouvert les groupes.');

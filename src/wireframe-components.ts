@@ -56,6 +56,11 @@ const components: Record<WireframeKind, readonly Part[]> = {
   navigation: [control('Accueil', 0, 112, true), control('Activité', 124, 112), control('Profil', 248, 112)],
 };
 
+/** Composants dont chaque élément est permis. */
+export function availableWireframes(allows: (part: Part) => boolean) {
+  return (Object.keys(components) as WireframeKind[]).filter(kind => components[kind].every(allows));
+}
+
 export function wireframeObjects(kind: WireframeKind, center: Point,
   { parentFrameId, id = () => crypto.randomUUID() }: { parentFrameId?: string | null; id?: () => string } = {}) {
   if (!Number.isFinite(center.x) || !Number.isFinite(center.y)) throw new Error('Position de la maquette invalide.');

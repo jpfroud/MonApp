@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { facilitateByApi, grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 async function deck(page, titles) {
   const frames = titles.map((text, index) => ({ id: randomUUID(), type: 'frame', text, x: index * 450, y: 0, w: 300 + index * 20, h: 240 }));
@@ -54,7 +54,17 @@ test('a live deck follows its saved order and omits pages from PDF while JSON pr
     await viewer.getByRole('button', { name: 'Quitter la présentation', exact: true }).click();
     const readerOrder = await openSequence(viewer);
     await expect(readerOrder.locator('li strong')).toHaveText([last.text, first.text, next.text]);
-    await expect(readerOrder.getByRole('button', { name: 'Enregistrer l’ordre' })).toHaveCount(0);
+    const save = readerOrder.getByRole('button', { name: 'Enregistrer l’ordre' });
+    await expect(save).toHaveCount(0);
+    await readerOrder.getByRole('button', { name: 'Fermer', exact: true }).click();
+    // Un éditeur lit cet ordre sans le changer ; désigné pour animer, il le change sans recharger la page.
+    await grantByApi(page, id, email, 'editor');
+    await expect(viewer.getByRole('button', { name: 'Texte (T)', exact: true })).toBeVisible();
+    await openSequence(viewer);
+    await expect(readerOrder.locator('li strong')).toHaveText([last.text, first.text, next.text]);
+    await expect(save).toHaveCount(0);
+    await facilitateByApi(page, id, viewer);
+    await expect(save).toBeVisible();
     await readerOrder.getByRole('button', { name: 'Fermer', exact: true }).click();
     await viewer.locator('#present-board').click();
     await expect(active).toHaveValue(last.id);

@@ -21,8 +21,8 @@ async function attentionBoard(t) {
   for (const [member, role] of [[editor, 'editor'], [reader, 'viewer'], [commenter, 'commenter']]) {
     assert.equal((await grant(member, role)).status, 200);
   }
-  async function open(user) {
-    const live = connectBoard(app.url, boardId, user.cookie);
+  async function open(user, query) {
+    const live = connectBoard(app.url, boardId, user.cookie, query);
     sockets.push(live);
     await live.open;
     await live.next(message => message.type === 'snapshot');
@@ -88,11 +88,15 @@ test('a reader follows only the selected participant across active tabs and leav
 
 test('only editors request focus and requests are targeted or room-scoped with an account cooldown', { timeout: 15_000 }, async (t) => {
   const { owner, editor, reader, commenter, open, grant } = await attentionBoard(t);
-  const [first, duplicate, host, viewer, member] = await Promise.all([open(owner), open(owner), open(editor), open(reader), open(commenter)]);
-  const viewerRequests = [];
-  viewer.socket.on('message', (raw) => {
-    const message = JSON.parse(raw.toString());
-    if (message.type === 'focus-request') viewerRequests.push(message);
+  const current = user => open(user, [['followControls', '1'], ['account', user.id]]);
+  const [first, duplicate, host, viewer, member] = await Promise.all([current(owner), current(owner), open(editor), current(reader), open(commenter)]);
+  const [viewerRequests, memberRequests] = [viewer, member].map(live => {
+    const requests = [];
+    live.socket.on('message', (raw) => {
+      const message = JSON.parse(raw.toString());
+      if (message.type === 'focus-request') requests.push(message);
+    });
+    return requests;
   });
   viewer.send({ type: 'focus-request' });
   assert.equal((await viewer.next(message => message.type === 'error')).code, 'forbidden');
@@ -104,8 +108,8 @@ test('only editors request focus and requests are targeted or room-scoped with a
   assert.equal((await duplicate.next(message => message.type === 'error')).code, 'focus_rate_limited');
 
   host.send({ type: 'focus-request' });
-  const message = { type: 'focus-request', userId: editor.id, name: editor.name };
-  for (const socket of [first, duplicate, viewer, member]) {
+  const message = { type: 'focus-request', userId: editor.id, name: editor.name, mode: 'ask' };
+  for (const socket of [first, duplicate, viewer]) {
     assert.deepEqual(await socket.next(item => item.type === 'focus-request' && item.userId === editor.id), message);
   }
   assert.deepEqual(viewerRequests, [message]);
@@ -114,6 +118,7 @@ test('only editors request focus and requests are targeted or room-scoped with a
   await host.next(item => item.type === 'snapshot' && item.board.role === 'viewer');
   host.send({ type: 'focus-request' });
   assert.equal((await host.next(item => item.type === 'error')).code, 'forbidden');
+  assert.deepEqual(memberRequests.map(({ userId }) => userId), [owner.id], 'an older page would follow at once: an editor’s proposal never reaches it');
 });
 
 test('a reaction attributes the authorized sender and stays out of board history', { timeout: 15_000 }, async (t) => {

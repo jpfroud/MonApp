@@ -126,7 +126,7 @@ export default function FacilitatorSelection({ intent, complete, close, render }
         ? 'protéger' : 'retirer la protection de'} {affected} objet{affected > 1 ? 's' : ''}.</p>
       : !preview ? <p role="status">Vérification des verrous…</p>
       : <>
-        <p>Seul le propriétaire du tableau peut retirer cette protection.</p>
+        <p>Seules les personnes qui animent le tableau peuvent retirer cette protection.</p>
         <dl>{([['Libres', preview.open], ['Verrous ordinaires', preview.ordinary], ['Protégés', preview.facilitator]] as const)
           .map(([label, count]) => <div key={label}><dt>{label}</dt><dd>{count}</dd></div>)}</dl>
         {preview.ordinary > 0 && <p className="field-hint">Les verrous ordinaires restent en place.</p>}

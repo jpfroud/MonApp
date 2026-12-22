@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { armTool, openBoardHistory, openBoardSearch, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, copyText, openBoardHistory, openBoardSearch, openFacilitation, pastedText, registerByApi, showObjectProperties } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -279,9 +279,11 @@ test('a note still unsent when the round ends stays with its author instead of b
     await button(owner.page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
     const ended = member.page.getByRole('region', { name: 'Mode privé terminé', exact: true });
     await expect(ended).toBeVisible();
-    await member.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    // Le Chromium sans fenêtre de la CI refuse la copie par script sans cette autorisation, que les autres moteurs ne connaissent pas.
+    if (browser.browserType().name() === 'chromium') await member.page.context().grantPermissions(['clipboard-write']);
     await button(ended, 'Copier le texte').click();
-    await expect.poll(() => member.page.evaluate(() => navigator.clipboard.readText())).toBe('Phrase bloquée');
+    await expect(ended.getByRole('status')).toHaveText('Texte copié.');
+    await expect.poll(() => pastedText(member.page)).toBe('Phrase bloquée');
     expect(JSON.stringify(await read(owner))).not.toContain('Phrase bloquée');
     await button(ended, 'Fermer').click();
     await expect(ended).toHaveCount(0);
@@ -318,8 +320,15 @@ test('typing, copying, pasting and revealing its own notes never lose or double 
     await page.keyboard.press('Escape');
     await expect.poll(saved).toEqual(['Bonjour monde\nentier']);
 
+    // Une copie refusée par le navigateur se dit : la personne collerait sinon un ancien texte.
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException('Refus', 'NotAllowedError')); });
+    await page.keyboard.press('ControlOrMeta+c');
+    const refusedCopy = bar(page).getByText('Le navigateur a refusé la copie. Ouvrez le post-it, puis copiez son texte.', { exact: true });
+    await expect(refusedCopy).toBeVisible();
+
     // La copie prend le clavier : la retirer laisse l’original.
     await page.keyboard.press('Control+d');
+    await expect(refusedCopy).toHaveCount(0);
     await expect(mine(page)).toHaveCount(2);
     await expect(mine(page).nth(1)).toBeFocused();
     await page.keyboard.press('Delete');
@@ -337,8 +346,7 @@ test('typing, copying, pasting and revealing its own notes never lose or double 
 
     // Un texte collé devient un post-it privé, pas un bloc visible de tous.
     await page.keyboard.press('Escape');
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-    await page.evaluate(() => navigator.clipboard.writeText('Collé en privé'));
+    await copyText(page, 'Collé en privé');
     await page.keyboard.press('Control+v');
     await expect.poll(saved).toEqual(['Bonjour monde\nentier', 'Collé en privé']);
     expect((await read(owner)).objects).toHaveLength(2);
@@ -435,9 +443,15 @@ test('a note refused by a round that ends before the page reads it is given back
     await expect(given).toBeVisible();
     await page.locator('.home-mark').click();
     await expect(page.getByText('Un texte du mode privé reste à copier. Copiez-le ou fermez son message avant de quitter le tableau.', { exact: true })).toBeVisible();
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    // Copie refusée par le navigateur : le texte s’affiche, déjà sélectionné, et se copie au clavier.
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException('Refus', 'NotAllowedError')); });
     await button(given, 'Copier le texte').click();
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Refusé puis fini');
+    await expect(given.getByText('Le navigateur a refusé la copie. Le texte est sélectionné : copiez-le depuis ce champ.', { exact: true })).toBeVisible();
+    const kept = given.getByRole('textbox', { name: 'Texte à copier', exact: true });
+    await expect(kept).toBeFocused();
+    await expect(kept).toHaveValue('Refusé puis fini');
+    await kept.press('ControlOrMeta+c');
+    await expect.poll(() => pastedText(page)).toBe('Refusé puis fini');
     await button(given, 'Fermer').click();
     await expect(bar(page)).toBeVisible();
     await expect(mine(page)).toHaveCount(0);

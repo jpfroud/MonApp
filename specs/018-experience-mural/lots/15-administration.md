@@ -48,7 +48,7 @@ Lister, avec ce que chaque point demande en droits ou en données, ce que Mural 
 | 4 000 notes | 1 336 ms | 287 ms |
 | 9 000 notes | 2 886 ms | 132 ms |
 
-Pour 50 tableaux chargés, 127 224 objets : 21,7 Mo au lieu de 41,6 Mo. La première préparation occupe le serveur 1,4 s en tout, 88 ms au plus par tableau ; les suivantes 40 ms en tout. La mémoire du serveur passe de 124 à 228 Mo, dont 24 Mo au plus de miniatures gardées. Le premier écran de l’accueil est complet en 1,8 s.
+Pour 50 tableaux chargés, 127 224 objets : 21,7 Mo au lieu de 41,6 Mo. La première préparation occupe le serveur 2 s en tout, 117 ms au plus par tableau ; les suivantes 70 ms en tout. La mémoire du serveur passe de 124 à 310 Mo, dont 24 Mo au plus de miniatures gardées ; les mêmes tableaux lus en entier la portent à 360 Mo. Le premier écran de l’accueil est complet en 1,8 à 2,4 s. Mesures refaites trois fois sur la version finale : les premières annonçaient 1,4 s et 228 Mo.
 
 **Écarts.**
 
@@ -60,21 +60,24 @@ Pour 50 tableaux chargés, 127 224 objets : 21,7 Mo au lieu de 41,6 Mo. La premi
 
 ## Contrôles
 
-- **Suite produit** sur l’arbre fusionné : 2 024 tests, 1 966 réussis, 0 échec, 58 ignorés par leurs propres conditions.
-- **Parcours navigateur**, tous les fichiers sous Chromium : 367 fichiers, 1 280 réussis, 4 ignorés, 1 échec sur `045e9b9d`. L’échec venait du lot : la colonne de l’accueil apparaissait un instant dans l’administration. Corrigé, avec un parcours. Après les corrections des relectures, les 24 fichiers qui passent par l’administration et ceux des miniatures ont été rejoués sans échec.
-- **Firefox et WebKit : non joués ici.** Le script télécharge ces moteurs, ce que cet environnement interdit. La CI les joue.
-- **Écrans regardés** à 1440 et 390 px : les six rubriques, les boîtes de retrait et d’accès, l’accueil avec 50 tableaux. Largeurs 1 240, 1 100 et 900 px contrôlées par un parcours.
+- **Suite produit** complète sur `74fe912d` : 2 124 tests, 2 065 réussis, 0 échec, 59 ignorés par leurs propres conditions. Après la dernière fusion, les tests des deux côtés : 161 réussis, 3 ignorés, 0 échec.
+- **Parcours navigateur**, tous les fichiers sous Chromium, sur `51e01ee6` : 368 fichiers, 1 295 réussis, 4 ignorés, 1 échec. L’échec, `private-workshop:508`, est déjà relevé dans [integration.md](integration.md) ; rejoué seul, il échouait une fois sur trois, et passe six fois sur six après la fusion. Après la dernière correction et une fusion de la branche, 84 fichiers, tous ceux qui passent par l’accueil, l’administration ou le compte et ceux que les autres lots venaient de changer : 398 réussis, 0 échec. Après la fusion suivante, 11 fichiers des deux côtés : 64 réussis, 0 échec. Avant ces fusions, les parcours d’historique et de refus avaient été répétés 18 fois : 180 réussis, 0 échec.
+- **Firefox et WebKit** : joués par la CI, pas ici. Sur `12f3ffc8`, qui contient le lot et ses premières corrections, ses 13 parcours passent sous les deux moteurs. Les corrections de `9771deea` et `8538c11c`, avec leurs quatre parcours nouveaux, attendent la passe suivante.
+- **Écrans regardés** à 1440 et 390 px : les six rubriques, les boîtes de retrait et d’accès, l’accueil avec 50 tableaux. Après ces fusions, revus : la table des membres, les boîtes d’accès et de retrait, l’accueil et ses miniatures. Largeurs 1 240, 1 100 et 900 px contrôlées par un parcours.
 - **Tableaux tirés au hasard** : 526 tableaux et 116 955 objets dessinés sans erreur, préparation de 26 ms au plus.
 
 ## Relectures
 
 `enterprise-reviewer` et `enterprise-security-reviewer`, sur le code et sur la fiche 18. Chaque défaut corrigé a un test, vu en échec avant la correction quand il portait sur un comportement.
 
-- **Serveur** : des dessins hors norme coûtaient trop cher (200 traits de 8 192 points, 1 516 ms ramenées à 186 ; 200 lignes, 22,6 Mo ramenés à 10 Ko) ; une archive conservée proche de sa date limite n’était pas signalée ; une écriture préparée pour un autre compte passait.
+- **Serveur** : des dessins hors norme coûtaient trop cher (200 traits de 8 192 points, 1 516 ms ramenées à 140 ; 200 lignes, 22,6 Mo ramenés à 10 Ko) ; une archive conservée proche de sa date limite n’était pas signalée ; une écriture préparée pour un autre compte passait.
 - **Écran** : identité expirée confondue avec un refus ; clavier perdu après un retrait ; invitation d’un ancien compte encore affichée ; réglages de partage non relus ; salons illisibles présentés comme absents ; colonne de l’accueil visible un instant à la place de celle de l’administration ; image impossible à décoder qui bloquait les miniatures suivantes.
 - **Fiche 18** : pièges ajoutés aux points 1, 5, 6, 7 et 10, et deux défauts existants, points 11 et 12.
+- **Relecture des corrections** : une miniature trop lente restait vide jusqu’à la modification du tableau ; des tuiles sorties de l’écran laissaient partir plus de deux dessins à la fois ; « Précédent » cachait une boîte ouverte et bloquait la page ; il ramenait aussi dans un espace refusé, dont le message restait après son retour ; l’échec d’un autre espace faisait croire les salons illisibles ; après un changement de compte, les boîtes Sessions, Archives, Activité et le menu du compte restaient ouverts.
+- **Seconde relecture des corrections** : « Précédent » pendant l’enregistrement des accès fermait la boîte et abandonnait les salons restants sans le dire, défaut né de la correction précédente ; après « Précédent », le focus restait sur un bouton caché ; la panne d’un espace voisin s’affichait encore en haut de la page ; des salons pas encore relus étaient dits absents ; un test ne prouvait pas ce qu’il annonçait.
+- **Troisième relecture**, rien d’important : « Suivant » vers un tableau coupait encore un enregistrement ; la correction précédente faisait perdre le focus après la création du premier espace, et la recherche ne disait plus que des salons manquaient. L’accueil a repris son code d’avant : seule l’administration lit les salons espace par espace.
 
-**Reste à faire.** Rien dans ce lot, hors échec que la CI montrerait sous Firefox ou WebKit.
+**Reste à faire.** Côté code, rien, hors échec que la CI montrerait sous Firefox ou WebKit. Une personne doit encore valider la page, qui change des droits d’accès, et essayer dans Chrome deux « Précédent » de suite pendant un enregistrement : le navigateur peut sauter l’adresse que la page remet, et aucun parcours automatique ne le reproduit.
 
 ## Décisions prises en autonomie
 
@@ -94,6 +97,8 @@ Pour 50 tableaux chargés, 127 224 objets : 21,7 Mo au lieu de 41,6 Mo. La premi
 | Images dans une miniature | 3 Mo au plus par tableau, les plus grandes d’abord | Les réduire sur le serveur | Pas de bibliothèque d’images sur le serveur |
 | Compte changé dans un autre onglet | Écriture refusée si l’en-tête `X-MonApp-Account` désigne un autre compte ; acceptée s’il manque | Le rendre obligatoire | Un onglet resté ouvert sur l’ancienne version continue de marcher. Le lot 18 le rend obligatoire avec plusieurs administrateurs |
 | Coût des miniatures | 10 s de préparation au plus par compte et par minute, puis illustration | Aucune limite | Une personne ne peut pas ralentir les autres. Réglage : `share` dans `server/board-preview.mjs` |
+| « Précédent » pendant un enregistrement | Sans effet, même vers un tableau : la boîte reste ouverte jusqu’à la réponse, huit secondes au plus par écriture, comme pour Échap et « Annuler ». Ensuite, « Précédent » la ferme avec sa rubrique. Fermer l’onglet ou quitter le site coupe toujours l’enregistrement | Fermer la boîte, finir en silence et annoncer le résultat ailleurs | Dans Canevif, aucun accès retiré à moitié sans que la personne le sache. Même règle que pour quitter un tableau. Pour revenir : `useHeldAddress` et `addressHeld` dans `src/admin/admin-place.ts` |
+| Compte changé, accueil ouvert | Tout se ferme ; le nom de l’ancien compte reste dans le coin, avec le message qui demande de rouvrir la bibliothèque | Passer seul au nouveau compte | Comportement d’avant le lot, vérifié par `library-search` : la page ne change pas de compte sans le dire |
 | Homonymes | Adresse dans la table, les boîtes et le filtre du journal ; identifiant court dans le journal | L’adresse partout | Le journal ne montrait volontairement aucune adresse |
 | Mot de passe perdu, fichiers, couleurs de l’entreprise | Au lot 18, points 8 à 10 | Dans ce lot | Relevés par l’audit pendant le lot. Ils touchent à la connexion ou demandent des données nouvelles |
 | Journal qui déborde, caractères trompeurs dans les noms | Au lot 18, points 11 et 12 | Dans ce lot | Défauts d’avant le lot, communs à toute l’application |

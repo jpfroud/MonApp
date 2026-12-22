@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, register, registerByApi, share } from './support.mjs';
+import { createBoardByApi, facilitateByApi, grantByApi, register, registerByApi, share } from './support.mjs';
+import { announcedKeys, shortcutsPanel } from './shortcuts-support.mjs';
 
 function pointRange(points) {
   return {
@@ -174,8 +175,9 @@ test('holding H temporarily replaces the current tool and cancels without changi
   const help = page.getByRole('button', { name: 'Aide', exact: true });
   await help.click();
   await page.getByRole('menu', { name: 'Aide', exact: true }).getByRole('menuitem', { name: 'Raccourcis clavier', exact: true }).click();
-  await expect(page.getByText('Maintenir H et survoler')).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(await announcedKeys(page, 'Pointer au laser')).toHaveText('Maintenir H et survoler');
+  await canvas.press('?');
+  await expect(shortcutsPanel(page)).toHaveCount(0);
   await canvas.press('h');
   await expect(canvas).toHaveCSS('cursor', 'grab');
   await canvas.press('Alt+KeyM');
@@ -326,13 +328,14 @@ test('a touch stroke under H shares movement and ignores a second contact', asyn
   expect((await (await page.request.get(`/api/boards/${id}`)).json()).revision).toBe(0);
 });
 
-test('an editor loses the temporary laser when access is reduced to reading', async ({ page, browser, baseURL }) => {
+test('a facilitator loses the temporary laser when access is reduced to reading', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
     const editor = await context.newPage();
     const [, email] = await Promise.all([registerByApi(page, 'Sacha Tableau'), registerByApi(editor, 'Lou Laser')]);
     const id = await createBoardByApi(page, 'Laser et droits');
     await grantByApi(page, id, email, 'editor');
+    await facilitateByApi(page, id, editor);
     const sent = [];
     traceLaser(editor, `/api/boards/${id}/live`, 'framesent', message => sent.push(message.type));
     await editor.goto(`/?board=${id}`);
@@ -354,8 +357,8 @@ test('an editor loses the temporary laser when access is reduced to reading', as
     await editor.keyboard.up('h');
     await editor.getByRole('button', { name: 'Aide', exact: true }).click();
     await editor.getByRole('menu', { name: 'Aide', exact: true }).getByRole('menuitem', { name: 'Raccourcis clavier', exact: true }).click();
-    await expect(editor.getByRole('dialog', { name: 'Raccourcis clavier' })).toBeVisible();
-    await expect(editor.getByText('Maintenir H et survoler')).toHaveCount(0);
+    await expect(await announcedKeys(editor, 'Passer de la flèche à la main, et retour')).toBeVisible();
+    await expect(await announcedKeys(editor, 'Pointer au laser')).toHaveCount(0);
     expect(sent.slice(count)).not.toContain('laser');
     expect((await (await page.request.get(`/api/boards/${id}`)).json()).revision).toBe(0);
   } finally { await context.close(); }

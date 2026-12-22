@@ -7,6 +7,7 @@ import type { ReactNode, Ref, RefObject } from 'react';
 import type { BrushPresets } from './brush-settings';
 import type { CardDates, CardDetails, CardFields } from './card-fields';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
+import type { TimerSound } from './facilitation/timer-sound';
 import type { MindMapRelation } from './mind-map';
 import type { BoardBackground } from './board-background';
 import type { BoardTag, BoardTagRegistry, BoardTagsChange } from './board-tags';
@@ -17,6 +18,7 @@ import type { ClassificationLabel } from './board-classification';
 import type { CallRoster, CallSignal, CallTurnCredentials, GroupScreenRequest, OutgoingCallSignal } from './boardCallMedia';
 import type { GridStyle } from './grid-settings';
 import type { GridAreaEdit, GridAreaMarker, GridAreaPreview } from './grid-area';
+import type { GridPlace } from '../server/grid-area-settle.mjs';
 import type { CanvasWheelMode } from './canvas-navigation-settings';
 import type { BpmnShapeKind } from './bpmn-shape';
 import type { BreakoutSession } from './BreakoutFrames';
@@ -77,6 +79,8 @@ export interface Member {
   directRole?: Role | null;
   inheritedRole?: Exclude<Role, 'owner'> | null;
   groupRole?: Exclude<Role, 'owner'>;
+  /** Éditeur que le propriétaire a désigné pour animer avec lui. */
+  facilitator?: true;
 }
 
 export interface Point { x: number; y: number }
@@ -290,7 +294,7 @@ type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & Connectio
 };
 
 export type BoardOperation =
-  | { id: string; kind: 'create'; object: BoardObject; prototypeBranchVersion?: 2 }
+  | { id: string; kind: 'create'; object: BoardObject; prototypeBranchVersion?: 2; gridPlace?: GridPlace }
   | { id: string; kind: 'update'; objectId: string; patch: BoardObjectPatch;
       expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; boardTags?: BoardTagsChange; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedTextBackground?: { observedRevision: number; expectedColor: string | null; color: string | null };
@@ -354,10 +358,13 @@ export interface WorkshopTimerState {
   durationSeconds: number;
   serverNow: number;
   pausedRemainingMs?: number;
+  sound?: TimerSound;
 }
 
 export interface Snapshot {
   board: BoardSummary;
+  /** Le serveur connaît les animateurs désignés, une case par outil, le son commun et le départ volontaire. */
+  facilitation?: true;
   objects: BoardObject[];
   members: Member[];
   comments: Comment[];
@@ -375,6 +382,7 @@ export interface Snapshot {
   objectActivity?: true;
   imageCropActions?: true;
   pictogramColors?: true;
+  iconLibrary?: true;
   connectorAttachmentActions?: true;
   activityAudience?: boolean;
   audienceQuizRanking?: boolean;
@@ -397,7 +405,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; pasteChanges?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; pasteChanges?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -496,7 +504,7 @@ export interface TableIndependentCopyReceipt {
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
-    canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
+    canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
     selectionLockBatches?: true;
