@@ -5,7 +5,7 @@
 
 **Lot 02.** Il reste 24 fichiers au départ de la cinquième sous-session. Passe complète en cours sur `c83e60d`, visiteurs compris.
 
-**Question ouverte au propriétaire.** Résultats d’un vote à moins de trois votants : masqués aujourd’hui pour l’anonymat, affichés chez Mural (`votersToReveal`).
+**Décision du propriétaire, 22 décembre.** Afficher les résultats d’un vote même à un ou deux votants, avec un avertissement (remplace le seuil de trois). Confié à la sous-session du lot 07, avec des clics de vote parfois perdus juste après le lancement : 2 essais sur 16 environ, cause non établie.
 
 ## 22 décembre 2026 · Lot 05 livré, lots 02 et 06 en cours
 
