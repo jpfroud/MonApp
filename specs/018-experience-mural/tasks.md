@@ -13,14 +13,16 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [05 Animation](lots/05-animation.md) | T14 | 01 | – | livré, écarts dans la fiche |
 | [06 Vote](lots/06-vote.md) | T15 | 05 | – | livré, écarts dans la fiche |
 | [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | – | livré, écarts dans la fiche |
-| [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | `medium` | à faire |
-| [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | `high` | à faire |
+| [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | `medium` | en cours |
+| [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | `high` | en cours |
 | [10 Accueil](lots/10-accueil.md) | T20 | | – | livré |
-| [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | `high` | à faire |
-| [13 Couleur des étiquettes](lots/13-couleur-etiquettes.md) | T28 | 04 | `medium` | à faire, accord du propriétaire pour un champ nouveau |
-| [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | `max` | à faire, accord du propriétaire pour des droits et champs nouveaux |
-| [15 Administration](lots/15-administration.md) | T30 | 04 | `high` | à faire |
-| [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | à faire |
+| [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | `high` | en cours |
+| [13 Couleur des étiquettes](lots/13-couleur-etiquettes.md) | T28 | 04 | `medium` | en cours, accord du propriétaire pour un champ nouveau |
+| [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | `max` | en cours, accord du propriétaire pour des droits et champs nouveaux |
+| [15 Administration](lots/15-administration.md) | T30 | 04 | `high` | en cours |
+| [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | en cours |
+| 17 Audit des écarts avec Mural | T32 | | `max` | en cours, écrit les fiches 19 et suivantes |
+| 18 Administration avancée | T33 | 15 | `max` | fiche écrite par le lot 15 |
 | [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `max` | à faire, puis arrêt pour la recette du propriétaire |
 
 ## Tranche 1 · Coquille et gestes
@@ -61,6 +63,8 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T20 Accueil, salons, recherche, création
 - [ ] T21 Visiteur dans la même coquille
 - [ ] T30 Administration : navigation, vue d’ensemble, table des membres
+- [ ] T32 Audit des écarts avec Mural et fiches des lots à ajouter, bibliothèque de contenu comprise
+- [ ] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités
 
 ## Clôture
 
