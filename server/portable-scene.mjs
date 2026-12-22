@@ -1,6 +1,8 @@
 import { normalizeImportedObjects } from './board-batch-import-plan.mjs';
 import { normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from './board-native-rich-text.mjs';
+import { carriedTagColors } from './board-tag-rules.mjs';
+import { boardTagsInput } from './board-tags.mjs';
 import { validateCardDependencyArchive } from './card-dependencies.mjs';
 import { validateCardMirrorArchive } from './card-mirrors.mjs';
 import { validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
@@ -12,7 +14,7 @@ import { invalid, RequestError, requireRecord } from './validation.mjs';
 /** Un contenu détaché de son tableau : les mêmes bornes à l’enregistrement et à la pose. */
 export const portableSceneLimits = Object.freeze({ objects: 200, bytes: 8 * 1024 * 1024 });
 
-const sceneFields = new Set(['objects', 'textFormats', 'gridAreas', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats']);
+const sceneFields = new Set(['objects', 'textFormats', 'gridAreas', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats', 'stickyTags']);
 
 /** Vérifie une scène comme une archive de tableau. Elle se suffit : aucun objet n’y dépend d’un objet absent. */
 export function portableScene(input) {
@@ -44,5 +46,7 @@ export function portableScene(input) {
     gridAreas: scene.gridAreas === undefined ? [] : normalizeNativeGridAreas(scene.gridAreas, objects),
     tableFields: tableFields ?? [],
     tableTextFormats: normalizeNativeTableTextFormats(scene.tableTextFormats ?? [], objects, tableFields),
+    // Les couleurs des étiquettes que ces objets portent, et aucune autre étiquette de leur tableau.
+    stickyTags: scene.stickyTags === undefined ? [] : carriedTagColors(boardTagsInput(scene.stickyTags), objects),
   };
 }

@@ -34,8 +34,9 @@ async function keep(page, boardId, name, scene) {
   expect(response.status(), await response.text()).toBe(201);
   return id;
 }
-async function boardWith(page, name, objects) {
-  const response = await page.request.post('/api/boards/import', { data: { name, objects } });
+async function boardWith(page, name, objects, stickyTags) {
+  const response = await page.request.post('/api/boards/import', { headers: await headersOf(page),
+    data: stickyTags ? { format: 'canevif-board', version: 3, name, scene: { objects, textFormats: [], gridAreas: [], stickyTags } } : { name, objects } });
   expect(response.status(), await response.text()).toBe(201);
   return (await response.json()).board.id;
 }
@@ -91,6 +92,7 @@ function canonical({ objects, ...sidecars }) {
   const rank = new Map(placed.map(({ id }, index) => [id, index]));
   const lists = ['textFormats', 'gridAreas', 'tableFields', 'tableFormulas', 'tableRowLayouts', 'tableTextFormats']
     .map(name => [name, [...sidecars[name] ?? []].sort((a, b) => rank.get(a.objectId) - rank.get(b.objectId))]);
+  lists.push(['stickyTags', sidecars.stickyTags ?? []]);
   const names = new Map();
   const name = id => names.get(id) ?? names.set(id, `n${names.size}`).get(id);
   for (const { id } of placed) name(id);
@@ -107,7 +109,7 @@ async function wholeBoard(page, id) {
 
 test('un clic droit enregistre l’objet sous son premier texte, et la bibliothèque montre ce qu’il contient', async ({ page }) => {
   await registerByApi(page, 'Anne Contenu');
-  const id = await boardWith(page, 'Origine', [note('Parcours client')]);
+  const id = await boardWith(page, 'Origine', [note('Parcours client', { tags: ['Terrain'] })], [{ label: 'Terrain', color: '#2266cc' }]);
   const at = await open(page, id);
   const name = await addFrom(page, at(0, 0));
   await expect(name).toBeFocused();
@@ -119,16 +121,21 @@ test('un clic droit enregistre l’objet sous son premier texte, et la biblioth�
   await expect(tile(page, 'Parcours client')).toHaveAccessibleName('Parcours client, 1 objet');
   const drawing = tile(page, 'Parcours client').locator('img');
   await expect(drawing).toBeVisible();
-  // Le dessin est celui du post-it jaune, pas une image générique.
+  // Le dessin est celui du post-it jaune et de son étiquette bleue, pas une image générique.
   expect(await drawing.evaluate(async image => {
     await image.decode();
     const context = Object.assign(document.createElement('canvas'), { width: image.naturalWidth, height: image.naturalHeight }).getContext('2d');
     context.drawImage(image, 0, 0);
     const pixels = context.getImageData(0, 0, image.naturalWidth, image.naturalHeight).data;
     let yellow = 0;
-    for (let index = 0; index < pixels.length; index += 4) if (pixels[index] > 245 && pixels[index + 1] > 230 && pixels[index + 2] < 190 && pixels[index + 3] > 250) yellow += 4;
-    return yellow / pixels.length > .3;
-  })).toBe(true);
+    let blue = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+      const [r, g, b, a] = pixels.subarray(index, index + 4);
+      if (r > 245 && g > 230 && b < 190 && a > 250) yellow += 4;
+      if (Math.abs(r - 0x22) + Math.abs(g - 0x66) + Math.abs(b - 0xcc) < 24) blue += 4;
+    }
+    return [yellow / pixels.length > .3, blue / pixels.length > .005];
+  })).toEqual([true, true]);
   expect(await kept(page)).toMatchObject([{ name: 'Parcours client', objects: 1 }]);
 });
 

@@ -27,7 +27,8 @@ function boardWith(content, changes = {}) {
     settled: async () => true,
     object: id => board.objects.find(object => object.id === id),
     tableFields: async id => ({ generation: 1, fields: fields.get(id) ?? null, ...(rows.has(id) && { rowLayout: rows.get(id) }) }),
-    formats: () => ({ texts: formats(content.textFormats), cells: formats(content.tableTextFormats) }),
+    formats: () => ({ texts: formats(content.textFormats), cells: formats(content.tableTextFormats),
+      tags: [...content.stickyTags ?? [], { label: 'Absente d’ici', color: '#112233' }, { label: 'Sans couleur' }] }),
     ...changes,
   };
   return { board, capture: (ids = board.objects.map(({ id }) => id)) =>
@@ -43,6 +44,8 @@ test('un contenu relevé puis copié garde chaque objet, ses liens, ses colonnes
   assert.equal(saved.gridAreas.length, 1);
   assert.deepEqual(scene.tableFormulas, content.tableFormulas);
   assert.deepEqual(scene.tableRowLayouts, content.tableRowLayouts);
+  // Aucune autre étiquette du tableau ne part avec le contenu.
+  assert.deepEqual([scene.stickyTags, saved.stickyTags], [content.stickyTags, content.stickyTags]);
 
   const copy = copyLibraryScene(JSON.parse(JSON.stringify(scene)), { x: 5000, y: -2000 });
   const posed = portableScene(copy);
@@ -62,6 +65,7 @@ test('un contenu relevé puis copié garde chaque objet, ses liens, ses colonnes
   assert.equal(copy.tableFields[0].objectId, objectId);
   assert.equal(copy.tableFormulas[0].objectId, objectId);
   assert.equal(copy.tableRowLayouts[0].objectId, objectId);
+  assert.deepEqual(copy.stickyTags, content.stickyTags);
 });
 
 test('ce qui dépend du reste du tableau se détache à l’enregistrement', async () => {

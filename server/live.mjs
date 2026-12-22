@@ -1984,9 +1984,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishWorkshopShapeBatch(boardId, operations, formats) {
       broadcastRichBatch(rooms.get(boardId), operations, formats);
     },
-    publishScenePlacement(boardId, placed) {
+    publishScenePlacement(boardId, placed, boardTags) {
       const room = rooms.get(boardId);
       if (!room) return;
+      broadcastBoardTags(room, { boardTags });
       for (const { commits, formats, tableTextFormat } of scenePlacementRuns(placed)) {
         if (tableTextFormat) commitOperation(room, commits[0], undefined, false, { format: tableTextFormat });
         else broadcastRichBatch(room, commits, formats);

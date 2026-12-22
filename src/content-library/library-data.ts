@@ -1,3 +1,4 @@
+import { boardTagColors } from '../../server/board-tag-rules.mjs';
 import { paint } from '../home/board-previews';
 import { ApiError, request } from '../home/workspace-api';
 import { sceneBounds, type LibraryScene } from './library-scene';
@@ -105,7 +106,7 @@ export async function drawLibraryItem(accountId: string, item: LibraryItem): Pro
   let picture: Blob | null = null;
   try {
     const { renderRichBoardSvg } = await import('../board-svg');
-    const svg = await renderRichBoardSvg(scene.objects, { area }, new Map((scene.textFormats ?? []).map(({ objectId, format }) => [objectId, format])));
+    const svg = await renderRichBoardSvg(scene.objects, { area, tagColors: boardTagColors(scene.stickyTags ?? []) }, new Map((scene.textFormats ?? []).map(({ objectId, format }) => [objectId, format])));
     picture = await paint(svg, { width: Math.max(1, Math.round(area.w * scale)), height: Math.max(1, Math.round(area.h * scale)), margin: 0, enlarge: 2 });
   } catch { /* Sans dessin, le nom suffit à reconnaître et à poser le contenu. */ }
   const drawing: LibraryDrawing = { w, h, margin, ...(picture && { image: URL.createObjectURL(picture) }) };

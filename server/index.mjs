@@ -2511,8 +2511,8 @@ export function createMonAppServer({
         store.scenePlacements.authorize(boardId, user.id, principal);
         const command = scenePlacementInput(await readJson(request, false, scenePlacementBodyLimit));
         requirePrincipalSession(request, principal);
-        const { receipt, commits } = store.scenePlacements.change(boardId, user.id, command, principal);
-        if (commits.length) live.publishScenePlacement(boardId, commits);
+        const { receipt, commits, boardTags } = store.scenePlacements.change(boardId, user.id, command, principal);
+        live.publishScenePlacement(boardId, commits, boardTags);
         return json(response, commits.length ? 201 : 200, { receipt });
       }
       case 'workshop': {

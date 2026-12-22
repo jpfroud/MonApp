@@ -63,6 +63,7 @@ export function fullContent() {
     ...portableTableFields([{ objectId: table.id, fields: columns, rowLayout }]),
     tableTextFormats: [{ objectId: table.id, format: { version: 1, cells: [
       { rowId: rowLayout.ids[1], columnId: columns[0].id, format: { basis: 'Livrer', runs: [{ start: 0, end: 6, bold: true }] } }] } }],
+    stickyTags: [{ label: 'Terrain', color: '#2266cc' }],
   };
 }
 

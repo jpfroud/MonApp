@@ -19,13 +19,14 @@ const missing = () => new RequestError(404, 'library_item_not_found', 'Ce conten
 const megabytes = bytes => Math.round(bytes / (1024 * 1024));
 
 function storedScene(input) {
-  const { objects, textFormats, gridAreas, tableFields, tableTextFormats } = portableScene(input);
+  const { objects, textFormats, gridAreas, tableFields, tableTextFormats, stickyTags } = portableScene(input);
   return {
     version: sceneVersion, objects,
     ...(textFormats.length && { textFormats }),
     ...(gridAreas.length && { gridAreas }),
     ...(tableFields.length && portableTableFields(tableFields)),
     ...(tableTextFormats.length && { tableTextFormats }),
+    ...(stickyTags.length && { stickyTags }),
   };
 }
 

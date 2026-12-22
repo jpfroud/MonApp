@@ -40,7 +40,7 @@ export function scenePlacementInput(value) {
   const ids = new Set(received.map(object => object?.id));
   // Seul lien admis avec le tableau d’arrivée : la zone où le contenu est déposé.
   const areas = new Map();
-  const { objects, textFormats, gridAreas, tableFields, tableTextFormats } = portableScene({ ...extras, objects: received.map(object => {
+  const { objects, textFormats, gridAreas, tableFields, tableTextFormats, stickyTags } = portableScene({ ...extras, objects: received.map(object => {
     if (object?.frameParentId == null || ids.has(object.frameParentId)) return object;
     const { frameParentId, ...free } = object;
     areas.set(object.id, identifier(frameParentId));
@@ -50,7 +50,7 @@ export function scenePlacementInput(value) {
   const tables = new Map(tableFields.map(({ objectId, fields, rowLayout }) => [objectId, { fields, ...(rowLayout && { rowLayout }) }]));
   for (const { objectId, format } of tableTextFormats) tables.get(objectId).format = format;
   return {
-    ...command, areas, tables,
+    ...command, areas, tables, stickyTags,
     objects: attachNativeGridAreas(orderGridCutObjects(objects), gridAreas),
     formats: new Map(textFormats.map(({ objectId, format }) => [objectId, format])),
     gridIds: gridAreas.flatMap(({ objectId, noteIds }) => [objectId, ...noteIds]),
@@ -60,7 +60,7 @@ export function scenePlacementInput(value) {
 
 export function createScenePlacements({
   transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced,
-  areaHolds, withGridPermits, textFormats, tables,
+  areaHolds, withGridPermits, textFormats, tables, boardTags,
 }) {
   function proofOf(row, id, action) {
     const { scenePlacement } = row ? JSON.parse(row.payload) : {};
@@ -98,13 +98,14 @@ export function createScenePlacements({
     return commits;
   }
 
-  function place(board, userId, { id, draftScope, objects, areas, formats, tables: layouts, gridIds, digest: requestDigest }) {
+  function place(board, userId, { id, draftScope, objects, areas, formats, tables: layouts, stickyTags, gridIds, digest: requestDigest }) {
     const previous = statement.operationById.get(board.id, userId, id, draftScope, id);
     if (previous) {
       const proof = proofOf(previous, id, 'place');
       if (proof.request !== requestDigest) throw conflict();
       return { receipt: receipt(id, 'place', previous.revision + proof.size - 1), commits: [] };
     }
+    const tagged = boardTags.adopt(board.id, stickyTags);
     const commits = writeAll(board, userId, gridIds, objects.map((source, index) => {
       // La zone visée peut avoir bougé, disparu ou être verrouillée depuis : le contenu se pose alors à sa place, sans elle.
       const area = areas.get(source.id);
@@ -116,7 +117,7 @@ export function createScenePlacements({
       return {
         op: { id: operationId(id, index), kind: 'create', object,
           ...(object.prototypeBranch?.andCheckboxId !== undefined && { prototypeBranchVersion: 2 }) },
-        proof: { id, action: 'place', index, size: objects.length, digest: objectState(object, format, table), ...(!index && { request: requestDigest }) },
+        proof: { id, action: 'place', index, size: objects.length, digest: objectState(object, format, table), ...(!index && { request: requestDigest, tags: tagged?.added }) },
         permit,
         after: revision => {
           if (permit) textFormats.write(board.id, object.id, revision, format ?? null);
@@ -125,7 +126,7 @@ export function createScenePlacements({
         },
       };
     }));
-    return { receipt: receipt(id, 'place', commits.at(-1).revision), commits };
+    return { receipt: receipt(id, 'place', commits.at(-1).revision), commits, boardTags: tagged?.registry };
   }
 
   function undo(board, userId, { id, draftScope, previousId }) {
@@ -136,7 +137,7 @@ export function createScenePlacements({
       return { receipt: receipt(id, 'undo', repeated.revision + proof.size - 1), commits: [] };
     }
     const first = statement.operationById.get(board.id, userId, previousId, draftScope, previousId);
-    const { size } = proofOf(first, previousId, 'place');
+    const { size, tags = [] } = proofOf(first, previousId, 'place');
     const gridIds = [];
     const targets = [];
     for (let index = 0; index < size; index++) {
@@ -163,7 +164,8 @@ export function createScenePlacements({
         proof: { id, action: 'undo', index, size: targets.length, placementId: previousId },
       };
     }));
-    return { receipt: receipt(id, 'undo', commits.at(-1)?.revision ?? board.revision), commits };
+    // Une couleur arrivée avec ce contenu repart avec lui, sauf si un autre post-it la porte ou si quelqu’un l’a changée.
+    return { receipt: receipt(id, 'undo', commits.at(-1)?.revision ?? board.revision), commits, boardTags: boardTags.apply(board.id, { expected: tags, next: [] }) };
   }
 
   return {

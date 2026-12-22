@@ -1,3 +1,4 @@
+import { carriedTagColors, type BoardTag } from '../../server/board-tag-rules.mjs';
 import { clipboardSelectionCenter, rotatedShapeBounds } from '../../server/shape-rotation.mjs';
 import type { BoardCellTextFormat, BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { portableTableFields, type PortableTableFieldArchive, type TableFieldState } from '../../server/table-field-data.mjs';
@@ -11,8 +12,10 @@ import type { BoardObject, Point } from '../model';
 /** Les bornes du serveur, vérifiées ici pour répondre avant l’envoi. */
 export const librarySceneLimits = { objects: 200, bytes: 8 * 1024 * 1024, name: 80 };
 
-/** Un contenu détaché de son tableau : ce que transporte le presse-papiers, et les colonnes et cellules des tableaux. */
-export type LibraryScene = ClipboardScene & PortableTableFieldArchive & { tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[] };
+/** Un contenu détaché de son tableau : ce que transporte le presse-papiers, les colonnes et cellules des tableaux, la couleur des étiquettes. */
+export type LibraryScene = ClipboardScene & PortableTableFieldArchive & {
+  tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[]; stickyTags?: BoardTag[];
+};
 
 /** Le contenu des zones et les branches repliées suivent l’objet choisi. */
 export function librarySelection(objects: BoardObject[], ids: readonly string[], hidden: ReadonlySet<string>): BoardObject[] {
@@ -60,7 +63,7 @@ export async function captureScene(read: () => BoardObject[], board: {
   settled: (id: string) => Promise<boolean>;
   object: (id: string) => BoardObject | undefined;
   tableFields: (id: string) => Promise<TableFieldState>;
-  formats: () => { texts: ReadonlyMap<string, BoardLabelTextFormat>; cells: ReadonlyMap<string, BoardCellTextFormat> };
+  formats: () => { texts: ReadonlyMap<string, BoardLabelTextFormat>; cells: ReadonlyMap<string, BoardCellTextFormat>; tags: readonly BoardTag[] };
 }): Promise<LibraryScene> {
   for (let left = 3; left > 0; left -= 1) {
     const chosen = read();
@@ -75,17 +78,19 @@ export async function captureScene(read: () => BoardObject[], board: {
     const objects = read();
     // Un tableau modifié pendant la lecture de ses colonnes ne leur correspond peut-être plus.
     if (objects.some(object => object.type === 'table' && tables.get(object.id) !== object)) continue;
-    const { texts, cells } = board.formats();
+    const { texts, cells, tags } = board.formats();
     const formats = <Format>(source: ReadonlyMap<string, Format>) => objects.flatMap(({ id }) => {
       const format = source.get(id);
       return format ? [{ objectId: id, format }] : [];
     });
     const kept = new Set(objects.map(({ id }) => id));
     const tableTextFormats = formats(cells);
+    const stickyTags = carriedTagColors(tags, objects);
     const scene: LibraryScene = {
       ...portableClipboardScene({ objects: detachExternalLinks(objects, board.object), textFormats: formats(texts) }, { shapeLabels: true }),
       ...portableTableFields(layouts.flatMap(({ objectId, fields, rowLayout }) => fields && kept.has(objectId) ? [{ objectId, fields, rowLayout }] : [])),
       ...(tableTextFormats.length && { tableTextFormats }),
+      ...(stickyTags.length && { stickyTags }),
     };
     if (new Blob([JSON.stringify(scene)]).size > librarySceneLimits.bytes) throw new Error('Un contenu de la bibliothèque ne peut pas dépasser 8 Mo.');
     return scene;
@@ -106,7 +111,7 @@ export function copyLibraryScene(scene: LibraryScene, center: Point, { above, re
     entries?.map(entry => ({ ...entry, objectId: ids.get(entry.objectId)! }));
   return { ...copy, ...(rise && { objects: copy.objects.map(object => ({ ...object, layer: (object.layer ?? 0) + rise })) }),
     tableFields: follow(scene.tableFields), tableFormulas: follow(scene.tableFormulas),
-    tableRowLayouts: follow(scene.tableRowLayouts), tableTextFormats: follow(scene.tableTextFormats) };
+    tableRowLayouts: follow(scene.tableRowLayouts), tableTextFormats: follow(scene.tableTextFormats), stickyTags: scene.stickyTags };
 }
 
 /**

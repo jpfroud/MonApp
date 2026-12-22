@@ -39,10 +39,11 @@ async function launch(t) {
       'X-MonApp-Native-Archive-Cell-Formats': '1' })).data };
 }
 const placing = (f, boardId, body, actor = f.owner, headers) => f.ask(actor, `/api/boards/${boardId}/scene-placements`, 'POST', body, headers);
-const byId = list => [...list].sort((a, b) => (a.id ?? a.objectId).localeCompare(b.id ?? b.objectId));
+const name = entry => entry.id ?? entry.objectId ?? entry.label;
+const byId = list => [...list].sort((a, b) => name(a).localeCompare(name(b)));
 /** Le contenu d’un tableau sans son numéro de révision ni l’ordre de ses objets. */
-function content({ objects, textFormats, gridAreas, tableFields, tableFormulas, tableRowLayouts, tableTextFormats }) {
-  return Object.fromEntries(Object.entries({ objects, textFormats, gridAreas, tableFields, tableFormulas, tableRowLayouts, tableTextFormats })
+function content({ objects, textFormats, gridAreas, tableFields, tableFormulas, tableRowLayouts, tableTextFormats, stickyTags }) {
+  return Object.fromEntries(Object.entries({ objects, textFormats, gridAreas, tableFields, tableFormulas, tableRowLayouts, tableTextFormats, stickyTags })
     .flatMap(([field, value]) => value?.length ? [[field, byId(value)]] : []));
 }
 function denied(response, status, code) {
@@ -227,6 +228,69 @@ test('l’annulation garde un contenu verrouillé, ou auquel quelqu’un a ajout
     denied(await own.undo(), status, code);
     assert.ok((await texts(f)).includes(object.text));
   }
+});
+
+test('une étiquette arrive avec sa couleur, sans changer celles que le tableau emploie déjà', async t => {
+  const f = await launch(t);
+  const { live, snapshot } = await f.open(f.board);
+  const { draftScope } = snapshot;
+  const received = [];
+  live.socket.on('message', raw => received.push(JSON.parse(raw.toString())));
+  const tags = async () => (await f.ask(f.owner, `/api/boards/${f.board}`)).data.boardTags.tags;
+  const write = async op => {
+    const id = randomUUID();
+    live.send({ type: 'op', op: { id, ...op } });
+    await live.next(message => message.type === 'op' && message.op.id === id);
+  };
+  // « Urgent » a déjà sa couleur ici ; « Idée » y est employée sans couleur.
+  const here = note('Déjà là', { tags: ['Idée'] });
+  await write({ kind: 'create', object: here });
+  await write({ kind: 'update', objectId: here.id, patch: { tags: ['Idée', 'Urgent'] }, expectedTags: ['Idée'],
+    boardTags: { expected: [], next: [{ label: 'Urgent', color: '#cc2222' }] } });
+  const own = [{ label: 'Urgent', color: '#cc2222' }];
+  const adopted = [...own, { label: 'Terrain', color: '#2266cc' }];
+  assert.deepEqual(await tags(), own);
+
+  const scene = { objects: [note('Apporté', { tags: ['Urgent', 'Idée', 'Terrain'] })],
+    stickyTags: ['Urgent', 'Idée', 'Terrain'].map(label => ({ label, color: '#2266cc' })) };
+  const place = async () => {
+    const id = randomUUID();
+    const response = await placing(f, f.board, { action: 'place', id, draftScope, scene });
+    assert.equal(response.status, 201, JSON.stringify(response.data));
+    await live.next(message => message.type === 'op' && message.op.id === id);
+    return id;
+  };
+  const undo = async previousId => assert.equal((await placing(f, f.board, { action: 'undo', id: randomUUID(), draftScope, previousId })).status, 201);
+  received.length = 0;
+  const placement = await place();
+  assert.deepEqual(await tags(), adopted);
+  // La couleur est connue avant le post-it qui la porte.
+  const shown = received.filter(({ type }) => type === 'board-tags' || type === 'op' || type === 'ops');
+  assert.deepEqual([shown[0].type, shown[0].tags, shown.length], ['board-tags', adopted, 2]);
+  await undo(placement);
+  assert.deepEqual(await tags(), own);
+
+  // Reprise par un autre post-it, elle reste après l’annulation.
+  const again = await place();
+  await write({ kind: 'create', object: note('Voisin', { tags: ['Terrain'] }) });
+  await undo(again);
+  assert.deepEqual(await tags(), adopted);
+});
+
+test('un contenu aux étiquettes en couleur se pose aussi quand la liste du tableau est pleine', async t => {
+  const f = await launch(t);
+  const { draftScope } = (await f.open(f.board)).snapshot;
+  const full = Array.from({ length: 200 }, (_, index) => ({ label: `Étiquette ${index}` }));
+  const db = new DatabaseSync(f.database.path);
+  try {
+    db.prepare("INSERT INTO board_objects (board_id, id, payload, created_revision, deleted) VALUES (?, ':tags', ?, 0, 1)")
+      .run(f.board, JSON.stringify({ version: 1, tags: full }));
+  } finally { db.close(); }
+  const scene = { objects: [note('Apporté', { tags: ['Terrain'] })], stickyTags: [{ label: 'Terrain', color: '#2266cc' }] };
+  assert.equal((await placing(f, f.board, { action: 'place', id: randomUUID(), draftScope, scene })).status, 201);
+  const { data } = await f.ask(f.owner, `/api/boards/${f.board}`);
+  assert.deepEqual(data.objects.map(({ tags }) => tags), [['Terrain']]);
+  assert.deepEqual(data.boardTags.tags, full);
 });
 
 test('poser et retirer demandent le droit de modifier ce tableau', async t => {
