@@ -159,9 +159,9 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
         <button type="button" disabled={busy} className="button button-danger" onClick={() => void change('revoke', { id: publication.id })}>Confirmer le retrait</button>
       </div> : <button type="button" disabled={busy} className="button button-secondary" onClick={() => setConfirm(publication.id)}>Retirer la publication</button>}
     </> : <form className="stack-form" onSubmit={publish}>
-      <p>{live ? 'Les éléments compatibles du tableau et leurs prochaines modifications seront visibles en lecture seule sur le site choisi.' : onlyFrame
-        ? 'La zone choisie et ses descendants rattachés seront accessibles sur le site choisi jusqu’au retrait ou à l’expiration.'
-        : 'Tout le contenu de cette version, y compris les zones omises du diaporama, sera accessible sur le site choisi jusqu’au retrait ou à l’expiration.'}</p>
+      <p>{live ? 'Les éléments compatibles du tableau et leurs prochaines modifications seront visibles en lecture seule sur le site choisi. Les étapes masquées du plan le restent.' : onlyFrame
+        ? 'La zone choisie et ses descendants rattachés seront accessibles sur le site choisi jusqu’au retrait ou à l’expiration, même si le plan les masque.'
+        : 'Tout le contenu de cette version, y compris les zones omises du diaporama et les étapes masquées du plan, sera accessible sur le site choisi jusqu’au retrait ou à l’expiration.'}</p>
       {frameChoices.length > 0 && <label className="checkbox-field">
         <input type="checkbox" checked={onlyFrame} disabled={busy} onChange={event => setOnlyFrame(event.currentTarget.checked)}/>
         Publier uniquement cette zone

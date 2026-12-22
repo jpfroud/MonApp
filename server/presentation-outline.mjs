@@ -93,7 +93,9 @@ const storedStep = step => step.hidden ? { ...reference(step), hidden: true } : 
 
 function publicOutline(boardId, live, options) {
   const nesting = options.nesting && supportsKind('frame', options);
-  const eligible = live.filter(step => step.eligible && supportsKind(step.kind ?? 'sticky', options)
+  // Une page qui connaît tous les types garde l’étape d’un objet converti. Les autres ne voient que le type épinglé.
+  const steps = options.objects ? live.map(step => ({ ...step, kind: step.currentKind, eligible: step.placeable })) : live;
+  const eligible = steps.filter(step => step.eligible && supportsKind(step.kind ?? 'sticky', options)
     && (step.kind !== 'frame' || step.parentId === null || nesting));
   // Un post-it ou un texte garde sa place dans le plan quand une zone le prend. Seules les zones se rangent sous la leur.
   const children = Map.groupBy(eligible, step => step.kind === 'frame' ? step.parentId : null);
@@ -142,7 +144,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     -- Preserve the pinned type while its object is converted. Only a matching type can expose the step.
     SELECT item.id, item.created_revision AS generation, NULLIF(${stepType}, 'sticky') AS kind,
       json_extract(item.payload, '$.frameParentId') AS parentId, json_extract(rank.value, '$.hidden') AS hidden,
-      (${stepType} = ${objectType} AND ${eligiblePin}) AS eligible
+      NULLIF(${objectType}, 'sticky') AS currentKind, (${eligiblePin}) AS placeable, (${stepType} = ${objectType} AND ${eligiblePin}) AS eligible
     FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank
     -- Read each rank once, then look up its object by primary key instead of rescanning the order per object.
@@ -185,18 +187,20 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     return currentSteps.all(boardId).filter(({ id, generation }) => !linkedCopy(boardId, id, generation));
   }
 
-  const covers = createOutlineCovers({ transaction, writeBoard, liveSteps, saveOutline });
+  const covers = createOutlineCovers(db, { transaction, writeBoard, liveSteps, saveOutline });
 
   function currentOutline(boardId, options) {
     return publicOutline(boardId, liveSteps(boardId), options);
   }
 
   function saveOutline(boardId, steps) {
+    const kept = new Set(steps.map(step => step.id));
+    const stored = [...steps, ...covers.deleted(boardId).filter(step => !kept.has(step.id))].slice(0, stepLimit);
     // Older binaries only hold the paragraph permit. A deferred FK prevents committing a frame permit.
     grantWrite.run(boardId);
     grantFrameWrite.run(boardId);
     try {
-      if (steps.length) write.run(boardId, JSON.stringify(steps.map(storedStep)));
+      if (stored.length) write.run(boardId, JSON.stringify(stored.map(storedStep)));
       else clear.run(boardId);
     } finally {
       endFrameWrite.run(boardId);
@@ -250,6 +254,9 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     },
     covers: covers.list,
     setCover: covers.set,
+    requireDeletable: covers.requireDeletable,
+    restoreCover: covers.restore,
+    takeRestoredCovers: covers.takeRestored,
     pinnedObject(boardId, id, generation, kind) {
       if (kind !== 'sticky' && kind !== 'text' && kind !== 'frame') return null;
       const row = pinnedObject.get(boardId, id, generation, kind);

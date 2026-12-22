@@ -162,3 +162,29 @@ test('a right click adds any single object to the plan, which names it, shows it
   await expect(steps(page).locator('option').first()).toHaveText('Étape masquée');
   await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toHaveCount(1);
 });
+
+test('a note turned into a shape stays in the plan, and in the plan of the other pages', async ({ page, context }) => {
+  await registerByApi(page, 'Lou Animation');
+  const idea = note('Boîte à idées', -70, -70);
+  const board = await plannedBoard(page, [idea, note('Repère', 300, -70)], [idea]);
+  const other = await context.newPage();
+  await Promise.all([openAtStartView(page, board.id), openPlan(other, board.id)]);
+  await button(page, 'Plan de présentation').click();
+  await expect(presentationOutlinePanel(page).getByRole('listitem')).toHaveCount(1);
+  const canvas = page.getByTestId('board-canvas').first();
+  const box = await canvas.boundingBox();
+  await canvas.click({ position: { x: box.width / 2, y: box.height / 2 + 50 } });
+  const objectBar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  const stored = async () => (await (await page.request.get(board.path)).json()).objects.find(({ id }) => id === idea.id).type;
+  for (const [name, type, shownAs] of [['Rectangle', 'rect', 'la forme'], ['Post-it', 'sticky', 'la note']]) {
+    await button(objectBar, 'Changer de type').click();
+    await objectBar.getByRole('menuitem', { name, exact: true }).click();
+    await expect.poll(stored).toBe(type);
+    await expect(button(objectBar, `Verrouiller ${shownAs}`)).toBeVisible();
+    for (const where of [page, other]) {
+      const plan = presentationOutlinePanel(where);
+      await expect(plan.getByRole('listitem')).toHaveCount(1);
+      await expect(plan.getByRole('listitem')).toContainText('Boîte à idées');
+    }
+  }
+});

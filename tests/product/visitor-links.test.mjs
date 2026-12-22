@@ -18,9 +18,9 @@ const hour = 60 * 60 * 1000;
 const visitorBoard = '/api/visitors/board';
 const previousPenServer = process.env.MONAPP_VISITOR_PEN_PREVIOUS_SERVER;
 
-function read(app, path, { cookie, account, method = 'GET', body, visit, scope, linkCapacity, pen, requestOrigin = origin, requestHost = host } = {}) {
+function read(app, path, { cookie, account, method = 'GET', body, visit, scope, linkCapacity, pen, headers: extra, requestOrigin = origin, requestHost = host } = {}) {
   const json = body === undefined ? undefined : JSON.stringify(body);
-  const headers = { Host: requestHost };
+  const headers = { Host: requestHost, ...extra };
   if (requestOrigin !== null) headers.Origin = requestOrigin;
   if (cookie) headers.Cookie = cookie;
   if (account) headers['X-MonApp-Account'] = account;
@@ -568,6 +568,37 @@ test('an owner can share one projected reader board without exposing a member id
   assert.match(leaving.setCookie, /^__Host-monapp_visitor=; .*Max-Age=0$/u);
   assert.equal((await call(visitorBoard, { cookie: next.cookie })).status, 401);
   assert.equal((await call(path, { cookie: owner.cookie })).status, 200);
+});
+
+test('a reader link never sends the content of a hidden step, and sends it again once the step is revealed', { timeout: 15_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Lou');
+  const own = { cookie: owner.cookie, account: owner.id, headers: { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' } };
+  const area = { id: randomUUID(), type: 'frame', x: 0, y: 0, w: 600, h: 400, text: 'Budget réservé' };
+  const note = { id: randomUUID(), type: 'sticky', x: 40, y: 80, w: 160, h: 120, text: 'Montant réservé', frameParentId: area.id };
+  const open = { id: randomUUID(), type: 'sticky', x: 800, y: 0, w: 160, h: 120, text: 'Contexte' };
+  const imported = await f.call('/api/boards/import', { ...own, method: 'POST', body: { name: 'Revue', objects: [area, note, open] } });
+  const path = `/api/boards/${imported.data.board.id}`;
+  const scene = (await f.call(path, own)).data;
+  const outline = `${path}/presentation-outline`;
+  const pinned = await f.call(outline, { ...own, method: 'PATCH', body: { action: 'add', kind: 'frame', objectId: area.id, observedRevision: scene.revision,
+    expectedVersion: (await f.call(outline, own)).data.outline.version, draftScope: scene.draftScope } });
+  assert.equal(pinned.status, 200);
+  const [{ generation }] = pinned.data.outline.steps;
+
+  const { token } = (await issue(f, imported.data.board.id, owner)).data;
+  const guest = { cookie: (await redeem(f, token)).cookie };
+  const before = (await f.call(visitorBoard, guest)).data;
+  assert.equal(JSON.stringify(before).includes('réservé'), true);
+  const cover = action => f.call(`${outline}/covers`, { ...own, method: 'PATCH', body: { action, objectId: area.id, generation, draftScope: scene.draftScope } });
+  assert.equal((await cover('hide')).status, 200);
+  // La copie déjà lue n’est plus dite à jour : la page du lecteur se vide de ce qui vient d’être masqué.
+  const hidden = (await f.call(`${visitorBoard}?version=${before.version}`, guest)).data;
+  assert.equal(JSON.stringify(hidden).includes('réservé'), false);
+  assert.deepEqual(hidden.objects.map(({ id, type, text }) => [id, type, text]), [[area.id, 'frame', 'Étape masquée'], [open.id, 'sticky', 'Contexte']]);
+  assert.equal(Object.hasOwn(hidden, 'outlineCovers'), false);
+  assert.equal((await cover('reveal')).status, 200);
+  assert.deepEqual((await f.call(visitorBoard, guest)).data.objects, before.objects);
 });
 
 test('protected links keep previous access on failed proof and persist only domain-separated credentials', { timeout: 25_000 }, async t => {

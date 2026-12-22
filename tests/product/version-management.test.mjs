@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { account, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const zone = text => ({ id: randomUUID(), type: 'frame', text, x: 0, y: 0, w: 320, h: 240 });
 
@@ -27,7 +27,7 @@ async function fixture(t) {
     return { id: board.id, path: `/api/boards/${board.id}`, versions: `/api/boards/${board.id}/versions` };
   }
   const save = async (owner, board, name) => (await ok(201, owner, board.versions, 'POST', { name })).version;
-  return { people, call, ok, sql, shared, save };
+  return { url: app.url, people, call, ok, sql, shared, save };
 }
 
 test('only the owner renames a named version, and a stale window never overwrites a newer name', { timeout: 15_000 }, async t => {
@@ -98,8 +98,42 @@ test('deleting a version closes its shared replay, keeps its copies and frees it
   assert.equal((await ok(200, owner, board.versions)).versions.some(({ id }) => id === version.id), false);
   await save(owner, board, 'Place retrouvée');
   assert.equal((await ok(200, owner, `/api/boards/${copy.id}`)).board.name, 'Copie de la version');
-  const events = (await ok(200, owner, `/api/organizations/${organization.id}/audit?type=board.version.deleted`)).events;
-  assert.deepEqual(events.map(({ type, actorId, boardId }) => ({ type, actorId, boardId })), [{ type: 'board.version.deleted', actorId: owner.id, boardId: board.id }]);
+  const [remaining] = (await ok(200, owner, board.versions)).versions;
+  await ok(200, owner, `${board.versions}/${remaining.id}`, 'PATCH', { name: 'Version relue', expectedName: remaining.name });
+  // Le journal dit laquelle : supprimée, elle n’est plus dans la liste.
+  const events = async type => (await ok(200, owner, `/api/organizations/${organization.id}/audit?type=${type}`)).events
+    .map(({ actorId, boardId, subjectId }) => ({ actorId, boardId, subjectId }));
+  assert.deepEqual(await events('board.version.deleted'), [{ actorId: owner.id, boardId: board.id, subjectId: version.id }]);
+  assert.deepEqual(await events('board.version.renamed'), [{ actorId: owner.id, boardId: board.id, subjectId: remaining.id }]);
+});
+
+test('every open page of the owner learns that the list of versions changed, and nobody else does', { timeout: 15_000 }, async t => {
+  const { url, people: [owner, editor], ok, shared, save } = await fixture(t);
+  const board = await shared(owner);
+  await ok(200, owner, `${board.path}/share`, 'POST', { email: editor.email, role: 'editor' });
+  const [mine, theirs] = [owner, editor].map(actor => connectBoard(url, board.id, actor.cookie));
+  t.after(() => Promise.all([mine, theirs].map(socket => socket.close())));
+  for (const socket of [mine, theirs]) { await socket.open; await socket.next(({ type }) => type === 'snapshot'); }
+  const announcements = [];
+  for (const [name, socket] of [['propriétaire', mine], ['édition', theirs]]) socket.socket.on('message', raw => {
+    if (JSON.parse(raw.toString()).type === 'versions-changed') announcements.push(name);
+  });
+  const announced = () => mine.next(({ type }) => type === 'versions-changed');
+  let next = announced();
+  const version = await save(owner, board, 'Première');
+  await next;
+  next = announced();
+  await ok(200, owner, `${board.versions}/${version.id}`, 'PATCH', { name: 'Renommée', expectedName: 'Première' });
+  await next;
+  next = announced();
+  await ok(200, owner, `${board.versions}/${version.id}`, 'DELETE');
+  await next;
+  // Une opération ordinaire suit : tout ce qui devait partir avant elle est arrivé.
+  const op = { id: randomUUID(), kind: 'create', object: zone('Suite') };
+  const received = theirs.next(message => message.op?.id === op.id);
+  mine.send({ type: 'op', op });
+  await received;
+  assert.deepEqual(announcements, ['propriétaire', 'propriétaire', 'propriétaire']);
 });
 
 test('a reader loses the shared replay as soon as its version is deleted', { timeout: 15_000 }, async t => {

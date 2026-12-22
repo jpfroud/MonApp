@@ -73,15 +73,16 @@ async function fixture(t) {
     await status(call(editor, outlinePath + '/instructions', 'PATCH', body, outlineHeaders), 200);
     await edit('rename', id, { generation, text: 'Titre ' + id, expectedTitleVersion: null });
   }
-  async function update(objectId, patch) {
-    const op = { id: randomUUID(), kind: 'update', objectId, patch };
+  async function write(change) {
+    const op = { id: randomUUID(), ...change };
     client.socket.send({ type: 'op', op, draftScope });
     const commit = await client.socket.next(message => message.op?.id === op.id || message.opId === op.id);
     assert.equal(commit.type, 'op', commit.code);
   }
+  const update = (objectId, patch) => write({ kind: 'update', objectId, patch });
   const cluster = (body, action = '', user = editor) => call(user, path + '/note-clusters' + action, 'POST', body);
   const preview = async body => (await status(cluster(body, '/preview'), 200)).preview;
-  return { database, board, call, path, owner, reader, editor, open, scene, client, read, edit, add, annotate, update,
+  return { database, board, call, path, owner, reader, editor, open, scene, client, read, edit, add, annotate, update, write,
     cluster, preview, input: intent(draftScope) };
 }
 
@@ -344,4 +345,33 @@ test('a classification change between preview and apply reserves the operation t
   await status(command(editor, input), 403, 'presentation_outline_replication_restricted');
   const ownerPreview = await status(command(owner, ownerInput), 200);
   await status(command(owner, { ...ownerInput, previewToken: ownerPreview.preview.token }, ''), 201);
+});
+
+test('a whole group, a card, a grid and a drawing enter the plan together, and a split group is refused', async t => {
+  const f = await fixture(t);
+  assert.equal(f.client.snapshot.parentAreaObjects, true);
+  assert.equal((await f.open(f.editor, [])).snapshot.parentAreaObjects, undefined);
+  const groupId = randomUUID();
+  const added = [{ id: 'card', type: 'card', text: 'Budget' }, { id: 'grid', type: 'table', text: 'monapp-table/1\n[["Idée","Coût"]]' },
+    { id: 'drawing', type: 'pen', points: [{ x: 380, y: 320 }, { x: 520, y: 410 }] },
+  ].map((object, index) => ({ ...object, x: index * 190, y: 320, w: 140, h: 90, ...(index < 2 && { groupId }) }));
+  for (const object of added) await f.write({ kind: 'create', object });
+  await status(f.cluster({ ...f.input, noteIds: ['card', 'drawing'] }, '/preview'), 409, 'frame_layout_changed');
+  const input = { ...f.input, noteIds: added.map(({ id }) => id) };
+  const preview = await f.preview(input);
+  assert.deepEqual(preview.members.map(({ id, type }) => [id, type]), [['card', 'card'], ['grid', 'table'], ['drawing', 'pen']]);
+  const before = await f.scene();
+  const { receipt } = await status(f.cluster({ ...input, previewToken: preview.token }), 201);
+  const { objects } = await f.scene();
+  for (const { id, groupId } of added) {
+    const object = objects.find(candidate => candidate.id === id);
+    assert.equal(object.frameParentId, input.requestId);
+    assert.equal(object.groupId, groupId);
+  }
+  assert.deepEqual((await f.read()).steps, [{ id: input.requestId, generation: receipt.firstRevision, kind: 'frame' }]);
+  await f.edit('remove', input.requestId);
+  const undo = { draftScope: input.draftScope, requestId: randomUUID(), previousRequestId: input.requestId, direction: 'undo' };
+  await status(f.cluster(undo, '/history'), 200);
+  const free = list => list.map(({ frameParentId = null, ...object }) => ({ ...object, frameParentId }));
+  assert.deepEqual(free((await f.scene()).objects), free(before.objects));
 });

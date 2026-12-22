@@ -5,7 +5,8 @@ import { hiddenStepLabel } from '../../server/outline-covered-view.mjs';
 export { hiddenStepLabel };
 
 const untitled: Partial<Record<BoardObject['type'], string>> = { frame: 'Zone sans titre', text: 'Paragraphe sans texte', sticky: 'Post-it sans texte',
-  card: 'Carte sans titre', image: 'Image', table: 'Grille', pen: 'Dessin' };
+  card: 'Carte sans titre', image: 'Image', table: 'Grille', pen: 'Dessin',
+  code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo' };
 
 export function sourceLabel(note: BoardObject) {
   const label = readableText(note) || untitled[note.type] || 'Forme sans texte';

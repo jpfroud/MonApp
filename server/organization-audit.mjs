@@ -35,7 +35,7 @@ const eventTypes = new Set([
   'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
   'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',
   'space.created', 'space.member.role_changed', 'space.group.role_changed', 'space.classification.default_changed',
-  'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.version.deleted', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.moved',
+  'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.version.renamed', 'board.version.deleted', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.moved',
   'board.details_changed', 'board.start_view_changed', 'board.retention_hold.placed', 'board.retention_hold.released',
   'board.replay.published', 'board.replay.revoked',
   'board.read_grant.created', 'board.read_grant.revoked',

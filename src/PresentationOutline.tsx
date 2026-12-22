@@ -66,7 +66,8 @@ type Props = {
   onRemove: (id: string) => void;
   onRetry: () => void;
   /** Étapes masquées sur le tableau. Sans `toggle`, elles sont signalées et leur contenu n’est pas nommé. */
-  covers?: { hidden: ReadonlySet<string>; toggle?: (id: string, generation: number, hide: boolean) => void };
+  /** `hidden` : les étapes masquées. `content` : tout ce que leurs rideaux cachent, étapes comprises. */
+  covers?: { hidden: ReadonlySet<string>; content: ReadonlySet<string>; toggle?: (id: string, generation: number, hide: boolean) => void };
   onPresent?: () => void;
 };
 
@@ -192,12 +193,6 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
   const [instruction, setInstruction] = useState<(OutlineInstructionTarget & { trigger: HTMLButtonElement })>();
   const [titleTarget, setTitleTarget] = useState<(OutlineInstructionTarget & { trigger: HTMLButtonElement })>();
   const [titleStatus, setTitleStatus] = useState('');
-  // Le message le plus récent prend la ligne.
-  useLayoutEffect(() => {
-    if (!orderStatus) return;
-    setTitleStatus('');
-    setCopy(current => current?.fallback ? current : undefined);
-  }, [orderStatus]);
   const listButton = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState<{ key: string; trigger: HTMLButtonElement }>();
   useLayoutEffect(() => {
@@ -269,6 +264,14 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
       moveFocus.current = { id, from, trigger };
       onMove(id, anchorId, side);
     } : undefined);
+  // Le message le plus récent prend la ligne.
+  const { dismiss: dismissMove } = order;
+  useLayoutEffect(() => {
+    if (!orderStatus) return;
+    setTitleStatus('');
+    setCopy(current => current?.fallback ? current : undefined);
+    dismissMove();
+  }, [dismissMove, orderStatus]);
   if (loading) return <p className="field-hint" role="status">Chargement du plan de présentation…</p>;
   if (error) return <div className="presentation-sequence">
     <p className="form-error" role="alert">{error}</p>
@@ -286,7 +289,7 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
     }
   }
   const action = present ? 'Présenter' : 'Cadrer';
-  const concealed = (id: string) => !covers?.toggle && Boolean(covers?.hidden.has(id));
+  const concealed = (id: string) => !covers?.toggle && Boolean(covers?.content.has(id));
   const titleEditor = titleAccess && titleNote && <OutlineTitleEditor key={JSON.stringify([titleNote.id, titleNote.generation])} target={titleNote}
     sourceLabel={outlineLabel(titleNote.note)} initial={{ title: titleNote.title ?? null, titleVersion: titleNote.titleVersion ?? null,
       outlineVersion: titleAccess.outlineVersion }} access={titleAccess} onClose={closeTitle} onSaved={(text, restoreFocus) => {
@@ -445,6 +448,7 @@ export default function PresentationOutline({ panel, areaObjects, rows: sources,
         L’ordre du plan devient celui de la présentation.</p>}
     </div>}
     {instructionEditor && createPortal(instructionEditor, instructionHost)}
+    {covers?.toggle && covers.hidden.size > 0 && <p className="field-hint">Masquer cache une étape à l’écran seulement : les membres la reçoivent, et les exports la gardent. N’y laissez rien de confidentiel.</p>}
     {onPresent && <div className="outline-footer">
       <button type="button" className="button button-primary" onClick={onPresent}><Play size={16} aria-hidden="true"/>Présenter</button>
     </div>}

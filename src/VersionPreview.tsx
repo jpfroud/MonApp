@@ -169,7 +169,7 @@ function ReplaySharingOpen({ boardId, accountId, versionId, request }: ShareProp
       </button>
     </>}
     {confirmation && <div className="version-replay-confirm" role="group" aria-label={confirmation === 'create' ? 'Confirmer le partage de la relecture' : 'Confirmer le retrait du lien'}>
-      <p>{confirmation === 'create' ? 'Les membres du tableau pourront voir tous les objets historiques de cette version.'
+      <p>{confirmation === 'create' ? 'Les membres du tableau pourront voir tous les objets historiques de cette version, y compris ceux des étapes masquées du plan.'
         : 'Le retrait ferme l’accès à cette relecture partagée.'}</p>
       <div className="button-row">
         <button ref={cancelButton} className="button button-secondary" type="button" disabled={busy} onClick={() => {

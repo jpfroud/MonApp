@@ -610,7 +610,10 @@ test('a live publication never sends the content of a hidden step of the plan', 
   const f = await fixture(t, false, true);
   const [open, secret] = [frame('Contexte', 0), frame('Budget réservé', 900)];
   const note = { id: randomUUID(), type: 'sticky', text: 'Montant réservé', x: 960, y: 80, w: 120, h: 90, frameParentId: secret.id };
-  const board = await f.importBoard([open, secret, note]);
+  // Une carte ne se publie jamais ; la liaison qui y mène se cache pourtant avec la zone.
+  const card = { id: randomUUID(), type: 'card', text: 'Fournisseur réservé', x: 1100, y: 80, w: 120, h: 90, frameParentId: secret.id };
+  const link = { id: randomUUID(), type: 'connector', x: 100, y: 100, w: 1060, h: 25, fromId: open.id, toId: card.id, text: 'Tarif réservé' };
+  const board = await f.importBoard([open, secret, note, card, link]);
   const publication = liveAttempt();
   await expectStatus(f.write(manageLive(board), f.owner, publication.body), 201);
   const read = async options => {
@@ -620,6 +623,7 @@ test('a live publication never sends the content of a hidden step of the plan', 
   };
   const first = await read();
   assert.deepEqual(first.data.frameIds, [open.id, secret.id]);
+  assert.equal(first.raw.includes('Tarif réservé'), true);
 
   const { data: scene } = await expectStatus(f.send(board, { actor: f.owner }), 200);
   const outline = board + '/presentation-outline';

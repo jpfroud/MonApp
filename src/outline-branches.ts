@@ -29,7 +29,8 @@ export function outlineSources(plan: PresentationOutlineState | undefined, gener
       if (parent?.kind !== 'frame' || (parent.parentId && sources.get(parent.parentId)?.parentId)) continue;
     }
     const note = source(step.id, step.parentId);
-    if (note?.type === (step.kind ?? 'sticky')) sources.set(step.id, { ...step, note });
+    // L’étape suit un objet converti ; un service précédent ne connaît que le type d’origine.
+    if (note && (plan.objectsSupported || note.type === (step.kind ?? 'sticky'))) sources.set(step.id, { ...step, note });
   }
   return sources;
 }

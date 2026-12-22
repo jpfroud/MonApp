@@ -101,6 +101,18 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
     setNotice('');
   }, []);
 
+  // Supprimée ailleurs, une version emporte sa fenêtre, son menu et la sélection : aucun ne doit viser la suivante.
+  const gone = Boolean(versions && currentId && !versions.some(version => version.id === currentId));
+  useLayoutEffect(() => {
+    if (!gone) return;
+    setCurrentId(undefined);
+    setSelected([]);
+    setMenu(undefined);
+    setContentError('');
+    setOpen(window => window === 'save' ? window : undefined);
+    setNotice(message => message || 'Cette version n’existe plus.');
+  }, [gone]);
+
   useEffect(() => {
     if (!current) return;
     const id = current.id;

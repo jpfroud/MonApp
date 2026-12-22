@@ -497,6 +497,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     selectionLockBatches?: true;
     facilitatorLockBatches?: true;
     parentAreas?: true;
+    parentAreaObjects?: true;
     parentAreaOutline?: true;
     stickyUnlockAll?: true;
     imageSizeBatches?: true;

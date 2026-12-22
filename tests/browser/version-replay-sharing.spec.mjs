@@ -19,7 +19,7 @@ async function memberHeaders(view) {
 async function share(preview) {
   await button(preview, 'Créer un lien de relecture').click();
   const confirmation = preview.getByRole('group', { name: 'Confirmer le partage de la relecture', exact: true });
-  await expect(confirmation.getByText('Les membres du tableau pourront voir tous les objets historiques de cette version.', { exact: true })).toBeVisible();
+  await expect(confirmation.getByText('Les membres du tableau pourront voir tous les objets historiques de cette version, y compris ceux des étapes masquées du plan.', { exact: true })).toBeVisible();
   await button(confirmation, 'Confirmer le partage').click();
   await expect(preview.getByText('Lien de relecture créé.', { exact: true })).toBeVisible();
   return preview.getByRole('textbox', { name: 'Lien de relecture', exact: true }).inputValue();

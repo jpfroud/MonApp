@@ -93,6 +93,7 @@ function summary(row) {
 
 function publicObjects(rows) {
   const candidates = new Map();
+  const scene = [];
   let bytes = 0;
   let counted = 0;
   for (const { payload } of rows) {
@@ -101,18 +102,20 @@ function publicObjects(rows) {
     bytes += Buffer.byteLength(payload);
     if (bytes > maximumInspectedBytes) throw projectionLimit();
     const source = JSON.parse(payload);
+    scene.push(source);
     if (!publiclyRenderable.has(source?.type) || source.cardDependency) continue;
     const fields = Object.fromEntries(renderFields.filter(key => Object.hasOwn(source, key)).map(key => [key, source[key]]));
     const { frameParentId, fromId, toId, mindMapParentId } = source;
     candidates.set(source.id, { fields, frameParentId, fromId, toId, mindMapParentId });
   }
-  return [...candidates.values()].map(({ fields, frameParentId, fromId, toId, mindMapParentId }) => {
+  const objects = [...candidates.values()].map(({ fields, frameParentId, fromId, toId, mindMapParentId }) => {
     if (candidates.get(frameParentId)?.fields.type === 'frame') fields.frameParentId = frameParentId;
     if (candidates.has(fromId)) fields.fromId = fromId;
     if (candidates.has(toId)) fields.toId = toId;
     if (candidates.has(mindMapParentId)) fields.mindMapParentId = mindMapParentId;
     return boardObjectInput(fields);
   });
+  return { objects, scene };
 }
 
 export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCurrentSession, readBackground, readOutlineCovers = () => [], appOrigin = null, now = Date.now }) {
@@ -158,8 +161,8 @@ export function createLiveBoardEmbeds(db, { transaction, requireOwner, requireCu
   }
 
   function payload(boardId, name, expiresAt) {
-    const source = publicObjects(objectRows.iterate(maximumObjectBytes, boardId, maximumRows + 1));
-    const { objects } = concealCovered(source, readOutlineCovers(boardId));
+    const { objects: source, scene } = publicObjects(objectRows.iterate(maximumObjectBytes, boardId, maximumRows + 1));
+    const { objects } = concealCovered(source, readOutlineCovers(boardId), scene);
     const shown = new Set(objects.map(object => object.id));
     const body = JSON.stringify({ title: name, objects,
       frameIds: source.filter(object => object.type === 'frame' && !object.frameParentId && shown.has(object.id)).map(object => object.id),

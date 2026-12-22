@@ -191,7 +191,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   useEffect(() => {
     function navigate(event: KeyboardEvent) {
       if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
-      if (event.target instanceof Element && event.target.closest('dialog[open], .board-popover, .presentation-quiz-panel, .presentation-quiz-toggle[aria-expanded=true]')) return;
+      if (event.target instanceof Element && event.target.closest('dialog[open], .board-popover, .board-context-menu, .presentation-quiz-panel, .presentation-quiz-toggle[aria-expanded=true]')) return;
       // Le volet Plan garde Échap, la saisie, ses menus et le déplacement au clavier. Ailleurs, les flèches changent d’étape.
       if (event.target instanceof Element && event.target.closest('.side-panel')
         && (event.key === 'Escape' || event.target.closest('input, textarea, select, [role=menu], .presentation-outline-grip'))) return;

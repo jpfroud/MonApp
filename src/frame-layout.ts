@@ -1,4 +1,5 @@
 import type { BoardObject, FrameDropGuard, Point } from './model';
+import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 
 const depthLimit = 12;
@@ -240,9 +241,15 @@ export function frameMoveSelection(objects: readonly BoardObject[], selectedIds:
   return { ok: true, objects: ordered, populated };
 }
 
+/** Une liaison attachée à ses deux bouts les suit : elle n’entre dans aucune zone. */
+export const areaContents = (members: BoardObject[]) => members.filter(object => !isTiedLine(object));
+
+const firstAreaTypes: ReadonlySet<string> = new Set(['frame', 'sticky', 'text', 'rect', 'ellipse', 'image']);
+
 // The selection includes every descendant via frameMoveSelection. Only the roots
 // receive a new parent and a branch must still fit with one extra level.
-export function parentAreaRoots(members: readonly BoardObject[]): BoardObject[] | undefined {
+/** `everyObject` : le service réunit aussi les groupes entiers et les autres objets posés sur le tableau. */
+export function parentAreaRoots(members: readonly BoardObject[], everyObject = false): BoardObject[] | undefined {
   if (members.length < 2 || members.length >= memberLimit) return;
   const index = frameIndex(members);
   if (index.objects.size !== members.length) return;
@@ -255,8 +262,8 @@ export function parentAreaRoots(members: readonly BoardObject[]): BoardObject[] 
       if (parent.type !== 'frame' || ++depth >= depthLimit) return;
     }
     if (depth) continue;
-    if (!['frame', 'sticky', 'text', 'rect', 'ellipse', 'image'].includes(object.type)
-      || object.groupId != null || object.fromId != null || object.toId != null || Object.hasOwn(object, 'mindMapParentId')
+    if (!(firstAreaTypes.has(object.type) || (everyObject && outlineObjectKinds.has(object.type)))
+      || (object.groupId != null && !everyObject) || object.fromId != null || object.toId != null || Object.hasOwn(object, 'mindMapParentId')
       || object.opacity === 0 || object.w <= 0 || object.h <= 0) return;
     roots.push(object);
   }

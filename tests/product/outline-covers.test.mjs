@@ -85,6 +85,8 @@ test('only the owner hides or reveals a step, and everyone on the board learns i
   const { draftScope } = await status(f.call(f.owner, f.path), 200);
   await status(f.call(f.outsider, `${f.outlinePath}/covers`, 'PATCH',
     { action: 'hide', objectId: note.id, generation: before.steps[0].generation, draftScope }), 404);
+  await status(f.call(f.owner, `${f.path}/share`, 'POST', { email: f.outsider.email, role: 'commenter' }), 200);
+  await status(f.cover(f.outsider, 'hide', note), 403);
   assert.deepEqual(await f.covered(), []);
 
   const [viewer, former] = await Promise.all([f.open(f.reader), f.open(f.reader, false)]);
@@ -154,6 +156,89 @@ test('no change of the plan or of the object reveals a hidden step by accident',
   await status(f.change(f.owner, 'remove', hidden), 200);
   assert.deepEqual((await announced).covers, []);
   await f.pin({ ...hidden, type: 'text' });
+  assert.deepEqual(await f.covered(), []);
+});
+
+test('a member cannot delete a hidden step, and one that is restored comes back behind its curtain', async t => {
+  const [answer, idea, area, solution] = [object('sticky', 'Réponse'), object('sticky', 'Idée'), object('frame', 'Zone', { x: 500, w: 400, h: 300 }),
+    object('frame', 'Corrigé', { x: 540, y: 60 })];
+  const f = await fixture(t, [answer, idea]);
+  const [owner, editor, viewer] = [await f.open(), await f.open(f.editor), await f.open(f.reader)];
+  for (const source of [area, solution]) await f.write(owner, { kind: 'create', object: source });
+  for (const source of [answer, idea, area, solution]) await f.pin(source);
+  await f.write(owner, { kind: 'update', objectId: solution.id, patch: { frameParentId: area.id },
+    expectedFrameLayout: { x: solution.x, y: solution.y, parentId: null } });
+  for (const source of [answer, solution]) await status(f.cover(f.owner, 'hide', source), 200);
+
+  const refused = async message => {
+    const id = message.op?.id ?? message.id;
+    const answered = editor.socket.next(reply => reply.opId === id || reply.id === id && reply.type !== 'ops');
+    editor.socket.send({ draftScope: editor.snapshot.draftScope, ...message });
+    const answer = await answered;
+    assert.equal(answer.code, 'presentation_outline_step_hidden', answer.message);
+  };
+  const removal = source => ({ id: randomUUID(), kind: 'delete', objectId: source.id });
+  const generations = new Map((await f.read()).steps.map(step => [step.id, step.generation]));
+  await refused({ type: 'op', op: removal(answer) });
+  await refused({ type: 'op-batch-delete', id: randomUUID(),
+    operations: [solution, area].map(source => ({ ...removal(source), expectedCreatedRevision: generations.get(source.id) })) });
+  assert.equal((await status(f.call(f.editor, f.path), 200)).objects.length, 4);
+
+  await f.write(owner, removal(answer));
+  assert.deepEqual(await f.covered(), [solution.id]);
+  viewer.received.length = 0;
+  const restored = await f.write(owner, { kind: 'create', object: answer });
+  await viewer.socket.next(message => message.op?.id === restored);
+  const [announced, operation] = [viewer.received.findIndex(covers), viewer.received.findIndex(message => message.op?.id === restored)];
+  assert.ok(announced >= 0 && announced < operation, 'the curtain is known before the content');
+  assert.deepEqual(viewer.received[announced].covers, (await f.open()).snapshot.outlineCovers);
+  assert.deepEqual((await f.covered()).toSorted(), [answer.id, solution.id].toSorted());
+  assert.deepEqual((await f.read()).steps.map(step => step.id), [answer.id, idea.id, area.id, solution.id]);
+
+  // Le plan réécrit entre-temps ne perd pas le rideau, seulement la place.
+  await f.write(owner, removal(answer));
+  await status(f.change(f.editor, 'move', area, { anchorId: idea.id, side: 'before' }), 200);
+  assert.deepEqual((await f.read()).steps.map(step => step.id), [area.id, solution.id, idea.id]);
+  await f.restart();
+  const reopened = await f.open();
+  await f.write(reopened, { kind: 'create', object: answer });
+  assert.deepEqual((await f.covered()).toSorted(), [answer.id, solution.id].toSorted());
+  assert.deepEqual((await f.read()).steps.map(step => step.id), [area.id, solution.id, idea.id, answer.id]);
+  await status(f.cover(f.owner, 'reveal', answer), 200);
+
+  // Une étape visible reste modifiable par les éditeurs ; rétablie, elle ne revient pas seule dans le plan.
+  const member = await f.open(f.editor);
+  await f.write(member, removal(idea));
+  await f.write(member, { kind: 'create', object: idea });
+  assert.deepEqual((await f.read()).steps.map(step => step.id), [area.id, solution.id, answer.id]);
+  assert.deepEqual(await f.covered(), [solution.id]);
+});
+
+test('a private round and a breakout suspend the command, then the plan is as it was', async t => {
+  const [note, ...groups] = [object('sticky', 'Réponse'), object('frame', 'Groupe A', { x: 400 }), object('frame', 'Groupe B', { x: 900 })];
+  const f = await fixture(t, [note, ...groups]);
+  await f.pin(note);
+  await status(f.cover(f.owner, 'hide', note), 200);
+  const { draftScope } = await status(f.call(f.owner, f.path), 200);
+  const [{ generation }] = (await f.read()).steps;
+  const reveal = () => f.call(f.owner, `${f.outlinePath}/covers`, 'PATCH', { action: 'reveal', objectId: note.id, generation, draftScope });
+
+  const { round } = await status(f.call(f.owner, `${f.path}/private-workshop`, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false }), 200);
+  await status(reveal(), 409, 'presentation_outline_workshop');
+  await status(f.call(f.owner, `${f.path}/private-workshop`, 'POST', { action: 'close', roundId: round.id }), 200);
+
+  const host = await f.open();
+  const breakout = state => host.socket.next(({ type, session }) => type === 'breakout-state' && Boolean(session?.id) === state);
+  const opened = breakout(true);
+  host.socket.send({ type: 'breakout-start', draftScope: host.snapshot.draftScope,
+    rooms: groups.map(({ id: frameId, text: name }) => ({ frameId, name })), assignments: [] });
+  const { session } = await opened;
+  await status(reveal(), 409, 'presentation_outline_workshop');
+  const closed = breakout(false);
+  host.socket.send({ type: 'breakout-stop', id: session.id, draftScope: host.snapshot.draftScope });
+  await closed;
+  assert.deepEqual(await f.covered(), [note.id]);
+  await status(reveal(), 200);
   assert.deepEqual(await f.covered(), []);
 });
 

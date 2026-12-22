@@ -75,6 +75,7 @@ const auditLabels: Record<string, string> = {
   'board.replay.revoked': 'Partage d’un parcours retiré',
   'board.duplicated': 'Tableau dupliqué',
   'board.version_restored': 'Version restaurée dans un tableau',
+  'board.version.renamed': 'Version d’un tableau renommée',
   'board.version.deleted': 'Version supprimée d’un tableau',
   'board.archived': 'Tableau archivé',
   'board.restored': 'Tableau restauré',
@@ -408,6 +409,7 @@ function OrganizationAudit({ path, accountId, members }: { path: string; account
               {item.actorId && <div><dt>Par</dt><dd>{item.type === 'board.classification.automatic_changed' ? 'Classification automatique' : person(item.actorId)}</dd></div>}
               {item.subjectId && (item.type === 'board.group.role_changed' || item.type === 'space.group.role_changed'
                 ? <div><dt>Groupe d’annuaire</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
+                : item.type.startsWith('board.version.') ? <div><dt>Version</dt><dd>{item.subjectId.slice(0, 8)}</dd></div>
                 : <div><dt>Membre</dt><dd>{person(item.subjectId)}</dd></div>)}
               {item.placement ? <>
                 <div><dt>Salon précédent</dt><dd>{item.placement.previousSpaceId}</dd></div>

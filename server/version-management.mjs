@@ -32,6 +32,7 @@ export function createVersionManagement(db, { requireBoard, requireOrganizationS
           throw new RequestError(409, 'version_name_changed', 'Cette version a changé de nom entre-temps. Vérifiez-la avant de la renommer.');
         }
         rename.run(name, boardId, versionId);
+        recordEvent(boardId, 'board.version.renamed', userId, { subjectId: versionId });
         return { id: version.id, name, revision: version.revision, createdAt: version.created_at, objectCount: version.object_count };
       });
     },
@@ -43,7 +44,7 @@ export function createVersionManagement(db, { requireBoard, requireOrganizationS
         versionReplays.revokeVersion(boardId, userId, versionId);
         forgetCopies.run(versionId);
         remove.run(boardId, versionId);
-        recordEvent(boardId, 'board.version.deleted', userId);
+        recordEvent(boardId, 'board.version.deleted', userId, { subjectId: versionId });
         return { removed: true };
       });
     },

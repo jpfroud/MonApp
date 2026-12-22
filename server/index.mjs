@@ -2105,7 +2105,9 @@ export function createMonAppServer({
         if (itemId && method === 'DELETE' && !url.search) {
           requireVersionAccount(request, user.id);
           requirePrincipalSession(request, principal);
-          return json(response, 200, store.versionManagement.remove(boardId, user.id, hash, segment(itemId), principal));
+          const removed = store.versionManagement.remove(boardId, user.id, hash, segment(itemId), principal);
+          live.publishVersionsChanged(boardId);
+          return json(response, 200, removed);
         }
         if (itemId && method === 'GET') {
           const pins = request.headersDistinct['x-monapp-account'];
@@ -2138,8 +2140,9 @@ export function createMonAppServer({
             if (Object.keys(input).length !== 2 || typeof input.expectedName !== 'string') throw invalid('Renommage de la version invalide.');
             const name = requiredText(input.name, 'Le nom de la version', 120);
             requirePrincipalSession(request, principal);
-            return json(response, 200, { version: store.versionManagement.rename(boardId, user.id, hash, segment(itemId),
-              { name, expectedName: input.expectedName }, principal) });
+            const version = store.versionManagement.rename(boardId, user.id, hash, segment(itemId), { name, expectedName: input.expectedName }, principal);
+            live.publishVersionsChanged(boardId);
+            return json(response, 200, { version });
           }
           const { operationId, draftScope, objectId, expectedText, expectedTextFormat } = input;
           const richText = Object.hasOwn(input, 'expectedTextFormat');
@@ -2163,6 +2166,7 @@ export function createMonAppServer({
             return json(response, 201, { board: store.versions.restore(boardId, user.id, segment(itemId), copyName, principal) });
           }
           const version = await saveNamedVersion(response, boardId, user.id, hash, requiredText(name, 'Le nom de la version', 120), principal);
+          live.publishVersionsChanged(boardId);
           return json(response, 201, { version });
         }
         break;

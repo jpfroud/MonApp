@@ -195,6 +195,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.facilitatorLockV3Release && store.facilitatorLockV3ReleaseSupported() && { facilitatorLockV3Release: true }),
       ...(client.facilitatorLockV3Placement && store.facilitatorLockV3PlacementSupported() && { facilitatorLockV3Placement: true }),
       ...(client.parentAreas && { parentAreas: true }),
+      ...(client.parentAreas && { parentAreaObjects: true }),
       ...(client.parentAreaOutline && { parentAreaOutline: true }),
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
       ...(client.imageSizeBatches && { imageSizeBatches: true }),
@@ -433,13 +434,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }) : null;
   const callTimer = calls ? setInterval(() => calls.tick(), 5000).unref() : undefined;
   const automaticVersions = startAutomaticVersions(store.versions, {
-    ...versionOptions,
-    onChange(boardId) {
-      for (const client of rooms.get(boardId)?.clients ?? []) {
-        if (client.role === 'owner') send(client, '{"type":"versions-changed"}');
-      }
-    },
+    ...versionOptions, onChange: publishVersionsChanged,
   });
+
+  function publishVersionsChanged(boardId) {
+    for (const client of rooms.get(boardId)?.clients ?? []) {
+      if (client.role === 'owner') send(client, '{"type":"versions-changed"}');
+    }
+  }
 
   function detach(client, editingDeparture = true) {
     if (client.closed) return;
@@ -857,9 +859,34 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
+  function publishPresentationOutline(boardId, metadata) {
+    const room = rooms.get(boardId);
+    const message = JSON.stringify({ type: metadata ? `presentation-outline-${metadata}-changed` : 'presentation-outline-changed' });
+    for (const client of room?.clients ?? []) {
+      if (client.presentationOutline && canDeliver(client) && canReceiveContribution(client)) send(client, message);
+    }
+    if (room && !metadata) presentations.outlineChanged(room);
+  }
+
+  function publishOutlineCovers(boardId, covers) {
+    const message = JSON.stringify({ type: 'presentation-outline-covers-changed', covers });
+    for (const client of rooms.get(boardId)?.clients ?? []) {
+      if (client.outlineCovers && canDeliver(client) && canReceiveContribution(client)) send(client, message);
+    }
+  }
+
+  // Avant l’objet : une étape masquée rétablie ne doit pas se montrer, même un instant.
+  function announceRestoredCovers(room, operations) {
+    const [client] = room.clients;
+    if (!client || !operations.some(({ op }) => op.kind === 'create')) return;
+    const covers = store.presentationOutline.takeRestoredCovers(client.boardId);
+    if (covers) publishOutlineCovers(client.boardId, covers);
+  }
+
   function commitOperation(room, commit, textFormat, shapeLabel = richTextShapeLabelTypes.includes(commit.op.object?.type), richCell) {
     const affectsPresentation = room.sharedPresentation && presentations.affects(room, commit.op);
     const affectsBreakout = room.breakoutSession && breakouts.affects(room, commit.op);
+    announceRestoredCovers(room, [commit]);
     if (textFormat !== undefined || richCell) {
       flushOperations(room);
       const applied = { type: 'op', ...publicCommit(commit) };
@@ -921,6 +948,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function broadcastOperationBatch(room, operations, publish = broadcast) {
     if (!room || !operations.length) return;
     flushOperations(room);
+    announceRestoredCovers(room, operations);
     publish(room, { type: 'ops', operations: operations.map(publicCommit) });
     if (room.sharedPresentation) refreshSharedPresentation(room, operations);
     if (room.breakoutSession && operations.some(({ op }) => breakouts.affects(room, op))) refreshBreakouts(room, operations);
@@ -1892,20 +1920,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const room = rooms.get(boardId);
       return Boolean(room?.privateRoundActive || room?.breakoutSession || room?.sharedPresentation);
     },
-    publishPresentationOutline(boardId, metadata) {
-      const room = rooms.get(boardId);
-      const message = JSON.stringify({ type: metadata ? `presentation-outline-${metadata}-changed` : 'presentation-outline-changed' });
-      for (const client of room?.clients ?? []) {
-        if (client.presentationOutline && canDeliver(client) && canReceiveContribution(client)) send(client, message);
-      }
-      if (room && !metadata) presentations.outlineChanged(room);
-    },
-    publishOutlineCovers(boardId, covers) {
-      const message = JSON.stringify({ type: 'presentation-outline-covers-changed', covers });
-      for (const client of rooms.get(boardId)?.clients ?? []) {
-        if (client.outlineCovers && canDeliver(client) && canReceiveContribution(client)) send(client, message);
-      }
-    },
+    publishPresentationOutline,
+    publishOutlineCovers,
+    publishVersionsChanged,
     presentationQuizContext(boardId, { presentation, frame, step }) {
       const room = rooms.get(boardId);
       const current = room?.sharedPresentation;

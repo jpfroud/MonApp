@@ -1671,6 +1671,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           cardMirrors.recordRecovery(boardId, object, previous, revision);
         }
         statement.restoreObject.run(JSON.stringify(stored), revision, boardId, object.id);
+        presentationOutline.restoreCover(boardId, object.id, previous.created_revision, revision);
         if (stored.type === 'table' && exactRecovery) {
           const prior = tableFields.read(boardId, object.id, previous.created_revision, stored.text);
           if (prior.fields) fieldChange = tableFields.write(boardId, object.id, revision, stored.text, prior.fields, prior.rowLayout);
@@ -1788,6 +1789,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (object.type === 'frame' && (operation.kind === 'delete' || frameGeometryFields.some(key => Object.hasOwn(operation.patch, key)))
         && frameStages.hasPreparedFrame(boardId, object.id)) throw frameStageProtected();
       if (operation.kind === 'delete') {
+        presentationOutline.requireDeletable(boardId, userId, object.id);
         if (object.type === 'table' && !verifiedTableCopyRemoval
           && boardRichCells.read(boardId, object.id, current.created_revision)) throw richCellEditRequired();
         if (requireUnlocked && operation.expectedCreatedRevision !== undefined && object.locked) {
@@ -3588,6 +3590,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       throw new RequestError(409, 'parent_area_workshop', 'Terminez la présentation ou les sous-groupes pour modifier cette zone.');
     }
     const selection = clusterSelection(boardId, noteIds);
+    frameHierarchy.requireWholeGroups(boardId, selection.map(({ object }) => object));
     const selected = new Set(noteIds);
     let members = selection.length;
     for (const { object, anchor } of selection) {
