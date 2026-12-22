@@ -40,11 +40,16 @@
 - Un tableau blanc dont les colonnes dépassent 2 Mio s’ouvre sans elles : on y copie encore les tableaux seuls. Écarté : alourdir chaque ouverture. Un lot lourd compte dans le débit de la connexion même s’il est refusé.
 - Un tableau aux cellules mises en forme se supprime désormais, par le lot réversible seulement : l’annulation rend tout. Avant, il ne se supprimait pas.
 - Copier, dupliquer ou couper une zone libre emporte les grilles posées dedans, avec leurs post-it. Une grille suit la plus petite zone qui la contient ; entre une zone et sa copie superposées, chacune garde la sienne, placée au même endroit.
+- **Supprimer une grille entière** passe par le même lot que les zones libres, et revient avec son ordre, ses couleurs et le style de son titre. Écarté : le plan `grid-areas`, dont l’annulation perdait ces couleurs. Retour en arrière : retirer le drapeau `gridAreaRemovals`, la grille se supprime comme avant, sans choix.
+- « Zone seule » laisse les post-it à leur place : dans la zone où la grille était posée si elle peut les recevoir, sinon sur le tableau.
+- Avec un texte ou une cellule mis en forme, on supprime 100 objets à la fois au plus, comme le serveur sait les rendre ; la page le dit. Avant, elle annonçait 200 et le serveur refusait.
+- **Une copie de post-it entre dans la grille de l’original.** Plusieurs copies forment un bloc après le dernier choisi, dans l’ordre de la grille ; dans une sélection mêlée, seules les copies de post-it rangés y entrent. Écarté : chaque copie après son original, qui sépare ce qu’on vient de copier.
+- Coller range après le dernier post-it choisi, à la fin si la grille est choisie ou couvre le milieu de la vue, et sous le pointeur avec « Coller ici ». Une grille verrouillée laisse la copie sur le tableau ; une grille pleine le dit. Retour en arrière : retirer les deux appels de `src/grid-note-copies.ts`.
 - Là où la copie est restreinte, ou sur un serveur plus ancien, le tableau arrive avec son texte seul et un message le dit. Écarté : refuser toute la copie. Sans connexion, un tableau typé attend la reconnexion, comme un texte mis en forme.
 
 **Vérifier.** Grille de 1, 2, 12 et 60 post-it : supprimer le premier, un du milieu, le dernier, cinq d’un coup ; annuler, rétablir, recharger ; post-it verrouillé, privé, commenté, voté. L’une supprime pendant que l’autre déplace. Dupliquer : tableau seul, avec post-it, zone avec tableau, zone dans une zone ; types de colonnes et cellules mises en forme gardés. Titre : Entrée, Maj+Entrée, Échap, clic dehors, exports. Page ancienne ouverte. 1440 et 390 px. Relecture par `enterprise-reviewer`.
 
-**Résultat.** En cours. Livré le 22 décembre 2026 : le point 1 pour les post-it, puis le point 2.
+**Résultat.** En cours. Livré le 22 décembre 2026 : les points 1 à 3.
 
 | Point | Ce qu’on voit |
 |---|---|
@@ -55,6 +60,8 @@
 | Dupliquer une sélection qui contient un tableau | `Ctrl+D`, le menu, copier et coller marchent pour un tableau avec d’autres objets, dans une zone ou dans une zone d’une autre zone, y compris d’un tableau blanc à l’autre. Le type des colonnes, les calculs et les cellules mises en forme restent. |
 | Dupliquer, copier ou couper une zone qui contient une grille | La grille et ses post-it suivent ; avant, ils restaient sur place. |
 | Supprimer ou couper un tableau aux cellules mises en forme, ou la zone qui le contient | Il part, et une annulation le rend tel quel. |
+| Supprimer une zone en grille | Le même choix que pour une zone libre : « Zone seule » ou « Zone et son contenu », même posée dans une autre zone. Supprimer la zone autour emporte aussi la grille. Une annulation rend tout à sa place. |
+| Dupliquer ou coller un post-it dans une grille | La copie se range juste après l’original, la grille s’étend, une annulation la resserre. |
 | Glisser dans une grille au moment où quelqu’un la change | Un second geste fait pendant l’attente ne fait plus échouer le premier. |
 
-Reste : supprimer une grille entière avec le choix « Zone seule » ou « Zone et son contenu », puis les points 3 à 8.
+Reste : les points 4 à 8.
