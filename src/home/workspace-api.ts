@@ -8,9 +8,9 @@ export class ApiError extends Error {
   constructor(readonly status: number, message: string, readonly code?: string) { super(message); }
 }
 
-export async function request<T>(path: string, signal: AbortSignal, method = 'GET', body?: unknown, headers?: Record<string, string>): Promise<T> {
+export async function request<T>(path: string, signal: AbortSignal, method = 'GET', body?: unknown, headers?: Record<string, string>, patience = 8_000): Promise<T> {
   const response = await fetch(path, {
-    method, credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]),
+    method, credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(patience)]),
     headers: { ...headers, ...(body !== undefined && { 'Content-Type': 'application/json' }) },
     ...(body !== undefined && { body: JSON.stringify(body) }),
   });
@@ -134,9 +134,9 @@ export function useWorkspaces(accountId: string) {
     refreshRooms();
   }
 
-  /** Salons d’un espace, ou de tous sans espace choisi ; `null` tant qu’ils n’ont pas été lus. */
-  const roomsOf = (organizationId?: string) => !organizationId ? rooms
-    : reading?.rooms.has(organizationId) ? rooms?.filter(room => room.organizationId === organizationId) ?? null : null;
+  /** Salons d’un espace ; `null` tant que les siens n’ont pas été lus. */
+  const roomsOf = (organizationId: string) => reading?.rooms.has(organizationId)
+    ? rooms?.filter(room => room.organizationId === organizationId) ?? null : null;
   // Une panne ne concerne que son espace : la page qui n’en montre qu’un lit la sienne.
   const roomError = (organizationId?: string) => (organizationId ? reading?.errors.get(organizationId) : [...reading?.errors.values() ?? []].at(-1)) ?? '';
   return { organizations, rooms, roomsOf, roomError, refreshRooms, addRoom };

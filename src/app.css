@@ -339,7 +339,7 @@ a { color: inherit; }
 .comment-compose-actions { display: flex; min-height: 24px; align-items: center; justify-content: space-between; color: #667b8e; font-size: 11px; }
 .comment-compose-actions .button { min-height: 30px; margin-left: auto; padding-inline: 9px; font-size: 12px; }
 
-.dialog { width: min(calc(100% - 24px), 459px); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid #dce6ee; border-radius: 16px; background: #fff; color: var(--ink); box-shadow: 0 20px 70px #132a4760; }
+.dialog { pointer-events: auto; width: min(calc(100% - 24px), 459px); max-height: calc(100dvh - 24px); padding: 0; border: 1px solid #dce6ee; border-radius: 16px; background: #fff; color: var(--ink); box-shadow: 0 20px 70px #132a4760; }
 .dialog::backdrop { background: #202f495b; backdrop-filter: blur(2px); }
 .dialog-wide { width: min(calc(100% - 24px), 960px); }
 .version-preview-entry { margin: 0 7px 5px auto; }

@@ -69,7 +69,7 @@ test('les barres gardent leur place et leur ordre, et un seul volet flotte sans 
     'Actions (Ctrl+/)', 'Animer', 'Plan de présentation', 'Présenter', 'Commentaires', 'Personnes', 'Partager', 'Aide', 'Mon compte']);
   expect(await names(page, '.board-toolbar__block:nth-child(1)')).toEqual(['Sélection (V)', 'Déplacer la vue (H)']);
   expect(await names(page, '.board-toolbar__block:nth-child(2)')).toEqual(['Post-it (N)', 'Texte (T)', 'Commentaire (C)', 'Formes et connecteurs', 'Icônes',
-    'Images', 'Carte mentale', 'Tableaux et zones', 'Dessiner (P)', 'Importer', 'Plus d’outils']);
+    'Images', 'Carte mentale', 'Tableaux et zones', 'Dessiner (P)', 'Bibliothèque de contenu', 'Importer', 'Plus d’outils']);
   const canvas = await surface(page).boundingBox();
   const tools = await page.locator('.board-toolbar').boundingBox();
   const people = await page.getByRole('button', { name: 'Anne Coquille (vous)', exact: true }).boundingBox();
