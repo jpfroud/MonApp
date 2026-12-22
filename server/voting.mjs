@@ -21,7 +21,6 @@ const historyLimit = 50;
 const labelLimit = 500;
 const conflict = (code, message) => new RequestError(409, code, message);
 const changedVote = () => conflict('voting_changed', 'Ce vote a changé. Vérifiez son état avant de réessayer.');
-const isOwner = role => role === 'owner';
 const canModerate = role => role === 'owner' || role === 'editor';
 
 function exact(input, ...fields) {
@@ -79,7 +78,7 @@ function visitorVoter(id, sessionHash) {
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-${digest.slice(12, 16)}-${digest.slice(16, 20)}-${digest.slice(20, 32)}`;
 }
 
-export function createVoting(db, { requireBoard, transaction, authorizeVisitor, privateRoundActive }) {
+export function createVoting(db, { requireBoard, canFacilitate, transaction, authorizeVisitor, privateRoundActive, recordDeletion = () => {} }) {
   const columns = 'id, prompt, settings, opened_at, closed_at, results';
   const voting = "AND json_type(settings, '$.voting') = 'object'";
   const newest = db.prepare(`SELECT ${columns} FROM board_activities WHERE board_id = ? ORDER BY ordinal DESC LIMIT 1`);
@@ -171,10 +170,11 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
     return results.withheld || Number.isSafeInteger(results.voteCount) ? results : null;
   }
 
-  function memberState(boardId, userId, role) {
-    const current = activeState(boardId, () => userId, members);
-    return { active: current && { ...current, canClose: isOwner(role) || current.closers === 'editors' && canModerate(role) },
-      canManage: isOwner(role), last: lastClosed.get(boardId) ?? null };
+  function memberState(board, userId) {
+    const current = activeState(board.id, () => userId, members);
+    const facilitates = canFacilitate(board, userId);
+    return { active: current && { ...current, canClose: facilitates || current.closers === 'editors' && canModerate(board.role) },
+      canManage: facilitates, last: lastClosed.get(board.id) ?? null };
   }
 
   function start(boardId, { id, name, settings }) {
@@ -261,7 +261,7 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
   return {
     isOpen: boardId => Boolean(active(boardId)),
     read(boardId, userId, principal) {
-      return transaction(() => memberState(boardId, userId, requireBoard(boardId, userId, undefined, principal).role), 'DEFERRED');
+      return transaction(() => memberState(requireBoard(boardId, userId, undefined, principal), userId), 'DEFERRED');
     },
     history(boardId, userId, principal) {
       return transaction(() => {
@@ -281,7 +281,11 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
     },
     change(boardId, userId, input, principal) {
       return transaction(() => {
-        const { role } = requireBoard(boardId, userId, input.action === 'vote' ? undefined : input.action === 'close' ? canModerate : isOwner, principal);
+        const board = requireBoard(boardId, userId, input.action === 'vote' ? undefined : canModerate, principal);
+        const facilitates = input.action !== 'vote' && canFacilitate(board, userId);
+        if (!facilitates && (input.action === 'start' || input.action === 'delete')) {
+          throw new RequestError(403, 'forbidden', 'Seules les personnes qui animent le tableau gèrent les votes.');
+        }
         if (input.action === 'vote') vote(boardId, userId, input, members);
         else {
           for (const table of [members, visitors]) table.forget.run(boardId, boardId);
@@ -289,7 +293,7 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
           const row = byId.get(boardId, input.id);
           if (input.action === 'close') {
             if (!row) throw changedVote();
-            if (!isOwner(role) && scopeOf(row).closers !== 'editors') {
+            if (!facilitates && scopeOf(row).closers !== 'editors') {
               throw new RequestError(403, 'voting_close_forbidden', 'Seule la personne qui anime peut terminer ce vote.');
             }
             if (row.closed_at === null) finish(boardId, row);
@@ -298,9 +302,10 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
             if (row.closed_at === null) throw conflict('voting_open', 'Terminez ce vote avant de le supprimer.');
             rememberDiscarded.run(boardId, row.id, openingHash('text', row.prompt, row.settings));
             remove.run(boardId, row.id);
+            recordDeletion(boardId, userId);
           }
         }
-        return memberState(boardId, userId, role);
+        return memberState(board, userId);
       });
     },
     /** Un visiteur ne reçoit que sa session, son bulletin et les totaux du vote qu’il a suivi. */

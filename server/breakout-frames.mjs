@@ -57,7 +57,7 @@ function scheduleTimeout(callback, delay) {
   return () => clearTimeout(timer);
 }
 
-export function createBreakoutFrames({ send, flushOperations, editorRole, editorScope, readDeck, isLiveRootFrame },
+export function createBreakoutFrames({ send, flushOperations, editorRole, editorScope, canFacilitate = () => false, readDeck, isLiveRootFrame },
   { schedule = scheduleTimeout } = {}) {
   const delivered = new WeakMap();
   const limits = new WeakMap();
@@ -88,8 +88,13 @@ export function createBreakoutFrames({ send, flushOperations, editorRole, editor
     for (const client of room.clients) clearRecipient(client);
   }
 
+  // Relu à chaque fois : une personne qui perd le rôle d’animateur perd aussi la conduite de la séance.
+  function facilitates(client) {
+    return client.role === 'owner' || canFacilitate(client.boardId, client.session.user.id);
+  }
+
   function isHost(client, state) {
-    return client.role === 'owner' && client.session.user.id === state.host.id && client.draftScope === state.hostScope;
+    return client.session.user.id === state.host.id && client.draftScope === state.hostScope && facilitates(client);
   }
 
   function publish(room, onlyClient) {
@@ -228,7 +233,9 @@ export function createBreakoutFrames({ send, flushOperations, editorRole, editor
       if (client.closed) return;
       if (!canEdit(role)) throw breakoutError(403, 'editor_required', 'Vous devez pouvoir modifier le tableau pour participer.');
       const ownerCommand = type === 'breakout-start' || type === 'breakout-assign' || type === 'breakout-stop';
-      if (ownerCommand && role !== 'owner') throw breakoutError(403, 'owner_required', 'Le propriétaire du tableau gère les sous-groupes.');
+      if (ownerCommand && !facilitates(client)) {
+        throw breakoutError(403, 'owner_required', 'Les personnes qui animent le tableau gèrent les sous-groupes.');
+      }
       const { room, boardId } = client;
       if (room.privateRoundActive) {
         stop(room);
@@ -244,8 +251,9 @@ export function createBreakoutFrames({ send, flushOperations, editorRole, editor
       const state = room.breakoutSession;
       if (!state || state.id !== sessionId) throw closedSession();
       const userId = client.session.user.id;
-      if (ownerCommand && (state.host.id !== userId || state.hostScope !== scope)) {
-        throw breakoutError(403, 'owner_required', 'Le propriétaire qui a ouvert l’atelier gère ces sous-groupes.');
+      const closesForOwner = type === 'breakout-stop' && role === 'owner';
+      if (ownerCommand && !closesForOwner && (state.host.id !== userId || state.hostScope !== scope)) {
+        throw breakoutError(403, 'owner_required', 'La personne qui a ouvert l’atelier gère ces sous-groupes.');
       }
       if (type === 'breakout-leave' && !state.assignments.has(userId)) return;
       if (type !== 'breakout-stop' && type !== 'breakout-leave') useBudget(client, time);

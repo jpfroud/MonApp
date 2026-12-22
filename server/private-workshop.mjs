@@ -1,6 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { createMutationRate } from './mutation-rate.mjs';
 import { defaultPrivateNoteStyle, packPrivateNote, privateNoteStyleInput, privateNoteText, unpackPrivateNote } from './private-note-style.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, RequestError, requiredText } from './validation.mjs';
+import { workshopToolRestriction } from './workshop-tools.mjs';
 
 export const privateWorkshopSchema = `
   CREATE TABLE IF NOT EXISTS private_workshop_rounds (
@@ -89,7 +91,7 @@ export function privateWorkshopAction(input) {
 
 const forbidden = () => new RequestError(403, 'forbidden', 'Ce rôle ou les réglages du tour interdisent cette action.');
 
-export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, publish, votingOpen }) {
+export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, publish, votingOpen, canFacilitate, canWriteNotes }) {
   const statement = Object.fromEntries(Object.entries({
     hasRound: 'SELECT 1 FROM private_workshop_rounds WHERE board_id = ?',
     round: 'SELECT * FROM private_workshop_rounds WHERE board_id = ?',
@@ -124,26 +126,13 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       )`,
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
-  const mutations = new Map();
-  let refreshAt = 0;
-
-  function rateLimit(userId, consume = true) {
-    const now = Date.now();
-    if (now >= refreshAt) {
-      mutations.clear();
-      refreshAt = now + mutationWindow;
-    }
-    const count = mutations.get(userId) ?? 0;
-    if (count >= mutationLimit || (!count && mutations.size >= maxTrackedUsers)) {
-      throw new RequestError(429, 'rate_limited', 'Trop d’actions dans l’atelier privé. Réessaie dans un instant.');
-    }
-    if (consume) mutations.set(userId, count + 1);
-  }
+  const rateLimit = createMutationRate({ limit: mutationLimit, window: mutationWindow, maxUsers: maxTrackedUsers,
+    message: 'Trop d’actions dans l’atelier privé. Réessaie dans un instant.' });
 
   function permissions(board, round, userId) {
     const editor = canEdit(board.role);
     const contributor = editor && Boolean(round);
-    const moderator = contributor && (board.role === 'owner' || round.initiator_id === userId);
+    const moderator = contributor && (round.initiator_id === userId || canFacilitate(board, userId));
     return {
       canStart: editor && !round, canSubmit: contributor, canConfigure: moderator,
       canRevealOwn: moderator || (contributor && Boolean(round.allow_self_reveal)),
@@ -178,7 +167,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
     };
   }
 
-  function saveNote(round, userId, input) {
+  function saveNote(board, round, userId, input) {
     const previous = statement.note.get(round.id, userId, input.noteId);
     if (previous) {
       if (previous.status !== 'pending') throw new RequestError(409, 'private_note_closed', 'Cette note privée a déjà été traitée.');
@@ -186,6 +175,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
       statement.updateNote.run(packPrivateNote(input.text, style), input.x, input.y, previous.ordinal);
       return;
     }
+    if (!canWriteNotes(board.id, userId)) throw workshopToolRestriction();
     const { own, total, rows } = statement.counts.get({ user: userId, round: round.id });
     if (own >= authorNoteLimit || total >= noteLimit || rows >= authorRowLimit) {
       throw new RequestError(409, 'private_workshop_limit', 'La limite de contributions de ce tour est atteinte.');
@@ -248,7 +238,7 @@ export function createPrivateWorkshop(db, { canEdit, requireBoard, transaction, 
         statement.configure.run(Number(input.allowSelfReveal), round.id);
         return { notify: 'all', commits: [] };
       case 'save-note':
-        saveNote(round, userId, input);
+        saveNote(board, round, userId, input);
         return { notify: 'author', commits: [] };
       case 'delete-note':
         deleteNote(round, userId, input.noteId);

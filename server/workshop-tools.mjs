@@ -1,3 +1,4 @@
+import { copySourceId, creationTool, isHiddenToolList, orderedTools, repeatsObject } from './participant-tools.mjs';
 import { coordinate, identifier, invalid, requireRecord, RequestError } from './validation.mjs';
 
 const shapeTools = ['rect', 'ellipse', 'line', 'arrow', 'connector'];
@@ -84,8 +85,9 @@ export function isWorkshopToolsState(value) {
     && (!Object.hasOwn(value, 'shapes') || typeof value.shapes === 'boolean'));
 }
 
-export function workshopToolsProjection({ shapes, ...legacy }, includeShapes) {
-  return includeShapes ? { ...legacy, shapes } : legacy;
+/** Une page ancienne contrôle la forme exacte du réglage : la liste par outil ne part qu’à celles qui la demandent. */
+export function workshopToolsProjection({ shapes, hidden, ...legacy }, includeShapes, includeHidden = false) {
+  return { ...legacy, ...(includeShapes && { shapes }), ...(includeHidden && { hidden }) };
 }
 
 export function workshopToolsInput(value, includeShapes) {
@@ -96,6 +98,38 @@ export function workshopToolsInput(value, includeShapes) {
     throw invalid('Les outils de l’atelier sont invalides.');
   }
   return { expectedVersion, draftScope: identifier(draftScope), ...selection };
+}
+
+export function hiddenToolsInput(value) {
+  const { expectedVersion, draftScope, active, hidden } = requireRecord(value);
+  if (Object.keys(value).length !== 4 || !Number.isSafeInteger(expectedVersion) || expectedVersion < 0 || typeof active !== 'boolean'
+    || !isHiddenToolList(hidden)) throw invalid('Les outils de l’atelier sont invalides.');
+  return { expectedVersion, draftScope: identifier(draftScope), active, hidden: orderedTools(hidden) };
+}
+
+/**
+ * Cases que connaissent les versions précédentes. Chacune masque tout son groupe : dès qu’un de ses outils est masqué,
+ * elle l’est aussi. Une version précédente se montre donc plus stricte, jamais plus permissive, sur ces outils.
+ */
+const legacyTools = { shapes: ['shapes', 'mindMaps'], images: ['icons', 'images'], drawing: ['drawing'] };
+const legacyKeys = new Map(Object.entries(legacyTools).flatMap(([key, tools]) => tools.map(tool => [tool, key])));
+
+function legacySelection(hidden) {
+  return Object.fromEntries(Object.entries(legacyTools).map(([key, tools]) => [key, !tools.some(tool => hidden.includes(tool))]));
+}
+
+function legacyHidden(selection) {
+  return orderedTools(Object.entries(legacyTools).flatMap(([key, tools]) => selection[key] === false ? tools : []));
+}
+
+/** Une page ancienne ne change que ses trois cases ; les outils qu’elle ne montre pas gardent leur réglage. */
+function hiddenAfterLegacyChange(state, selection) {
+  let { hidden } = state;
+  for (const [key, tools] of Object.entries(legacyTools)) {
+    if (selection[key] === undefined || selection[key] === state[key]) continue;
+    hidden = [...hidden.filter(tool => !tools.includes(tool)), ...(selection[key] ? [] : tools)];
+  }
+  return orderedTools(hidden);
 }
 
 function isLocalCopySource(object) {
@@ -170,10 +204,15 @@ export function workshopToolRestriction() {
   return new RequestError(403, 'workshop_tool_restricted', 'L’animateur a retiré cet outil pendant l’atelier.');
 }
 
-export function createWorkshopTools(db, { transaction, requireBoard, requireWriteBoard }) {
+export function createWorkshopTools(db, { transaction, requireBoard, requireWriteBoard, facilitation }) {
   const before = db.prepare('SELECT version, active, images, drawing, shapes FROM board_workshop_tools WHERE board_id = ?');
-  const settingsForMember = db.prepare(`SELECT t.images, t.drawing, t.shapes FROM board_workshop_tools t JOIN boards b ON t.board_id = b.id
+  const limitedMember = db.prepare(`SELECT 1 FROM board_workshop_tools t JOIN boards b ON t.board_id = b.id
     WHERE t.board_id = ? AND t.active = 1 AND b.owner_id <> ?`);
+  const storedObject = db.prepare('SELECT payload, created_revision AS createdRevision, deleted FROM board_objects WHERE board_id = ? AND id = ?');
+  const deletedPayload = db.prepare('SELECT payload FROM board_object_preimages WHERE board_id = ? AND object_id = ?');
+  const creationPayload = db.prepare(`SELECT json_extract(payload, '$.object') AS payload FROM board_operations
+    WHERE board_id = ? AND revision = ? AND json_extract(payload, '$.object.id') = ?`);
+  const setActive = db.prepare('UPDATE board_workshop_tools SET active = ? WHERE board_id = ?');
   const isLiveImage = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0
     AND json_extract(payload, '$.type') = 'image'`);
   const save = db.prepare(`INSERT INTO board_workshop_tools (board_id, version, active, images, drawing, shapes) VALUES (?, ?, ?, ?, ?, ?)
@@ -194,8 +233,41 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
 
   function read(boardId) {
     const row = before.get(boardId);
-    return row ? { version: row.version, active: Boolean(row.active), images: Boolean(row.images), drawing: Boolean(row.drawing), shapes: Boolean(row.shapes) }
+    const state = row ? { version: row.version, active: Boolean(row.active), images: Boolean(row.images), drawing: Boolean(row.drawing), shapes: Boolean(row.shapes) }
       : { version: 0, active: false, images: true, drawing: true, shapes: true };
+    return { ...state, hidden: facilitation.hiddenTools(boardId, state.version) ?? legacyHidden(state) };
+  }
+
+  function hiddenFromParticipants(boardId) {
+    const { active, hidden } = read(boardId);
+    return active ? hidden : [];
+  }
+
+  /** Vrai si cette personne ne peut pas se servir de cet outil. */
+  function isHidden(boardId, userId, tool) {
+    return Boolean(limitedMember.get(boardId, userId)) && read(boardId).hidden.includes(tool) && !facilitation.isDesignated(boardId, userId);
+  }
+
+  /** Un objet supprimé garde son contenu trente minutes ; ensuite, sa création dit encore avec quel outil il a été posé. */
+  function readObject(boardId, id) {
+    const row = storedObject.get(boardId, id);
+    if (!row) return undefined;
+    const payload = row.deleted ? (deletedPayload.get(boardId, id) ?? creationPayload.get(boardId, row.createdRevision, id))?.payload : row.payload;
+    return payload ? JSON.parse(payload) : undefined;
+  }
+
+  /** Remettre un objet supprimé, ou doubler celui que nomme la commande. Une seule lecture, quelle que soit la taille du tableau. */
+  function repeatsBoardObject(boardId, { id, object }) {
+    const source = readObject(boardId, object.id) ?? readObject(boardId, copySourceId(id) ?? '');
+    return Boolean(source) && repeatsObject(object, source);
+  }
+
+  /** Objet que l’opération fait naître : une création, un changement de type ou une nouvelle image. */
+  function createdObject(boardId, { kind, objectId, object, patch }) {
+    if (kind === 'create') return object;
+    if (kind !== 'update') return undefined;
+    if (Object.hasOwn(patch, 'type')) return patch;
+    return Object.hasOwn(patch, 'url') && isLiveImage.get(boardId, objectId) ? { type: 'image', url: patch.url } : undefined;
   }
 
   return {
@@ -206,17 +278,23 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
         return read(boardId);
       }, 'DEFERRED');
     },
-    update(boardId, userId, { expectedVersion, draftScope, active, images, drawing, shapes }, principal) {
+    /** `hidden` vient de l’interface actuelle, les trois cases d’une page plus ancienne. */
+    update(boardId, userId, { expectedVersion, draftScope, active, hidden: requested, ...selection }, principal) {
       return transaction(() => {
         const board = requireWriteBoard(boardId, userId, draftScope, principal);
-        if (board.role !== 'owner') throw new RequestError(403, 'forbidden', 'Seul le propriétaire peut régler les outils de l’atelier.');
+        if (!facilitation.canFacilitate(board, userId)) {
+          throw new RequestError(403, 'forbidden', 'Seules les personnes qui animent le tableau règlent les outils des participants.');
+        }
         const state = read(boardId);
         if (expectedVersion !== state.version) throw new RequestError(409, 'workshop_tools_changed', 'Les outils de l’atelier ont changé. Relisez le réglage avant d’enregistrer.');
-        const nextShapes = shapes ?? state.shapes;
-        if (active === state.active && images === state.images && drawing === state.drawing && nextShapes === state.shapes) return { state, changed: false };
+        const hidden = requested ?? hiddenAfterLegacyChange(state, selection);
+        if (active === state.active && hidden.join() === state.hidden.join()) return { state, changed: false };
         const version = state.version + 1;
-        save.run(boardId, version, Number(active), Number(images), Number(drawing), Number(nextShapes));
-        return { state: { version, active, images, drawing, shapes: nextShapes }, changed: true };
+        const { images, drawing, shapes } = legacySelection(hidden);
+        save.run(boardId, version, Number(active), Number(images), Number(drawing), Number(shapes));
+        const expressible = hidden.join() === legacyHidden({ images, drawing, shapes }).join();
+        facilitation.saveHiddenTools(boardId, expressible ? undefined : { version, hidden });
+        return { state: { version, active, images, drawing, shapes, hidden }, changed: true };
       });
     },
     shapeCopyReceipt: (boardId, actor, requestId) => shapeCopyReceipt.get(boardId, actor, requestId),
@@ -228,14 +306,34 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
       return recordShapeCopy.run(boardId, actor, requestId, draftScope, digest, sourceId, sourceGeneration, objectId, revision,
         formatDigest, previousId ?? null).changes === 1;
     },
-    requireOperation(boardId, userId, operation, authorizedShapeCopy = false) {
-      const creation = operation.kind === 'create' ? operation.object.type : undefined;
-      const shape = !authorizedShapeCopy && isWorkshopShapeTool(creation);
-      const possibleImageReplacement = operation.kind === 'update' && Object.hasOwn(operation.patch, 'url');
-      if (creation !== 'pen' && creation !== 'image' && !shape && !possibleImageReplacement) return;
-      const policy = settingsForMember.get(boardId, userId);
-      if (policy && ((!policy.shapes && shape) || (!policy.drawing && creation === 'pen') || (!policy.images && (creation === 'image'
-        || possibleImageReplacement && isLiveImage.get(boardId, operation.objectId))))) throw workshopToolRestriction();
+    isHidden,
+    requireTool(boardId, userId, tool) {
+      if (isHidden(boardId, userId, tool)) throw workshopToolRestriction();
+    },
+    hiddenFromParticipants,
+    /** Un visiteur suit les limites des participants ; rien ne l’en dispense. */
+    requireVisitorCreation(boardId, object) {
+      if (hiddenFromParticipants(boardId).includes(creationTool(object))) throw workshopToolRestriction();
+    },
+    /**
+     * Refuse la création faite avec un outil masqué, sauf pour une personne qui anime, une note privée révélée, un objet
+     * supprimé que l’on remet ou un objet que l’on double. Rend vrai si le déclencheur de la base doit être levé : il ne
+     * connaît que le propriétaire et les trois cases d’origine.
+     */
+    requireOperation(boardId, userId, operation, { workshopShapeCopy = false, revealed = false } = {}) {
+      const created = createdObject(boardId, operation);
+      const tool = created && creationTool(created);
+      if (!tool || !limitedMember.get(boardId, userId)) return false;
+      const state = read(boardId);
+      if (state.hidden.includes(tool) && !workshopShapeCopy && !revealed && !facilitation.isDesignated(boardId, userId)
+        && !(operation.kind === 'create' && repeatsBoardObject(boardId, operation))) throw workshopToolRestriction();
+      return state[legacyKeys.get(tool)] === false;
+    },
+    /** Lève la limite le temps d’écrire une opération, dans la transaction en cours : personne d’autre ne le voit. */
+    withoutGuard(boardId, write) {
+      setActive.run(0, boardId);
+      try { return write(); }
+      finally { setActive.run(1, boardId); }
     },
   };
 }

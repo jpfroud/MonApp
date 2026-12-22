@@ -225,7 +225,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.objectShapeParagraphs && { objectShapeParagraphs: true }),
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
-      ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools) }),
+      ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools, client.participantTools) }),
       ...(client.workshopShapeCopy && { workshopShapeCopy: true }),
       ...(client.workshopShapeBatch && { workshopShapeBatch: true }),
       ...(client.workshopShapeBatchMixed && { workshopShapeBatchMixed: true }),
@@ -337,6 +337,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const rights = store.access(boardId, userId);
       return rights && canEdit(rights.role) ? rights.draft_scope : null;
     },
+    canFacilitate: store.canFacilitate,
   });
   function callDeadline(client) {
     if (!canDeliver(client)) return null;
@@ -1632,6 +1633,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const canvasBounds = url.searchParams.getAll('canvasBounds');
       const workshopTools = url.searchParams.getAll('workshopTools');
       const workshopShapeTools = url.searchParams.getAll('workshopShapeTools');
+      const participantTools = url.searchParams.getAll('participantTools');
       const workshopShapeCopy = url.searchParams.getAll('workshopShapeCopy');
       const workshopShapeBatch = url.searchParams.getAll('workshopShapeBatch');
       const workshopShapeBatchMixed = url.searchParams.getAll('workshopShapeBatchMixed');
@@ -1725,6 +1727,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         textBackgrounds: accounts.length === 1 && textBackgrounds.length === 1 && textBackgrounds[0] === '1',
         workshopTools: canUseWorkshopTools,
         workshopShapeTools: canUseWorkshopTools && workshopShapeTools.length === 1 && workshopShapeTools[0] === '1',
+        participantTools: canUseWorkshopTools && participantTools.length === 1 && participantTools[0] === '1',
         workshopShapeCopy: canUseWorkshopTools && workshopShapeCopy.length === 1 && workshopShapeCopy[0] === '1',
         workshopShapeBatch: canUseWorkshopShapeBatch,
         workshopShapeBatchMixed: canUseWorkshopShapeBatch && workshopShapeBatchMixed.length === 1 && workshopShapeBatchMixed[0] === '1',
@@ -1920,10 +1923,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     broadcastContribution(boardId, message) { broadcastContribution(rooms.get(boardId), message); },
     publishWorkshopTools(boardId, workshopTools) {
-      const legacy = JSON.stringify({ type: 'workshop-tools', workshopTools: workshopToolsProjection(workshopTools, false) });
-      const full = JSON.stringify({ type: 'workshop-tools', workshopTools });
+      const messages = new Map();
       for (const client of rooms.get(boardId)?.clients ?? []) {
-        if (client.workshopTools && canReceiveContribution(client)) send(client, client.workshopShapeTools ? full : legacy);
+        if (!client.workshopTools || !canReceiveContribution(client)) continue;
+        const variant = `${client.workshopShapeTools}${client.participantTools}`;
+        if (!messages.has(variant)) messages.set(variant, JSON.stringify({ type: 'workshop-tools',
+          workshopTools: workshopToolsProjection(workshopTools, client.workshopShapeTools, client.participantTools) }));
+        send(client, messages.get(variant));
       }
     },
     publishOperation(boardId, commit, textFormat) {

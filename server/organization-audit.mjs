@@ -40,6 +40,7 @@ const eventTypes = new Set([
   'board.replay.published', 'board.replay.revoked',
   'board.read_grant.created', 'board.read_grant.revoked',
   'board.ownership.transferred', 'board.invite.created', 'board.invite.redeemed', 'board.member.role_changed', 'board.group.role_changed',
+  'board.facilitator.added', 'board.facilitator.removed', 'board.voting.deleted',
 ]);
 const roles = new Set(['owner', 'member', 'editor', 'commenter', 'viewer', null]);
 const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);

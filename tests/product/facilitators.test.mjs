@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { boardObject, boardWithRoles, creation } from '../support/board-roles.mjs';
+
+const zone = (text, x) => boardObject('frame', { text, x, w: 400, h: 300 });
+
+/** Commandes d’animation : chacune rend le statut reçu par la personne qui la tente. */
+const commands = {
+  'lancer le minuteur': (f, person) => f.call(person, '/workshop', 'POST', { action: 'timer-start', durationSeconds: 60 }),
+  'choisir le son commun': (f, person) => f.call(person, '/workshop?timerPause=1', 'POST', { action: 'timer-sound', sound: 'bell' }),
+  'arrêter le minuteur': (f, person) => f.call(person, '/workshop', 'POST', { action: 'timer-stop' }),
+  'lancer une question à choix': (f, person) => f.call(person, '/workshop', 'POST', { action: 'vote-start', title: 'Suite ?', options: ['Oui', 'Non'] }),
+  'fermer la question à choix': (f, person) => f.call(person, '/workshop', 'POST', { action: 'vote-close' }),
+  'lancer un vote sur les objets': (f, person) => f.call(person, '/voting', 'POST', { action: 'start', id: f.votingId, name: 'Priorités', votes: 3,
+    closers: 'owner', kinds: ['sticky'], objectIds: null }),
+  'terminer ce vote': (f, person) => f.call(person, '/voting', 'POST', { action: 'close', id: f.votingId }),
+  'supprimer ce vote': (f, person) => f.call(person, '/voting', 'POST', { action: 'delete', id: f.votingId }),
+  'régler les outils': (f, person) => f.call(person, '/workshop/tools?participantTools=1', 'PATCH', { expectedVersion: f.toolsVersion,
+    draftScope: f.scopeOf(person) ?? 'aucune', active: false, hidden: ['sticky'] }),
+  'poser un verrou': async (f, person) => {
+    const { data: state } = await f.call(f.owner, `/object-lock/${f.note.id}`);
+    return f.call(person, `/object-lock/${f.note.id}`, 'PUT', { operationId: randomUUID(), draftScope: f.scopeOf(person) ?? 'aucune',
+      expectedGeneration: state.generation, expectedToken: state.token, mode: state.mode === 'facilitator' ? 'open' : 'facilitator' });
+  },
+};
+
+async function animated(t) {
+  const f = await boardWithRoles(t);
+  const owner = await f.open(f.owner);
+  f.note = boardObject('sticky', { text: 'Consigne' });
+  assert.equal((await owner.write(creation(f.note))).type, 'op');
+  return Object.assign(f, { live: owner, votingId: randomUUID(), toolsVersion: 0 });
+}
+
+test('only the owner designates, and only among the people who can edit', async t => {
+  const f = await boardWithRoles(t);
+  const reader = await f.open(f.viewer);
+  for (const actor of [f.editor, f.commenter, f.viewer]) assert.equal((await f.designate(f.editor, true, actor)).status, 403, 'un membre ne désigne pas');
+  for (const actor of [f.former, f.outsider]) assert.equal((await f.designate(f.editor, true, actor)).status, 404);
+  assert.equal((await f.call(null, `/facilitators/${f.editor.id}`, 'PUT', { facilitator: true })).status, 401);
+  assert.equal((await f.call(f.owner, `/facilitators/${f.editor.id}`, 'PUT', { facilitator: true }, { 'X-MonApp-Account': f.editor.id })).data.code,
+    'facilitator_account_changed');
+  for (const body of [{}, { facilitator: 'oui' }, { facilitator: true, role: 'owner' }]) {
+    assert.equal((await f.call(f.owner, `/facilitators/${f.editor.id}`, 'PUT', body)).status, 400);
+  }
+  for (const person of [f.viewer, f.commenter, f.owner]) assert.equal((await f.designate(person)).data.code, 'facilitator_editor_required');
+  for (const person of [f.former, f.outsider]) assert.equal((await f.designate(person)).data.code, 'board_member_not_found');
+
+  const { status, data } = await f.designate(f.facilitator);
+  assert.equal(status, 200);
+  assert.deepEqual(data.members.filter(({ facilitator }) => facilitator).map(({ userId }) => userId), [f.facilitator.id]);
+  const { members } = await reader.next(frame => frame.type === 'members' && frame.members.some(({ facilitator }) => facilitator));
+  assert.equal(members.find(({ userId }) => userId === f.facilitator.id).facilitator, true, 'chacun voit qui anime');
+  assert.deepEqual(members.filter(({ email }) => email).map(({ userId }) => userId), [f.viewer.id], 'sans lire d’adresse');
+  // Une personne qui anime ne transmet pas son rôle.
+  assert.equal((await f.designate(f.editor, true, f.facilitator)).status, 403);
+  assert.equal((await f.designate(f.facilitator, false, f.facilitator)).status, 403);
+  assert.equal((await f.designate(f.facilitator)).status, 200, 'répéter la désignation ne change rien');
+  assert.equal((await f.designate(f.facilitator, false)).data.members.some(({ facilitator }) => facilitator), false);
+});
+
+test('each command follows the rights table, on the server', async t => {
+  const f = await animated(t);
+  await f.designate(f.facilitator);
+  const refused = [[f.editor, 403], [f.commenter, 403], [f.viewer, 403], [f.former, 404], [f.outsider, 404], [null, 401]];
+  for (const [name, run] of Object.entries(commands)) {
+    for (const [person, status] of refused) {
+      const result = await run(f, person ?? { id: 'visiteur' });
+      assert.equal(result.status, status, `${name} : ${result.data?.code}`);
+    }
+    const result = await run(f, f.facilitator);
+    assert.equal(result.status, 200, `${name} : ${result.data?.code}`);
+    if (name === 'régler les outils') f.toolsVersion = result.data.workshopTools.version;
+  }
+  // Les commandes de propriété restent fermées.
+  const kept = [['', 'PATCH', { name: 'Autre nom' }], ['', 'DELETE'], ['/share', 'POST', { email: f.outsider.email, role: 'editor' }],
+    [`/share?email=${encodeURIComponent(f.editor.email)}`, 'DELETE'], ['/invite', 'POST', { role: 'editor' }],
+    ['/ownership', 'POST', { userId: f.facilitator.id }], ['/duplicate', 'POST', {}]];
+  for (const [suffix, method, body] of kept) assert.equal((await f.call(f.facilitator, suffix, method, body)).status, 403, `${method} ${suffix}`);
+  assert.equal((await f.call(f.owner)).data.board.name, 'Atelier de recette');
+});
+
+test('a facilitator settles another person’s private round without reading its notes', async t => {
+  const f = await animated(t);
+  await f.designate(f.facilitator);
+  const change = (person, body) => f.call(person, '/private-workshop', 'POST', body);
+  const started = await change(f.second, { action: 'start', anonymous: false, allowOthersToClose: false, allowSelfReveal: false });
+  assert.equal(started.status, 200);
+  const roundId = started.data.round.id;
+  assert.equal((await change(f.editor, { action: 'save-note', roundId, noteId: randomUUID(), text: 'Texte réservé à Luc', x: 40, y: 40 })).status, 200);
+  const seen = await f.call(f.facilitator, '/private-workshop');
+  assert.equal(seen.data.permissions.canClose, true);
+  assert.equal(JSON.stringify(seen.data).includes('réservé'), false, 'animer ne donne pas à lire');
+  assert.equal((await change(f.editor, { action: 'close', roundId })).status, 403);
+  assert.equal((await change(f.facilitator, { action: 'settings', roundId, allowSelfReveal: true })).status, 200);
+  await f.designate(f.facilitator, false);
+  assert.equal((await change(f.facilitator, { action: 'close', roundId })).status, 403, 'le retrait vaut dès la commande suivante');
+  await f.designate(f.facilitator);
+  assert.equal((await change(f.facilitator, { action: 'close', roundId })).status, 200);
+  assert.ok((await f.objects()).some(({ text }) => text === 'Texte réservé à Luc'));
+});
+
+test('a facilitator leads the breakout groups until the role is withdrawn', async t => {
+  const f = await animated(t);
+  await f.designate(f.facilitator);
+  const rooms = [zone('Table 1', 600), zone('Table 2', 1200)];
+  for (const room of rooms) await f.live.write(creation(room));
+  const [leader, member] = await Promise.all([f.open(f.facilitator), f.open(f.editor)]);
+  const start = scope => ({ type: 'breakout-start', draftScope: scope, rooms: rooms.map(({ id, text }) => ({ frameId: id, name: text })), assignments: [] });
+  member.send(start(member.scope));
+  assert.equal((await member.next(frame => frame.type === 'error')).code, 'breakout_owner_required');
+  leader.send(start(leader.scope));
+  const { session } = await leader.next(frame => frame.type === 'breakout-state' && frame.session);
+  assert.equal(session.canControl, true);
+  assert.equal(session.host.id, f.facilitator.id);
+  assert.equal((await member.next(frame => frame.type === 'breakout-state' && frame.session)).session.canControl, undefined);
+  f.live.send({ type: 'breakout-assign', draftScope: f.live.scope, id: session.id, userId: f.editor.id, frameId: rooms[0].id });
+  assert.equal((await f.live.next(frame => frame.type === 'error')).code, 'breakout_owner_required', 'une seule personne conduit la séance');
+  await f.designate(f.facilitator, false);
+  assert.equal((await member.next(frame => frame.type === 'breakout-state' && !frame.session)).session, null, 'la séance ferme avec le rôle');
+
+  await f.designate(f.facilitator);
+  leader.send(start(leader.scope));
+  const reopened = await leader.next(frame => frame.type === 'breakout-state' && frame.session && frame.session.id !== session.id);
+  f.live.send({ type: 'breakout-stop', draftScope: f.live.scope, id: reopened.session.id });
+  await leader.next(frame => frame.type === 'breakout-state' && !frame.session);
+});
+
+test('the role never survives a lost right, a transfer or an archive', async t => {
+  const f = await animated(t);
+  const start = person => commands['lancer le minuteur'](f, person);
+  const facilitators = async () => (await f.call(f.owner)).data.members.filter(({ facilitator }) => facilitator).map(({ name }) => name).sort();
+  await f.designate(f.facilitator);
+  await f.share(f.facilitator, 'viewer');
+  assert.equal((await start(f.facilitator)).status, 403);
+  await f.share(f.facilitator, 'editor');
+  assert.equal((await start(f.facilitator)).status, 403, 'retrouver le droit de modifier ne rend pas le rôle');
+  assert.deepEqual(await facilitators(), []);
+
+  // Même retrait fait par une version précédente, qui ne connaît pas la fiche : seule la portée change.
+  await f.designate(f.facilitator);
+  f.db.prepare('UPDATE board_draft_scopes SET draft_scope = ? WHERE board_id = ? AND user_id = ?').run(randomUUID(), f.boardId, f.facilitator.id);
+  assert.equal((await start(f.facilitator)).status, 403);
+  assert.deepEqual(await facilitators(), []);
+
+  await f.designate(f.facilitator);
+  await f.revoke(f.facilitator);
+  assert.equal((await start(f.facilitator)).status, 404);
+  await f.share(f.facilitator, 'editor');
+  assert.equal((await start(f.facilitator)).status, 403);
+
+  await f.designate(f.facilitator);
+  await f.designate(f.second);
+  assert.deepEqual(await facilitators(), ['Alix', 'Ciel']);
+  assert.equal((await f.call(f.owner, '/ownership', 'POST', { userId: f.facilitator.id })).status, 200);
+  assert.equal((await start(f.owner)).status, 403, 'l’ancien propriétaire redevient simple éditeur');
+  assert.equal((await start(f.facilitator)).status, 200);
+  assert.equal((await f.call(f.facilitator, '/ownership', 'POST', { userId: f.owner.id })).status, 200);
+  assert.equal((await start(f.facilitator)).status, 403, 'rendre la propriété ne rend pas une ancienne désignation');
+  assert.equal((await start(f.second)).status, 200);
+
+  assert.equal((await f.call(f.owner, '', 'DELETE')).status, 200);
+  assert.equal(f.db.prepare("SELECT count(*) AS total FROM board_activities WHERE json_type(settings, '$.facilitation.members') IS NOT NULL").get().total, 0);
+});
+
+test('two facilitators never overwrite each other', async t => {
+  const f = await animated(t);
+  // Deux désignations simultanées sont gardées toutes les deux.
+  assert.deepEqual((await Promise.all([f.designate(f.facilitator), f.designate(f.second)])).map(({ status }) => status), [200, 200]);
+  const both = [f.facilitator, f.second];
+  assert.equal((await f.call(f.owner)).data.members.filter(({ facilitator }) => facilitator).length, 2);
+
+  const tools = await Promise.all(both.map((person, index) => f.call(person, '/workshop/tools?participantTools=1', 'PATCH', {
+    expectedVersion: 0, draftScope: f.scopeOf(person), active: true, hidden: [['sticky'], ['text']][index] })));
+  assert.deepEqual(tools.map(({ status }) => status).sort(), [200, 409]);
+  assert.equal(tools.find(({ status }) => status === 409).data.code, 'workshop_tools_changed');
+  const kept = tools.find(({ status }) => status === 200).data.workshopTools;
+  assert.deepEqual((await f.call(f.viewer, '/workshop/tools?participantTools=1')).data.workshopTools, kept);
+
+  const { data: { timer } } = await f.call(f.facilitator, '/workshop?timerPause=1', 'POST', { action: 'timer-start', durationSeconds: 300 });
+  const extended = await Promise.all(both.map(person => f.call(person, '/workshop?timerPause=1', 'POST',
+    { action: 'timer-extend', expectedEndsAt: timer.endsAt, expectedTimerToken: timer.timerToken })));
+  assert.deepEqual(extended.map(({ status }) => status).sort(), [200, 409], 'une minute ajoutée, pas deux');
+
+  const votes = await Promise.all(both.map(person => f.call(person, '/voting', 'POST', { action: 'start', id: randomUUID(), name: `Vote de ${person.name}`,
+    votes: 2, closers: 'owner', kinds: ['sticky'], objectIds: null })));
+  assert.deepEqual(votes.map(({ status }) => status).sort(), [200, 409]);
+
+  // Retirer le rôle pendant une commande : l’une des deux passe d’abord, jamais un état mélangé.
+  const [withdrawn, late] = await Promise.all([f.designate(f.second, false), f.call(f.second, '/workshop', 'POST', { action: 'timer-stop' })]);
+  assert.equal(withdrawn.status, 200);
+  assert.ok([200, 403].includes(late.status));
+  assert.equal((await f.call(f.second, '/workshop', 'POST', { action: 'timer-stop' })).status, 403);
+});
+
+test('the common sound reaches everyone with the timer', async t => {
+  const f = await animated(t);
+  await f.designate(f.facilitator);
+  const reader = await f.open(f.viewer);
+  assert.equal(reader.snapshot.workshopTimer.sound, undefined, 'carillon tant que rien n’est choisi');
+  const choose = (person, sound) => f.call(person, '/workshop?timerPause=1', 'POST', { action: 'timer-sound', sound });
+  for (const sound of ['klaxon', undefined, 1]) assert.equal((await choose(f.owner, sound)).status, 400);
+  assert.equal((await choose(f.facilitator, 'bell')).data.timer.sound, 'bell');
+  assert.equal((await reader.next(frame => frame.type === 'workshop-timer')).timer.sound, 'bell');
+  await f.call(f.owner, '/workshop', 'POST', { action: 'timer-start', durationSeconds: 60 });
+  const running = await reader.next(frame => frame.type === 'workshop-timer' && frame.timer.endsAt);
+  assert.equal(running.timer.sound, 'bell');
+  assert.equal((await choose(f.owner, 'none')).data.timer.endsAt, running.timer.endsAt, 'changer de son ne touche pas au temps');
+  assert.equal((await f.open(f.editor)).snapshot.workshopTimer.sound, 'none');
+  await choose(f.owner, 'chime');
+  assert.equal((await f.call(f.viewer, '/workshop?timerPause=1')).data.timer.sound, undefined);
+});
+
+test('the facilitation sheet stays out of activities and votes', async t => {
+  const f = await animated(t);
+  await f.designate(f.facilitator);
+  await f.call(f.facilitator, '/workshop', 'POST', { action: 'timer-sound', sound: 'marimba' });
+  const [row] = f.db.prepare('SELECT ordinal, closed_at, settings FROM board_activities WHERE board_id = ?').all(f.boardId);
+  assert.ok(row.ordinal < 0 && row.closed_at);
+  assert.equal(row.settings.includes(f.scopeOf(f.facilitator)), false, 'la portée d’écriture n’est gardée qu’en empreinte');
+  const activities = await f.call(f.editor, '/activities');
+  assert.equal(activities.data.activity ?? null, null);
+  assert.equal(JSON.stringify((await f.call(f.editor, '/activities/history')).data).includes('animation'), false);
+  assert.deepEqual((await f.call(f.editor, '/voting/history')).data.sessions, []);
+  assert.equal((await f.call(f.editor, '/voting')).data.last, null);
+  const question = { action: 'start', id: randomUUID(), kind: 'text', prompt: 'Une idée ?', settings: {} };
+  assert.equal((await f.call(f.editor, '/activities', 'POST', question)).status, 200);
+  assert.equal((await f.call(f.facilitator, '/workshop', 'POST', { action: 'timer-sound', sound: 'chime' })).status, 200);
+  await f.designate(f.facilitator, false);
+  assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_activities WHERE ordinal < 0').get().total, 0, 'sans réglage, pas de fiche');
+});
