@@ -1,0 +1,301 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CameraCommand } from '../model';
+import { useVisitorLive, type VisitorLiveConnection } from '../use-visitor-live';
+import { passphraseRequiredCode, visitorRequest as request, VisitorRequestError, type UnchangedVisitorSnapshot, type VisitorSnapshot,
+  type VisitorSnapshotRead } from '../visitor-board-api';
+import { applyVisitorProjection, type VisitorProjectionDelta } from '../visitor-projection';
+
+type CanvasModule = typeof import('../Canvas');
+const visitorLinkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
+const accessStatuses = [401, 403, 404, 410];
+
+function pinVisit(current: { current: string | undefined }, linkId: string) {
+  if (current.current === linkId) return;
+  current.current = linkId;
+  window.history.replaceState({ ...window.history.state, canevifVisitorLink: linkId }, '');
+}
+
+/** Capacités négociées : seule une lecture faite par la liaison en cours peut en retirer une. */
+const capabilities = ({ contribution }: VisitorSnapshot) => (['edits', 'noteComments'] as const).filter(name => contribution?.[name]);
+
+/** Ouvre le lien, relit le tableau et ferme la visite. Ne connaît ni les outils ni les gestes. */
+export function useVisitorVisit({ initialToken, invalidLink }: { initialToken: string | null; invalidLink: boolean }) {
+  const [token, setToken] = useState(initialToken);
+  const [active, setActive] = useState(!initialToken && !invalidLink);
+  const [snapshot, setSnapshot] = useState<VisitorSnapshot | null>(null);
+  const currentSnapshot = useRef<VisitorSnapshot | null>(null);
+  const [snapshotRead, setSnapshotRead] = useState<VisitorSnapshotRead>();
+  const [appliedReads, setAppliedReads] = useState(0);
+  const [canvasModule, setCanvasModule] = useState<CanvasModule>();
+  const [state, setState] = useState<'checking' | 'ready' | 'closed' | 'retry'>(invalidLink ? 'closed' : 'checking');
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [needsPassphrase, setNeedsPassphrase] = useState(false);
+  const [cameraCommand, setCameraCommand] = useState<CameraCommand>();
+  const version = useRef<string | null>(null);
+  const sessionEpoch = useRef(0);
+  const savedLink: unknown = window.history.state?.canevifVisitorLink;
+  const visit = useRef<string | undefined>(!initialToken && !invalidLink && typeof savedLink === 'string'
+    && visitorLinkIdPattern.test(savedLink) ? savedLink : undefined);
+  const submitting = useRef(false);
+  const redemption = useRef<AbortController | null>(null);
+  const readSequence = useRef(0);
+  const readScope = useRef<string | undefined>(undefined);
+  const refreshBoard = useRef<(full?: boolean) => number>(() => 0);
+  const refresh = useCallback((full?: boolean) => refreshBoard.current(full), []);
+  const closeVisit = useCallback(() => {
+    sessionEpoch.current++;
+    setActive(false);
+    version.current = null;
+    visit.current = undefined;
+    currentSnapshot.current = null;
+    setSnapshot(null);
+    setSnapshotRead(undefined);
+    setState('closed');
+    setFailure('');
+  }, []);
+  const applyProjection = useCallback((delta: VisitorProjectionDelta, peer: VisitorLiveConnection) => {
+    const base = currentSnapshot.current;
+    if (!base || base.linkId !== peer.linkId) return false;
+    const next = applyVisitorProjection(base, delta);
+    if (!next) return false;
+    currentSnapshot.current = next;
+    version.current = next.version;
+    setSnapshot(next);
+    setAppliedReads(count => count + 1);
+    setFailure('');
+    return true;
+  }, []);
+  const contributionLink = snapshot?.contribution ? snapshot.linkId : undefined;
+  const { connection, readyEpoch, reads, watchComments } = useVisitorLive(contributionLink, refresh, closeVisit, applyProjection);
+  const confirmed = useCallback((revision: number) => {
+    if (reads.current) reads.current.expect(revision);
+    else refresh();
+  }, [reads, refresh]);
+  const connectedScope = connection?.scope;
+  const connectionEpoch = connection?.epoch;
+  const contributes = snapshot?.contribution !== undefined;
+
+  useLayoutEffect(() => { readScope.current = connectedScope; }, [connectedScope]);
+  useEffect(() => {
+    if (connectedScope && connectionEpoch && contributes && reads.current?.shouldPoll() !== false && !reads.current?.current()) refresh(true);
+  }, [connectedScope, connectionEpoch, contributes, reads, refresh]);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    const epoch = sessionEpoch.current;
+    let reading = false;
+    let queued = false;
+    let fullSnapshot = false;
+    let retryAt = 0;
+    let retryTimer: number | undefined;
+    let contributing = false;
+    let advertised: ReturnType<typeof capabilities> = [];
+
+    async function load() {
+      if (controller.signal.aborted || document.hidden) return;
+      if (reading) { queued = true; return; }
+      if (retryAt > Date.now()) {
+        retryTimer ??= window.setTimeout(() => {
+          retryTimer = undefined;
+          void load();
+        }, Math.min(2147483647, retryAt - Date.now()));
+        return;
+      }
+      reading = true;
+      const requestFullSnapshot = fullSnapshot || Boolean(reads.current?.current());
+      const projectionRead = reads.current?.begin(requestFullSnapshot);
+      const read = { scope: projectionRead?.scope ?? readScope.current,
+        connectionEpoch: projectionRead?.epoch ?? readyEpoch.current, sequence: ++readSequence.current };
+      const superseded = () => projectionRead ? reads.current?.current() !== projectionRead
+        : Boolean(reads.current?.current()) || reads.current?.shouldPoll() === false;
+      fullSnapshot = false;
+      try {
+        const before = version.current;
+        const query = before && !requestFullSnapshot ? `?version=${encodeURIComponent(before)}` : '';
+        const data = await request<VisitorSnapshot | UnchangedVisitorSnapshot>(`/board${query}`, 'GET', undefined,
+          AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), visit.current, undefined, projectionRead?.channel);
+        if (controller.signal.aborted || epoch !== sessionEpoch.current || superseded()) return;
+        if (visit.current && visit.current !== data.linkId) throw new VisitorRequestError(401);
+        pinVisit(visit, data.linkId);
+        if (!('unchanged' in data)) {
+          const offered = capabilities(data);
+          if (advertised.some(name => !offered.includes(name)) && data.contribution
+            && (!readyEpoch.current || read.connectionEpoch !== readyEpoch.current)) {
+            if (readyEpoch.current) { fullSnapshot = true; queued = true; }
+            return;
+          }
+          contributing = Boolean(data.contribution);
+          advertised = offered;
+          if (before === null) {
+            const view = data.startView;
+            setCameraCommand(view ? { action: 'start', view, token: 0 } : { action: 'fit', token: 0 });
+          }
+          const { projectionBasis, ...scene } = data;
+          currentSnapshot.current = scene;
+          setSnapshot(scene);
+          setSnapshotRead(read);
+          if (projectionRead) reads.current?.installed(projectionRead, projectionBasis, scene.revision);
+        }
+        version.current = data.version;
+        setAppliedReads(count => count + 1);
+        setState('ready');
+        setFailure('');
+      } catch (error) {
+        if (controller.signal.aborted || epoch !== sessionEpoch.current || superseded()) return;
+        if (projectionRead && error instanceof VisitorRequestError && error.code === 'visitor_projection_channel_unavailable') {
+          reads.current?.installed(projectionRead, undefined, currentSnapshot.current?.revision ?? -1);
+          fullSnapshot = true;
+          queued = true;
+          return;
+        }
+        if (error instanceof VisitorRequestError && accessStatuses.includes(error.status)) return closeVisit();
+        if (contributing) {
+          fullSnapshot ||= requestFullSnapshot;
+          if (error instanceof VisitorRequestError && error.status === 429) {
+            retryAt = error.retryAt ?? Date.now() + 60000;
+            queued ||= retryAt > Date.now();
+          }
+          setFailure('La synchronisation du tableau est en attente.');
+          return;
+        }
+        version.current = null;
+        currentSnapshot.current = null;
+        setSnapshot(null);
+        setActive(false);
+        setState('retry');
+        setFailure('Le tableau est momentanément indisponible.');
+      } finally {
+        reading = false;
+        if (queued) {
+          queued = false;
+          if (fullSnapshot || reads.current?.shouldPoll() !== false) void load();
+        }
+      }
+    }
+
+    refreshBoard.current = full => {
+      const next = readSequence.current + 1;
+      fullSnapshot ||= full === true;
+      if (!full && reads.current?.shouldPoll() === false) return next;
+      void load();
+      return next;
+    };
+    void load();
+    function onVisible() { if (!document.hidden && reads.current?.shouldPoll() !== false) void load(); }
+    const timer = window.setInterval(onVisible, 10000);
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    window.addEventListener('online', onVisible);
+    return () => {
+      controller.abort();
+      refreshBoard.current = () => 0;
+      window.clearInterval(timer);
+      window.clearTimeout(retryTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+      window.removeEventListener('online', onVisible);
+    };
+  }, [active, closeVisit, readyEpoch, reads]);
+
+  useEffect(() => {
+    const cancel = () => redemption.current?.abort();
+    window.addEventListener('pagehide', cancel);
+    return () => {
+      window.removeEventListener('pagehide', cancel);
+      cancel();
+      redemption.current = null;
+      submitting.current = false;
+    };
+  }, []);
+
+  const expiresAt = snapshot?.expiresAt;
+  useEffect(() => {
+    if (!expiresAt) return;
+    const timer = window.setTimeout(closeVisit, Math.max(0, Date.parse(expiresAt) - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [expiresAt, closeVisit]);
+
+  const hasBoard = snapshot !== null;
+  useEffect(() => {
+    if (!hasBoard || canvasModule) return;
+    let cancelled = false;
+    void import('../Canvas').then(module => { if (!cancelled) setCanvasModule(module); })
+      .catch(() => {
+        if (cancelled) return;
+        version.current = null;
+        setActive(false);
+        currentSnapshot.current = null;
+        setSnapshot(null);
+        setState('retry');
+        setFailure('Le canevas n’a pas pu être chargé. Rechargez cette page pour réessayer.');
+      });
+    return () => { cancelled = true; };
+  }, [canvasModule, hasBoard]);
+
+  async function redeem(passphrase?: string) {
+    if (!token || submitting.current) return;
+    const controller = new AbortController();
+    redemption.current = controller;
+    submitting.current = true;
+    setBusy(true);
+    setFailure('');
+    try {
+      const result = await request<{ linkId: string }>('/redeem', 'POST', passphrase === undefined ? { token } : { token, passphrase },
+        AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]));
+      if (controller.signal.aborted) return;
+      pinVisit(visit, result.linkId);
+      sessionEpoch.current++;
+      setToken(null);
+      setNeedsPassphrase(false);
+      setState('checking');
+      setActive(true);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (error instanceof VisitorRequestError && error.code === passphraseRequiredCode) {
+        setNeedsPassphrase(true);
+        if (passphrase !== undefined) setFailure('La phrase secrète est incorrecte. Réessayez.');
+      } else if (error instanceof VisitorRequestError && accessStatuses.includes(error.status)) {
+        setToken(null);
+        setNeedsPassphrase(false);
+        setState('closed');
+      } else if (error instanceof VisitorRequestError && error.status === 429) {
+        setFailure(error.code === 'visitor_session_limit' ? 'Ce lien est complet. Réessayez lorsqu’une place se libère.'
+          : 'Trop de tentatives. Réessayez dans un instant.');
+      } else setFailure('L’ouverture n’a pas abouti. Réessayez dans un instant.');
+    } finally {
+      if (redemption.current === controller) {
+        redemption.current = null;
+        submitting.current = false;
+        setBusy(false);
+      }
+    }
+  }
+
+  async function leave() {
+    if (submitting.current) return;
+    submitting.current = true;
+    setBusy(true);
+    try {
+      await request('/session', 'DELETE', undefined, AbortSignal.timeout(8000), visit.current);
+      closeVisit();
+    } catch (error) {
+      if (error instanceof VisitorRequestError && error.status === 401) closeVisit();
+      else setFailure('La session de visite n’a pas pu être fermée.');
+    } finally {
+      submitting.current = false;
+      setBusy(false);
+    }
+  }
+
+  function retry() {
+    setState('checking');
+    setFailure('');
+    setActive(true);
+  }
+
+  return { token, state, busy, failure, setFailure, needsPassphrase, snapshot, currentSnapshot, snapshotRead, reads: appliedReads, canvasModule,
+    cameraCommand, setCameraCommand, contributionLink, connection, readyEpoch, watchComments, refresh, confirmed, closeVisit, redeem, leave, retry };
+}
+export type VisitorVisit = ReturnType<typeof useVisitorVisit>;

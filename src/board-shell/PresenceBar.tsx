@@ -11,6 +11,8 @@ export type PresencePerson = {
   id: string;
   name: string;
   color?: string;
+  /** Remplace les initiales : l’animal d’une personne venue sans compte. */
+  avatar?: ReactNode;
   /** Rôle affiché sous le nom dans le menu de la personne. */
   role: string;
   animator?: boolean;
@@ -64,14 +66,14 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
       <ReactionsPicker onSend={reactions.send} close={() => closeReactions(true)}/>
       {reactions.error && <p className="form-error" role="alert">{reactions.error}</p>}
     </Popover>}
-    {shown.map(({ id, name, color, own, animator, following }) => <button key={id} type="button" className="presence-avatar"
+    {shown.map(({ id, name, color, avatar, own, animator, following }) => <button key={id} type="button" className="presence-avatar"
       aria-label={own ? `${name} (vous)` : name} data-tooltip={own ? `${name} (vous)` : name} data-following={following || undefined}
       aria-haspopup="menu" aria-expanded={menu?.id === id} onClick={event => setMenu(menu?.id === id ? undefined : { id, anchor: event.currentTarget })}>
-      <Avatar name={name} color={color} decorative/>
+      {avatar ?? <Avatar name={name} color={color} decorative/>}
       {animator && <span className="presence-role" aria-hidden="true"><Star size={10} fill="currentColor"/></span>}
     </button>)}
     {menu && person && <BoardContextMenu anchor={menu.anchor} label={person.own ? 'Vos options de présence' : `Options pour ${person.name}`}
-      header={<div className="presence-card"><Avatar name={person.name} color={person.color} decorative/>
+      header={<div className="presence-card">{person.avatar ?? <Avatar name={person.name} color={person.color} decorative/>}
         <span><strong>{person.name}{person.own && ' (vous)'}</strong><small>{person.role}</small></span></div>}
       actions={person.actions} close={closeMenu}/>}
     {showAll && more > 0 && <BarButton label={onlineLabel} className="presence-more" popup="dialog" text={`+${more}`}
