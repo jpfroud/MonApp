@@ -20,7 +20,7 @@ export function steppedFontSize(size: number, direction: 1 | -1, maximum = maxim
 const autoLabel = 'Ajuster automatiquement la taille du texte';
 
 /** Taille du texte : − , valeur ou liste, +. Une valeur vide suit la place disponible. */
-export default function FontSizeControl({ id = 'font-size', label, value, shown, mixed = false, auto = false, busy = false, name = 'texte', maximum = maximumFontSize, change, step }: {
+export default function FontSizeControl({ id = 'font-size', label, value, shown, mixed = false, auto = false, busy, name = 'texte', maximum = maximumFontSize, change, step }: {
   id?: string;
   label: string;
   /** Taille commune choisie ; absente en ajustement automatique ou si les objets diffèrent. */
@@ -30,6 +30,7 @@ export default function FontSizeControl({ id = 'font-size', label, value, shown,
   mixed?: boolean;
   /** Propose l’ajustement automatique. */
   auto?: boolean;
+  /** Absent si la taille s’applique sans attendre les enregistrements en cours. */
   busy?: boolean;
   /** Ce que règle la commande : le texte ou le titre d’une zone. */
   name?: string;

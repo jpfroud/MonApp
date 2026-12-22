@@ -32,6 +32,35 @@ for (const [fontSize, command, expected] of [[23.7, 'Augmenter', 24], [24.4, 'RÃ
   });
 }
 
+for (const [kind, box] of [['une note', { type: 'sticky', x: -80, y: -80, w: 160, h: 160 }], ['une forme', { type: 'rect', x: -120, y: -60, w: 240, h: 120 }],
+  ['un texte', { type: 'text', x: -120, y: -40, w: 240, h: 80 }]]) {
+  test(`deux paliers de suite sur ${kind} sâ€™appliquent sans attendre le serveur`, async ({ page }) => {
+    const object = { id: randomUUID(), text: 'Palier', fontSize: 16, ...box };
+    const { board, read } = await seed(page, [object]);
+    const waiting = [];
+    let held = false, live;
+    await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      live = socket;
+      socket.connectToServer().onMessage(message => { if (held) waiting.push(message); else socket.send(message); });
+    });
+    await open(page, board, object);
+    const size = toolbar(page).getByRole('spinbutton', { name: /^Taille du texte/ });
+    const larger = button(toolbar(page), 'Augmenter la taille du texte');
+    await expect(size).toHaveValue('16');
+    held = true;
+    await larger.click();
+    await expect(size).toHaveValue('24');
+    await larger.click();
+    await expect(size).toHaveValue('36');
+    held = false;
+    for (const message of waiting.splice(0)) live.send(message);
+    await expect.poll(async () => (await read(object)).fontSize).toBe(36);
+    await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await read(object)).fontSize).toBe(24);
+  });
+}
+
 test('paragraph settings stay concise and size is available directly on paragraph and native shape selections', async ({ page, browser, baseURL }) => {
   await page.setViewportSize({ width: 1360, height: 860 });
   const paragraph = { id: randomUUID(), type: 'text', x: -250, y: -70, w: 240, h: 160, text: 'Un paragraphe', fontSize: 30 };

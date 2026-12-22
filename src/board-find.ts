@@ -10,11 +10,6 @@ import { stickyBorderEnabled, stickyBorderInk } from './sticky-appearance';
 import { frameAppearance } from '../server/frame-appearance.mjs';
 import { parseTableText } from './table';
 
-/** Sans accents ni casse, pour que « ecran » retrouve « Écran ». */
-export function foldSearch(value: string) {
-  return value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
-}
-
 const hasFill = ({ type }: BoardObject) => type === 'sticky' || type === 'rect' || type === 'ellipse' || type === 'frame';
 
 export type SearchColorMode = 'fill' | 'stroke' | 'ink';

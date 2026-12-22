@@ -2,7 +2,7 @@ import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import type { BoardBackground } from '../board-background';
 import { chartSearchText } from '../board-chart-view';
 import { boardDocumentPreview } from '../board-document-preview';
-import { foldSearch, matchesObjectText, objectSearchColor, objectSearchInk, textSearchPattern, type SearchColorMode } from '../board-find';
+import { matchesObjectText, objectSearchColor, objectSearchInk, textSearchPattern, type SearchColorMode } from '../board-find';
 import { canvasBoundsContainPoint } from '../canvas-bounds';
 import { colorGrid, gridColorName } from '../color-grid';
 import type { BoardObject, SyncedCopyContent } from '../model';
@@ -10,6 +10,7 @@ import { countKinds, objectKind, objectKindLabels, type ObjectKind } from '../ob
 import { stickyTagKey } from '../sticky-tags';
 import { parseTableText } from '../table';
 import { noteEditorName, type NoteEditorSnapshot } from '../use-note-last-editors';
+import { foldSearch } from './fold-search';
 
 /** Dernier auteur déjà nommé par le serveur ; `person` distingue une personne d’un auteur anonyme ou inconnu. */
 export type ObjectEditor = { key: string; name: string; person: boolean };

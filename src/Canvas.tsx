@@ -1826,7 +1826,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     return {
       left: clamp(point.x - width / 2, 8, Math.max(8, area.width - width - 8)),
       top: clamp(point.y - height / 2, 8, Math.max(8, area.height - height - 8)),
-      width, height, fontSize, padding: 5,
+      width, height, fontFamily: BOARD_FONT, fontSize, padding: 5,
       fontWeight: label.weight, fontStyle: label.italic, textAlign: 'center', color: label.color,
       backgroundColor: connectionLabelBackground, outlineColor: SELECTED,
     };
@@ -1848,6 +1848,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     height: Math.max(bpmn || matchCanvas ? 1 : 30, (title?.height ?? box.height) * viewport.zoom),
     ...(bpmn || matchCanvas ? { minWidth: 0, minHeight: 0 } : {}),
     padding: title ? 0 : matchCanvas ? inset * viewport.zoom : clamp(inset * viewport.zoom, bpmn ? 0 : 3, 35),
+    fontFamily: BOARD_FONT,
     fontSize: matchCanvas ? Math.max(1, fontSize * viewport.zoom) : clamp(fontSize * viewport.zoom, 11, 72),
     ...(matchCanvas && { lineHeight: `${Math.max(1, (title?.height ?? fontSize * 1.35) * viewport.zoom)}px` }),
     fontWeight,
@@ -3229,7 +3230,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return current.current.canvasBounds && current.current.showOutsideCanvas ? MIN_FRAME_ZOOM : fallback;
   }
 
-  function setCamera(view: Viewport, kind?: CameraMotionKind) {
+  function setCamera(view: Viewport, kind?: CameraMotionKind, guided = false) {
+    if (current.current.viewLocked && !guided) return;
     if (pendingSuggestion.current) closeSuggestion();
     const next = limitNavigation(view);
     if (kind && (current.current.navigationFrame || activeBoardBounds())) {
@@ -3341,7 +3343,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const next = { x: width / 2 - x * zoom, y: height / 2 - y * zoom, zoom };
     if (!Number.isFinite(next.x) || !Number.isFinite(next.y)) return false;
     if (camera.x !== next.x || camera.y !== next.y || camera.zoom !== next.zoom) {
-      setCamera(next, animate ? 'follow' : undefined);
+      setCamera(next, animate ? 'follow' : undefined, true);
     } else if (cameraMotion.current?.kind !== 'follow') stopCameraMotion();
     return true;
   }
@@ -3381,12 +3383,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function stopCameraMotion() {
-    if (!cameraMotion.current) return;
+    if (!cameraMotion.current || current.current.viewLocked) return;
     cameraMotion.current = null;
     current.current.onZoomChange?.(viewport.current.zoom);
   }
 
   function manualNavigation() {
+    if (current.current.viewLocked) return;
     if (cameraMotion.current?.kind === 'follow') {
       stopCameraMotion();
       requestDraw();
@@ -3564,7 +3567,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (previous.width && previous.height) setCamera({
           ...viewport.current, x: viewport.current.x + (keepHorizontalOrigin ? 0 : (width - previous.width) / 2),
           y: viewport.current.y + (height - previous.height) / 2,
-        });
+        }, undefined, true);
         else fit();
         resetCameraGesture(canvas);
         return;
@@ -6340,7 +6343,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function updateTouchCamera(event: ReactPointerEvent<HTMLElement>, touch: TouchGesture, canvas: HTMLCanvasElement) {
     const anchor = touch.anchor;
-    if (!anchor?.ids.includes(event.pointerId)) return;
+    if (!anchor?.ids.includes(event.pointerId) || current.current.viewLocked) return;
     const first = touch.points.get(anchor.ids[0]);
     const second = touch.points.get(anchor.ids[1]);
     if (!first || !second) return;
@@ -6930,7 +6933,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (eraserCursor.current) placeEraserCursor(action?.kind === 'erase' || (action?.kind !== 'pan' && !space.current && !zoomKey.current) ? screen : undefined);
-    if (action?.kind === 'pan') {
+    if (action?.kind === 'pan' && !current.current.viewLocked) {
       viewport.current = limitNavigation({ ...action.origin, x: action.origin.x + screen.x - action.screen.x, y: action.origin.y + screen.y - action.screen.y });
     }
     if (event.pointerType === 'mouse') {

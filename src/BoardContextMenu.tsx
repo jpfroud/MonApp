@@ -1,5 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { Check } from 'lucide-react';
 import { usePressAction } from './use-press-action';
 import './board-context-menu.css';
 
@@ -114,7 +115,7 @@ function MenuItems({ actions, finish }: { actions: BoardContextAction[]; finish:
         className: action.danger ? 'board-context-menu__danger' : undefined,
         onPointerEnter: (event: ReactPointerEvent) => hoverItem(event, action),
       } as const;
-      const content = <>{action.icon}<span>{action.label}</span></>;
+      const content = <>{action.icon}<span>{action.label}</span>{action.checked && <Check className="board-context-menu__check" size={16} aria-hidden="true"/>}</>;
       if (action.submenu) return <Fragment key={action.label}>
         <button {...common} role="menuitem" aria-haspopup="menu" aria-expanded={expanded} ref={node => {
           if (node) triggers.current.set(action.label, node);
@@ -200,7 +201,7 @@ function Submenu({ label, actions, focus, trigger, hold, back, finish }: {
   </div>;
 }
 
-export default function BoardContextMenu({ x, y, anchor, align = 'center', downward = false, label, preview, header, actions, focusChecked, close }: BoardContextMenuPosition & {
+export default function BoardContextMenu({ x, y, anchor, align = 'center', downward = false, label, preview, header, actions, focusChecked, passive = false, close }: BoardContextMenuPosition & {
   /** Alignement horizontal sur l’ancre. */
   align?: 'start' | 'center' | 'end';
   /** Préfère s’ouvrir vers le bas quand la place suffit. */
@@ -210,6 +211,8 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
   header?: ReactNode;
   actions: BoardContextAction[];
   focusChecked?: boolean;
+  /** Ouvert au survol : le clavier reste où il est. */
+  passive?: boolean;
   close: (restoreFocus: boolean) => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
@@ -240,11 +243,11 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
     }
     element.style.left = `${clamp(left, bounds.width, window.innerWidth)}px`;
     element.style.top = `${clamp(top, bounds.height, window.innerHeight)}px`;
-    if (!element.contains(document.activeElement)) {
+    if (!passive && !element.contains(document.activeElement)) {
       const checkedItem = focusChecked ? element.querySelector<HTMLButtonElement>('button[role=menuitemradio][aria-checked=true]:enabled') : null;
       (checkedItem ?? element.querySelector<HTMLButtonElement>('button:enabled'))?.focus({ preventScroll: true });
     }
-  }, [x, y, anchor, align, downward, label, preview, actionLabels, focusChecked]);
+  }, [x, y, anchor, align, downward, label, preview, actionLabels, focusChecked, passive]);
 
   useEffect(() => {
     const release = (event: PointerEvent) => {
