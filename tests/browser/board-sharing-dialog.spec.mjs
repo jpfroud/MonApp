@@ -107,6 +107,22 @@ test('several addresses are invited at once, an unknown one stays to correct, th
     await first.locator('#share-board').click();
     await expect(sharing(first).getByText('Votre rôle Lecteur', { exact: true })).toBeVisible();
 
+    // « Peut animer » donne d’un geste le droit de modifier et l’animation ; un autre choix les retire tous les deux.
+    const right = dialog.getByRole('combobox', { name: 'Droit de Alix Terrain', exact: true });
+    const animates = first.getByRole('button', { name: 'Animer', exact: true });
+    await right.selectOption({ label: 'Peut animer' });
+    await expect(right.locator('option:checked')).toHaveText('Peut animer');
+    await expect(sharing(first).getByText('Votre rôle Animateur', { exact: true })).toBeVisible();
+    await sharing(first).getByRole('button', { name: 'Fermer', exact: true }).click();
+    await expect(animates).toBeVisible();
+    await expect(tools).toBeEnabled();
+    await expect(right).toBeEnabled();
+    await right.selectOption({ label: 'Peut commenter' });
+    await expect(right.locator('option:checked')).toHaveText('Peut commenter');
+    await expect(animates).toHaveCount(0);
+    await first.locator('#share-board').click();
+    await expect(sharing(first).getByText('Votre rôle Commentateur', { exact: true })).toBeVisible();
+
     await button(dialog, 'Retirer l’accès de Bao Support').click();
     const confirmation = dialog.getByRole('group', { name: 'Retirer l’accès de Bao Support ?', exact: true });
     await button(confirmation, 'Annuler').click();

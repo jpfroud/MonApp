@@ -248,7 +248,7 @@ export default function PresentationOutline({ panel, currentId, areaObjects, row
     else onOpen(step.id, step.generation);
   }
 
-  /** Contenu caché à cette personne : le propriétaire, lui, garde la main sur l’étape qu’il masque. */
+  /** Contenu caché à cette personne : qui anime garde la main sur l’étape masquée. */
   const concealed = (id: string) => !covers?.toggle && Boolean(covers?.content.has(id));
   const instructionNote = instruction && !concealed(instruction.id)
     ? sources.find(row => row.id === instruction.id && row.generation === instruction.generation) : undefined;

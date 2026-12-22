@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
-import { chooseContextCommand, chooseOutlineAction, grantByApi, openAtStartView, openOutlineActions, presentationOutlinePanel, presentInWindow, registerByApi, setTimerDuration } from './support.mjs';
+import {
+  chooseContextCommand, chooseOutlineAction, facilitateByApi, grantByApi, openAtStartView, openOutlineActions, presentationOutlinePanel, presentInWindow, registerByApi, setTimerDuration,
+} from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const bar = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
@@ -100,6 +102,12 @@ test('the bar carries the countdown and a celebration reaches everyone', async (
     await shown(reader, 'Bilan');
     await expect(button(bar(reader), 'Minuteur')).toHaveCount(0);
     await expect(button(bar(reader), 'Célébrer')).toHaveCount(0);
+    // Le droit arrive pendant qu’il présente : modifier donne « Célébrer », animer donne aussi « Minuteur ».
+    await grantByApi(page, board.id, email, 'editor');
+    await expect(button(bar(reader), 'Célébrer')).toBeVisible();
+    await expect(button(bar(reader), 'Minuteur')).toHaveCount(0);
+    await facilitateByApi(page, board.id, reader);
+    await expect(button(bar(reader), 'Minuteur')).toBeVisible();
 
     await button(page, 'Présenter').click();
     await button(bar(page), 'Célébrer').click();

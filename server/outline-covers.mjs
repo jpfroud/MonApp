@@ -14,17 +14,19 @@ export function outlineCoverInput(value) {
   return { draftScope: identifier(draftScope), objectId: identifier(objectId), generation, action };
 }
 
-/** Une étape masquée est un rideau commun à toutes les personnes du tableau, pas un droit d’accès : son contenu leur est toujours transmis. */
-export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, saveOutline }) {
-  const facesCurtain = db.prepare(`SELECT 1 FROM boards board JOIN board_presentation_outlines outline ON outline.board_id = board.id
-    WHERE board.id = ? AND board.owner_id IS NOT ? AND instr(outline.steps, '"hidden":true')`);
+/**
+ * Une étape masquée est un rideau commun à toutes les personnes du tableau, pas un droit d’accès : son contenu leur est toujours transmis.
+ * `facilitates` dit si une personne anime le tableau : elle seule le tire et l’ouvre.
+ */
+export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, saveOutline, facilitates }) {
+  const hasCurtain = db.prepare(`SELECT 1 FROM board_presentation_outlines WHERE board_id = ? AND instr(steps, '"hidden":true')`);
+  const facesCurtain = (boardId, userId) => Boolean(hasCurtain.get(boardId)) && !facilitates(boardId, userId);
   const oneObject = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0');
   const allObjects = db.prepare('SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0');
-  const hiddenFromMember = db.prepare(`SELECT 1 FROM boards board
-    JOIN board_presentation_outlines outline ON outline.board_id = board.id
+  const hiddenStep = db.prepare(`SELECT 1 FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank ON json_extract(rank.value, '$.id') = :objectId AND json_extract(rank.value, '$.hidden')
-    JOIN board_objects item ON item.board_id = board.id AND item.id = :objectId AND item.created_revision = json_extract(rank.value, '$.generation')
-    WHERE board.id = :boardId AND board.owner_id IS NOT :userId AND instr(outline.steps, '"hidden":true')`);
+    JOIN board_objects item ON item.board_id = outline.board_id AND item.id = :objectId AND item.created_revision = json_extract(rank.value, '$.generation')
+    WHERE outline.board_id = :boardId AND instr(outline.steps, '"hidden":true')`);
   const deletedCovers = db.prepare(`SELECT item.id, item.created_revision AS generation, json_extract(rank.value, '$.kind') AS kind, 1 AS hidden
     FROM board_presentation_outlines outline
     JOIN json_each(outline.steps) rank ON json_extract(rank.value, '$.hidden')
@@ -34,25 +36,25 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, sa
   const restored = new Set();
   const storedSteps = db.prepare('SELECT steps FROM board_presentation_outlines WHERE board_id = ?');
   // Sans le filtre des étapes présentables : grouper ou convertir l’objet ne doit pas ôter son cache.
-  const list = boardId => liveSteps(boardId).filter(step => step.hidden).map(({ id, generation }) => ({ id, generation }));
+  const list = boardId => hasCurtain.get(boardId) ? liveSteps(boardId).filter(step => step.hidden).map(({ id, generation }) => ({ id, generation })) : [];
 
   return {
     list,
     /** Étapes masquées dont l’objet est supprimé : le plan les garde, sans les montrer, pour le jour où l’on annule. */
     deleted: boardId => deletedCovers.all(boardId),
-    /** Supprimer une étape masquée l’ôte du plan : comme la retirer, c’est au propriétaire d’en décider. */
+    /** Supprimer une étape masquée l’ôte du plan : comme la retirer, c’est à qui anime d’en décider. */
     requireDeletable(boardId, userId, objectId) {
-      if (hiddenFromMember.get({ boardId, userId, objectId })) {
-        throw stepHidden('Cette étape est masquée. Seul le propriétaire peut la supprimer.');
+      if (hiddenStep.get({ boardId, objectId }) && !facilitates(boardId, userId)) {
+        throw stepHidden('Cette étape est masquée. Seules les personnes qui animent le tableau peuvent la supprimer.');
       }
     },
     /**
-     * Sortir un contenu de dessous un rideau, c’est le révéler : seul le propriétaire le peut. Rend de quoi surveiller une écriture,
+     * Sortir un contenu de dessous un rideau, c’est le révéler : seul un animateur le peut. Rend de quoi surveiller une écriture,
      * ou rien si elle ne peut rien découvrir. `watch` se demande avant chaque objet écrit, sans `next` s’il est supprimé ; `check` une fois
      * à la fin, car une zone et son contenu bougent ensemble.
      */
     guard(boardId, userId, patch) {
-      if (patch && !placeFields.some(field => Object.hasOwn(patch, field)) || !facesCurtain.get(boardId, userId)) return null;
+      if (patch && !placeFields.some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
       const read = id => {
         const row = oneObject.get(boardId, id);
         return row && JSON.parse(row.payload);
@@ -84,7 +86,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, sa
           const after = curtains();
           for (const id of watched) {
             const object = read(id);
-            if (object && !after.hides(object)) throw stepHidden('Cet objet est sous une étape masquée. Seul le propriétaire peut l’en sortir.');
+            if (object && !after.hides(object)) throw stepHidden('Cet objet est sous une étape masquée. Seules les personnes qui animent le tableau peuvent l’en sortir.');
           }
         },
       };
@@ -94,12 +96,12 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, sa
      * `object` tel qu’il reviendrait ; `read` rend un objet du tableau, ou ce qu’il était avant d’être supprimé.
      */
     requireRecoverable(boardId, userId, saved, object, read) {
-      if (!facesCurtain.get(boardId, userId)) return;
+      if (!facesCurtain(boardId, userId)) return;
       const steps = covers => covers.flatMap(({ id }) => read(id) ?? []);
       const [live, lost] = [steps(list(boardId)), steps(deletedCovers.all(boardId))];
       // Une étape masquée revient avec son rideau.
       if (lost.some(step => step.id === saved.id) || !drawCurtains([...live, ...lost], read).hides(saved) || drawCurtains(live, read).hides(object)) return;
-      throw stepHidden('Cet objet était sous une étape masquée. Seul le propriétaire peut le récupérer.');
+      throw stepHidden('Cet objet était sous une étape masquée. Seules les personnes qui animent le tableau peuvent le récupérer.');
     },
     /** Annuler une suppression ne révèle rien : l’objet rétabli reprend son étape masquée. */
     restore(boardId, objectId, formerGeneration, generation) {
@@ -117,10 +119,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, sa
     },
     set(boardId, userId, { draftScope, objectId, generation, action }, principal, breakoutActive) {
       return transaction(() => {
-        const board = writeBoard(boardId, userId, draftScope, principal, breakoutActive);
-        if (board.role !== 'owner') {
-          throw new RequestError(403, 'presentation_outline_cover_forbidden', 'Seul le propriétaire masque et révèle une étape.');
-        }
+        writeBoard(boardId, userId, draftScope, principal, breakoutActive);
         const steps = liveSteps(boardId);
         const target = steps.find(step => step.id === objectId && step.generation === generation);
         if (!target) {
@@ -133,11 +132,4 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, sa
       });
     },
   };
-}
-
-/** Retirer une étape masquée la montrerait à tout le monde : c’est donc la révéler. */
-export function requireRevealed(step, role) {
-  if (step?.hidden && role !== 'owner') {
-    throw new RequestError(403, 'presentation_outline_step_hidden', 'Cette étape est masquée. Seul le propriétaire peut la révéler ou la retirer du plan.');
-  }
 }

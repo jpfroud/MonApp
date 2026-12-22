@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
 import { createOutlineInstructions, outlineInstructionSchema } from './presentation-outline-instructions.mjs';
 import { createOutlineTitles, outlineTitleInput, outlineTitleSchema } from './presentation-outline-titles.mjs';
-import { createOutlineCovers, requireRevealed } from './outline-covers.mjs';
+import { createOutlineCovers } from './outline-covers.mjs';
 import { outlineObjectKinds } from './outline-step-kinds.mjs';
 
 const stepLimit = 10_000;
@@ -139,7 +139,7 @@ const outlineObjectChanged = () => new RequestError(409, 'presentation_outline_o
 const outlineChanged = () => new RequestError(409, 'presentation_outline_changed',
   'Le plan de présentation a changé. Relisez-le avant de réessayer.');
 
-export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, canFacilitate, replicationRestricted, privateRoundActive, linkedCopy }) {
+export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, canFacilitate, facilitates, replicationRestricted, privateRoundActive, linkedCopy }) {
   const currentSteps = db.prepare(`
     -- Preserve the pinned type while its object is converted. Only a matching type can expose the step.
     SELECT item.id, item.created_revision AS generation, NULLIF(${stepType}, 'sticky') AS kind,
@@ -187,7 +187,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     return currentSteps.all(boardId).filter(({ id, generation }) => !linkedCopy(boardId, id, generation));
   }
 
-  const covers = createOutlineCovers(db, { transaction, writeBoard, liveSteps, saveOutline });
+  const covers = createOutlineCovers(db, { transaction, writeBoard, liveSteps, saveOutline, facilitates });
 
   function currentOutline(boardId, options) {
     return publicOutline(boardId, liveSteps(boardId), options);
@@ -341,7 +341,6 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
         if (Boolean(pinned) === (action === 'add')) return result(false);
         if (action === 'remove') {
           const removed = live.find(step => step.id === objectId);
-          requireRevealed(removed, board.role);
           const saved = save(steps.filter(step => step !== removed));
           return removed.hidden ? { ...saved, covers: covers.list(boardId) } : saved;
         }

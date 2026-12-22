@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { errorText } from '../error-text';
 import type { ApiRequest, Member } from '../model';
 import { Avatar, IconButton } from '../ui';
-import { directRole, roleNames, roleRights, type AccessRight, type GrantedRole } from './access';
+import { directRole, roleNames, roleOf, roleRights, type AccessRight, type GrantedRole } from './access';
 import { AccessSelect } from './AccessSelect';
 import { roleOptions } from './InviteForm';
 
@@ -84,7 +84,7 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
           value={member.facilitator ? 'facilitator' : changeable ?? 'editor'} onChoose={right => void changeRight(member, changeable, right)}>
           {canDesignate && <option value="facilitator">Peut animer</option>}
           {changeable ? roleOptions : <option value="editor">{roleRights.editor}</option>}
-        </AccessSelect> : <span className="access-role">{member.facilitator ? 'Animateur' : roleNames[member.role]}</span>}
+        </AccessSelect> : <span className="access-role">{roleOf(member)}</span>}
         {granted && <IconButton icon="trash" label={`Retirer l’accès ${scope}de ${member.name}`} onClick={() => { setError(''); setStatus(''); setRemoving(member.userId); }} disabled={busy}/>}
         {removing === member.userId && <div className="share-confirm" role="group" aria-label={`Retirer l’accès ${scope}de ${member.name} ?`}>
           <p>Retirer l’accès {scope}de {member.name} à ce tableau ?</p>

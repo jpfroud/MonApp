@@ -4,6 +4,7 @@ export type GrantedRole = Exclude<Role, 'owner'>;
 
 export const roleNames: Record<Role, string> = { owner: 'Propriétaire', editor: 'Éditeur', commenter: 'Commentateur', viewer: 'Lecteur' };
 export const roleRights: Record<GrantedRole, string> = { editor: 'Peut modifier', commenter: 'Peut commenter', viewer: 'Peut voir' };
+export const roleOf = ({ role, facilitator }: Pick<Member, 'role' | 'facilitator'>) => facilitator ? 'Animateur' : roleNames[role];
 export const grantedRoles = Object.keys(roleRights) as GrantedRole[];
 /** Un animateur est un éditeur que le propriétaire a désigné. */
 export type AccessRight = GrantedRole | 'facilitator';

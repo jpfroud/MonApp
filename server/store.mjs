@@ -2913,6 +2913,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   const facilitation = createFacilitation(db);
+  const facilitates = (boardId, userId) => {
+    const board = access(boardId, userId);
+    return Boolean(board) && facilitation.canFacilitate(board, userId);
+  };
   const privateWorkshop = createPrivateWorkshop(db, { canEdit, requireBoard: requireBoardWithSso, transaction, publish: publishPrivateNotes,
     votingOpen: boardId => voting.isOpen(boardId), canFacilitate: facilitation.canFacilitate,
     canWriteNotes: (boardId, userId) => !workshopTools.isHidden(boardId, userId, 'sticky') });
@@ -2996,7 +3000,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     facilitation, now: deletedObjects.now });
   const timelineMilestones = createTimelineMilestones(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardCovers = createBoardCovers(db);
-  const boardPreviews = createBoardPreviews(db, { readTags: boardId => boardTags.read(boardId).tags });
+  const boardPreviews = createBoardPreviews(db, { readTags: boardId => boardTags.read(boardId).tags, readCovers: boardId => presentationOutline.covers(boardId) });
   const organizationDiscovery = createOrganizationDiscovery(db);
   const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences });
   const boardReadGrants = createBoardReadGrants(db, {
@@ -4911,7 +4915,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     canFacilitate: facilitation.canFacilitate, transaction });
   const presentationOutline = createPresentationOutline(db, {
     transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, replicationRestricted,
-    canFacilitate: facilitation.canFacilitate,
+    canFacilitate: facilitation.canFacilitate, facilitates,
     privateRoundActive: boardId => privateWorkshop.isActive(boardId),
     linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
   });
@@ -5048,12 +5052,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   // Range les grilles touchées par une écriture, à la suite de ses révisions et dans la même transaction.
   function settleGridAreas(boardId, userId, changes, lastRevision, time, previousBoardRevision) {
     let revision = lastRevision;
-    return gridAreaWrites.settle(boardId, changes, ({ objectId, patch }) => {
+    // Toute une grille bouge : le rideau d’une étape masquée se vérifie une fois, quand elle est rangée.
+    const coverGuard = presentationOutline.coverGuard(boardId, userId);
+    const settled = gridAreaWrites.settle(boardId, changes, ({ objectId, patch }) => {
       const op = { id: randomUUID(), kind: 'update', objectId, patch };
       revision += 1;
-      writeOperation(boardId, userId, op, signature({ ...op, [gridSettledField]: true }), revision, time, { validatedFrameBatch: true, previousBoardRevision });
+      writeOperation(boardId, userId, op, signature({ ...op, [gridSettledField]: true }), revision, time, { validatedFrameBatch: true, previousBoardRevision, coverGuard });
       return { op, revision, userId };
     });
+    coverGuard?.check();
+    return settled;
   }
 
   // Une création ou une suppression dans une grille : l’opération et le rangement passent ensemble ou pas du tout.
@@ -5912,7 +5920,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const scenePlacements = createScenePlacements({
     db, sceneLimit: sceneExpansionLimit, transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
-    privateRound: boardId => privateWorkshop.isActive(boardId),
+    privateRound: boardId => privateWorkshop.isActive(boardId), coverGuard: presentationOutline.coverGuard,
     requireTool: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'library'),
     withGridPermits: (boardId, ids, write) => gridAreas.withPermits(boardId, ids, write),
     requireBoard: (boardId, userId, principal) => requireBoardWithSso(boardId, userId, canEdit, principal),
@@ -6611,10 +6619,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return importStaging.hasExpired() && transaction(() => importStaging.prune());
     },
     access,
-    canFacilitate(boardId, userId) {
-      const board = access(boardId, userId);
-      return Boolean(board) && facilitation.canFacilitate(board, userId);
-    },
+    canFacilitate: facilitates,
     members,
     previewStickyUnlockAll(boardId, userId, draftScope, principal, breakoutActive) {
       return transaction(() => {

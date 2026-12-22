@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
 import { certificates, secureApp } from './secure-app.mjs';
-import { armTool, chooseOutlineAction, grantByApi, openBoardSearch, openOutlineActions, presentationOutlinePanel, registerByApi } from './support.mjs';
+import {
+  armTool, chooseOutlineAction, contextCommand, facilitateByApi, grantByApi, openBoardSearch, openOutlineActions, presentationOutlinePanel, registerByApi,
+} from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const curtains = page => page.getByRole('img', { name: 'Étape masquée', exact: true });
@@ -14,7 +16,7 @@ const scene = () => {
     question: { id: randomUUID(), type: 'sticky', text: 'Question libre', x: 520, y: 200, w: 140, h: 140 } };
 };
 
-test('the owner hides a step for everyone, from the first image, until it is revealed', async ({ browser, baseURL, page: owner }) => {
+test('whoever facilitates hides a step for everyone, from the first image, until it is revealed', async ({ browser, baseURL, page: owner }) => {
   const contexts = await Promise.all([1, 2].map(() => browser.newContext({ baseURL, reducedMotion: 'reduce' })));
   try {
     const [editor, reader] = await Promise.all(contexts.map(context => context.newPage()));
@@ -70,13 +72,12 @@ test('the owner hides a step for everyone, from the first image, until it is rev
     await editor.mouse.click(inner.x, inner.y);
     await expect(editor.getByText('Rien ne peut être ajouté ici tant que cette étape est masquée.')).toBeVisible();
 
-    // L’éditeur organise le plan, sans pouvoir dévoiler l’étape en la retirant.
+    // L’éditeur suit le plan sans y toucher. Désigné animateur, il révèle aussitôt l’étape pour tout le monde.
     const editorPlan = await openPlan(editor, board.id);
-    await chooseOutlineAction(editorPlan, 'Décision', 'Retirer du plan');
-    await expect(editor.getByText('Cette étape est masquée. Seul le propriétaire peut la révéler ou la retirer du plan.')).toBeVisible();
-    await expect(curtains(editor)).toHaveCount(2);
-
-    await button(ownerPlan, 'Révéler Décision').click();
+    await expect(editorPlan.getByRole('listitem')).toContainText(['Décision', 'Étape masquée']);
+    await expect(editorPlan.getByRole('button', { name: /^(Masquer|Révéler) / })).toHaveCount(0);
+    await facilitateByApi(owner, board.id, editor);
+    await button(editorPlan, 'Révéler Décision').click();
     for (const page of [owner, reader, editor]) await expect(curtains(page)).toHaveCount(1);
     await button(ownerPlan, 'Révéler Réponse 42').click();
     for (const page of [owner, reader, editor]) await expect(curtains(page)).toHaveCount(0);
@@ -118,6 +119,20 @@ test('copies leave out what the plan hides, and an area that hides something can
   await page.keyboard.press('ControlOrMeta+c');
   await page.keyboard.press('ControlOrMeta+v');
   await expect.poll(texts).toEqual(twice);
+
+  // La bibliothèque laisse la même chose de côté, et le dit avant d’enregistrer.
+  await canvas.press('ControlOrMeta+z');
+  await expect.poll(texts).toEqual(before);
+  await canvas.press('ControlOrMeta+a');
+  await page.keyboard.press('Shift+F10');
+  await (await contextCommand(selectionMenu(page), 'Bibliothèque de contenu')).press('Enter');
+  const naming = page.getByRole('dialog', { name: 'Ajouter à la bibliothèque', exact: true });
+  await expect(naming.getByText('Le contenu que le plan masque n’est pas enregistré.', { exact: true })).toBeVisible();
+  await button(naming, 'Enregistrer').click();
+  await expect(naming).toHaveCount(0);
+  const library = async (suffix = '') => (await page.request.get(`/api/content-library${suffix}`, { headers: { 'X-MonApp-Account': board.headers['X-MonApp-Account'] } })).json();
+  const { items: [{ id }] } = await library();
+  expect((await library(`/${id}`)).scene.objects.map(({ text }) => text).sort()).toEqual(['Budget 2027', 'Décision', 'Réponse 42']);
 });
 
 test('a refused curtain replaces the last message of the plan', async ({ browser, baseURL }) => {

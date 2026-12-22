@@ -4,7 +4,7 @@ import { OwnerAccessRequests, RequestBoardAccess } from '../AccessRequests';
 import BoardOwnership from '../BoardOwnership';
 import { Dialog, Icon } from '../ui';
 import { useBoardModule } from '../use-board-module';
-import { roleNames } from './access';
+import { roleOf } from './access';
 import { InviteForm } from './InviteForm';
 import type { Invitation } from './invitations';
 import { PeopleList } from './PeopleList';
@@ -104,7 +104,7 @@ export default function ShareDialog(props: ShareDialogProps) {
   return <Dialog title="Partager le tableau" icon="share" onClose={close}><div className="share-dialog">
     <p className="dialog-subtitle">{board.name}</p>
     {canShare ? <InviteForm boardId={board.id} boardName={board.name} accountId={accountId} request={request} directGrants={directGrants} invitations={invitations} setInvitations={setInvitations} onMembers={onMembers} notify={notify}/>
-      : <p className="share-active-role">Votre rôle <strong>{roleNames[board.role]}</strong></p>}
+      : <p className="share-active-role">Votre rôle <strong>{roleOf(members?.find(({ userId }) => userId === accountId) ?? board)}</strong></p>}
     {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
     {canShare && <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision}/>}
     <PeopleList boardId={board.id} accountId={accountId} request={request} members={members} unavailable={memberReadFailed} canManage={canShare} canChangeRoles={roleChanges} canDesignate={canDesignate} onMembers={onMembers} notify={notify}/>

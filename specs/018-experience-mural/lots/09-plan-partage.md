@@ -32,18 +32,18 @@ Pages : `about-mural-outlines`, `add-content-to-a-mural-s-outline`, `presentatio
 
 **Données.** Aucune table, colonne ni index. L’étape masquée est un champ facultatif `hidden` de l’étape dans le JSON `steps` existant : l’image `856a63a` l’ignore à la lecture et le perd si elle réécrit le plan. Renommer et supprimer une version touchent des lignes existantes.
 
-**Droits, inchangés sauf mention.**
+**Droits, inchangés sauf mention.** Un animateur est un éditeur que le propriétaire a désigné (lot 14).
 
-| Commande | Propriétaire | Éditeur | Commentateur, lecteur | Visiteur |
-|---|---|---|---|---|
-| Lire le plan, présenter pour soi | oui | oui | oui | non |
-| Modifier le plan | oui | oui | non | non |
-| Masquer, révéler une étape (nouveau) | oui | non | non | non |
-| Inviter, changer un rôle, retirer, lien visiteur | oui | non | non | non |
-| Versions : lire, ajouter, récupérer, renommer, supprimer | oui | non | non | non |
-| Supprimer du tableau une étape masquée | oui | non (nouveau refus) | non | non |
-| Annuler les invitations qui n’ont pas encore servi (nouveau) | oui | non | non | non |
-| Journal d’activité | oui | oui | lecture | non |
+| Commande | Propriétaire | Animateur | Éditeur | Commentateur, lecteur | Visiteur |
+|---|---|---|---|---|---|
+| Lire le plan, présenter pour soi | oui | oui | oui | oui | non |
+| Modifier le plan (réservé par le lot 14) | oui | oui | non | non | non |
+| Masquer, révéler une étape (nouveau) | oui | oui | non | non | non |
+| Supprimer une étape masquée, en sortir un contenu | oui | oui | non (nouveau refus) | non | non |
+| Inviter, changer un rôle, désigner un animateur, retirer, lien visiteur | oui | non | non | non | non |
+| Annuler les invitations qui n’ont pas encore servi (nouveau) | oui | non | non | non | non |
+| Versions : lire, ajouter, récupérer, renommer, supprimer | oui | non | non | non | non |
+| Journal d’activité | oui | oui | oui | lecture | non |
 
 **Négociation.** Une commande nouvelle ne s’affiche que si le serveur l’annonce dans sa réponse (`outlineCovers` dans l’instantané du tableau, `manage` dans la liste des versions). Un serveur précédent ne l’annonce pas : l’interface la masque.
 
@@ -52,14 +52,19 @@ Pages : `about-mural-outlines`, `add-content-to-a-mural-s-outline`, `presentatio
 **Plan et présentation**
 
 1. **Présenter suit le plan.** Sans étape, les zones du tableau sont présentées ; sans zone, le tableau entier. Autre option : refuser de présenter sans plan. Raison : Mural présente même sans plan, et qui présentait ses zones ne perd rien. Retour : `startPresentation` dans `src/App.tsx`.
-2. **Le cache d’une étape masquée se voit chez tout le monde, animation comprise.** C’est un rideau, pas un contrôle d’accès : les membres et les visiteurs contributeurs reçoivent le contenu. Il reste lisible dans les vues Kanban et chronologie, l’historique des versions, la recherche de l’espace de travail, les vignettes de l’accueil et l’export du tableau entier. Le volet Plan le dit. Autre option : retenir le contenu côté serveur, comme le mode privé ; il faudrait filtrer toutes ces lectures. Retour : ignorer `hidden`.
-3. **Masquer et révéler : propriétaire seul**, comme les autres commandes d’animation. Le lot 14 l’ouvrira aux animateurs.
-4. **Modifier le plan reste ouvert aux éditeurs**, alors que Mural le réserve à l’animation : retirer un droit existant gênerait des équipes. À revoir avec le lot 14.
-5. **Règles du cache.** Seul le propriétaire retire du plan ou supprime une étape masquée : le faire, c’est la révéler. Créer un objet sous un cache est refusé, avec un message. Révéler une zone laisse masquée sa sous-étape masquée. Une étape masquée supprimée puis rétablie revient derrière son cache. Copier, dupliquer, distribuer aux sous-groupes, exporter une sélection ou une zone et capturer l’aperçu laissent de côté ce qui est masqué ; couper est refusé. Dupliquer le tableau ne copie pas le plan, donc pas ses caches. Un lecteur sans compte et une intégration publique reçoivent une zone neutre à la place du contenu et de ses étiquettes. Créer un jeton de lecture, partager ou publier une version avertit quand une étape est masquée.
-6. **Présenter pour soi est ouvert aux lecteurs.** « Minuteur » est réservé au propriétaire, « Célébrer » demande le droit de commenter ; les confettis se voient chez tout le monde. Le volet Plan se ferme au départ et se rouvre depuis la barre.
+2. **Le cache d’une étape masquée se voit chez tout le monde, animation comprise.** C’est un rideau, pas un contrôle d’accès : les membres et les visiteurs contributeurs reçoivent le contenu. Il reste lisible dans les vues Kanban et chronologie, l’historique des versions, la recherche de l’espace de travail et l’export du tableau entier. Le volet Plan le dit. Autre option : retenir le contenu côté serveur, comme le mode privé ; il faudrait filtrer toutes ces lectures. Retour : ignorer `hidden`.
+3. **Masquer et révéler : les personnes qui animent**, comme dans Mural. Le serveur relit ce rôle à chaque commande. Retour : `facilitates` dans `server/store.mjs`.
+4. **Modifier le plan est réservé à l’animation** depuis la fusion du lot 14, comme dans Mural. Un éditeur lit le plan et présente pour lui.
+5. **Règles du cache.** Est caché ce qui tient en entier sur l’étape ; un objet qui en dépasse reste visible.
+   - Retirer du plan ou supprimer une étape masquée, c’est la révéler : seul un animateur le peut. Pour les autres, le serveur refuse aussi de sortir un contenu de dessous le cache : le déplacer, réduire la zone, l’en détacher, supprimer l’extrémité d’une liaison, récupérer un objet supprimé ou ranger une grille. Déplacer l’étape avec son cache reste possible.
+   - Créer un objet sous un cache est refusé, avec un message. Révéler une zone laisse masquée sa sous-étape masquée. Une étape masquée supprimée puis rétablie revient derrière son cache.
+   - Copier, dupliquer, distribuer aux sous-groupes, ajouter à la bibliothèque, exporter une sélection ou une zone et capturer l’aperçu laissent de côté ce qui est masqué ; couper est refusé. Seule l’interface fait ce tri, car un membre reçoit déjà le contenu. Dupliquer le tableau ne copie pas le plan, donc pas ses caches.
+   - Un lecteur sans compte, une intégration publique et les vignettes de l’accueil reçoivent à la place une zone neutre, sous son propre identifiant, sans texte ni étiquette. Une vignette déjà affichée change à la modification suivante du tableau ou au rechargement de l’accueil.
+   - Créer un jeton de lecture, partager ou publier une version avertit quand une étape est masquée.
+6. **Présenter pour soi est ouvert aux lecteurs.** « Minuteur » est réservé aux animateurs, « Célébrer » demande le droit de commenter ; les confettis se voient chez tout le monde. Le volet Plan se ferme au départ, au téléphone aussi, et se rouvre depuis la barre. Sans étape, le tableau entier se recadre avec la fenêtre jusqu’à ce qu’on déplace la vue.
 7. **Plein écran d’office pour qui présente**, comme Mural. Le navigateur garde pour lui le premier Échap : il quitte le plein écran et la présentation continue dans la fenêtre. L’Échap suivant range le laser, puis quitte. Si le navigateur refuse le plein écran, la présentation s’ouvre dans la fenêtre. La présentation commune, sans équivalent dans Mural, reste dans la fenêtre. Retour : `startFullscreen` dans `src/App.tsx`.
-8. **La barre s’efface après quatre secondes** et revient au survol du bas, au toucher ou au clavier ; elle reste tant qu’un minuteur tourne, que les notes, les commentaires ou un menu sont ouverts, ou que le voile est posé. Sans survol possible, au téléphone, elle ne s’efface pas et garde son bouton de repli. Retour : `src/presentation/use-bar-reveal.ts`.
-9. **La consigne de l’étape s’affiche en entier au-dessus de la barre** pour qui présente ; l’étape se cadre dans la place qui reste. Un bouton la masque jusqu’à l’étape suivante. Autre option : la laisser dans le volet. Une vidéo dans la consigne demanderait un cadre externe : non fait.
+8. **La barre s’efface après quatre secondes** et revient au survol du bas, au toucher ou au clavier. Elle reste tant qu’on la parcourt au clavier, qu’un minuteur tourne, que les notes, les commentaires ou un menu sont ouverts, ou que le voile est posé. Le toucher qui la rappelle ne choisit rien. Sans survol possible, au téléphone, elle ne s’efface pas et garde son bouton de repli. Retour : `src/presentation/use-bar-reveal.ts`.
+9. **La consigne de l’étape s’affiche en entier au-dessus de la barre** pour qui présente ; l’étape se cadre dans la place qui reste, à côté du volet Plan s’il est ouvert. Un bouton la masque jusqu’à l’étape suivante. La consigne d’une étape masquée se tait pour tous pendant la présentation, et dans le volet pour qui n’anime pas ; elle reste transmise aux membres. Autre option : la laisser dans le volet. Une vidéo dans la consigne demanderait un cadre externe : non fait.
 10. **Présentation commune, PDF, PowerPoint et versions présentées gardent l’ordre des zones.** Autre option : leur donner l’ordre du plan ; il faudrait décider ce que devient un post-it isolé dans un PDF. La fenêtre « Ordre de présentation » le dit.
 11. **Tout objet isolé fait une étape**, tableaux, documents, graphiques, vidéos et code compris ; changer le type de l’objet garde l’étape. Plusieurs objets, un groupe compris, donnent une zone autour d’eux. Les traits libres ne font pas d’étape ; une liaison attachée suit ses extrémités. Autre option : une zone même autour d’un seul objet ; elle ajouterait un objet au tableau. Retour : ne plus envoyer l’en-tête `X-MonApp-Outline-Objects`.
 12. **Une consigne s’écrit dès l’ouverture**, sans attendre le serveur. Si quelqu’un d’autre en a écrit une entre-temps, un message le dit et l’enregistrement est refusé ; rien n’est remplacé en silence.
@@ -69,14 +74,14 @@ Pages : `about-mural-outlines`, `add-content-to-a-mural-s-outline`, `presentatio
 13. **Deux adresses, deux boutons.** « Copier le lien » donne l’adresse réservée aux personnes qui ont accès. Avec un lien visiteur, le bouton principal devient « Copier le lien visiteur » et « Copier le lien privé » reste à côté. Mural n’a qu’une adresse. Raison : ne jamais diffuser un accès public en croyant copier un lien privé. Retour : garder le premier bouton dans `ShareDialog.tsx`.
 14. **Un lien visiteur expire toujours** (24 heures par défaut, 7 jours au plus) et n’existe pas tant qu’on ne l’a pas choisi. Mural propose « jamais ». Raison : politique de sécurité.
 15. **Changer les réglages d’un lien visiteur en service en crée un nouveau**, après confirmation. Mural les change sur place. Raison : le serveur ne garde qu’une empreinte de l’adresse (`server/visitor-links.mjs:94-103`) et le schéma est figé. L’ancienne adresse cesse aussitôt ; la nouvelle n’est connue que de l’onglet qui l’a créée. Un remplacement interrompu laisse le tableau fermé et le dit. Les réglages d’un lien retiré restent dans la fenêtre pour le suivant.
-16. **Inviter par adresse sans serveur de courrier.** En production, le serveur refuse l’ajout direct : l’adresse et le rôle préparent une invitation à usage unique de 24 heures, à envoyer depuis sa messagerie ou à copier. Inviter de nouveau la même adresse annule l’invitation précédente ; un bouton annule celle qui vient d’être créée, un autre toutes celles qui n’ont pas servi.
-17. **Un rôle se change sur la ligne de la personne.** La commande n’ajoute jamais personne et ne révèle pas si un compte existe. Au clavier, le choix ne s’applique qu’avec Entrée : parcourir la liste avec les flèches ne change aucun droit.
+16. **Inviter par adresse sans serveur de courrier.** En production, le serveur refuse l’ajout direct : l’adresse et le rôle préparent une invitation à usage unique de 24 heures, à envoyer depuis sa messagerie ou à copier. Inviter de nouveau la même adresse, majuscules ou non, annule l’invitation précédente ; si elle avait déjà servi, la fenêtre le dit. Un bouton annule celle qui vient d’être créée, un autre toutes celles qui n’ont pas servi.
+17. **Un rôle se change sur la ligne de la personne**, « Peut animer » compris : la liste séparée du lot 14 est retirée. Donner ce rôle à un lecteur lui donne d’abord le droit de modifier ; le lui retirer passe par la même liste. La commande n’ajoute jamais personne et ne révèle pas si un compte existe. Au clavier, le choix ne s’applique qu’avec Entrée : parcourir la liste avec les flèches ne change aucun droit.
 
 **Versions et journal**
 
 18. **Versions réservées au propriétaire**, alors que Mural les ouvre aux éditeurs : une version contient des objets supprimés depuis. Ouvrir ce droit est une décision du propriétaire.
 19. **Une version garde ses commandes derrière ⋮.** « Détails et partage de la version » mène à l’aperçu, à la comparaison, au lien de lecture et à la publication, qui n’existent pas dans Mural. « Créer un tableau depuis cette version » ouvre la fenêtre de copie privée. Seules les versions nommées se renomment et se suppriment.
-20. **Renommer compare le nom lu** : si un autre onglet l’a changé, la demande est refusée et la liste relue. **Supprimer** est définitif, refusé sur un tableau gelé, et coupe le lien de lecture et la publication de la version. La confirmation le dit. Renommer, supprimer et annuler une invitation laissent une trace dans l’audit de l’organisation.
+20. **Renommer compare le nom lu** : si un autre onglet l’a changé, la demande est refusée et la liste relue. **Supprimer** est définitif, refusé sur un tableau gelé, et coupe le lien de lecture et la publication de la version. La confirmation le dit. Renommer, supprimer et annuler une invitation laissent une trace dans l’audit, pour un tableau d’organisation seulement : un tableau personnel n’a pas d’audit.
 21. **Récupérer ajoute des objets neufs**, 200 au plus, posés d’un clic ; deux doigts déplacent la vue sans poser. « Annuler » les retire. Ne reviennent pas : le responsable d’une carte, le fichier d’une vidéo, les types de colonnes et la mise en forme des cellules d’une grille ; un message le dit. Indisponible en mode privé, en sous-groupe, pendant une présentation et hors ligne.
 22. **« Historique » devient deux entrées du menu du titre**, comme dans Mural : « Historique des versions » pour le propriétaire, « Journal d’activité » pour tous les membres. L’ordre des autres entrées ne change pas.
 23. **Le journal regroupe** les modifications de suite d’un même objet par une même personne. Il ne nomme ni ne cite le contenu d’une étape masquée. Une suppression se récupère pendant 30 minutes, règle existante du serveur ; le volet le dit. Changer de compte dans un autre onglet arrête la lecture.

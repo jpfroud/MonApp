@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { unpackPreview } from '../../server/board-preview-format.mjs';
+import { gridBoard, ids, place, sticky } from './grid-board-support.mjs';
+import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 const object = (type, text, fields = {}) => ({ id: randomUUID(), type, text, x: 20, y: 30, w: 200, h: 140, ...fields });
 const negotiated = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1' };
@@ -69,7 +71,8 @@ async function fixture(t, objects) {
     assert.equal(result.type, 'op', result.code);
     return op.id;
   }
-  return { owner, editor, reader, outsider, call, read, change, pin, cover, open, covered, write, path, outlinePath, status,
+  const animate = (actor, facilitator = true) => designate(app.url, id, owner, actor, facilitator);
+  return { owner, editor, reader, outsider, animate, call, read, change, pin, cover, open, covered, write, path, outlinePath, status,
     async restart() { await stop(); app = await startServer(database.path, { staticDir: null }); } };
 }
 
@@ -88,7 +91,7 @@ async function refuse({ socket, snapshot }, message) {
   assert.equal(answer.code, 'presentation_outline_step_hidden', `${answer.type} ${answer.message}`);
 }
 
-test('only the owner hides or reveals a step, and everyone on the board learns it from the first snapshot', async t => {
+test('only the people who facilitate hide or reveal a step, and everyone on the board learns it from the first snapshot', async t => {
   const [note, area] = [object('sticky', 'Solution retenue'), object('frame', 'Budget', { x: 400, w: 500, h: 400 })];
   const f = await fixture(t, [note, area]);
   await f.pin(note);
@@ -132,6 +135,16 @@ test('only the owner hides or reveals a step, and everyone on the board learns i
   await status(f.cover(f.owner, 'reveal', note), 200);
   assert.deepEqual(await f.covered(), [area.id]);
 
+  // Un éditeur désigné masque et révèle à son tour, tant qu’il garde ce rôle.
+  await f.animate(f.editor);
+  await status(f.cover(f.editor, 'hide', note), 200);
+  await status(f.cover(f.editor, 'reveal', area), 200);
+  assert.deepEqual(await f.covered(), [note.id]);
+  await f.animate(f.editor, false);
+  for (const [action, source] of [['reveal', note], ['hide', area]]) await status(f.cover(f.editor, action, source), 403, 'presentation_outline_facilitator_required');
+  await status(f.cover(f.owner, 'hide', area), 200);
+  await status(f.cover(f.owner, 'reveal', note), 200);
+
   // La commande suit la propriété du tableau.
   await status(f.call(f.owner, `${f.path}/ownership`, 'POST', { userId: f.reader.id }), 200);
   await status(f.cover(f.owner, 'reveal', area), 403);
@@ -146,6 +159,7 @@ test('no change of the plan or of the object reveals a hidden step by accident',
   const f = await fixture(t, [first, hidden, last, area]);
   for (const source of [first, hidden, last]) await f.pin(source);
   await status(f.cover(f.owner, 'hide', hidden), 200);
+  await f.animate(f.editor);
 
   await status(f.change(f.editor, 'add', area, { kind: 'frame' }), 200);
   await status(f.change(f.editor, 'move', last, { anchorId: first.id, side: 'before' }), 200);
@@ -157,7 +171,6 @@ test('no change of the plan or of the object reveals a hidden step by accident',
   await status(f.change(f.editor, 'remove', first), 200);
   assert.deepEqual(await f.covered(), [hidden.id]);
 
-  await status(f.change(f.editor, 'remove', hidden), 403, 'presentation_outline_step_hidden');
   const owner = await f.open();
   await f.write(owner, { kind: 'update', objectId: hidden.id, patch: { opacity: 0 } });
   assert.equal((await f.read()).steps.some(step => step.id === hidden.id), false);
@@ -173,8 +186,13 @@ test('no change of the plan or of the object reveals a hidden step by accident',
   await status(f.change(f.editor, 'add', hidden, { kind: 'text' }), 200);
   assert.deepEqual(await f.covered(), [hidden.id]);
 
+  // La retirer du plan, c’est la montrer : seul un animateur le peut.
+  await f.animate(f.editor, false);
+  await status(f.change(f.editor, 'remove', hidden), 403, 'presentation_outline_facilitator_required');
+  assert.deepEqual(await f.covered(), [hidden.id]);
+  await f.animate(f.editor);
   const announced = owner.socket.next(covers);
-  await status(f.change(f.owner, 'remove', hidden), 200);
+  await status(f.change(f.editor, 'remove', hidden), 200);
   assert.deepEqual((await announced).covers, []);
   await f.pin({ ...hidden, type: 'text' });
   assert.deepEqual(await f.covered(), []);
@@ -211,7 +229,7 @@ test('a member cannot delete a hidden step, and one that is restored comes back 
 
   // Le plan réécrit entre-temps ne perd pas le rideau, seulement la place.
   await f.write(owner, removal(answer));
-  await status(f.change(f.editor, 'move', area, { anchorId: idea.id, side: 'before' }), 200);
+  await status(f.change(f.owner, 'move', area, { anchorId: idea.id, side: 'before' }), 200);
   assert.deepEqual((await f.read()).steps.map(step => step.id), [area.id, solution.id, idea.id]);
   await f.restart();
   const reopened = await f.open();
@@ -236,9 +254,13 @@ test('a member cannot delete a hidden step, and one that is restored comes back 
   await f.write(member, { kind: 'create', object: idea });
   assert.deepEqual((await f.read()).steps.map(step => step.id), [answer.id, area.id, solution.id]);
   assert.deepEqual(await f.covered(), [solution.id]);
+  await refuse(member, { type: 'op', op: removal(solution) });
+  await f.animate(f.editor);
+  await f.write(member, removal(solution));
+  assert.deepEqual(await f.covered(), []);
 });
 
-test('only the owner takes content out from under a curtain, whatever the command', async t => {
+test('only the people who facilitate take content out from under a curtain, whatever the command', async t => {
   const area = object('frame', 'Corrigé', { x: 500, y: 0, w: 600, h: 400 });
   const inside = object('sticky', 'Réponse', { x: 540, y: 40, frameParentId: area.id });
   const laid = object('text', 'Légende', { x: 800, y: 300, h: 40 });
@@ -274,7 +296,71 @@ test('only the owner takes content out from under a curtain, whatever the comman
   assert.deepEqual(await f.covered(), [area.id, picture.id]);
 
   await f.write(owner, update(laid, { x: 0 }));
-  await f.write(owner, update(picture, { x: 1_600 }));
+  await refuse(editor, { type: 'op', op: update(picture, { x: 1_600 }) });
+  await f.animate(f.editor);
+  await f.write(editor, update(picture, { x: 1_600 }));
+  // Le rôle retiré, la commande suivante est de nouveau refusée.
+  await f.write(owner, update(picture, { x: 1_400 }));
+  await f.animate(f.editor, false);
+  await refuse(editor, { type: 'op', op: update(picture, { x: 1_600 }) });
+});
+
+test('a grid that rearranges itself leaves nothing out from under a curtain', async t => {
+  const g = await gridBoard(t, ids(6).map(id => sticky(id)));
+  const [owner, member] = [await g.open(g.owner), await g.open(g.editor)];
+  const [first, second] = await g.read().then(({ byId }) => ['n1', 'n2'].map(id => byId.get(id)));
+  const curtain = { id: 'schema', type: 'rect', text: 'Schéma', x: first.x - 5, y: first.y - 5, w: second.x + second.w - first.x + 10, h: first.h + 10 };
+  assert.equal((await owner.operate({ kind: 'create', object: curtain })).type, 'op');
+  const { revision: observedRevision, draftScope } = await g.read(g.owner);
+  const plan = `${g.path}/presentation-outline`;
+  const { outline } = await status(g.call(g.owner, plan, 'GET', undefined, everyKind), 200);
+  const { outline: { steps: [{ generation }] } } = await status(g.call(g.owner, plan, 'PATCH',
+    { action: 'add', objectId: curtain.id, kind: 'rect', observedRevision, expectedVersion: outline.version, draftScope }, everyKind), 200);
+  await status(g.call(g.owner, `${plan}/covers`, 'PATCH', { action: 'hide', objectId: curtain.id, generation, draftScope }), 200);
+
+  // Un post-it ajouté en tête pousserait « n2 » à découvert : ni lui ni le rangement ne sont écrits.
+  const added = { kind: 'create', object: sticky('n0', { frameParentId: 'grille' }), gridPlace: place(null, 0) };
+  assert.equal((await member.operate(added)).code, 'presentation_outline_step_hidden');
+  await g.expectOrder(ids(6));
+  // Plus loin, la grille se range comme d’habitude.
+  assert.equal((await member.operate({ kind: 'delete', objectId: 'n4' })).type, 'op');
+  await g.expectOrder(['n1', 'n2', 'n3', 'n5', 'n6']);
+  await designate(g.app.url, g.path.split('/').at(-1), g.owner, g.editor);
+  assert.equal((await member.operate(added)).type, 'op');
+  await g.expectOrder(['n0', 'n1', 'n2', 'n3', 'n5', 'n6']);
+});
+
+test('a member withdraws a content placed under a curtain, whole', async t => {
+  const area = object('frame', 'Corrigé', { x: 0, y: 0, w: 900, h: 500 });
+  const f = await fixture(t, [area]);
+  await f.pin(area);
+  await status(f.cover(f.owner, 'hide', area), 200);
+  const [from, to] = [object('sticky', 'Un', { x: 40, y: 40 }), object('sticky', 'Deux', { x: 400, y: 40 })];
+  const objects = [from, to, object('connector', '', { x: 240, y: 110, w: 160, h: 1, fromId: from.id, toId: to.id })];
+  const { draftScope } = await status(f.call(f.editor, f.path), 200);
+  const placement = randomUUID();
+  await status(f.call(f.editor, `${f.path}/scene-placements`, 'POST', { action: 'place', id: placement, draftScope, scene: { objects } }), 201);
+  assert.equal((await status(f.call(f.owner, f.path), 200)).objects.length, 4);
+  await status(f.call(f.editor, `${f.path}/scene-placements`, 'POST', { action: 'undo', id: randomUUID(), draftScope, previousId: placement }), 201);
+  assert.deepEqual((await status(f.call(f.owner, f.path), 200)).objects.map(({ id }) => id), [area.id]);
+  assert.deepEqual(await f.covered(), [area.id]);
+});
+
+test('the home thumbnail hides what the board hides, without waiting for the next change', async t => {
+  const area = object('frame', 'Corrigé', { x: 0, y: 0, w: 600, h: 400 });
+  const [inside, free] = [object('sticky', 'Réponse', { x: 40, y: 40, frameParentId: area.id }), object('sticky', 'Question', { x: 700, y: 40 })];
+  const f = await fixture(t, [area, inside, free]);
+  await f.pin(area);
+  const thumbnail = async () => {
+    const data = await status(f.call(f.reader, `${f.path}/preview`), 200);
+    return { revision: data.revision, texts: unpackPreview(data).map(({ text }) => text).toSorted() };
+  };
+  const open = await thumbnail();
+  assert.deepEqual(open.texts, ['Corrigé', 'Question', 'Réponse']);
+  await status(f.cover(f.owner, 'hide', area), 200);
+  assert.deepEqual(await thumbnail(), { revision: open.revision, texts: ['Question', 'Étape masquée'] });
+  await status(f.cover(f.owner, 'reveal', area), 200);
+  assert.deepEqual(await thumbnail(), open);
 });
 
 test('what was deleted under a curtain never comes back uncovered', async t => {
@@ -298,12 +384,13 @@ test('what was deleted under a curtain never comes back uncovered', async t => {
   for (const source of [inside, overhang]) await status(recover(f.editor, source), 409, 'presentation_outline_step_hidden');
   assert.deepEqual((await status(f.call(f.editor, f.path), 200)).objects, []);
 
-  // L’étape revient avec son rideau. Ce qui tient dessous peut alors revenir ; ce qui en dépasserait attend le propriétaire.
+  // L’étape revient avec son rideau. Ce qui tient dessous peut alors revenir ; ce qui en dépasserait attend un animateur.
   await status(recover(f.editor, area), 200);
   assert.deepEqual(await f.covered(), [area.id]);
   await status(recover(f.editor, inside), 200);
   await status(recover(f.editor, overhang), 409, 'presentation_outline_step_hidden');
-  await status(recover(f.owner, overhang), 200);
+  await f.animate(f.editor);
+  await status(recover(f.editor, overhang), 200);
   assert.deepEqual((await status(f.call(f.editor, f.path), 200)).objects.map(({ id }) => id).toSorted(), [area, inside, overhang].map(({ id }) => id).toSorted());
 });
 
