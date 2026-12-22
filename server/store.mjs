@@ -5353,11 +5353,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
-  // Une page ancienne ne décrit pas les colonnes : son lot est refusé plutôt que de les perdre à l’annulation.
+  // Une page ancienne ne décrit pas les colonnes. Son lot passe là où le serveur sait les rendre seul, sinon il est refusé comme avant.
   function checkTableRemoval(board, table, generation, described, { expected, gridCut, localRemoval }) {
     if (!tableSidecars.matches(board.id, table, generation, described)) {
       if (!described && localRemoval) throw richCopyRecoveryUnavailable();
-      throw !described && gridCut ? gridCutNonportableObject() : richTextChanged();
+      if (!described && gridCut) throw gridCutNonportableObject();
+      if (described || !expected.requireRecovery || tableSidecars.hasCells(board.id, table.id, generation)) throw richTextChanged();
     }
     // Annuler une copie ne doit pas emporter l’affichage que quelqu’un lui a choisi depuis.
     if (!expected.requireRecovery && !gridCut
@@ -5405,7 +5406,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       const { revision } = deletions[index];
       if (!current?.deleted) throw objectReplaced();
-      if (object.type === 'table' && !tableSidecars.matches(boardId, object, current.created_revision, tables.get(object.id))) throw richTextChanged();
+      if (object.type === 'table' && !tableSidecars.matches(boardId, object, current.created_revision, tables.get(object.id))
+        && (tables.has(object.id) || tableSidecars.hasCells(boardId, object.id, current.created_revision))) throw richTextChanged();
       if (gridIds) {
         const deletion = gridCopyJournalEntry(boardId, userId, revision, 'delete', object.id, operations.length);
         deletionBatch ??= deletion.id;

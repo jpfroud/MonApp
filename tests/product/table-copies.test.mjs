@@ -245,6 +245,24 @@ test('un tableau mis en forme se retire avec la sélection, puis revient entier'
   }
 });
 
+test('une page ancienne retire et rend encore une zone dont le tableau a des colonnes typées', async t => {
+  const f = await fixture(t);
+  const [author, old] = await Promise.all([f.connect(f.owner), f.connect(f.owner, ['richText', 'richTextLists', 'richTextLinks', 'richCopy'])]);
+  const zone = { id: 'zone', type: 'frame', x: 80, y: 80, w: 460, h: 260, text: 'Zone' };
+  const typed = { ...table, frameParentId: zone.id };
+  const formatted = { ...table, id: 'mis-en-forme', x: 900 };
+  const [, { revision }] = await author.publish(create(author.scope, [zone, typed], [{ objectId: table.id, fields, rowLayout }]));
+  const deletion = await old.publish(remove(old.scope, revision, [typed, zone], undefined, { requireRecovery: true }));
+  assert.deepEqual(await f.objects(), []);
+  await old.publish(create(old.scope, [zone, typed], undefined, { expectedDeletions: [zone, typed]
+    .map(({ id }) => ({ objectId: id, revision: deletion.find(({ op }) => op.objectId === id).revision })) }));
+  assert.deepEqual(await f.stored(table.id), { objectId: table.id, fields, rowLayout }, 'Le serveur rend lui-même les colonnes.');
+
+  const [created] = await author.publish(create(author.scope, [formatted], [described(formatted.id)]));
+  await old.refused(remove(old.scope, created.revision, [formatted], undefined, { requireRecovery: true }), 'rich_text_changed');
+  assert.deepEqual(await f.stored(formatted.id), described(formatted.id), 'Des cellules mises en forme ne partent pas sans être décrites.');
+});
+
 test('l’historique rend un tableau avec ses colonnes et ses cellules, puis tout s’efface après le délai', async t => {
   const f = await fixture(t);
   const [author, peer] = await Promise.all([f.connect(f.owner), f.connect(f.editor)]);

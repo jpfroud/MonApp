@@ -25,6 +25,7 @@ export function createTableSidecars({ tableFields, boardRichCells, boardRichText
       const { objectId, ...expected } = described ?? {};
       return signature(read(boardId, table, generation)) === signature(described ? expected : null);
     },
+    hasCells: (boardId, objectId, generation) => boardRichCells.read(boardId, objectId, generation) !== null,
     remove(boardId, objectId, generation, revision, write) {
       if (!boardRichCells.read(boardId, objectId, generation)) return write();
       const written = boardRichText.withPermit(boardId, objectId, write);
