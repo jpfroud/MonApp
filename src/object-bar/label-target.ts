@@ -1,3 +1,4 @@
+import { canvasInk } from '../canvas-object-style';
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { toggleBoardRichTextList } from '../board-rich-text-list-edit';
 import type { FormatControl, TextInkAppearance } from '../board-rich-text-marks';
@@ -36,7 +37,7 @@ const refusal = 'Ce changement ne peut pas conserver la mise en forme du texte.'
 /** Libellé entier : un style simple reste sur l’objet tant qu’aucun passage ne porte le même réglage. */
 export function labelTextTarget({ object, text, format, ink, lists, links, unavailable, report, edit }: LabelSource,
   update: (patch: LabelStyle) => void): TextTarget {
-  const base = { bold: object.fontWeight === 'bold', italic: object.fontStyle === 'italic' };
+  const base = { bold: object.fontWeight === 'bold', italic: object.fontStyle === 'italic', color: object.textColor?.toLowerCase() };
   const whole = { start: 0, end: text.length };
   const shown = richTextTarget({ text, format, selection: whole, base, disabled: unavailable, ink, change: () => {}, report,
     toggleList: lists && text ? () => {} : undefined, changeLink: links && text ? () => false : undefined });
@@ -48,6 +49,9 @@ export function labelTextTarget({ object, text, format, ink, lists, links, unava
     apply(patch) {
       if (unavailable) return;
       const controls = Object.keys(patch) as FormatControl[];
+      // L’encre d’origine s’écrit en clair : le serveur ne sait pas effacer celle de l’objet.
+      if (patch.color === null && object.textColor) update({ textColor: canvasInk });
+      if (patch.color === null && controls.length === 1 && !marked('color')) return;
       if (controls.every(control => control in styleFields && !marked(control))) { update(labelStylePatch(patch)); return; }
       void edit((current, currentFormat) => {
         const result = applyBoardRichTextSelectionStyle(current, currentFormat, { start: 0, end: current.length }, patch);

@@ -3,7 +3,7 @@ import type { BoardRichTextSelectionPatch } from './board-rich-text-selection';
 import { canvasInk, colorContrast } from './canvas-object-style';
 
 export type TextSelection = { start: number; end: number };
-export type BaseMarks = { bold?: boolean; italic?: boolean };
+export type BaseMarks = { bold?: boolean; italic?: boolean; color?: string };
 export type TextInkAppearance = { foreground: string; background: string; surface: string };
 export type TextMark = 'bold' | 'italic' | 'underline' | 'strikethrough';
 export type FormatControl = TextMark | 'family' | 'color';
@@ -48,7 +48,7 @@ export function inkChoices(backdrop: string) {
 }
 
 function inherited(format: BoardLabelTextFormat | null, base: BaseMarks, control: FormatControl) {
-  if (control === 'color') return '';
+  if (control === 'color') return base.color ?? '';
   if (control === 'bold' || control === 'italic') return base[control] ?? false;
   return format?.label.defaults?.[control] ?? (control === 'family' ? '' : false);
 }

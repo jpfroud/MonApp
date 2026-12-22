@@ -3,9 +3,10 @@ import { AlignCenter, AlignLeft, AlignRight, Bold, Italic, Link2, List, ListOrde
 import type { BoardRichTextFamily } from '../../server/board-rich-text.mjs';
 import { maxObjectLinkLength, normalizeObjectLink } from '../../server/object-link.mjs';
 import { inkBackdrop, inkChoices, textFamilies, type TextInkAppearance } from '../board-rich-text-marks';
-import { canonicalFillColor } from '../canvas-object-style';
+import { canonicalFillColor, canvasInk } from '../canvas-object-style';
 import { usePressAction } from '../use-press-action';
 import ColorControl from './ColorControl';
+import ColorPanel from './ColorPanel';
 import { BarAction, BarGroup, BarMenu, BarPanel, useObjectBar, useWhenReady } from './ObjectBar';
 import { TextEditingContext, type TextLink, type TextTarget } from './text-target';
 import '../board-rich-text-fonts.css';
@@ -35,6 +36,33 @@ function InkRow({ ink, value, disabled, choose }: { ink: TextInkAppearance; valu
   </div>;
 }
 
+/** Toutes les couleurs du texte d’un post-it, dans le même panneau : palette, couleurs personnelles et encre d’origine. */
+function MoreInks({ value, disabled, choose }: { value: string | boolean; disabled: boolean; choose: (color: string | null) => void }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const pick = (color: string | null) => {
+    // Un clic laisse le clavier dans le texte ; seul un choix fait au clavier revient au bouton.
+    if (surface.current?.contains(document.activeElement)) trigger.current?.focus({ preventScroll: true });
+    setOpen(false);
+    choose(color);
+  };
+  return <div className="text-format__more">
+    <button ref={trigger} type="button" className="text-format__font" aria-expanded={open} aria-disabled={disabled || undefined}
+      onClick={() => { if (!disabled) setOpen(!open); }}>Plus de couleurs</button>
+    {open && <div ref={surface} role="group" aria-label="Toutes les couleurs du texte" data-panel-step onKeyDown={event => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      trigger.current?.focus({ preventScroll: true });
+    }}>
+      <ColorPanel value={value === 'mixed' ? null : typeof value === 'string' ? value : ''} disabled={disabled}
+        automatic={{ label: 'Couleur d’origine', active: !value || value === canvasInk, choose: () => pick(null) }} choose={pick}/>
+    </div>}
+  </div>;
+}
+
 function FormatPanel({ target, inks, description }: { target: TextTarget; inks: boolean; description?: string }) {
   const press = usePressAction();
   const { disabled, busy } = target;
@@ -43,7 +71,7 @@ function FormatPanel({ target, inks, description }: { target: TextTarget; inks: 
   const marks = decorations.filter(({ key }) => target.supports(key));
   const changed = marks.some(({ key }) => target.value(key)) || Boolean(family);
   return <BarPanel id="text-format" label="Format du texte" icon={<Type size={17} aria-hidden="true"/>} disabled={disabled} description={description}
-    className={changed ? 'object-bar__button--set' : ''} panelClass="text-format">
+    className={changed ? 'object-bar__button--set' : ''} panelClass="text-format" keepsObject>
     {target.supports('family') && <div className="text-format__fonts" role="group" aria-label="Police">
       {textFamilies.map(({ value, label }) => {
         const active = family === value || !family && value === 'sans';
@@ -65,6 +93,7 @@ function FormatPanel({ target, inks, description }: { target: TextTarget; inks: 
         {...press(() => target.lists?.toggle(kind), disabled)}><Icon size={17} aria-hidden="true"/></button>)}
     </div>}
     {inks && target.ink && target.supports('color') && <InkRow ink={target.ink} value={target.value('color')} disabled={disabled} choose={color => apply({ color })}/>}
+    {inks && target.supports('color') && <MoreInks value={target.value('color')} disabled={disabled} choose={color => apply({ color })}/>}
   </BarPanel>;
 }
 
