@@ -9,6 +9,7 @@ import type { CardDates, CardDetails, CardFields } from './card-fields';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
 import type { MindMapRelation } from './mind-map';
 import type { BoardBackground } from './board-background';
+import type { BoardTag, BoardTagRegistry, BoardTagsChange } from './board-tags';
 import type { BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import type { WorkshopToolsState } from '../server/workshop-tools.mjs';
@@ -291,7 +292,7 @@ type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & Connectio
 export type BoardOperation =
   | { id: string; kind: 'create'; object: BoardObject; prototypeBranchVersion?: 2 }
   | { id: string; kind: 'update'; objectId: string; patch: BoardObjectPatch;
-      expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
+      expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; boardTags?: BoardTagsChange; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedTextBackground?: { observedRevision: number; expectedColor: string | null; color: string | null };
       expectedImageSizing?: ImageSizeGuard;
       expectedConnectionStyle?: { observedRevision: number; type: 'line' | 'arrow' | 'connector'; fields: ConnectionStyleWitness; legacyColor?: string | null };
@@ -361,6 +362,7 @@ export interface Snapshot {
   members: Member[];
   comments: Comment[];
   startView?: BoardView | null;
+  boardTags?: BoardTagRegistry;
   revision: number;
   directGrants?: boolean;
   visitorLinks?: boolean;
@@ -507,11 +509,13 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     followControls?: true;
     stickyClearBatches?: true;
     stickyTagBatches?: true;
+    boardTags?: BoardTagRegistry;
     stickyAppearanceBatches?: true;
     tableIndependentCopies?: true; tableIndependentCopyBatches?: true;
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
+  | { type: 'board-tags'; version: number; tags: BoardTag[] }
   | { type: 'board-canvas-bounds'; canvasBounds: BoardCanvasBoundsState }
   | { type: 'board-cover-changed'; tag: string | null }
   | { type: 'board-classification-changed'; label: ClassificationLabel | null }
@@ -651,6 +655,7 @@ export interface CanvasProps {
   objects: BoardObject[];
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
   textBackgrounds?: ReadonlyMap<string, string>;
+  tagColors?: ReadonlyMap<string, string>;
   richTextLists?: boolean;
   richTextLinks?: boolean;
   richTextShapeLabels?: boolean;

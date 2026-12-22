@@ -53,9 +53,9 @@ test('edits sticky tags from the selection toolbar and returns keyboard focus wh
     await expect(button(panel, custom)).toHaveAttribute('aria-pressed', 'true');
     await button(panel, custom).click();
     await expect.poll(saved).toEqual([]);
-    // Sa ligne a disparu avec elle : le clavier reste dans le panneau, sans revenir au post-it.
-    await expect(button(panel, custom)).toHaveCount(0);
-    await expect(input).toBeFocused();
+    // Retirée du post-it, elle reste proposée pour ce tableau, comme toute étiquette créée ici.
+    await expect(button(panel, custom)).toHaveAttribute('aria-pressed', 'false');
+    await expect(button(panel, custom)).toBeFocused();
 
     await expect(button(panel, reused)).toHaveAttribute('aria-pressed', 'false');
     await button(panel, reused).click();
