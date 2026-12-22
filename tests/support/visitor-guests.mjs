@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+import { WebSocket } from 'ws';
+import { startServer, temporaryDatabase } from '../product/support.mjs';
+
+const origin = 'https://boards.example.test:8443';
+const host = new URL(origin).host;
+export const visitorBoardPath = '/api/visitors/board';
+export const visitorNotesPath = '/api/visitors/notes';
+
+/** Serveur réel, comptes et invités de test : aucun navigateur, aucune donnée hors du dossier temporaire. */
+export async function visitorServer(t, { v13Styles = false } = {}) {
+  const database = await temporaryDatabase();
+  const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
+    MONAPP_VISITOR_HISTORY_V13_STYLES: v13Styles ? '1' : undefined };
+  const previous = new Map(Object.keys(settings).map(name => [name, process.env[name]]));
+  const apply = values => {
+    for (const [name, value] of values) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  };
+  let app;
+  apply(Object.entries(settings));
+  try { app = await startServer(database.path, { secureCookies: true }); }
+  finally { apply(previous); }
+  t.after(async () => { await app.close(); await database.close(); });
+
+  function call(path, { cookie, account, method = 'GET', body, headers = {} } = {}) {
+    const json = body === undefined ? undefined : JSON.stringify(body);
+    return new Promise((resolve, reject) => {
+      const request = httpRequest(`${app.url}${path}`, { method, timeout: 5000, headers: { Host: host, Origin: origin,
+        ...(cookie && { Cookie: cookie }), ...(account && { 'X-MonApp-Account': account }),
+        ...(json !== undefined && { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(json) }),
+        ...Object.fromEntries(Object.entries(headers).filter(([, value]) => value !== undefined)) } }, response => {
+        const chunks = [];
+        response.on('data', chunk => chunks.push(chunk));
+        response.on('error', reject);
+        response.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf8');
+          resolve({ status: response.statusCode, data: raw ? JSON.parse(raw) : undefined, cookie: response.headers['set-cookie']?.[0]?.split(';')[0] });
+        });
+      });
+      request.on('error', reject);
+      request.on('timeout', () => request.destroy(new Error(`Délai dépassé : ${method} ${path}`)));
+      request.end(json);
+    });
+  }
+
+  function socket(path, cookie, first) {
+    const ws = new WebSocket(app.url.replace(/^http/u, 'ws') + path, { headers: { Host: host, Origin: origin, Cookie: cookie }, handshakeTimeout: 4000 });
+    if (first) ws.once('open', () => ws.send(JSON.stringify(first)));
+    return ws;
+  }
+
+  async function scopeOf(cookie, linkId) {
+    const ws = socket('/api/visitors/live', cookie, { type: 'join', linkId });
+    try {
+      return await new Promise((resolve, reject) => {
+        ws.once('error', reject);
+        ws.once('message', raw => resolve(JSON.parse(raw.toString()).scope));
+      });
+    } finally { ws.close(); }
+  }
+
+  return {
+    call, socket, database: () => new DatabaseSync(database.path),
+    async account(name) {
+      const response = await call('/api/auth/register', { method: 'POST',
+        body: { name, email: `${randomUUID()}@visitors.example.test`, password: randomUUID() } });
+      assert.equal(response.status, 201);
+      return { account: response.data.user.id, cookie: response.cookie };
+    },
+    async board(owner, name, objects = []) {
+      const response = await call('/api/boards/import', { ...owner, method: 'POST', body: { name, objects } });
+      assert.equal(response.status, 201, JSON.stringify(response.data));
+      return response.data.board.id;
+    },
+    async link(owner, boardId, role = 'contribute') {
+      const response = await call(`/api/boards/${boardId}/visitor-link`, { ...owner, method: 'POST',
+        body: { durationHours: 1, ...(role && { role }) } });
+      assert.equal(response.status, 201);
+      return { token: response.data.token, id: response.data.link.id };
+    },
+    /** Un invité et ses commandes : `edits` annonce le protocole général, comme le fait la page des visiteurs. */
+    async guest({ token, id }, { contributes = true } = {}) {
+      const admission = await call('/api/visitors/redeem', { method: 'POST', body: { token } });
+      assert.equal(admission.status, 200);
+      const { cookie } = admission;
+      const headers = { 'X-MonApp-Visit': id, ...(contributes && { 'X-MonApp-Visit-Scope': await scopeOf(cookie, id) }), 'X-MonApp-Visitor-Edits': '1' };
+      const read = async (extra = {}) => (await call(visitorBoardPath, { cookie, headers: { ...headers, ...extra } })).data;
+      const post = (body, extra = {}) => call(visitorNotesPath, { cookie, method: 'POST', body, headers: { ...headers, ...extra } });
+      return { cookie, headers, read, post,
+        edit: (operations, operationId = randomUUID()) => post({ id: operationId, kind: 'edit', operations }),
+        history: (kind, targetOperationId) => post({ id: randomUUID(), kind, edit: true, targetOperationId }),
+        async generation(objectId) {
+          const found = (await read()).contribution.edits.objects.find(([objectIdentifier]) => objectIdentifier === objectId);
+          return found?.[1];
+        } };
+    },
+    async scene(owner, boardId) { return (await call(`/api/boards/${boardId}`, owner)).data; },
+  };
+}

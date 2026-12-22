@@ -1950,6 +1950,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishContributionOperations(boardId, operations) {
       broadcastOperationBatch(rooms.get(boardId), operations, broadcastContribution);
     },
+    /** Un geste d’invité arrive d’un bloc. Un champ retiré ou une mise en forme rétablie demande une relecture complète. */
+    publishVisitorEdits(boardId, commits) {
+      const room = rooms.get(boardId);
+      const clears = ({ op, richText }) => richText || op.kind === 'update'
+        && Object.entries(op.patch).some(([field, value]) => value === null && field !== 'frameParentId');
+      const operations = commits.map(({ op, revision, userId }) => ({ op, revision, userId }));
+      broadcastOperationBatch(room, operations, commits.some(clears)
+        ? (target, message) => broadcastNoteStyleReset(target, message, null) : broadcastContribution);
+    },
     publishVisitorNoteOperation(boardId, commit, textFormat, shapeColor, connectorField, freeTextStyle, stickyAppearanceField) {
       const { op } = commit;
       const room = rooms.get(boardId);

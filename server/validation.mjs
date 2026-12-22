@@ -1239,7 +1239,7 @@ const fieldValidators = new Map([
   ['cardAssigneeId', cardAssignee],
 ]);
 
-function validateObjectFields(input, currentTags, { allowFontSizeReset = false, allowSketchReset = false, allowFillReset = false, allowTypographyReset = false, allowMindMapStyleReset = false, allowLineEndReset = false } = {}) {
+export function validateObjectFields(input, currentTags, { allowFontSizeReset = false, allowSketchReset = false, allowFillReset = false, allowTypographyReset = false, allowMindMapStyleReset = false, allowLineEndReset = false } = {}) {
   const fields = {};
   for (const [key, value] of Object.entries(requireRecord(input))) {
     const validate = fieldValidators.get(key);
