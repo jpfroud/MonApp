@@ -68,7 +68,8 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
       if (!abort.signal.aborted) timer = window.setTimeout(run, delay);
     }
     function nextDraft() {
-      return current.state?.round && [...current.drafts].sort(([, a], [, b]) => a.dueAt - b.dueAt)[0];
+      // Manche annoncée finie : lire l’état d’abord, pour rendre ses textes à l’auteur au lieu de réessayer sans fin.
+      return roundOpen.current && current.state?.round && [...current.drafts].sort(([, a], [, b]) => a.dueAt - b.dueAt)[0];
     }
     current.pump = () => {
       const draft = nextDraft();

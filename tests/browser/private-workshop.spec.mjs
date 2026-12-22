@@ -1,121 +1,260 @@
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'node:https';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { openBoardHistory, openBoardSearch, openFacilitation } from './support.mjs';
+import { temporaryDatabase } from '../product/support.mjs';
+import { openBoardHistory, openBoardSearch, openFacilitation, registerByApi } from './support.mjs';
+import { makeVisitorApp } from './visitor-app.mjs';
 
-async function json(request, status = 200) {
-  const response = await request;
-  expect(response.status()).toBe(status);
-  return response.json();
-}
+const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const bar = page => page.getByRole('region', { name: 'Mode privé en cours', exact: true });
+const mine = page => page.getByRole('group', { name: /^Mon post-it privé/u });
+const outlines = page => page.getByTestId('private-outline');
+const field = page => page.getByRole('textbox', { name: 'Texte du post-it privé', exact: true });
+const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
-async function register(page, name) {
-  const email = `${randomUUID()}@example.test`;
-  await json(page.request.post('/api/auth/register', {
-    data: { name, email, password: `Qa-${randomUUID()}` },
-  }), 201);
-  return email;
-}
+test.use({ trace: 'off', screenshot: 'off' });
+test.skip(!certificates, 'Certificats TLS jetables requis.');
 
-async function openWorkshop(page, boardId) {
-  await page.goto(`/?board=${boardId}`);
-  await expect(page.locator('#connection-status')).toContainText('En direct');
-  await openFacilitation(page, 'Mode privé');
-  const workshop = page.getByRole('region', { name: 'Contributions privées' });
-  await expect(workshop.getByText('Fermé', { exact: true })).toBeVisible();
-  return workshop;
-}
-
-test('private workshop retains a committed draft after a lost reply and publishes it anonymously only on confirmation', async ({ page, browser, baseURL }) => {
-  const editorContext = await browser.newContext({ baseURL, serviceWorkers: 'block' });
-  try {
-    const editor = await editorContext.newPage();
-    const [, email] = await Promise.all([register(page, 'Camille Atelier'), register(editor, 'Noa Contribution')]);
-    const { board } = await json(page.request.post('/api/boards', { data: { name: 'Réflexion privée' } }), 201);
-    const boardPath = `/api/boards/${board.id}`;
-    const draftPath = `${boardPath}/private-workshop`;
-    await json(page.request.post(`${boardPath}/share`, { data: { email, role: 'editor' } }));
-
-    const hostFrames = [];
-    page.on('websocket', ws => {
-      if (new URL(ws.url()).pathname === `${boardPath}/live`) {
-        ws.on('framereceived', ({ payload }) => hostFrames.push(payload.toString()));
-      }
+async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 1440, height: 900 } }) {
+  const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(file => readFile(join(certificates, file))));
+  const database = await temporaryDatabase();
+  const contexts = [];
+  let app;
+  const tls = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  cleanup.push(async () => {
+    await Promise.all(contexts.map(context => context.close()));
+    tls.closeAllConnections();
+    await Promise.all([new Promise(resolve => tls.close(resolve)), app?.close()]);
+    await database.close();
+  });
+  const listening = once(tls, 'listening');
+  tls.listen(0, '127.0.0.1');
+  await listening;
+  const origin = `https://127.0.0.1:${tls.address().port}`;
+  app = makeVisitorApp(origin, database.path);
+  tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+  /** Tout ce que le navigateur reçoit : messages réseau et réponses du serveur, fichiers de l’application exceptés. */
+  async function open(size) {
+    const context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', locale: 'fr-FR', serviceWorkers: 'block', ...size });
+    contexts.push(context);
+    const page = await context.newPage();
+    const received = [];
+    const reading = [];
+    page.on('websocket', socket => socket.on('framereceived', ({ payload }) => received.push(payload.toString())));
+    page.on('response', response => {
+      if (new URL(response.url()).pathname.startsWith('/api/')) reading.push(response.text().then(text => received.push(text), () => undefined));
     });
-    const [hostWorkshop, editorWorkshop] = await Promise.all([openWorkshop(page, board.id), openWorkshop(editor, board.id)]);
-    const revision = (await json(page.request.get(boardPath))).revision;
-    await expect(hostWorkshop.getByRole('checkbox', { name: 'Publier sans nom d’auteur' })).toBeChecked();
-    await hostWorkshop.getByRole('button', { name: 'Ouvrir le tour privé', exact: true }).click();
-    await expect(editorWorkshop.getByText('En cours', { exact: true })).toBeVisible();
-    await expect(editorWorkshop.getByText(/La publication est anonyme/)).toBeVisible();
+    return { page, received: async () => { await Promise.all(reading); return received; } };
+  }
+  const desktop = { viewport: { width: 1440, height: 900 } };
+  const [owner, member, reader, visitor] = await Promise.all([open(desktop), open(memberSize), open(desktop), open(phone)]);
+  await registerByApi(owner.page, 'Camille Atelier');
+  await registerByApi(member.page, 'Noa Contribution');
+  await registerByApi(reader.page, 'Sacha Lecture');
+  const { user } = await (await owner.page.request.get('/api/auth/me')).json();
+  const headers = { 'X-MonApp-Account': user.id, Origin: origin };
+  const imported = await owner.page.request.post('/api/boards/import', { headers, data: { name: 'Réflexion privée', objects: [
+    { id: randomUUID(), type: 'frame', text: 'Idées', x: -400, y: -120, w: 800, h: 420 },
+    { id: randomUUID(), type: 'sticky', text: 'Déjà là', x: -380, y: -100, w: 160, h: 160, color: '#cfeee0' }] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  const path = `/api/boards/${board.id}`;
+  await owner.page.request.put(`${path}/start-view`, { headers, data: { x: 0, y: 0, zoom: 1 } });
+  for (const [view, role] of [[member, 'editor'], [reader, 'viewer']]) {
+    const invited = await (await owner.page.request.post(`${path}/invite`, { headers, data: { role } })).json();
+    expect((await view.page.request.post('/api/invites/redeem', { headers: { Origin: origin }, data: { token: invited.token } })).status()).toBe(200);
+  }
+  const { token } = await (await owner.page.request.post(`${path}/visitor-link`, { headers, data: { role: 'contribute', durationHours: 1 } })).json();
+  await visitor.page.goto(`/visiteur#visiteur=${token}&contribution=1`);
+  await button(visitor.page, 'Ouvrir pour contribuer').click();
+  await expect(visitor.page.getByTestId('board-canvas')).toBeVisible();
+  for (const { page } of [owner, member, reader]) {
+    await page.goto(`/?board=${board.id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+  }
+  const read = async (view, suffix = '') => (await view.page.request.get(path + suffix)).json();
+  return { owner, member, reader, visitor, path, read };
+}
 
-    const note = 'Réserver une piste à l’équipe d’accueil.';
+async function startRound(page) {
+  await openFacilitation(page, 'Mode privé');
+  await expect(page.getByRole('switch', { name: 'Afficher les auteurs à la fin' })).not.toBeChecked();
+  await button(page, 'Lancer le mode privé').click();
+  await expect(bar(page)).toBeVisible();
+}
+
+async function withWorkshop(browser, size, run) {
+  const cleanup = [];
+  try { await run(await openWorkshop(browser, cleanup, size)); }
+  finally { for (const close of cleanup.reverse()) await close(); }
+}
+
+test('each person writes on the board while the others only receive an outline until the reveal', async ({ browser }) => {
+  test.setTimeout(90_000);
+  await withWorkshop(browser, undefined, async ({ owner, member, reader, visitor, path, read }) => {
+    const secret = 'Réserver une piste à l’équipe d’accueil.';
+    const before = await read(owner);
+    await startRound(owner.page);
+    for (const { page } of [member, reader, visitor]) await expect(bar(page)).toBeVisible();
+    await expect(visitor.page.getByText('Votre contribution reprend à la fin')).toBeVisible();
+    await expect(button(reader.page, 'Tout révéler')).toHaveCount(0);
+    await expect(button(member.page, 'Tout révéler')).toHaveCount(0);
+    // Un autre objet serait visible de tous : seul le post-it reste proposé.
+    await expect(button(member.page, 'Texte')).toHaveCount(0);
+
+    await member.page.keyboard.press('n');
+    await member.page.mouse.click(700, 560);
+    await expect(field(member.page)).toBeFocused();
+    await member.page.keyboard.type(secret);
+    await member.page.keyboard.press('Escape');
+    await expect(mine(member.page)).toHaveAttribute('aria-label', `Mon post-it privé : ${secret}`);
+    await expect(mine(member.page)).toBeFocused();
+    await button(member.page, 'Couleur du post-it').click();
+    await member.page.getByRole('button', { name: /^Appliquer la couleur/u }).nth(33).click();
+    await button(member.page, 'Changer de type').click();
+    await member.page.getByRole('menuitemradio', { name: 'Post-it rond' }).click();
+
+    const box = await mine(member.page).boundingBox();
+    await member.page.mouse.move(box.x + 60, box.y + 60);
+    await member.page.mouse.down();
+    await member.page.mouse.move(box.x + 160, box.y + 90, { steps: 5 });
+    await member.page.mouse.up();
+    await expect.poll(async () => (await mine(member.page).boundingBox()).x).toBeCloseTo(box.x + 100, 0);
+    await member.page.keyboard.press('Control+z');
+    await expect.poll(async () => (await mine(member.page).boundingBox()).x).toBeCloseTo(box.x, 0);
+    await member.page.keyboard.press('Control+Shift+z');
+    await expect.poll(async () => (await mine(member.page).boundingBox()).x).toBeCloseTo(box.x + 100, 0);
+
+    await expect.poll(async () => (await read(member, '/private-workshop')).notes[0]?.style?.round).toBe(true);
+    await expect.poll(async () => (await read(member, '/private-workshop')).notes[0]?.x).toBe(80);
+    const [saved] = (await read(member, '/private-workshop')).notes;
+    expect(saved.text).toBe(secret);
+    for (const view of [owner, reader]) {
+      await expect(outlines(view.page)).toHaveCount(1);
+      await expect.poll(async () => (await outlines(view.page).boundingBox()).width).toBeGreaterThan(100);
+      await expect(mine(view.page)).toHaveCount(0);
+      const state = await read(view, '/private-workshop');
+      expect(state.notes).toEqual([]);
+      expect(state.outlines).toEqual([{ x: saved.x, y: saved.y, w: saved.style.w, h: saved.style.h }]);
+      expect(await read(view)).toMatchObject({ revision: before.revision, privateRoundActive: true });
+      const search = await openBoardSearch(view.page);
+      await search.getByRole('searchbox').fill('Réserver une piste');
+      await expect(search.getByText(/Aucun/u)).toBeVisible();
+      await expect(view.page.getByText(secret, { exact: true })).toHaveCount(0);
+      await view.page.keyboard.press('Escape');
+    }
+    // L’accueil dessine ses aperçus et nomme la dernière personne active à partir des seuls objets communs.
+    const home = await reader.page.context().newPage();
+    const homeData = [];
+    home.on('response', response => { if (new URL(response.url()).pathname.startsWith('/api/')) homeData.push(response.text().catch(() => '')); });
+    await home.goto('/');
+    await expect(home.getByText('Réflexion privée', { exact: true }).first()).toBeVisible();
+    await expect(home.locator('img[src^="blob:"], img[src^="data:"], canvas').first()).toBeVisible();
+    for (const text of await Promise.all(homeData)) expect(text).not.toContain('Réserver une piste');
+    await home.close();
+
+    for (const view of [owner, reader, visitor]) for (const text of await view.received()) {
+      for (const leak of ['Réserver une piste', saved.id, saved.style.color, '\u{e0001}']) expect(text).not.toContain(leak);
+    }
+    // Le navigateur de l’auteur n’en garde pas non plus de copie sur l’appareil.
+    expect(await member.page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain('Réserver');
+
+    const reveal = button(owner.page, 'Tout révéler');
+    await reveal.click();
+    const dialog = owner.page.getByRole('dialog', { name: 'Révéler tous les post-it ?' });
+    await expect(button(dialog, 'Continuer')).toBeFocused();
+    await owner.page.keyboard.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(reveal).toBeFocused();
+    expect((await read(owner)).revision).toBe(before.revision);
+    await reveal.click();
+    await button(dialog, 'Révéler').click();
+    for (const { page } of [owner, member, reader, visitor]) await expect(bar(page)).toHaveCount(0);
+    await expect(mine(member.page)).toHaveCount(0);
+
+    const after = await read(reader);
+    expect(after).toMatchObject({ revision: before.revision + 1, privateRoundActive: false });
+    const note = after.objects.find(object => object.text === secret);
+    expect(note).toMatchObject({ x: saved.x, y: saved.y, color: saved.style.color, shape: 'ellipse', frameParentId: after.objects.find(({ type }) => type === 'frame').id });
+    expect(note.id).not.toBe(saved.id);
+    expect((await read(owner, '/history')).history[0]).toMatchObject({ authorName: 'Participant anonyme', userId: 'private-workshop' });
+    await expect.poll(async () => (await visitor.received()).some(text => text.includes(secret))).toBe(true);
+    const found = await openBoardSearch(owner.page);
+    await found.getByRole('searchbox').fill('Réserver une piste');
+    await expect(found.getByText(secret)).toBeVisible();
+    await owner.page.keyboard.press('Escape');
+    await openBoardHistory(owner.page);
+    await expect(owner.page.locator('.history-list').getByText(/Participant anonyme/)).toBeVisible();
+    expect(path).toContain('/api/boards/');
+  });
+});
+
+test('a phone writes and corrects its notes from the list, and a lost reply never loses or doubles the text', async ({ browser }) => {
+  test.setTimeout(90_000);
+  await withWorkshop(browser, phone, async ({ owner, member, path, read }) => {
+    await startRound(owner.page);
+    await expect(bar(member.page)).toBeVisible();
     const attempts = [];
-    let committedStatus;
-    await editor.route(`**${draftPath}`, async route => {
+    let committed;
+    await member.page.route(`**${path}/private-workshop`, async route => {
       const request = route.request();
       const action = request.method() === 'POST' ? request.postDataJSON() : null;
-      if (action?.action !== 'save-note') return route.continue();
+      if (action?.action !== 'save-note' || !action.text) return route.continue();
       attempts.push(action);
       if (attempts.length > 1) return route.continue();
-      // The real server commits before the browser loses its first response.
-      committedStatus = (await route.fetch()).status();
+      // Le serveur enregistre avant que le navigateur ne perde sa réponse.
+      committed = (await route.fetch()).status();
       await route.abort('failed');
     });
+    await member.page.getByRole('button', { name: 'Mes post-it en liste', exact: true }).tap();
+    const list = member.page.getByRole('dialog', { name: 'Mes post-it privés' });
+    await button(list, 'Ajouter un post-it').tap();
+    const text = list.getByRole('textbox', { name: 'Texte du post-it 1', exact: true });
+    await text.fill('Une idée depuis le téléphone');
+    await expect.poll(() => attempts.length).toBe(2);
+    expect(committed).toBe(200);
+    expect(attempts[1]).toEqual(attempts[0]);
+    await expect(text).toHaveValue('Une idée depuis le téléphone');
+    await expect.poll(async () => (await read(member, '/private-workshop')).notes.map(note => note.text)).toEqual(['Une idée depuis le téléphone']);
+    await expect(outlines(owner.page)).toHaveCount(1);
+    await button(list, 'Fermer').tap();
+    await expect(mine(member.page)).toHaveAttribute('aria-label', 'Mon post-it privé : Une idée depuis le téléphone');
+    const width = await member.page.evaluate(() => document.documentElement.scrollWidth);
+    expect(width).toBe(390);
 
-    const editorInput = editorWorkshop.getByRole('textbox', { name: 'Votre note privée', exact: true });
-    const save = editorWorkshop.getByRole('button', { name: 'Enregistrer la note privée', exact: true });
-    await editorInput.fill(note);
-    await save.click();
-    await expect(editorWorkshop.getByRole('alert')).toContainText('Votre texte est conservé');
-    await expect(editorInput).toHaveValue(note);
-    expect(committedStatus).toBe(200);
-    expect(attempts).toHaveLength(1);
-    const first = attempts[0];
-    expect(first.noteId).toMatch(/^[\da-f-]{36}$/i);
-    const privateNotes = editorWorkshop.getByRole('list', { name: 'Vos notes privées' });
-    await expect(privateNotes.getByText(note, { exact: true })).toBeVisible();
+    // Un texte tout juste saisi part avant la révélation demandée par la même personne.
+    await owner.page.keyboard.press('n');
+    await owner.page.mouse.click(760, 600);
+    await owner.page.keyboard.type('Dernière seconde');
+    await button(owner.page, 'Tout révéler').click();
+    await button(owner.page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    await expect(bar(member.page)).toHaveCount(0);
+    expect((await read(member)).objects.map(object => object.text).sort()).toEqual(['Dernière seconde', 'Déjà là', 'Idées', 'Une idée depuis le téléphone'].sort());
+  });
+});
 
-    await save.click();
-    await expect(editorInput).toHaveValue('');
-    await expect(privateNotes.getByRole('listitem')).toHaveCount(1);
-    expect(attempts).toEqual([first, first]);
-    const saved = await json(editor.request.get(draftPath));
-    expect(saved.notes).toEqual([{ id: first.noteId, text: note, x: first.x, y: first.y }]);
-    expect((await json(page.request.get(draftPath))).notes).toEqual([]);
-    await expect(hostWorkshop.getByText(note, { exact: true })).toHaveCount(0);
-    await expect(hostWorkshop.getByRole('textbox', { name: 'Votre note privée' })).toHaveValue('');
-    await expect(editorWorkshop.getByRole('button', { name: 'Publier mes notes' })).toHaveCount(0);
-
-    const close = hostWorkshop.getByRole('button', { name: 'Clore le tour', exact: true });
-    await close.click();
-    const confirmation = hostWorkshop.getByRole('group', { name: /^Clore le tour et publier/ });
-    const cancel = confirmation.getByRole('button', { name: 'Annuler', exact: true });
-    await expect(cancel).toBeFocused();
-    await cancel.press('Enter');
-    await expect(confirmation).toHaveCount(0);
-    await expect(close).toBeFocused();
-    expect(await json(page.request.get(boardPath))).toMatchObject({ revision, privateRoundActive: true, objects: [] });
-    expect(await json(editor.request.get(boardPath))).toMatchObject({ revision, privateRoundActive: true, objects: [] });
-    expect((await json(page.request.get(`${boardPath}/history`))).history).toEqual([]);
-    expect(hostFrames.some(frame => frame.includes('private-workshop-changed'))).toBe(true);
-    expect(hostFrames.some(frame => frame.includes(note) || frame.includes(first.noteId))).toBe(false);
-
-    await close.click();
-    await confirmation.getByRole('button', { name: 'Confirmer la publication', exact: true }).click();
-    await expect(hostWorkshop.getByText('Fermé', { exact: true })).toBeVisible();
-    await expect(editorWorkshop.getByText('Fermé', { exact: true })).toBeVisible();
-    const published = await json(editor.request.get(boardPath));
-    expect(published).toMatchObject({ revision: revision + 1, privateRoundActive: false, objects: [{ type: 'sticky', text: note }] });
-    expect(published.objects[0].id).not.toBe(first.noteId);
-    expect((await json(page.request.get(`${boardPath}/history`))).history).toMatchObject([
-      { revision: revision + 1, authorName: 'Participant anonyme', userId: 'private-workshop' },
-    ]);
-
-    await openBoardSearch(editor);
-    await expect(editor.locator('.outline-list').getByText(note, { exact: true })).toBeVisible();
-    await openBoardHistory(page);
-    await expect(page.locator('.history-list').getByText(/Participant anonyme/)).toBeVisible();
-  } finally {
-    await editorContext.close();
-  }
+test('a note still unsent when the round ends stays with its author instead of being published', async ({ browser }) => {
+  test.setTimeout(90_000);
+  await withWorkshop(browser, undefined, async ({ owner, member, path, read }) => {
+    await startRound(owner.page);
+    await expect(bar(member.page)).toBeVisible();
+    await member.page.route(`**${path}/private-workshop`, route => route.request().method() === 'POST' && route.request().postDataJSON().text ? route.abort('failed') : route.continue());
+    await member.page.keyboard.press('n');
+    await member.page.mouse.click(700, 560);
+    await member.page.keyboard.type('Phrase bloquée');
+    await member.page.keyboard.press('Escape');
+    await expect(bar(member.page).getByText(/Connexion interrompue/)).toBeVisible();
+    await button(owner.page, 'Tout révéler').click();
+    await button(owner.page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    const ended = member.page.getByRole('region', { name: 'Mode privé terminé', exact: true });
+    await expect(ended).toBeVisible();
+    await expect(button(ended, 'Copier le texte')).toBeVisible();
+    expect(JSON.stringify(await read(owner))).not.toContain('Phrase bloquée');
+    await button(ended, 'Fermer').click();
+    await expect(ended).toHaveCount(0);
+  });
 });

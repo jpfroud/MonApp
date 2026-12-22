@@ -184,8 +184,8 @@ test('a sparse or merged Excel range always requires confirmation and is blocked
     await expect(menuOf(page)).toHaveCount(0);
   }
   await openFacilitation(page, 'Mode privé');
-  await page.getByRole('button', { name: 'Ouvrir le tour privé', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Clore le tour', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Tout révéler', exact: true })).toBeVisible();
   expect(await paste(canvas, 'A', { html: merged })).toBe(true);
   await expect(page.getByText('Terminez la réflexion privée avant de coller des données dans le tableau.', { exact: true })).toBeVisible();
   await expect(menuOf(page)).toHaveCount(0);
