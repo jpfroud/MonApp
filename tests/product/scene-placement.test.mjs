@@ -305,6 +305,26 @@ test('l’annulation garde ce que d’autres ont confié, noté, coloré ou rend
   }
 });
 
+test('l’annulation garde les zones d’un classement de quiz en cours', async t => {
+  const f = await launch(t);
+  const zones = ['Question 1', 'Question 2', 'Résultats'].map((text, index) => ({ id: randomUUID(), type: 'frame', x: index * 500, y: 0, w: 400, h: 300, text }));
+  const own = [];
+  for (const zone of zones) own.push(await placed(f, [zone]));
+  const { live, draftScope } = own[0];
+  live.send({ type: 'shared-presentation-start', draftScope });
+  const { presentation } = await live.next(message => message.type === 'shared-presentation' && message.presentation);
+  const query = new URLSearchParams({ presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step) });
+  const quiz = async body => {
+    const { status, data } = await f.ask(f.owner, `/api/boards/${f.board}/presentation-quiz?${query}`, 'POST', body);
+    assert.equal(status, 200, JSON.stringify(data));
+  };
+  const id = randomUUID();
+  await quiz({ action: 'create', id, frames: [zones[0].id, zones[1].id], finalFrame: zones[2].id });
+  for (const scene of own) denied(await scene.undo(), 409, 'scene_placement_referenced');
+  await quiz({ action: 'abandon', id });
+  for (const scene of own) assert.equal((await scene.undo()).status, 201);
+});
+
 test('un fond de texte arrive avec son texte et repart avec lui', async t => {
   const f = await launch(t);
   const query = [...everything, ['textBackgrounds', '1']];

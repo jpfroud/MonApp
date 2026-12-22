@@ -108,9 +108,16 @@ export function createScenePlacements({
   db, sceneLimit, boardBytes, transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced, voted,
   areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool,
 }) {
-  /** Ajouts d’autres gestes qui disparaîtraient avec leur objet : personne chargée d’une carte, notes de présentation d’une zone, vue partagée d’un tableau. */
+  /**
+   * Ajouts d’autres gestes qui disparaîtraient avec leur objet : personne chargée d’une carte, notes de présentation d’une zone,
+   * classement de quiz en cours, vue partagée d’un tableau.
+   */
   const attached = db.prepare(`SELECT 1 FROM board_card_assignees WHERE board_id = :boardId AND object_id IN (SELECT value FROM json_each(:targets))
     UNION ALL SELECT 1 FROM board_presenter_notes WHERE board_id = :boardId AND frame_id IN (SELECT value FROM json_each(:targets)) AND text IS NOT NULL
+    UNION ALL SELECT 1 FROM board_presentation_quizzes quiz LEFT JOIN board_presentation_quiz_rounds round
+      ON round.board_id = quiz.board_id AND round.run_id = quiz.id
+      WHERE quiz.board_id = :boardId AND quiz.status = 'draft'
+        AND (quiz.final_frame_id IN (SELECT value FROM json_each(:targets)) OR round.frame_id IN (SELECT value FROM json_each(:targets)))
     UNION ALL SELECT 1 FROM board_table_shared_views shared JOIN board_objects object
       ON object.board_id = shared.board_id AND object.id = shared.object_id AND object.created_revision = shared.generation
       WHERE shared.board_id = :boardId AND shared.object_id IN (SELECT value FROM json_each(:targets)) AND shared.payload IS NOT NULL LIMIT 1`);
