@@ -80,4 +80,5 @@
 
 - Les visiteurs ne sont ni rassemblés ni comptés (lot 11).
 - Ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).
+- Inviter une personne en la mentionnant dans un commentaire, nouveauté de Mural du 22 décembre 2026 : ici la mention ne propose que les membres du tableau. L’invitation dépend des droits du lot 14.
 - L’inscription accepte dans un nom des caractères qui inversent le sens d’écriture (`server/auth.mjs`). Les noms des réactions sont isolés à l’affichage ; le refus à l’inscription revient au lot 15.
