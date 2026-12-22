@@ -148,6 +148,7 @@ test('SCIM space grants reconcile existing boards and live roles without touchin
   const spaces = async (org = organization) => (await success(f.call(`${organizationPath(org)}/spaces`, { user: member }))).spaces;
   const localSpaceRole = async target => (await spaces()).find(entry => entry.id === target.id)?.role;
   const read = (board, user = member) => f.call(boardPath(board), { user });
+  const preview = board => f.call(`${boardPath(board)}/preview`, { user: member, pin: member.id });
   const board = (target, user = member) => success(read(target, user));
   const list = (target, user = owner, pin = user.id) => f.call(`${spacePath(target)}/group-grants`, { user, pin });
   const grant = (target, role, expectedRole, user = owner) => f.call(`${spacePath(target)}/group-grants/${group.id}`, {
@@ -277,6 +278,7 @@ test('SCIM space grants reconcile existing boards and live roles without touchin
 
   await inviteRole(a, 'editor');
   await barrier(first.socket);
+  assert.equal((await preview(b)).status, 200, 'le groupe ouvre la miniature comme le tableau');
   const [keptEdit, [deleteClose], deleted] = await Promise.all([
     memberFrame(first.socket, member, 'editor'), closeFrame(reconnected.socket), f.scim(groupPath, { method: 'DELETE' }),
   ]);
@@ -284,6 +286,8 @@ test('SCIM space grants reconcile existing boards and live roles without touchin
   assert.equal(deleteClose, 1008);
   assert.equal(keptEdit.draftScope, upgraded.draftScope);
   assert.equal((await read(b)).status, 404);
+  assert.deepEqual(await preview(b).then(({ status, data }) => [status, data.code]), [404, 'board_not_found'], 'la miniature gardée se ferme avec le groupe');
+  assert.equal((await preview(a)).status, 200);
   assert.equal((await board(a)).board.role, 'editor');
   assert.equal((await board(a)).draftScope, upgraded.draftScope);
   assert.equal((await board(owned)).draftScope, ownerScope);

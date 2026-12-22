@@ -78,7 +78,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T14 Menu Animer, minuteur visible, outils visibles, verrouillage
 - [x] T15 Session de vote sur les objets et page de résultats
 - [x] T16 Mode privé sur le canevas
-- [ ] T17 Personnes, suivi, rassemblement, curseurs
+- [x] T17 Personnes, suivi, rassemblement, curseurs
 - [ ] T18 Commentaires, recherche, plan et présentation
 - [ ] T19 Partage, historique des versions, informations
 
@@ -86,7 +86,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 
 - [x] T20 Accueil, salons, recherche, création
 - [ ] T21 Visiteur dans la même coquille
-- [ ] T30 Administration : navigation, vue d’ensemble, table des membres
+- [x] T30 Administration : navigation, vue d’ensemble, table des membres
 - [x] T32 Audit des écarts avec Mural et fiches des lots à ajouter, bibliothèque de contenu comprise
 - [ ] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités
 

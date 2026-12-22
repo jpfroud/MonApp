@@ -120,6 +120,9 @@ test('pasting the labels in an outside field leaves undo and redo on the precedi
   await canvas.press('ControlOrMeta+a');
   await canvas.press('ControlOrMeta+d');
   await expect.poll(count).toBe(2);
+  // Le serveur a la copie avant la page : l’annulation s’ouvre à sa réponse, et la copie se dessine à l’image suivante.
+  await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+  await page.evaluate(() => new Promise(resolve => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
   await canvas.press('ControlOrMeta+a');
   await canvas.press('Shift+F10');
   await (await item(page)).click();
