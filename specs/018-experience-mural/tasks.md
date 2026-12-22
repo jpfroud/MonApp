@@ -43,7 +43,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T13 Menus contextuels courts avec sous-menus
 - [x] T25 Zones : prendre, emporter, montrer, supprimer avec ou sans contenu
 - [ ] T26 Tableaux saisis en place, légendes d’image, étiquettes, bascule libre ou grille
-- [ ] T31 Fenêtre de collage illustrée, taille automatique plafonnée
+- [ ] T31 Fenêtre de collage illustrée, changer le collage, espacement à la souris, poignées de l’ensemble, taille automatique plafonnée
 - [ ] T28 Une couleur par étiquette, commune au tableau
 - [ ] T29 Quitter un tableau, plusieurs animateurs, une case par outil, son commun
 
