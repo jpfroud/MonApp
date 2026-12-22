@@ -12,6 +12,7 @@ import { gridColorName } from './color-grid';
 import { VisitorColorPalette } from './SelectionColorSwatches';
 import VisitorConnectorPicker from './VisitorConnectorPicker';
 import VisitorConnectorStyleActions from './VisitorConnectorStyleActions';
+import { readTagColors } from './board-tags';
 import StickyTags from './StickyTags';
 import { stickyTagKey } from './sticky-tags';
 import { stickyBorderInk, type StickyFormat } from './sticky-appearance';
@@ -27,6 +28,7 @@ import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
   type UnchangedVisitorSnapshot, type VisitorBasicShapeType, type VisitorConnectorStyleTarget, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
   type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import { useCompactBoard } from './use-compact-board';
+import { holdsBoardFocus } from './typing/typed-keys';
 import { acceptsVote } from '../server/voting-objects.mjs';
 import { useVoting } from './facilitation/use-voting';
 import { visitorVoting } from './facilitation/voting-api';
@@ -439,6 +441,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const textFormats = snapshot?.textFormats;
   const richTextFormats = useMemo(() => textFormats?.length
     ? new Map(textFormats.map(({ objectId, format }) => [objectId, format])) : undefined, [textFormats]);
+  const tagColors = useMemo(() => readTagColors(snapshot?.tagColors), [snapshot]);
   const openedObject = snapshot && readTarget && snapshot.board.id === readTarget.boardId && snapshot.linkId === readTarget.linkId
     ? findReadable(snapshot.objects, readTarget.id) : undefined;
   const commentRead = useRef({ connection, snapshotRead });
@@ -518,7 +521,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     };
     // A right click can change the selection. Canvas positions its toolbar on the next paint.
     if (toolbar.hasAttribute('data-positioned')) open();
-    else requestAnimationFrame(() => { if (document.activeElement instanceof HTMLCanvasElement) open(); });
+    else requestAnimationFrame(() => { if (holdsBoardFocus(document.activeElement)) open(); });
   }
 
   function focusNoteColor(field: 'color' | 'stroke' = 'color') {
@@ -952,7 +955,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         </div><a href="/" className="button button-secondary">Mes tableaux</a>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void leave()}>Fermer la visite</button></header>
       <main ref={canvasArea} aria-label={`Tableau ${snapshot.board.name}`} onKeyDown={onCanvasShortcut}>
-        <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
+        <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background} tagColors={tagColors}
           richTextFormats={richTextFormats} richTextScope={richTextScope} richTextLists={Boolean(richTextScope)}
           beginRichText={notes.beginRichText}
           appendSticky={snapshot.contribution?.noteRichText && !commentTarget && !openedObject

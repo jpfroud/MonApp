@@ -83,6 +83,32 @@ test('une icône posée depuis une catégorie ou la recherche a exactement les o
   }
 });
 
+test('glisser le bouton Icônes pose un sourire sans charger la bibliothèque, puis la dernière icône choisie', async ({ page }) => {
+  const scene = await open(page);
+  const tool = button(page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Icônes');
+  const area = await canvas(page).boundingBox();
+  const middle = { x: Math.round(area.x + area.width / 2), y: Math.round(area.y + area.height / 2) };
+  const drag = async (x, index, expected) => {
+    const from = await tool.boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(middle.x + x, middle.y, { steps: 5 });
+    await expect(page.getByTestId('placement-preview')).toBeVisible();
+    await page.mouse.up();
+    await expect.poll(async () => (await scene())[index]).toMatchObject({ type: 'image', w: 72, h: 72, ...expected });
+    const placed = (await scene())[index];
+    expect([placed.x + 36, placed.y + 36].map(Math.round)).toEqual([x, 0]);
+  };
+  const smile = iconCategories.flatMap(({ icons }) => icons).find(({ id }) => id === 'face-slightly-smiling');
+  await drag(-180, 0, { imageAlt: smile.label, url: libraryIcon(smile.id, '#243e52') });
+  expect(await scripts(page)).not.toContain('IconBrowser');
+  await show(page);
+  await button(panel(page), 'Couleur Corail').click();
+  await button(grid(page, 'Courantes'), 'Fusée').click();
+  await expect(panel(page)).toHaveCount(0);
+  await drag(180, 2, { imageAlt: 'Fusée', url: libraryIcon('rocket', '#d03a54') });
+});
+
 test('une couleur très claire se voit dans le panneau, sur des boutons foncés', async ({ page }) => {
   await open(page);
   await show(page);

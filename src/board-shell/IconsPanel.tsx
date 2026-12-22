@@ -10,8 +10,9 @@ import ToolPanel from './ToolPanel';
 import './icons-panel.css';
 
 export type { PictogramChoice };
+export const defaultPictogramColor = '#243e52';
 const swatches = [
-  ['Encre', '#243e52'], ['Sarcelle', '#087b74'], ['Bleu', '#2664d7'], ['Violet', '#7742c8'],
+  ['Encre', defaultPictogramColor], ['Sarcelle', '#087b74'], ['Bleu', '#2664d7'], ['Violet', '#7742c8'],
   ['Corail', '#d03a54'], ['Ambre', '#b9600a'], ['Blanc', '#ffffff'],
 ];
 
@@ -57,7 +58,7 @@ export default function IconsPanel({ place, surface, close }: {
   const [query, setQuery] = useState('');
   /** Entrée demande la première icône trouvée. Elle se pose à l’arrivée de son tracé, sauf si la recherche change avant. */
   const [entered, setEntered] = useState(false);
-  const [color, setColor] = useState(swatches[0][1]);
+  const [color, setColor] = useState(defaultPictogramColor);
   /** La bibliothèque se charge à l’ouverture : `undefined` pendant ce temps, `null` en cas d’échec. */
   const [IconBrowser, setIconBrowser] = useState<typeof Browser | null>();
   useEffect(() => {

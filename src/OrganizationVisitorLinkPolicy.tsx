@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import SettingsBlock from './admin/shared';
 
 type Mode = 'closed' | 'read' | 'contribute';
 type Policy = {
@@ -12,11 +13,12 @@ type Policy = {
 type Update = { mode: Mode; expectedVersion: number; allowedLabelIds: string[] };
 type Props = {
   path: string;
-  catalogRevision: number;
+  open: boolean;
   request: <T>(path: string, signal?: AbortSignal, method?: string, body?: unknown) => Promise<T>;
 };
 
 const unavailablePolicy = 'La politique de partage par lien est indisponible.';
+const changedPolicy = 'La politique a changé. Vérifiez les réglages actualisés avant d’enregistrer de nouveau.';
 
 function isMode(value: unknown): value is Mode {
   return value === 'closed' || value === 'read' || value === 'contribute';
@@ -37,8 +39,7 @@ function policyInput(value: unknown): Policy {
   return policy as Policy;
 }
 
-export default function OrganizationVisitorLinkPolicy({ path, catalogRevision, request }: Props) {
-  const disclosure = useRef<HTMLDetailsElement>(null);
+export default function OrganizationVisitorLinkPolicy({ path, open, request }: Props) {
   const pending = useRef<AbortController | null>(null);
   const [policy, setPolicy] = useState<Policy>();
   const [mode, setMode] = useState<Mode>('closed');
@@ -46,6 +47,8 @@ export default function OrganizationVisitorLinkPolicy({ path, catalogRevision, r
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState('');
+  /** Version du réglage quand une saisie attend d’être enregistrée. */
+  const draftVersion = useRef<number | undefined>(undefined);
 
   useEffect(() => () => {
     pending.current?.abort();
@@ -67,16 +70,21 @@ export default function OrganizationVisitorLinkPolicy({ path, catalogRevision, r
       } catch (error) {
         if (!update || controller.signal.aborted || !(error instanceof Error && 'status' in error && error.status === 409)) throw error;
         const code = 'code' in error ? error.code : undefined;
-        conflictNotice = code === 'visitor_link_policy_changed' ? 'La politique a changé. Vérifiez les réglages actualisés avant d’enregistrer de nouveau.'
+        conflictNotice = code === 'visitor_link_policy_changed' ? changedPolicy
           : code === 'visitor_link_policy_classification_unavailable' ? 'Les classifications admissibles ont changé. Vérifiez votre sélection.'
           : 'Cette ouverture est indisponible. Vérifiez les réglages actualisés.';
         received = await request<{ policy?: unknown }>(path, controller.signal);
       }
       if (controller.signal.aborted) return;
       const next = policyInput(received?.policy);
+      const draft = update ? undefined : draftVersion.current;
       setPolicy(next);
-      setMode(next.mode);
-      setAllowedLabelIds(next.allowedLabelIds);
+      // Une relecture garde la saisie en cours, sauf si le réglage a changé entre-temps.
+      if (draft !== next.version) {
+        setMode(next.mode);
+        setAllowedLabelIds(next.allowedLabelIds);
+        if (draft !== undefined) setNotice(changedPolicy);
+      }
       if (conflictNotice) {
         setNotice(conflictNotice);
       } else if (update) {
@@ -84,7 +92,8 @@ export default function OrganizationVisitorLinkPolicy({ path, catalogRevision, r
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        setPolicy(undefined);
+        // Une panne de relecture garde le réglage affiché ; un accès retiré le vide.
+        if (update || (error instanceof Error && 'status' in error && [401, 403, 404].includes(Number(error.status)))) setPolicy(undefined);
         setFailure(error instanceof Error ? error.message : unavailablePolicy);
       }
     } finally {
@@ -93,29 +102,25 @@ export default function OrganizationVisitorLinkPolicy({ path, catalogRevision, r
     }
   }, [path, request]);
 
-  useEffect(() => {
-    if (disclosure.current?.open) void submit();
-  }, [catalogRevision, submit]);
+  useEffect(() => { if (open) void submit(); }, [open, submit]);
 
   const eligibleIds = new Set(policy?.labels.map(label => label.id));
   const hasIneligibleLabels = allowedLabelIds.some(id => !eligibleIds.has(id));
   const idsToSave = mode === 'closed' ? policy?.allowedLabelIds ?? [] : allowedLabelIds;
   const dirty = policy && (mode !== policy.mode || idsToSave.length !== policy.allowedLabelIds.length
     || idsToSave.some(id => !policy.allowedLabelIds.includes(id)));
+  draftVersion.current = dirty ? policy.version : undefined;
   const canSave = !busy && dirty && (mode === 'closed' || (policy.available
     && (mode === 'read' || policy.contributionAvailable) && allowedLabelIds.length > 0 && !hasIneligibleLabels));
 
-  return <details className="workspace-details" ref={disclosure} onToggle={event => {
-    if (event.currentTarget.open) void submit();
-  }}>
-    <summary>Liens visiteurs de l’organisation</summary>
+  return <SettingsBlock title="Liens visiteurs de l’organisation">
     <div className="workspace-details-content">
       <p className="workspace-help">Autorisez les propriétaires de tableaux à créer des liens visiteurs pour les classifications que vous sélectionnez.</p>
       <p className="workspace-help">Tout changement enregistré révoque les liens visiteurs déjà émis pour l’organisation.</p>
       {failure && <p className="workspace-error" role="alert">{failure}</p>}
       {notice && <p className="workspace-help" role="status">{notice}</p>}
       {busy && <p className="workspace-help" role="status">{policy ? 'Mise à jour de la politique…' : 'Chargement de la politique…'}</p>}
-      {!policy && !busy && <button type="button" className="button button-secondary workspace-fit" onClick={() => void submit()}>Relire la politique</button>}
+      {(failure || !policy) && !busy && <button type="button" className="button button-secondary workspace-fit" onClick={() => void submit()}>Relire la politique</button>}
       {policy && <form className="workspace-details-content" onSubmit={event => {
         event.preventDefault();
         if (canSave) void submit({ mode, expectedVersion: policy.version, allowedLabelIds: [...idsToSave].sort() });
@@ -152,5 +157,5 @@ export default function OrganizationVisitorLinkPolicy({ path, catalogRevision, r
         <button type="submit" className="button button-primary workspace-fit" disabled={!canSave}>Enregistrer</button>
       </form>}
     </div>
-  </details>;
+  </SettingsBlock>;
 }

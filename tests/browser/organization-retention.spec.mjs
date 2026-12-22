@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
-import { chooseOrganization, manageOrganization } from './home-support.mjs';
+import { chooseOrganization, expectNoAdministration, manageOrganization, openAdminSection } from './home-support.mjs';
 
 const sectionName = 'Rétention et gel des archives';
-const openSection = page => page.getByText(sectionName, { exact: true });
+const section = page => page.getByRole('region', { name: sectionName, exact: true });
+const openSection = page => openAdminSection(page, 'Données et classification');
 const list = page => page.getByRole('list', { name: 'Archives et tableaux sous gel', exact: true });
 const entry = (page, name) => list(page).getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
 const btn = (where, name) => where.getByRole('button', { name, exact: true });
@@ -40,7 +41,7 @@ async function fixture(page, member) {
 async function selectOrganization(page, name) {
   await page.goto('/');
   await manageOrganization(page, { label: name });
-  await expect(page.getByRole('button', { name: 'Gérer l’organisation', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('list', { name: 'Chiffres de l’espace', exact: true })).toBeVisible();
 }
 
 function nextHold(page, path, boardId) {
@@ -64,9 +65,9 @@ test('retention inventory paginates, applies and releases an audited hold, and s
       if (new URL(request.url()).pathname.startsWith(f.path + '/retention')) counts.push(request.method());
     });
     await selectOrganization(page, f.organization.name);
-    await expect(openSection(page)).toBeVisible();
+    await expect(section(page)).toHaveCount(0);
     expect(counts).toEqual([]);
-    await openSection(page).click();
+    await openSection(page);
     await expect(list(page).getByRole('listitem')).toHaveCount(20);
     await expect(entry(page, target.name)).toHaveCount(0);
     await expect(btn(page, 'Page précédente')).toBeDisabled();
@@ -112,9 +113,9 @@ test('retention inventory paginates, applies and releases an audited hold, and s
     expect(releaseResponse.request().postDataJSON()).toEqual({ held: false, expectedVersion: held.version });
     await expect(entry(page, target.name)).toHaveCount(0);
     await expect(btn(page, 'Actualiser les archives')).toBeFocused();
-    await openSection(page).click();
 
-    await page.getByText('Journal d’audit', { exact: true }).click();
+    await openAdminSection(page, 'Journal d’audit');
+    await expect(section(page)).toHaveCount(0);
     const audit = page.getByRole('list', { name: 'Actions de l’organisation', exact: true });
     await expect(audit.getByText('Gel d’archive levé', { exact: true })).toBeVisible();
     await expect(audit.getByText('Gel d’archive appliqué', { exact: true })).toBeVisible();
@@ -124,8 +125,8 @@ test('retention inventory paginates, applies and releases an audited hold, and s
     await member.goto('/');
     await chooseOrganization(member, { label: f.organization.name });
     await expect(btn(member, 'Nouveau tableau')).toBeVisible();
-    await expect(btn(member, 'Gérer l’organisation')).toHaveCount(0);
-    await expect(openSection(member)).toHaveCount(0);
+    await expectNoAdministration(member);
+    await expect(member.getByText(sectionName, { exact: true })).toHaveCount(0);
     const denied = await member.request.get(f.path + '/retention', { headers: { 'X-MonApp-Account': f.participant.id } });
     expect(denied.status()).toBe(403);
   } finally { await context.close(); }
@@ -139,7 +140,7 @@ test('a stale hold confirmation refreshes the archive and requires a fresh decis
     const target = await f.archive(member, 'Archive réouverte');
     const initial = (await f.retention())[0];
     await selectOrganization(page, f.organization.name);
-    await openSection(page).click();
+    await openSection(page);
     const row = entry(page, target.name);
     const apply = action(row, 'Appliquer un gel');
     await apply.click();
@@ -180,7 +181,7 @@ test.describe('synthetic authorization failures', () => {
       await page.route(url => url.pathname.startsWith(f.path + '/retention'), route => needsProof
         ? route.fulfill({ status: 403, json: { code: 'organization_sso_required' } }) : route.continue());
       await selectOrganization(page, f.organization.name);
-      await openSection(page).click();
+      await openSection(page);
       const row = entry(page, target.name);
       await action(row, 'Appliquer un gel').click();
       needsProof = true;
@@ -211,7 +212,7 @@ test.describe('synthetic authorization failures', () => {
         return route.fulfill({ status: 404, json: { code: 'organization_not_found' } });
       });
       await selectOrganization(page, f.organization.name);
-      await openSection(page).click();
+      await openSection(page);
       await action(entry(page, target.name), 'Appliquer un gel').click();
       removed = true;
       const rejected = nextHold(page, f.path, target.id);

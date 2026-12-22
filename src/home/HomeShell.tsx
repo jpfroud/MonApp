@@ -6,19 +6,28 @@ import { useCompactBoard } from '../use-compact-board';
 import './home.css';
 
 /** Coquille de l’accueil : barre du haut, colonne de gauche et contenu. Sur un écran étroit, la colonne s’ouvre par-dessus. */
-export default function HomeShell({ search, actions, sidebar, compactCreate, goHome, onKeyDown, children }: {
-  search: ReactNode; actions: ReactNode; sidebar: (close: () => void) => ReactNode; compactCreate: ReactNode;
+export default function HomeShell({ place, search, actions, sidebar, navigation = 'Navigation de l’accueil', compactCreate, goHome, onKeyDown, children }: {
+  /** Page affichée : le focus suit son titre quand la commande utilisée a disparu avec la précédente. */ place: string;
+  search: ReactNode; actions: ReactNode; /** Nom de la colonne pour les lecteurs d’écran. */ navigation?: string; sidebar: (close: () => void) => ReactNode; compactCreate: ReactNode;
   goHome: () => void; onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void; children: ReactNode;
 }) {
   const compact = useCompactBoard();
   const [open, setOpen] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const side = useRef<HTMLElement>(null);
+  const main = useRef<HTMLElement>(null);
+  const shown = useRef(place);
   const drawer = compact && open;
   useEffect(() => { if (!compact) setOpen(false); }, [compact]);
   useEffect(() => {
     if (drawer) side.current?.querySelector<HTMLElement>('button')?.focus({ preventScroll: true });
   }, [drawer]);
+  useEffect(() => {
+    if (shown.current === place) return;
+    shown.current = place;
+    const title = document.activeElement === document.body && main.current?.querySelector('h1');
+    if (title) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
+  }, [place]);
   const close = () => {
     if (!drawer) return;
     // Le bouton est inerte tant que la colonne est ouverte : il faut la fermer avant de lui rendre le focus.
@@ -38,11 +47,11 @@ export default function HomeShell({ search, actions, sidebar, compactCreate, goH
       <div className="home-bar-actions">{actions}</div>
     </header>
     {drawer && <div className="home-veil" onClick={close}/>}
-    <nav ref={side} className="home-side" aria-label="Navigation de l’accueil" data-open={drawer || undefined} inert={compact && !open}>
+    <nav ref={side} className="home-side" aria-label={navigation} data-open={drawer || undefined} inert={compact && !open}>
       {compact && <button type="button" className="home-icon home-side-close" aria-label="Fermer la navigation" onClick={close}><X size={20} aria-hidden="true"/></button>}
       {sidebar(close)}
     </nav>
-    <main className="library-main home-main" inert={drawer}>{children}</main>
-    {compact && <div className="home-compact-create" inert={drawer}>{compactCreate}</div>}
+    <main ref={main} className="library-main home-main" inert={drawer}>{children}</main>
+    {compact && compactCreate && <div className="home-compact-create" inert={drawer}>{compactCreate}</div>}
   </div>;
 }

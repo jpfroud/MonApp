@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { register } from './support.mjs';
-import { chooseOrganization, manageOrganization, openRoom } from './home-support.mjs';
+import { chooseOrganization, manageOrganization, openRoom, openSpaceMenu, spaceButton } from './home-support.mjs';
 
 test('an invited organization member inherits a private space board role and keeps a direct grant', async ({ page, browser, baseURL }) => {
   test.setTimeout(110_000);
@@ -9,7 +9,7 @@ test('an invited organization member inherits a private space board role and kee
     const member = await invited.newPage();
     const email = await register(member, 'Lina Brandt');
     await register(page, 'Noé David');
-    await page.getByRole('button', { name: 'Créer une organisation', exact: true }).click();
+    await (await openSpaceMenu(page)).getByRole('menuitem', { name: 'Créer une organisation', exact: true }).click();
     await page.getByLabel('Nom de l’organisation').fill('Studio Horizon');
     await page.getByRole('button', { name: 'Enregistrer l’organisation' }).click();
     await expect(page.getByRole('heading', { name: 'Salons', level: 1 })).toBeVisible();
@@ -18,8 +18,8 @@ test('an invited organization member inherits a private space board role and kee
     await page.getByRole('button', { name: 'Créer le salon', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Conception', level: 1 })).toBeVisible();
 
-    await manageOrganization(page);
-    await page.getByText('Membres et invitations', { exact: true }).click();
+    await manageOrganization(page, undefined, 'Membres');
+    await page.getByRole('button', { name: 'Inviter', exact: true }).click();
     await page.getByRole('button', { name: 'Créer un lien d’invitation' }).click();
     const invitation = page.getByLabel('Lien d’invitation à usage unique');
     await expect(invitation).toHaveValue(/#organization-invite=[a-f0-9]{64}$/);
@@ -28,8 +28,7 @@ test('an invited organization member inherits a private space board role and kee
       if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/organization-invites/redeem') redeems++;
     });
     await member.goto(await invitation.inputValue());
-    const memberOrganization = member.getByRole('combobox', { name: 'Organisation', exact: true });
-    await expect(memberOrganization.locator('option:checked')).toHaveText('Studio Horizon');
+    await expect(spaceButton(member, 'Studio Horizon')).toBeVisible();
     await expect(member.getByRole('button', { name: 'Conception', exact: true })).toHaveCount(0);
     expect(redeems).toBe(1);
 

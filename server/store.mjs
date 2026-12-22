@@ -59,6 +59,7 @@ import { createOrganizationActivityAudience, organizationActivityAudienceSchema 
 import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageReceiptSchema, attachmentPagesTooLarge } from './attachment-pages.mjs';
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
+import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
@@ -68,6 +69,7 @@ import { createStickyReactionCompensation, stickyClearReactionContentHash, stick
   stickyReactionCompensationFull, stickyReactionCompensationUnavailable } from './sticky-clear-reactions.mjs';
 import { createObjectActivityReader } from './object-activity.mjs';
 import { checkLayerStepOrder, layerStepChanged } from './layer-step.mjs';
+import { outlinedObjectQuery, pasteChangePrivateWorkshop, pasteFormChanged, requirePastedType } from './paste-change.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
@@ -86,6 +88,7 @@ import { parseTableText, serializeTableText, validateTableEditText } from './tab
 import { applyTableFormulas } from './table-formula.mjs';
 import { boardClassificationSchema, classificationWithFloor, createBoardClassification } from './board-classification.mjs';
 import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
+import { createBoardPreviews } from './board-preview.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
 import { boardSpaceMoveChanged, boardSpaceMoveImpact, boardSpaceMoveSchema, createBoardSpaceMoveReceipts } from './board-space-move.mjs';
 import { createSyncedTablePresentations, syncedTablePresentationSchema } from './board-synced-table-presentations.mjs';
@@ -125,7 +128,8 @@ import { createOrganizationDiscovery, organizationDiscoverySchema } from './orga
 import { createOrganizationDiscoveryReport } from './organization-discovery-report.mjs';
 import { createOrganizationDiscoverySchedule, organizationDiscoveryScheduleSchema } from './organization-discovery-schedule.mjs';
 import { createOrganizationDiscoveryExecutor } from './organization-discovery-worker.mjs';
-import { createOrganizations, organizationSchema } from './organizations.mjs';
+import { createOrganizations, organizationSchema, organizationLimits } from './organizations.mjs';
+import { createOrganizationOverview } from './organization-overview.mjs';
 import { createOrganizationSsoPreflight } from './organization-sso-preflight.mjs';
 import { createOrganizationSsoGate, organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
 import { openOrganizationSsoPolicyRegistry, organizationSsoPolicySchema } from './organization-sso-policy.mjs';
@@ -166,6 +170,7 @@ terminalOperationErrors.add('mind_map_style_changed');
 terminalOperationErrors.add('mind_map_rich_style');
 terminalOperationErrors.add('connection_style_changed');
 terminalOperationErrors.add('sticky_style_changed');
+terminalOperationErrors.add('paste_form_changed');
 
 const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.');
 const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
@@ -226,7 +231,8 @@ function requirePrototypeBranchVersion(operation, ...branches) {
   }
 }
 
-function operationSignature(operation) {
+function operationSignature(input) {
+  const operation = withoutBoardTags(input);
   if (operation.expectedText === undefined && operation.expectedImageAlt === undefined && operation.expectedTags === undefined
     && operation.expectedCardDates === undefined && operation.expectedCardDetails === undefined
     && operation.expectedFrameLayout === undefined && operation.expectedConnectionStyle === undefined && operation.expectedPrototypeTargetId === undefined
@@ -742,6 +748,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
   organizationSsoProfile, organizationSsoNow, allowOrganizationSsoPolicySlice = false,
   discoveryScanExecutor, organizationSsoRuntime = false, rolling = false, mindMapBranchStyles = false, stickyClearReactionBatchesEnabled = false,
+  stickyReactionNames = true,
 } = {}) {
   if (allowOrganizationSsoPolicySlice && process.env.NODE_ENV !== 'test') throw new Error('SSO policy slice requires an isolated test');
   if (organizationSsoRuntime && (dbPath === ':memory:' || !existsSync(dbPath))) {
@@ -1304,6 +1311,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'sticky_reaction_compensation_unavailable') return stickyReactionCompensationUnavailable();
     if (code === 'sticky_reaction_compensation_full') return stickyReactionCompensationFull();
     if (code === 'layer_step_changed') return layerStepChanged();
+    if (code === 'paste_form_changed') return pasteFormChanged();
     if (code === 'workshop_tool_restricted') return workshopToolRestriction();
     if (code === 'rich_copy_recovery_unavailable') return richCopyRecoveryUnavailable();
     if (code === 'grid_cut_recovery_expired') return gridCutRecoveryExpired();
@@ -1350,7 +1358,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'video_attachment_unavailable') return videoAttachmentUnavailable();
     if (code === 'synced_copy_read_only') return syncedCopyReadOnly();
     if (code === 'board_replication_restricted') return formattingRestricted();
-    return frameHierarchyRejection(code) ?? cardDependencyRejection(code) ?? cardMirrorRejection(code)
+    return frameHierarchyRejection(code) ?? cardDependencyRejection(code) ?? cardMirrorRejection(code) ?? boardTagsRejection(code)
       ?? new RequestError(409, code, 'Cette modification avait déjà été refusée.');
   }
 
@@ -1367,7 +1375,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || error.code === 'rich_cell_changed' || error.code === 'rich_cell_unavailable' || error.code === 'rich_cell_edit_required'
       || error.code === 'rich_copy_recovery_unavailable' || error.code === 'rich_copy_referenced'
       || error.code === 'grid_cut_recovery_expired' || error.code === 'grid_cut_nonportable_object'
-      || isCardDependencyRejection(error.code)
+      || isCardDependencyRejection(error.code) || isBoardTagsRejection(error.code)
       || isCardMirrorRejection(error.code) || isFrameHierarchyRejection(error.code));
   }
 
@@ -2871,6 +2879,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const boardDetails = createBoardDetails(db);
   const boardAppearance = createBoardAppearance(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
+  const boardTags = createBoardTags(db, boardId => privateWorkshop.isActive(boardId));
   const boardCanvasBounds = createBoardCanvasBounds(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const stickyUnlockAll = createStickyUnlockAll(db, {
     canvasBounds: boardCanvasBounds.read, linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
@@ -2919,6 +2928,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const workshopTools = createWorkshopTools(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const timelineMilestones = createTimelineMilestones(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardCovers = createBoardCovers(db);
+  const boardPreviews = createBoardPreviews(db, { readTags: boardId => boardTags.read(boardId).tags });
   const organizationDiscovery = createOrganizationDiscovery(db);
   const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences });
   const boardReadGrants = createBoardReadGrants(db, {
@@ -3085,7 +3095,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function boardWithObjects(userId, name, payloads, { thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, details, presentationSequence, background,
     copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts, richTextFormats, richCellFormats,
-    gridAreas: importedGridAreas, allowMissingBranches = true } = {}) {
+    gridAreas: importedGridAreas, stickyTags = [], allowMissingBranches = true } = {}) {
     const sources = payloads.map(payload => JSON.parse(payload));
     const portableObjects = sources.map(withoutGridArea);
     validateArchiveObjects(portableObjects, { allowMissingBranches });
@@ -3126,6 +3136,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     if (richCellFormats && restoredCellFormats !== richCellFormats.size) throw invalid('Une grille du tableau de formats est absente.');
     if (searchObjects?.length) librarySearch.addNewObjects(board.id, searchObjects);
+    boardTags.fill(board.id, stickyTags);
     if (presentationSequence !== undefined) presentationSequences.import(board.id, presentationSequence);
     if (placement) recordBoardEvent(board.id, auditType, userId, { role: 'owner' });
     return boardSummary(board);
@@ -4438,10 +4449,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || richCells?.some(({ format }) => format.cells.some(({ format: label }) => hasRichTextLinks({ label }))))) {
       throw new RequestError(409, 'native_archive_links_required', 'Ouvrez une version de Canevif qui exporte les liens de sélection.');
     }
+    const { tags } = boardTags.read(boardId);
     return { revision: board.revision, objects,
       ...portableTableFields(layouts),
       ...(formats && { archiveVersion: version, textFormats: normalizeNativeRichTextFormats(formats, objects, { shapeLabels }) }),
       ...(richCells && { tableTextFormats: richCells }),
+      ...(tags.length && { stickyTags: tags }),
       ...(version === 3 && { gridAreas: normalizeNativeGridAreas(nativeGridAreasFromObjects(scene), objects) }) };
   }
 
@@ -4456,7 +4469,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function readNativeArchiveFile(board) {
     const { name, description, status, background } = boardSummary(board, null);
-    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, gridAreas } =
+    const { revision, objects, tableFields, tableFormulas, tableRowLayouts, textFormats, tableTextFormats, stickyTags, gridAreas } =
       readNativeArchiveScene(board, 3, { links: true, shapeLabels: true, cellFormats: true });
     const presentationSequence = presentationSequences.captureNativeOrder(board.id);
     const timeline = JSON.parse(timelineMilestones.capture(board.id));
@@ -4464,7 +4477,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       revision, objects, textFormats, gridAreas,
       ...(description && { description }), ...(status && { status }), ...(background && { background }),
       ...(tableFields?.length && { tableFields }), ...(tableFormulas?.length && { tableFormulas }),
-      ...(tableRowLayouts?.length && { tableRowLayouts }), ...(tableTextFormats.length && { tableTextFormats }),
+      ...(tableRowLayouts?.length && { tableRowLayouts }), ...(tableTextFormats.length && { tableTextFormats }), ...(stickyTags && { stickyTags }),
       ...(presentationSequence && { presentationSequence }), ...(timeline.length && { timelineMilestones: timeline }),
     } };
   }
@@ -4710,7 +4723,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
-  const stickyReactions = createStickyReactions(db);
+  const stickyReactions = createStickyReactions(db, { namesAvailable: stickyReactionNames });
   const objectActivity = createObjectActivityReader(db);
 
   function canReceiveStickyReactions(board) {
@@ -4827,7 +4840,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireBoard: requireBoardWithSso, requireOrganizationSso, transaction, recordEvent: recordBoardEvent,
   });
   const workshop = createWorkshop(db, requireBoardWithSso, transaction);
-  const versionEmbeds = createVersionEmbeds(db, { transaction, appOrigin: versionEmbedsOrigin, now: versionOptions.now,
+  const readTags = boardId => boardTags.read(boardId).tags;
+  const versionEmbeds = createVersionEmbeds(db, { transaction, appOrigin: versionEmbedsOrigin, now: versionOptions.now, readTags,
     requireOwner: (boardId, userId) => requireBoard(boardId, userId, role => role === 'owner'),
   });
   const liveBoardEmbeds = createLiveBoardEmbeds(db, { transaction, requireCurrentSession, appOrigin: liveBoardEmbedsOrigin, now: versionOptions.now,
@@ -4872,7 +4886,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     mutateNote: mutateVisitorNote, mutateNoteHistory: mutateVisitorNoteHistory, requireReceiptTarget: requireVisitorReceiptTarget,
     visitorComments,
     requireCommentTarget: (boardId, objectId, generation) => requireVisitorReceiptTarget(boardId, objectId, generation, 'update', 'sticky'),
-    readBackground: boardAppearance.read, readStartView: startViews.read,
+    readBackground: boardAppearance.read, readStartView: startViews.read, readTags,
     iterateObjects: (boardId, contribution) => statement.visitorObjects.iterate({ boardId, contribution: Number(contribution) }),
     projectionRevisions: (boardId, after, through, limit) => statement.visitorProjectionRevisions.iterate({ boardId, after, through, limit }),
     projectionObjects: (boardId, ids, maxPayloadBytes) => statement.visitorProjectionObjects.iterate({
@@ -4958,10 +4972,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const revision = board.revision + 1;
     const time = revisionTime();
     let changes;
+    let tags;
     try {
       if (operation.expectedDiagramMove) checkDiagramMove(board, operation);
       if (operation.expectedFrameLayout?.pictogramColor) checkPictogramColor(board, operation);
-      changes = writeOperation(boardId, userId, operation, payload, revision, time);
+      const write = () => writeOperation(boardId, userId, operation, payload, revision, time);
+      if (operation.boardTags) ({ written: changes, tags } = boardTags.write(boardId, operation.boardTags, write));
+      else changes = write();
     }
     catch (error) {
       if (!isTerminalFailure(error)) throw error;
@@ -4969,7 +4986,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return { rejection: error };
     }
     statement.updateRevision.run(revision, time, boardId);
-    return { duplicate: false, revision, ...(changes?.tableFields && { tableFields: changes.tableFields }),
+    return { duplicate: false, revision, ...(tags && { boardTags: tags }), ...(changes?.tableFields && { tableFields: changes.tableFields }),
       ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
   }
 
@@ -5450,6 +5467,31 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return movedGridAreas(boardId, operations);
   }
 
+  const outlinedObject = db.prepare(outlinedObjectQuery);
+
+  // Rien de ce qui a été ajouté ou modifié sur un objet collé ne doit disparaître avec l’ancienne forme.
+  function checkPasteChange(board, operations, observedRevision) {
+    const boardId = board.id;
+    if (privateWorkshop.isActive(boardId)) throw pasteChangePrivateWorkshop();
+    if (observedRevision > board.revision || board.revision - observedRevision > 2048) throw pasteFormChanged();
+    const removed = operations.flatMap(({ kind, objectId }) => kind === 'delete' ? [objectId] : []);
+    for (const objectId of removed) {
+      const row = statement.objectById.get(boardId, objectId);
+      if (!row || row.deleted || row.created_revision > observedRevision
+        || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw pasteFormChanged();
+      const object = JSON.parse(row.payload);
+      requirePastedType(object);
+      if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet du collage est verrouillé.');
+      if (boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw syncedCopyReadOnly();
+      if (linkedStep.get(boardId, objectId, row.created_revision) || visitorComments.has(boardId, objectId, row.created_revision)
+        || object.type === 'table' && (boardRichCells.read(boardId, objectId, row.created_revision)
+          || tableFields.read(boardId, objectId, row.created_revision, object.text).fields)) throw pasteFormChanged();
+    }
+    if (clusterObjectsReferenced(boardId, removed) || outlinedObject.get(boardId, JSON.stringify(removed))
+      || gridCutProtectedMetadata.get({ boardId, targets: JSON.stringify(removed), protectReactions: 1 })
+      || voting.concerns(boardId, removed)) throw pasteFormChanged();
+  }
+
   // Une zone en grille posée dans une zone libre la suit : la grille et tous ses post-it glissent du même pas, sans autre changement.
   function movedGridAreas(boardId, operations) {
     const permitted = new Set();
@@ -5475,7 +5517,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeOperationBatch(board, userId, operations, id, scope,
-    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, reactionCompensation, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, areaBatch, liveWorkshop } = {}) {
+    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, reactionCompensation, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, areaBatch, pasteChange, liveWorkshop } = {}) {
     const boardId = board.id;
     const stickyFormat = stickyFormattingBatch(operations);
     const stickyStyleFormat = stickyStyleBatch(operations);
@@ -5499,7 +5541,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const layerStepBatchHash = layerStepBatch && createHash('sha256').update(signature([id, scope, layerStepBatch])).digest('hex');
       const stickyFormatHash = stickyFormat && {
         [`${stickyFormat.guard}BatchHash`]:
-          createHash('sha256').update(signature([id, operations])).digest('hex'),
+          createHash('sha256').update(signature([id, operations.map(withoutBoardTags)])).digest('hex'),
       };
       const mindMapStyleBatchHash = mindMapFormat && createHash('sha256').update(signature([id, operations])).digest('hex');
       const connectionStyleBatchHash = connectionFormat && createHash('sha256').update(signature([id, scope, operations])).digest('hex');
@@ -5567,6 +5609,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (richCopy?.gridCut && privateWorkshop.isActive(boardId)) throw richCopyPrivateWorkshop();
       fresh = true;
       const movedGrids = areaBatch && checkAreaBatch(boardId, operations);
+      if (pasteChange) checkPasteChange(board, operations, pasteChange.observedRevision);
       let cutRecovery;
       if (richCopy?.noteDrag) checkNoteDragSources(board, richCopy, formats);
       if (richCopy?.expected) checkRichCopyDelete(board, userId, richCopy, formats);
@@ -5656,6 +5699,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       // Restoring ordinary objects from the same undo also requires a permit so no item can be recovered separately.
       const permittedIds = gridIds && (richCopy.deletions ? operations.map(({ object }) => object.id) : gridIds) || movedGrids;
       const revisions = permittedIds ? gridAreas.withPermits(boardId, permittedIds, writeBatch) : writeBatch();
+      const tags = operations[0].boardTags && boardTags.apply(boardId, operations[0].boardTags);
       if (richCopy?.expected && (richCopy.expected.requireRecovery || gridIds)) {
         const cutoff = deletedObjects.now();
         const missing = operations.some(({ objectId }, index) => {
@@ -5668,7 +5712,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const compensationReceipt = applyReactionCompensation?.(operations[0].id);
       statement.updateRevision.run(revisions.at(-1), time, boardId);
       db.exec('RELEASE arrangement');
-      return { duplicate: false, revisions, ...(reactionCompensation && { reactionCompensation: compensationReceipt }), ...(fieldChanges && { tableFields: fieldChanges }),
+      return { duplicate: false, revisions, ...(tags && { boardTags: tags }), ...(reactionCompensation && { reactionCompensation: compensationReceipt }), ...(fieldChanges && { tableFields: fieldChanges }),
         ...(notificationRecipients && { notificationRecipients }) };
     } catch (error) {
       const failure = richCopy && error?.code === 'ERR_SQLITE_ERROR' && error.message === richTextPermitRequired
@@ -5696,6 +5740,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     commentFollows.discardBoard(boardId);
     cardAssignees.clear(boardId);
     objectSnapshots.delete(boardId);
+    boardPreviews.forget(boardId);
     return notifications.discardBoard(boardId);
   }
 
@@ -5706,6 +5751,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
       visitorNoteComments: true,
+      ...(!metadataOnly && { boardTags: boardTags.read(boardId) }),
       stickyResizeBatches: true,
       stickyFillBatches: true,
       stickyTextSizeBatches: true,
@@ -5737,6 +5783,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const ssoPreflight = createOrganizationSsoPreflight(db, {
     transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
   });
+  const organizationOverview = createOrganizationOverview(db, {
+    transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
+    spaceRoster: spaceGroupGrants.roster, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
+  });
 
   return {
     isDatabaseReady() {
@@ -5758,7 +5808,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.close();
     },
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
-    scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight,
+    scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {
         requireOrganizationOwnerWithSso(organizationId, userId, principal);
@@ -5915,6 +5965,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     visitorLinks,
     canReceiveStickyReactions,
     stickyReactions: {
+      namesAvailable: stickyReactions.namesAvailable,
       readView(boardId, userId, principal, objectIds, observedRevision) {
         return transaction(() => {
           requireCurrentSession(userId, principal.sessionHash, Date.now());
@@ -5923,11 +5974,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           return stickyReactions.readView(boardId, objectIds, observedRevision);
         }, 'DEFERRED');
       },
-      read(boardId, userId, principal, objectId, observedRevision) {
+      read(boardId, userId, principal, objectId, observedRevision, named) {
         return transaction(() => {
           const { board, generation } = readStickyReactionTarget(boardId, userId, principal, objectId, false);
           if (observedRevision < generation || observedRevision > board.revision) throw objectReplaced();
-          return stickyReactions.read(boardId, objectId, generation, userId, canComment(board.role));
+          return stickyReactions.read(boardId, objectId, generation, userId, canComment(board.role), named);
         }, 'DEFERRED');
       },
       toggle(boardId, userId, principal, objectId, { kind, observedRevision }) {
@@ -6110,7 +6161,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
       iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), copyBoard: boardWithObjects,
       readTimelineMilestones: timelineMilestones.capture, restoreTimelineMilestones: timelineMilestones.restoreSnapshot,
-      readTableFields: tableFields.active, writeVersionNoteText, boardRichText,
+      readTableFields: tableFields.active, writeVersionNoteText, boardRichText, readTags,
       readPresentation(boardId, snapshot) {
         const ordered = presentationSequences.captureFrameOrder(boardId);
         if (!ordered.length) return null;
@@ -7001,6 +7052,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return { board: boardSummary({ ...board, name, description, status, updated_at: time }), changed: true };
       });
     },
+    boardPreview(boardId, userId, principal) {
+      return transaction(() => boardPreviews.read(boardId, requireBoardWithSso(boardId, userId, undefined, principal).revision, userId), 'DEFERRED');
+    },
     boardCover(boardId, userId, principal) {
       return transaction(() => {
         requireBoardWithSso(boardId, userId, undefined, principal);
@@ -7233,6 +7287,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           auditType: 'board.duplicated', details: boardDetails.read(boardId),
           background: boardAppearance.read(boardId), copyAttachmentsFrom: boardId,
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
+          stickyTags: boardTags.read(boardId).tags,
         });
         presentationSequences.copy(boardId, copy.id);
         timelineMilestones.copy(boardId, copy.id);
@@ -7504,6 +7559,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
         return writeOperationBatch(board, userId, operations, id, scope, { areaBatch: true });
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyPasteChange(boardId, userId, batch, id, scope, sessionHash, principal) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        return writeOperationBatch(board, userId, batch.operations, id, scope, { pasteChange: batch });
       });
       if (result.rejection) throw result.rejection;
       return result;
