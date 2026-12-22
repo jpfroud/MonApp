@@ -136,6 +136,9 @@
   .text-format > :not(.text-format__marks) { flex: 1 0 100%; }
   .text-format > .text-format__marks { flex: 0 0 auto; }
   .text-format > * + * { margin-block-start: 4px; padding-block-start: 4px; }
+  /* La palette tient dans le panneau, qui ne défile que de haut en bas. */
+  .text-format__more { min-width: 0; }
+  .text-format__more :is(.color-panel, .color-editor) { width: 100%; }
 }
 .text-link { display: grid; width: 280px; gap: 10px; padding: 12px; }
 .text-link label { display: grid; gap: 5px; font-size: 12px; font-weight: 620; }

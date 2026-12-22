@@ -29,12 +29,13 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
     };
     window.addEventListener('pointerdown', anotherContact, true);
     window.addEventListener('blur', cancel);
-    // La molette zoome ou déplace la vue : l’aperçu ne correspondrait plus à l’endroit visé.
-    window.addEventListener('wheel', cancel, { capture: true, passive: true });
+    // La molette zoome ou déplace la vue : l’aperçu ne correspondrait plus à l’endroit visé. Un simple appui reste un clic.
+    const viewMoved = () => { if (drag.current?.moved) cancel(); };
+    window.addEventListener('wheel', viewMoved, { capture: true, passive: true });
     return () => {
       window.removeEventListener('pointerdown', anotherContact, true);
       window.removeEventListener('blur', cancel);
-      window.removeEventListener('wheel', cancel, true);
+      window.removeEventListener('wheel', viewMoved, true);
     };
   }, [cancel, options.epoch]);
 

@@ -308,6 +308,46 @@ test('a size asked from the bar during a delayed receipt waits for its turn and 
   await expect.poll(async () => (await archive()).objects[0]).toEqual(wider);
 });
 
+test('a size asked from the bar is dropped aloud when the earlier receipt never comes', async ({ page }) => {
+  const writes = [];
+  let release;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      if (message.type === 'op' && message.op.kind === 'update') writes.push(message.op);
+      server.send(wire);
+    });
+    server.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      if (!release && writes.length && message.op?.id === writes[0].id) release = () => socket.send(wire);
+      else socket.send(wire);
+    });
+  });
+  const { archive } = await setup(page);
+  const screen = await project(page);
+  await page.mouse.move(...screen(120, 0));
+  await page.mouse.down();
+  await page.mouse.move(...screen(180, 0), { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => Boolean(release)).toBe(true);
+  const dropped = page.getByText('Commande non appliquée : l’enregistrement précédent n’est pas terminé. Réessayez ensuite.', { exact: true });
+  await page.clock.install();
+  await button(page, 'Augmenter la taille du texte').click();
+  await page.clock.runFor(7000);
+  await expect(dropped).toHaveCount(0);
+  await page.clock.runFor(1500);
+  await expect(dropped).toBeVisible();
+  release();
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+  await page.clock.runFor(1000);
+  expect(writes).toHaveLength(1);
+  expect((await archive()).objects[0].fontSize).toBeUndefined();
+  // La commande suivante passe normalement.
+  await button(page, 'Augmenter la taille du texte').click();
+  await expect.poll(async () => (await archive()).objects[0].fontSize).toBe(24);
+});
+
 test('undoing a manual font size preserves the earlier width history and implicit size', async ({ page }) => {
   const receipts = new Set();
   page.on('websocket', socket => {

@@ -14,6 +14,8 @@ type Bar = {
   close: (restoreFocus?: boolean) => void;
   /** Rend la main au texte en cours de saisie, sinon au canevas. */
   leave: () => void;
+  /** Signale une commande retenue trop longtemps, puis abandonnée. */
+  drop: () => void;
 };
 
 const BarContext = createContext<Bar | null>(null);
@@ -41,10 +43,10 @@ type Readiness = {
 
 /**
  * Retient une commande demandée pendant une saisie ou un enregistrement, puis l’exécute une seule fois
- * à partir de l’état confirmé. Un changement de sélection l’abandonne.
+ * à partir de l’état confirmé. Un changement de sélection l’abandonne ; une attente trop longue aussi, en le disant.
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => void, { busy = false, disabled = false, endsText = false }: Readiness) {
-  const { owner } = useObjectBar();
+  const { owner, drop } = useObjectBar();
   const editing = useContext(TextEditingContext);
   const [waiting, setWaiting] = useState<{ owner: string; args: Args }>();
   const latest = useRef(run);
@@ -57,10 +59,10 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => voi
   }, [waiting, held, owner]);
   useEffect(() => {
     if (!waiting) return;
-    // Un texte refusé garde son brouillon ouvert : la commande est alors abandonnée.
-    const timer = window.setTimeout(() => setWaiting(undefined), 8000);
+    // Connexion coupée, ou texte refusé qui garde son brouillon ouvert.
+    const timer = window.setTimeout(() => { setWaiting(undefined); drop(); }, 8000);
     return () => window.clearTimeout(timer);
-  }, [waiting]);
+  }, [waiting, drop]);
   return (...args: Args) => {
     const typing = endsText ? editing : undefined;
     if (!busy && !typing) { run(...args); return; }
@@ -73,7 +75,7 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => voi
  * Barre flottante d’une sélection, identique pendant la saisie du texte.
  * Un seul panneau s’ouvre à la fois, sous son icône, sans déplacer la barre.
  */
-export default function ObjectBar({ label, description, owner, request, focusCanvas, children }: {
+export default function ObjectBar({ label, description, owner, request, focusCanvas, onDrop, children }: {
   label: string;
   description?: string;
   /** Identité de la cible : un panneau se ferme lorsqu’elle change. */
@@ -81,6 +83,8 @@ export default function ObjectBar({ label, description, owner, request, focusCan
   /** Panneau demandé depuis le canevas ou un menu ; il s’ouvre une seule fois. */
   request?: { id: string; done: () => void };
   focusCanvas: () => void;
+  /** Une commande retenue par un enregistrement qui n’aboutit pas vient d’être abandonnée. */
+  onDrop?: () => void;
   children: ReactNode;
 }) {
   const editing = useContext(TextEditingContext);
@@ -107,7 +111,10 @@ export default function ObjectBar({ label, description, owner, request, focusCan
     setPanel(undefined);
   }, []);
   const show = useCallback((id: string, keyboard: boolean) => setPanel({ owner, id, keyboard }), [owner]);
-  const context = useMemo<Bar>(() => ({ owner, open, host, show, close, leave }), [owner, open, host, show, close, leave]);
+  const dropped = useRef(onDrop);
+  dropped.current = onDrop;
+  const drop = useCallback(() => dropped.current?.(), []);
+  const context = useMemo<Bar>(() => ({ owner, open, host, show, close, leave, drop }), [owner, open, host, show, close, leave, drop]);
 
   useLayoutEffect(() => {
     if (panel && !open) setPanel(undefined);

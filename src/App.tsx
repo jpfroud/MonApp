@@ -156,6 +156,7 @@ import { boardDocumentPreview } from './board-document-preview';
 import type { BoardClassification, ClassificationLabel } from './board-classification';
 import type { BoardCoverRegion } from './board-cover-region';
 import { isBpmnShape } from './bpmn-shape';
+import { withOutsideLabel } from './shape-geometry';
 import { buildBreakoutFrameCopies } from './breakout-frame-copies';
 import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
 import BoardTile from './home/BoardTile';
@@ -11719,7 +11720,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         const limits = declaredCanvasBounds;
         const indexed = new Map(objects.map(object => [object.id, object]));
         const visible = selection.map(object => ({ object, bounds: isConnectionLine(object)
-          ? connectionLineBounds(object, indexed) : rotatedShapeBounds(object) }))
+          ? connectionLineBounds(object, indexed) : withOutsideLabel(object, rotatedShapeBounds(object)) }))
           .filter(({ bounds: box }) => box.x <= limits.x + limits.w && box.y <= limits.y + limits.h
             && box.x + box.w >= limits.x && box.y + box.h >= limits.y);
         selection = visible.map(({ object }) => object);
@@ -15079,7 +15080,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     enqueueOperations(operations, true, {});
   }
 
-  function applyStickySelectionTextSize(size: number | null | ((note: BoardObject) => number)) {
+  function applyStickySelectionTextSize(size: number | null | ((note: BoardObject) => number | null)) {
     if (!selectionTextSizes || !hasCurrentStickySelection()) return;
     const sizes = lockSelection.map(note => typeof size === 'function' ? size(note) : size);
     if (lockSelection.every((note, index) => (note.fontSize ?? null) === sizes[index])) return;
@@ -15463,7 +15464,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         } }) : undefined}
         size={selectionTextSizes && <FontSizeControl label="Taille du texte des post-it sélectionnés" auto mixed={several} busy={selectionFormatPending}
           value={several ? undefined : selectionTextSizes.values().next().value} change={applyStickySelectionTextSize}
-          step={direction => applyStickySelectionTextSize(note => steppedFontSize(stickyFontSize(note), direction))}/>}
+          step={direction => applyStickySelectionTextSize(note => steppedFontSize(stickyFontSize(note), direction) ?? note.fontSize ?? null)}/>}
         align={noteAlignments && <AlignControl value={noteAlignments.size === 1 ? noteAlignments.values().next().value ?? null : null} busy={selectionFormatPending}
           change={textAlign => applyStickyTypography('textAlign', textAlign)}/>}/>
       <BarGroup>
@@ -15505,7 +15506,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         } })} description={restricted ? 'Un nœud contient des marques de texte enrichi : elles se modifient dans son texte.' : undefined}
         size={mindMapSizesAvailable && <FontSizeControl label="Taille du texte des nœuds sélectionnés" value={typeof size === 'number' ? size : undefined} mixed={size === null}
           busy={mindMapFormatPending} change={fontSize => { if (fontSize !== null) applyMindMapStyle('fontSize', fontSize); }}
-          step={direction => applyMindMapStyle('fontSize', node => steppedFontSize(textStyle(node).fontSize, direction))}/>}
+          step={direction => applyMindMapStyle('fontSize', node => steppedFontSize(textStyle(node).fontSize, direction) ?? textStyle(node).fontSize)}/>}
         align={<AlignControl value={commonMindMapStyle('textAlign') as 'left' | 'center' | 'right' | null} busy={mindMapFormatPending}
           change={textAlign => applyMindMapStyle('textAlign', textAlign)}/>}/>
       <BarGroup>
@@ -15542,7 +15543,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         } })}
         size={<FontSizeControl label="Taille du texte" value={size ?? undefined} mixed={size === null} busy={groupBusy}
           change={fontSize => { if (fontSize !== null) formatObjects(() => ({ fontSize })); }}
-          step={direction => formatObjects(object => ({ fontSize: steppedFontSize(shownSize(object), direction) }))}/>}
+          step={direction => formatObjects(object => {
+            const fontSize = steppedFontSize(shownSize(object), direction);
+            return fontSize === undefined ? undefined : { fontSize };
+          })}/>}
         align={<AlignControl value={common(object => textStyle(object, isBpmnShape(object.shape)).textAlign)} busy={groupBusy}
           change={textAlign => formatObjects(() => ({ textAlign }))}/>}/>}
       <BarGroup>
@@ -15602,6 +15606,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const availableContextActions = boardContext && contextMenuEnabled && selectionContextValid ? contextActions(boardContext) : [];
   const barControls = selectionToolbarEnabled && (!boardContext || boardContext.anchor) ? selectionControls() : undefined;
   const selectionToolbar = barControls && <ObjectBar focusCanvas={focusBoardSurface} request={barRequest}
+    onDrop={() => setNotice('Commande non appliquée : l’enregistrement précédent n’est pas terminé. Réessayez ensuite.')}
     label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
     owner={JSON.stringify([board.id, sync.draftScope, selectedIds, selected?.type, allLocked, mindMapBranchFormatting?.request])}>{barControls}</ObjectBar>;

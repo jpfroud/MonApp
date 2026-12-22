@@ -63,7 +63,7 @@ import { createBoardRichTextFragment, pasteBoardRichTextFragment } from './board
 import { readRichTextFragment, writeRichTextFragment } from './board-rich-text-fragment-clipboard';
 import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
 import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList } from './board-rich-text-list-edit';
-import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices } from './shape-geometry';
+import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices, withOutsideLabel } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
 import { layoutTable, type TableCell } from './table-style';
@@ -407,6 +407,11 @@ function center(object: BoardObject): Vector {
 
 function objectBounds(object: BoardObject, objects: Map<string, BoardObject>, zoom = 1) {
   return bounds(lineObject(object) ? connectionLineBounds(object, objects, zoom) : rotatedShapeBounds(object));
+}
+
+/** Cadre d’un objet et du libellé qu’il peint au-dessous. */
+function paintedObjectBounds(object: BoardObject, objects: Map<string, BoardObject>) {
+  return lineObject(object) ? objectBounds(object, objects) : bounds(withOutsideLabel(object, rotatedShapeBounds(object)));
 }
 
 function objectIsVisible(object: BoardObject, view: Box, objects: Map<string, BoardObject>, zoom = 1) {
@@ -1314,7 +1319,7 @@ function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Ma
   const geometry = bpmnObjectGeometry(object);
   if (geometry) {
     const margin = 7 / zoom + (object.strokeWidth ?? 1.8) * geometry.strokeFactor / 2;
-    return bpmnContains(geometry, point, margin) || contains(bounds(geometry.label), point);
+    return bpmnContains(geometry, point, margin) || contains(bounds(outsideLabelBounds(object) ?? geometry.label), point);
   }
   const margin = 7 / zoom + (object.type === 'pen' ? (object.strokeWidth ?? 2.5) / 2 : 0);
   if (object.type === 'frame' && context && hitFrameTitle(context, object, point, zoom)) return true;
@@ -1812,8 +1817,10 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
   }
   const bpmn = bpmnObjectGeometry(object);
   const labelArea = richShape || bpmn ? shapeLabelArea(object, bpmn?.label) : { box: object, bounded: false };
-  const box = bounds(labelArea.box);
   const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
+  // Sous un symbole BPMN, le champ suit les lignes saisies, avec une de plus : ce qui est posé dessous reste à portée.
+  const written = bpmn && outsideLabelBounds({ ...object, text: draft || ' ' });
+  const box = bounds(written ? { ...labelArea.box, h: Math.min(labelArea.box.h, written.h + fontSize * 1.35) } : labelArea.box);
   const inset = shapeLabelInset(labelArea, padding);
   const title = object.type === 'frame' ? frameTitleBox(object, fontSize) : undefined;
   const point = toScreen(title ?? box, viewport);
@@ -1896,24 +1903,19 @@ function decodeExportImage(url: string) {
   return decoded;
 }
 
-function enclosingObjectBounds(objects: readonly BoardObject[], indexed: Map<string, BoardObject>, frameTitleSpace = 0): Box | undefined {
+function enclosingObjectBounds(objects: readonly BoardObject[], indexed: Map<string, BoardObject>, frameTitleSpace = 0,
+  measure: (object: BoardObject, indexed: Map<string, BoardObject>) => Box = paintedObjectBounds): Box | undefined {
   if (!objects.length) return undefined;
   let left = Number.POSITIVE_INFINITY;
   let top = left;
   let right = Number.NEGATIVE_INFINITY;
   let bottom = right;
   for (const object of objects) {
-    const box = objectBounds(object, indexed);
+    const box = measure(object, indexed);
     left = Math.min(left, box.x);
     top = Math.min(top, box.y - (object.type === 'frame' ? frameTitleSpace : 0));
     right = Math.max(right, box.x + box.width);
     bottom = Math.max(bottom, box.y + box.height);
-    const label = frameTitleSpace ? outsideLabelBounds(object) : undefined;
-    if (label) {
-      left = Math.min(left, label.x);
-      right = Math.max(right, label.x + label.w);
-      bottom = Math.max(bottom, label.y + label.h);
-    }
   }
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
@@ -2869,7 +2871,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
 
-    const outline = objectBounds(object, objectsById.current);
+    const outline = paintedObjectBounds(object, objectsById.current);
     const padding = 12;
     const edge = 12;
     const scale = Math.min(Math.max(1.35, camera.zoom * 1.6),
@@ -4590,7 +4592,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return object && isAnchor(object) && canMove(object) ? [object] : [];
     });
     if (!selected.length) return undefined;
-    const box = enclosingObjectBounds(selected, objectsById.current);
+    // Les repères s’alignent sur les cadres, pas sur les libellés peints dessous.
+    const box = enclosingObjectBounds(selected, objectsById.current, 0, objectBounds);
     if (!box) return undefined;
     const camera = viewport.current;
     const { width, height } = dimensions.current;

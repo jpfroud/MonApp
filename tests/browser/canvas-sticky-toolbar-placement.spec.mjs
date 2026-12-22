@@ -144,6 +144,22 @@ test.describe('format du texte en portrait tactile', () => {
         const box = await part.boundingBox();
         expect(box.y + box.height <= textTop || box.y >= textBottom).toBe(true);
       }
+      // Toutes les couleurs, et la couleur libre, restent dans le panneau : il ne défile pas de côté.
+      await button(panel, 'Plus de couleurs').tap();
+      const inks = panel.getByRole('group', { name: 'Toutes les couleurs du texte', exact: true });
+      const free = button(inks, 'Couleur personnalisée');
+      await expect(free).toBeVisible();
+      expect(await panel.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+      const room = await panel.boundingBox();
+      const corner = await free.boundingBox();
+      expect(corner.x + corner.width).toBeLessThanOrEqual(room.x + room.width);
+      const swatch = await button(inks, 'Appliquer la couleur Blanc').boundingBox();
+      expect(Math.min(swatch.width, swatch.height)).toBeGreaterThanOrEqual(38);
+      await free.tap();
+      expect(await panel.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+      await expect(inks.getByText('Couleur personnalisée', { exact: true })).toBeVisible();
+      await button(inks, 'Annuler').tap();
+      await expect(free).toBeFocused();
       await font.press('Escape');
       await expect(panel).toHaveCount(0);
       await expect(format).toBeFocused();

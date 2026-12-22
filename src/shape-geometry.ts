@@ -45,6 +45,8 @@ export const shapeTextAreas: Readonly<Record<PolygonShapeKind | 'ellipse', Norma
 const bandInset = 2;
 const outsideLabelLines = 6;
 const labelLeading = 1.35;
+/** Largeur estimée d’un caractère, en parts de la taille du texte : une capitale dépasse une minuscule. */
+const letterWidth = (letter: string) => letter >= '\u2e80' ? 1 : letter === letter.toLowerCase() ? 0.6 : 0.75;
 
 /**
  * Libellé d’un événement ou d’une passerelle BPMN : il part sous le symbole et peut dépasser de son cadre,
@@ -58,18 +60,34 @@ function outsideLabelBox(object: BoardObject, band: LabelBox): LabelBox {
   return { x, y: band.y, w, h: Math.max(band.h, size * labelLeading * outsideLabelLines + bandInset * 2) };
 }
 
-/** Place réellement peinte par un symbole BPMN et son libellé, estimée sans mesurer le texte ; rien pour les autres objets. */
+/**
+ * Place occupée par le libellé d’un symbole BPMN sous son cadre, estimée sans mesurer le texte ; rien pour les autres objets.
+ * Un texte court garde la bande du symbole : les côtés restent au fond du tableau.
+ */
 export function outsideLabelBounds(object: BoardObject): LabelBox | undefined {
   if (!object.text || !isBpmnShape(object.shape) || centersShapeLabel(object)) return undefined;
   const band = bpmnObjectGeometry(object)?.label;
   if (!band) return undefined;
   const box = outsideLabelBox(object, band);
   const size = object.fontSize ?? 17;
-  const lines = object.text.split('\n').reduce((total, line) => {
-    const rows = Math.ceil(line.length * size * 0.6 / (box.w - bandInset * 2));
-    return total + (rows > 1 ? rows + 1 : 1);
-  }, 0);
-  return { ...box, h: Math.min(box.h, lines * size * labelLeading + bandInset * 2) };
+  let lines = 0;
+  let widest = 0;
+  for (const line of object.text.split('\n')) {
+    const width = Array.from(line).reduce((total, letter) => total + letterWidth(letter), 0) * size;
+    const rows = Math.ceil(width / (box.w - bandInset * 2));
+    lines += rows > 1 ? rows + 1 : 1;
+    widest = Math.max(widest, width);
+  }
+  return { ...(widest > band.w - bandInset * 2 ? box : { ...box, x: band.x, w: band.w }),
+    h: Math.min(box.h, lines * size * labelLeading + bandInset * 2) };
+}
+
+/** Cadre `frame` d’un objet, étendu au libellé qu’il peint au-dessous. */
+export function withOutsideLabel(object: BoardObject, frame: LabelBox): LabelBox {
+  const label = outsideLabelBounds(object);
+  if (!label) return frame;
+  const x = Math.min(frame.x, label.x);
+  return { x, y: frame.y, w: Math.max(frame.x + frame.w, label.x + label.w) - x, h: Math.max(frame.y + frame.h, label.y + label.h) - frame.y };
 }
 
 /** Retrait du texte dans la surface rendue par `shapeLabelArea`. */

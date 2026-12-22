@@ -276,6 +276,11 @@ test('la molette annule l’aperçu en cours et laisse le zoom s’appliquer', a
   await page.mouse.up();
   expect((await scene(page, boardId)).revision).toBe(before.revision);
   await expect(palette(page)).toBeVisible();
-  await choice(page, 'Zone libre').press('Enter');
+
+  // Un cran de molette pendant un simple appui, sans glisser, laisse le clic poser la zone.
+  await choice(page, 'Zone libre').hover();
+  await page.mouse.down();
+  await page.mouse.wheel(0, 40);
+  await page.mouse.up();
   await expect.poll(async () => (await scene(page, boardId)).objects).toHaveLength(1);
 });

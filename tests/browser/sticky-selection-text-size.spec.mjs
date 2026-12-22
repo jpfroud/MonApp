@@ -234,6 +234,35 @@ test('reducing the text on a densely filled note never increases its automatic s
   const size = page.getByRole('spinbutton', { name: 'Taille du texte de la note', exact: true });
   await expect(size).toHaveAttribute('placeholder', 'Auto');
   await expect(button(page, 'Réduire la taille du texte')).toHaveAttribute('aria-disabled', 'true');
+  // Au clavier non plus, réduire n’écrit rien : le palier 8 agrandirait ce texte.
+  await size.press('ArrowDown');
+  await button(page, 'Réduire la taille du texte').press('Enter');
   await button(page, 'Augmenter la taille du texte').click();
   await expect(size).toHaveValue('8');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect(size).toHaveValue('');
+  await expect(size).toHaveAttribute('placeholder', 'Auto');
 });
+
+for (const [kind, third] of [['notes', { type: 'sticky', w: 160, h: 160 }], ['notes and a text', { type: 'text', w: 160, h: 37 }]]) {
+  test(`reducing a selection of ${kind} leaves its densely filled notes at their automatic size`, async ({ page }) => {
+    await registerByApi(page, 'Anne Petites tailles');
+    const text = 'Une note avec plusieurs lignes de texte. '.repeat(3);
+    const dense = (x, extra) => ({ id: randomUUID(), type: 'sticky', text, x, y: 0, w: 60, h: 60, ...extra });
+    const created = await page.request.post('/api/boards/import', {
+      data: { name: 'Petites notes', objects: [dense(-140), dense(-60), { ...dense(20), text: 'Titre', fontSize: 24, ...third }] },
+    });
+    expect(created.status()).toBe(201);
+    const { board } = await created.json();
+    const scene = async () => (await page.request.get(`/api/boards/${board.id}`)).json();
+    const before = await scene();
+    await page.goto('/?board=' + board.id);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await page.getByTestId('board-canvas').press('Control+a');
+    const reduce = button(page, 'Réduire la taille du texte');
+    await reduce.click();
+    await expect.poll(async () => (await scene()).objects.map(object => object.fontSize)).toEqual([undefined, undefined, 16]);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await scene()).objects).toEqual(before.objects);
+  });
+}
