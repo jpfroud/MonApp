@@ -368,6 +368,9 @@ export function createMonAppServer({
     mindMapBranchStyles,
     visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, visitorHistoryV13StylesEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
     visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
+    publishComments(boardId, comments) {
+      for (const comment of comments) live.broadcastContribution(boardId, { type: 'comment', comment });
+    },
     directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
     discoveryScheduleNow: discoveryScheduleOptions?.now, discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
     batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled: Boolean(allowsBoardNoteGrants),

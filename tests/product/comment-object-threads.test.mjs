@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+
+const at = (x, y) => ({ objectId: null, position: { x, y } });
+const placeOf = ({ objectId, position }) => position ? { objectId, position } : { objectId };
+
+async function fixture(t, objects) {
+  const database = await temporaryDatabase();
+  const app = await startServer(database.path, { staticDir: null });
+  const clients = [];
+  t.after(async () => {
+    try { await Promise.all(clients.map(client => client.close())); } finally { try { await app.close(); } finally { await database.close(); } }
+  });
+  const [owner, member] = await Promise.all(['Nour', 'Sacha'].map(name => account(app.url, name)));
+  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user.cookie, method, body, headers: { 'X-MonApp-Account': user.id } });
+  const imported = await call(owner, '/api/boards/import', 'POST', { name: 'Atelier commenté', objects });
+  assert.equal(imported.status, 201, imported.data.message);
+  const path = `/api/boards/${imported.data.board.id}`;
+  assert.equal((await call(owner, `${path}/share`, 'POST', { email: member.email, role: 'commenter' })).status, 200);
+  async function open(user) {
+    const live = connectBoard(app.url, imported.data.board.id, user.cookie);
+    clients.push(live);
+    await live.open;
+    const snapshot = await live.next(({ type }) => type === 'snapshot');
+    const seen = [];
+    live.socket.on('message', raw => {
+      const message = JSON.parse(String(raw));
+      if (message.type === 'comment' || message.type === 'op') seen.push(message);
+    });
+    return { live, snapshot, seen };
+  }
+  const drawing = await open(owner);
+  const reader = await open(member);
+  async function operation(fields) {
+    const op = { id: randomUUID(), ...fields };
+    drawing.live.send({ type: 'op', draftScope: drawing.snapshot.draftScope, op });
+    const result = await drawing.live.next(message => message.type === 'op' && message.op?.id === op.id
+      || (message.type === 'reject' || message.type === 'error') && (message.operationId === op.id || message.opId === op.id));
+    if (result.type === 'op') await reader.live.next(message => message.type === 'op' && message.op?.id === op.id);
+    return result;
+  }
+  const comments = async () => new Map((await call(owner, path)).data.comments.map(comment => [comment.id, comment]));
+  return {
+    database, owner, member, call, path, reader, operation, comments,
+    remove: async objectId => assert.equal((await operation({ kind: 'delete', objectId })).type, 'op'),
+    restore: async object => assert.equal((await operation({ kind: 'create', object })).type, 'op'),
+    async post(user, text, fields = {}) {
+      const { status, data } = await call(user, `${path}/comments`, 'POST', { text, ...fields });
+      assert.equal(status, 201, data.message);
+      return data.comment;
+    },
+    change: (user, { id }, body) => call(user, `${path}/comments/${id}`, 'PATCH', body),
+  };
+}
+
+const note = (fields = {}) => ({ id: randomUUID(), type: 'sticky', x: 40, y: 60, w: 180, h: 180, text: 'À commenter', color: '#fff2ad', ...fields });
+
+test('supprimer un objet laisse ses fils à sa place, et annuler les rattache', { timeout: 20_000 }, async t => {
+  const object = note();
+  const f = await fixture(t, [object, note({ x: 400 })]);
+  const root = await f.post(f.member, 'Premier fil', { objectId: object.id });
+  const reply = await f.post(f.owner, 'Réponse', { parentId: root.id });
+  const resolved = await f.post(f.owner, 'Fil résolu', { objectId: object.id });
+  assert.equal((await f.change(f.owner, resolved, { resolved: true })).status, 200);
+  const elsewhere = await f.post(f.owner, 'Sans objet');
+  f.reader.seen.length = 0;
+
+  const before = await f.comments();
+  await f.remove(object.id);
+  const left = await f.comments();
+  for (const { id } of [root, reply, resolved]) {
+    assert.deepEqual(placeOf(left.get(id)), at(220, 60), 'le coin où la pastille était posée');
+    assert.equal(left.get(id).version, before.get(id).version + 1);
+  }
+  assert.equal(left.get(resolved.id).resolved, true);
+  assert.deepEqual(left.get(elsewhere.id), before.get(elsewhere.id));
+  assert.deepEqual(f.reader.seen.map(({ type, comment }) => comment?.id ?? type).sort(), [root.id, reply.id, resolved.id, 'op'].sort());
+  assert.deepEqual(f.reader.seen.find(({ comment }) => comment?.id === root.id).comment, left.get(root.id));
+  assert.doesNotMatch(JSON.stringify([...left.values()]), /canvas-point/u);
+
+  const late = await f.post(f.member, 'Réponse après la suppression', { parentId: root.id });
+  assert.deepEqual(placeOf(late), at(220, 60));
+
+  await f.restore(object);
+  const back = await f.comments();
+  for (const { id } of [root, reply, resolved, late]) assert.deepEqual(placeOf(back.get(id)), { objectId: object.id });
+  assert.equal(back.get(root.id).version, left.get(root.id).version + 1);
+  assert.deepEqual(back.get(elsewhere.id), before.get(elsewhere.id));
+});
+
+test('un fil déplacé après la suppression garde sa nouvelle place quand l’objet revient', { timeout: 20_000 }, async t => {
+  const object = note(), other = note({ id: `${object.id}:${'a'.repeat(8)}`, x: 400 });
+  const f = await fixture(t, [object, other]);
+  const [moved, kept, neighbour] = [await f.post(f.owner, 'Déplacé', { objectId: object.id }), await f.post(f.owner, 'Resté', { objectId: object.id }),
+    await f.post(f.owner, 'Voisin', { objectId: other.id })];
+  await f.remove(object.id);
+  await f.remove(other.id);
+  const { version } = (await f.comments()).get(moved.id);
+  assert.equal((await f.change(f.owner, moved, { place: { position: { x: -30, y: 900 } }, expectedVersion: version })).status, 200);
+  await f.restore(object);
+  const comments = await f.comments();
+  assert.deepEqual(placeOf(comments.get(moved.id)), at(-30, 900));
+  assert.deepEqual(placeOf(comments.get(kept.id)), { objectId: object.id });
+  assert.deepEqual(placeOf(comments.get(neighbour.id)), at(580, 60), 'un identifiant plus long n’est pas confondu');
+});
+
+test('la place suit la rotation, et une ligne garde son milieu', { timeout: 20_000 }, async t => {
+  const turned = { ...note({ x: 0, y: 0, w: 200, h: 100 }), rotation: 90, rotationActive: true };
+  const line = { id: randomUUID(), type: 'arrow', x: 300, y: 300, w: 200, h: 80 };
+  const f = await fixture(t, [note({ x: 900 }), line]);
+  await f.restore(turned);
+  const [onTurned, onLine] = [await f.post(f.owner, 'Tourné', { objectId: turned.id }), await f.post(f.owner, 'Ligne', { objectId: line.id })];
+  await f.remove(turned.id);
+  await f.remove(line.id);
+  const comments = await f.comments();
+  assert.deepEqual(placeOf(comments.get(onTurned.id)), at(150, -50));
+  assert.deepEqual(placeOf(comments.get(onLine.id)), at(400, 340));
+});
+
+test('une suppression refusée ne déplace ni n’annonce aucun fil', { timeout: 20_000 }, async t => {
+  const object = note();
+  const f = await fixture(t, [object]);
+  const root = await f.post(f.owner, 'Reste attaché', { objectId: object.id });
+  f.reader.seen.length = 0;
+  const db = new DatabaseSync(f.database.path);
+  try {
+    db.exec(`CREATE TRIGGER refuse_deletion BEFORE INSERT ON board_operations WHEN json_extract(NEW.payload, '$.kind') = 'delete'
+      BEGIN SELECT RAISE(ABORT, 'refus de recette'); END`);
+    assert.notEqual((await f.operation({ kind: 'delete', objectId: object.id })).type, 'op');
+    db.exec('DROP TRIGGER refuse_deletion');
+  } finally { db.close(); }
+  const comments = await f.comments();
+  assert.deepEqual(comments.get(root.id), root);
+  await f.post(f.owner, 'Repère de fin');
+  await f.reader.live.next(message => message.type === 'comment' && message.comment.text === 'Repère de fin');
+  assert.deepEqual(f.reader.seen.map(({ comment }) => comment?.text), ['Repère de fin']);
+});

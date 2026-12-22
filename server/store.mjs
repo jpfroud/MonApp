@@ -96,7 +96,7 @@ import { cardDependencyRejection, cardDependencySchema, createCardDependencies, 
 import { cardMirrorRejection, cardMirrorSchema, createCardMirrors, isCardMirrorRejection, validateCardMirrorArchive } from './card-mirrors.mjs';
 import { commentFollowSchema, createCommentFollows } from './comment-follows.mjs';
 import { changedComment, commentRevisionSchema, deletedComment } from './comment-revisions.mjs';
-import { commentPlaceSummary, decodeCommentPoint } from './comment-places.mjs';
+import { commentPlaceSummary, createObjectThreads, decodeCommentPoint } from './comment-places.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
@@ -737,7 +737,7 @@ export function installAccountColorPaletteMigration(db) {
 
 export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
   visitorLinksEnabled = false, visitorContributionEnabled = false, visitorHistoryV13StylesEnabled = false, activityAudienceEnabled = false,
-  visitorBreakoutActive = () => false,
+  visitorBreakoutActive = () => false, publishComments = () => {},
   audienceQuizRankingEnabled = false, directoryScope = null,
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
   batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled = false,
@@ -762,6 +762,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let readGrantSsoPolicies;
   let flushCanvasWritesBeforeTransaction;
   let checkRollingVersion;
+  let objectThreads;
   let facilitatorV3Generation;
   let visitorV13Generation;
   let reactionCounterGeneration;
@@ -1106,11 +1107,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function transaction(work, mode) {
     flushCanvasWritesBeforeTransaction?.();
-    if (!checkRollingVersion) return runTransaction(db, work, mode);
-    return runTransaction(db, () => {
-      checkRollingVersion();
+    objectThreads?.begin();
+    const result = runTransaction(db, () => {
+      checkRollingVersion?.();
       return work();
     }, mode);
+    objectThreads?.commit();
+    return result;
   }
 
   const hasVisitorV13Objects = db.prepare('SELECT 1 FROM sqlite_schema WHERE lower(name) IN (?, ?) LIMIT 1');
@@ -1681,6 +1684,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           cardMirrors.recordRecovery(boardId, object, previous, revision);
         }
         statement.restoreObject.run(JSON.stringify(stored), revision, boardId, object.id);
+        objectThreads.rejoin(boardId, object.id);
         if (stored.type === 'table' && exactRecovery) {
           const prior = tableFields.read(boardId, object.id, previous.created_revision, stored.text);
           if (prior.fields) fieldChange = tableFields.write(boardId, object.id, revision, stored.text, prior.fields, prior.rowLayout);
@@ -1823,6 +1827,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             statement.deleteObject.run(boardId, operation.objectId);
           });
         } else statement.deleteObject.run(boardId, operation.objectId);
+        objectThreads.leave(boardId, object);
         librarySearch.removeObject(boardId, operation.objectId);
       } else {
         if (visitorStyleField !== null) {
@@ -2865,6 +2870,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     canEdit, transaction, ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined,
   });
   const commentFollows = createCommentFollows(db, { requireBoard: requireBoardWithSso, transaction });
+  objectThreads = createObjectThreads(db, {
+    move(boardId, id, place) {
+      const { comment_version, edited_at, deleted_at } = statement.commentById.get(id, boardId);
+      statement.setCommentPlace.run(place, id, boardId);
+      statement.setCommentRevision.run(id, comment_version + 1, edited_at, deleted_at);
+    },
+    publish: (boardId, ids) => publishComments(boardId, ids.map(id => commentSummary(statement.commentById.get(id, boardId)))),
+  });
   const organizationAudit = createOrganizationAudit(db, { transaction, requireOrganizationSso });
 
   function members(boardId, userId, role) {
