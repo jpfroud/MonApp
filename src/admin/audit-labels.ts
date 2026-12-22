@@ -18,6 +18,7 @@ export const auditLabels: Record<string, string> = {
   'organization.classification.automation_disabled': 'Classification automatique désactivée',
   'board.classification.automatic_changed': 'Niveau du tableau ajusté automatiquement',
   'board.synced_copy.created': 'Copie liée ajoutée',
+  'board.content_saved': 'Contenu gardé dans une bibliothèque personnelle',
   'space.created': 'Salon privé créé',
   'space.classification.default_changed': 'Défaut de classification du salon modifié',
   'space.member.role_changed': 'Accès au salon modifié',

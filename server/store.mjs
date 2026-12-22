@@ -32,7 +32,8 @@ import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatc
   packNativeArchiveBatch } from './native-archive-batch.mjs';
 import { layoutGridArea } from './grid-area-layout.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
-import { createGridAreaStore, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, withoutGridArea } from './grid-area-store.mjs';
+import { createGridAreaStore, gridAreaLimit, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, gridSettledField, withoutGridArea } from './grid-area-store.mjs';
+import { createGridAreaWrites, gridAreaFull, gridAreaManaged, gridAreaTooLarge } from './grid-area-writes.mjs';
 import { frameAppearance, newFrameTitle, omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { gridCutDependencies } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, nativeGridAreasFromObjects, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
@@ -99,6 +100,8 @@ import { cardDependencyRejection, cardDependencySchema, createCardDependencies, 
 import { cardMirrorRejection, cardMirrorSchema, createCardMirrors, isCardMirrorRejection, validateCardMirrorArchive } from './card-mirrors.mjs';
 import { commentFollowSchema, createCommentFollows } from './comment-follows.mjs';
 import { changedComment, commentRevisionSchema, deletedComment } from './comment-revisions.mjs';
+import { createContentLibrary } from './content-library.mjs';
+import { createScenePlacements } from './scene-placement.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
@@ -170,6 +173,8 @@ terminalOperationErrors.add('mind_map_style_changed');
 terminalOperationErrors.add('mind_map_rich_style');
 terminalOperationErrors.add('connection_style_changed');
 terminalOperationErrors.add('sticky_style_changed');
+terminalOperationErrors.add('grid_area_full');
+terminalOperationErrors.add('grid_area_too_large');
 terminalOperationErrors.add('paste_form_changed');
 
 const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.');
@@ -764,6 +769,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let boardRichText;
   let boardRichCells;
   let gridAreas;
+  let gridAreaWrites;
   let ssoRegistry;
   let readGrantSsoPolicies;
   let flushCanvasWritesBeforeTransaction;
@@ -893,6 +899,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     boardRichText = createBoardRichTextStore(db);
     boardRichCells = createBoardRichTableCells(db);
     gridAreas = createGridAreaStore(db);
+    gridAreaWrites = createGridAreaWrites({
+      readObject(boardId, id) {
+        const row = statement.objectById.get(boardId, id);
+        return row && !row.deleted ? JSON.parse(row.payload) : undefined;
+      },
+      readNotes: (boardId, grid) => frameHierarchy.publishedDescendants(boardId, grid),
+      withPermits: gridAreas.withPermits,
+      heldByUndo: gridAreas.heldByUndo,
+    });
     if (rolling) db.exec('PRAGMA query_only = OFF');
   } catch (error) {
     db.close();
@@ -1070,7 +1085,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       FROM board_operations o JOIN users u ON u.id = o.user_id
       LEFT JOIN private_workshop_anonymous_operations a ON a.board_id = o.board_id AND a.revision = o.revision
       LEFT JOIN board_object_preimages r ON r.board_id = o.board_id AND r.delete_revision = o.revision AND r.expires_at > :time
-      WHERE o.board_id = :boardId
+      WHERE o.board_id = :boardId AND json_extract(o.payload, '$.${gridSettledField}') IS NOT 1
       UNION ALL
       SELECT v.revision, v.payload, v.created_at, NULL, 'Visiteur ' || upper(substr(v.author_id, 1, 8)),
         0, r.ordinal IS NOT NULL, 1 FROM board_visitor_operations v
@@ -1348,6 +1363,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'sticky_sketch_changed') return stickySketchChanged();
     if (code === 'sticky_sketch_private_workshop') return stickySketchWorkshop();
     if (code === 'grid_area_managed') return gridAreaManaged();
+    if (code === 'grid_area_full') return gridAreaFull();
+    if (code === 'grid_area_too_large') return gridAreaTooLarge();
     if (code === 'prototype_target_changed') return prototypeTargetChanged();
     if (code === 'prototype_target_unavailable') return prototypeTargetUnavailable();
     if (code === 'prototype_branch_changed') return prototypeBranchChanged();
@@ -1619,7 +1636,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     validatedStickyStyle = false,
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
-    verifiedTableCopyRemoval = false, areaMembers, revealed = false,
+    verifiedTableCopyRemoval = false, areaMembers, revealed = false, settledGrids,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1649,7 +1666,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const deletionRevision = deletedObjects.latestRevision(boardId, object.id);
           // Une zone recréée après coup, ou une suppression sortie du journal : elle ne reprend que l’objet qu’elle entoure.
           const sameArea = parent && deletionRevision !== undefined && parent.created_revision < deletionRevision;
-          if (!sameArea && !areaHolds(boardId, object.frameParentId, object)) {
+          if (!sameArea && !settledGrids?.has(object.frameParentId) && !areaHolds(boardId, object.frameParentId, object)) {
             throw frameHierarchyRejection('frame_parent_unavailable');
           }
         }
@@ -2057,13 +2074,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       statement.insertOperation.run(boardId, revision, userId, operation.id, payload, time);
       return changes;
     } catch (error) {
-      if (error?.code === 'ERR_SQLITE_ERROR' && error.message === gridAreaPermitRequired) throw gridAreaManaged();
-      throw error;
+      throw refusedGridGeometry(error);
     }
   }
 
+  function refusedGridGeometry(error) {
+    return error?.code === 'ERR_SQLITE_ERROR' && error.message === gridAreaPermitRequired ? gridAreaManaged() : error;
+  }
+
   const gridAreaChanged = () => new RequestError(409, 'grid_area_changed', 'La zone ou un post-it a changé. Rechargez la sélection.');
-  const gridAreaManaged = () => new RequestError(409, 'grid_area_managed', 'Déplacez ou redimensionnez cet objet via sa zone en grille.');
 
   function gridAreaState(object) {
     return { x: object.x, y: object.y, w: object.w, h: object.h, text: object.text ?? '', noteIds: object.gridArea.noteIds };
@@ -2486,10 +2505,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const revision = session.revision + 1;
     const time = revisionTime();
     const objectId = operation.objectId ?? operation.object.id;
-    const write = () => writeSceneOperation(session.id, null, operation, revision, time, {
-      requireUnlocked: true, captureForRecovery, visitorStyleField, richTextEdit: textFormat !== undefined, noteFormatChanged,
-      visitorRichTextReset: textFormat !== undefined && operation.kind === 'update' && operation.patch.text === null,
-    });
+    const write = () => {
+      try {
+        writeSceneOperation(session.id, null, operation, revision, time, {
+          requireUnlocked: true, captureForRecovery, visitorStyleField, richTextEdit: textFormat !== undefined, noteFormatChanged,
+          visitorRichTextReset: textFormat !== undefined && operation.kind === 'update' && operation.patch.text === null,
+        });
+      } catch (error) { throw refusedGridGeometry(error); }
+    };
     if (textFormat === undefined && !operation.expectedFrameLayout) write();
     else boardRichText.withPermit(session.id, objectId, () => {
       write();
@@ -2538,7 +2561,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const object = readVisitorNoteTarget(boardId, objectId, generation, 'sticky');
     facilitatorLocks.requireMutable(boardId, objectId);
     const format = boardRichText.read(boardId, objectId, generation);
-    if (!isVisitorRemovableNote(object) || hasRichTextLinks(format) || clusterObjectsReferenced(boardId, [objectId])
+    if (!isVisitorRemovableNote(object) || managedByGrid(boardId, object) || hasRichTextLinks(format) || clusterObjectsReferenced(boardId, [objectId])
       || linkedStep.get(boardId, objectId, generation) || visitorComments.has(boardId, objectId, generation)) {
       throw visitorNoteRemovalUnavailable();
     }
@@ -2954,9 +2977,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     changeNote(board, userId, op) {
       const revision = board.revision + 1;
       const time = revisionTime();
-      writeOperation(board.id, userId, op, operationSignature(op), revision, time, { requireUnlocked: true });
-      statement.updateRevision.run(revision, time, board.id);
-      return [{ op, revision, userId }];
+      const { settled = [] } = writeWithGrids(board, userId, op, operationSignature(op), revision, time, { requireUnlocked: true }) ?? {};
+      statement.updateRevision.run(settled.at(-1)?.revision ?? revision, time, board.id);
+      return [{ op, revision, userId }, ...settled];
     },
   }) : undefined;
   const discoverySchedule = createOrganizationDiscoverySchedule(db, { transaction, now: discoveryScheduleNow });
@@ -4167,6 +4190,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
+  // Garder un contenu demande le droit de le copier, comme le presse-papiers : tout rôle, sauf si la classification réserve la copie.
+  function requireLibraryCopy(boardId, userId, principal) {
+    const board = requireBoardWithSso(boardId, userId, undefined, principal);
+    if (replicationRestricted(board)) {
+      throw new RequestError(403, 'board_replication_restricted', 'La classification réserve la copie de contenu au propriétaire du tableau.');
+    }
+    return { organizationId: board.organization_id ?? null };
+  }
+
   function requireReplication(board) {
     if (replicationRestricted(board)) {
       throw new RequestError(403, 'board_replication_restricted', 'La classification réserve l’accès aux fichiers au propriétaire du tableau.');
@@ -4968,6 +5000,34 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return Boolean(parent && !parent.deleted && JSON.parse(parent.payload).gridArea);
   }
 
+  // Range les grilles touchées par une écriture, à la suite de ses révisions et dans la même transaction.
+  function settleGridAreas(boardId, userId, changes, lastRevision, time, previousBoardRevision) {
+    let revision = lastRevision;
+    return gridAreaWrites.settle(boardId, changes, ({ objectId, patch }) => {
+      const op = { id: randomUUID(), kind: 'update', objectId, patch };
+      revision += 1;
+      writeOperation(boardId, userId, op, signature({ ...op, [gridSettledField]: true }), revision, time, { validatedFrameBatch: true, previousBoardRevision });
+      return { op, revision, userId };
+    });
+  }
+
+  // Une création ou une suppression dans une grille : l’opération et le rangement passent ensemble ou pas du tout.
+  function writeWithGrids(board, userId, operation, payload, revision, time, options) {
+    const grids = gridAreaWrites.observe(board.id, [operation]);
+    if (!grids) return writeOperation(board.id, userId, operation, payload, revision, time, options);
+    db.exec('SAVEPOINT grid_change');
+    try {
+      const changes = gridAreas.withPermits(board.id, grids.permits, () =>
+        writeOperation(board.id, userId, operation, payload, revision, time, { ...options, settledGrids: grids.grids }));
+      const settled = settleGridAreas(board.id, userId, grids, revision, time, board.revision);
+      db.exec('RELEASE grid_change');
+      return { ...changes, settled };
+    } catch (error) {
+      if (db.isTransaction) db.exec('ROLLBACK TO grid_change; RELEASE grid_change;');
+      throw error;
+    }
+  }
+
   function applyOperationWithinTransaction(board, userId, operation, scope) {
     const boardId = board.id;
     const { payload, previous } = operationEntry(boardId, userId, operation, scope);
@@ -4979,7 +5039,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     try {
       if (operation.expectedDiagramMove) checkDiagramMove(board, operation);
       if (operation.expectedFrameLayout?.pictogramColor) checkPictogramColor(board, operation);
-      const write = () => writeOperation(boardId, userId, operation, payload, revision, time);
+      const write = () => writeWithGrids(board, userId, operation, payload, revision, time);
       if (operation.boardTags) ({ written: changes, tags } = boardTags.write(boardId, operation.boardTags, write));
       else changes = write();
     }
@@ -4988,8 +5048,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       statement.rememberRejection.run(scope, 'op', operation.id, error.code);
       return { rejection: error };
     }
-    statement.updateRevision.run(revision, time, boardId);
-    return { duplicate: false, revision, ...(tags && { boardTags: tags }), ...(changes?.tableFields && { tableFields: changes.tableFields }),
+    statement.updateRevision.run(changes?.settled?.at(-1)?.revision ?? revision, time, boardId);
+    return { duplicate: false, revision, ...(changes?.settled?.length && { settled: changes.settled }), ...(tags && { boardTags: tags }), ...(changes?.tableFields && { tableFields: changes.tableFields }),
       ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
   }
 
@@ -5266,7 +5326,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       const currentFormat = boardRichText.read(board.id, objectId, current.created_revision);
       const format = formats.get(objectId) ?? null;
-      if (signature(object) !== signature(expected.objects[index]) || signature(currentFormat) !== signature(format)) throw richTextChanged();
+      const seen = expected.objects[index];
+      // Une grille a pu se ranger depuis : la place d’un post-it lui revient, son contenu seul est celui que l’auteur voyait.
+      const placed = !gridIds && managedByGrid(board.id, object) ? { ...seen, x: object.x, y: object.y } : seen;
+      if (signature(object) !== signature(placed) || signature(currentFormat) !== signature(format)) throw richTextChanged();
       if (workshopBatch) {
         requireWorkshopCopyBackground(board.id, object, current.created_revision);
         const revision = workshopBatch.firstRevision + index;
@@ -5332,7 +5395,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (gridIds) requireIndependentCopyGroups(boardId, operations.map(({ object }) => object));
     const cutFrames = gridIds && deletions ? new Map() : undefined;
     let deletionBatch;
-    operations.forEach(({ object }, index) => {
+    operations.forEach(({ object, gridPlace }, index) => {
       const current = statement.objectById.get(boardId, object.id);
       if (!deletions) {
         if (current?.deleted) throw objectReplaced();
@@ -5376,7 +5439,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (deletionBatch !== proof.id) throw objectReplaced();
       }
       const savedFormat = boardRichText.readDeleted(boardId, revision, cutoff);
-      if (signature(boardObjectInput(JSON.parse(saved.payload))) !== signature(object)
+      const { x, y } = object;
+      const removed = boardObjectInput({ ...JSON.parse(saved.payload), ...(gridPlace && { x, y }) });
+      if (signature(removed) !== signature(object)
         || signature(savedFormat) !== signature(formats.get(object.id) ?? null)) throw richTextChanged();
     });
     return cutFrames?.size ? { cutFrames, cutoff } : undefined;
@@ -5460,13 +5525,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (kind !== 'delete') continue;
       const row = statement.objectById.get(boardId, objectId);
       if (!row || row.deleted) continue;
-      const { type, locked } = JSON.parse(row.payload);
+      const object = JSON.parse(row.payload);
       present += 1;
-      if (type === 'frame') areas += 1;
+      if (object.type === 'frame' || whole && managedByGrid(boardId, object)) areas += 1;
       else if (!whole) throw invalid('Une action de zone ne peut supprimer que des zones.');
-      if (whole && locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+      if (whole && object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
     }
-    if (whole && present && !areas) throw invalid('Une action de zone doit supprimer une zone.');
+    if (whole && present && !areas) throw invalid('Une action de zone doit supprimer une zone ou un post-it d’une grille.');
     return movedGridAreas(boardId, operations);
   }
 
@@ -5613,6 +5678,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       fresh = true;
       const movedGrids = areaBatch && checkAreaBatch(boardId, operations);
       if (pasteChange) checkPasteChange(board, operations, pasteChange.observedRevision);
+      const gridChanges = gridIds ? undefined : gridAreaWrites.observe(boardId, operations);
       let cutRecovery;
       if (richCopy?.noteDrag) checkNoteDragSources(board, richCopy, formats);
       if (richCopy?.expected) checkRichCopyDelete(board, userId, richCopy, formats);
@@ -5678,7 +5744,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const write = () => writeOperation(boardId, userId, guarded, entries[index].payload, revision, time, {
           ...(target && { richTextEdit: true, noteFormatChanged: target.formatChanged }),
           requireUnlocked: true, validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
-          restoredFrameParents, captureForRecovery: !gridIds?.has(operation.objectId),
+          restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds?.has(operation.objectId),
           verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers,
         });
         const objectId = operation.object?.id ?? operation.objectId;
@@ -5700,7 +5766,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return revision;
       });
       // Restoring ordinary objects from the same undo also requires a permit so no item can be recovered separately.
-      const permittedIds = gridIds && (richCopy.deletions ? operations.map(({ object }) => object.id) : gridIds) || movedGrids;
+      const permittedIds = gridIds && (richCopy.deletions ? operations.map(({ object }) => object.id) : gridIds)
+        || gridChanges && new Set([...movedGrids || [], ...gridChanges.permits]) || movedGrids;
       const revisions = permittedIds ? gridAreas.withPermits(boardId, permittedIds, writeBatch) : writeBatch();
       const tags = operations[0].boardTags && boardTags.apply(boardId, operations[0].boardTags);
       if (richCopy?.expected && (richCopy.expected.requireRecovery || gridIds)) {
@@ -5713,9 +5780,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (missing) throw richCopyRecoveryUnavailable();
       }
       const compensationReceipt = applyReactionCompensation?.(operations[0].id);
-      statement.updateRevision.run(revisions.at(-1), time, boardId);
+      const settled = gridChanges ? settleGridAreas(boardId, userId, gridChanges, revisions.at(-1), time, board.revision) : [];
+      statement.updateRevision.run(settled.at(-1)?.revision ?? revisions.at(-1), time, boardId);
       db.exec('RELEASE arrangement');
-      return { duplicate: false, revisions, ...(tags && { boardTags: tags }), ...(reactionCompensation && { reactionCompensation: compensationReceipt }), ...(fieldChanges && { tableFields: fieldChanges }),
+      return { duplicate: false, revisions, ...(tags && { boardTags: tags }), ...(settled.length && { settled }),
+        ...(reactionCompensation && { reactionCompensation: compensationReceipt }), ...(fieldChanges && { tableFields: fieldChanges }),
         ...(notificationRecipients && { notificationRecipients }) };
     } catch (error) {
       const failure = richCopy && error?.code === 'ERR_SQLITE_ERROR' && error.message === richTextPermitRequired
@@ -5790,6 +5859,35 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
     spaceRoster: spaceGroupGrants.roster, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
   });
+  const scenePlacements = createScenePlacements({
+    db, sceneLimit: sceneExpansionLimit, transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
+    privateRound: boardId => privateWorkshop.isActive(boardId),
+    withGridPermits: (boardId, ids, write) => gridAreas.withPermits(boardId, ids, write),
+    requireBoard: (boardId, userId, principal) => requireBoardWithSso(boardId, userId, canEdit, principal),
+    requireWriteBoard(boardId, userId, scope, principal) {
+      requireCurrentSession(userId, principal.sessionHash, Date.now());
+      return requireWriteBoardWithSso(boardId, userId, scope, principal);
+    },
+    requireUnreferenced(boardId, targets, referenced) {
+      const objects = targets.map(({ object }) => object);
+      const objectIds = objects.map(({ id }) => id);
+      const ids = JSON.stringify(objectIds);
+      requireIndependentCopyGroups(boardId, objects, referenced);
+      if (gridCutProtectedMetadata.get({ boardId, targets: ids, protectReactions: 1 }) || clusterComment.get(boardId, ids)
+        || externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 1 })
+        || outlinedObject.get(boardId, ids) || voting.concerns(boardId, objectIds)
+        || targets.some(({ object, generation }) => linkedStep.get(boardId, object.id, generation)
+          || visitorComments.has(boardId, object.id, generation))) throw referenced();
+    },
+    tables: {
+      read: (boardId, { id, text }, generation) => ({ ...tableFields.read(boardId, id, generation, text), format: boardRichCells.read(boardId, id, generation) }),
+      write: (boardId, object, generation, { format, ...layout }) => writeTableCellSidecars(boardId, object, generation, layout, format),
+      remove(boardId, objectId, generation) {
+        boardRichCells.write(boardId, objectId, generation, null);
+        tableFields.write(boardId, objectId, generation, '', null);
+      },
+    },
+  });
 
   return {
     isDatabaseReady() {
@@ -5811,6 +5909,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.close();
     },
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
+    contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso, recordBoardEvent }),
+    scenePlacements,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {
@@ -7943,13 +8043,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (object.id !== saved.object_id) throw new Error('Deleted object preimage has an inconsistent id');
         if (object.frameParentId) {
           const parent = statement.objectById.get(boardId, object.frameParentId);
-          if (!parent || parent.deleted || parent.created_revision >= deletionRevision) delete object.frameParentId;
-          else {
+          const { gridArea, w } = parent ? JSON.parse(parent.payload) : {};
+          const remains = parent && !parent.deleted && parent.created_revision < deletionRevision;
+          let returns = remains && !(gridArea && (object.type !== 'sticky' || gridArea.noteIds.length >= gridAreaLimit));
+          if (returns) {
             try { frameHierarchy.assign(boardId, object, object.frameParentId); }
             catch (error) {
               if (!(error instanceof RequestError) || (!isFrameHierarchyRejection(error.code) && error.code !== 'object_locked')) throw error;
-              delete object.frameParentId;
+              returns = false;
             }
+          }
+          if (!returns) {
+            delete object.frameParentId;
+            // Une grille pleine ou verrouillée, ou une zone devenue une grille, garde sa place : l’objet revient à côté d’elle.
+            if (remains && gridArea) object.x += w + 24;
           }
         }
         if (object.prototypeTargetId && prototypeTarget(boardId, object.prototypeTargetId)?.type !== 'frame') delete object.prototypeTargetId;
@@ -7957,9 +8064,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const revision = board.revision + 1;
         const time = revisionTime();
         const textFormat = boardRichText.readDeleted(boardId, deletionRevision, cutoff);
+        const payload = signature({ ...op, restoredFromRevision: deletionRevision });
+        let settled;
         try {
           boardRichText.withPermit(boardId, object.id, () => {
-            writeOperation(boardId, userId, op, signature({ ...op, restoredFromRevision: deletionRevision }), revision, time, { verifiedRecovery: true });
+            ({ settled } = writeWithGrids(board, userId, op, payload, revision, time, { verifiedRecovery: true }) ?? {});
             boardRichText.write(boardId, object.id, revision, textFormat);
           });
         } catch (error) {
@@ -7968,8 +8077,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           throw error;
         }
-        statement.updateRevision.run(revision, time, boardId);
-        return { op, revision, userId, duplicate: false, ...(textFormat && { textFormat }) };
+        statement.updateRevision.run(settled?.at(-1)?.revision ?? revision, time, boardId);
+        return { op, revision, userId, duplicate: false, ...(settled?.length && { settled }), ...(textFormat && { textFormat }) };
       });
     },
     pruneDeletedObjects() {

@@ -19,6 +19,7 @@ import { richCopyBatchInput } from './board-rich-copy.mjs';
 import { noteDragBatchType } from './note-drag.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
+import { scenePlacementRuns } from './scene-placement.mjs';
 import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
 import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
 import { canComment, canEdit, maximumTableCopies } from './store.mjs';
@@ -79,6 +80,10 @@ function rejectUpgrade(socket, status, reason) {
 }
 
 export function publicOperation(operation) {
+  if (operation.gridPlace !== undefined) {
+    const { gridPlace, ...applied } = operation;
+    operation = applied;
+  }
   operation = withoutBoardTags(operation);
   if (operation.stickyClearReactionBatchHash !== undefined || operation.stickyClearReactionContentHash !== undefined) {
     const { stickyClearReactionBatchHash, stickyClearReactionContentHash, ...applied } = operation;
@@ -186,10 +191,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.canvasBounds && { canvasBounds: store.boardCanvasBounds.read(client.boardId) }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, connectorStepActions: true, pasteChanges: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, connectorStepActions: true, pasteChanges: true,
       stickyTagBatches: true,
       stickyAppearanceBatches: true,
       connectorAttachmentActions: true, diagramMoves: true, documentMerges: true,
+      contentLibrary: true,
       imageCropActions: true,
       ...(client.pictogramColorPrincipal && { pictogramColors: true }),
       ...(client.stickyLockBatches && { stickyLockBatches: true }),
@@ -947,9 +953,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
             const format = byId.get(entry.op.object?.id ?? entry.op.objectId);
             return format === undefined ? entry : { ...entry, textFormat: projectEditableLabelFormat(format, features) };
           });
-          payloads = grouped
-            ? [JSON.stringify({ type: 'ops', operations: entries })]
-            : entries.map(entry => JSON.stringify({ type: 'op', ...entry }));
+          // Encodé une fois pour tous : un contenu de plusieurs images ne se recopie pas pour chaque participant.
+          payloads = (grouped ? [{ type: 'ops', operations: entries }] : entries.map(entry => ({ type: 'op', ...entry })))
+            .map(message => Buffer.from(JSON.stringify(message)));
           byCapability.set(key, payloads);
         }
         for (const payload of payloads) send(client, payload);
@@ -1216,7 +1222,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     } else {
       result = store.applyOperationBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal);
     }
-    const { duplicate, revisions, tableFields, notificationRecipients } = result;
+    const { duplicate, revisions, tableFields, notificationRecipients, settled = [] } = result;
+    client.atomicOperations += settled.length;
     if (duplicate) {
       flushOperations(client.room);
       operations.forEach((op, index) => send(client, JSON.stringify({ type: 'ack', opId: op.id, revision: revisions[index] })));
@@ -1226,6 +1233,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         op: publicOperation(op), revision: revisions[index], userId,
         ...(tableFields?.[index] && { tableFields: tableFields[index] }),
       }));
+      // Le rangement d’une grille part dans le même message : chacun voit la grille déjà en ordre.
+      commits.push(...settled);
       if (richCopyKind === 'create' && richCopy.textFormats.length) broadcastRichBatch(client.room, commits, richCopy.textFormats);
       else if (stickyClearBatch) {
         broadcastRichBatch(client.room, commits, stickyClearBatch.items.map(({ objectId, textFormat }) =>
@@ -1254,6 +1263,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function publishSingleOperation(client, operation, result) {
+    client.atomicOperations += result.settled?.length ?? 0;
     broadcastBoardTags(client.room, result);
     if (result.duplicate) {
       flushOperations(client.room);
@@ -1281,8 +1291,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richCell = result.tableTextFormat === undefined ? undefined : {
         author: client, format: result.tableTextFormat, previousRevision: result.richCellPreviousRevision,
       };
-      commitOperation(client.room, { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
-        ...(result.tableFields && { tableFields: result.tableFields }) }, result.textFormat, result.shapeLabel, richCell);
+      const commit = { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id,
+        ...(result.tableFields && { tableFields: result.tableFields }) };
+      if (result.settled) broadcastOperationBatch(client.room, [commit, ...result.settled]);
+      else commitOperation(client.room, commit, result.textFormat, result.shapeLabel, richCell);
       publishNotifications(result.notificationRecipients, client.boardId);
     }
   }
@@ -1613,6 +1625,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         throw invalid('Style de liaison de carte mentale indisponible dans cette connexion.');
       }
       if (queueCanvasWrite(client, operation, scope, raw.length)) return;
+      // Retirer un post-it peut en déplacer 198 autres : la connexion attend quand ces écritures ont épuisé sa seconde.
+      if (operation.kind !== 'update' && client.atomicOperations >= areaOperationLimit) {
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+      }
       publishSingleOperation(client, operation,
         store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.ssoPrincipal));
     } catch (error) {
@@ -1981,6 +1997,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     publishWorkshopShapeBatch(boardId, operations, formats) {
       broadcastRichBatch(rooms.get(boardId), operations, formats);
+    },
+    publishScenePlacement(boardId, placed, boardTags) {
+      const room = rooms.get(boardId);
+      if (!room) return;
+      broadcastBoardTags(room, { boardTags });
+      for (const { commits, formats, tableTextFormat } of scenePlacementRuns(placed)) {
+        if (tableTextFormat) commitOperation(room, commits[0], undefined, false, { format: tableTextFormat });
+        else broadcastRichBatch(room, commits, formats);
+      }
     },
     publishOperations(boardId, operations) { broadcastOperationBatch(rooms.get(boardId), operations); },
     publishContributionOperations(boardId, operations) {
