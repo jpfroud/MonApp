@@ -30,7 +30,7 @@ function TagForm({ focus = false, draft, colors, longest = newTagLength, label, 
   label: string;
   submitLabel: string;
   disabled: boolean;
-  /** Demande en attente : le bouton garde le clavier, pour qu’Échap agisse encore dans le panneau. */
+  /** Demande en attente : rien ne se modifie plus, et le bouton garde le clavier pour qu’Échap agisse encore dans le panneau. */
   waiting?: boolean;
   change: (draft: TagDraft) => void;
   submit: () => void;
@@ -42,7 +42,8 @@ function TagForm({ focus = false, draft, colors, longest = newTagLength, label, 
   useEffect(() => { if (focusOnMount.current) field.current?.focus({ preventScroll: true }); }, []);
   const pick = (next: Partial<TagDraft>) => { change({ ...draft, ...next }); setPicking(undefined); field.current?.focus(); };
   const colorName = color && (gridColorName(color)?.toLocaleLowerCase('fr') ?? color);
-  return <div {...(picking && { 'data-panel-step': '' })} onKeyDown={event => {
+  // Safari ne donne pas le clavier au bouton cliqué : le formulaire le reçoit alors, pour qu’Échap y ferme d’abord sa palette.
+  return <div tabIndex={-1} {...(picking && { 'data-panel-step': '' })} onKeyDown={event => {
     if (event.key !== 'Escape' || !picking || event.defaultPrevented) return;
     event.preventDefault();
     event.stopPropagation();
@@ -51,7 +52,7 @@ function TagForm({ focus = false, draft, colors, longest = newTagLength, label, 
     <form className={colors ? 'tag-picker__form--colors' : undefined} onSubmit={event => { event.preventDefault(); submit(); }}>
       <button type="button" className="tag-picker__icon" aria-label={icon ? `Icône de l’étiquette : ${icon}` : 'Ajouter une icône'} title="Icône de l’étiquette"
         aria-expanded={picking === 'icon'} onClick={() => setPicking(open => open === 'icon' ? undefined : 'icon')}>{icon ?? <SmilePlus size={17} aria-hidden="true"/>}</button>
-      <input ref={field} data-autofocus type="text" aria-label={label} placeholder={label} autoComplete="off"
+      <input ref={field} data-autofocus type="text" aria-label={label} placeholder={label} autoComplete="off" readOnly={waiting}
         maxLength={Math.min(longest, stickyTagLength - (icon ? icon.length + 1 : 0))} value={text} onChange={event => change({ ...draft, text: event.currentTarget.value })}/>
       {colors && <button type="button" className="tag-picker__color" aria-label={`Couleur de l’étiquette : ${colorName ?? 'aucune'}`} title="Couleur de l’étiquette"
         aria-expanded={picking === 'color'} onClick={() => setPicking(open => open === 'color' ? undefined : 'color')}>
@@ -102,14 +103,12 @@ function TagEditor({ tag, removing, colors, close, save }: {
   const [waiting, setWaiting] = useState(false);
   const withdraw = useRef<() => void>(undefined);
   const next = tagOf(draft);
-  // Quitter l’éditeur retire la demande qui n’est pas encore partie.
-  const back = () => { withdraw.current?.(); close(); };
+  const back = () => { if (waiting) withdraw.current?.(); close(); };
   const ask = (next: BoardTag | null) => {
     if (waiting) return;
     setWaiting(true);
     withdraw.current = save({ tag, next, done: close, refused: () => setWaiting(false) });
   };
-  // Safari ne donne pas le clavier au bouton cliqué : l’éditeur le reçoit alors, pour qu’Échap y agisse encore.
   return <div className="tag-picker__editor" tabIndex={-1} data-panel-step="" aria-busy={waiting || undefined} onKeyDown={event => {
     if (event.key !== 'Escape' || event.defaultPrevented) return;
     event.preventDefault();
@@ -126,7 +125,7 @@ function TagEditor({ tag, removing, colors, close, save }: {
       </div>
     </div> : <>
       <TagForm focus draft={draft} colors={colors} longest={Math.max(newTagLength, splitIcon(tag.label).text.length)} label="Nom de l’étiquette" submitLabel="Enregistrer"
-        disabled={!next} waiting={waiting} change={setDraft}
+        disabled={!next} waiting={waiting} change={draft => { if (!waiting) setDraft(draft); }}
         submit={() => { if (next?.label === tag.label && next.color === tag.color) back(); else if (next) ask(next); }}/>
       <p className="tag-picker__hint">Le changement s’applique à tous les post-it du tableau.</p>
     </>}
@@ -146,18 +145,20 @@ export type TagPickerProps = {
   /** Un enregistrement de la sélection est en cours. */
   pending: boolean;
   error?: string;
-  /** Étiquettes dont la demande a trop attendu. */
+  /** Étiquettes dont la demande n’a pas pu partir. */
   dropped: readonly string[];
-  /** Observe la sélection à l’ouverture : une modification concurrente sera refusée plutôt qu’écrasée. */
+  /** L’éditeur a été quitté alors que sa demande était déjà partie. */
+  sent: boolean;
+  /** Retient la sélection et la connexion de l’ouverture : une demande n’en vise pas d’autres. */
   open: () => void;
   /** Pose ou retire une étiquette ; `refused` : la demande a été refusée ou abandonnée. */
   apply: (tag: BoardTag, remove: boolean, refused?: () => void) => void;
-  /** Rend de quoi retirer la demande tant qu’elle n’est pas partie. */
+  /** Rend de quoi renoncer à la demande : retirée si elle attend encore, signalée par `sent` sinon. */
   save: (change: TagChange) => () => void;
 };
 
 /** Étiquettes d’un ou de plusieurs post-it : chercher, créer, appliquer et retirer dans une même liste. */
-export default function TagPicker({ notes, tags, objects, limit, pending, error, dropped, open, apply, save }: TagPickerProps) {
+export default function TagPicker({ notes, tags, objects, limit, pending, error, dropped, sent, open, apply, save }: TagPickerProps) {
   const [draft, setDraft] = useState<TagDraft>({ text: '' });
   const [menu, setMenu] = useState<string>();
   const [managed, setManaged] = useState<{ tag: BoardTag; removing: boolean }>();
@@ -248,6 +249,7 @@ export default function TagPicker({ notes, tags, objects, limit, pending, error,
       && <p className="tag-picker__hint">{several ? 'Un post-it' : 'Ce post-it'} a déjà {limit} étiquettes, le maximum.</p>}
     {boardFull && <p className="tag-picker__hint">Le tableau a déjà {boardTagLimit} étiquettes, le maximum. Supprimez-en une pour en créer une autre.</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
+    {sent && <p className="tag-picker__hint" role="status">Le changement était déjà envoyé. Le bouton Annuler du tableau le défait.</p>}
     {dropped.length > 0 && <p className="form-error" role="alert">Non enregistré : {dropped.join(', ')}. Réessayez.</p>}
   </section>;
 }
