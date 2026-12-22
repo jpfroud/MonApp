@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { useEffect } from 'react';
 import type { VisitorCommentDraft } from '../VisitorNoteComments';
 import type { VisitorEditing } from './use-visitor-edits';
 import type { VisitorVisit } from './use-visitor-visit';
@@ -12,15 +12,20 @@ export default function VisitorMessages({ visit, editing, commentDraft, clearCom
   /** Le tableau est affiché : hors de lui, l’entrée montre déjà l’échec. */
   open: boolean;
 }) {
-  const { notice, drafts } = editing;
+  const { notice, drafts, dismissNotice } = editing;
   const comment = commentDraft?.text.trim() ? commentDraft.text : undefined;
   const message = open ? notice?.text || visit.failure : undefined;
+  // Un message sans suite s’efface comme celui des membres ; une reprise en attente et un brouillon restent.
+  useEffect(() => {
+    if (!notice || notice.retry) return;
+    const timer = window.setTimeout(dismissNotice, 4600);
+    return () => window.clearTimeout(timer);
+  }, [dismissNotice, notice]);
   if (!message && !drafts.length && comment === undefined) return null;
   return <div className="visitor-messages" data-open={open || undefined} data-block-canvas-shortcuts>
     {message && <div className="visitor-message">
       <p role="alert">{message}</p>
-      {notice?.retry ? <button type="button" className="button button-secondary" disabled={!visit.connection?.writable} onClick={editing.retry}>Réessayer l’enregistrement</button>
-        : notice && <button type="button" className="icon-button" aria-label="Fermer le message" onClick={editing.dismissNotice}><X size={15} aria-hidden="true"/></button>}
+      {notice?.retry && <button type="button" className="button button-secondary" disabled={!visit.connection?.writable} onClick={editing.retry}>Réessayer l’enregistrement</button>}
     </div>}
     {drafts.length > 0 && <div className="visitor-draft">
       {drafts.map((draft, index) => <label key={index}>Texte non enregistré

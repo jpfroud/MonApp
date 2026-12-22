@@ -110,6 +110,9 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
   return { origin, hooks, loseNextReply, holdNextWrite, owner, headers, boardId, boardPath, open, close, scene, savedLabel, link, revoke, watchWrites };
 }
 
+/** Un téléphone tactile : la page des invités y reprend les barres compactes des membres. */
+export const phoneContext = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+
 /** Entre sur le tableau comme le ferait une personne : l’adresse, puis le bouton. */
 export async function enterVisit(page, address, { name } = {}) {
   await page.goto(address);

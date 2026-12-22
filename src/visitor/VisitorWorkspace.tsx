@@ -1,6 +1,7 @@
 import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, DoorOpen, Ellipsis, Expand, Frame, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
   Pencil, Redo2, Scissors, StickyNote, Trash2, Type, Undo2, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { isWorkshopShapeTool } from '../../server/workshop-tools.mjs';
 import { acceptsVote } from '../../server/voting-objects.mjs';
 import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from '../BoardContextMenu';
@@ -89,6 +90,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const [labelRequest, setLabelRequest] = useState<{ object: BoardObject }>();
   const [grid, setGrid] = useState(() => readGridPreferences(''));
   const [minimap, setMinimap] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const focusTrigger = useRef<HTMLButtonElement>(null);
   const [zoom, setZoom] = useState(1);
   const [menu, setMenu] = useState(false);
   const [barMenu, setBarMenu] = useState<{ id: 'help' | 'visitor' | 'more'; anchor: HTMLButtonElement }>();
@@ -357,6 +360,11 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     ...(contributes && { avatar: <VisitorAvatar identity={identity}/> }), actions: visitorActions };
   const status = !contributionLink ? undefined : connection ? 'live' : 'connecting';
   const paused = Boolean(connection && !connection.writable);
+  const focused = focusMode && !paused;
+  const leaveFocusMode = () => {
+    flushSync(() => setFocusMode(false));
+    focusTrigger.current?.focus({ preventScroll: true });
+  };
   const openBarMenu = (id: 'help' | 'visitor' | 'more') => (event: { currentTarget: HTMLButtonElement }) => {
     setMenu(false);
     setBarMenu(barMenu?.id === id ? undefined : { id, anchor: event.currentTarget });
@@ -367,7 +375,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       openContext({ clientX: left, clientY: top, point: viewCenter.current, objectId: selection[0].id, anchor: event.currentTarget }); }}><Ellipsis size={18} aria-hidden="true"/></button>;
   const armed = canEdit && !panel && !drawing && (shownTool === 'rect' ? shapeOptions[shape] : lens.get(shownTool));
 
-  return <div className={`board-app${drawing ? ' is-drawing' : ''}`} id="board-app" data-visitor>
+  return <div className={`board-app${drawing ? ' is-drawing' : ''}${focused ? ' is-canvas-only' : ''}`} id="board-app" data-visitor>
     <header className="board-header" ref={header}>
       <div className="board-bar board-identity">
         <button type="button" className="home-mark" data-tooltip="Mes tableaux" aria-label="Mes tableaux" onClick={() => window.location.assign('/')}><Mark/></button>
@@ -409,7 +417,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         }}>
         <Canvas objects={objects} background={background} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
           richTextLists={contributes} richTextShapeLabels={contributes} beginRichText={editing.beginRichText} submitRichText={editing.submitRichText}
-          onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts}
+          onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts} onExitCanvasOnly={focused ? leaveFocusMode : undefined}
           appendSticky={canEdit && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}
           tableCells={canEdit ? gestures.tableCells : undefined}
           selectedIds={selection.map(({ id }) => id)} peers={[]} canEdit={canEdit} tool={shownTool} shape={shape}
@@ -470,7 +478,17 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           {connection && connection.participants > 1 && <span className="presence-visitors">{connection.participants} visiteurs</span>}
         </PresenceBar>
         <NavigationBar percent={Math.round(zoom * 100)} fit={() => command('fit')} zoomIn={() => command('in')} zoomOut={() => command('out')}
-          setZoom={level => level === 100 ? command('reset') : command('zoom', { zoomScale: level / 100 })} minimap={{ shown: minimap, toggle: () => setMinimap(value => !value) }}/>
+          setZoom={level => level === 100 ? command('reset') : command('zoom', { zoomScale: level / 100 })} minimap={{ shown: minimap, toggle: () => setMinimap(value => !value) }}
+          focusMode={paused ? undefined : { active: focused, ref: focusTrigger, toggle: () => {
+            if (focused) { leaveFocusMode(); return; }
+            setMenu(false);
+            setBarMenu(undefined);
+            setPanel(null);
+            closeContext(false);
+            setFocusMode(true);
+            say('Mode concentration. Appuyez sur Échap pour retrouver les barres.');
+            focusCanvas();
+          } }}/>
       </div>
       {paused ? <PrivateNotice detail="Votre contribution reprend à la fin"/>
         : <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}

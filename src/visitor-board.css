@@ -36,21 +36,18 @@
 .presence-visitors { padding-inline: 4px 10px; color: #475a69; font-size: 12px; font-weight: 620; white-space: nowrap; }
 
 /* Sous les barres, au-dessus du tableau : le message ne masque ni les outils ni la barre d’objet. */
-.visitor-messages { display: grid; gap: 8px; }
+.visitor-messages { display: grid; justify-items: center; gap: 8px; }
 .visitor-messages[data-open] {
   position: fixed;
   z-index: 10;
   top: 72px;
   left: 50%;
   width: max-content;
-  max-width: min(460px, calc(100vw - 32px));
-  max-height: calc(100dvh - 160px);
-  overflow: auto;
+  max-width: min(560px, calc(100vw - 32px));
   translate: -50%;
 }
-.visitor-message { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 16px; border-radius: 10px; background: #1d2a35; box-shadow: 0 8px 26px #1a2b3833; color: #fff; }
-.visitor-message p { flex: 1 1 180px; margin: 0; color: inherit; font-size: 13px; }
-.visitor-message .icon-button { flex: none; color: inherit; }
-.visitor-draft { display: grid; justify-items: start; gap: 8px; width: 100%; padding: 12px 14px; border: 1px solid #dae6f1; border-radius: 10px; background: #fff; box-shadow: 0 8px 26px #1a2b3821; }
+.visitor-message { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 11px 16px; border-radius: 10px; background: #1d2a35; box-shadow: 0 12px 30px #1a283540; color: #fff; }
+.visitor-message p { margin: 0; color: inherit; font-size: 13px; font-weight: 600; line-height: 1.4; }
+.visitor-draft { display: grid; justify-items: start; gap: 8px; width: min(460px, 100%); max-height: calc(100dvh - 220px); padding: 12px 14px; overflow: auto; border: 1px solid #dae6f1; border-radius: 10px; background: #fff; box-shadow: 0 8px 26px #1a2b3821; }
 .visitor-draft label { display: grid; gap: 5px; width: 100%; color: #203d58; font-size: .88rem; font-weight: 650; }
 .visitor-draft textarea { width: 100%; padding: 7px 10px; border: 1px solid #dae6f1; border-radius: 8px; color: #203d58; font: inherit; font-weight: 400; resize: vertical; }
