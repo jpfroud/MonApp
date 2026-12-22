@@ -5,6 +5,8 @@ type Entry = { icon: LibraryIcon; name: string; rank: number };
 
 // Poids d’un mot selon l’endroit où il se trouve.
 const weights = { label: 10, synonym: 7, id: 4, family: 3, category: 2 };
+/** Au-delà, c’est un texte collé : chaque mot de plus reparcourt tout l’index. */
+const longest = 12;
 const small = new Set(('a à au aux avec d dans de des du en entre et l la le les ou par pour que qui sans se sur un une vers '
   + 'ce ces cette leur leurs ma mes mon nos notre sa ses ta tes ton vos votre').split(' '));
 
@@ -72,7 +74,7 @@ export const prepareSearch = () => { index ??= buildIndex(); };
 export function searchIcons(query: string): { icons: readonly LibraryIcon[]; near: boolean } {
   const words = index ??= buildIndex();
   const useful = wordsOf(query.normalize('NFC'));
-  const terms = new Set(useful.length ? useful : plain(query).split(' ').filter(Boolean));
+  const terms = new Set((useful.length ? useful : plain(query).split(' ').filter(Boolean)).slice(0, longest));
   const phrase = plain([...terms].join(' '));
   const found = new Map<Entry, { terms: number; score: number }>();
   for (const typed of terms) {

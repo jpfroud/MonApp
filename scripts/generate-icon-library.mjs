@@ -8,6 +8,7 @@ import { gunzipSync } from 'node:zlib';
 import { icons as lucide } from 'lucide-react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { iconPaths as published } from '../server/icons/library.mjs';
 import { encodeIcon, maxIconLength } from '../server/icons/png.mjs';
 import { commonIcons, iconCategories } from '../src/icon-library/catalog.ts';
 
@@ -213,6 +214,7 @@ const tablerInfo = JSON.parse(unpack(archive, 'package/icons.json'));
 const output = new URL('../server/icons/', import.meta.url);
 const shards = [{ id: 'courantes', icons: commonIcons },
   ...iconCategories.map(({ id, icons }) => ({ id, icons: icons.filter(icon => !commonIcons.includes(icon)) }))];
+const kept = [];
 let total = 0;
 for (const { id: shard, icons } of shards) {
   const lines = icons.map(({ id }) => {
@@ -220,7 +222,10 @@ for (const { id: shard, icons } of shards) {
     if (name && (!Object.hasOwn(tabler, name) || tablerInfo[name]?.category === 'Brand')) throw new Error('Icône Tabler inconnue ou de marque : ' + id);
     const percent = Number(/^percentage-([1-9]\d+)$/u.exec(name ?? '')?.[1]);
     const nodes = percent ? filledCircle(percent) : name ? tabler[name] : lucideNodes(id);
-    const path = compact(nodes.flatMap(([tag, attributes]) => commands(shape(tag, attributes))));
+    const drawn = compact(nodes.flatMap(([tag, attributes]) => commands(shape(tag, attributes))));
+    // Une icône déjà écrite garde son tracé : le serveur compare au pixel près celles que des tableaux contiennent.
+    const path = published.get(id) ?? drawn;
+    if (path !== drawn) kept.push(id);
     if (!/^M[-\d. mlhvcsz]+$/iu.test(path) || encodeIcon(id, path, '#000000').length > maxIconLength) throw new Error('Tracé inattendu : ' + id);
     return `  ${JSON.stringify(id)}: ${JSON.stringify(path)},`;
   });
@@ -246,4 +251,4 @@ export const iconPaths = new Map([
 ${ids.map(id => `  ${id},`).join('\n')}
 ].flatMap(Object.entries));
 `);
-console.log(total + ' icônes écrites.');
+console.log(total + ' icônes écrites.' + (kept.length ? ' Redessinées par leur jeu, gardées telles quelles : ' + kept.join(', ') : ''));

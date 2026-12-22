@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
 
+/** Durée de l’appui qui prend une icône en main, et glissement toléré avant d’y voir un balayage. */
+const holdDelay = 350, slop = 10;
 type Press = { x: number; y: number; timer: number; held: boolean };
 type ButtonPointer = PointerEvent<HTMLButtonElement>;
 
@@ -13,7 +15,14 @@ export function useIconDrag<T>(list: RefObject<HTMLElement | null>, place: Place
   const press = useRef<Press>(undefined);
   const [held, setHeld] = useState<T>();
 
-  useEffect(() => () => clearTimeout(press.current?.timer), []);
+  useEffect(() => {
+    // Un second doigt annule le geste commun : l’icône n’est plus en main. Au premier contact, il n’y a encore rien à lâcher.
+    window.addEventListener('pointerdown', release, true);
+    return () => {
+      window.removeEventListener('pointerdown', release, true);
+      clearTimeout(press.current?.timer);
+    };
+  }, []);
   useEffect(() => {
     // React écoute « touchmove » sans pouvoir le retenir. Icône en main, la liste ne doit plus défiler.
     const element = list.current;
@@ -40,18 +49,18 @@ export function useIconDrag<T>(list: RefObject<HTMLElement | null>, place: Place
       ...shared,
       onPointerDown(event: ButtonPointer) {
         shared.onPointerDown(event);
-        if (event.pointerType !== 'touch' || !event.isPrimary) return;
-        release();
-        const started: Press = { x: event.clientX, y: event.clientY, held: false, timer: window.setTimeout(() => {
+        if (event.pointerType === 'mouse' || event.button !== 0 || !event.isPrimary) return;
+        // Un stylet tient l’icône dès le contact : la liste ne défile pas dessous.
+        const started: Press = { x: event.clientX, y: event.clientY, held: event.pointerType === 'pen', timer: window.setTimeout(() => {
           started.held = true;
           setHeld(choice);
-        }, 350) };
+        }, holdDelay) };
         press.current = started;
       },
       onPointerMove(event: ButtonPointer) {
         const touch = press.current;
         if (!touch || touch.held) shared.onPointerMove(event);
-        else if (Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > 10) abandon();
+        else if (Math.hypot(event.clientX - touch.x, event.clientY - touch.y) > slop) abandon();
       },
       onPointerUp(event: ButtonPointer) {
         const touch = press.current;

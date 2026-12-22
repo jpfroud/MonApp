@@ -33,7 +33,7 @@ async function show(page) {
   await expect(search(page)).toBeVisible();
   // Le panneau s’ouvre sans quitter la sélection : le focus va au champ quand on le demande.
   await search(page).focus();
-  await expect(button(palette(page), 'Ampoule')).toBeVisible();
+  await expect(button(palette(page), 'Ampoule')).toBeEnabled();
 }
 async function drag(page, label, drop) {
   const box = await button(palette(page), label).boundingBox();

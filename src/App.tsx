@@ -32,7 +32,7 @@ import BoardToolbar, { type BoardTool } from './board-shell/BoardToolbar';
 import DrawBar from './board-shell/DrawBar';
 import { emojiImage } from './board-shell/emojis';
 import IconsPanel, { PictogramColors, type PictogramChoice } from './board-shell/IconsPanel';
-import { pictogramPrefix } from '../server/icons/color.mjs';
+import { namesItsIcon, pictogramPrefix } from '../server/icons/color.mjs';
 import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
 import NavigationBar from './board-shell/NavigationBar';
 import ActionsPanel, { type PanelAction } from './board-shell/PanelActions';
@@ -5758,9 +5758,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             state.pictogramColors = data.pictogramColors === true;
             state.iconLibrary = data.iconLibrary === true;
             state.pictogramSeries.clear();
-            if (!state.pictogramColors) {
-              setUndoHistory(entries => entries.filter(entry => !entry.pictogramSeries));
-              setRedoHistory(entries => entries.filter(entry => !entry.pictogramSeries));
+            if (!state.pictogramColors || !state.iconLibrary) {
+              // Un serveur plus ancien ne recolore que les 81 premières icônes, ou aucune.
+              const supported = ({ pictogramSeries, undo: [step] }: HistoryEntry) => !pictogramSeries
+                || data.pictogramColors === true && step.kind === 'update' && !namesItsIcon(step.patch.url ?? '');
+              setUndoHistory(entries => entries.filter(supported));
+              setRedoHistory(entries => entries.filter(supported));
             }
             state.layerStepBatches = data.layerStepBatches === true;
             state.tableIndependentCopies = data.tableIndependentCopies === true;
@@ -17492,7 +17495,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         setPlacingNote(null);
         setTool('select');
         toolPanelTrigger.current = null;
-        focusToolPanel.current = true;
+        focusToolPanel.current = toolPanelsAvailable && toolPanel !== 'icons';
         setToolPanel('icons');
       } }] : []),
       ...(canEdit && workshopImagesAllowed ? [{ icon: 'rectangle' as const, label: 'Importer une image', action: () => chooseLocalImage() }] : []),

@@ -1,6 +1,6 @@
 # Chercher, déposer et colorer des pictogrammes
 
-> Le [lot 21](../018-experience-mural/lots/21-icones.md) a remplacé la liste de 81 icônes (PI1) par une bibliothèque classée par catégories. PI2 à PI5 restent vrais.
+> Le [lot 21](../018-experience-mural/lots/21-icones.md) a remplacé la liste de 81 icônes (PI1) par une bibliothèque classée par catégories. PI2 à PI5 restent vrais. Le plan d’intégration est celui d’origine : la bibliothèque se charge maintenant à l’ouverture du panneau, jamais à la sélection d’une image.
 
 ## Parcours et critères
 

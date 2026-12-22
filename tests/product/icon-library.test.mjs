@@ -129,7 +129,8 @@ test('le serveur refuse un identifiant inconnu, un dessin retouché et tout ce q
     'des octets après la fin': url.slice(0, -4) + Buffer.concat([Buffer.from(url.slice(-4), 'base64'), Buffer.from('suite')]).toString('base64'),
     'une écriture non canonique': url.replace(/=*$/u, '') + '====',
     'une image coupée': url.slice(0, drawingOffset + 60),
-    'une image trop longue': change('tEXt', Buffer.from('Icon\0rocket' + 'a'.repeat(6000))),
+    'les bons pixels, trop longs': change('IDAT', deflateSync(rows, { level: 0 })),
+    'un identifiant trop long': change('tEXt', Buffer.from('Icon\0rocket' + 'a'.repeat(6000))),
     'un SVG': 'data:image/svg+xml;base64,PHN2Zy8+',
     'le tracé seul': iconPaths.get('rocket'),
   };
@@ -194,6 +195,11 @@ test('sans icône pour tous les mots, la recherche propose les plus proches ; sa
   assert.equal(near, true);
   assert.deepEqual(close, searchIcons('réunion').icons);
   for (const query of ['xyzw', '架空', '???', '-']) assert.deepEqual(searchIcons(query).icons, [], query);
+});
+
+test('un texte collé dans la recherche compte pour ses douze premiers mots', () => {
+  const pasted = ['fusée', ...Array.from({ length: 5_000 }, (_, index) => 'motinconnu' + index), 'voiture'].join(' ');
+  assert.deepEqual(searchIcons(pasted), { icons: searchIcons('fusée').icons, near: true });
 });
 
 test('les mots d’atelier les plus courants trouvent une icône', () => {

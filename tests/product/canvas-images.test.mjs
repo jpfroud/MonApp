@@ -47,6 +47,13 @@ test('les images qui ont quitté l’écran libèrent la mémoire, celles d’un
   draw(visited, urls(0, 17));
   assert.equal(loads.length, 17);
 
+  // Une image toujours à l’écran n’empêche pas les autres de partir.
+  const kept = createCanvasImages();
+  for (let view = 0; view < 5; view++) draw(kept, ['image-fond', ...urls(view * 40, 40)]);
+  loads = [];
+  draw(kept, urls(0, 1));
+  assert.equal(loads.length, 1);
+
   const small = createCanvasImages();
   draw(small, urls(0, 20));
   for (let turn = 0; turn < 5; turn++) draw(small, urls(100, 20));

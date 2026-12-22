@@ -62,6 +62,7 @@ export default function IconBrowser({ query, entered, settle, color, place, surf
   const shards = ['courantes', ...(shown ? new Set(shown.map(icon => icon.category)) : open)].join(' ');
   useEffect(() => {
     // Pendant la frappe, on attend un instant : « voiture » ne charge pas ce que « vo » aurait trouvé.
+    // Entrée n’attend pas, et redemande ce qui n’a pas pu être chargé.
     let active = true;
     const timer = setTimeout(async () => {
       const results = await Promise.allSettled(shards.split(' ').map(loadPaths));
@@ -69,12 +70,12 @@ export default function IconBrowser({ query, entered, settle, color, place, surf
       const failed = results.some(result => result.status === 'rejected');
       setIncomplete(failed);
       if (failed) settle();
-    }, query ? 120 : 0);
+    }, query && !entered ? 120 : 0);
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [query, shards]);
+  }, [query, shards, entered]);
   useLayoutEffect(() => { body.current!.scrollTop = 0; }, [query]);
   useEffect(() => {
     const timer = setTimeout(prepareSearch, 300);

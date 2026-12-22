@@ -1,5 +1,7 @@
 # Changer la couleur d’un pictogramme
 
+> Depuis le [lot 21](../018-experience-mural/lots/21-icones.md), ces critères valent aussi pour les icônes de la bibliothèque. Le serveur redessine celles-là pour comparer leurs pixels ; il compare les masques des 81 premières seulement.
+
 Complément du [tableau collaboratif](spec.md) et du [contrat de recadrage](contracts/image-crop.md). Le catalogue de l’éditeur reconnaît les pictogrammes locaux et fournit les variantes de couleur. Le service traite ces variantes comme des images intégrées. Il ne garantit pas la provenance des pixels du catalogue.
 
 ## Critères d’acceptation
