@@ -146,6 +146,7 @@ test('a comment sent again after a lost answer is written, announced and notifie
   assert.deepEqual([first.status, again.status, again.data], [201, 200, first.data]);
   const root = first.data.comment;
   assert.equal(JSON.stringify(root).includes(requestId), false);
+  assert.match(root.id, /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
 
   // Un identifiant ne vaut que pour la personne et le texte qui l’ont porté.
   assert.notEqual((await f.post(f.commenter, 'Une seule fois', sent)).data.comment.id, root.id);

@@ -8046,7 +8046,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
         } else if (requestId) {
           // Un envoi dont la réponse s’est perdue revient avec le même identifiant : son commentaire est déjà écrit.
-          id = 'comment-' + createHash('sha256').update(JSON.stringify([boardId, userId, requestId])).digest('hex').slice(0, 32);
+          id = createHash('sha256').update(JSON.stringify([boardId, userId, requestId])).digest('hex')
+            .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/u, '$1-$2-$3-$4-$5');
           const previous = statement.commentById.get(id, boardId);
           if (previous) {
             if (previous.parent_id !== parentId || previous.comment_version === 0 && previous.body !== text) {
