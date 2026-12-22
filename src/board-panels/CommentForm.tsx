@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import CommentMentionField from '../CommentMentionField';
 import type { Member } from '../model';
-import type { CommentDraft } from './comment-drafts';
+import { unconfirmed, type CommentDraft } from './comment-drafts';
 import type { BoardComments } from './use-board-comments';
 
 const nothing: CommentDraft = { text: '', mentions: [] };
@@ -27,6 +27,9 @@ export default function CommentForm({ name, comments, label, placeholder, member
   const [error, setError] = useState('');
   const form = useRef<HTMLFormElement>(null);
   const field = () => form.current?.querySelector('textarea');
+  const problem = error || (!sent && draft.attempt?.text === text.trim() ? unconfirmed : '');
+
+  useEffect(() => drafts.resume(name), [drafts, name]);
 
   useEffect(() => {
     const element = focus && field();
@@ -36,7 +39,10 @@ export default function CommentForm({ name, comments, label, placeholder, member
     element.setSelectionRange(element.value.length, element.value.length);
   }, [focus]);
 
-  const change = (next: Pick<CommentDraft, 'text' | 'mentions'>) => drafts.set(name, { ...draft, ...next });
+  function change(next: Pick<CommentDraft, 'text' | 'mentions'>) {
+    drafts.set(name, { ...draft, ...next });
+    setError('');
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -55,9 +61,9 @@ export default function CommentForm({ name, comments, label, placeholder, member
       const { activeElement } = document;
       if (activeElement === document.body || form.current?.contains(activeElement)) field()?.focus({ preventScroll: true });
     } catch (failure) {
-      const problem = failure instanceof Error ? failure.message : 'Le commentaire n’a pas pu être envoyé.';
-      if (form.current) setError(problem);
-      else notify(`${problem} Le texte est gardé en brouillon.`);
+      const reason = failure instanceof Error ? failure.message : 'Le commentaire n’a pas pu être envoyé.';
+      if (form.current && drafts.get(name)?.text === text) setError(reason);
+      else notify(`${reason} Le texte est gardé en brouillon.`);
     } finally { setSent(undefined); }
   }
 
@@ -76,6 +82,6 @@ export default function CommentForm({ name, comments, label, placeholder, member
       {hint && <span>{hint}</span>}
       <button className="button button-primary" disabled={!text.trim() || Boolean(sent)}>Envoyer</button>
     </div>
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {problem && <p className="form-error" role="alert">{problem}</p>}
   </form>;
 }

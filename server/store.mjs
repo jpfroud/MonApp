@@ -8119,7 +8119,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             .replace(/^(.{8})(.{4})(.{4})(.{4})(.{12}).*$/u, '$1-$2-$3-$4-$5');
           const previous = statement.commentById.get(id, boardId);
           if (previous) {
-            if (previous.parent_id !== parentId || previous.comment_version === 0 && previous.body !== text) {
+            if (previous.parent_id !== parentId || !previous.edited_at && !previous.deleted_at && previous.body !== text) {
               throw new RequestError(409, 'comment_request_reused', 'Cet envoi porte déjà un autre commentaire.');
             }
             return { comment: commentSummary(previous), duplicate: true };

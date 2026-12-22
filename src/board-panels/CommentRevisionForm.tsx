@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { Comment } from '../model';
-import { refusal } from './comment-drafts';
+import { heldRevision, refusal } from './comment-drafts';
 import type { BoardComments } from './use-board-comments';
 
 /** Modification ou suppression de son propre message, à la place de son texte. */
@@ -17,6 +17,7 @@ export default function CommentRevisionForm({ comment, mode, comments: { drafts,
   const [original, setOriginal] = useState(kept?.original ?? comment.text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const form = useRef<HTMLFormElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const pending = useRef<AbortController | null>(null);
@@ -24,6 +25,7 @@ export default function CommentRevisionForm({ comment, mode, comments: { drafts,
   // Un fil déplacé, ou dont l’objet disparaît, change de version : seul un autre texte demande une relecture.
   const changed = comment.text !== original && !saved;
   const unsaved = mode === 'edit' && text !== original && !saved;
+  const problem = useId();
   const path = `/boards/${encodeURIComponent(comment.boardId)}/comments/${encodeURIComponent(comment.id)}`;
 
   useLayoutEffect(() => {
@@ -38,6 +40,18 @@ export default function CommentRevisionForm({ comment, mode, comments: { drafts,
       pending.current?.abort();
       if (mode === 'edit' && drafts.get(name)) notify('Modification gardée en brouillon : elle revient avec « Modifier ».');
     };
+  }, []);
+
+  useEffect(() => {
+    const element = form.current;
+    function hold() {
+      setError('Enregistrez ou annulez d’abord votre modification.');
+      element?.scrollIntoView({ block: 'nearest' });
+      // Au doigt, le champ ouvrirait le clavier de l’écran.
+      if (!window.matchMedia('(pointer: coarse)').matches) field.current?.focus({ preventScroll: true });
+    }
+    element?.addEventListener(heldRevision, hold);
+    return () => element?.removeEventListener(heldRevision, hold);
   }, []);
 
   function leave() {
@@ -86,14 +100,15 @@ export default function CommentRevisionForm({ comment, mode, comments: { drafts,
     }
   }
 
-  return <form className="comment-revision-form" data-unsaved={unsaved || undefined} onSubmit={commit} onKeyDown={keyDown}>
+  return <form ref={form} className="comment-revision-form" data-unsaved={unsaved && !busy || undefined} onSubmit={commit} onKeyDown={keyDown}>
     {mode === 'edit' && changed && <p>{comment.text}</p>}
     {mode === 'edit'
-      ? <label>Modifier le commentaire<textarea ref={field} value={text} maxLength={4000} required disabled={busy} enterKeyHint="send" onChange={event => setText(event.currentTarget.value)}/></label>
+      ? <label>Modifier le commentaire<textarea ref={field} value={text} maxLength={4000} required disabled={busy} enterKeyHint="send" aria-describedby={error ? problem : undefined}
+        onChange={event => { setText(event.currentTarget.value); setError(''); }}/></label>
       : <p>Supprimer ce commentaire ?</p>}
     {changed && <p className="form-error" role="status">Ce commentaire a changé. Relisez le texte actuel. <button className="text-button" type="button" disabled={busy}
       onClick={() => { setOriginal(comment.text); setError(''); }}>Reprendre après relecture</button></p>}
-    {error && <p className="form-error" role="alert">{error}</p>}
+    {error && <p id={problem} className="form-error" role="alert">{error}</p>}
     <div className="button-row">
       <button ref={cancel} className="button button-secondary" type="button" disabled={busy} onClick={leave}>Annuler</button>
       <button className={`button ${mode === 'delete' ? 'button-danger' : 'button-primary'}`} type="submit" disabled={busy || changed || mode === 'edit' && !text.trim()}>

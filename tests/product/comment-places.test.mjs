@@ -156,6 +156,18 @@ test('a comment sent again after a lost answer is written, announced and notifie
   assert.equal((await f.post(f.viewer, 'Une seule fois', sent)).status, 403);
   for (const invalid of ['', 'avec espace', 12, {}]) assert.equal((await f.post(f.author, 'Refusé', { requestId: invalid })).status, 400);
 
+  const twin = { parentId: root.id, requestId: randomUUID() };
+  const twins = await Promise.all([1, 2].map(() => f.post(f.editor, 'En même temps', twin)));
+  assert.deepEqual(twins.map(({ status }) => status).sort(), [200, 201]);
+  assert.deepEqual(twins[0].data, twins[1].data);
+
+  // Résolu, un commentaire garde son texte : un autre texte reste refusé.
+  const plain = { requestId: randomUUID() };
+  const { comment } = (await f.post(f.editor, 'À voir', plain)).data;
+  assert.equal((await f.change(f.editor, comment.id, { resolved: true })).status, 200);
+  assert.equal((await f.post(f.editor, 'À revoir', plain)).status, 409);
+  assert.equal((await f.post(f.editor, 'À voir', plain)).data.comment.resolved, true);
+
   // Le même envoi rend le commentaire tel qu’il est devenu, même si son objet ou son texte n’est plus là.
   const reply = { parentId: root.id, requestId: randomUUID() };
   assert.equal((await f.post(f.owner, 'Entendu', reply)).status, 201);
@@ -172,7 +184,7 @@ test('a comment sent again after a lost answer is written, announced and notifie
   await live.next(({ comment }) => comment?.text === 'Repère de fin');
   assert.deepEqual(announced.filter(text => text === 'Entendu'), ['Entendu', 'Entendu']);
   assert.equal(announced.filter(text => text === 'Une seule fois').length, 3);
-  assert.equal(f.stored().size, 4);
+  assert.equal(f.stored().size, 6);
   const inbox = (await f.call(f.owner, '/api/notifications')).data.notifications;
   assert.equal(inbox.filter(({ commentId }) => commentId === root.id).length, 1);
 });
@@ -324,9 +336,9 @@ test('the previous binary lists a thread placed at a point and answers it', with
   assert.equal(Object.hasOwn(snapshot, 'commentPlaces'), false);
   const [listed] = snapshot.comments;
   assert.deepEqual([listed.id, listed.text, listed.objectId], [root.id, root.text, 'canvas-point_-120_340']);
-  // L’ancienne page renvoie la place telle qu’elle l’a lue.
+  // L’ancienne page renvoie la place telle qu’elle l’a lue ; l’ancien serveur ignore l’identifiant d’envoi.
   const answers = await Promise.all([listed.objectId, null].map((objectId, index) =>
-    f.post(f.owner, `Réponse de l’ancienne version ${index}`, { parentId: root.id, objectId })));
+    f.post(f.owner, `Réponse de l’ancienne version ${index}`, { parentId: root.id, objectId, requestId: randomUUID() })));
   assert.deepEqual(answers.map(({ status }) => status), [201, 201]);
   assert.equal((await f.change(f.author, root.id, { resolved: true })).status, 200);
   assert.equal((await f.change(f.author, root.id, { resolved: false })).status, 200);

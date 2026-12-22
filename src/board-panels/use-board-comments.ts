@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiRequest, CanvasCommentPin, Comment, CommentPlace, Point } from '../model';
-import { createCommentDrafts, refusal, type CommentDraft } from './comment-drafts';
+import { holdsRevision, refusal, unconfirmed, type CommentDraft, type CommentDrafts } from './comment-drafts';
 import { commentPlace, commentThreads, memberColor, neighbourThread, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
 import { useCommentFollows } from './use-comment-follows';
 
@@ -23,6 +23,7 @@ export interface BoardCommentsOptions {
   boardId: string;
   user: { id: string; name: string };
   comments: readonly Comment[];
+  drafts: CommentDrafts;
   /** Commentaire désigné par un lien : il reste lisible même supprimé. */
   linkedId?: string;
   /** Objets repliés d’une carte mentale. */
@@ -62,7 +63,7 @@ export interface BoardCommentsOptions {
 }
 
 /** État et commandes des commentaires, partagés par les pastilles, la carte et le volet. */
-export function useBoardComments({ boardId, user, comments, linkedId, hiddenObjects, onCanvas, covered, live, places, privateRound, canComment, canEdit, selectedId,
+export function useBoardComments({ boardId, user, comments, drafts, linkedId, hiddenObjects, onCanvas, covered, live, places, privateRound, canComment, canEdit, selectedId,
   compact, panelOpen, closePanel, followRevision, request, accept, notify, link, allowed, viewCenter, show, landing, focusCanvas }: BoardCommentsOptions) {
   const [card, setCard] = useState<OpenCard | null>(null);
   const shownCard = useRef(card);
@@ -71,7 +72,6 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   const [cardElement, setCardElement] = useState<HTMLElement | null>(null);
   const [active, setActive] = useState<{ id: string; focus: boolean }>();
   const [moving, setMoving] = useState<{ id: string; place: CommentPlace }>();
-  const [drafts] = useState(createCommentDrafts);
   const pinFocus = useRef<string | null>(null);
   const boardPath = `/boards/${encodeURIComponent(boardId)}`;
   const visible = onCanvas && !covered;
@@ -109,13 +109,6 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
     notify(cardId === newComment ? 'Brouillon gardé : il revient au prochain commentaire.' : 'Réponse gardée en brouillon dans ce fil.');
   }, [cardId, drafts, notify]);
 
-  /** Une modification commencée retient ce que la personne demande de fermer : la carte, le volet, ou un fil du volet. */
-  const holdsRevision = useCallback((within = '.comment-card') => {
-    if (!document.querySelector(`${within} [data-unsaved]`)) return false;
-    notify('Enregistrez ou annulez d’abord votre modification.');
-    return true;
-  }, [notify]);
-
   const focusPin = useCallback((id: string) => {
     const pin = shownPin(id);
     if (pin) { pin.focus({ preventScroll: true }); return; }
@@ -130,7 +123,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
     if (!restoreFocus) return;
     if (card.kind === 'thread') focusPin(card.id);
     else focusCanvas();
-  }, [card, focusCanvas, focusPin, holdsRevision, keepDraft]);
+  }, [card, focusCanvas, focusPin, keepDraft]);
 
   // Le mode privé, une présentation ou la fin du fil ferment la carte ; son texte reste en brouillon.
   const lost = card && (!visible || card.kind === 'thread' && !openThread || card.kind === 'new' && !canComment);
@@ -207,20 +200,20 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
     const text = written.trim();
     const attempt = last?.text === text ? last : { id: crypto.randomUUID(), text };
     const recipients = [...new Set(mentions.flatMap(mark => mark.userId ? [mark.userId] : []))];
-    drafts.set(name);
+    drafts.depart(name);
     try {
-      // Un serveur qui connaît les points libres reconnaît aussi un envoi rejoué.
-      const { comment } = await request<{ comment: Comment }>(`${boardPath}/comments`, 'POST', { text, ...target,
-        ...(places && { requestId: attempt.id }),
+      // Le serveur reconnaît un envoi rejoué. L’identifiant part aussi pendant une coupure : c’est là qu’une réponse se perd.
+      const { comment } = await request<{ comment: Comment }>(`${boardPath}/comments`, 'POST', { text, ...target, requestId: attempt.id,
         ...(recipients.length && { mentions: recipients }),
         ...(mentions.some(mark => !mark.userId) && { mentionBoard: true }),
-      }, places ? AbortSignal.timeout(sendTimeout) : undefined);
+      }, AbortSignal.timeout(sendTimeout));
       accept(comment);
+      drafts.settle(name);
       return comment;
     } catch (failure) {
       const refused = refusal(failure);
       drafts.restore(name, { text: written, mentions, ...(!refused && { attempt }) });
-      throw new Error(refused ?? 'Envoi à confirmer. Réessayez pour vérifier le même commentaire.');
+      throw new Error(refused ?? unconfirmed);
     }
   }
 
@@ -235,7 +228,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   async function revise(comment: Comment, change: object) {
     try {
       const { comment: root, replies = [] } = await request<{ comment: Comment; replies?: Comment[] }>(
-        `${boardPath}/comments/${encodeURIComponent(comment.id)}`, 'PATCH', change);
+        `${boardPath}/comments/${encodeURIComponent(comment.id)}`, 'PATCH', change, AbortSignal.timeout(sendTimeout));
       for (const changed of [root, ...replies]) accept(changed);
       return true;
     } catch (failure) {
@@ -273,7 +266,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   }
 
   return { threads, openThread, card, pins, canvasCard, pinFocus, setCardElement, active, activate, deactivate, drafts, follows, user, canComment, canEdit, places, privateRound, selectedId,
-    canPlace, canResolve, canMove, holdsRevision, open, neighbours, step, compose, closeCard, send, sendNew, resolve, move, accept, notify, request, link, viewCenter };
+    canPlace, canResolve, canMove, open, neighbours, step, compose, closeCard, send, sendNew, resolve, move, accept, notify, request, link, viewCenter };
 }
 
 export type BoardComments = ReturnType<typeof useBoardComments>;

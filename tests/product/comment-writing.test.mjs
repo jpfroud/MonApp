@@ -20,25 +20,64 @@ test('hundreds of crowded pins keep a bounded search, all shown inside the view'
   }
 });
 
-test('a failed text comes back above what was written since, with its mentions in place', () => {
+test('a failed text comes back to its own field, or waits for the text being written there to leave', () => {
   const drafts = createCommentDrafts();
   let changes = 0;
   const leave = drafts.subscribe(() => { changes++; });
-  const lost = { text: '@Noa viens', mentions: [{ userId: 'noa', start: 0, end: 4 }], attempt: { id: 'first', text: '@Noa viens' } };
-  drafts.restore('thread', lost);
-  assert.equal(drafts.get('thread'), lost, 'an empty field gets the same text, ready to be sent again');
-  drafts.set('thread', { text: 'Avec @tableau', mentions: [{ start: 5, end: 13 }] });
-  drafts.restore('thread', lost);
-  const { text, mentions, attempt } = drafts.get('thread');
-  assert.equal(text, '@Noa viens\nAvec @tableau');
-  assert.deepEqual(mentions.map(({ start, end }) => text.slice(start, end)), ['@Noa', '@tableau']);
-  assert.equal(attempt, undefined, 'a joined text is another text');
+  const failed = (id, text) => ({ text, mentions: [{ userId: 'noa', start: 0, end: 4 }], attempt: { id, text } });
+  const [first, second] = [failed('first', '@Noa viens'), failed('second', '@Noa reste')];
+  const since = { text: 'Autre chose', mentions: [] };
+  const send = draft => { drafts.set('thread', draft); drafts.depart('thread'); };
+  send(first);
+  assert.equal(drafts.get('thread'), undefined, 'the text leaves its field with the request');
+  drafts.restore('thread', first);
+  assert.equal(drafts.get('thread'), first, 'an empty field gets the same text, ready to be sent again');
+
+  drafts.depart('thread');
+  drafts.set('thread', since);
+  drafts.restore('thread', first);
+  drafts.resume('thread');
+  assert.equal(drafts.get('thread'), since, 'what is being written stays alone');
+  drafts.resume('other');
+  assert.equal(drafts.get('other'), undefined);
+  drafts.depart('thread');
+  assert.equal(drafts.get('thread'), undefined, 'the waiting text does not jump in while another leaves');
+  drafts.settle('thread');
+  assert.equal(drafts.get('thread'), first, 'the field is free: the text is back with its identifier');
+
+  send(second);
+  drafts.set('thread', since);
+  drafts.restore('thread', second);
   drafts.set('thread', { text: '', mentions: [] });
-  assert.equal(drafts.get('thread'), undefined);
-  assert.equal(changes, 4);
+  assert.equal(drafts.get('thread'), undefined, 'emptying the field brings nothing in');
+  send(since);
+  drafts.restore('thread', since);
+  assert.equal(drafts.get('thread'), since, 'the last text sent comes back to its field, before those that wait');
+  const seen = changes;
   leave();
-  drafts.set('thread', lost);
-  assert.equal(changes, 4);
+  drafts.set('thread');
+  assert.equal(changes, seen);
+  drafts.resume('thread');
+  assert.equal(drafts.get('thread'), second);
+});
+
+test('leaving warns once while a comment could be lost, and again after a change', () => {
+  const drafts = createCommentDrafts();
+  const said = [];
+  const mayLeave = () => drafts.mayLeave(text => said.push(text));
+  drafts.set('new', { text: 'Commencé', mentions: [] });
+  assert.deepEqual([drafts.atRisk(), mayLeave(), said], [false, true, []], 'a plain draft holds nobody');
+  drafts.depart('new');
+  assert.deepEqual([drafts.atRisk(), mayLeave(), mayLeave(), said.length], [true, false, true, 1]);
+  drafts.restore('new', { text: 'Commencé', mentions: [], attempt: { id: 'first', text: 'Commencé' } });
+  assert.deepEqual([mayLeave(), mayLeave(), said.length], [false, true, 2], 'the text came back: this is new');
+  drafts.depart('new');
+  drafts.settle('new');
+  assert.deepEqual([drafts.atRisk(), mayLeave()], [false, true]);
+  drafts.set('edit:one', { text: 'Corrigé', original: '', mentions: [] });
+  assert.deepEqual([drafts.atRisk(), mayLeave(), mayLeave()], [true, false, true]);
+  drafts.set('edit:one');
+  assert.equal(drafts.atRisk(), false);
 });
 
 test('only a clear refusal says that nothing was written', () => {
