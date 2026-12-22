@@ -16,7 +16,7 @@
 
 ## À livrer
 
-1. **Tableau neuf vide**, 3 × 3, 450 × 240, première cellule prête à écrire. Aucun texte d’exemple. Les tableaux déjà posés ne changent pas.
+1. **Tableau neuf vide**, 3 × 3, 450 × 240, première cellule prête à écrire. Le texte d’exemple disparaît avec le lot 21. Les tableaux déjà posés ne changent pas.
 2. **Taille selon le contenu**, active d’office : une ligne grandit avec le texte de sa cellule la plus haute, une colonne avec son mot le plus long. Un bouton « Taille automatique » de la barre l’arrête pour ce tableau. Une ligne ne descend jamais sous la hauteur choisie à la main.
 3. **Tirer un trait** change la colonne ou la ligne qui le précède ; les suivantes se décalent. **Tirer un bord** change toutes les colonnes ou toutes les lignes d’un coup. Curseur à double flèche sur les traits, main sur le bord extérieur du cadre pour déplacer. Valeur affichée pendant le geste, Échap annule.
 4. **« + » au survol** : en bas, à droite, et entre deux lignes ou deux colonnes. La nouvelle prend la taille de sa voisine et le tableau grandit.
@@ -37,7 +37,6 @@
 
 - `layoutTable` (`src/table-style.ts`, 208) divise la boîte en parts égales ; canevas et exports la lisent tous. `writeTableStyle`, `reorderTableStyle`, `mergeCells` et `splitCells` doivent porter les tailles.
 - `changeRows`, `changeColumns` et `structure` (`src/object-bar/TableControls.tsx`, 55 à 68) savent insérer, retirer et réordonner : les poignées et le menu les appellent.
-- Texte d’exemple : `parseTableText` (`server/table-text.mjs`, 19) le rend pour tout tableau sans texte. Écrire des lignes vides à la création.
 - Clics : `tableCellAt` (`src/Canvas.tsx`, 772), appelé en 6 752 et 7 239 ; `src/table-cells/TableCellLayer.tsx`.
 - Mise en forme : `server/board-rich-table-cells.mjs` et `src/TableEditor.tsx` connaissent le texte riche d’une cellule. Plage collée : `pasteRange` (`src/TableEditor.tsx`, 754).
 - Copie : décalage de 28 px dans `server/store.mjs` (4 583) ; types de colonnes absents de `ClipboardScene` (`src/clipboard.ts`), alors que `writeTableCellSidecars` (`server/store.mjs`) sait les écrire. Le lot 19 en a besoin aussi : le premier des deux qui passe le fait.

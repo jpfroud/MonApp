@@ -13,6 +13,8 @@
 - Suivre : même centre et même zoom que l’autre personne, donc trois notes chez elle et une seule ici.
 - Outils du bas de 38 px, commandes du haut de 40 px. Textes d’ordinateur : « Double-cliquez », « Ctrl+V ».
 - Un appui long n’ouvre rien.
+- Une zone posée fait 560 px de large, plus que l’écran : ses coins sont hors de vue.
+- La poignée de rotation ne réagit pas au doigt.
 
 **Conforme, à ne pas casser** : déplacer à un doigt, pincer, double toucher pour créer, dessin au doigt, vote au doigt, réactions, suivi demandé.
 
@@ -26,7 +28,8 @@
 6. **Suivre** ajuste le zoom pour montrer tout le cadre de la personne suivie, même si les écrans n’ont pas la même forme. Vaut pour rassembler et pour la présentation.
 7. **Appui long** de 500 ms : menu contextuel de l’objet ou du tableau, sans déplacer ni voter. Pendant un vote, il continue de retirer une voix.
 8. **Stylet et rotation.** Un stylet dessine pendant qu’un doigt déplace la vue ; la poignée de rotation accepte le doigt.
-9. **Textes** propres au toucher partout où l’interface parle de souris ou de Ctrl.
+9. **Zone et tableau** posés à une taille qui tient dans la vue.
+10. **Textes** propres au toucher partout où l’interface parle de souris ou de Ctrl.
 
 ## Où dans le code
 

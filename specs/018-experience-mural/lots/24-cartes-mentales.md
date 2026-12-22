@@ -13,12 +13,13 @@
 - Nœud principal tiré de 150 px : il part seul, ses branches restent. Supprimé : les branches restent, sans liaison.
 - Un nœud garde 176 × 56 : au-delà de trois mots, le texte est coupé.
 - La barre d’objet, 60 px au-dessus, recouvre le nœud voisin.
+- L’outil choisi deux fois pose un second nœud principal sur le premier (vu à 390 px).
 
 ## À livrer
 
 1. **Boutons autour du nœud.** Au survol et quand il est choisi : un « + » à droite, à gauche, en haut et en bas, pour ajouter un enfant de ce côté ; un « + » plus petit sous un nœud enfant pour ajouter un voisin. Le nouveau nœud est aussitôt en saisie.
 2. **Clavier.** Nœud choisi ou en saisie : Tab ajoute un enfant, Entrée un voisin, Maj+Entrée un retour à la ligne. Sur le nœud principal, Entrée ajoute un enfant. F2 ou la frappe directe ouvrent la saisie. Les flèches passent au nœud voisin dans leur direction.
-3. **Place.** Un nœud neuf n’en recouvre jamais un autre. Il se met à la suite de ses voisins ; les branches situées après s’écartent de la hauteur voulue, dans la même annulation. Tab ajoute du côté des derniers enfants, à droite au départ.
+3. **Place.** Un nœud neuf n’en recouvre jamais un autre, nœud principal compris. Il se met à la suite de ses voisins ; les branches situées après s’écartent de la hauteur voulue, dans la même annulation. Tab ajoute du côté des derniers enfants, à droite au départ.
 4. **Taille.** Le nœud grandit avec son texte, jusqu’à 320 px de large, puis en hauteur. Les voisins gardent leur écart.
 5. **Déplacer.** Un nœud emporte tous ses descendants ; le nœud principal, toute la carte.
 6. **Supprimer** un nœud, au clavier, au menu ou par Couper, retire aussi ses descendants. Une seule annulation les rend.

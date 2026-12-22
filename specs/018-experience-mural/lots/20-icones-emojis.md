@@ -12,8 +12,9 @@
 2. **Émojis.** Les 1 932 émojis Unicode, avec leur nom et leurs mots-clés français, par groupes, choix récents en tête, couleur de peau au choix et mémorisée. Un émoji que le poste ne sait pas dessiner n’est pas proposé (drapeaux de pays sous Windows).
 3. **Panneau Images.** Une recherche unique au-dessus des filtres « Tout », « Émojis », « Déjà sur ce tableau ». Pas d’onglet GIF ni photos : voir plus bas. Importer reste en tête.
 4. **Couleur.** Le changement de couleur marche pour toutes les icônes, anciennes et nouvelles, seules ou en lot.
-5. **Grande liste fluide.** Les lignes se dessinent en défilant ; première ouverture sous une seconde, clavier complet dans la grille.
-6. **Licences.** Un fichier par source dans `public/licenses/`, lien depuis l’aide.
+5. **Nettes à toute taille.** Une icône posée est une image de 192 px : agrandie, ou à 400 %, elle devient floue. Quand son dessin est connu, tracer le dessin au lieu de l’image, sur le tableau et dans les exports.
+6. **Grande liste fluide.** Les lignes se dessinent en défilant ; première ouverture sous une seconde, clavier complet dans la grille.
+7. **Licences.** Un fichier par source dans `public/licenses/`, lien depuis l’aide.
 
 ## Sources retenues
 
@@ -31,6 +32,7 @@ Poids mesurés le 22 décembre 2026. Aucun service extérieur, aucune clé. Éca
 - Une icône posée est une image PNG de 192 px à palette ; le serveur la reconnaît par une table de masques (`server/pictogram-masks.mjs`, 138 Ko pour 81 icônes). Étendue à 2 140, cette table pèserait environ 3,6 Mo : ne pas l’étendre.
 - À la place : le navigateur dessine le masque depuis le tracé au moment de poser. Pour la couleur, `decodePictogram` (`server/pictogram-png.mjs`) accepte tout PNG au même en-tête et à la palette valide, et compare le masque avant et après. Le nom reste sur l’objet (`imageAlt`). Les masques déjà publiés ne changent pas d’un octet.
 - L’ancien serveur refuse la couleur d’une icône nouvelle : drapeau dans `snapshot`. Sans lui, le panneau garde les 81 icônes.
+- Netteté : l’objet ne change pas. Le navigateur compare le masque de l’image à celui du tracé qui porte le même nom ; en cas de doute, il garde l’image.
 - Choix récents : dans le navigateur, par compte, comme les autres préférences de panneau.
 
 ## Décisions prises en autonomie
@@ -47,6 +49,7 @@ Poids mesurés le 22 décembre 2026. Aucun service extérieur, aucune clé. Éca
 
 - Les 26 mots de l’état vu, plus 100 mots courants d’atelier : au moins une icône juste pour neuf sur dix. Liste des mots sans résultat dans le compte rendu.
 - Poser, glisser, recolorer, copier vers un autre tableau, exporter en PDF et en PNG, une icône ancienne et une nouvelle. Recharger.
+- Icône agrandie à 600 px et zoom à 400 %, ancienne et nouvelle, recolorée, à l’écran et dans un PDF : contours nets, même forme que l’image.
 - Refus côté serveur : PNG d’une autre taille, palette abîmée, masque changé en même temps que la couleur.
 - Bascule : poser une icône nouvelle, revenir à la version précédente, l’objet s’affiche encore.
 - Chromium, Firefox et WebKit : même rendu d’un émoji posé, polices absentes comprises.

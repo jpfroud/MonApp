@@ -18,7 +18,7 @@
 
 ## À livrer
 
-1. **Lien visible.** Un bouton en bas à droite de l’objet, pour tous, lecteurs compris. Clic : nouvelle fenêtre. Le survol montre l’adresse. Une adresse sans `https://` est complétée. Un lien vers un objet ou un tableau de Canevif emploie le même bouton et ouvre sur place.
+1. **Lien visible.** Un bouton en bas à droite de l’objet, pour tous, lecteurs compris. Clic : nouvelle fenêtre. Le survol montre l’adresse. Une adresse sans `https://` est complétée. Un lien vers un objet ou un tableau de Canevif emploie le même bouton et ouvre sur place. Sur une image ou une icône, le double-clic l’ouvre aussi.
 2. **Verrous.** Le cadenas reprend le dernier niveau employé, par personne. Il se voit en bas à droite de tout objet verrouillé, sans le choisir. « Tout déverrouiller » au clic droit sur un objet verrouillé, pour tous les types. Un geste refusé sur un objet verrouillé le dit une fois, avec « Déverrouiller » à côté.
 3. **Agir sur une sélection verrouillée.** Clic droit : déverrouiller, ranger dans une zone, ajouter au plan, supprimer. L’animateur peut en plus déplacer, dupliquer et mettre en forme. Les droits du verrou restent vérifiés par le serveur.
 4. **Clic droit dans le vide.** « Télécharger » : image, PDF, post-it en CSV.

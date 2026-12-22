@@ -16,8 +16,8 @@
 
 ## À livrer
 
-1. **Taper écrit.** Un seul objet qui porte du texte est sélectionné, déverrouillé, avec le droit de modifier : le premier caractère ouvre la saisie et s’ajoute au bout du texte. Post-it, forme, texte, titre, nœud de carte mentale ; pour une zone, son titre. Lettres accentuées, touches mortes (« ê », « ë »), chiffres, ponctuation et caractères AltGr compris. Une seule annulation rend le texte d’avant. Espace, Entrée, Suppr, Échap et flèches gardent leur rôle.
-2. **Aussitôt posé, aussitôt écrit.** Une forme, une zone ou un tableau qu’on vient de poser prend la frappe sans autre clic. Zone : le nom proposé est remplacé dès la première lettre. Tableau : la première cellule reçoit le texte.
+1. **Taper écrit.** Un seul objet qui porte du texte est sélectionné, déverrouillé, avec le droit de modifier : le premier caractère ouvre la saisie et s’ajoute au bout du texte. Post-it, forme, texte, titre, nœud de carte mentale ; pour une zone, son titre. Lettres accentuées, touches mortes (« ê », « ë »), chiffres, ponctuation et caractères AltGr compris. Une seule annulation rend le texte d’avant. Espace, Entrée, Suppr, Échap et flèches gardent leur rôle ; sur un nœud de carte mentale, le lot 24 changera Entrée et Tab.
+2. **Aussitôt posé, aussitôt écrit.** Une forme, une zone ou un tableau qu’on vient de poser prend la frappe sans autre clic. Zone : le nom proposé est remplacé dès la première lettre. Tableau : la première cellule reçoit le texte, et le tableau arrive **vide**. Aujourd’hui il est rempli « Nom, Statut, Responsable » : la frappe donnerait « NomOrdre ».
 3. **Les lettres ne changent d’outil que si rien n’est sélectionné.** Avec une sélection, V, N, T, R, O, L, P, F, E, `/`, `0` et `,` ne font plus rien, sauf écrire dans le cas 1. Même règle pour D, H et C maintenus. `+` et `-` gardent le zoom, comme chez Mural.
 4. **Cliquer place le curseur.** Premier clic : l’objet est choisi. Clic suivant sur son texte : la saisie s’ouvre, curseur à l’endroit cliqué. Double-clic : le mot est sélectionné. Triple clic : tout le texte. Entrée ouvre avec le curseur au bout.
 5. **Rien ne se perd.** Le texte part au serveur après deux secondes sans frappe, et au moins toutes les dix secondes ; les autres le voient avancer. Toute la saisie reste une seule annulation. Hors ligne, il repart à la reconnexion.
@@ -30,6 +30,7 @@
 - Curseur : l’ouverture appelle toujours `textarea.select()` (4 141). `clickedText` (1 607) sait déjà traduire un, deux ou trois clics en passage ; il ne sert qu’une fois la saisie ouverte.
 - Enregistrer : aujourd’hui `stopEditing` (5 721) envoie tout à la fin. Il faut envoyer sans fermer, mettre à jour la version attendue après chaque accusé, et réunir les envois en une annulation.
 - Tab : 8 183 à 8 205.
+- Texte d’exemple : `parseTableText` (`server/table-text.mjs`, 19) le rend pour tout tableau sans texte. Écrire des lignes vides à la création ; les tableaux déjà posés ne changent pas.
 - Une centaine d’appuis sur une lettre seule dans `tests/browser` : ajouter Échap avant la lettre quand le test garde une sélection. Ne supprimer aucun test.
 
 ## Décisions prises en autonomie
