@@ -620,6 +620,8 @@ export type CanvasPlacementSurface = {
   /** Un post-it ou un texte, sans passer par son panneau. */
   placeSticky: PlaceOnCanvas<NonNullable<LastPaletteChoices['sticky']>>;
   placeText: PlaceOnCanvas<NonNullable<LastPaletteChoices['text']>>;
+  /** Téléphone : pose la note au centre, s’en approche et ouvre le clavier dans le geste même. */
+  writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
   /** Écrit cette touche dans l’objet sélectionné ; faux si elle n’est pas un caractère ou si rien ne peut la recevoir. */

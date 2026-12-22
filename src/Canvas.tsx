@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent } from 'react';
 import { MessageCircle } from 'lucide-react';
@@ -69,6 +70,7 @@ import { recognizeSmartStroke } from './smart-stroke';
 import { layoutTable, type TableCell } from './table-style';
 import TableCellLayer from './table-cells/TableCellLayer';
 import { restingField } from './typing/typed-keys';
+import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
 import type { TableCellsControl, TableCellSelection } from './table-cells/table-cells-model';
 import { blankBoardChart, encodeBoardChart } from '../server/board-chart.mjs';
@@ -2298,6 +2300,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     },
     abandon: abandonTyping,
   }, edit ? undefined : typedObject?.id);
+  const approach = useCloseUp(edit?.object.id, {
+    target: () => cameraTarget('command'), move: to => setCamera(to, 'command'), touched: () => activePointer.current !== null,
+  });
 
   function makeImage(url: string) {
     if (images.current.has(url)) return images.current.get(url);
@@ -4796,6 +4801,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       next = { x: next.x + step, y: next.y + step };
     }
     return next;
+  }
+
+  function writeSticky(choice: StickyChoice) {
+    if (editing.current) return;
+    // La vue revient peut-être encore de la note précédente : la suivante se pose au centre de la vue d’arrivée.
+    const before = cameraTarget('command');
+    if (cameraMotion.current) setCamera(before);
+    // Un téléphone n’ouvre son clavier que si le champ prend le curseur pendant le geste.
+    flushSync(() => placePaletteSticky(choice, undefined, true, true));
+    const note = (editing.current as Edit | null)?.object;
+    if (note?.type === 'sticky') approach(note, before, { ...dimensions.current, top: freeArea().y });
   }
 
   function placeFromPanel({ w, h, contained, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
@@ -7835,7 +7851,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     refreshResizeCursor(canvas);
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write,
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky,
     placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), takeText: id => {
     const active = editing.current;

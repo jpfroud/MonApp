@@ -5,12 +5,16 @@ export type PlacementPointer = Pick<PointerEvent, 'clientX' | 'clientY'>;
 export type PlacementBox = Point & { width: number; height: number };
 export type PlaceChoice<T> = (choice: T, position: PlacementPointer | undefined, commit: boolean) => PlacementBox | undefined;
 type Drag<T> = PlacementPointer & { id: number; moved: boolean; choice: T };
+/** Actions propres au bouton : `click` remplace la pose au clic, `hold` répond à un appui long sans bouger. */
+type ButtonActions = { click: (event: MouseEvent<HTMLButtonElement>) => void; hold?: (button: HTMLButtonElement) => void };
+const holdDelay = 500;
 
 export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
   epoch?: symbol; suspended?: boolean; allowed?: (choice: T) => boolean;
 } = {}) {
   const drag = useRef<Drag<T> | null>(null);
   const suppressClick = useRef(false);
+  const holdTimer = useRef(0);
   const [preview, setPreview] = useState<PlacementBox & { choice: T }>();
   /** Vrai si un geste était en cours. */
   const cancel = useCallback(() => {
@@ -64,7 +68,7 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
   }
 
   /** Sans action propre au bouton, un simple clic pose aussi l’objet. */
-  function handlers(choice: T, click?: (event: MouseEvent<HTMLButtonElement>) => void) {
+  function handlers(choice: T, own?: ButtonActions) {
     return {
       onPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
         if (event.button !== 0 || !event.isPrimary || drag.current) return;
@@ -73,18 +77,23 @@ export function usePlacementDrag<T>(place: PlaceChoice<T>, options: {
         event.currentTarget.setPointerCapture(event.pointerId);
         suppressClick.current = false;
         drag.current = { clientX: event.clientX, clientY: event.clientY, id: event.pointerId, moved: false, choice };
+        const { currentTarget } = event;
+        window.clearTimeout(holdTimer.current);
+        if (own?.hold) holdTimer.current = window.setTimeout(() => {
+          if (drag.current && !drag.current.moved && cancel()) own.hold!(currentTarget);
+        }, holdDelay);
       },
       onMouseDown(event: MouseEvent<HTMLButtonElement>) {
         if (event.button === 0) event.preventDefault();
       },
       onBlur: cancel,
-      onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, false, Boolean(click)),
-      onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, true, Boolean(click)),
+      onPointerMove: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, false, Boolean(own)),
+      onPointerUp: (event: ReactPointerEvent<HTMLButtonElement>) => track(event, true, Boolean(own)),
       onLostPointerCapture: cancel,
       onPointerCancel: cancel,
       onClick(event: MouseEvent<HTMLButtonElement>) {
         if (drag.current || suppressClick.current && event.detail > 0) return;
-        if (click) click(event);
+        if (own) own.click(event);
         else place(choice, undefined, true);
       },
     };

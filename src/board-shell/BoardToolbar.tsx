@@ -16,6 +16,8 @@ export type BoardTool = {
   expanded?: boolean;
   disabled?: boolean;
   run: (trigger: HTMLButtonElement, keyboard: boolean) => void;
+  /** Appui long, pour un outil qui se glisse aussi. */
+  hold?: (trigger: HTMLButtonElement) => void;
   /** Glisser le bouton vers le tableau y pose le dernier objet choisi avec cet outil. */
   drag?: () => ToolDrag;
 };
@@ -103,7 +105,7 @@ export default function BoardToolbar({ navigation, tools, more, horizontal, surf
     <div className="board-toolbar__block">{navigation.map(tool => <ToolButton key={tool.id} tool={tool}/>)}</div>
     {(tools.length > 0) && <div className="board-toolbar__block">
       {visible.map(tool => <ToolButton key={tool.id} tool={tool}
-        {...tool.drag && handlers(tool.id, event => tool.run(event.currentTarget, event.detail === 0))}/>)}
+        {...tool.drag && handlers(tool.id, { click: event => tool.run(event.currentTarget, event.detail === 0), hold: tool.hold })}/>)}
       <button type="button" className="tool-button" aria-label="Plus d’outils" data-tool="more" data-tooltip="Plus d’outils"
         aria-expanded={more.expanded} data-open={more.expanded || undefined}
         onClick={event => more.toggle(event.currentTarget, event.detail === 0)}><Ellipsis size={20} aria-hidden="true"/></button>
