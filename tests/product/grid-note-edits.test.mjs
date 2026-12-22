@@ -164,7 +164,7 @@ test('a deletion takes free objects and notes of two grids together', { timeout:
   assert.deepEqual((await read()).byId, before.byId);
 });
 
-test('a note deleted from a grid returns to it from the history, with its text format', { timeout: 12_000 }, async t => {
+test('a note deleted from a grid returns to it from the history', { timeout: 12_000 }, async t => {
   const { open, owner, read, call, path, expectOrder } = await board(t, ids(3).map(id => sticky(id)));
   const [author, viewer] = [await open(owner), await open(owner)];
   const before = (await read()).byId.get('n1');
@@ -235,15 +235,16 @@ test('a grid note loses and recovers its comments and votes exactly like a free 
   assert.equal((await call(owner, `${path}/voting`, 'POST', { action: 'start', id, name: 'Priorités', votes: 2, closers: 'owner', kinds: ['sticky'], objectIds: null })).status, 200);
   assert.equal((await call(owner, `${path}/voting`, 'POST', { action: 'vote', id, expectedVersion: 0, votes: ['n2', 'libre'] })).status, 200);
   const around = async () => {
-    const [{ data: voting }, { data: snapshot }] = await Promise.all([call(owner, `${path}/voting`), call(owner, path)]);
+    const [{ data: voting }, { data: { comments } }] = await Promise.all([call(owner, `${path}/voting`), call(owner, path)]);
     const about = objectId => ({
       votes: JSON.stringify(voting).split(`"${objectId}"`).length - 1,
-      comments: (snapshot.comments ?? author.snapshot.comments ?? []).filter(comment => comment.objectId === objectId).length,
+      comments: comments.filter(comment => comment.objectId === objectId).length,
     });
     return { grid: about('n2'), free: about('libre') };
   };
   const start = await around();
   assert.ok(start.grid.votes > 0);
+  assert.equal(start.grid.comments, 1);
   assert.deepEqual(start.grid, start.free);
   const { byId } = await read();
   for (const objectId of ['n2', 'libre']) assert.equal((await author.operate({ kind: 'delete', objectId })).code, undefined);

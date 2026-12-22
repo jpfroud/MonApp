@@ -104,24 +104,71 @@ test('l’une supprime pendant que l’autre déplace : les deux gestes restent'
   await openAtStartView(page, f.id);
   const other = await f.guest(request, baseURL);
   const grid = await f.find('Idées');
-  const dragWhileRemoving = async ([fromX, fromY], [toX, toY], text) => {
-    await page.mouse.move(fromX, fromY);
-    await page.mouse.down();
-    await page.mouse.move((fromX + toX) / 2, (fromY + toY) / 2, { steps: 4 });
-    expect((await other.operate({ kind: 'delete', objectId: (await f.find(text)).id })).type).toBe('op');
-    await page.mouse.move(toX, toY, { steps: 4 });
-    await page.mouse.up();
-  };
   // La grille entière, prise par sa bordure.
   const [x, y] = await f.point('Un');
-  await dragWhileRemoving([x - 95, y], [x - 45, y + 40], 'Deux');
+  await page.mouse.move(x - 95, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 70, y + 20, { steps: 4 });
+  await other.remove('Deux');
+  await page.mouse.move(x - 45, y + 40, { steps: 4 });
+  await page.mouse.up();
   await expect.poll(async () => { const moved = await f.find('Idées'); return [moved.x - grid.x, moved.y - grid.y]; }).toEqual([50, 40]);
   await f.expectOrder(...without('Deux'));
-  // Un post-it de la grille, posé après le dernier, qui avance d’une case pendant le geste.
-  const [left, top] = await f.point('Six');
-  await dragWhileRemoving(await f.point('Quatre'), [left + 30, top], 'Trois');
+
+  // Un post-it, qui avance d’une case pendant le geste : il se pose là où la grille à jour le montre.
+  const aim = async (from, to) => {
+    const [[fromX, fromY], [toX, toY]] = [await f.point(from), await f.point(to)];
+    await page.mouse.move(fromX, fromY);
+    await page.mouse.down();
+    return { half: () => page.mouse.move((fromX + toX) / 2, (fromY + toY) / 2, { steps: 4 }), there: () => page.mouse.move(toX + 30, toY, { steps: 4 }) };
+  };
+  let drag = await aim('Quatre', 'Six');
+  await drag.half();
+  await other.remove('Trois');
+  await drag.there();
+  await page.mouse.up();
   await f.expectOrder('Un', 'Cinq', 'Six', 'Sept', 'Quatre');
+
+  // Supprimé juste avant de lâcher, sans autre mouvement : même règle.
+  drag = await aim('Quatre', 'Cinq');
+  await drag.there();
+  await other.remove('Un');
+  await page.mouse.up();
+  await f.expectOrder('Cinq', 'Six', 'Quatre', 'Sept');
   await expect(page.getByText('L’objet a changé. Vérifiez sa position et réessayez.')).toHaveCount(0);
+  await other.close();
+});
+
+test('une suppression arrivée pendant l’envoi ne fait perdre ni le geste ni son annulation', async ({ page, request, baseURL }) => {
+  const f = await gridBoard(page, area);
+  await openAtStartView(page, f.id);
+  const other = await f.guest(request, baseURL);
+  const sent = [];
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route(url => url.pathname === f.path + '/grid-areas', async route => {
+    sent.push(route.request().postDataJSON());
+    if (sent.length === 1) await held;
+    await route.continue();
+  });
+  await page.mouse.move(...await f.point('Deux'));
+  await page.mouse.down();
+  const [x, y] = await f.point('Six');
+  await page.mouse.move(x + 30, y, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => sent.length).toBe(1);
+  await other.remove('Cinq');
+  release();
+  await f.expectOrder('Un', 'Trois', 'Quatre', 'Six', 'Deux', 'Sept');
+  expect(sent).toHaveLength(2);
+  await expect(page.getByText('La zone ou un post-it a changé. Rechargez la sélection.')).toHaveCount(0);
+
+  await other.remove('Trois');
+  await f.undo();
+  await f.expectOrder('Un', 'Deux', 'Quatre', 'Six', 'Sept');
+  await other.remove('Un');
+  await f.redo();
+  await f.expectOrder('Quatre', 'Six', 'Deux', 'Sept');
   await other.close();
 });
 
@@ -162,6 +209,7 @@ test('annuler l’ajout d’un post-it retire ce post-it, même si la grille a c
   await page.keyboard.press('End');
   await page.keyboard.press('Tab');
   await expect.poll(async () => (await f.find('Idées')).gridArea.noteIds.length).toBe(names.length + 1);
+  await expect(page.getByTestId('canvas-text-editor')).toHaveValue('');
   await page.keyboard.type('Huit');
   await page.keyboard.press('Escape');
   await f.expectOrder(...names, 'Huit');

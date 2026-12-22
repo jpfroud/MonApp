@@ -244,11 +244,12 @@ export default function TableTimeline({ rows, visibleRows, columns, rowLayout, e
   }));
   const firstRange = entries.map(timelineCardRange).find(range => range !== null);
   const initialDay = firstRange?.startDay ?? parseCalendarDay(new Date().toISOString().slice(0, 10)) ?? 0;
+  // Chaque nouveau réglage sans date reprend la date proposée : deux réglages d’affilée la laissaient sinon vide, et la vue ne s’enregistrait plus.
   useEffect(() => {
     if (startColumn >= 0 && anchor === null) {
       setSettings(current => current.anchor === null ? { ...current, anchor: initialDay } : current);
     }
-  }, [startColumn, anchor, initialDay, setSettings]);
+  }, [startColumn, anchor, initialDay, settings, setSettings]);
 
   useLayoutEffect(() => {
     setPage(1);

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, openBoardSearch, registerByApi } from './support.mjs';
+import { grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const shapeActions = view => view.getByRole('group', { name: 'Ajouter une forme connectée', exact: true });
@@ -11,8 +11,9 @@ async function select(view, label) {
   const query = plan.getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
   await query.fill(label);
   await query.press('Enter');
-  const properties = view.getByRole('complementary', { name: 'Propriétés', exact: true });
-  await expect(properties.getByRole('heading', { name: 'Propriétés', exact: true })).toBeFocused();
+  await expect(plan.getByRole('navigation', { name: 'Résultats de recherche', exact: true })).toContainText('Résultat 1 sur 1');
+  await expect(query).toBeFocused();
+  const properties = await showObjectProperties(view);
   const connections = properties.locator('details:not([open]) > summary').filter({ hasText: /^Formes connectées$/u });
   if (await connections.isVisible()) await connections.press('Enter');
 }
