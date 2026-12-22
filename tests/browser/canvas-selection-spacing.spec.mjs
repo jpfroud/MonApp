@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, slowReceipts } from './support.mjs';
+import { grantByApi, registerByApi, slowReceipts, undoReady, writeAs } from './support.mjs';
 
 test.use({ viewport: { width: 1360, height: 860 } });
 
@@ -43,6 +43,30 @@ function writes(page) {
   }));
   return sent;
 }
+
+/** Retient les écritures de la page : elles attendent, ou se perdent avec la connexion. */
+async function heldWrites(page) {
+  const late = [];
+  let held = false;
+  let server;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    server = socket.connectToServer();
+    socket.onMessage(wire => { if (held && JSON.parse(String(wire)).type.startsWith('op')) late.push(wire); else server.send(wire); });
+  });
+  return { hold: () => { held = true; }, waiting: () => late.length, lose: () => { held = false; late.length = 0; },
+    deliver: () => { held = false; for (const wire of late.splice(0)) server.send(wire); } };
+}
+
+/** Modifications gardées par le navigateur tant que le serveur ne les a pas confirmées. */
+const keptDrafts = page => page.evaluate(() => new Promise((resolve, reject) => {
+  const open = indexedDB.open('monapp-drafts', 1);
+  open.onerror = () => reject(open.error);
+  open.onsuccess = () => {
+    const count = open.result.transaction('operations').objectStore('operations').count();
+    count.onsuccess = () => { open.result.close(); resolve(count.result); };
+    count.onerror = () => reject(count.error);
+  };
+}));
 
 async function screenPoint(canvas, x, y) {
   const surface = await canvas.boundingBox();
@@ -496,4 +520,62 @@ test('moves and gaps add up while the server has not answered yet', async ({ pag
   await expectBoxes(page, board, notes.map(object => ({ ...object, x: object.x + 40 })));
   for (let press = 0; press < 4; press++) await canvas.press('Control+z');
   await expectBoxes(page, board, notes);
+});
+
+test('a move of several notes that never left the browser is sent after a reload', async ({ page }) => {
+  await registerByApi(page, 'Anne Coupure');
+  const notes = gridOfFive();
+  const board = await importedBoard(page, notes);
+  const writing = await heldWrites(page);
+  const canvas = await openBoard(page, board);
+  await canvas.press('Control+a');
+  await expect(columns(page)).toHaveAttribute('aria-valuenow', '24');
+  writing.hold();
+  await canvas.press('Shift+ArrowRight');
+  await columns(page).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(columns(page)).toHaveAttribute('aria-valuenow', '48');
+  // Cinq notes déplacées, puis trois écartées.
+  await expect.poll(() => keptDrafts(page)).toBe(8);
+  expect((await scene(page, board)).objects.map(({ x }) => x)).toEqual(notes.map(({ x }) => x));
+  writing.lose();
+  await page.reload();
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  await expectBoxes(page, board, notes.map((object, index) => ({ ...object, x: object.x + 10 + [0, 24, 48, 0, 24][index] })));
+  await expect.poll(() => keptDrafts(page)).toBe(0);
+});
+
+test('a note deleted by someone else does not hold back the others that move with it', async ({ page, browser, baseURL }) => {
+  await registerByApi(page, 'Anne Attente');
+  const notes = gridOfFive();
+  const [deleted, ...others] = notes;
+  const board = await importedBoard(page, notes);
+  const writing = await heldWrites(page);
+  const canvas = await openBoard(page, board);
+  const memberContext = await browser.newContext({ baseURL });
+  try {
+    const member = await memberContext.newPage();
+    await grantByApi(page, board, await registerByApi(member, 'Benoît Attente'), 'editor');
+    await member.goto('/');
+    await canvas.press('Control+a');
+    await expect(columns(page)).toHaveAttribute('aria-valuenow', '24');
+    writing.hold();
+    await canvas.press('Shift+ArrowRight');
+    await expect.poll(writing.waiting).toBeGreaterThan(0);
+    await writeAs(member, board, { kind: 'delete', objectId: deleted.id });
+    writing.deliver();
+    await expectBoxes(page, board, others.map(object => ({ ...object, x: object.x + 10 })));
+    await undoReady(page);
+    await canvas.press('Control+z');
+    await expectBoxes(page, board, others);
+    // Le tableau reste utilisable : un nouveau geste part et s’annule.
+    await canvas.press('Escape');
+    await selectNotes(page, canvas, others[2], others[3]);
+    await canvas.press('Shift+ArrowRight');
+    await expectBoxes(page, board, others.map((object, index) => index < 2 ? object : { ...object, x: object.x + 10 }));
+    await undoReady(page);
+    await canvas.press('Control+z');
+    await expectBoxes(page, board, others);
+    expect((await scene(page, board)).objects.map(({ id }) => id)).not.toContain(deleted.id);
+  } finally { await memberContext.close(); }
 });

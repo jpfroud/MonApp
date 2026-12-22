@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { parseTableText } from '../../server/table-text.mjs';
-import { chooseContextCommand, createBoardByApi, freeAreaCenter, grantByApi, openFacilitation, redoReady, registerByApi, undoReady } from './support.mjs';
+import { chooseContextCommand, createBoardByApi, freeAreaCenter, grantByApi, openFacilitation, redoReady, registerByApi, undoReady, writeAs } from './support.mjs';
 
 const sample = 'Sujet\tOrdre\nNouvelle idée\t=1+2';
 const windowOf = page => page.getByRole('dialog', { name: 'Options de collage', exact: true });
@@ -60,22 +60,6 @@ async function pasteAs(page, name, text = threeLines) {
   expect(await paste(canvasOf(page), text)).toBe(true);
   await format(page, name).click();
   await expect(changeButton(page)).toBeVisible();
-}
-
-/** Une autre personne écrit sur le tableau, sans passer par l’écran testé. */
-function writeAs(member, boardId, body) {
-  return member.evaluate(({ boardId, op }) => new Promise((resolve, reject) => {
-    const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/api/boards/${boardId}/live`);
-    const timer = setTimeout(() => reject(new Error('Member write timed out')), 5_000);
-    const finish = (settle, value) => { clearTimeout(timer); socket.close(); settle(value); };
-    socket.addEventListener('error', () => finish(reject, new Error('Member connection interrupted')));
-    socket.addEventListener('message', ({ data }) => {
-      const message = JSON.parse(data);
-      if (message.type === 'snapshot') socket.send(JSON.stringify({ type: 'op', draftScope: message.draftScope, op }));
-      if (message.type === 'error') finish(reject, new Error(message.code));
-      if (message.type === 'op' && message.op.id === op.id) finish(resolve, message.revision);
-    });
-  }), { boardId, op: { id: randomUUID(), ...body } });
 }
 
 test('external paste previews text, applies one selected native format, and undoes the entire lot', async ({ page, browser, baseURL }) => {
