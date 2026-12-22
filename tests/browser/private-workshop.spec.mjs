@@ -290,18 +290,25 @@ test('a note still unsent when the round ends stays with its author instead of b
 
 test('typing, copying, pasting and revealing its own notes never lose or double a text', async ({ browser }) => {
   test.setTimeout(90_000);
-  await withWorkshop(browser, undefined, async ({ owner, member, read }) => {
+  await withWorkshop(browser, undefined, async ({ owner, member, path, read }) => {
     const { page } = member;
     const saved = async () => (await read(member, '/private-workshop')).notes.map(note => note.text).sort();
+    // L’annonce de la manche arrive avant que cette page ait pu la lire.
+    const url = `**${path}/private-workshop`;
+    let announce;
+    const announced = new Promise(resolve => { announce = resolve; });
+    await page.route(url, async route => { if (route.request().method() === 'GET') await announced; await route.continue(); });
     await openFacilitation(owner.page, 'Mode privé');
     await owner.page.getByRole('switch', { name: 'Chacun peut révéler ses post-it avant la fin' }).check();
     await button(owner.page, 'Lancer le mode privé').click();
     await expect(bar(page)).toBeVisible();
 
-    // Une réflexion après une espace ou un saut de ligne : l’enregistrement ne touche pas à la saisie.
+    // Une réflexion après une espace ou un saut de ligne : l’enregistrement ne touche pas à la saisie. Les premières lettres comptent dès l’annonce.
     await page.keyboard.press('n');
     await page.mouse.click(560, 600);
     await page.keyboard.type('Bonjour ');
+    await expect(field(page)).toHaveValue('Bonjour ');
+    announce();
     await expect.poll(saved).toEqual(['Bonjour ']);
     await expect(field(page)).toHaveValue('Bonjour ');
     await page.keyboard.type('monde');

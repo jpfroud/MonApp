@@ -48,7 +48,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
     // La manche s’est terminée avant un dernier envoi, ou avant que cette page la lise : le texte reste à copier, rien n’est publié à la place de son auteur.
     const lost = next?.round ? [] : current.waiting.splice(0).map(note => note.text);
     let removals = 0;
-    if (previous && next?.round?.id !== previous) {
+    if (previous ? next?.round?.id !== previous : !next?.round && current.drafts.size) {
       const known = new Map(current.state?.notes.map(note => [note.id, note.text]));
       for (const [id, { note }] of current.drafts) {
         if (note && note.text !== known.get(id)) lost.push(note.text);
@@ -92,6 +92,8 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
       window.clearTimeout(timer);
       if (!abort.signal.aborted) timer = window.setTimeout(run, delay);
     }
+    /** Des notes attendent de savoir si leur manche dure encore. */
+    const unplaced = () => current.waiting.length > 0 || !current.state?.round && current.drafts.size > 0;
     function nextDraft() {
       // Manche annoncée finie : lire l’état d’abord, pour rendre ses textes à l’auteur au lieu de réessayer sans fin.
       return roundOpen.current && current.state?.round && !current.stale
@@ -107,8 +109,8 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
       const draft = nextDraft();
       if (draft && !failures) schedule(Math.max(0, draft[1].dueAt - performance.now(), lastWrite + writeInterval - performance.now()));
       else if (draft) schedule(Math.min(10_000, 1_500 * 2 ** (failures - 1)));
-      else if (current.waiting.length && !failures) schedule(writeInterval);
-      else if (roundOpen.current || current.state?.round || current.waiting.length) schedule(document.hidden ? 15_000 : failures ? Math.min(15_000, refreshInterval * failures) : refreshInterval);
+      else if (unplaced() && !failures) schedule(writeInterval);
+      else if (roundOpen.current || current.state?.round || unplaced()) schedule(document.hidden ? 15_000 : failures ? Math.min(15_000, refreshInterval * failures) : refreshInterval);
     }
     async function run() {
       if (abort.signal.aborted || current.writing || reading) return;
@@ -138,12 +140,13 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
         }
         return;
       }
-      if (!roundOpen.current && !round && !current.waiting.length) return;
+      if (!roundOpen.current && !round && !unplaced()) return;
       reading = true;
       const { version } = current;
       try {
         const result = await requestPrivateMode(boardId, accountId, abort.signal);
-        if (abort.signal.aborted || version !== current.version) return;
+        // Une lecture dépassée par une écriture est ignorée, sauf si elle apprend enfin la manche où ranger ces notes.
+        if (abort.signal.aborted || version !== current.version && !(result.round && unplaced())) return;
         failures = 0;
         setOffline(false);
         receive(result);
@@ -206,7 +209,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
 
   const notes = useMemo(() => {
     const shown = new Map(state?.round ? state.notes.map(note => [note.id, note]) : []);
-    if (state?.round) for (const [id, { note }] of drafts) if (note) shown.set(id, note); else shown.delete(id);
+    for (const [id, { note }] of drafts) if (note) shown.set(id, note); else shown.delete(id);
     return [...shown.values()];
   }, [state, drafts]);
   const latest = useRef(notes);
@@ -228,10 +231,10 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
   }, []);
   const find = (id: string) => latest.current.find(note => note.id === id) ?? null;
 
-  /** Pose des notes, toutes ou aucune. */
+  /** Pose des notes, toutes ou aucune. Dès l’annonce de la manche : elles partent quand cette page l’a lue. */
   const add = useCallback((created: readonly PrivateNote[]) => {
     const { round, permissions } = work.current.state ?? {};
-    if (!round || !permissions?.canSubmit) { setError('Le mode privé se prépare. Réessayez dans un instant.'); return false; }
+    if (round ? !permissions?.canSubmit : !roundOpen.current) { setError('Le mode privé se prépare. Réessayez dans un instant.'); return false; }
     if (latest.current.length + created.length > privateNoteLimits.perPerson) {
       setError(`Chacun peut poser ${privateNoteLimits.perPerson} post-it pendant le mode privé.`);
       return false;
@@ -251,7 +254,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
   // Un post-it parti avant l’annonce de la manche est refusé par le serveur : il devient une note privée dès qu’elle est lue.
   const claim = useCallback(() => {
     const { current } = work;
-    if (!current.waiting.length || !current.state?.round) return;
+    if (!current.waiting.length || !current.state?.round && !roundOpen.current) return;
     const claimed = current.waiting.splice(0);
     if (!add(claimed)) giveBack(claimed.map(note => note.text));
     else if (claimed.length === 1) {
@@ -269,7 +272,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
     current.version += 1;
     current.refresh();
   }, [claim]);
-  useEffect(claim, [claim, state]);
+  useEffect(claim, [claim, state, active]);
   const change = useCallback((id: string, patch: Partial<PrivateNote>, typing = false) => {
     const note = find(id);
     if (!note || Object.entries(patch).every(([key, value]) => note[key as keyof PrivateNote] === value)) return;
