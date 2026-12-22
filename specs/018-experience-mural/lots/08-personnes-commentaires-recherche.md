@@ -60,6 +60,8 @@
 | Avec un objet sélectionné, C ne change rien, pour un commentateur aussi ; l’icône reste possible | Commenter aussitôt l’objet sélectionné | La touche servira à écrire dans l’objet (gestes directs) | Condition `selectedIds.length` de `toggleCommentTool` et du raccourci de `src/App.tsx` |
 | L’outil rend la sélection dès que la bulle s’ouvre | Rester en mode commentaire | Même règle que les autres outils de création | Effet qui suit `useBoardComments` dans `src/App.tsx` |
 | Entrée envoie un commentaire, Maj+Entrée va à la ligne ; Échap ferme et garde le texte en brouillon | Envoyer avec un bouton seulement | Geste de Mural, sans perte de saisie | `sendWithEnter` dans `src/board-panels/CommentForm.tsx` |
+| L’aperçu d’un fil s’ouvre après un quart de seconde de survol, ou aussitôt au clavier ; un clic dessus ouvre le fil | Garder l’infobulle du navigateur ; ouvrir la carte au survol | Note de version Mural du 3 décembre 2026. Traverser une pastille n’affiche rien | `previewDelay` dans `src/board-panels/CommentPins.tsx` |
+| Depuis le volet et la carte, les touches seules sont retenues ; Annuler, Copier et Rechercher agissent sur le tableau. Un champ garde son propre Annuler | Tout retenir | Même règle que le volet Personnes | `blockShortcuts` dans `src/App.tsx`, `data-block-canvas-shortcuts` dans `CommentCard.tsx` |
 | Au toucher, une pastille se tient un instant avant de se glisser et ⋮ propose « Déplacer » | Glisser aussitôt | Un balayage ne doit pas déplacer un fil | `touchHold` dans `src/board-panels/CommentPins.tsx` |
 | Déplacer un fil n’entre pas dans l’historique d’annulation | L’y ajouter | L’historique ne porte que les objets du tableau ; le fil se replace d’un glisser | Aucune donnée à reprendre |
 
@@ -68,7 +70,7 @@
 | Tranche | État | Preuves |
 |---|---|---|
 | A. Personnes, suivi, rassemblement, curseurs (T17) | livrée | `people-follow` (8 parcours à deux ou trois comptes), `board:723`, `canvas-remote-presence`, `tests/product/follow-control.test.mjs` |
-| B. Commentaires (moitié de T18) | livrée | `canvas-comment-threads` (8 parcours), `comment-mode` (5), `comment-preview` (3), `canvas-comment-pins`, `comment-follows`, `comment-revisions` ; `tests/product/comment-places.test.mjs` (dont la lecture par l’image `856a63a`), `tests/product/comment-threads.test.mjs` |
+| B. Commentaires (moitié de T18) | livrée | `canvas-comment-threads` (9 parcours), `comment-mode` (6), `comment-preview` (3), `canvas-comment-pins`, `comment-follows`, `comment-revisions` ; `tests/product/comment-places.test.mjs` (dont la lecture par l’image `856a63a`), `tests/product/comment-threads.test.mjs` |
 | C. Recherche et remplacement (moitié de T18) | en cours | |
 
 **Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé ; une proposition reçue au retour de la connexion disparaissait ; un éditeur guidé pouvait mettre fin à la retenue en lançant une présentation commune.

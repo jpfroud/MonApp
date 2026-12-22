@@ -767,6 +767,6 @@ Une vue enregistrée sur cet appareil garde la présentation Grille, Kanban ou C
 
 Le titre en liste et l’aperçu en tuiles cadrent le repère. Le menu du repère regroupe les autres actions autorisées. La poignée et le chevron restent disponibles là où l’ordre ou l’imbrication le permettent. [Critères](outline-row-actions.md)
 
-### Retrouver un fil depuis son objet
+### Commenter et retrouver un fil sur le tableau
 
-Une pastille rattachée à l’objet ouvre son fil en cours dans le volet, au pointeur ou au clavier. [Critères](canvas-comment-pins.md)
+Un commentaire se pose sur un objet ou à un endroit libre. Chaque fil ouvert a sa pastille, qui ouvre une carte pour lire et répondre, au pointeur ou au clavier. [Critères](canvas-comment-pins.md)
