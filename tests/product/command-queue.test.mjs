@@ -435,6 +435,40 @@ test('une touche tenue s’ajoute à la commande retenue, des appuis distincts r
   assert.deepEqual(steps, [3, 1]);
 });
 
+test('un geste abandonné rend la main au canevas une seule fois ; parti, il ne l’a jamais rendue', () => {
+  const { move, queue, state } = board();
+  const released = [];
+  let touched = false;
+  const gesture = (name, more) => ({ target: undefined, dropped: () => released.push(name), ...more });
+  move('a', 1);
+  move('a', 10, gesture('parti'));
+  move('b', 100, gesture('touché', { ready: () => true, lost: () => touched ? 'object' : undefined }));
+  move('c', 1000, gesture('trop tard', { ready: () => false }));
+  touched = true;
+  pass(400);
+  assert.deepEqual(released, ['touché']);
+  assert.deepEqual(state.log.map(([id]) => id), ['a', 'a'], 'le geste abandonné ne retient pas les suivants, et ne part pas');
+  pass(commandPatience + 300);
+  assert.deepEqual(released, ['touché', 'trop tard']);
+  assert.deepEqual(state.reports, ['object', 'late']);
+  assert.equal(queue.size, 0);
+});
+
+test('une répétition ne rejoint que le dernier rang : une autre commande demandée entre les deux garde sa place', () => {
+  const { move, queue, state } = board();
+  move('a', 1);
+  const steps = [];
+  const press = () => queue.request({ target: 'a', by: 1, ready: () => !state.flights.size, run() { steps.push(this.by); },
+    joins(held) { if (!held.by) return false; held.by += 1; return true; } });
+  press(); press();
+  move('a', 10, { ready: () => !state.flights.size });
+  press(); press(); press();
+  assert.equal(queue.size, 3);
+  pass(800);
+  assert.deepEqual(steps, [2, 3]);
+  assert.equal(state.places.a, 11);
+});
+
 test('un panneau s’ouvre quand il est prêt, sans retenir les commandes', () => {
   const { move, queue, state } = board();
   let editing = true;
