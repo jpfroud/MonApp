@@ -179,9 +179,9 @@ test('un changement puis son annulation pendant l’appui sur le menu invalident
     await expect(activity(0)).toBeVisible();
     await canvas.press('Shift+F10');
     await expect(clear(page)).toBeVisible();
-    // « Grouper » n’existe que pour des objets libres : l’entrée suit ce que l’autre personne change.
-    const grouping = menu(page).getByRole('menuitem', { name: 'Grouper', exact: true });
-    await expect(grouping).toBeVisible();
+    // La poignée d’écart n’existe que pour des objets libres : elle suit ce que l’autre personne change.
+    const gap = page.getByRole('slider', { name: 'Écart entre les colonnes', exact: true });
+    await expect(gap).toHaveCount(1);
     const pressedButton = await clear(page).elementHandle();
     await clear(page).hover();
     await page.mouse.down();
@@ -189,14 +189,13 @@ test('un changement puis son annulation pendant l’appui sur le menu invalident
       await remote.canvas.press('Control+a');
       await remote.canvas.press('Control+g');
       await expect(activity(2)).toBeVisible();
-      // Le menu a suivi le changement sans remplacer le bouton tenu.
-      await expect(grouping).toHaveCount(0);
-      await expect(menu(page).getByRole('menuitem', { name: 'Dissocier', exact: true })).toBeVisible();
+      // La page a suivi le changement sans remplacer le bouton tenu.
+      await expect(gap).toHaveCount(0);
       await expect(menu(page)).toBeVisible();
       expect(await pressedButton.evaluate(node => node.isConnected)).toBe(true);
       await button(peer, 'Annuler (Ctrl+Z)').click();
       await expect(activity(4)).toBeVisible();
-      await expect(grouping).toBeVisible();
+      await expect(gap).toHaveCount(1);
       await expect(clear(page)).toBeVisible();
       expect(await pressedButton.evaluate(node => node.isConnected)).toBe(true);
     } finally { await page.mouse.up(); }

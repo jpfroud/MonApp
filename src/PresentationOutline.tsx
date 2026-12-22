@@ -47,7 +47,9 @@ function OutlineIcon({ name }: { name: keyof typeof tools }) {
 }
 
 type Props = {
-  panel?: { currentId?: string; closeButton: RefObject<HTMLButtonElement | null> };
+  /** Volet ouvert à côté du tableau ; sinon, une fenêtre par-dessus. */
+  panel?: { closeButton: RefObject<HTMLButtonElement | null> };
+  currentId?: string;
   stepAddress?: (id: string, generation: number) => string | undefined;
   areaObjects?: BoardObject[];
   rows: OutlineRow[];
@@ -131,13 +133,12 @@ function EditorSlot({ host }: { host: HTMLElement }) {
   return <div ref={place} className="outline-editor-slot"/>;
 }
 
-export default function PresentationOutline({ panel, areaObjects, rows: sources, stepAddress, loading, busy, canEdit, present, presentVeiled, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
+export default function PresentationOutline({ panel, currentId, areaObjects, rows: sources, stepAddress, loading, busy, canEdit, present, presentVeiled, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
   onRemove, onRetry, covers, onPresent }: Props) {
   const [tiles, setTiles] = useState(false);
   const instructionId = useId();
   const [expandedKeys, setExpandedKeys] = useState(() => new Set<string>());
   const rows = visibleBranches(sources, expandedKeys, tiles);
-  const currentId = panel?.currentId;
   // L’étape présentée ou sélectionnée reste visible, même rangée sous une autre.
   useLayoutEffect(() => {
     const byId = new Map(sources.map(step => [step.id, step]));

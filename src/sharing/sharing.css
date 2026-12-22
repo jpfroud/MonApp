@@ -3,6 +3,7 @@
 .share-dialog > * { min-width: 0; }
 .share-dialog h3 { color: #314e67; font-size: 13px; }
 .share-dialog p { margin: 0; }
+.share-dialog .text-button { font-size: 12px; }
 .share-dialog select, .share-invite input, .share-invite textarea, .share-anyone-address input, .share-link-passphrase input { min-height: 38px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: #263d51; font: inherit; font-size: 13px; }
 .share-dialog select { padding: 0 6px; }
 .share-dialog select[aria-disabled='true'] { opacity: .6; cursor: default; }

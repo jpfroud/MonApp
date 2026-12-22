@@ -20,8 +20,8 @@ interface Props {
   onCelebrate?: () => void;
   /** Consigne de l’étape affichée, au-dessus de la barre. */
   renderInstruction?: (frame: BoardObject) => ReactNode;
-  /** Reçoit la place de la consigne : le cadrage de l’étape l’évite. */
-  onInstructionBox?: (box: HTMLDivElement | null) => void;
+  /** Reçoit la place de la barre et de la consigne : l’étape se cadre au-dessus. */
+  onDock?: (dock: HTMLDivElement | null) => void;
   /** La personne vient de lancer la présentation : elle s’ouvre en plein écran. */
   startFullscreen?: boolean;
   onFocus: (frame: BoardObject) => void;
@@ -77,10 +77,10 @@ function frameForKey(frames: BoardObject[], current: string, key: string) {
   return frames[index + direction]?.id ?? current;
 }
 
-export default function Presentation({ frames, currentId: frameId, onCurrent: setFrameId, titles, plan, renderTimer, onTimer, onCelebrate, renderInstruction, onInstructionBox,
+export default function Presentation({ frames, currentId: frameId, onCurrent: setFrameId, titles, plan, renderTimer, onTimer, onCelebrate, renderInstruction, onDock,
   startFullscreen, onFocus, onWhole, onExit, onEscape, onReact, laserActive, onLaser, renderNotes, shared, onHandOff, onCanvas, onVeil, comments, quiz }: Props) {
   const controls = useRef<HTMLDivElement>(null);
-  const instructionBox = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLDivElement>(null);
   const selection = useRef<HTMLSelectElement>(null);
   const fullscreenTarget = useRef<Element | null>(null);
   const notesButton = useRef<HTMLButtonElement>(null);
@@ -91,12 +91,12 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const lastCommentsFocus = useRef<HTMLElement | null>(null);
   const lastQuizFocus = useRef<HTMLElement | null>(null);
   const previousOrder = useRef(frames.map(frame => frame.id));
-  const callbacks = useRef({ frames, onFocus, onWhole, onEscape, onInstructionBox, shared });
+  const callbacks = useRef({ frames, onFocus, onWhole, onEscape, onDock, shared });
   const [fullscreen, setFullscreen] = useState(() => Boolean(document.fullscreenElement));
   const [fullscreenError, setFullscreenError] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [folded, setFolded] = useState(false);
-  const [instructionHeight, setInstructionHeight] = useState(0);
+  const [dockHeight, setDockHeight] = useState(0);
   const [openCommentsKey, setOpenCommentsKey] = useState<string>();
   const activeIndex = Math.max(0, frames.findIndex(frame => frame.id === (shared?.frameId ?? frameId)));
   const active = shared ? frames.find(frame => frame.id === shared.frameId) : frames[activeIndex];
@@ -145,26 +145,26 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const planOpen = plan?.open === true;
   // Une étape se recadre d’elle-même quand l’écran change ; le tableau entier, non.
   const wholeScreen = activeId === undefined && fullscreen;
-  callbacks.current = { frames, onFocus, onWhole, onEscape, onInstructionBox, shared };
+  callbacks.current = { frames, onFocus, onWhole, onEscape, onDock, shared };
 
   useLayoutEffect(() => {
-    const box = instructionBox.current;
+    const box = dock.current;
     if (!box) return;
-    callbacks.current.onInstructionBox?.(box);
-    const observer = new ResizeObserver(() => setInstructionHeight(box.offsetHeight));
+    callbacks.current.onDock?.(box);
+    const observer = new ResizeObserver(() => setDockHeight(box.offsetHeight));
     observer.observe(box);
     return () => {
       observer.disconnect();
-      callbacks.current.onInstructionBox?.(null);
+      callbacks.current.onDock?.(null);
     };
   }, []);
 
-  // Le plan ouvert et la consigne prennent de la place : l’étape se recadre dans ce qui reste.
+  // Le plan ouvert, la consigne et la barre prennent de la place : l’étape se recadre dans ce qui reste.
   useEffect(() => {
     const frame = callbacks.current.frames.find(item => item.id === activeId);
     if (frame) callbacks.current.onFocus(frame);
     else if (!callbacks.current.shared) callbacks.current.onWhole();
-  }, [activeId, activeX, activeY, activeWidth, activeHeight, planOpen, instructionHeight, wholeScreen]);
+  }, [activeId, activeX, activeY, activeWidth, activeHeight, planOpen, dockHeight, wholeScreen]);
 
   // Le navigateur refuse le plein écran sans geste récent : la présentation reste alors dans la fenêtre, sans message.
   useEffect(() => { if (startFullscreen && document.fullscreenEnabled && !document.fullscreenElement) void enterFullscreen().catch(() => {}); }, []);
@@ -311,7 +311,8 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
       }}>
         <Suspense fallback={null}><PresentationQuiz key={quizKey} {...quiz} frames={frames}/></Suspense>
       </div>}
-      <div className="presentation__instruction" ref={instructionBox} aria-live="polite">{active && !veiled && renderInstruction?.(active)}</div>
+      <div className="presentation__dock" ref={dock}>
+      <div className="presentation__instruction" aria-live="polite">{active && !veiled && renderInstruction?.(active)}</div>
       <div className="presentation__controls" data-folded={folded || undefined} data-resting={!bar.shown || undefined}>
         <button className="presentation__button" type="button" title={`${noun} précédente (←)`} aria-label={`${noun} précédente`} disabled={!canNavigate || !active || activeIndex === 0} onClick={() => chooseFrame(frames[activeIndex - 1].id)}><Icon name="previous"/></button>
         {active ? <span className="presentation__position" title={veiled ? undefined : stepName(active, position)}>
@@ -346,6 +347,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
         {shared && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
         {!bar.hoverable && <button className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
         <button className="presentation__button presentation__exit" type="button" aria-label={shared?.select ? 'Arrêter la présentation commune' : 'Quitter la présentation'} title={shared?.select ? 'Arrêter la présentation commune (Échap)' : 'Quitter la présentation (Échap)'} onClick={onExit}>{shared?.select ? 'Arrêter' : 'Quitter'}</button>
+      </div>
       </div>
       {fullscreenError && <p className="presentation__error" role="status">Le plein écran est indisponible.</p>}
     </div>

@@ -94,6 +94,8 @@ Le style optionnel des liaisons est stocké dans le JSON du nœud enfant, sans D
 
 Le masquage d'une étape est un champ `hidden` ajouté à l'entrée du plan, dans le JSON existant, sans DDL ni option. L'image `856a63a` lit ces entrées et ignore le champ. Elle ne le conserve pas : la première modification du plan faite par un ancien réplica (ajout, déplacement, retrait) enlève tous les caches de ce tableau, et ses clients voient le contenu. Pendant une bascule progressive ou un retour arrière, ne pas compter sur une étape masquée et remettre les caches après coup. Le contenu des objets n'est jamais modifié. Un cache est un rideau d'animation, pas un droit d'accès : les membres et les visiteurs qui contribuent reçoivent le contenu. Seuls un lien visiteur en lecture et une publication en direct en sont privés par le serveur.
 
+Une étape peut maintenant être une forme, une image, une carte ou une grille ; son type est dans le champ `kind` existant. L'image `856a63a` ne montre pas ces étapes, mais garde leur place quand elle réécrit le plan. Elle ne connaît pas non plus l'annulation des invitations : après un retour arrière, la commande échoue et une invitation non utilisée reste valable jusqu'à la fin de ses 24 heures.
+
 ### Bridge des compteurs de réactions (sans activation)
 
 Le bridge reconnaît le schéma historique et les quatre variantes avec palette, avec ou sans verrous V3 et historique visiteur V13. Pour chacune de ces quatre variantes il accepte aussi l'ajout exact de la table privée de compteurs et de ses quatre déclencheurs. Chaque migration doit avoir été observée et reconnue séparément. Le démarrage n'installe pas ce contrat. Les commandes personnelles de réaction et le vidage de contenu v1 continuent de fonctionner.

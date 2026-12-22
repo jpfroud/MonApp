@@ -4540,9 +4540,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && !privateRoundActive && !breakoutSession && !navigationFrame && (remoteOutline || !sharedMode);
   // Présenter pour soi suit le plan : il reste lu, et ouvrable, pendant toute la présentation.
   const planPresentation = outlineAvailable && presentationOpen && !sharedMode;
-  // La consigne d’une étape présentée tient la place des barres du bas, retirées pendant une présentation.
-  const [instructionBox, setInstructionBox] = useState<HTMLDivElement | null>(null);
-  const instructionBoundary = useMemo(() => instructionBox && { current: instructionBox }, [instructionBox]);
+  // La barre de présentation et sa consigne prennent la place des barres du bas.
+  const [presentationDock, setPresentationDock] = useState<HTMLDivElement | null>(null);
+  const presentationBoundary = useMemo(() => presentationDock && { current: presentationDock }, [presentationDock]);
   const desktopOutlineOpen = panel === 'presentation-outline' && !compactBoard && !canvasOnly && outlineAvailable && !remoteOutline;
   const dialogOutlineRequested = dialog === 'presentation-outline';
   const dialogOutlineOpen = dialogOutlineRequested && outlineAvailable && (compactBoard || remoteOutline);
@@ -16300,7 +16300,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const confirmCopy = unconfirmedCopy && unconfirmedCopy.input.draftScope === sync.draftScope
     && !dialog && canReplicateSelection && !privateRoundActive ? unconfirmedCopy : undefined;
   const presentationOutlineContent = outlineOpen && <PresentationOutline key={activeOutlineScope}
-    panel={desktopOutlineOpen ? { currentId: planPresentation ? presentedId : selected?.id, closeButton: presentationOutlineClose } : undefined}
+    panel={desktopOutlineOpen ? { closeButton: presentationOutlineClose } : undefined} currentId={planPresentation ? presentedId : selected?.id}
     areaObjects={outlineFrames ? mindMapView.objects.filter(object => object.frameParentId && object.opacity !== 0 && !linkedCopyIds.has(object.id)
       && (!declaredCanvasBounds || showOutsideCanvas || canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(object)))) : undefined}
     rows={outlineRows ? Array.from(outlineRows.values()) : []} loading={!scopedOutline && !outlineError}
@@ -16971,7 +16971,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           selectionToolbarFocus={selectionToolbarFocusRequest}
           selectionToolbarTopBoundary={headerBars}
           selectionToolbarRightBoundary={compactBoard ? undefined : sidePanelColumn}
-          selectionToolbarBottomBoundary={instructionBoundary ?? bottomBars}
+          selectionToolbarBottomBoundary={presentationBoundary ?? bottomBars}
           selectionToolbarBars={canvasBars}
           selectionToolbarSideBoundary={compactBoard ? undefined : boardToolbar}
           wheelMode={canvasWheelMode} dragPans={canvasDragPans} touchPans={compactBoard}
@@ -17113,7 +17113,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             return step?.instructionPreview && <StepInstruction key={`${step.id}:${step.generation}`} id={step.id} generation={step.generation}
               preview={step.instructionPreview} refresh={outlineRefresh} read={readOutlineInstruction}/>;
           }}
-          onInstructionBox={setInstructionBox} startFullscreen={!sharedMode}
+          onDock={setPresentationDock} startFullscreen={!sharedMode}
           onFocus={focusPresentationFrame} onWhole={() => command('fit')} onExit={closePresentation}
           onEscape={() => { if (tool === 'laser') setTool('select'); else closePresentation(); }}
           shared={activeShared ? { frameId: activeShared.frameId, index: activeShared.index, count: activeShared.count, hostName: activeShared.host.name, veiled: projectionVeiled,
