@@ -689,7 +689,13 @@ test('images retirées pendant l’atelier : un contenu qui en contient ne se po
     const member = await context.newPage();
     const [, email] = await Promise.all([registerByApi(page, 'Anne Contenu'), registerByApi(member, 'Mia Membre')]);
     const image = fullContent().objects.find(({ type }) => type === 'image');
-    await keep(member, await createBoardByApi(member, 'Origine'), 'Illustration', { objects: [{ ...image, frameParentId: undefined }, note('Légende')] });
+    const origin = await createBoardByApi(member, 'Origine');
+    const illustration = { ...image, frameParentId: undefined };
+    await keep(member, origin, 'Illustration', { objects: [illustration, note('Légende')] });
+    const card = more => ({ id: randomUUID(), type: 'card', y: 400, w: 220, h: 120, text: 'Étape', fill: '#ffffff', ...more });
+    const [first, next] = [card({ x: 0 }), card({ x: 300 })];
+    await keep(member, origin, 'Suivi', { objects: [illustration, first, next,
+      { id: randomUUID(), type: 'connector', x: 220, y: 460, w: 80, h: 0, fromId: first.id, toId: next.id, cardDependency: true }] });
     const id = await createBoardByApi(page, 'Atelier');
     await grantByApi(page, id, email, 'editor');
     await join(member, id);
@@ -707,25 +713,42 @@ test('images retirées pendant l’atelier : un contenu qui en contient ne se po
     await expect(refused).toBeVisible();
     expect(await objectsOf(page, id)).toEqual([]);
 
-    // Posé puis retiré avant le refus, le contenu se rétablit quand l’outil revient.
+    const count = async () => (await objectsOf(page, id)).length;
+    const placedThenUndone = async (name, objects) => {
+      await expect(button(toolbar(member), 'Images')).toBeVisible();
+      await openLibrary(member);
+      await tile(member, name).click();
+      await expect.poll(count).toBe(objects);
+      await undoReady(member);
+      await member.keyboard.press('Control+z');
+      await expect.poll(count).toBe(0);
+    };
+    // Rétablir remet les mêmes objets : comme après une suppression, l’outil retiré ne l’empêche pas.
     await images(true, 1);
-    await expect(button(toolbar(member), 'Images')).toBeVisible();
-    await openLibrary(member);
-    await tile(member, 'Illustration').click();
-    await expect.poll(async () => (await objectsOf(page, id)).length).toBe(2);
-    await undoReady(member);
-    await member.keyboard.press('Control+z');
-    await expect.poll(() => objectsOf(page, id)).toEqual([]);
+    await placedThenUndone('Illustration', 2);
     await images(false, 2);
     await expect(button(toolbar(member), 'Images')).toHaveCount(0);
     await redoReady(member);
     await member.keyboard.press('Control+Shift+z');
-    await expect(refused).toBeVisible();
+    await expect.poll(count).toBe(2);
+    await undoReady(member);
+    await member.keyboard.press('Control+z');
+    await expect.poll(count).toBe(0);
+
+    // Des cartes liées reviennent sous de nouveaux identifiants : c’est un ajout. Refusé, il se rétablit quand l’outil revient.
     await images(true, 3);
+    await placedThenUndone('Suivi', 4);
+    await images(false, 4);
+    await expect(button(toolbar(member), 'Images')).toHaveCount(0);
+    await redoReady(member);
+    await member.keyboard.press('Control+Shift+z');
+    await expect(refused).toBeVisible();
+    expect(await count()).toBe(0);
+    await images(true, 5);
     await expect(button(toolbar(member), 'Images')).toBeVisible();
     await redoReady(member);
     await member.keyboard.press('Control+Shift+z');
-    await expect.poll(async () => (await objectsOf(page, id)).length).toBe(2);
+    await expect.poll(count).toBe(4);
   } finally { await context.close(); }
 });
 
@@ -1156,5 +1179,45 @@ test.describe('au téléphone', () => {
     const corner = at(placed.x, placed.y);
     expect(corner.y).toBeGreaterThan(54);
     expect(corner.y + placed.h).toBeLessThan(bar.y);
+  });
+
+  test('balayer fait défiler la liste, maintenir un contenu permet de le glisser vers le tableau', async ({ page }) => {
+    await registerByApi(page, 'Anne Contenu');
+    const id = await createBoardByApi(page, 'Origine');
+    await keep(page, id, 'Persona', { objects: [note('Persona', { w: 120, h: 120 })] });
+    const at = await open(page, id);
+    await button(toolbar(page), 'Plus d’outils').tap();
+    await button(page.getByRole('group', { name: 'Plus d’outils', exact: true }), 'Bibliothèque de contenu').tap();
+    const persona = tile(page, 'Persona');
+    await expect(persona.locator('img')).toBeVisible();
+    const box = await persona.boundingBox();
+    const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    /** Un geste sans temps mort : une machine chargée n’en fait pas un appui maintenu. */
+    const touch = (...steps) => persona.evaluate((element, moves) => {
+      // Un pointeur simulé ne peut pas être capturé par le navigateur.
+      element.setPointerCapture = () => {};
+      for (const [type, clientX, clientY] of moves) element.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true,
+        pointerType: 'touch', pointerId: 41, isPrimary: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX, clientY }));
+    }, steps);
+
+    // Le tableau est au-dessus de la liste : un balayage vers le haut ne doit rien poser.
+    await touch(['pointerdown', start.x, start.y], ['pointermove', start.x, start.y - 40], ['pointermove', 200, 220]);
+    await expect(persona).not.toHaveAttribute('data-held');
+    await expect(preview(page)).toHaveCount(0);
+    await touch(['pointerup', 200, 220]);
+    await expect(panel(page)).toBeVisible();
+    expect(await objectsOf(page, id)).toEqual([]);
+
+    await touch(['pointerdown', start.x, start.y]);
+    await expect(persona).toHaveAttribute('data-held', 'true');
+    await touch(['pointermove', 200, 220]);
+    await expect(preview(page)).toBeVisible();
+    await touch(['pointerup', 200, 220]);
+    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(() => textsOf(page, id)).toEqual(['Persona']);
+    const [placed] = await objectsOf(page, id);
+    const center = at(placed.x + placed.w / 2, placed.y + placed.h / 2);
+    expect(center.x).toBeCloseTo(200, 0);
+    expect(center.y).toBeCloseTo(220, 0);
   });
 });
