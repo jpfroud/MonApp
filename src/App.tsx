@@ -228,7 +228,7 @@ import { areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
 import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
 import { carriedGridPlan, nextGridPlan } from './grid-area-carry';
-import { followRecreatedNotes, gridOfNote, gridPlaces, orderGridReturns, pendingGridLayout, removesLooseObjects } from './grid-note-history';
+import { changesWholeGrid, followRecreatedNotes, gridOfNote, gridOrderMessage, gridPlaces, orderGridReturns, pendingGridLayout, removesLooseObjects } from './grid-note-history';
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { orderGridCutObjects } from '../server/board-grid-cut-order.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
@@ -2206,7 +2206,7 @@ interface PendingBatch extends PendingCompletion {
 
 function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope?: string, connectedShape?: ConnectedShapeGuard,
   richSelection?: RichSelectionBatch, layerStep?: LayerStepCommand, stickyClear?: StickyClear, selectionRichFont?: SelectionRichFont, area?: true, pasteChange?: { observedRevision: number }) {
-  if (area) return JSON.stringify({ type: 'op-batch-area', id, draftScope, operations });
+  if (area) return JSON.stringify({ type: 'op-batch-area', id, draftScope, operations: operations.map(gridOrderMessage) });
   if (pasteChange) return JSON.stringify({ type: 'op-batch-paste-change', id, draftScope, operations, ...pasteChange });
   if (operations.some(isStickyStyle)) return JSON.stringify({ type: 'op-batch-sticky-style', id, draftScope, operations });
   if (stickyClear) return stickyClearMessage(id, operations, stickyClear);
@@ -2217,7 +2217,7 @@ function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope
   if (richSelection?.kind === 'create') return JSON.stringify({
     type: richSelection.noteDrag ? noteDragBatchType
       : richSelection.cutSketch ? 'op-batch-restore-cut-with-sketches' : richSelection.localRecovery ? 'op-batch-restore-removed-with-text-formats'
-      : gridAreas?.length ? 'op-batch-create-grid-areas' : 'op-batch-create-rich-text', id, draftScope, operations,
+      : gridAreas?.length ? 'op-batch-create-grid-areas' : 'op-batch-create-rich-text', id, draftScope, operations: operations.map(gridOrderMessage),
     textFormats: richSelection.scene.textFormats,
     ...(richSelection.noteDrag && { noteDrag: richSelection.noteDrag }),
     ...(tables && { tables }),
@@ -2227,7 +2227,7 @@ function atomicBatchMessage(id: string, operations: BoardOperation[], draftScope
     type: richSelection.cutSketch ? 'op-batch-cut-with-sketches' : richSelection.localRecovery ? 'op-batch-remove-with-text-formats'
       : richSelection.cutGrid ? 'op-batch-cut-grid-areas'
       : gridAreas?.length ? 'op-batch-delete-grid-areas' : 'op-batch-delete-rich-text', id, draftScope, operations,
-    expectedScene: { ...richSelection.scene, observedRevision: richSelection.observedRevision,
+    expectedScene: { ...richSelection.scene, objects: richSelection.scene.objects.map(staticGridArea), observedRevision: richSelection.observedRevision,
       ...(richSelection.requireRecovery && { requireRecovery: true }),
       ...(richSelection.workshopCopyUndo && { workshopCopyUndo: richSelection.workshopCopyUndo }) } });
   if (connectedShape) return JSON.stringify({ type: connectedShapeBatchType, id, operations, draftScope, connectedShape });
@@ -2271,6 +2271,8 @@ interface SyncState {
   areaLayouts: boolean;
   /** Un post-it de grille se supprime et se rétablit comme un autre : le serveur range la grille. */
   gridNoteEdits: boolean;
+  /** Une grille entière se supprime et se rétablit comme une zone libre, avec ou sans ses post-it. */
+  gridAreaRemovals: boolean;
   pasteChanges: boolean;
   connectorStepActions: boolean;
   stickyResizeBatches: boolean;
@@ -2956,6 +2958,13 @@ for (const code of ['frame_has_children', 'frame_move_incomplete', 'frame_parent
 }
 const areaRefusals = new Set(['frame_parent_unavailable', 'frame_hierarchy_limit', 'frame_hierarchy_depth', 'object_locked', 'grid_area_full', 'grid_area_managed', 'grid_area_too_large']);
 const gridReturnUnavailable = 'Reconnectez le tableau pour rendre sa place à ce post-it dans la grille.';
+const wholeGridUnavailable = 'Reconnectez le tableau pour reprendre cette action sur une zone en grille.';
+
+/** Pourquoi ce serveur ne peut pas annuler ou rétablir : il ne sait pas rendre un post-it à sa grille, ou une grille entière. */
+function unavailableGridStep(state: SyncState, bodies: readonly OperationBody[]) {
+  if (!state.gridNoteEdits && bodies.some(body => body.kind === 'create' && body.gridPlace)) return gridReturnUnavailable;
+  return !state.gridAreaRemovals && bodies.some(body => changesWholeGrid(body, id => state.objects.get(id))) ? wholeGridUnavailable : undefined;
+}
 const mindMapStyleUnavailable = 'Reconnectez le tableau à un serveur compatible avec le formatage de plusieurs nœuds.';
 const stickyRichFontUnavailable = 'Reconnectez le tableau à un serveur compatible avec la police de plusieurs post-it.';
 const objectRichFontUnavailable = 'Reconnectez le tableau à un serveur compatible avec la police de plusieurs textes et formes.';
@@ -4271,7 +4280,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), gridNoteEdits: false,
+    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), gridNoteEdits: false, gridAreaRemovals: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -4871,6 +4880,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         refresh();
         continue;
       }
+      if (!state.gridAreaRemovals && !atomic?.richSelection?.scene.gridAreas
+        && (atomic?.operations ?? [op]).some(item => changesWholeGrid(item, id => state.objects.get(id)))) {
+        const message = 'Ce serveur ne peut pas reprendre cette action sur une zone en grille.';
+        if (batchId && atomic) rejectBatch(state, batchId, message, 'grid_area_removal_unavailable');
+        else finishPending(state, op.id, undefined, message, 'grid_area_removal_unavailable');
+        setNotice(message);
+        refresh();
+        continue;
+      }
       if (batchId && atomic?.pasteChange && !state.pasteChanges) {
         const message = 'Ce serveur ne peut pas changer la forme d’un collage.';
         rejectBatch(state, batchId, message, 'paste_change_unavailable');
@@ -5110,7 +5128,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       } else {
         const type = diagramMove ? 'op-diagram-move' : documentMerge ? 'op-document-merge'
           : isTextBackgroundEdit(op) ? 'op-text-background' : 'op';
-        connection.send(JSON.stringify({ type, op, draftScope: state.draftScope }));
+        connection.send(JSON.stringify({ type, op: gridOrderMessage(op), draftScope: state.draftScope }));
         state.sent.add(op.id);
         if (diagramMove) state.diagramMovesSent.add(op.id);
         if (frameDrop) state.frameDropsSent.add(op.id);
@@ -5679,6 +5697,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.areaGrids = false;
         state.areaLayouts = false;
         state.gridNoteEdits = false;
+        state.gridAreaRemovals = false;
         state.pasteChanges = false;
         state.gridAreas = false;
         state.gridAreaNoteCreation = false;
@@ -6041,6 +6060,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.areaGrids = data.areaGrids === true;
             state.areaLayouts = data.areaLayouts === true;
             state.gridNoteEdits = data.gridNoteEdits === true;
+            state.gridAreaRemovals = data.gridAreaRemovals === true;
             state.pasteChanges = data.pasteChanges === true;
             if (!state.pasteChanges) {
               setUndoHistory(entries => withoutLostForms(entries, 'undo'));
@@ -7097,7 +7117,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const batchPlaces = removesObjects && atomic
       ? gridPlaces(operations.flatMap(operation => operation.kind === 'delete' ? [operation.objectId] : []), readProjected) : undefined;
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
-    const outbox = operations.some(operation => operation.kind === 'create' && operation.gridPlace) || stickyClear || selectionRichFont || layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
+    const outbox = operations.some(operation => operation.kind === 'create' && (operation.gridPlace || operation.object.gridArea)) || stickyClear || selectionRichFont || layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
       || stickyAppearance || stickySketch || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || stickyStyleCopy || zoneAppearance || richSelection || area || pasteChange || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing || pictogram
       || operations.some(crowdsNote) ? null : sync.outbox;
     let confirmed = Boolean(single);
@@ -8858,6 +8878,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (selection.cutGrid && !sync.gridAreaCutBatches) { setNotice(gridCutUnavailable); return; }
+    if (!sync.gridAreaRemovals && selection.scene.objects.some(isGridArea)) { setNotice(wholeGridUnavailable); return; }
     if (selection.cutSketch && !sync.stickySketchClipboard) { setNotice(sketchCutUnavailable); return; }
     if (selection.localRecovery && !sync.richDeleteBatches) {
       setNotice('Rouvrez le tableau sur un serveur compatible pour restaurer les objets avec leur mise en forme.');
@@ -9955,7 +9976,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : revision !== undefined && entry.undo.some(isStickyStyle) ? stickyStyleHistory(entry, revision) : entry;
       if (sync.historyOrder === order) setRedoHistory(history => [...history, restored]);
     };
-    if (!sync.gridNoteEdits && entry.undo.some(body => body.kind === 'create' && body.gridPlace)) { setNotice(gridReturnUnavailable); return; }
+    const unavailable = unavailableGridStep(sync, entry.undo);
+    if (unavailable) { setNotice(unavailable); return; }
     const operations = entry.undo.map(body => replayDeletion(replayTextResize(replayOperation(body, members), sync), sync));
     const guarded = operations.length === 1 && (entry.afterRevision !== undefined
       || confirmsSingleOperation(operations[0], getProjectedObject(sync, operationObjectId(operations[0]))));
@@ -10061,7 +10083,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.richCell) { void changeRichCellHistory(entry, 'redo'); return; }
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'redo'); return; }
     if (entry.pasteChange) { changePasteHistory(entry, 'redo'); return; }
-    if (!sync.gridNoteEdits && entry.redo.some(body => body.kind === 'create' && body.gridPlace)) { setNotice(gridReturnUnavailable); return; }
+    const unavailable = unavailableGridStep(sync, entry.redo);
+    if (unavailable) { setNotice(unavailable); return; }
     let redone = { ...entry, order: ++sync.historyOrder };
     const replayed = entry.redo.map(body => replayDeletion(replayTextResize(replayOperation(body, members), sync), sync));
     let operations = replayed;
@@ -11304,12 +11327,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!canEdit) return;
     let removed = getSelection().filter(object => !object.locked);
     let withContent = false;
-    if (removed.length === 1 && isGridArea(removed[0])) {
+    // Un serveur plus ancien ne retire une grille que seule, en gardant ses post-it.
+    if (!sync.gridAreaRemovals && removed.length === 1 && isGridArea(removed[0])) {
       if (editGridArea({ kind: 'remove', source: removed[0] })) onSelection([]);
       return;
     }
     const grids = removed.flatMap(object => gridOfNote(object, id => getProjectedObject(sync, id)) ?? []);
-    if (removed.some(isGridArea) || grids.length && !sync.gridNoteEdits) {
+    if (!sync.gridAreaRemovals && removed.some(isGridArea) || grids.length && !sync.gridNoteEdits) {
       setNotice(sync.ready || removed.some(isGridArea) ? 'Retirez les post-it de la zone avant de supprimer la sélection.'
         : 'Reconnectez le tableau pour supprimer un post-it de la grille.');
       return;
@@ -11318,23 +11342,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice('Déverrouillez la zone en grille avant de supprimer ses post-it.');
       return;
     }
-    if (hasSelectedFrameContents(removed, sync)) {
+    const areas = new Set(removed.filter(object => object.type === 'frame').map(object => object.id));
+    const scene = areas.size ? projectObjects(sync) : [];
+    const selected = new Set(removed.map(object => object.id));
+    const whole = sync.gridAreaRemovals ? areaContentSelection(scene, [...selected]) : frameContentSelection(scene, [...selected]);
+    if (whole.length > removed.length || hasSelectedFrameContents(removed, sync)) {
       if (!areaGestures.current) {
         setNotice('Sortez le contenu de la zone avant de la supprimer.');
         return;
       }
-      const scene = projectObjects(sync);
-      const areas = new Set(removed.filter(object => object.type === 'frame').map(object => object.id));
       if (content === 'keep') {
         const released = releaseAreas(scene, areas);
         if (!released.ok) { setNotice(released.error.message); return; }
-        if (enqueueAtomic([...released.operations.map(newOperation),
+        const operations = [...released.operations.map(newOperation),
           ...orderGridCutObjects(removed.filter(object => areas.has(object.id)), { allowExternalFrames: true }).reverse()
-            .map(object => newOperation({ kind: 'delete', objectId: object.id }))], true)) onSelection([]);
+            .map(object => newOperation({ kind: 'delete', objectId: object.id }))];
+        // Une zone autour d’une seule grille ne rattache rien : elle part comme un objet ordinaire.
+        if (operations.length > 1 ? enqueueAtomic(operations, true) : enqueueOperations(operations)) onSelection([]);
         return;
       }
-      const selected = new Set(removed.map(object => object.id));
-      const whole = frameContentSelection(scene, [...selected]);
       if (content !== 'remove' && whole.some(object => !selected.has(object.id))) {
         setAreaRemoval({ title: areas.size === 1 ? scene.find(object => areas.has(object.id))?.text?.trim() ?? '' : '', count: areas.size,
           mixed: removed.some(object => !areas.has(object.id)) });
@@ -11343,10 +11369,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (whole.some(object => object.locked)) {
         setNotice('Déverrouillez les objets de la zone avant de les supprimer avec elle.');
-        return;
-      }
-      if (whole.some(isGridArea)) {
-        setNotice('Retirez les post-it de la zone en grille avant de supprimer la sélection.');
         return;
       }
       removed = whole;
@@ -11377,7 +11399,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     // La suppression réversible refuse les zones : le lot de coupe conserve alors leur contenu mis en forme.
     const filledAreas = withContent || formatted && removed.some(object => object.type === 'frame');
-    const cutsAreas = filledAreas && removed.length <= 200 && sync.richCopyBatches && replication.current.allowed
+    const cutsAreas = filledAreas && (formatted || !sync.areaRemovals) && removed.length <= 200 && sync.richCopyBatches && replication.current.allowed
       && !removed.some(object => object.cardAssigneeId);
     if (formatted && filledAreas && !cutsAreas) {
       setNotice('Supprimez d’abord les textes mis en forme et les cartes assignées de la zone, pour pouvoir annuler.');

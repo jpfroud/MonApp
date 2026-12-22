@@ -1,6 +1,6 @@
 import type { BoardObject, BoardOperation } from './model';
 import { settleGridArea, type GridPlace } from '../server/grid-area-settle.mjs';
-import { isGridArea, type GridAreaObject, type GridAreaPlan, type GridAreaPreview } from './grid-area.ts';
+import { isGridArea, staticGridArea, type GridAreaObject, type GridAreaPlan, type GridAreaPreview } from './grid-area.ts';
 
 type ReadObject = (id: string) => BoardObject | undefined;
 
@@ -23,6 +23,19 @@ export function gridPlaces(ids: Iterable<string>, read: ReadObject): ReadonlyMap
     if (index >= 0) places.set(id, { after: order[index - 1] ?? null, index });
   }
   return places;
+}
+
+type AreaChange = { kind: 'create'; object: BoardObject } | { kind: 'delete'; objectId: string } | { kind: 'update' };
+
+/** Une grille entière part ou revient par des opérations ordinaires. */
+export function changesWholeGrid(change: AreaChange, read: ReadObject) {
+  return change.kind === 'create' ? isGridArea(change.object) : change.kind === 'delete' && isGridArea(read(change.objectId));
+}
+
+/** Pour le serveur, une grille qui revient est une zone, accompagnée de l’ordre de ses post-it. */
+export function gridOrderMessage(operation: BoardOperation) {
+  return operation.kind === 'create' && isGridArea(operation.object)
+    ? { ...operation, object: staticGridArea(operation.object), gridOrder: operation.object.gridArea.noteIds } : operation;
 }
 
 /** Ce lot retire des objets sans toucher à une zone : refusé en bloc, il peut repartir objet par objet. */

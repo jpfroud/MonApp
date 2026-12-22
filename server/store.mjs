@@ -5311,7 +5311,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || (expectedCreatedRevision !== undefined && current.created_revision !== expectedCreatedRevision)) throw objectReplaced();
       if (boardSyncedCopies.isLinked(board.id, objectId, current.created_revision)) throw syncedCopyReadOnly();
       const raw = JSON.parse(current.payload);
-      const object = boardObjectInput(gridIds ? withoutGridArea(raw) : raw);
+      const wholeArea = expected.requireRecovery && !localRemoval && raw.gridArea !== undefined;
+      const object = boardObjectInput(gridIds || wholeArea ? withoutGridArea(raw) : raw);
       if (gridIds && raw.gridArea !== undefined) object.gridArea = raw.gridArea;
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
       if ((gridCut || localRemoval) && object.type === 'video' && object.attachmentId) {
@@ -5330,7 +5331,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const format = formats.get(objectId) ?? null;
       const seen = expected.objects[index];
       // Une grille a pu se ranger depuis : la place d’un post-it lui revient, son contenu seul est celui que l’auteur voyait.
-      const placed = !gridIds && managedByGrid(board.id, object) ? { ...seen, x: object.x, y: object.y } : seen;
+      const placed = wholeArea ? { ...seen, w: object.w, h: object.h }
+        : !gridIds && managedByGrid(board.id, object) ? { ...seen, x: object.x, y: object.y } : seen;
       if (signature(object) !== signature(placed) || signature(currentFormat) !== signature(format)) throw richTextChanged();
       if (workshopBatch) {
         requireWorkshopCopyBackground(board.id, object, current.created_revision);
@@ -5455,9 +5457,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (deletionBatch !== proof.id) throw objectReplaced();
       }
       const savedFormat = boardRichText.readDeleted(boardId, revision, cutoff);
-      const { x, y } = object;
-      const removed = boardObjectInput({ ...JSON.parse(saved.payload), ...(gridPlace && { x, y }) });
-      if (signature(removed) !== signature(object)
+      const { x, y, w, h } = object;
+      const removed = boardObjectInput({ ...withoutGridArea(JSON.parse(saved.payload)), ...(gridPlace && { x, y }), ...(object.gridArea && { w, h }) });
+      if (signature(removed) !== signature(withoutGridArea(object))
         || signature(savedFormat) !== signature(formats.get(object.id) ?? null)) throw richTextChanged();
     });
     return cutFrames?.size ? { cutFrames, cutoff } : undefined;
