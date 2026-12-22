@@ -76,6 +76,8 @@ T27 et T01 à T13 restent ouvertes. **Pas de passe complète** : seulement les f
 5. Le message d’un verrou interrompu manque depuis la barre (le menu l’a). Remettre à l’origine une note qui porte à la fois une couleur d’objet et des passages colorés demande deux annulations.
 6. Visiteurs, TLS et OIDC : **non commencés**. Puis relecture finale et passe complète.
 
+Suite produit après intégration : 1 913 réussis, 0 échec, 58 ignorés ; types sans erreur. Un passage précédent, lancé pendant des compilations et des parcours navigateur, avait échoué dans `private-workshop-group-calls` ; cause non cherchée.
+
 Une relecture par `enterprise-reviewer` a eu lieu sur les corrections ; ses cinq constats importants sont corrigés. Sans test dédié : lien appliqué après fermeture du panneau, menu de présence fantôme.
 
 ### Première sous-session
