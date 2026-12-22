@@ -23,7 +23,7 @@ Relectures indépendantes : code, sécurité, puis contre-lecture des correction
 
 **Écarts qui restent**
 
-- **Trois votants au moins** pour un classement : Mural n’a pas ce minimum. À deux, chacun déduirait le vote de l’autre. Le seuil est `votersToReveal`.
+- **Trois votants au moins** pour un classement : Mural n’a pas ce minimum. À deux, chacun déduirait le vote de l’autre. Seuil confirmé le 22 décembre 2026 en réponse à la question de la sous-session (`votersToReveal`).
 - **Qui vote encore** : Mural le montre ; Canevif donne seulement un nombre, pour ne pas suivre une personne.
 - **Base et sauvegardes** : pendant la session, un bulletin y est lié au compte. Le délier demanderait un changement de schéma.
 - **Déduction** : un vote unanime, une entente entre votants ou des bulletins de visiteur ajoutés par le propriétaire peuvent encore révéler un choix.

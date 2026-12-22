@@ -20,7 +20,7 @@ L’animation lance un vote ; chacun clique les objets de son choix. Le vote est
 3. Une route dédiée, `/api/boards/:id/voting`, remplace le paramètre `?voting=1` prévu au plan. Un serveur plus ancien répond 404 et la commande reste masquée.
 4. Pendant le vote, un bulletin n’est rendu qu’à son auteur. Les autres lisent seulement le nombre de votants. Une personne qui vote n’envoie ni curseur, ni laser, ni vue.
 5. La clôture écrit les totaux et efface les bulletins dans la même transaction. Les égalités se départagent par l’identifiant de l’objet, jamais par l’ordre d’arrivée.
-6. **Sous trois votants, aucun total n’est écrit** (`votersToReveal`) : seul, le résultat est le choix de la personne ; à deux, chacun déduit celui de l’autre. L’interface prévient au réglage et avant de terminer.
+6. **Sous trois votants, aucun total n’est écrit** (`votersToReveal`) : seul, le résultat est le choix de la personne ; à deux, chacun déduit celui de l’autre. L’interface prévient au réglage et avant de terminer. Seuil confirmé le 2026-12-22.
 7. Un visiteur vote par un lien de contribution. Son identifiant dépend de la session de vote et de sa visite, sans lien enregistré avec ses notes.
 8. Un vote donné par une personne qui perd ensuite l’accès reste compté. L’écarter permettrait d’isoler un bulletin en excluant les autres.
 
