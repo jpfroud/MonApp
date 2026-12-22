@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi, undoReady } from './support.mjs';
+import { grantByApi, registerByApi, undoReady } from './support.mjs';
 
 test.use({ viewport: { width: 1360, height: 860 } });
 
@@ -10,8 +10,10 @@ const scattered = () => [note('Haut', -300, -200), note('Droite', 60, -130), not
 /** Un point du cadre de la sélection où rien n’est posé. */
 const empty = { x: -60, y: -40 };
 
-async function boardWith(page, objects) {
-  const response = await page.request.post('/api/boards/import', { data: { name: 'Vide de la sélection', objects } });
+async function boardWith(page, objects, textFormats) {
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const response = await page.request.post('/api/boards/import', { headers: { 'X-MonApp-Account': user.id }, data: textFormats
+    ? { format: 'canevif-board', version: 2, name: 'Vide de la sélection', scene: { objects, textFormats } } : { name: 'Vide de la sélection', objects } });
   expect(response.status()).toBe(201);
   const { board } = await response.json();
   expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
@@ -113,6 +115,68 @@ test('a group moves by its empty space, a locked note stays where it is', async 
   await choose(page, canvas, free, locked);
   await pull(page, canvas, { x: -90, y: 230 }, 40, 30);
   await expectPlaces(page, board, [...moved(group, 80, 20), ...moved([free], 40, 30), locked]);
+  // Tirée par la note verrouillée elle-même, la sélection suit aussi, et l’ensemble reste choisi après un simple clic.
+  const { x, y } = await screenPoint(canvas, { x: 60, y: 252 });
+  await page.mouse.click(x, y);
+  await pull(page, canvas, { x: 60, y: 252 }, -30, -20);
+  await expectPlaces(page, board, [...moved(group, 80, 20), ...moved([free], 10, 10), locked]);
+});
+
+test('a line drawn across the selection keeps its own drag', async ({ page }) => {
+  await registerByApi(page, 'Anne Flèche');
+  const arrow = { id: randomUUID(), type: 'connector', x: -340, y: -240, w: 560, h: 440, points: [{ x: 0, y: 0 }, { x: 560, y: 440 }] };
+  const notes = scattered();
+  const { board, canvas } = await boardWith(page, [arrow, ...notes]);
+  await choose(page, canvas, ...notes);
+  // La flèche passe par le milieu du vide, et son rectangle contient toute la sélection.
+  await pull(page, canvas, { x: -60, y: -20 }, 50, 30);
+  await expectPlaces(page, board, [...moved([arrow], 50, 30), ...notes]);
+});
+
+test('an area that crosses the selection gives way to it, a small one inside keeps its edge', async ({ page }) => {
+  await registerByApi(page, 'Anne Bords');
+  const frame = (text, x, y, w, h, extra = {}) => ({ id: randomUUID(), type: 'frame', text, x, y, w, h, ...extra });
+  // Le bord gauche de la grande zone passe dans le vide, entre les notes.
+  const [large, locked, small] = [frame('Grande', -60, -300, 500, 600), frame('Verrouillée', -420, 0, 330, 40, { locked: true }), frame('Petite', -20, 20, 60, 60)];
+  const notes = scattered();
+  const { board, canvas } = await boardWith(page, [large, locked, small, ...notes]);
+  await choose(page, canvas, ...notes);
+  await pull(page, canvas, { x: -60, y: -10 }, 0, 24);
+  await expectPlaces(page, board, [large, locked, small, ...moved(notes, 0, 24)]);
+  await pull(page, canvas, { x: -240, y: 24 }, 0, -24);
+  await expectPlaces(page, board, [large, locked, small, ...notes]);
+  await pull(page, canvas, { x: -20, y: 50 }, 20, 0);
+  await expectPlaces(page, board, [large, locked, ...moved([small], 20, 0), ...notes]);
+});
+
+test('a word that carries a link opens at the first click, even in a locked note under the selection', async ({ page }) => {
+  await registerByApi(page, 'Anne Lien');
+  const link = 'https://canevif-text-links.example.test/guide';
+  const guide = note('Guide', -60, -90, { locked: true });
+  const notes = [note('Gauche', -300, -200), note('Droite', 180, 60)];
+  const { canvas } = await boardWith(page, [guide, ...notes], [{ objectId: guide.id, format: { version: 1, label: { basis: 'Guide', runs: [{ start: 0, end: 5, link }] } } }]);
+  await choose(page, canvas, ...notes);
+  const { x, y } = await screenPoint(canvas, { x: 0, y: -40 });
+  await page.mouse.click(x, y);
+  await expect(page.getByRole('list', { name: 'Destinations du texte', exact: true }).getByRole('link', { name: 'Guide', exact: true })).toHaveAttribute('href', link);
+});
+
+test('a reader pulls nothing', async ({ page, browser, baseURL }) => {
+  await registerByApi(page, 'Anne Prêt');
+  const notes = scattered();
+  const { board } = await boardWith(page, notes);
+  const context = await browser.newContext({ baseURL, viewport: { width: 1360, height: 860 } });
+  try {
+    const reader = await context.newPage();
+    await grantByApi(page, board, await registerByApi(reader, 'Camille Lecture'), 'viewer');
+    await reader.goto(`/?board=${board}`);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    const canvas = reader.getByTestId('board-canvas');
+    await canvas.press('Control+a');
+    await pull(reader, canvas, empty, 60, 40);
+    await pull(reader, canvas, { x: -240, y: -188 }, 60, 40);
+    expect(places((await scene(page, board)).objects)).toEqual(places(notes));
+  } finally { await context.close(); }
 });
 
 test('the selection comes before the area placed under it', async ({ page }) => {
@@ -161,6 +225,41 @@ test('Alt pulls copies out of the empty space and leaves the originals', async (
   await page.keyboard.up('Alt');
   await expect.poll(async () => (await scene(page, board)).objects.map(({ text }) => text).sort()).toEqual(['Bas', 'Bas', 'Droite', 'Droite', 'Haut', 'Haut']);
   await expectPlaces(page, board, notes);
+});
+
+test('Alt never moves what it cannot copy, and says so', async ({ page }) => {
+  await registerByApi(page, 'Anne Refus');
+  const groupId = randomUUID();
+  const drawing = { id: randomUUID(), type: 'pen', x: -300, y: -200, w: 90, h: 60, points: [{ x: 0, y: 0 }, { x: 90, y: 60 }] };
+  const free = note('Libre', 60, 60);
+  const group = [note('Un', -300, 140, { groupId }), { ...note('Deux', 60, 260, { groupId }), type: 'rect' }];
+  const objects = [drawing, free, ...group];
+  const { board, canvas } = await boardWith(page, objects);
+  const refusal = page.getByText('Cette sélection ne se copie pas en la glissant. Essayez Ctrl+D.', { exact: true });
+  const before = (await scene(page, board)).revision;
+  const refuse = async (from, ...points) => {
+    for (const [index, at] of points.entries()) {
+      const point = await screenPoint(canvas, at);
+      if (index) await page.keyboard.down('Shift');
+      await page.mouse.click(point.x, point.y);
+      if (index) await page.keyboard.up('Shift');
+    }
+    await expect(page.getByRole('button', { name: 'Filtrer par type', exact: true })).toBeVisible();
+    const start = await screenPoint(canvas, from);
+    await page.keyboard.down('Alt');
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 80, start.y + 60, { steps: 4 });
+    await expect(refusal).toBeVisible();
+    await page.mouse.up();
+    await page.keyboard.up('Alt');
+    const { revision, objects: saved } = await scene(page, board);
+    expect([revision, places(saved)]).toEqual([before, places(objects)]);
+  };
+  await refuse({ x: -40, y: -20 }, { x: -255, y: -170 }, { x: 120, y: 72 });
+  await page.reload();
+  await expect(page.locator('#connection-status')).toHaveText('En direct');
+  await refuse({ x: -60, y: 252 }, { x: -240, y: 152 });
 });
 
 test('a finger moves the selection by its empty space, a tap clears it', async ({ page }) => {

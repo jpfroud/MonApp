@@ -37,16 +37,24 @@ export function scaledSelection(objects: readonly BoardObject[], handle: Selecti
   return scaledAround(objects, whole, anchor, (dx * w + dy * h) / (w * w + h * h));
 }
 
-/** Même changement d’échelle depuis le milieu de la sélection, pour le clavier. */
-export function scaledFromMiddle(objects: readonly BoardObject[], scale: number, whole: Box = selectionBounds(objects)): Map<string, ScaledPlace> {
-  return scaledAround(objects, whole, { x: whole.x + whole.w / 2, y: whole.y + whole.h / 2 }, scale);
+/** Même changement d’échelle depuis le milieu de la sélection, pour le clavier. Elle ne grandit pas au-delà de `limit`. */
+export function scaledFromMiddle(objects: readonly BoardObject[], scale: number, whole: Box = selectionBounds(objects), limit?: Box): Map<string, ScaledPlace> {
+  const { w, h } = whole;
+  const middle = { x: whole.x + w / 2, y: whole.y + h / 2 };
+  const room = limit ? 2 * Math.min((middle.x - limit.x) / w, (limit.x + limit.w - middle.x) / w, (middle.y - limit.y) / h, (limit.y + limit.h - middle.y) / h) : scale;
+  return scaledAround(objects, whole, middle, Math.min(scale, Math.max(1, room)));
+}
+
+/** Seuls ces objets rangent un tracé dans `points` : un tableau y met les fonds et les fusions de ses cellules. */
+function isStroke({ type }: BoardObject) {
+  return type === 'pen' || type === 'line' || type === 'arrow' || type === 'connector';
 }
 
 /** Un trait n’a pas de taille minimale : son épaisseur ne change pas. Un texte s’arrête à sa plus petite et à sa plus grande lettre. */
 function scaleRange(object: BoardObject) {
   const { type, w, h } = object;
   const largest = largestSide / Math.max(w, h);
-  if (type === 'pen' || type === 'line' || type === 'arrow' || type === 'connector') return { smallest: 0, largest };
+  if (isStroke(object)) return { smallest: 0, largest };
   if (type !== 'text') return { smallest: smallestSide / Math.min(w, h), largest };
   const { fontSize } = textStyle(object);
   return { smallest: smallestFont / fontSize, largest: Math.min(largest, largestFont / fontSize) };
@@ -58,7 +66,7 @@ function scaledPlace(object: BoardObject, anchor: Point, scale: number): ScaledP
   const drawn = type === 'pen' ? Infinity : 2;
   return { x: anchor.x + (x - anchor.x) * scale, y: anchor.y + (y - anchor.y) * scale, w: w * scale, h: h * scale,
     ...(type === 'text' && { fontSize: textStyle(object).fontSize * scale }),
-    ...(points && { points: points.map((point, index) => index < drawn ? { x: point.x * scale, y: point.y * scale } : point) }) };
+    ...(points && isStroke(object) && { points: points.map((point, index) => index < drawn ? { x: point.x * scale, y: point.y * scale } : point) }) };
 }
 
 /** L’échelle s’arrête avant qu’un objet ne passe sous sa taille minimale ou que la sélection ne sorte des limites du tableau. */

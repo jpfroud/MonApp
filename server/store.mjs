@@ -60,7 +60,7 @@ import { attachmentPageOperations, attachmentPageReceiptLimits, attachmentPageRe
 import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attachment-transcripts.mjs';
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
-import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, shapeRotationSchema } from './shape-rotation.mjs';
+import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { checkStickyClearContent, stickyClearChanged, stickyClearUnavailable } from './sticky-clear.mjs';
@@ -2028,7 +2028,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function movesBetweenAreas({ kind, patch, expectedFrameLayout }) {
     return kind === 'update' && expectedFrameLayout !== undefined && Object.hasOwn(patch, 'frameParentId')
-      && Object.keys(patch).every(field => field === 'frameParentId' || field === 'x' || field === 'y' || field === 'w' || field === 'h');
+      && Object.keys(patch).every(field => field === 'frameParentId' || field === 'x' || field === 'y' || field === 'w' || field === 'h' || field === 'fontSize');
   }
 
   function writeOperation(boardId, userId, operation, payload, revision, time, options) {
@@ -2056,6 +2056,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return changes;
     } catch (error) {
       if (error?.code === 'ERR_SQLITE_ERROR' && error.message === gridAreaPermitRequired) throw gridAreaManaged();
+      // Sans cette traduction, le navigateur renverrait la même modification sans fin.
+      if (error?.code === 'ERR_SQLITE_ERROR' && error.message === shapeRotationPermitRequired) throw frameLayoutChanged();
       throw error;
     }
   }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { scaledFromMiddle, scaledSelection, selectionBounds } from '../../src/selection-scale.ts';
+import { writeTableStyle } from '../../src/table-style.ts';
 
 const note = (id, x, y, w = 160, h = 160) => ({ id, type: 'sticky', x, y, w, h });
 const grid = [note('a', 100, 100), note('b', 284, 100), note('c', 100, 284)];
@@ -79,6 +80,26 @@ test('a drawing and a line keep their course, their attachment sides and no smal
   assert.deepEqual(places.get('line'), { x: 35, y: 10, w: 15, h: 10, points: [{ x: 0, y: 10 }, { x: 15, y: 0 }, ...sides] });
   const tiny = [...scaledSelection([stroke, line], 'se', { x: -500, y: -500 }).values()];
   assert.ok(Math.abs(selectionBounds(tiny).w - 16) < 1e-9, 'the whole drawing stays visible');
+});
+
+test('cell fills and merges, kept in the points of a table, are not a course', () => {
+  const points = writeTableStyle({ fills: new Map([['1:2', '#fde68a']]), merges: [{ row: 0, column: 0, rows: 1, columns: 2 }] });
+  const table = { ...note('table', 0, 0, 360, 120), type: 'table', text: 'A\tB\tC\n1\t2\t3', points };
+  for (const scale of [1.3, 2]) {
+    const place = scaledFromMiddle([table, note('beside', 400, 0)], scale).get('table');
+    assert.deepEqual([place.w, place.h], [360 * scale, 120 * scale]);
+    assert.equal(Object.hasOwn(place, 'points'), false);
+  }
+});
+
+test('the keyboard stops the selection at the edge of a bounded canvas, and still shrinks it', () => {
+  const limit = { x: 0, y: 0, w: 640, h: 640 };
+  const scaled = (objects, scale) => boundsOf(scaledFromMiddle(objects, scale, selectionBounds(objects), limit));
+  assert.deepEqual(scaled(grid, 1.1), selectionBounds([...scaledFromMiddle(grid, 1.1).values()]), 'far from the edge, nothing changes');
+  assert.deepEqual(scaled(grid, 5), { x: 0, y: 0, w: 544, h: 544 }, 'the nearest edge stops the whole selection');
+  const outside = [note('a', -80, 100), note('b', 200, 100)];
+  assert.deepEqual(scaled(outside, 2), selectionBounds(outside), 'a selection already across the edge does not grow');
+  assert.equal(scaled(outside, 0.5).w, selectionBounds(outside).w / 2);
 });
 
 test('the frame shown on screen commands the scale, even larger than the objects', () => {

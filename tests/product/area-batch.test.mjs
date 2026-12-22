@@ -144,6 +144,28 @@ test('objects inside an area keep every command and never need to leave it', { t
   assert.equal((await writer.next(message => message.type === 'batch-error' && message.id === away.id)).code, 'frame_layout_changed');
 });
 
+test('a turned text leaves its area as it grows, and a refused change never comes back for ever', { timeout: 12_000 }, async t => {
+  const zone = area('zone');
+  const text = { id: 'text', type: 'text', x: 80, y: 80, w: 200, h: 40, text: 'Bonjour', fontSize: 20, rotation: 30, rotationActive: true, frameParentId: zone.id };
+  const { writer, viewer, scene } = await workshop(t, [zone, text]);
+  const single = async op => {
+    writer.send({ type: 'op', op });
+    await viewer.next(message => message.type === 'op' && message.op.id === op.id);
+    return (await scene()).get(op.objectId);
+  };
+  const place = { x: 80, y: 80, w: 1000, h: 200, fontSize: 100 };
+  const grown = await single(change(text, { ...place, frameParentId: null }));
+  assert.deepEqual([grown.w, grown.fontSize, grown.frameParentId], [1000, 100, null]);
+  const { x, y, w, h, fontSize } = text;
+  const back = await single(change(grown, { x, y, w, h, fontSize, frameParentId: zone.id }));
+  assert.deepEqual([back.w, back.fontSize, back.frameParentId, back.rotation], [200, 20, zone.id, 30]);
+
+  const refused = change(back, { fill: '#ffffff', frameParentId: null });
+  writer.send({ type: 'op', op: refused });
+  assert.equal((await writer.next(message => message.opId === refused.id)).code, 'frame_layout_changed');
+  assert.equal((await scene()).get(text.id).frameParentId, zone.id);
+});
+
 test('a crowded area still accepts every object, up to its published limit', { timeout: 20_000 }, async t => {
   const zone = area('zone', { w: 9000, h: 9000 });
   const crowd = Array.from({ length: frameHierarchyLimits.members }, (_, index) =>

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, openBoardHistory, openBoardSearch, registerByApi, replaceThroughMember, selectFromSearch, showObjectProperties } from './support.mjs';
+import { createBoardByApi, openBoardHistory, openBoardSearch, registerByApi, replaceThroughMember, selectFromSearch, showObjectProperties, writeAs } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const visitorCookie = '__Host-monapp_visitor';
@@ -1843,6 +1843,21 @@ test('a guest places, moves, and resizes shapes while a reader follows', async (
     await expect(shapes).toBeEnabled();
     expect((await snapshot()).revision).toBe(beforeReconnect);
 
+    // Les deux formes choisies, le vide entre elles se tire aussi : seule suit celle que le visiteur a le droit de déplacer.
+    await writeAs(owner, boardId, { kind: 'update', objectId: oval.object.id, patch: { locked: true } });
+    await expect.poll(async () => (await snapshot()).objects.find(({ id }) => id === oval.object.id)?.locked).toBe(true);
+    await button(actions, 'Sélection').click();
+    const middle = object => ({ x: view.width / 2 + object.x + object.w / 2, y: view.height / 2 + object.y + object.h / 2 });
+    await surface.click({ position: middle(movedRectangle) });
+    await surface.click({ position: middle(grown), modifiers: ['Shift'] });
+    const between = { x: view.width / 2 + (movedRectangle.x + movedRectangle.w + grown.x) / 2, y: middle(movedRectangle).y };
+    const pullRequest = writeResponse(guest, command => command.kind === 'update' && command.objectId === square.object.id);
+    await drag(between, { x: between.x - 30, y: between.y + 40 });
+    const pulled = await confirm(pullRequest);
+    const carried = { ...movedRectangle, x: movedRectangle.x - 30, y: movedRectangle.y + 40 };
+    expect(pulled.command.patch).toEqual({ x: carried.x, y: carried.y });
+    await expect.poll(async () => (await memberScene()).objects.map(geometry)).toEqual([carried, grown].map(geometry));
+
     expect((await owner.request.delete(`${boardPath}/visitor-link/${writeLink.link.id}`, { headers: account })).status()).toBe(200);
     await expect(surface).toHaveCount(0);
     const readLink = await issue('read');
@@ -1850,7 +1865,7 @@ test('a guest places, moves, and resizes shapes while a reader follows', async (
     await button(guest, 'Ouvrir en lecture seule').click();
     await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
     await expect(shapes).toHaveCount(0);
-    await expect.poll(guestShapes).toEqual(expect.arrayContaining([painted(movedRectangle), painted(grown)]));
+    await expect.poll(guestShapes).toEqual(expect.arrayContaining([painted(carried), painted(grown)]));
   } finally {
     releaseHeldWrite();
     releaseReads();
