@@ -29,8 +29,14 @@ Relectures indépendantes du code et de la sécurité faites ; constats corrigé
 1. Rejouer la suite produit et les 12 parcours ci-dessus sur le code fusionné, puis des voisins jamais joués avec ce lot : `laser`, `canvas-sticky-*`, `sticky-batch`, `sticky-frame-drop`, `visitor-*`, `home`, `activity-history`, `touch-editor-qualification`, `board-shell-guards`.
 2. Contre-lecture des corrections, commencée puis arrêtée sans résultat. À regarder surtout : file d’envoi et notes refusées (`use-private-mode.ts`), reprise d’un post-it refusé (`reclaim`), départ du tableau retenu par une note non enregistrée, refus `sticky_private_workshop` dans `server/store.mjs`.
 3. ~~Vote, totaux dès un votant avec un avertissement~~ : fait le 22 décembre 2026, décrit dans la [fiche 06](06-vote.md) et l’[ADR-0003](../../../docs/adr/0003-votes-sur-les-objets.md). 14 tests produit du vote et les 4 parcours de `voting` réussis.
-4. Vote, second point : clics parfois perdus juste après le lancement. Non étudié, cause non établie. Piste reçue : `press()` de `src/facilitation/use-voting.ts` sort sans rien dire si l’état n’est pas à jour. L’échec de `voting` décrit plus haut est un autre problème.
+4. ~~Vote, clics perdus juste après le lancement~~ : deux causes trouvées, voir « Clics de vote perdus » ci-dessous.
 5. Cocher T16 et passer le lot à « livré ».
+
+**Clics de vote perdus**, étudiés le 22 décembre 2026.
+
+- **Défaut de l’application, corrigé.** Une lecture partie juste avant « Lancer le vote » pouvait répondre après lui et montrer la barre avant la réponse du lancement. La personne qui lance n’était pas encore en mode vote : ses clics atteignaient le canevas sans vote ni envoi. Elle y entre maintenant dès que la barre paraît, et la réponse tardive n’efface plus ses votes (`perform`, `src/facilitation/use-voting.ts`). Un parcours de `voting` impose cet ordre ; il échoue sans chaque moitié de la correction.
+- **Outil d’essai.** `seed` envoie les objets un par un, et le tableau se cadre sur les premiers arrivés : trois cadrages différents en 30 essais, décalés de 0, 100 ou 200 px. En visant comme si la vue était centrée, 16 essais sur 30 perdent des clics ; en visant la position réelle, aucun sur 60.
+- **Fréquence.** Sans forcer l’ordre, aucun clic perdu en 267 essais, jusqu’à huit pages en parallèle et un processeur ralenti six fois. Les 2 échecs sur 16 d’origine viennent donc plus probablement de l’outil.
 
 **Écarts qui restent**
 

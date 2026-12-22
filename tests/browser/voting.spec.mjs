@@ -273,6 +273,77 @@ test('a vote limited to a selection is replayed, shows the totals of a single vo
   } finally { for (const step of cleanup.reverse()) await step(); }
 });
 
+test('the launcher votes as soon as the bar shows, even when a reading answers before the launch', async ({ browser }) => {
+  test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
+  test.setTimeout(90_000);
+  const cleanup = [];
+  try {
+    const { owner, member, objects, press, openSetup, path, account } = await openVote(browser, '1440', cleanup);
+    const [home, offline, pdf] = objects;
+    const setup = await openSetup();
+
+    // Une lecture part avant le lancement et répond après lui ; la réponse du lancement n’arrive qu’une fois les votes partis.
+    const [reading, launched, voted, resumed] = Array.from({ length: 4 }, () => Promise.withResolvers());
+    cleanup.push(() => { for (const { resolve } of [launched, voted, resumed]) resolve(); });
+    let phase = 'before';
+    const reorder = async route => {
+      const request = route.request();
+      if (request.method() === 'GET') {
+        if (phase === 'before') {
+          phase = 'reading';
+          reading.resolve();
+          await launched.promise;
+        } else if (phase === 'answered') await resumed.promise;
+        return route.continue();
+      }
+      if (request.postDataJSON().action !== 'start') return route.continue();
+      const response = await route.fetch();
+      launched.resolve();
+      await voted.promise;
+      phase = 'answered';
+      return route.fulfill({ response });
+    };
+    await owner.route('**/voting', reorder);
+    await reading.promise;
+    await button(setup, 'Lancer le vote').click();
+    await expect(bar(owner)).toContainText('3 votes restants');
+    for (const object of [home, offline, pdf]) await press(owner, object);
+    for (const object of [home, offline, pdf]) await expect(mark(owner, object)).toHaveText('1');
+    await expect(bar(owner)).toContainText('Tous vos votes sont placés · 1 votant');
+
+    // La réponse tardive ferme le réglage sans effacer ces votes, et le bulletin reste modifiable.
+    voted.resolve();
+    await expect(setup).toHaveCount(0);
+    for (const object of [home, offline, pdf]) await expect(mark(owner, object)).toHaveText('1');
+    await owner.keyboard.down('Shift');
+    await press(owner, pdf);
+    await owner.keyboard.up('Shift');
+    await expect(mark(owner, pdf)).toHaveCount(0);
+    resumed.resolve();
+    await expect(bar(owner)).toContainText('1 vote restant');
+    await expect(bar(owner).getByRole('alert')).toHaveCount(0);
+    const read = async () => (await (await owner.request.get(`${path}/voting`, { headers: account })).json()).active;
+    await expect.poll(async () => (await read()).mine.votes).toEqual([home.id, offline.id].sort());
+    await owner.unroute('**/voting', reorder);
+
+    // Un lancement resté sans réponse n’engage pas la personne : le vote trouvé ensuite lui est proposé.
+    expect((await owner.request.post(`${path}/voting`, { headers: account, data: { action: 'close', id: (await read()).id } })).status()).toBe(200);
+    await button(owner, 'Voir les résultats').click();
+    await button(owner.getByRole('dialog', { name: 'Résultats des votes', exact: true }), 'Fermer').click();
+    const again = await openSetup();
+    const loseAnswer = async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      await route.fetch();
+      return route.abort();
+    };
+    await owner.route('**/voting', loseAnswer);
+    await button(again, 'Lancer le vote').click();
+    await expect(button(bar(member), 'Participer')).toBeVisible();
+    await expect(button(bar(owner), 'Participer')).toBeVisible();
+    await owner.unroute('**/voting', loseAnswer);
+  } finally { for (const step of cleanup.reverse()) await step(); }
+});
+
 test('a locked area under a text receives votes, an interrupted vote leaves later and a repeated key never closes the session', async ({ browser }) => {
   test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
   test.setTimeout(90_000);

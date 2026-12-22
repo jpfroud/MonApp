@@ -221,13 +221,19 @@ export function useVoting(access: VotingAccess | null) {
     if (busy) return false;
     setBusy(true);
     setError('');
+    const starting = action.action === 'start';
+    // Une lecture déjà partie peut montrer le vote avant la réponse du lancement : qui lance y participe dès que la barre
+    // paraît, sinon ses premiers clics ne comptent pas.
+    if (starting) setJoinedId(action.id);
+    const visible = () => lastActive.current?.id === action.id;
     try {
       const result = await write(action);
       if (!result) return false;
-      receive(result);
-      if (action.action === 'start' && result.active?.id === action.id) setJoinedId(action.id);
+      // Des votes ont alors pu partir : cette réponse, plus ancienne, ne les connaît pas.
+      if (!starting || !visible()) receive(result);
       return true;
     } catch (failure) {
+      if (starting && !visible()) setJoinedId(undefined);
       setError(failure instanceof VotingRequestError ? failure.message : 'Action interrompue. Réessayez.');
       return false;
     } finally { setBusy(false); }

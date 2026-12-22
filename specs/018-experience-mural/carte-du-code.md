@@ -19,7 +19,7 @@ Repères pour travailler sur la [spécification 018](spec.md) sans relire les gr
 | Suite produit | `scripts/agent/product-suite.sh` (environ 2 min) |
 | Parcours navigateur | `MONAPP_TEST_PORT=43xx pnpm exec playwright test -c scripts/agent/playwright.config.mjs tests/browser/<fichier>` |
 
-Mettre `/opt/node24/bin` en tête du `PATH`. Ne jamais lancer `playwright install` : Firefox et WebKit passent par l’image Docker Playwright. Après `seed`, attendre 500 ms avant un raccourci de vue.
+Mettre `/opt/node24/bin` en tête du `PATH`. Ne jamais lancer `playwright install` : Firefox et WebKit passent par l’image Docker Playwright. `seed` envoie les objets un par un et le tableau se cadre sur les premiers arrivés : le même essai donne plusieurs cadrages. Attendre 500 ms, puis ajuster la vue au contenu avant de viser un objet.
 
 ## Interface
 
