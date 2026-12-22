@@ -248,7 +248,7 @@
 .board-lens > span { color: #c9d6df; font-weight: 550; }
 .canvas-empty { position: absolute; z-index: 2; top: 46%; left: 50%; display: grid; width: min(90%, 360px); justify-items: center; gap: 8px; translate: -50% -50%; color: var(--muted); text-align: center; pointer-events: none; }
 .canvas-empty h2 { color: #34495a; font-size: 22px; letter-spacing: -.03em; }
-.canvas-empty p { font-size: 14px; }
+.canvas-empty p { font-size: 14px; text-wrap: balance; }
 .canvas-area[data-dark='true'] .canvas-empty, .canvas-area[data-dark='true'] .canvas-empty h2 { color: #e2e9f2; }
 .canvas-area:has(> .placement-preview, .monapp-canvas .placement-preview) .canvas-empty { visibility: hidden; }
 

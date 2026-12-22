@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Accessibility, Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
-  DoorOpen, ExternalLink, FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
+  DoorOpen, ExternalLink, FolderInput, Footprints, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
   MousePointer2, Network, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
   LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, ListCollapse, ListPlus, ListTree } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
@@ -164,6 +164,7 @@ import { clearBoardPreviews } from './home/board-previews';
 import ContentResults, { type SearchResult } from './home/ContentResults';
 import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, CreateRoomDialog } from './home/CreateDialogs';
 import { countBoards, filterRooms, homeSections, matchesBoard, openedBoards, readOpenings, rememberOpening, type HomeView, type Room, type RoomFilter } from './home/home-data';
+import { useFirstSteps } from './first-steps/use-first-steps';
 import HomeHelp from './home/HomeHelp';
 import HomeSearch from './home/HomeSearch';
 import HomeShell from './home/HomeShell';
@@ -262,6 +263,7 @@ const emptyMembers: Member[] = [];
 type DiagramSession = { frameId: string; connection: WebSocket; role: Role; draftScope?: string; view: BoardView };
 const loadTimeline = () => import('./BoardTimeline');
 const loadRoomChat = () => import('./RoomChatPanel');
+const loadFirstSteps = () => import('./first-steps/FirstSteps');
 const loadBoardAppearance = () => import('./BoardAppearance');
 const loadBoardCover = () => import('./BoardCoverDialog');
 const loadLiveBoardEmbed = () => import('./VersionEmbedControls');
@@ -14116,6 +14118,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && !prototypeLink && !stickySketchTarget && !canvasSketchScope && !notePlacement && !(compactBoard && showBoardPanel);
   // Les outils Post-it et Texte armés au clavier montrent le même panneau que leur bouton.
   const toolPanel = !toolPanelsAvailable ? null : tool === 'sticky' || tool === 'text' ? tool : chosenToolPanel;
+  const { guide: firstSteps, start: startFirstSteps } = useFirstSteps({
+    account: user.id, opening: initialBoard, board, request, ready: toolPanelsAvailable, settled: status === 'live' && !seedDemo,
+    busy: Boolean(dialog || menu || barMenu || boardContext || facilitation || showBoardPanel || privateRoundActive || voting.round || breakoutSession
+      || navigationFrame || presentationOpen || sharedPresentation || presentationOffer || canvasOnlyActive || drawing || boardCallOpen || recordingOpen),
+    idle: tool === 'select' && !selectedIds.length && !toolPanel, panelOpen: Boolean(toolPanel), compact: compactBoard,
+    canIllustrate: workshopShapesAllowed || workshopImagesAllowed, history: undoHistory, sharing: dialog === 'share', view: viewCenter,
+    focusSurface: focusBoardSurface, notify: setNotice,
+  });
+  const [firstStepsModule] = useBoardModule(Boolean(firstSteps), loadFirstSteps);
+  const FirstSteps = firstStepsModule?.default;
   const canPlaceFromPanel = canPlaceNote && Boolean(sync.draftScope) && !breakoutSession?.lockNavigation;
   useLayoutEffect(() => {
     if (chosenToolPanel && !toolPanelsAvailable) setToolPanel(null);
@@ -16018,6 +16030,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   }
 
   const helpActions = (trigger: HTMLButtonElement): BoardContextAction[] => [
+    ...(canEdit ? [{ label: 'Guide de démarrage', icon: <Footprints size={16}/>, run: () => startFirstSteps(trigger) }] : []),
     { label: 'Raccourcis clavier', icon: <Keyboard size={16}/>, shortcut: '?', run: () => setDialog('shortcuts') },
     { label: 'Trouver une action', icon: <Zap size={16}/>, shortcut: 'Control+/ Meta+/', run: () => setDialog('commands') },
     ...(contentReady ? [{ label: 'Vérifier l’accessibilité', icon: <PersonStanding size={16}/>, run: () => openAccessibility(trigger) }] : []),
@@ -16215,9 +16228,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         </>}
         <BarButton id="share-board" className="bar-button--share" label="Partager" text="Partager" icon={<UserRoundPlus size={18} aria-hidden="true"/>}
           popup="dialog" onClick={() => setDialog('share')}/>
-        {compactBoard ? <BarButton ref={facilitateButton} label={`Plus de commandes${unreadLabel}`} hint="Plus de commandes" icon={<Ellipsis size={20} aria-hidden="true"/>} popup="menu"
+        {compactBoard ? <BarButton id="board-help" ref={facilitateButton} label={`Plus de commandes${unreadLabel}`} hint="Plus de commandes" icon={<Ellipsis size={20} aria-hidden="true"/>} popup="menu"
           expanded={barMenu?.id === 'overflow'} badge={inbox.unread > 0 && <i className="bar-dot" aria-hidden="true"/>} onClick={toggleBarMenu('overflow')}/> : <>
-          <BarButton label="Aide" icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={toggleBarMenu('help')}/>
+          <BarButton id="board-help" label="Aide" icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={toggleBarMenu('help')}/>
           <BarButton label={`Mon compte${unreadLabel}`} hint={user.name} className="account-button" icon={<Avatar name={user.name} decorative/>} popup="menu"
             expanded={barMenu?.id === 'account'} onClick={toggleBarMenu('account')}
             badge={inbox.unread > 0 && <span className="bar-badge" aria-hidden="true">{inbox.unread > 99 ? '99+' : inbox.unread}</span>}/>
@@ -16257,6 +16270,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           actions={{ facilitate: facilitateActions, help: helpActions, account: accountActions, overflow: overflowActions }[barMenu.id](barMenu.anchor)}/>}
       </div>
     </header>
+    {FirstSteps && firstSteps && <FirstSteps guide={firstSteps} compact={compactBoard} owner={boardOwner} panelOpen={Boolean(toolPanel)}/>}
     <main className="work-area" aria-label={presenting ? `Présentation de ${board.name}` : `Tableau ${board.name}`}>
       <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}
         onPointerDownCapture={event => {
@@ -17525,6 +17539,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       ...(presentationFrames.length ? [{ icon: 'play' as const, label: 'Présenter les zones', action: startPresentation }] : []),
       ]),
       ...commandGroup('Exporter', exportCommands),
+      ...commandGroup('Aide', [
+      ...(canEdit && !presenting ? [{ icon: 'spark' as const, label: 'Guide de démarrage', action: () => startFirstSteps() }] : []),
+      ]),
     ]}/>}
   </div>;
 }
