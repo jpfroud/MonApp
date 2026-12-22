@@ -13257,6 +13257,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     }
     if (!editGridArea({ kind: 'create', id: crypto.randomUUID(),
       placement: { x, y, w: width, text: 'Zone en grille', noteIds: notes.map(note => note.id) } })) return false;
+    // Son titre s’ouvre à la réponse du serveur : d’ici là, la frappe ne doit pas aller à l’objet choisi avant.
+    if (!notes.length) onSelection([]);
     setTool('select');
     focusBoardSurface();
     return true;
@@ -14526,10 +14528,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     icons: () => lastChoices.icons ? toolDrag('icons', lastChoices.icons, placeIcon) : firstIconDrag(placeIcon, () => setNotice('Catalogue indisponible. Rouvrez les icônes.')),
     // Sans image déjà posée, il n’y a rien à glisser : le panneau s’ouvre pour en choisir une.
     images: () => lastChoices.images ? toolDrag('images', lastChoices.images, placeImage)
-      : { place: (_position, commit) => { if (commit) setToolPanel('images'); return undefined; }, silhouette: () => ({}) },
+      : { place: (_position, commit) => { if (commit) openImagesPanel(); return undefined; }, silhouette: () => ({}) },
     tables: () => toolDrag('tables', lastChoices.tables ?? 'table', placeTable),
     'mind-map': () => toolDrag('mind-map', createMindMapRoot('', { x: 0, y: 0 }), ({ w, h }, position, commit) => canvasPlacement.current?.place({ w, h,
       refusal: 'Déposez la carte mentale à l’intérieur du canevas.', create: ({ x, y }) => canPlaceFromPanel && addMindMap({ x: x + w / 2, y: y + h / 2 }) }, position, commit)),
+  };
+  /** Le panneau s’ouvre comme d’un clic : en le fermant, Échap ramène à son bouton. */
+  const openImagesPanel = () => {
+    const trigger = boardToolbar.current?.querySelector<HTMLButtonElement>('[data-tool="images"]');
+    if (trigger && toolPanel !== 'images') toggleToolPanel('images', trigger, false);
   };
   const addMindMap = (point: Point) => {
     if (!addMindMapNode(createMindMapRoot(crypto.randomUUID(), point))) return false;
@@ -16552,7 +16559,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     ];
   }
 
-  function placePanelObject(kind: 'card' | 'document' | 'code' | 'chart', then?: 'open') {
+  function placePanelObject(kind: 'card' | 'document' | 'code' | 'chart', then: 'type' | 'open') {
     canvasPlacement.current?.place({ ...canvasModule.panelObjectSize(kind), refusal: 'Revenez dans les limites du canevas pour ajouter cet objet.',
       create: origin => createFromPanel(canvasModule.createPanelObject(kind, origin), then) }, undefined, true);
   }
@@ -16566,7 +16573,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       { actions: [...stickyPanel, ...creationTools.filter(({ id }) => overflowedTools.includes(id)).map(({ id, label, icon, disabled, run }) => ({ id, label, icon, disabled,
         run: (button: HTMLButtonElement) => run(trigger ?? button, true) }))] },
       { label: 'Contenus', actions: [
-        { id: 'card', label: 'Carte', hint: 'Une tâche avec responsable, statut et échéance', icon: <StickyNote size={18}/>, run: () => placePanelObject('card') },
+        { id: 'card', label: 'Carte', hint: 'Une tâche avec responsable, statut et échéance', icon: <StickyNote size={18}/>, run: () => placePanelObject('card', 'type') },
         { id: 'document', label: 'Document', hint: 'Un texte long, mis en page', icon: <FileText size={18}/>, run: () => placePanelObject('document', 'open') },
         { id: 'code', label: 'Bloc de code', icon: <CodeXml size={18}/>, run: () => placePanelObject('code', 'open') },
         { id: 'chart', label: 'Graphique', icon: <ChartColumn size={18}/>, run: () => placePanelObject('chart', 'open') },

@@ -38,6 +38,29 @@ export function isTypedKey(event: PressedKey, mac = /mac/iu.test(navigator.platf
   return mac && altKey && !ctrlKey && !altCommands.test(event.code);
 }
 
+/**
+ * Frappe gardée pendant que la saisie précédente s’enregistre, une touche plus tard. `text` est absent tant que rien n’est écrit.
+ * Tab et Échap y restent des touches, à rejouer ; Annuler efface tout. Rend undefined si la touche n’en fait pas partie.
+ */
+export function typedAhead(text: string | undefined, event: PressedKey & { repeat: boolean }, mac?: boolean) {
+  const { key, altKey, ctrlKey, metaKey } = event;
+  if (isTypedKey(event, mac)) return event.repeat ? text : (text ?? '') + key;
+  if (text === undefined || !text && key === 'Escape' || startsComposition(event)) return;
+  if ((ctrlKey || metaKey) && !altKey && key.toLowerCase() === 'z') return '';
+  if (altKey || ctrlKey || metaKey) return;
+  const closed = /[\t\x1b]$/u.test(text);
+  if (key === 'Escape' || key === 'Tab') return closed ? text : text + (key === 'Tab' ? '\t' : '\x1b');
+  if (key === 'Backspace') return closed ? text : Array.from(text).slice(0, -1).join('');
+  if (key === 'Enter') return `${text}\n`;
+  // Espace, « + » et « - » s’écrivent, puisque la saisie est commencée.
+  return Array.from(key).length === 1 ? text + key : text;
+}
+
+/** Aller d’objet en objet au clavier : le champ invisible ferait parler un lecteur d’écran à chaque pas. */
+export function browsesByKey({ key, altKey }: Pick<PressedKey, 'key' | 'altKey'>) {
+  return key === 'Tab' || altKey && /^(?:Arrow|Home$|End$)/u.test(key);
+}
+
 export function holdsGesture({ key, altKey, ctrlKey, metaKey, shiftKey }: PressedKey) {
   return heldLetters.has(key.toLowerCase()) && !altKey && !ctrlKey && !metaKey && !shiftKey;
 }

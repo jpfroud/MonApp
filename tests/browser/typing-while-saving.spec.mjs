@@ -1,0 +1,139 @@
+import { expect, test } from '@playwright/test';
+import { openAtStartView, registerByApi, slowReceipts, undoReady } from './support.mjs';
+
+const surface = page => page.getByTestId('board-canvas');
+const editor = page => page.getByTestId('canvas-text-editor');
+const waiting = page => page.getByTestId('canvas-typing-field');
+const note = (id, fields) => ({ id, type: 'sticky', x: -260, y: -100, w: 200, h: 200, text: 'Première', color: '#ffeb84', fontSize: 26, ...fields });
+const pair = [note('a'), note('b', { x: 40, text: 'Seconde ' })];
+/** Touche accentuée d’un clavier français : Playwright insère ces lettres sans appuyer sur une touche. */
+const pressAccent = (page, key) => page.evaluate(key => {
+  document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+}, key);
+
+/** Tableau dont les réponses du serveur attendent : une note mise en forme reste alors « en cours d’enregistrement ». */
+async function open(page, objects) {
+  const network = await slowReceipts(page);
+  await registerByApi(page, 'Anne Rapide');
+  const response = await page.request.post('/api/boards/import', { data: { name: 'Frappe pendant l’enregistrement', objects } });
+  expect(response.status()).toBe(201);
+  const { board } = await response.json();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openAtStartView(page, board.id);
+  const area = await surface(page).boundingBox();
+  const at = (x, y) => [area.x + area.width / 2 + x, area.y + area.height / 2 + y];
+  const scene = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects;
+  return {
+    network, at,
+    texts: async () => (await scene()).map(({ text }) => text),
+    /** Met la première note en gras ; le geste suivant l’enregistre, et le serveur se tait. */
+    async embolden() {
+      await page.mouse.dblclick(...at(-160, 0));
+      await expect(editor(page)).toBeFocused();
+      await page.keyboard.press('Control+b');
+      network.hold();
+    },
+    /** La note est partie vers le serveur, dont la réponse attend. */
+    saving: async () => {
+      await expect.poll(network.waiting).toBeGreaterThan(0);
+      await expect(editor(page)).toHaveAttribute('readonly');
+    },
+  };
+}
+
+test('choisir une autre note et taper aussitôt : rien ne se perd, et un seul « Annuler » efface la frappe', async ({ page }) => {
+  const { network, at, texts, embolden, saving } = await open(page, pair);
+  await embolden();
+  await page.mouse.click(...at(140, 64));
+  await saving();
+  // « n » et « e » sont aussi des raccourcis d’outil ; l’espace déplace la vue.
+  await page.keyboard.type('note ');
+  await pressAccent(page, 'à');
+  await page.keyboard.type(' voie');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type('r');
+  await expect(page.getByRole('group', { name: 'Créer un post-it', exact: true })).toHaveCount(0);
+  network.resume();
+  await expect(editor(page)).toHaveValue('Seconde note à voir');
+  await expect(editor(page)).toBeFocused();
+  await page.keyboard.type(' vite');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Première', 'Seconde note à voir vite']);
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(texts).toEqual(['Première', 'Seconde ']);
+});
+
+test('après Tab, la frappe attend la note suivante, même refermée ou suivie d’un autre Tab', async ({ page }) => {
+  const { network, at, texts, saving } = await open(page, [note('a')]);
+  await page.mouse.dblclick(...at(-160, 0));
+  await expect(editor(page)).toBeFocused();
+  network.hold();
+  await page.keyboard.press('Tab');
+  await saving();
+  await pressAccent(page, 'É');
+  await page.keyboard.type('tape');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Automne');
+  await page.keyboard.press('Escape');
+  network.resume();
+  await expect.poll(texts).toEqual(['Première', 'Étape', 'Automne']);
+  await expect(editor(page)).toHaveCount(0);
+});
+
+test('Échap puis une lettre sur la même note : la suite s’ajoute au texte à peine confirmé', async ({ page }) => {
+  const { network, texts, embolden, saving } = await open(page, [note('a')]);
+  await embolden();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' idée');
+  await page.keyboard.press('Escape');
+  await saving();
+  await page.keyboard.type(' et suite');
+  network.resume();
+  // L’espace qui ouvre la frappe déplace la vue, comme partout : seule une lettre commence une saisie.
+  await expect(editor(page)).toHaveValue('Première idéeet suite');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Première idéeet suite']);
+});
+
+test('une frappe qui n’a plus d’objet où aller est signalée, et ne s’écrit nulle part ailleurs', async ({ page }) => {
+  const { network, at, texts, embolden, saving } = await open(page, pair);
+  await embolden();
+  await page.mouse.click(...at(140, 64));
+  await saving();
+  await page.keyboard.type('note');
+  await page.mouse.click(...at(0, 260));
+  network.resume();
+  await expect(page.getByText('Frappe non gardée : la saisie précédente s’enregistrait encore. Recommencez.', { exact: true })).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  expect(await texts()).toEqual(['Première', 'Seconde ']);
+  // Le tableau répond de nouveau comme d’habitude.
+  await page.mouse.click(...at(140, 64));
+  await expect(waiting(page)).toBeFocused();
+  await page.keyboard.type('note');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Première', 'Seconde note']);
+});
+
+test.describe('au téléphone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test('Post-it, touché pendant qu’une note mise en forme s’enregistre, ajoute quand même la note', async ({ page }) => {
+    const { network, texts, saving } = await open(page, [note('a', { y: -500 })]);
+    const sticky = page.getByRole('button', { name: 'Post-it (N)', exact: true });
+    await sticky.tap();
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.type('Une');
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Control+b');
+    network.hold();
+    await sticky.tap();
+    await saving();
+    network.resume();
+    await expect(editor(page)).toHaveValue('');
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.type('Deux');
+    await page.keyboard.press('Escape');
+    await expect.poll(texts).toEqual(['Première', 'Une', 'Deux']);
+  });
+});

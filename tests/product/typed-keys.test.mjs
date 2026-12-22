@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { holdsGesture, isTypedKey, startsComposition } from '../../src/typing/typed-keys.ts';
+import { browsesByKey, holdsGesture, isTypedKey, startsComposition, typedAhead } from '../../src/typing/typed-keys.ts';
 
 const press = (key, { code = '', altGraph = false, ...modifiers } = {}) => ({
   key, code, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, isComposing: false,
@@ -39,4 +39,31 @@ test('seules les lettres des gestes maintenus peuvent redevenir un geste', () =>
   assert.deepEqual([...'achnxz'].filter(key => holdsGesture(press(key))), ['c', 'h', 'x', 'z']);
   assert.equal(holdsGesture(press('C')), true);
   assert.equal(holdsGesture(press('c', { shiftKey: true })), false);
+});
+
+/** Frappe gardée après ces touches, l’une après l’autre. */
+const ahead = (...keys) => keys.reduce((text, key) => typedAhead(text, typeof key === 'string' ? press(key) : key, false), undefined);
+
+test('la frappe gardée commence par un caractère écrit, puis prend aussi l’espace et les signes du zoom', () => {
+  assert.equal(ahead('n', 'o', ' ', '+', 'É'), 'no +É');
+  for (const key of [' ', '+', 'Enter', 'Tab', 'Backspace', 'Escape', 'ArrowLeft']) assert.equal(ahead(key), undefined, key);
+  assert.equal(ahead('a', 'Enter', 'b'), 'a\nb');
+  // Une lettre maintenue n’est comptée qu’une fois ; une flèche ne sort pas de la frappe gardée.
+  assert.equal(ahead('a', press('a', { repeat: true }), 'ArrowLeft', 'b'), 'ab');
+  assert.equal(ahead('a', 'b', '😀', 'Backspace', 'Backspace'), 'a');
+});
+
+test('Tab et Échap restent des touches à rejouer, Annuler efface tout, une autre commande n’est pas prise', () => {
+  assert.equal(ahead('a', 'Tab', 'b', 'Escape'), 'a\tb\x1b');
+  assert.equal(ahead('a', 'Tab', 'Tab', 'Backspace', 'Escape'), 'a\t');
+  assert.equal(ahead('a', 'b', press('z', { ctrlKey: true })), '');
+  assert.equal(ahead('a', press('z', { ctrlKey: true }), 'Escape'), undefined);
+  assert.equal(ahead('a', press('c', { ctrlKey: true })), undefined);
+  // Bloquer « ^ » ferait perdre l’accent de la lettre suivante, qui arrive toute composée.
+  assert.equal(ahead('a', press('Dead', { code: 'BracketLeft' })), undefined);
+});
+
+test('parcourir les objets au clavier se reconnaît à Tab, ou à Alt avec une flèche, Début ou Fin', () => {
+  for (const [key, altKey] of [['Tab', false], ['ArrowLeft', true], ['Home', true], ['End', true]]) assert.equal(browsesByKey({ key, altKey }), true, key);
+  for (const [key, altKey] of [['ArrowLeft', false], ['n', true], ['Home', false], ['Enter', true]]) assert.equal(browsesByKey({ key, altKey }), false, key);
 });
