@@ -37,13 +37,17 @@
 | Vote sur les objets : terminer | non | non | si le réglage le permet = | **oui** | oui |
 | Question à choix : lancer, fermer | non | non | non | **oui** | oui |
 | Mode privé : lancer | non | non | oui = | oui | oui |
-| Mode privé : régler, révéler avant la fin, terminer la manche d’un autre | non | non | si le réglage le permet = | **oui** | oui |
+| Mode privé : régler la manche d’un autre, révéler toutes ses notes | non | non | non | **oui** | oui |
+| Mode privé : terminer la manche d’un autre | non | non | si le réglage le permet = | **oui** | oui |
 | Mode privé : lire le texte des autres avant la fin | non | non | non | **non** | non |
-| Groupes d’atelier : ouvrir, répartir, fermer | non | non | non | **oui**, un seul meneur à la fois | oui |
+| Groupes d’atelier : ouvrir, répartir, fermer | non | non | non | **oui**, un seul meneur à la fois | oui ; il peut aussi fermer ceux d’un animateur |
 | Activités, présentation commune, rassemblement, laser | selon la commande = | = | oui = | oui | oui |
 | Classement public d’un quiz, lien d’activité sans compte | non | non | non | non | oui = |
 | Révélation préparée d’une zone, vue de départ, limites du canevas | non | non | non | non | oui = |
 | Partager, inviter, changer ou retirer un droit, désigner un animateur, voir les adresses | non | non | non | non | oui = |
+| Répondre à une demande d’accès, ouvrir ou fermer un lien visiteur | non | non | non | non | oui = |
+| Changer de salon, dupliquer, lever une restriction de classification | non | non | non | non | oui = |
+| Vue partagée d’une grille, présentation d’une copie liée | non | non | non | non | oui = |
 | Renommer, versions, couverture, intégrations, archiver, transmettre | non | non | non | non | oui = |
 | Quitter le tableau (nouveau) | sans objet | **oui** | **oui** | **oui** | non |
 
@@ -54,11 +58,11 @@ Les droits se vérifient dans la transaction de chaque commande. L’interface l
 Aucune table, colonne, index ni déclencheur nouveau : le schéma reste identique octet pour octet, donc la bascule et le retour restent possibles sans migration.
 
 - **Fiche d’animation du tableau** : une ligne close de `board_activities`, la table des animations, comme le vote de l’[ADR-0003](../../../docs/adr/0003-votes-sur-les-objets.md). Son champ JSON `settings` vaut `{ "voting": false, "facilitation": { … } }`. Son rang est négatif : elle n’est jamais l’activité la plus récente. Elle n’existe pas tant qu’aucun réglage nouveau n’est fait ; absente, tout se passe comme aujourd’hui.
-- `facilitation.members` : pour chaque animateur, l’empreinte de sa portée d’écriture (`board_draft_scopes`). La désignation ne vaut que si la personne est encore éditrice avec cette même portée. Un droit perdu puis rendu, même par l’image précédente, ne redonne donc jamais le rôle. 50 animateurs au plus.
-- `facilitation.tools` : liste des outils masqués et version du réglage. Les trois colonnes existantes restent écrites : `images` tant que les images ou les icônes sont proposées, `shapes` tant que les formes ou les cartes mentales le sont, `drawing`. Si l’image précédente change ce réglage, sa version ne correspond plus : ses trois cases font foi et les autres outils réapparaissent.
+- `facilitation.owner` et `facilitation.members` : le propriétaire qui désigne et, pour chaque animateur, l’empreinte de sa portée d’écriture (`board_draft_scopes`). La désignation ne vaut que si la personne est encore éditrice avec cette même portée, et le tableau encore à ce propriétaire. Un droit perdu puis rendu, même par l’image précédente, ne redonne donc jamais le rôle. 50 animateurs au plus.
+- `facilitation.tools` : liste des outils masqués et version du réglage. Les trois colonnes existantes restent écrites ; chacune se ferme dès qu’un seul outil de son groupe est masqué (`images` pour les images et les icônes, `shapes` pour les formes et les cartes mentales, `drawing`). La version précédente se montre ainsi plus stricte, jamais plus permissive, sur ces outils. Si elle change ce réglage, sa version ne correspond plus : ses trois cases font foi et les autres outils réapparaissent.
 - `facilitation.timerSound` : carillon, cloche, marimba ou aucun ; absent, le carillon.
 
-Le déclencheur `board_workshop_tools_guard` ne connaît que le propriétaire. Pour un animateur, ou pour une copie permise, le serveur lève la limite le temps d’insérer la ligne, dans la même transaction, puis la rétablit, y compris en cas d’erreur. Le déclencheur reste la seconde barrière pour tous les autres.
+Les déclencheurs `board_workshop_tools_guard` et `board_workshop_shape_tools_guard` ne connaissent que le propriétaire et ces trois colonnes. Pour une écriture permise au-delà, le serveur lève la limite le temps d’insérer la ligne, dans la même transaction, puis la rétablit, y compris en cas d’erreur. Ils restent la seconde barrière pour tous les autres ; ils ne couvrent ni les post-it, ni le texte, ni les tableaux, ni les visiteurs, que seul le contrôle du serveur arrête.
 
 ### Bascule, retour, copies
 
@@ -67,8 +71,8 @@ Le déclencheur `board_workshop_tools_guard` ne connaît que le propriétaire. P
 | Première mise en service | rien ne change tant qu’un réglage nouveau n’est pas fait |
 | Page ouverte avec l’ancienne interface | elle garde ses trois cases ; un refus du serveur s’affiche |
 | Interface nouvelle, serveur ancien | les commandes nouvelles restent masquées : le serveur les annonce dans `snapshot` |
-| Retour à la préversion précédente | seul le propriétaire anime ; formes, images et dessin restent limités, les autres outils réapparaissent ; chacun retrouve son son ; les verrous posés restent, le propriétaire les lève |
-| Retour à l’image `856a63a`, sans le vote sur les objets | comme ci-dessus, et la fiche paraît en fin d’historique des activités sous le nom « Réglages de l’animation », sans réponse |
+| Retour à la préversion précédente | seul le propriétaire anime ; formes, images et dessin restent limités, par groupe entier ; les autres outils réapparaissent ; chacun retrouve son son ; les verrous posés restent, le propriétaire les lève |
+| Retour à l’image `856a63a`, sans le vote sur les objets | comme ci-dessus, et la fiche paraît dans les activités sous le nom « Réglages de l’animation », close et sans réponse : dernière activité affichée si le tableau n’en a pas d’autre, sinon en fin d’historique. Ses réglages arrivent alors à la page de chaque membre : identifiants déjà connus, empreintes et outils masqués, aucun secret |
 | Nouvelle mise en service ensuite | les animateurs restés éditeurs retrouvent leur rôle |
 | Dupliquer, modèle, archive exportée, version | rien n’est repris, comme les membres et les outils aujourd’hui |
 | Archiver, restaurer | les désignations sont effacées avec les accès |
@@ -79,7 +83,8 @@ Le déclencheur `board_workshop_tools_guard` ne connaît que le propriétaire. P
 
 `GET` et `DELETE /api/boards/:id/membership`. Même traitement qu’un retrait par le propriétaire, déclenché par la personne elle-même.
 
-- **Retiré** : l’accès, le favori, les brouillons d’écriture, les notifications du tableau, les post-it privés en attente, le rôle d’animateur. **Gardé** : objets, commentaires, réactions et votes donnés, toujours à son nom.
+- **Retiré** : l’accès, le favori, les brouillons d’écriture, les notifications et le suivi des commentaires du tableau, les notes de présentation, les propositions déposées dans les documents, les post-it privés en attente, le rôle d’animateur. Une carte confiée à cette personne n’a plus de responsable. La confirmation le dit. **Gardé** : objets, commentaires, réactions et votes donnés, toujours à son nom.
+- **Tableau gelé par la rétention** : partir reste possible. Le gel protège le tableau, ses fichiers et ses versions ; la personne pouvait déjà effacer elle-même ses post-it privés.
 - **Avant de partir**, l’interface attend l’enregistrement de ses modifications ; hors ligne, elle le refuse.
 - **Refus expliqués** : propriétaire (« transmettez ou archivez »), accès venant d’un salon ou d’un groupe d’annuaire, en tout ou en partie : rien n’est alors retiré.
 - Entrées : menu ⋮ de l’accueil et dernier groupe du menu du titre, avec confirmation. Après le départ, retour à l’accueil.
@@ -92,14 +97,36 @@ Le déclencheur `board_workshop_tools_guard` ne connaît que le propriétaire. P
 
 Dix cases, dans l’ordre de la barre : post-it, texte, formes et connecteurs, icônes, images, cartes mentales, tableaux et zones, dessin, autres contenus (carte, document, code, graphique), importer.
 
-- Le refus se fait à l’unique point d’écriture des objets (`writeOperation`), donc aussi pour les lots, les zones en grille, les conversions et les copies liées. Une conversion vers un type masqué est une création.
-- **Permis malgré tout** : remettre un objet supprimé, copier à l’identique un objet encore présent (comme dans Mural), révéler une manche privée.
-- **Importer** : le serveur refuse l’envoi de fichiers, la pose de leurs pages et les vidéos. Un fichier lu dans le navigateur (CSV, Excel, Word, Mermaid, Draw.io) donne des objets ordinaires : ils sont refusés si leur propre outil est masqué, sinon le serveur ne peut pas les distinguer d’objets posés à la main.
+- Le refus se fait à l’unique point d’écriture des objets (`writeOperation`), donc aussi pour les lots, les zones en grille et les conversions. Une conversion vers un type masqué est une création. Les écritures des visiteurs et les post-it privés passent par d’autres chemins : même contrôle, ajouté sur chacun.
+- **Permis malgré tout** : remettre un objet supprimé ; doubler un objet présent ou supprimé depuis moins de trente minutes (comme dans Mural) ; révéler une manche privée. Dans les deux premiers cas, le serveur relit l’objet d’origine et exige le même outil et, pour une image ou une vidéo, le même fichier. La page nomme cet objet dans l’identifiant de la commande, `copy:<objet>:<uuid>` : une seule lecture par copie, quelle que soit la taille du tableau.
+- **Copie liée** : elle suit l’outil de son original, pas celui de l’étiquette qui la porte.
+- **Importer** : le serveur refuse l’envoi de fichiers, la pose de leurs pages et les vidéos ; les pages d’un fichier ne dépendent que de cette case. Un fichier lu dans le navigateur (CSV, Excel, Word, Mermaid, Draw.io) donne des objets ordinaires : ils sont refusés si leur propre outil est masqué, sinon le serveur ne peut pas les distinguer d’objets posés à la main.
+- **Refus** : l’interface donne la raison et rend le texte d’un post-it refusé.
+- Un jeton d’API écrit au nom du propriétaire : il n’est pas limité.
 - Un visiteur contributeur suit les mêmes limites pour ce que son lien lui permet de créer.
 
 ### 4. Son commun
 
 Action `timer-sound` de `POST /workshop`. Le choix part avec l’état du minuteur à tous, visiteurs compris. « Couper le son sur cet appareil » est gardé dans le navigateur. L’ancien choix local ne sert plus que face à un serveur ancien.
+
+### Relectures du plan
+
+`enterprise-reviewer` et `enterprise-security-reviewer`, 22 décembre 2026, en lecture seule. Deux points bloquants, les deux premiers du tableau. Tous les constats ci-dessous sont corrigés dans le code, chacun avec son test :
+
+| Constat | Correction |
+|---|---|
+| Remettre un objet supprimé permettait de créer n’importe quoi sous son identifiant | l’objet d’origine est relu ; même outil, même fichier |
+| Un visiteur échappait aux limites, sauf pour le stylo | contrôle sur ses créations et ses liens |
+| La recherche d’une copie parcourait tout le tableau | l’objet copié est nommé ; 200 copies sur 10 000 objets restent sous une seconde |
+| Le rôle survivait à un retrait direct (droit maintenu par un groupe) ou à deux transmissions faites par la version précédente | rôle effacé avec l’accès direct ; désignation liée à son propriétaire |
+| Un animateur en retard arrêtait le minuteur ou la question d’un autre | jeton du minuteur et identifiant de la question, facultatifs pour une page ancienne |
+| La version précédente rouvrait les images quand seules les icônes étaient masquées | colonne fermée dès qu’un outil du groupe est masqué |
+| « Importer » dépendait aussi de « Images » et « Tableaux et zones » ; copies liées mal classées | outil d’origine transmis au contrôle |
+| Un départ effaçait plus que la liste annoncée | liste et confirmation complétées |
+| `POST /workshop` sans cadence ni contrôle du compte annoncé | 60 commandes par 10 s et par personne ; compte exact |
+| Suppression d’un vote sans trace | inscrite au journal de l’organisation, sans son titre |
+
+Point non suivi : un visiteur peut encore rétablir sa propre note effacée quand « Post-it » est masqué. C’est la règle des membres, et le serveur reprend le contenu de son propre journal, jamais celui du visiteur.
 
 ### Décisions prises en autonomie
 
@@ -110,6 +137,11 @@ Action `timer-sound` de `POST /workshop`. Le choix part avec l’état du minute
 | Mode privé, activités, rassemblement et présentation restent ouverts à tout éditeur | les réserver aux animateurs, comme Mural | ne retirer aucun droit existant sans demande du propriétaire | un seul contrôle à changer par commande |
 | Copie à l’identique permise pour un outil masqué | tout refuser | c’est ce que fait Mural ; la copie n’ajoute aucun contenu nouveau | retirer l’exception dans `server/workshop-tools.mjs` |
 | Dix cases au lieu des sept demandées par la fiche | garder « formes et cartes mentales » et « images et icônes » ensemble | « une case par outil », comme dans Mural | regrouper les cases dans `ToolsCard` |
+| Copie déclarée par l’identifiant de la commande | un champ nouveau dans le protocole ; chercher un objet identique | passe par la file hors ligne, les lots et un serveur ancien sans rien changer | retirer `copyOperationId` : les copies d’un outil masqué redeviennent refusées |
+| Le texte et le style d’une copie peuvent changer aussitôt | figer la copie | un participant modifie déjà tout objet présent ; copier un post-it puis l’écrire est donc possible malgré la case, comme dans Mural | exiger un contenu identique dans `repeatsObject` |
+| Le propriétaire peut fermer les groupes ouverts par un animateur | attendre qu’il les ferme | il reste responsable du tableau | retirer `closesForOwner` dans `server/breakout-frames.mjs` |
+| Le verrou d’animation reste un frein à l’archivage, même posé par un animateur | lever les verrous en archivant | règle existante ; le propriétaire peut tout lever d’un geste | lever les verrous dans l’archivage |
+| Régler les outils ne laisse pas de trace au journal ; désigner, retirer, partir et supprimer un vote en laissent une, dans une organisation seulement | tout tracer | un réglage d’atelier change souvent ; un tableau personnel n’a pas de journal | ajouter un type dans `server/organization-audit.mjs` |
 | Accès mixte (direct et salon) : départ refusé en entier | retirer la seule part directe | la personne croirait être partie et garderait l’accès | accepter le retrait partiel dans `membership` |
 
 **Résultat.** À remplir par la sous-session.

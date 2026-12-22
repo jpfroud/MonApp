@@ -18,25 +18,27 @@ La bascule entre deux images compare le schéma SQLite exact (`docs/operations/r
 ## Décision
 
 1. Une ligne close, de rang négatif, porte `settings = { "voting": false, "facilitation": … }`. `server/facilitation.mjs` est seul à la lire et à l’écrire. Les listes d’activités et de votes l’ignorent déjà.
-2. **Être animateur, c’est être propriétaire, ou éditeur désigné.** La désignation garde l’empreinte SHA-256 de la portée d’écriture du membre à ce moment. Une portée est détruite dès que la personne perd le droit d’éditer ; la désignation tombe avec elle, quelle que soit l’image en service.
+2. **Être animateur, c’est être propriétaire, ou éditeur désigné.** La désignation garde l’empreinte SHA-256 de la portée d’écriture du membre à ce moment. Une portée est détruite dès que la personne perd le droit d’éditer ; la désignation tombe avec elle, quelle que soit l’image en service. Elle tombe aussi quand l’accès donné en propre est retiré, même si un groupe maintient le droit d’éditer, et elle ne vaut que pour le propriétaire qui l’a faite.
 3. Le propriétaire seul désigne et retire. Un animateur ne partage pas, ne voit aucune adresse, ne lit aucun texte privé, n’archive ni ne transmet. Un visiteur ne peut pas l’être.
 4. Chaque commande vérifie le rôle dans sa propre transaction, jamais d’après une valeur gardée en mémoire ou envoyée par la page.
-5. Le déclencheur des outils reste en place. Pour une écriture permise, le serveur suspend la limite du tableau autour d’une seule insertion, dans la même transaction, et la rétablit toujours.
+5. Le déclencheur des outils reste en place. Pour une écriture permise au-delà de ses trois cases, le serveur suspend la limite du tableau autour d’une seule insertion, dans la même transaction, et la rétablit toujours.
 6. Le rôle s’annonce par `facilitator` sur la liste des membres et par un drapeau du message `snapshot`. Sans lui, l’interface se comporte comme avant.
 
 ## Conséquences et risques qui restent
 
 - Un administrateur de la base peut modifier la fiche, comme toute autre ligne.
-- Dans l’image `856a63a`, la fiche paraît en fin d’historique des activités sous le nom « Réglages de l’animation ». Elle n’y a aucun effet.
+- Dans l’image `856a63a`, la fiche paraît dans les activités sous le nom « Réglages de l’animation » : dernière activité affichée si le tableau n’en a pas d’autre, sinon en fin d’historique. Elle n’y a aucun effet, mais ses réglages arrivent aux membres : identifiants, empreintes et outils masqués, aucun secret.
+- Tant que la table ne contient que des fiches, SQLite peut donner un rang nul ou négatif à une activité ordinaire. L’ordre reste juste ; seul le contenu dit ce qu’est une ligne, jamais son rang.
 - Après un retour à la préversion précédente, seul le propriétaire peut lever les verrous posés par un animateur.
-- Un animateur peut gêner un atelier : masquer les outils, arrêter le minuteur ou un vote. Le propriétaire lui retire le rôle d’un geste.
+- Un animateur peut gêner un atelier : masquer les outils, arrêter le minuteur ou un vote, poser des verrous que le propriétaire devra lever avant d’archiver. Le propriétaire lui retire le rôle d’un geste.
+- **À valider par le propriétaire** : un animateur peut clore un vote dès le premier bulletin, donc laisser deviner un choix, et terminer la manche privée d’un autre, donc révéler les notes de tous. Mural ouvre les mêmes commandes.
 - Mode privé, activités, rassemblement et présentation restent ouverts à tout éditeur.
 
 ## Validation et retour arrière
 
 Tests négatifs par commande et par rôle, droit retiré pendant l’action, deux animateurs simultanés, schéma comparé octet pour octet, image précédente lancée sur des données écrites par la nouvelle, puis retour. Résultats dans la [fiche du lot 14](../../specs/018-experience-mural/lots/14-droits-animation.md).
 
-Revenir en arrière : remettre l’image précédente, sans geste sur la base. Pour retirer le rôle partout, supprimer les lignes de rang négatif de `board_activities`.
+Revenir en arrière : remettre l’image précédente, sans geste sur la base. Pour retirer le rôle partout, supprimer les lignes de `board_activities` dont `settings` contient un objet `facilitation`, jamais d’après leur rang : `DELETE FROM board_activities WHERE json_type(settings, '$.facilitation') = 'object'`.
 
 ## Liens
 

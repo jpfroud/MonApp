@@ -160,6 +160,17 @@ test('the role never survives a lost right, a transfer or an archive', async t =
   assert.equal((await start(f.facilitator)).status, 403, 'rendre la propriété ne rend pas une ancienne désignation');
   assert.equal((await start(f.second)).status, 200);
 
+  // Une version précédente transmet le tableau sans connaître la fiche : une désignation ne vaut que pour qui l’a faite.
+  const transfer = (from, to) => {
+    f.db.prepare("UPDATE board_members SET role = 'editor' WHERE board_id = ? AND user_id = ?").run(f.boardId, from.id);
+    f.db.prepare("UPDATE board_members SET role = 'owner' WHERE board_id = ? AND user_id = ?").run(f.boardId, to.id);
+    f.db.prepare('UPDATE boards SET owner_id = ? WHERE id = ?').run(to.id, f.boardId);
+  };
+  transfer(f.owner, f.editor);
+  assert.equal((await start(f.second)).status, 403);
+  transfer(f.editor, f.owner);
+  assert.deepEqual(await facilitators(), ['Alix']);
+
   assert.equal((await f.call(f.owner, '', 'DELETE')).status, 200);
   assert.equal(f.db.prepare("SELECT count(*) AS total FROM board_activities WHERE json_type(settings, '$.facilitation.members') IS NOT NULL").get().total, 0);
 });
@@ -183,6 +194,26 @@ test('two facilitators never overwrite each other', async t => {
     { action: 'timer-extend', expectedEndsAt: timer.endsAt, expectedTimerToken: timer.timerToken })));
   assert.deepEqual(extended.map(({ status }) => status).sort(), [200, 409], 'une minute ajoutée, pas deux');
 
+  // Une page en retard n’arrête ni le minuteur ni la question que l’autre vient de lancer.
+  const act = (person, action) => f.call(person, '/workshop?timerPause=1', 'POST', action);
+  const { data: { timer: seen } } = await act(f.facilitator, { action: 'timer-start', durationSeconds: 60 });
+  const { data: { timer: running } } = await act(f.second, { action: 'timer-start', durationSeconds: 120, expectedPhaseToken: seen.timerToken });
+  for (const action of [{ action: 'timer-stop' }, { action: 'timer-start', durationSeconds: 30 }]) {
+    for (const expectedPhaseToken of [seen.timerToken, null]) {
+      const late = await act(f.facilitator, { ...action, expectedPhaseToken });
+      assert.equal(late.status, 409, late.data?.code);
+    }
+  }
+  assert.equal((await f.call(f.viewer, '/workshop?timerPause=1')).data.timer.endsAt, running.endsAt, 'état inchangé');
+  assert.equal((await act(f.facilitator, { action: 'timer-stop', expectedPhaseToken: running.timerToken })).status, 200);
+  const ask = title => act(f.second, { action: 'vote-start', title, options: ['Oui', 'Non'] });
+  const { data: { vote: first } } = await ask('Première ?');
+  await act(f.second, { action: 'vote-close', expectedVoteId: first.id });
+  const { data: { vote: next } } = await ask('Seconde ?');
+  assert.equal((await act(f.facilitator, { action: 'vote-close', expectedVoteId: first.id })).data.code, 'vote_changed');
+  assert.equal((await f.call(f.viewer, '/workshop')).data.vote.id, next.id);
+  assert.equal((await act(f.facilitator, { action: 'vote-close', expectedVoteId: next.id })).status, 200);
+
   const votes = await Promise.all(both.map(person => f.call(person, '/voting', 'POST', { action: 'start', id: randomUUID(), name: `Vote de ${person.name}`,
     votes: 2, closers: 'owner', kinds: ['sticky'], objectIds: null })));
   assert.deepEqual(votes.map(({ status }) => status).sort(), [200, 409]);
@@ -192,6 +223,30 @@ test('two facilitators never overwrite each other', async t => {
   assert.equal(withdrawn.status, 200);
   assert.ok([200, 403].includes(late.status));
   assert.equal((await f.call(f.second, '/workshop', 'POST', { action: 'timer-stop' })).status, 403);
+});
+
+test('a burst of commands or a stale account stops at the door', async t => {
+  const f = await animated(t);
+  await f.designate(f.facilitator);
+  const stop = headers => f.call(f.facilitator, '/workshop', 'POST', { action: 'timer-stop' }, headers);
+  assert.equal((await stop({ 'X-MonApp-Account': f.owner.id })).data.code, 'workshop_account_changed');
+  const replies = await Promise.all(Array.from({ length: 64 }, () => stop()));
+  const statuses = replies.map(({ status }) => status);
+  assert.equal(statuses.filter(status => status === 200).length, 60);
+  assert.deepEqual(replies.filter(({ status }) => status !== 200).map(({ data }) => data.code), Array(4).fill('rate_limited'));
+  assert.equal((await commands['arrêter le minuteur'](f, f.owner)).status, 200, 'les autres personnes ne sont pas freinées');
+});
+
+test('the owner keeps at most fifty facilitators', async t => {
+  const f = await animated(t);
+  const insertUser = f.db.prepare('INSERT INTO users (id, email, name, password_hash) SELECT ?, ?, ?, password_hash FROM users WHERE id = ?');
+  const people = Array.from({ length: 51 }, (_, index) => ({ id: randomUUID(), email: `p${index}@recette.example.test`, name: `Personne ${index}` }));
+  for (const { id, email, name } of people) insertUser.run(id, email, name, f.owner.id);
+  for (const person of people) await f.share(person, 'editor');
+  for (const person of people.slice(0, 50)) assert.equal((await f.designate(person)).status, 200);
+  assert.equal((await f.designate(people[50])).data.code, 'facilitator_limit');
+  assert.equal((await f.designate(people[0], false)).status, 200);
+  assert.equal((await f.designate(people[50])).status, 200);
 });
 
 test('the common sound reaches everyone with the timer', async t => {

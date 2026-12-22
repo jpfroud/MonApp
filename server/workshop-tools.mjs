@@ -317,15 +317,16 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
     },
     /**
      * Refuse la création faite avec un outil masqué, sauf pour une personne qui anime, une note privée révélée, un objet
-     * supprimé que l’on remet ou un objet que l’on double. Rend vrai si le déclencheur de la base doit être levé : il ne
-     * connaît que le propriétaire et les trois cases d’origine.
+     * supprimé que l’on remet ou un objet que l’on double. `creationTool` nomme l’outil quand l’objet ne le dit pas : les
+     * pages d’un fichier viennent d’« Importer », une copie liée de l’outil de son original. Rend vrai si le déclencheur
+     * de la base doit être levé : il ne connaît que le propriétaire et les trois cases d’origine.
      */
-    requireOperation(boardId, userId, operation, { workshopShapeCopy = false, revealed = false } = {}) {
+    requireOperation(boardId, userId, operation, { workshopShapeCopy = false, revealed = false, creationTool: usedTool } = {}) {
       const created = createdObject(boardId, operation);
       const tool = created && creationTool(created);
       if (!tool || !limitedMember.get(boardId, userId)) return false;
       const state = read(boardId);
-      if (state.hidden.includes(tool) && !workshopShapeCopy && !revealed && !facilitation.isDesignated(boardId, userId)
+      if (state.hidden.includes(usedTool ?? tool) && !workshopShapeCopy && !revealed && !facilitation.isDesignated(boardId, userId)
         && !(operation.kind === 'create' && repeatsBoardObject(boardId, operation))) throw workshopToolRestriction();
       return state[legacyKeys.get(tool)] === false;
     },
