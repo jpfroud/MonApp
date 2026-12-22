@@ -139,4 +139,21 @@ test('un tableau de cent vingt objets tient sur une page nette, sans raccord vis
     const row = Array.from({ length: 1200 }, (_, index) => [60 + index * 8.95, (5550 + 32) * 1.5]);
     expect((await reader.colors(1, row, 0.12)).filter(color => !near(color, blue))).toEqual([]);
   } finally { await reader.close(); }
+
+  // La diapositive du tableau entier garde au moins un pixel pour deux unités : 2 048 pixels rendaient le texte flou.
+  const deck = unzipSync((await exportBoard(page, 'Exporter en PowerPoint')).bytes);
+  const [width, height, corner] = await page.evaluate(async jpeg => {
+    const image = new Image();
+    image.src = `data:image/jpeg;base64,${jpeg}`;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const scale = image.naturalWidth / 7264;
+    canvas.getContext('2d').drawImage(image, 112 * scale, 112 * scale, 1, 1, 0, 0, 1, 1);
+    return [image.naturalWidth, image.naturalHeight, [...canvas.getContext('2d').getImageData(0, 0, 1, 1).data]];
+  }, Buffer.from(deck['ppt/media/slide1.jpg']).toString('base64'));
+  expect(width).toBeGreaterThanOrEqual(4096);
+  expect(Math.abs(width / height - 7264 / 5764)).toBeLessThan(0.01);
+  expect(corner[0]).toBeGreaterThan(240);
+  expect(corner[2]).toBeLessThan(140);
 });
