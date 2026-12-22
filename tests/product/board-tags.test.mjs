@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { boardTagColors, boardTagLimit, boardTagList, boardTagsChange, carriedTagColors, changeBoardTags } from '../../server/board-tag-rules.mjs';
 import { stickyTagLimit } from '../../server/sticky-tags.mjs';
+import { visitorNoteOperation } from '../../server/visitor-note-operations.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const previous = process.env.MONAPP_BOARD_TAGS_PREVIOUS;
@@ -313,9 +314,18 @@ test('limits: two hundred tags on the board, twenty on a note', async t => {
   assert.deepEqual(tagsOf(await f.scene()).B, crowded.tags);
 });
 
+test('a visitor labels a note without ever reaching the board tags', () => {
+  const op = { id: randomUUID(), kind: 'update', stickyAppearanceField: 'tags', objectId: randomUUID(), expectedCreatedRevision: 1,
+    expected: { tags: ['Urgent'] }, patch: { tags: ['Urgent', 'Client'] } };
+  const read = input => visitorNoteOperation(input, ...Array(20).fill(true));
+  assert.deepEqual(read(op).patch, op.patch);
+  assert.throws(() => read({ ...op, boardTags: { expected: [], next: [{ label: 'Client', color: red }] } }), { code: 'invalid_request' });
+});
+
 test('only editors change the board tags, outside a private round and with a well-formed command', async t => {
   const a = note('A', { tags: ['Urgent'] });
-  const f = await fixture(t, [a]);
+  const b = note('B', { x: 200, tags: ['Urgent'] });
+  const f = await fixture(t, [a, b]);
   const [author, viewer] = [await f.open(f.editor), await f.open(f.reader)];
   const before = await f.scene();
   const next = [{ label: 'Nouvelle', color: red }];
@@ -334,6 +344,9 @@ test('only editors change the board tags, outside a private round and with a wel
   assert.equal(round.status, 200);
   const hidden = change();
   assert.equal((await author.write(hidden)).code, 'board_tags_private_workshop');
+  const everywhere = retagAll(before, [[a, ['Pressé']], [b, ['Pressé']]], { expected: [{ label: 'Urgent' }], next: [{ label: 'Pressé', color: red }] });
+  assert.equal((await author.batch(everywhere)).code, 'sticky_appearance_private_workshop', 'grouped note settings already wait for the end');
+  assert.deepEqual(tagsOf(await f.scene()), { A: ['Urgent'], B: ['Urgent'] }, 'a refused rename leaves every note alone');
   assert.equal((await author.write(retag(a, ['Urgent', 'Nouvelle']))).type, 'op', 'a plain label still works, as before');
   assert.equal((await f.call(f.path + '/private-workshop', 'POST', { action: 'close', roundId: round.data.round.id })).status, 200);
   assert.equal((await author.write(hidden)).code, 'board_tags_private_workshop', 'the refusal is remembered with its operation');
