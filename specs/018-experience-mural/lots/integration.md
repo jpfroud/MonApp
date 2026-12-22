@@ -23,6 +23,7 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | `fdab2022` | 1 273 · 1 | 1 239 · 11 | 1 233 · 17 |
 | `b864f213` | 1 274 · 0 | 1 239 · 11 | 1 231 · 19 |
 | `e076df06` | 1 299 · 0 | 1 265 · 10 | 1 259 · 16 |
+| `3dc1210b` | 1 350 · 13 | 1 319 · 20 | 1 315 · 24 |
 
 ## Causes établies
 
@@ -48,7 +49,7 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 - **`private-workshop:508`, Chromium, vu une fois ici** sous une charge de 22 sur 4 cœurs, jamais en CI. Non repris.
 - **`table-independent-duplicate:299`, Firefox, vu une fois** : la trace montre que le test compte les messages envoyés 8 ms après le relâchement, avant que Firefox ne les signale. Correction essayée et transmise au lot 04. 133 autres lignes des parcours comptent ainsi ; seules celles qui échouent sont à reprendre.
 
-`e076df06` est la première passe avec les lots 08 (première partie) et 15 et les exports. Ses 19 échecs distincts sont tous connus et corrigés, ici ou au lot 04. `fdab2022` et `b864f213` ne changent que la documentation : leurs passes rejouent le code de `f71e6d64`, et leurs échecs sont tous dans la liste ci-dessus ou corrigés par le lot 04. `f6971f29`, de même, rejoue le code de `42681b1f`. `eraser:16`, `facilitator-lock-batches:507` et `sticky-tag-manager:7` y passent sous Chromium : ils sont donc intermittents.
+`3dc1210b` est la première passe avec les lots 08, 16 et 20 : sous Chromium, douze tests attendaient l’ancien comportement du post-it et un révélait le collage au bouton du milieu. `e076df06` est la première passe avec les lots 08 (première partie) et 15 et les exports. Ses 19 échecs distincts sont tous connus et corrigés, ici ou au lot 04. `fdab2022` et `b864f213` ne changent que la documentation : leurs passes rejouent le code de `f71e6d64`, et leurs échecs sont tous dans la liste ci-dessus ou corrigés par le lot 04. `f6971f29`, de même, rejoue le code de `42681b1f`. `eraser:16`, `facilitator-lock-batches:507` et `sticky-tag-manager:7` y passent sous Chromium : ils sont donc intermittents.
 
 **Pour le lot « latence »** (commande refusée ou ignorée tant que la réponse précédente n’est pas traitée) :
 
