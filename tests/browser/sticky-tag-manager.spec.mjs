@@ -41,8 +41,11 @@ test('une étiquette reçoit une icône, puis se renomme et se supprime sur tout
   await button('Supprimer du tableau').click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
   await expect.poll(tags).toEqual({ Un: ['🔥 À revoir'], Deux: ['Client'], Trois: [] });
+  // La liste revient avec la réponse ; avant elle, Échap quitterait seulement la modification.
+  await expect(field('Nouvelle étiquette')).toBeVisible();
   await expect(button('Prioritaire')).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await expect(field('Nouvelle étiquette')).toHaveCount(0);
   await undoReady(page);
   await page.keyboard.press('Control+z');
   await expect.poll(tags).toEqual({ Un: ['🔥 À revoir'], Deux: ['Prioritaire', 'Client'], Trois: ['Prioritaire'] });

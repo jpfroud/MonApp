@@ -1,4 +1,16 @@
 # Plan actif et passage de relais
+## 22 décembre 2026, 19 h 25 UTC · Autonomie, onze sessions en parallèle
+
+**Consigne du propriétaire.** Plus aucune question, choix recommandé pris et tracé, continuer jusqu’à terminer l’application, plusieurs sessions en parallèle. Méthode à jour : [sessions](../engineering/cloud-sessions.md#autonomie), registre : [décisions](../project/decisions.md).
+
+**En cours.** 02 et 04 (préversion), 08, 09, 11, 13, 14, 15, 16, 17 (audit des écarts) et une session d’intégration, seule abonnée à la PR nº 5. **Gel** : seuls 02 puis 04 poussent jusqu’à une CI entièrement verte sur le commit de la préversion.
+
+**CI.** Sur `80a543b` : Chromium 1 262 réussis, 2 échecs ; Firefox 1 230 réussis, 10 échecs. Causes établies par les lots 02 et 04, corrections en cours.
+
+**Sécurité.** Le propriétaire a accepté l’exception CVE-2026-146838 (`libc6`) pour cette seule préversion, jusqu’au 21 janvier 2027. Session parente : aucune langue système dans l’image de base épinglée, donc fonction touchée hors d’atteinte ; à confirmer sur l’image finale par le lot 04, qui inscrit EXC-01 dans `docs/security/controls.md`.
+
+**Ensuite.** Dégel, puis lots 18, 19 et suivants (fiches des lots 15 et 17), lot 12, arrêt pour la recette.
+
 ## 22 décembre 2026, 17 h 55 UTC · Lot 07 livré, lots 02 et 04 en cours
 
 **Lot 07 (`9fae418`).** Session parente : `private-workshop` rejoué, 10 réussis ; essai à deux comptes, le texte n’atteint pas l’autre navigateur avant la révélation. Un défaut d’affichage sur tableau vide est confié au lot 04.
