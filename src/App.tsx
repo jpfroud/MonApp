@@ -4260,6 +4260,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const voting = useVoting(accessLost || loggingOut ? null : votingAccess);
   const privateMode = usePrivateMode({ boardId: board.id, accountId: user.id, enabled: !accessLost && !loggingOut, active: privateRoundActive, revision: privateWorkshopRevision });
   const privateBarShown = !presenting && (privateRoundActive || privateMode.unsaved.texts.length > 0 || privateMode.unsaved.removals > 0);
+  /** Notes privées et contours ne sont pas des objets : sans eux, le tableau passerait pour vide derrière ce qu’il montre. */
+  const privateRoundShown = privateRoundActive && privateMode.notes.length + privateMode.outlines.length > 0;
   const { hasUnsaved: hasPrivateWork, leaveNotice: privateLeaveNotice, reclaim: reclaimPrivateNotes, add: addPrivateNotes, select: selectPrivateNote, undo: undoPrivateNote, redo: redoPrivateNote } = privateMode;
   /** Refusés par une manche que cette page ignorait : les post-it deviennent des notes privées, et une saisie en cours y continue. */
   const keepRefusedStickies = useCallback((operations: readonly BoardOperation[], finish: () => void) => {
@@ -16457,7 +16459,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         <BoardReactions reactions={reactions}/>
         {!privateRoundActive && !presenting && showCursors && !!cursorChatMessages.length && <CursorChatLayer messages={cursorChatMessages} view={viewCenter} jump={jumpToCursor} ref={cursorChatLayer}/>}
         {!contentReady && <div className="canvas-empty"><p role="status">Chargement des objets du tableau…</p></div>}
-        {contentReady && objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>Double-cliquez où vous voulez pour ajouter un post-it.</p>}</div>}
+        {contentReady && objects.length === 0 && !privateRoundShown && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>Double-cliquez où vous voulez pour ajouter un post-it.</p>}</div>}
         {presenting && (!sharedMode || activeShared) && <Presentation frames={visibleSlides} onFocus={focusPresentationFrame} onExit={closePresentation}
           shared={activeShared ? { frameId: activeShared.frameId, index: activeShared.index, count: activeShared.count, hostName: activeShared.host.name, veiled: projectionVeiled,
             select: canDriveShared ? frameId => {
