@@ -9,6 +9,11 @@ const outlineName = 'Couleur du contour', widthName = 'Épaisseur du contour';
 const outlineButton = page => button(toolbar(page), outlineName);
 const outlinePanel = page => toolbar(page).getByRole('group', { name: outlineName, exact: true });
 const widthButton = page => button(toolbar(page), widthName);
+/** Aucune commande de contour dans la barre affichée, quel que soit son nom : elle en change quand l’objet est verrouillé. */
+async function expectNoOutline(page) {
+  const shown = page.locator('.monapp-canvas__selection-toolbar');
+  for (const name of [outlineName, widthName]) await expect(button(shown, name)).toHaveCount(0);
+}
 const widthMenu = page => toolbar(page).getByRole('menu', { name: widthName, exact: true });
 const widthChoice = (page, name) => widthMenu(page).getByRole('menuitemradio', { name, exact: true });
 const opacityField = async page => (await showObjectProperties(page, 'Apparence et format du texte')).getByRole('spinbutton', { name: 'Opacité (%)', exact: true });
@@ -146,10 +151,11 @@ test('a shape exposes contour color and width beside fill, opacity in its proper
     await expect(panel).toBeVisible();
     await select(page, locked);
     await expect(panel).toHaveCount(0);
-    for (const control of [outlineButton, widthButton]) await expect(control(page)).toHaveCount(0);
+    await expect(page.getByRole('group', { name: 'Commandes de la sélection', exact: true })).toBeVisible();
+    await expectNoOutline(page);
     await openBoard(reader, id);
     await select(reader, shape);
-    for (const control of [outlineButton, widthButton]) await expect(control(reader)).toHaveCount(0);
+    await expectNoOutline(reader);
     await expect(await opacityField(reader)).toBeDisabled();
     await grantByApi(page, id, email, 'editor');
     await openBoard(reader, id);
@@ -161,7 +167,7 @@ test('a shape exposes contour color and width beside fill, opacity in its proper
     await expect(draft).toBeFocused();
     await grantByApi(page, id, email, 'viewer');
     await expect(outlinePanel(reader)).toHaveCount(0);
-    for (const control of [outlineButton, widthButton]) await expect(control(reader)).toHaveCount(0);
+    await expectNoOutline(reader);
     await expect.poll(read).toEqual(restored);
   } finally { await readerContext.close(); }
 });

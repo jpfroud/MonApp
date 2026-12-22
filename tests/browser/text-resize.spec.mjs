@@ -339,7 +339,7 @@ test('a size asked from the bar is dropped aloud when the earlier receipt never 
   await page.mouse.move(...screen(180, 0), { steps: 4 });
   await page.mouse.up();
   await expect.poll(() => Boolean(release)).toBe(true);
-  const dropped = page.getByText('Commande non appliquée : l’enregistrement précédent n’est pas terminé. Réessayez ensuite.', { exact: true });
+  const dropped = page.getByText('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.', { exact: true });
   await page.clock.install();
   await button(page, 'Augmenter la taille du texte').click();
   await page.clock.runFor(7000);

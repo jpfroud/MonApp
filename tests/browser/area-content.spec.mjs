@@ -323,6 +323,7 @@ test('redimensionner un objet le fait entrer dans la zone qui l’entoure, ou en
   await expectLayout(page, board, { Forme: [150, -100, 'Zone'] });
   await corner({ x: 250, y: -20 }, { x: 420, y: 60 });
   await expectLayout(page, board, { Forme: [150, -100, null] });
+  await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
   await page.keyboard.press('Control+z');
   await expectLayout(page, board, { Forme: [150, -100, 'Zone'] });
 });

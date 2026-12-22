@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { droppedCommand, openAtStartView, redoReady, registerByApiWithLegacyCanvasLayout as registerByApi, slowReceipts, undoReady } from './support.mjs';
 
 const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
 const grid = [['Nom', 'Statut', 'Responsable'], ['Accueil', 'En cours', ''], ['Paiement', '', '']];
@@ -11,10 +11,7 @@ async function start(page, fields = {}) {
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Tableaux', objects: [object] } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
-  expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
-  await page.goto(`/?board=${board.id}`);
-  await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.waitForTimeout(500);
+  await openAtStartView(page, board.id);
   const read = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(entry => entry.type === 'table');
   return {
     id: object.id, read,
@@ -44,8 +41,10 @@ test('un clic écrit dans la cellule, Tab et les flèches passent à la suivante
   await expect(field(page)).toHaveCount(0);
   await expect.poll(table.rows).toEqual([grid[0], ['Accueil', 'En cours depuis lundi', 'Zoé'], ['Paiement', '', 'Malik']]);
   // Échap rend la main au tableau : Ctrl+Z annule la dernière cellule écrite.
+  await undoReady(page);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await table.rows())[2][2]).toBe('');
+  await redoReady(page);
   await page.keyboard.press('Control+y');
   await expect.poll(async () => (await table.rows())[2][2]).toBe('Malik');
   // Suppr dans une cellule n’efface jamais le tableau.
@@ -80,9 +79,11 @@ test('Maj étend le choix : fond, fusion, défusion et retour en arrière', asyn
   await expect.poll(async () => (await table.read()).points).toEqual([{ x: 100, y: -102 }]);
   // La toute première fusion s’annule entière : les textes et les cellules reviennent ensemble.
   await page.keyboard.press('Escape');
+  await undoReady(page);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await table.read()).points).toEqual([]);
   await expect.poll(async () => (await table.rows())[1]).toEqual(['Accueil', 'En cours', '']);
+  await redoReady(page);
   await page.keyboard.press('Control+y');
   await expect.poll(async () => (await table.read()).points).toEqual([{ x: 100, y: -102 }]);
   await page.mouse.click(...await table.at(1, 0));
@@ -93,6 +94,7 @@ test('Maj étend le choix : fond, fusion, défusion et retour en arrière', asyn
   await page.getByRole('button', { name: 'Défusionner les cellules' }).click();
   await expect.poll(async () => (await table.read()).points.filter(point => point.y < 0).length).toBe(0);
   await page.keyboard.press('Escape');
+  await undoReady(page);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await table.read()).points.filter(point => point.y < 0).length).toBe(1);
 });
@@ -118,6 +120,91 @@ test('la barre ajoute et retire des lignes et des colonnes, les fonds suivent', 
   await page.getByRole('button', { name: 'Lignes et colonnes' }).click();
   await page.getByRole('menuitem', { name: 'Supprimer la colonne' }).click();
   await expect.poll(async () => (await table.rows())[0]).toEqual(['Nom', 'Responsable']);
+});
+
+test.describe('pendant une réponse lente', () => {
+  const bar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  const command = (page, name) => bar(page).getByRole('button', { name, exact: true });
+  async function paint(page, control, color, scope) {
+    await command(page, control).click();
+    if (scope) await bar(page).getByRole('radio', { name: scope, exact: true }).click();
+    const palette = bar(page).getByRole('group', { name: 'Palette', exact: true });
+    await palette.getByRole('button', { name: `Appliquer la couleur ${color}`, exact: true }).click();
+    await expect(palette).toHaveCount(0);
+  }
+  async function structure(page, name) {
+    await command(page, 'Lignes et colonnes').click();
+    await bar(page).getByRole('menuitem', { name, exact: true }).click();
+  }
+  /** Un premier réglage part, sa réponse reste retenue : les suivants attendent. */
+  async function busy(page, receipts, table) {
+    receipts.hold();
+    await paint(page, 'Couleur des bordures', 'Menthe');
+    await expect.poll(async () => (await table.read()).stroke).toBe('#bde9e1');
+  }
+
+  test('une commande retenue ne passe jamais à la cellule choisie ensuite', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const table = await start(page);
+    await page.mouse.click(...await table.at(1, 0));
+    await expect(field(page)).toHaveAccessibleName('Cellule A2');
+    await busy(page, receipts, table);
+    await structure(page, 'Supprimer la ligne');
+    await expect(bar(page)).toHaveAttribute('aria-busy', 'true');
+    await expect(droppedCommand(page)).toHaveCount(0);
+    await page.mouse.click(...await table.at(2, 0));
+    await expect(field(page)).toHaveAccessibleName('Cellule A3');
+    await expect(droppedCommand(page)).toBeVisible();
+    receipts.resume();
+    // La commande suivante part seule : aucune ligne n’a disparu avant elle.
+    await structure(page, 'Insérer une ligne au-dessous');
+    await expect.poll(table.rows).toEqual([...grid, ['', '', '']]);
+  });
+
+  test('deux lignes demandées de suite sont ajoutées toutes les deux', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const table = await start(page);
+    await page.mouse.click(...await table.at(1, 0, [-78, 0]));
+    await expect(command(page, 'Couleur des bordures')).toBeVisible();
+    await expect(field(page)).toHaveCount(0);
+    await busy(page, receipts, table);
+    await structure(page, 'Ajouter une ligne');
+    await structure(page, 'Ajouter une ligne');
+    await expect(bar(page)).toHaveAttribute('aria-busy', 'true');
+    receipts.resume();
+    await expect.poll(table.rows).toEqual([...grid, ['', '', ''], ['', '', '']]);
+    await expect(bar(page)).not.toHaveAttribute('aria-busy');
+    await expect(droppedCommand(page)).toHaveCount(0);
+  });
+
+  test('une ligne insérée referme la cellule : la seconde demande est annoncée, pas oubliée', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const table = await start(page);
+    await page.mouse.click(...await table.at(1, 0));
+    await expect(field(page)).toHaveAccessibleName('Cellule A2');
+    await busy(page, receipts, table);
+    await structure(page, 'Insérer une ligne au-dessous');
+    await structure(page, 'Insérer une ligne au-dessous');
+    receipts.resume();
+    await expect(droppedCommand(page)).toBeVisible();
+    await expect.poll(table.rows).toEqual([grid[0], grid[1], ['', '', ''], grid[2]]);
+    await structure(page, 'Ajouter une ligne');
+    await expect.poll(table.rows).toEqual([grid[0], grid[1], ['', '', ''], grid[2], ['', '', '']]);
+  });
+
+  test('un fond retenu garde la portée choisie avec lui', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const table = await start(page);
+    await page.mouse.click(...await table.at(1, 0));
+    await expect(field(page)).toHaveAccessibleName('Cellule A2');
+    await busy(page, receipts, table);
+    await paint(page, 'Couleur de fond', 'Menthe', 'Ligne');
+    await paint(page, 'Couleur de fond', 'Bleu', 'Cellules');
+    receipts.resume();
+    const fills = async () => Object.fromEntries(((await table.read()).points ?? []).map(({ x, y }) => [Math.floor(x / 256), y.toString(16)]));
+    await expect.poll(fills).toEqual({ 100: 'cbdcfa', 101: 'bde9e1', 102: 'bde9e1' });
+    await expect(droppedCommand(page)).toHaveCount(0);
+  });
 });
 
 /** Colonnes texte, date et texte : une date invalide est refusée. */
@@ -194,9 +281,7 @@ test('un texte refusé suit sa ligne quand une autre personne en insère une au-
   const table = await start(page, { text: text([['Nom', 'Échéance', 'Note'], ['Accueil', '2026-12-24', ''], ['Paiement', '2026-12-31', '']]) });
   await typeDates(page, table.id);
   const peer = await context.newPage();
-  await peer.goto(page.url());
-  await expect(peer.locator('#connection-status')).toContainText('En direct');
-  await peer.waitForTimeout(500);
+  await openAtStartView(peer, new URL(page.url()).searchParams.get('board'));
   // Le refus vient du serveur : la réponse attend que la ligne soit arrivée.
   let release;
   const open = new Promise(resolve => { release = resolve; });

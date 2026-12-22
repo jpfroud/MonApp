@@ -128,6 +128,9 @@ test('organization invitation resumes after association and proof and pins priva
   expect(f.attempts).toHaveLength(1);
   await verificationButton(page).click();
   await openRoomSettings(page, f.space.name);
+  await page.getByText(`Membres du salon « ${f.space.name} »`, { exact: true }).click();
+  // Ce choix n’apparaît qu’une fois les membres du salon et de l’organisation lus.
+  await expect(page.getByRole('combobox', { name: 'Membre de l’organisation', exact: true })).toBeVisible();
   await manageOrganization(page, f.target.organization.id);
   await page.getByText('Journal d’audit', { exact: true }).click();
   await expect(page.getByRole('list', { name: 'Actions de l’organisation' })).toBeVisible();

@@ -22,7 +22,11 @@ async function convertTo(page, name, input) {
   else await typeChoice(page, name).click();
 }
 
+// L’application affiche le nouveau type quelques images après la réponse du serveur ; un menu ouvert avant se refermerait avec l’ancien.
+const shownAs = (page, type) => expect(button(objectBar(page), `Verrouiller ${type}`)).toBeVisible();
+
 async function expectTypes(page, names) {
+  await shownAs(page, !names.includes('Rectangle') ? 'la forme' : names.includes('Post-it') ? 'le texte' : 'la note');
   await openTypes(page, 'keyboard');
   for (const name of ['Post-it', 'Paragraphe', 'Rectangle', 'Ellipse']) {
     await expect(typeChoice(page, name)).toHaveCount(names.includes(name) ? 1 : 0);

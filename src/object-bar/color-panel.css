@@ -76,6 +76,7 @@ button.color-swatch:disabled { opacity: .45; }
   /* Dans Propriétés, la palette suit la largeur du volet. */
   .property-color :is(.color-panel, .color-editor) { width: 100%; }
   .color-panel__grid { grid-template-columns: repeat(8, minmax(0, 40px)); }
+  .property-color .color-panel__grid { grid-template-columns: repeat(6, minmax(0, 40px)); }
   .color-panel__grid .color-swatch { width: 100%; height: 40px; }
   .color-panel__heading button, .color-panel__manage button { min-width: 40px; min-height: 40px; }
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { openAtStartView, registerByApi } from './support.mjs';
 
 test.use({ viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
 
@@ -14,18 +14,7 @@ async function setup(page, objects = []) {
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Gestes de sélection', objects } });
   expect(imported.status()).toBe(201);
   const path = '/api/boards/' + (await imported.json()).board.id;
-  expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
-  const views = [];
-  page.on('websocket', socket => {
-    if (new URL(socket.url()).pathname !== path + '/live') return;
-    socket.on('framesent', ({ payload }) => {
-      const message = JSON.parse(String(payload));
-      if (message.type === 'view') views.push(message.view);
-    });
-  });
-  await page.goto('/?board=' + path.split('/').at(-1));
-  await expect(page.locator('#connection-status')).toContainText('En direct');
-  await expect.poll(() => views.at(-1)).toMatchObject({ x: 0, y: 0, zoom: 1 });
+  const views = await openAtStartView(page, path.split('/').at(-1));
   const box = await surface(page).boundingBox();
   const at = (x, y) => ({ x: box.x + box.width / 2 + x, y: box.y + box.height / 2 + y });
   return { at, views, scene: async () => (await page.request.get(path)).json() };
@@ -221,4 +210,69 @@ test('la barre d’objet tient sur une ligne pour chaque famille, et un réglage
     await expect(panel, family).toHaveCount(0);
   }
   expect((await scene()).revision).toBe(before.revision);
+});
+
+test('glisser dans le vide trace un cadre de sélection, Espace ou la main déplacent la vue', async ({ page }) => {
+  const notes = [-200, 20].map(x => ({ id: randomUUID(), type: 'sticky', x, y: -60, w: 120, h: 120, text: 'Note ' + x }));
+  const apart = { id: randomUUID(), type: 'sticky', x: 260, y: -60, w: 120, h: 120, text: 'À part' };
+  const { at, views, scene } = await setup(page, [...notes, apart]);
+  const before = await scene();
+  const drag = async (from, to) => {
+    await page.mouse.move(at(...from).x, at(...from).y);
+    await page.mouse.down();
+    await page.mouse.move(at(...to).x, at(...to).y, { steps: 8 });
+    await page.mouse.up();
+  };
+  const view = () => views.at(-1);
+  // Le cadre prend ce qu’il entoure et ne déplace rien.
+  await drag([-240, -110], [170, 110]);
+  await expect(button(bar(page), 'Ranger la sélection')).toBeVisible();
+  expect(view()).toMatchObject({ x: 0, y: 0, zoom: 1 });
+  await surface(page).press('Escape');
+  await expect(bar(page)).toHaveCount(0);
+
+  await page.keyboard.down('Space');
+  await expect(surface(page)).toHaveCSS('cursor', 'grab');
+  await drag([-240, 160], [-140, 200]);
+  await page.keyboard.up('Space');
+  await expect.poll(view).toMatchObject({ x: -100, y: -40, zoom: 1 });
+  await expect(bar(page)).toHaveCount(0);
+
+  await button(page, 'Déplacer la vue (H)').click();
+  await drag([-240, 160], [-340, 120]);
+  await expect.poll(view).toMatchObject({ x: 0, y: 0, zoom: 1 });
+  await button(page, 'Sélection (V)').click();
+  await expect(surface(page)).toHaveCSS('cursor', 'default');
+
+  // Le cadre avait bien pris les deux notes, et elles seules.
+  await drag([-240, -110], [170, 110]);
+  await surface(page).press('Delete');
+  await expect.poll(async () => (await scene()).objects.map(object => object.id)).toEqual([apart.id]);
+  expect((await scene()).revision).toBe(before.revision + 2);
+});
+
+test('le dessin remplace les barres par la sienne, et « Terminer le dessin » les rend', async ({ page }) => {
+  const { at, scene } = await setup(page);
+  const bars = [page.locator('.board-toolbar'), page.locator('.board-identity')];
+  for (const shown of bars) await expect(shown).toBeVisible();
+  await button(page, 'Dessiner (P)').click();
+  const tools = page.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
+  await expect(tools).toBeVisible();
+  for (const shown of bars) await expect(shown).toBeHidden();
+  const box = await tools.boundingBox(), canvas = await surface(page).boundingBox();
+  expect(Math.abs(box.x + box.width / 2 - canvas.x - canvas.width / 2)).toBeLessThan(2);
+  expect(box.y).toBeLessThan(40);
+
+  await page.mouse.move(at(-120, 0).x, at(-120, 0).y);
+  await page.mouse.down();
+  await page.mouse.move(at(120, 60).x, at(120, 60).y, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await scene()).objects.map(object => object.type)).toEqual(['pen']);
+  await expect(tools).toBeVisible();
+  await button(tools, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await scene()).objects).toEqual([]);
+  await button(tools, 'Terminer le dessin').click();
+  await expect(tools).toHaveCount(0);
+  for (const shown of bars) await expect(shown).toBeVisible();
+  await expect(surface(page)).toBeFocused();
 });

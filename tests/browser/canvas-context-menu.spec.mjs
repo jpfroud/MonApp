@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { contextCommand, createBoardByApi, expectedDownloadFilename, grantByApi, openBoardHistory, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
+import { contextCommand, createBoardByApi, expectedDownloadFilename, grantByApi, openBoardHistory, openBoardSearch, registerByApi, showObjectProperties, undoReady } from './support.mjs';
 
 const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
 const objectActions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -439,6 +439,7 @@ test('Shift constrains a standalone line or arrow without moving its starting po
   await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(3);
   const free = (await snapshot(page, boardId)).objects.find(object => object.type === 'line' && object.id !== line.id);
   expect(free.h).toBeCloseTo(21, 0);
+  await undoReady(page);
   await canvas.press('Control+z');
   await expect.poll(async () => (await snapshot(page, boardId)).objects).toHaveLength(2);
 });
@@ -616,8 +617,10 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     await editorBoard.canvas.press('Control+[');
     await expect.poll(layer).toBeLessThan(rear.layer);
     await expect(editorBoard.canvas).toBeFocused();
+    await undoReady(page);
     await editorBoard.canvas.press('Control+z');
     await expect.poll(layer).toBeGreaterThan(front.layer);
+    await undoReady(page);
     await editorBoard.canvas.press('Control+z');
     await expect.poll(layer).toBe(moved.layer);
     expect((await snapshot(page, boardId)).objects).toEqual(initial.objects);
@@ -926,6 +929,7 @@ test('maintenir C enchaîne les liaisons et rend la main après le dernier gliss
   await page.mouse.up();
   await expect.poll(links).toEqual([[first.id, mid.id], [mid.id, last.id], [first.id, last.id]]);
   await expect(hand).toHaveAttribute('aria-pressed', 'true');
+  await undoReady(page);
   await canvas.press('Control+z');
   await expect.poll(links).toEqual([[first.id, mid.id], [mid.id, last.id]]);
   await canvas.press('l');

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, redoReady, registerByApi, undoReady } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -77,6 +77,7 @@ test('duplicate, paste and undo cut preserve the selected shape label and leave 
   expect(contents(duplicated).textFormats).toEqual(contents({
     objects: [], textFormats: [...original.textFormats, { objectId: copy.id, format }],
   }).textFormats);
+  await undoReady(page);
   await canvas.press('ControlOrMeta+z');
   await expect.poll(async () => contents(await archive(page, source))).toEqual(baseline);
 
@@ -112,6 +113,7 @@ test('duplicate, paste and undo cut preserve the selected shape label and leave 
   await expect.poll(async () => contents(await archive(page, source))).toEqual({
     objects: [unrelated], textFormats: [unrelatedMark],
   });
+  await undoReady(page);
   await canvas.press('ControlOrMeta+z');
   await expect.poll(async () => contents(await archive(page, source))).toEqual(baseline);
 
@@ -120,10 +122,13 @@ test('duplicate, paste and undo cut preserve the selected shape label and leave 
   await canvas.press('Delete');
   const removed = { objects: [unrelated], textFormats: [unrelatedMark] };
   await expect.poll(async () => contents(await archive(page, source))).toEqual(removed);
+  await undoReady(page);
   await canvas.press('ControlOrMeta+z');
   await expect.poll(async () => contents(await archive(page, source))).toEqual(baseline);
+  await redoReady(page);
   await canvas.press('ControlOrMeta+Shift+z');
   await expect.poll(async () => contents(await archive(page, source))).toEqual(removed);
+  await undoReady(page);
   await canvas.press('ControlOrMeta+z');
   await expect.poll(async () => contents(await archive(page, source))).toEqual(baseline);
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(clipboardBeforeDelete);

@@ -344,6 +344,30 @@ test.describe('touch', () => {
       .toMatchObject({ fill: '#eef1f4', stroke: '#186957' });
   });
 
+  for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 1024, height: 768 }]) {
+    test(`les pastilles de Propriétés restent rondes au doigt en ${viewport.width} × ${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const note = { id: randomUUID(), type: 'sticky', text: 'Note au doigt', x: -60, y: -60, w: 120, h: 120 };
+      const boardId = await importBoard(page, [note]);
+      await page.goto(`/?board=${boardId}#object=${note.id}`);
+      await expect(page.locator('#connection-status')).toContainText('En direct');
+      await showObjectProperties(page);
+      await color(page).tap();
+      const palette = properties(page).getByRole('group', { name: 'Palette', exact: true });
+      const shapes = await palette.locator('.color-swatch').evaluateAll(items => items.map(item => {
+        const { width, height } = item.getBoundingClientRect();
+        return { width, height };
+      }));
+      console.log(viewport.width, JSON.stringify(shapes[0]), shapes.length);
+      expect(shapes.length).toBeGreaterThan(8);
+      for (const { width, height } of shapes) {
+        expect(height).toBeGreaterThanOrEqual(40);
+        expect(width / height).toBeGreaterThan(0.9);
+      }
+    });
+  }
+
   test('the shape toolbar palette stays within the touch canvas', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     const shape = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Rectangle tactile',

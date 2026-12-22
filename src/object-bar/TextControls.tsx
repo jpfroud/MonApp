@@ -67,6 +67,7 @@ function FormatPanel({ target, inks, description }: { target: TextTarget; inks: 
   const press = usePressAction();
   const { disabled, busy } = target;
   const apply = useWhenReady(target.apply, { busy, disabled });
+  const toggle = useWhenReady((key: (typeof decorations)[number]['key']) => target.apply({ [key]: target.value(key) !== true }), { busy, disabled });
   const family = target.value('family');
   const marks = decorations.filter(({ key }) => target.supports(key));
   const changed = marks.some(({ key }) => target.value(key)) || Boolean(family) && family !== 'sans';
@@ -84,7 +85,7 @@ function FormatPanel({ target, inks, description }: { target: TextTarget; inks: 
         const state = target.value(key);
         return <button key={key} type="button" className="object-bar__button" aria-label={label} title={label}
           aria-pressed={state === 'mixed' ? 'mixed' : state === true} aria-disabled={disabled || undefined}
-          {...press(() => apply({ [key]: state !== true }), disabled)}><Icon size={17} aria-hidden="true"/></button>;
+          {...press(() => toggle(key), disabled)}><Icon size={17} aria-hidden="true"/></button>;
       })}
     </div>}
     {target.lists && <div className="text-format__marks" role="group" aria-label="Listes">

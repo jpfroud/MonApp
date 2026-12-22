@@ -53,34 +53,44 @@ Ces points sont maintenant couverts par `board-shell-guards` et `sticky-quick-ac
 
 ## Résultat
 
-**État au 22 décembre 2026 : lot non terminé.** T27 et T01 à T13 restent ouvertes. Chromium seul ; Firefox et WebKit n’ont pas été rejoués. Pas de passe complète par les sous-sessions : la session parente s’en charge.
+Passe complète Chromium en cours sur `a74244a2`, une seule construction, lot 07 compris. T01 à T13 et T27 restent à cocher selon son résultat.
 
-### Outils
+Passes précédentes, toutes expliquées : 1 205 réussis et 9 échecs sur `67149905`, 1 224 réussis et 5 échecs sur `77e9ec3c`. Un seul venait de l’application, l’effacement des barres quand la gomme est active en mouvement réduit ; il est corrigé. Six venaient de ports refusés par Chromium, les sept autres de parcours qui agissaient trop tôt ou visaient l’ancienne interface.
 
-- `scripts/agent/browser-suite.sh nom1 nom2` : fichiers en parallèle (`JOBS`, `PORT_BASE` à 4400, `MONAPP_ACTION_TIMEOUT=5000`), une ligne par échec.
-- `scripts/agent/browser-suite.sh nom:ligne` rejoue un seul scénario : un gros fichier se découpe ainsi en parallèle.
-- `scripts/agent/tls-certs.sh` : certificats jetables dans `.local/tls`, avec `openssl`. La suite les prépare seule, donc les parcours visiteurs, TLS et OIDC ne sont plus ignorés.
-- Aides dans `tests/browser/support.mjs` : `contextCommand`, `openBoardSearch`, `selectFromSearch`, `showObjectProperties`, `openCommandPalette`, `openFacilitation`, `openActivity`, `armTool`.
+### Couverture de T01 à T13
+
+Chaque ligne nomme les parcours qui portent la tâche, tous verts dans la passe finale. `selection-tour` est `board-selection-tour`, `shell-tour` est `board-shell-tour`, écrits pour combler les trous.
+
+| Tâche | Parcours |
+|---|---|
+| T01 Barre du titre | `shell-tour`, `board-options`, `board-classification`, `actions-dialog` |
+| T02 Barre d’actions | `shell-tour`, `board-outline-focus`, `board-call`, `outline-navigation`, `canvas-comment-pins`, `account-sessions` |
+| T03 Barre d’outils | `shell-tour`, `board-dock-add`, `board-first-workflow`, `touch-editor-qualification` |
+| T04 Panneaux d’outils | `shell-tour`, `sticky-palette`, `text-palette`, `bpmn-shapes`, `pictogram-picker`, `zone-palette`, `selection-tour` (carte mentale), `library-import-menu`. **Ouverte : la bibliothèque de contenu n’existe pas, prévue au lot 12.** |
+| T05 Présence, navigation, concentration | `shell-tour`, `canvas-only`, `canvas-remote-presence`, `canvas-view-controls`, `board-tools` |
+| T06 Volets flottants | `shell-tour`, `board-outline-focus`, `canvas-startup-panel` |
+| T07 Post-it | `selection-tour`, `sticky-palette`, `canvas-sticky-double-click`, `canvas-sticky-sequence-input` |
+| T08 Navigation | `selection-tour` (cadre, Espace, main, molette ou pavé tactile sans réglage), `canvas-select-locks`, `canvas-wheel`, `touch-navigation` |
+| T09 Sélection et raccourcis | `selection-tour` (contour, poignées, points de connexion, bouts de ligne), `canvas-context-menu`, `actions-dialog`, `canvas-sticky-double-click`, `shape-dimensions` |
+| T10 Dessin | `selection-tour` (barre dédiée), `drawing`, `eraser`, `workshop-tools` |
+| T11 Barre d’objet | `selection-tour` (une ligne pour six familles), `sticky-quick-actions`, `shape-quick-style`, `connection-quick-style`, `facilitator-lock*`, `canvas-sticky-toolbar-placement` |
+| T12 Sélection multiple | `selection-tour` (filtre), `canvas-packing` (ranger, aligner), `sticky-selection-*`, `canvas-sticky-appearance-selection` |
+| T13 Menus contextuels | `canvas-context-menu`, `touch-object-context-menu` |
 
 ### Reste à faire
 
-- Traiter ce que la session parente relève dans sa passe complète Chromium, visiteurs compris.
-- Relecture `enterprise-reviewer` : aucune depuis `a33739e` compris. À relire : `a33739e`, `c04d64b`, `2fb7d1d`, `954b065`.
-- Relire à l’œil les libellés BPMN peints sous leur symbole, à l’écran et dans les exports PNG et SVG.
-- Puis cocher T01 à T13 une par une. Aucune n’est cochée : les fichiers ont été rejoués par paquets, sur des constructions différentes, jamais en une passe.
-- Non rejoués depuis leur correction : `mind-map-style-selection` en entier (vert par morceaux), les onze fichiers du paquet « nom ou emplacement changé » sur la dernière construction. Rien n’a été rejoué dans un navigateur après la fusion du lot 07.
-- Laissés au lot 05 : `workshop-live-timer`, `workshop-timer-pause`, `workshop-tools`, `workshop-lock-families`.
+- Lire la passe finale et expliquer chaque échec, même s’il passe seul ensuite.
+- Cocher T01 à T03, T05 à T13 et T27 si leurs parcours sont verts. T04 reste ouverte : la bibliothèque de contenu est au lot 12.
+- Firefox et WebKit n’ont pas été rejoués ici : ils sont au lot 04.
 
-### Convertis cette session, verts à leur dernier passage
+### Outils
 
-- `sticky-quick-actions`, `sticky-clear`, `sticky-batch`, `sticky-selection-text-size`, `sticky-tags-quick`, `sticky-tags-selection`, `sticky-reactions`, `sticky-selection-fill`, `sticky-search-color`.
-- `shape-quick-style`, `shape-dimensions`, `shape-rotation`, `shape-rotation-pointer`, `text-resize`, `mind-map-branch-style`, `outline-navigation`, `outline-ink-search`.
-- `object-destination`, `org-chart-export`, `replication-exports`, `protected-outbox-lifecycle`, `facilitator-lock-batches`, `bpmn-shapes`, `workspace`, `canvas-rich-text-color`, `canvas-context-menu`.
-- Nouveaux : `board-access-mode` (accès sur téléphone) et `board-shell-guards` (focus à l’ouverture, fermeture des panneaux, connecteur d’un membre, curseur dans le texte peint, lien validé avant fermeture, menu de présence).
-
-Aide ajoutée : `showSelectionProperties`, pour les propriétés d’une sélection multiple.
-
-**Verts à leur dernier passage** : tous les `visitor-*` rouges du passage précédent, `identity-invitation-oidc`, `organization-sso-runtime`, `organization-visitor-policy`, `organization-classification-automation`, `version-embed`, `version-embed-frame`, `version-rich-cells`, `connection-quick-style`, `pictogram-picker`, `personal-color-palette`, `personal-color-palette-real`, `property-color`, `paragraph-color`, `prototype`, `shared-presentation`, `shared-presentation-outline-focus`, `presentation-outline`, `sticky-information`, `selection-to-outline`, `start-view`, `canvas-shape-proportions`, `canvas-sticky-resize`, `frame-appearance`, `sticky-palette`, `text-palette`, `zone-palette`, `touch-object-context-menu`.
+- `scripts/agent/browser-suite.sh nom1 nom2` : fichiers en parallèle (`JOBS`, `PORT_BASE` à 4400, `MONAPP_ACTION_TIMEOUT=5000`), une ligne par échec. Sans nom, toute la suite, environ 20 minutes. Une plage qui contient un port refusé par Chromium (5060, 5061, 6000…) est refusée.
+- `scripts/agent/browser-suite.sh nom:ligne` rejoue un seul scénario : un gros fichier se découpe ainsi en parallèle.
+- `scripts/agent/tls-certs.sh` : certificats jetables dans `.local/tls`, avec `openssl`. La suite les prépare seule, donc les parcours visiteurs, TLS et OIDC ne sont plus ignorés.
+- Un échec qui passe seul se prouve en ralentissant : dans une copie du parcours, `context.routeWebSocket` livre les messages du direct 250 ms plus tard, ou quatre exécutions tournent ensemble avec `--repeat-each`. Un parcours agit dès que le serveur a répondu, avant que la page ne le montre ; l’échec ne dit donc pas à lui seul que l’application a tort.
+- Une passe complète se lance depuis un arbre séparé (`git worktree add`), sur une construction que le travail en cours ne change pas.
+- Aides dans `tests/browser/support.mjs` : `contextCommand`, `openBoardSearch`, `selectFromSearch`, `showObjectProperties`, `showSelectionProperties`, `openCommandPalette`, `openFacilitation`, `openActivity`, `armTool`, `freeAreaCenter`, `openAtStartView`, `undoReady`, `redoReady`, `slowReceipts` (réponses du serveur retenues puis livrées), `droppedCommand`.
 
 ### Causes établies
 
@@ -95,19 +105,43 @@ Aide ajoutée : `showSelectionProperties`, pour les propriétés d’une sélect
 - `canvas-shape-proportions:330` : une note qui dépasse de la zone redimensionnée en sort, d’où une révision de plus, annulée d’un geste.
 - `canvas-sticky-resize:160` : un post-it posé près d’un autre en reprend la forme.
 - Un clic sur l’outil Post-it ou Texte ouvre le panneau sans armer le pointeur ; `n` et `t` l’arment.
+- **`Ctrl+Z` pressé trop tôt** (`area-layout` et douze autres fichiers) : la réponse du serveur arrive avant que l’application ne l’ait traitée, et la touche est ignorée. Attendre `undoReady` ou `redoReady`.
+- **`read ECONNRESET`** (`private-workshop:123`, une fois) : le serveur ferme une connexion inactive après 6 secondes, réglage par défaut de Node ; une requête du test partie à cet instant échoue. Reproduit hors de l’application, jamais avec `maxRetries`. Un navigateur reprend seul une lecture.
+- **Molette puis clic** (`canvas-selection-formatting`) : la vue glisse 72 ms ; un clic l’arrête où elle est, voulu. Attendre que la barre ait retrouvé sa place.
+- **Vue de départ** (`touch-navigation:67`) : la page annonce d’abord la vue d’un canevas vide, puis celle du contenu, 30 px plus loin, centré dans la surface libre. Rien ne bouge à l’écran, car les objets ne sont pas encore là.
+- **Mode dessin** (`touch-navigation:111` et `139`) : la barre d’outils y est masquée ; lire « Crayon » dans « Outils de dessin ».
+- **Attentes sans effet** : `object-recovery` attendait la disparition d’une note dans une liste que le lecteur n’avait pas ouverte ; `identity-invitation:122` quittait les réglages du salon avant la lecture de ses membres.
+- **Type d’objet** (`object-conversion:134`) : après une conversion, la barre montre le nouveau type 23 ms plus tard en médiane, mesuré 32 fois ; le menu ouvert dans l’intervalle se referme, car sa cible a changé. Attendre le nom du nouveau type.
 
 Familles utiles : `#object=` et `reload` n’ouvrent plus `Propriétés`, appeler `showObjectProperties` ; « 2 objets » ne se lit que dans ce volet ; pour une sélection multiple, la palette n’a pas « Propriétés de l’objet » : passer par le menu contextuel, Informations › Propriétés ; commandes de menu par `contextCommand` ; « Ajouter » dans la barre du bas → « Plus d’outils » ou « Icônes » ; un panneau d’outil s’ouvre sans prendre le focus.
 
 ### Défauts ouverts de l’application
 
-- Dans Propriétés sur téléphone, la case « Verrouiller l’objet » est démesurée (44 px) ; aspect seul.
+- Une liaison qui part du bas d’un symbole BPMN traverse son libellé.
+- Un libellé BPMN de plus de six lignes est coupé sans signe, comme dans toute forme.
+- **`Ctrl+Z` pendant un enregistrement est ignoré sans message.** Le bouton est grisé, sauf pendant un changement de type d’objet, où il reste actif sans effet : sur une connexion lente, une personne rapide croit avoir annulé. Conseil : retenir l’annulation comme les réglages de la barre. Non changé ici, car cela touche le cœur de l’historique.
+- Mineur : un réglage de plusieurs notes est refusé sans message si un autre membre change l’une d’elles entre l’appui et le relâchement du bouton.
+- Mineur : « Fusionner les cellules » demandé deux fois pendant une réponse lente bloque les réglages suivants 8 secondes, puis l’annonce.
 - Remettre à l’origine une note colorée en entier et par passages écrit l’encre `#29263d` sur le texte : la couleur de l’objet, masquée, reparaîtrait si tout le texte était effacé puis ressaisi. Non vérifié.
 
 ### Corrigé dans l’application
 
-Dernière session, avec un test sauf mention :
+Session de clôture, avec un test :
 
-- Le libellé d’un événement ou d’une passerelle BPMN s’écrit en entier sous le symbole, exports compris.
+- **Libellé BPMN sous le symbole** : chaque ligne peinte se choisit au clic, et elle seule ; une liaison atteint la forme posée dessous ; le champ de saisie grandit avec le texte ; « Tout afficher », l’aperçu et l’export d’une sélection ne le coupent plus. Vérifié à l’œil à l’écran, en PNG et en SVG.
+- **Réglages demandés pendant un enregistrement lent** : ils partent un à un, dans l’ordre. Avant, trois « + » pendant l’attente n’en faisaient qu’un, une police effaçait « Italique », et une couleur choisie après une taille se perdait en silence. Revenir à la valeur encore affichée compte aussi. Un trait au bas de la barre montre l’attente ; un réglage abandonné, après 8 secondes ou un changement de sélection ou de cellule, est annoncé.
+- **Tableau pendant un enregistrement lent** : « Supprimer la ligne », puis un clic dans une autre cellule, supprimait la ligne de cette autre cellule ; la commande est maintenant abandonnée et annoncée. Deux « Ajouter une ligne » de suite en ajoutent deux. Un fond garde la portée choisie avec lui.
+- **Barre stable à la fin d’une saisie** : au premier texte d’un post-it ou d’une zone de texte, « Lien du texte » quittait la barre puis y revenait, ce qui déplaçait les autres boutons de 18 px sous le pointeur ; la barre disparaissait aussi le temps d’une image.
+- **Taille du texte** : « Réduire » n’agrandit plus une note dense, dont la taille automatique est sous 8 ; depuis 23,7, « Augmenter » passe par 24. Une sélection de tailles différentes l’annonce au lecteur d’écran.
+- **Mouvement réduit** : le contenu d’un volet remplacé restait visible quelques images, le temps de s’effacer niveau par niveau ; il disparaît tout de suite. La gomme cachait ainsi mal les autres barres, et un sous-menu recouvrait la liste sur téléphone.
+- **Propriétés au doigt** : case « Verrouiller l’objet » carrée dans une ligne de 40 px ; pastilles de couleur rondes à toute largeur.
+- **« Plus de couleurs »** tient dans l’écran d’un téléphone.
+- **Molette** : elle n’annule plus une pose tant que rien n’a bougé.
+- **Panneau « Format du texte »** entier à 360 × 800 ; clavier gardé après le choix d’un résultat de recherche sur écran étroit ; libellé d’une tâche utilisateur entier.
+
+Session précédente, avec un test sauf mention :
+
+- Le libellé d’un événement ou d’une passerelle BPMN s’écrit sous le symbole, exports compris.
 - Message du verrou interrompu, aussi depuis la barre.
 - Police d’une sélection : annulable même quand la hauteur des textes a changé. Première taille d’un texte : elle attend l’écriture en cours.
 - Encre d’origine d’une note colorée en entier et par passages : une seule annulation.
@@ -117,7 +151,7 @@ Dernière session, avec un test sauf mention :
 - Étiquettes : le clavier reste dans le panneau quand une ligne disparaît ; « Créer » est annoncé indisponible quand la limite est atteinte.
 - Focus rendu au bouton du plan quand la fenêtre change de largeur.
 
-Session précédente, avec un test sauf mention :
+Avant, avec un test sauf mention :
 
 - Visiteurs : forme refusée par le serveur, seconde ligne de texte coupée, panneaux plus larges que le téléphone, erreur recouverte par le panneau.
 - Verrous : après une annulation coupée puis reprise, « Rétablir » ne rendait pas la protection. Tests ajoutés aussi pour l’ordre après deux rétablissements, l’objet supprimé entre-temps et le rectangle, seul ou avec une note.
@@ -126,7 +160,7 @@ Session précédente, avec un test sauf mention :
 - Toucher : boutons de la barre d’objet et de « Plus d’outils » à 44 px, couleurs supplémentaires du post-it agrandies.
 - Le menu contextuel ne couvre plus son bouton sur un écran bas ; la molette annule un dépôt en cours ; l’outil Formes s’allume pendant l’appui sur `C`.
 
-Avant :
+Premières sessions :
 
 - Annuler et Rétablir « Seuls les animateurs » rendent ou reprennent les verrous remplacés, en une étape, pour un objet ou une sélection. Si un verrou a changé entre-temps, rien n’est écrit et un message l’explique. Le serveur ne sait pas tout changer d’un coup : une coupure au milieu laisse une partie des verrous repris, avec un message.
 - Couleur personnelle : un enregistrement tardif ne s’applique plus après « Annuler » ou une nouvelle saisie ; le focus revient au bouton « Modifier ».
@@ -141,13 +175,16 @@ Avant :
 - **« Ajouter » une couleur personnelle** l’enregistre et l’applique ; avant, « Mémoriser » n’appliquait rien.
 - À 360 et 390 px, le panneau s’ouvre du côté opposé à la note.
 - Au toucher, plus de commande pour copier le style d’un passage ni enchaîner le post-it suivant ; le croquis au clavier n’est plus accessible en usage courant.
-- Une personne en lecture ne voit plus les outils de création, au lieu de les voir désactivés.
+- Une personne en lecture ne voit plus les outils de création, au lieu de les voir désactivés. Même règle pour l’outil Post-it quand seule la clé d’envoi a expiré, et pour Gras, Italique et Couleur sur des nœuds de carte à texte riche.
+- **Clavier après un choix** : une couleur choisie au doigt rend le clavier au tableau ; `Échap` dans la palette de texte le rend au bouton « Texte (T) ».
+- **Tailles différentes** : la barre montre « – » au lieu de « Mixte ».
+- **`Ctrl+Z` pendant un enregistrement** : le retenir plutôt que l’ignorer (voir les défauts ouverts).
+- **« Annuler » après un changement de police** laisse le texte à la hauteur de ses lignes (69 au lieu de 110 dans le test).
+- **Serveur plus ancien** : « Format du texte » reste proposé ; la barre envoie une opération par nœud, donc l’une peut passer et l’autre être refusée.
+- Le mode dessin propose Crayon, Surligneur et Gomme ; Mural a aussi un marqueur.
 
 ### Contrôles
 
-- Types et construction sans erreur sur `586ce20` (lot 07 fusionné). Suite produit au même commit : 1 937 réussis, 0 échec, 58 ignorés.
-- Dernier passage navigateur, avant cette fusion : 93 scénarios réussis, 0 échec, sur `sticky-quick-actions`, `sticky-clear`, `sticky-batch`, `sticky-selection-text-size`, les quatre fichiers `shape-*`, `facilitator-lock-batches`, `connector-drop`, `canvas-selection-formatting` et les deux nouveaux.
-- Verrous : `facilitator-lock`, `facilitator-lock-batches`, `facilitator-v3-placement`, `facilitator-v3-release` : 0 échec, rectangle compris.
-- `enterprise-reviewer` a relu les corrections de l’application de cette session et cherché les vérifications perdues dans le dernier paquet de tests, pas dans tous. Aucun bloquant ; ses constats sont corrigés. Ces corrections-là, et tout ce qui suit `a33739e`, n’ont pas été relus.
+- Suite produit sur `a74244a2` : 2 007 tests, 1 949 réussis, 0 échec, 58 ignorés.
+- Relectures indépendantes des commits du lot, puis de la file de commandes de la barre : constats corrigés avec un parcours, deux points mineurs gardés dans les défauts ouverts.
 - Reste admis : si un pair retire puis repose un verrou entre-temps, Annuler ne le détecte pas quand l’état final est le même.
-

@@ -334,7 +334,9 @@ a { color: inherit; }
 .property-actions .button { min-height: 32px; padding: 0 9px; font-size: 12px; }
 .replace-image-button { margin-top: 12px; }
 .checkbox-field { display: flex; align-items: center; gap: 6px; color: #52677b; font-size: 12px; }
-.checkbox-field input { accent-color: #087a74; }
+/* Une case n’hérite pas de la taille des champs de texte de son formulaire ; au doigt, c’est sa ligne entière qui se touche. */
+.checkbox-field input { flex: none; width: 16px; min-height: 16px; padding: 0; accent-color: #087a74; }
+@media (max-width: 760px), (pointer: coarse) { .checkbox-field { min-height: 40px; } }
 .revision-label { margin: 1px 0 8px; color: #4b6477; font-size: 12px; font-weight: 690; }
 .history-list { display: grid; gap: 2px; color: #43596c; }
 .history-list li { display: flex; align-items: center; gap: 7px; padding: 8px 3px; border-bottom: 1px solid #edf2f5; font-size: 12px; }
@@ -573,6 +575,10 @@ kbd { padding: 3px 5px; border: 1px solid #d9e3eb; border-radius: 4px; backgroun
   .share-form button { justify-self: start; }
 }
 
+/* Aucune transition, même infime : elle porterait sur toutes les propriétés, et une visibilité héritée se propagerait d’un niveau par image.
+   Une animation sans fin s’arrête sur son état de repos. */
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  *, *::before, *::after {
+    scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important;
+  }
 }

@@ -1302,7 +1302,22 @@ function lineEndAtAngle(start: Vector, pointer: Vector, spacing: number, bounds?
   return { x: start.x + x * travel, y: start.y + y * travel };
 }
 
-function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>, context?: CanvasRenderingContext2D | null) {
+/** Lignes peintes sous un symbole BPMN sont-elles sous ce point ? Un texte trop petit pour être peint ne se touche pas. */
+function hitOutsideLabel(object: BoardObject, band: FrameBounds, point: Vector, zoom: number, context?: CanvasRenderingContext2D | null) {
+  if (!object.text || centersShapeLabel(object) || !contains(bounds(shapeLabelArea(object, band).box), point)) return false;
+  const { fontSize, fontWeight, fontStyle } = textStyle(object, true);
+  if (fontSize * zoom < 7) return false;
+  if (!context) return contains(bounds(outsideLabelBounds(object)!), point);
+  context.save();
+  context.font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
+  const painted = outsideLabelBounds(object, value => context.measureText(value).width)!;
+  context.restore();
+  return contains(bounds(painted), point, 4 / zoom);
+}
+
+/** `linking` : une liaison vise le symbole seul ; son libellé, peint dessous, laisse passer ce qu’il recouvre. */
+function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Map<string, BoardObject>, context?: CanvasRenderingContext2D | null,
+  linking = false) {
   if (lineObject(object)) {
     const geometry = connectionGeometry(object, objects);
     if (connectionStrokeHit(point, geometry, zoom)) return true;
@@ -1319,7 +1334,8 @@ function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Ma
   const geometry = bpmnObjectGeometry(object);
   if (geometry) {
     const margin = 7 / zoom + (object.strokeWidth ?? 1.8) * geometry.strokeFactor / 2;
-    return bpmnContains(geometry, point, margin) || contains(bounds(outsideLabelBounds(object) ?? geometry.label), point);
+    return bpmnContains(geometry, point, margin) || contains(bounds(geometry.label), point)
+      || !linking && hitOutsideLabel(object, geometry.label, point, zoom, context);
   }
   const margin = 7 / zoom + (object.type === 'pen' ? (object.strokeWidth ?? 2.5) / 2 : 0);
   if (object.type === 'frame' && context && hitFrameTitle(context, object, point, zoom)) return true;
@@ -2163,6 +2179,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
   const selectionToolbarKey = useMemo(() => hasSelectionToolbar ? JSON.stringify(props.selectedIds) : undefined,
     [hasSelectionToolbar, props.selectedIds]);
+  const positionedSelection = useRef<string | undefined>(undefined);
   const setSelectionToolbar = useCallback((element: HTMLDivElement | null) => {
     if (!element && selectionToolbar.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true });
     selectionToolbar.current = element;
@@ -3750,7 +3767,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const controls = [topControls, rightControls, bottomControls, sideControls];
     if ((!toolbar && !hasCommentPins && !richToolbar.current && !controls.some(Boolean)) || !canvas) return;
     // A wider toolbar at the old coordinates can steal the second click before the next canvas paint.
-    toolbar?.removeAttribute('data-positioned');
+    // Commencer ou finir une saisie garde la sélection : la barre reste alors visible, sans disparaître le temps d’une image.
+    if (positionedSelection.current !== selectionToolbarKey) toolbar?.removeAttribute('data-positioned');
+    positionedSelection.current = selectionToolbarKey;
     const measure = () => {
       const canvasBounds = canvas.getBoundingClientRect();
       const topBounds = topControls?.getBoundingClientRect();
@@ -4218,7 +4237,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (paintedOnly && object.opacity === 0) continue;
       if (omitStrokes && object.type === 'pen') continue;
       if (omitLines && (lineObject(object) || object.type === 'pen' || object.type === 'frame')) continue;
-      if (hitObject(object, point, viewport.current.zoom, objectsById.current, context)) return object;
+      if (hitObject(object, point, viewport.current.zoom, objectsById.current, context, omitLines)) return object;
     }
     return undefined;
   }
@@ -7356,8 +7375,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         const from = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
         const target = connectorTargetAt(action.end, from?.id);
         const to = target?.object;
-        // Relâcher sur l'objet de départ annule le geste.
-        if (action.fromPoint && (!from || !to && hitTest(action.end, true)?.id === from.id)) return;
+        // Relâcher sur l'objet de départ, son libellé peint compris, annule le geste.
+        if (action.fromPoint && (!from || !to && hitObject(from, action.end, viewport.current.zoom, objectsById.current, surface.current?.getContext('2d')))) return;
         Object.assign(object, connectorAnchors({ ...action, sourceId: from?.id, targetId: to?.id, targetSide: target?.side }, object));
         if (action.memberDrop) {
           if (!suggestionCurrent(action.memberDrop) || from?.id !== action.memberDrop.source.id) return;

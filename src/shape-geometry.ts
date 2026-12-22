@@ -1,5 +1,6 @@
 import { bpmnObjectGeometry, isBpmnShape } from './bpmn-shape.ts';
 import type { BoardObject } from './model.ts';
+import { plainCanvasLines } from './plain-text-lines.ts';
 
 export type PolygonShapeKind = 'triangle' | 'diamond' | 'hexagon' | 'star'
   | 'parallelogram' | 'trapezoid' | 'pentagon' | 'chevron' | 'octagon' | 'block-arrow';
@@ -45,8 +46,8 @@ export const shapeTextAreas: Readonly<Record<PolygonShapeKind | 'ellipse', Norma
 const bandInset = 2;
 const outsideLabelLines = 6;
 const labelLeading = 1.35;
-/** Largeur estimée d’un caractère, en parts de la taille du texte : une capitale dépasse une minuscule. */
-const letterWidth = (letter: string) => letter >= '\u2e80' ? 1 : letter === letter.toLowerCase() ? 0.6 : 0.75;
+/** Largeur estimée d’un caractère, en parts de la taille du texte : une capitale dépasse une minuscule ; flèches, tirets longs et points de suspension prennent un cadratin. */
+const letterWidth = (letter: string) => /[\u2014\u2015\u2026\u2190-\u21ff\u2e80-\u{10ffff}]/u.test(letter) ? 1 : letter === letter.toLowerCase() ? 0.6 : 0.75;
 
 /**
  * Libellé d’un événement ou d’une passerelle BPMN : il part sous le symbole et peut dépasser de son cadre,
@@ -61,25 +62,24 @@ function outsideLabelBox(object: BoardObject, band: LabelBox): LabelBox {
 }
 
 /**
- * Place occupée par le libellé d’un symbole BPMN sous son cadre, estimée sans mesurer le texte ; rien pour les autres objets.
- * Un texte court garde la bande du symbole : les côtés restent au fond du tableau.
+ * Place occupée par le libellé d’un symbole BPMN sous son cadre ; rien pour les autres objets.
+ * Avec `measure`, le bloc de lignes tel que le tableau le peint. Sinon, une estimation qui le couvre, où un texte court
+ * garde la bande du symbole : les côtés restent au fond du tableau.
  */
-export function outsideLabelBounds(object: BoardObject): LabelBox | undefined {
+export function outsideLabelBounds(object: BoardObject, measure?: (value: string) => number): LabelBox | undefined {
   if (!object.text || !isBpmnShape(object.shape) || centersShapeLabel(object)) return undefined;
   const band = bpmnObjectGeometry(object)?.label;
   if (!band) return undefined;
   const box = outsideLabelBox(object, band);
   const size = object.fontSize ?? 17;
-  let lines = 0;
-  let widest = 0;
-  for (const line of object.text.split('\n')) {
-    const width = Array.from(line).reduce((total, letter) => total + letterWidth(letter), 0) * size;
-    const rows = Math.ceil(width / (box.w - bandInset * 2));
-    lines += rows > 1 ? rows + 1 : 1;
-    widest = Math.max(widest, width);
-  }
-  return { ...(widest > band.w - bandInset * 2 ? box : { ...box, x: band.x, w: band.w }),
-    h: Math.min(box.h, lines * size * labelLeading + bandInset * 2) };
+  const width = box.w - bandInset * 2;
+  const widthOf = measure ?? (value => Array.from(value).reduce((total, letter) => total + letterWidth(letter), 0) * size);
+  const lines = plainCanvasLines(object.text, { width, height: box.h - bandInset * 2 }, size * labelLeading, widthOf);
+  const widest = Math.min(width, Math.max(...lines.map(widthOf)));
+  const h = Math.min(box.h, lines.length * size * labelLeading + bandInset * 2);
+  if (!measure) return widest > band.w - bandInset * 2 ? { ...box, h } : { x: band.x, y: box.y, w: band.w, h };
+  const spare = width - widest;
+  return { x: box.x + bandInset + (object.textAlign === 'left' ? 0 : object.textAlign === 'right' ? spare : spare / 2), y: box.y, w: widest, h };
 }
 
 /** Cadre `frame` d’un objet, étendu au libellé qu’il peint au-dessous. */

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { chooseContextCommand, contextCommand, grantByApi, registerByApi } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, redoReady, registerByApi, undoReady } from './support.mjs';
 
 const toolbar = (page, locked = false) => page.getByRole('group', {
   name: locked ? 'Actions de la note verrouillée' : 'Mise en forme de la sélection', exact: true,
@@ -243,6 +243,7 @@ for (const width of [390, 1280]) {
     await fontSize.fill('46');
     await fontSize.press('Enter');
     await expect.poll(async () => (await placed(page, boardId, sticky)).fontSize).toBe(46);
+    await undoReady(page);
     await canvas.press('Control+z');
     await expect.poll(async () => (await placed(page, boardId, sticky)).fontSize).toBe(26);
     await expect(fontSize).toHaveValue('26');
@@ -330,6 +331,7 @@ test('a sticky label can be aligned from its selection without opening Propertie
   await expect.poll(() => placed(page, boardId, sticky)).toMatchObject({ textAlign: 'left', text: sticky.text, fontSize: sticky.fontSize });
   await expect(properties).toHaveCount(0);
   await expect(align).toBeFocused();
+  await undoReady(page);
   await canvas.press('Control+z');
   await expect.poll(async () => (await placed(page, boardId, sticky)).textAlign ?? 'center').toBe('center');
   await canvas.press('Shift+F10');
@@ -864,8 +866,10 @@ test('standalone native object locks work from the toolbar, context menu and key
     await at(canvas, center(code));
     await canvas.press('Meta+Shift+l');
     await expectLocked(code, true);
+    await undoReady(page);
     await canvas.press('Control+z');
     await expectLocked(code, false);
+    await redoReady(page);
     await canvas.press('Control+Shift+z');
     await expectLocked(code, true);
     await canvas.press('Meta+Shift+l');
@@ -1003,6 +1007,7 @@ test('native text and shape move directly from the selection toolbar', async ({ 
       const position = await placed(page, id, target);
       try { await startHandleDrag(page, handle, 64, 32); } finally { await page.mouse.up(); }
       await expect.poll(() => placed(page, id, target)).toMatchObject({ x: position.x + 64, y: position.y + 32, w: position.w, h: position.h });
+      await undoReady(page);
       await canvas.press('Control+z');
       await expect.poll(() => placed(page, id, target)).toMatchObject({ x: position.x, y: position.y });
       await expect(handle).toBeEnabled();
@@ -1020,6 +1025,7 @@ test('native text and shape move directly from the selection toolbar', async ({ 
         const moved = await placed(page, id, target);
         return Math.hypot(moved.x - target.x - 20, moved.y - target.y - 50);
       }).toBeLessThan(1.5);
+      await undoReady(page);
       await canvas.press('Control+z');
       await expect.poll(() => placed(page, id, target)).toMatchObject({ x: target.x, y: target.y });
       await expect(handle).toBeEnabled();
@@ -1028,6 +1034,7 @@ test('native text and shape move directly from the selection toolbar', async ({ 
       await expect(button(page, 'Annuler le déplacement')).toBeVisible();
       await canvas.press('Shift+ArrowLeft');
       await expect.poll(() => placed(page, id, target)).toMatchObject({ x: target.x - 10, y: target.y });
+      await undoReady(page);
       await canvas.press('Control+z');
       await expect.poll(() => placed(page, id, target)).toMatchObject({ x: target.x, y: target.y });
     }

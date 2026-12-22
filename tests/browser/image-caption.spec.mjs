@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { openAtStartView, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
 
 test('une légende s’écrit depuis la barre ou le clic droit, se masque et se modifie', async ({ page }, info) => {
   await registerByApi(page, 'Camille');
@@ -13,11 +13,9 @@ test('une légende s’écrit depuis la barre ou le clic droit, se masque et se 
   });
   const object = { id: randomUUID(), type: 'image', x: -150, y: -100, w: 300, h: 200, url };
   const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Légendes', objects: [object] } })).json();
-  await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } });
-  await page.goto(`/?board=${board.id}`);
-  await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.waitForTimeout(500);
-  const read = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects[0];
+  await openAtStartView(page, board.id);
+  const scene = async () => (await page.request.get(`/api/boards/${board.id}`)).json();
+  const read = async () => (await scene()).objects[0];
   const box = await page.getByTestId('board-canvas').boundingBox();
   const at = [box.x + box.width / 2, box.y + box.height / 2];
   // Bandeau clair en bas à gauche de l’image, vert sans légende.
@@ -61,6 +59,11 @@ test('une légende s’écrit depuis la barre ou le clic droit, se masque et se 
   await page.getByRole('textbox', { name: 'Légende' }).fill('Oubliée');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('textbox', { name: 'Légende' })).toHaveCount(0);
-  await page.waitForTimeout(300);
+  // Une écriture suivante, une seule révision plus loin : la légende abandonnée n’est jamais partie.
+  const { x } = await read();
+  const { revision } = await scene();
+  await page.getByTestId('board-canvas').press('ArrowRight');
+  await expect.poll(async () => (await read()).x).toBeGreaterThan(x);
+  expect((await scene()).revision).toBe(revision + 1);
   expect((await read()).text).toBe('Façade sud');
 });

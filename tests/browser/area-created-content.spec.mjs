@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi, showObjectProperties } from './support.mjs';
+import { openAtStartView, registerByApi, showObjectProperties } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -9,10 +9,7 @@ const area = { id: randomUUID(), type: 'frame', text: 'Atelier', x: -400, y: -25
 async function open(page, object) {
   await registerByApi(page, 'Camille');
   const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Contenu créé', objects: [area, object] } })).json();
-  await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } });
-  await page.goto(`/?board=${board.id}`);
-  await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.waitForTimeout(500);
+  await openAtStartView(page, board.id);
   const box = await page.getByTestId('board-canvas').boundingBox();
   const others = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.filter(({ id }) => id !== area.id && id !== object.id);
   return { others, at: (x, y) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y] };

@@ -307,6 +307,33 @@ export async function share(page, email, role) {
   await dialog.getByRole('button', { name: 'Terminé', exact: true }).click();
 }
 
+/** Fixe la vue de départ, ouvre le tableau et attend que le canevas l’ait prise : les positions calculées ensuite sont justes. */
+export async function openAtStartView(page, boardId, view = { x: 0, y: 0, zoom: 1 }) {
+  const path = '/api/boards/' + boardId;
+  expect((await page.request.put(path + '/start-view', { data: view })).status()).toBe(200);
+  const views = [];
+  page.on('websocket', socket => {
+    if (new URL(socket.url()).pathname !== path + '/live') return;
+    socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'view') views.push(message.view);
+    });
+  });
+  await page.goto('/?board=' + boardId);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect.poll(() => views.at(-1)).toMatchObject(view);
+  return views;
+}
+
+/** Une frappe d’annulation est ignorée tant qu’un enregistrement est en cours : attendre que la commande soit offerte. */
+export async function undoReady(view) {
+  await expect(view.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+}
+
+export async function redoReady(view) {
+  await expect(view.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true })).toBeEnabled();
+}
+
 export async function openBoardHistory(page) {
   await (await openBoardMenu(page)).getByRole('button', { name: 'Historique', exact: true }).click();
 }
@@ -328,3 +355,21 @@ export async function freeAreaCenter(page) {
       left, top, right: box.width - right, bottom: box.height - bottom };
   });
 }
+
+/** Réseau lent, du serveur vers la page : après `hold`, les messages du direct attendent `confirm`. À poser avant d’ouvrir la page. */
+export async function slowReceipts(page) {
+  const late = [];
+  let slow = false;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    const server = socket.connectToServer();
+    server.onMessage(wire => {
+      if (slow) late.push(() => socket.send(wire));
+      else socket.send(wire);
+    });
+  });
+  const confirm = () => late.splice(0).forEach(deliver => deliver());
+  return { hold: () => { slow = true; }, waiting: () => late.length, confirm, resume: () => { slow = false; confirm(); } };
+}
+
+/** Message qui annonce une commande de la barre abandonnée. */
+export const droppedCommand = page => page.getByText('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.', { exact: true });

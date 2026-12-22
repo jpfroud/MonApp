@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, contextCommand, grantByApi, register, registerByApi, share, showObjectProperties, openBoardSearch } from './support.mjs';
+import { chooseContextCommand, contextCommand, grantByApi, openBoardSearch, register, registerByApi, share, showObjectProperties, undoReady } from './support.mjs';
 
 test('a board object stores a deliberate external link and its reader follows it in a separate tab', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -217,6 +217,7 @@ test('native text and shape offer their associated link directly with concurrent
     await input(page).fill(first);
     await save(page).click();
     await expect.poll(() => persisted(shape)).toBe(first);
+    await undoReady(page);
     await page.getByTestId('board-canvas').press('Control+z');
     await expect.poll(() => persisted(shape)).toBeNull();
     await offers(page, add);
@@ -224,6 +225,7 @@ test('native text and shape offer their associated link directly with concurrent
     await input(page).fill(first);
     await editor.getByTestId('board-canvas').press('Delete');
     await expect(dialog(page)).toBeHidden();
+    await undoReady(editor);
     await editor.getByTestId('board-canvas').press('Control+z');
     await expect.poll(() => persisted(shape)).toBeNull();
     await expect(dialog(page)).toHaveCount(0);

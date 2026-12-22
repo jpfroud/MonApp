@@ -81,6 +81,7 @@ test('board favorites persist and stay private to each account', async ({ page, 
 
     await ownerStar.click();
     await expect(ownerStar).toHaveCount(0);
+    await expect(page.getByText('Aucun favori pour l’instant', { exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Aucun favori pour l’instant', exact: true })).toBeVisible();
     await reader.reload();
     await showFavorites(reader);

@@ -21,6 +21,17 @@ async function open(page, board, object) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
 }
 
+for (const [fontSize, command, expected] of [[23.7, 'Augmenter', 24], [24.4, 'Réduire', 24], [23.97, 'Augmenter', 36], [24.03, 'Réduire', 16]]) {
+  test(`depuis ${String(fontSize).replace('.', ',')}, ${command.toLowerCase()} la taille s’arrête au palier voisin ${expected}`, async ({ page }) => {
+    const text = { id: randomUUID(), type: 'text', x: -120, y: -40, w: 240, h: 80, text: 'Texte étiré', fontSize };
+    const { board, read } = await seed(page, [text]);
+    expect((await read(text)).fontSize).toBe(fontSize);
+    await open(page, board, text);
+    await button(toolbar(page), `${command} la taille du texte`).click();
+    await expect.poll(async () => (await read(text)).fontSize).toBe(expected);
+  });
+}
+
 test('paragraph settings stay concise and size is available directly on paragraph and native shape selections', async ({ page, browser, baseURL }) => {
   await page.setViewportSize({ width: 1360, height: 860 });
   const paragraph = { id: randomUUID(), type: 'text', x: -250, y: -70, w: 240, h: 160, text: 'Un paragraphe', fontSize: 30 };
@@ -90,5 +101,20 @@ test.describe('text size at a narrow viewport', () => {
     await plus.tap();
     await expect.poll(() => read(paragraph)).toEqual({ ...paragraph, h: 102, fontSize: 36 });
     await expect(sizeField(page)).toHaveValue('36');
+  });
+
+  test('dans Propriétés, une case reste carrée et toute sa ligne se touche', async ({ page }) => {
+    const shape = { id: randomUUID(), type: 'rect', x: -60, y: -60, w: 120, h: 120, text: 'Étape' };
+    const { board, read } = await seed(page, [shape]);
+    await open(page, board, shape);
+    const properties = await showObjectProperties(page);
+    const lock = properties.getByRole('checkbox', { name: 'Verrouiller l’objet', exact: true });
+    await lock.scrollIntoViewIfNeeded();
+    const { width, height } = await lock.boundingBox();
+    expect(Math.abs(width - height)).toBeLessThan(1);
+    const row = await properties.locator('label').filter({ hasText: 'Verrouiller l’objet' }).boundingBox();
+    expect(row.height).toBeGreaterThanOrEqual(40);
+    await page.touchscreen.tap(row.x + row.width / 2, row.y + 3);
+    await expect.poll(async () => (await read(shape)).locked).toBe(true);
   });
 });

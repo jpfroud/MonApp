@@ -31,17 +31,17 @@ export default function TableControls({ table, selection, busy, update, change }
   const range = selection && tableRange(style, selection.anchor, selection.focus);
   const scope = range ? preferred : 'table';
   const whole: TableRange = { row: 0, column: 0, rows: rows.length, columns: rows[0].length };
-  const target = !range || scope === 'table' ? whole
-    : scope === 'row' ? { ...range, column: 0, columns: whole.columns } : scope === 'column' ? { ...range, row: 0, rows: whole.rows } : range;
+  const reach = (chosen: Scope): TableRange => !range || chosen === 'table' ? whole
+    : chosen === 'row' ? { ...range, column: 0, columns: whole.columns } : chosen === 'column' ? { ...range, row: 0, rows: whole.rows } : range;
   const tableFill = canonicalFillColor(table.fill ?? '#ffffff');
-  const shared = commonFill(style, target);
+  const shared = commonFill(style, reach(scope));
   const fill = shared === '' ? tableFill : shared;
   const merged = range && style.merges.some(merge => rangesMeet(merge, range));
   const single = range && cells.some(cell => cell.row === range.row && cell.column === range.column && cell.rows === range.rows && cell.columns === range.columns);
 
-  function chooseFill(color: string) {
-    const next = fillCells(style, target, color === transparentColor ? null : color);
-    if (scope === 'table') {
+  function chooseFill(color: string, chosen = scope) {
+    const next = fillCells(style, reach(chosen), color === transparentColor ? null : color);
+    if (chosen === 'table') {
       update({ fill: color });
       if (style.fills.size) change({ style: { ...style, fills: new Map() } });
     } else change({ style: next });
@@ -73,7 +73,7 @@ export default function TableControls({ table, selection, busy, update, change }
       <ColorControl id="stroke" label="Couleur des bordures" kind="stroke" transparent value={canonicalFillColor(table.stroke ?? '#d7d9e9')} busy={busy}
         choose={stroke => update({ stroke })}/>
       <WidthControl label="Épaisseur des bordures" none value={table.strokeWidth ?? 1.8} busy={busy} change={strokeWidth => update({ strokeWidth })}/>
-      <ColorControl id="fill" label="Couleur de fond" kind="fill" transparent value={fill} busy={busy} choose={chooseFill}>
+      <ColorControl id="fill" label="Couleur de fond" kind="fill" transparent value={fill} aim={scope} busy={busy} choose={chooseFill}>
         {range && <div className="table-fill-scope" role="radiogroup" aria-label="Appliquer le fond à">
           {scopes.map(([id, label]) => <button type="button" key={id} role="radio" aria-checked={scope === id} onClick={() => setScope(id)}>{label}</button>)}
         </div>}

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { droppedCommand, registerByApi, slowReceipts } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -183,6 +183,7 @@ test('changes selected sticky text sizes together and restores their mixed autom
   await pick(second, true);
   await expect(size).toHaveValue('');
   await expect(size).toHaveAttribute('placeholder', '–');
+  await expect(size).toHaveAccessibleDescription('Plusieurs tailles sont sélectionnées.');
   await expectAuto(false);
   await expect(undo).toBeDisabled();
 
@@ -206,6 +207,7 @@ test('changes selected sticky text sizes together and restores their mixed autom
   await expect.poll(scene).toEqual({ revision: before.revision + 8, objects: before.objects });
   await expect(size).toHaveValue('');
   await expect(size).toHaveAttribute('placeholder', '–');
+  await expect(size).toHaveAccessibleDescription('Plusieurs tailles sont sélectionnées.');
 
   // A delayed visibility transition on the input can blur it after typing and before Enter in WebKit.
   expect(await page.evaluate(() => window.toolbarVisibilityTransitions)).toBe(0);
@@ -219,6 +221,186 @@ test('changes selected sticky text sizes together and restores their mixed autom
         .toEqual({ fontSize: expected[index][noteIndex] });
     }
   }
+});
+
+test.describe('pendant un enregistrement lent', () => {
+  test('les commandes partent une à une, dans l’ordre, sans en perdre', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const { pick, first, second, before, undo, scene, toolbar, size, writes } = await openSelection(page);
+    await pick(first);
+    await pick(second, true);
+    await size.fill('24');
+    await size.press('Enter');
+    await expect.poll(async () => (await scene()).objects.map(note => note.fontSize)).toEqual([24, 24]);
+    await expect(undo).toBeEnabled();
+    writes.length = 0;
+    receipts.hold();
+
+    // Trois paliers, puis un format, une police et une couleur, plus vite que la première réponse.
+    const larger = button(toolbar, 'Augmenter la taille du texte');
+    await larger.click();
+    await expect.poll(() => writes.length).toBe(1);
+    await expect(toolbar).not.toHaveAttribute('aria-busy');
+    await larger.click();
+    await expect(toolbar).toHaveAttribute('aria-busy', 'true');
+    await larger.click();
+    await button(toolbar, 'Format du texte').click();
+    const format = toolbar.getByRole('group', { name: 'Format du texte', exact: true });
+    await button(format, 'Italique').click();
+    await button(format, 'Sérif').click();
+    await button(toolbar, 'Couleur des post-it').click();
+    await button(toolbar.getByRole('group', { name: 'Palette', exact: true }), 'Appliquer la couleur Menthe').click();
+    expect(writes).toHaveLength(1);
+
+    // Chaque réponse laisse partir la commande suivante, et elle seule : celle du dernier envoi compté reste retenue.
+    for (const sent of [2, 3, 4, 5, 6]) {
+      await expect.poll(() => { if (writes.length < sent) receipts.confirm(); return writes.length; }).toBe(sent);
+      if (sent < 6) await expect(toolbar).toHaveAttribute('aria-busy', 'true');
+    }
+    await expect(toolbar).not.toHaveAttribute('aria-busy');
+    receipts.resume();
+    const serif = async () => {
+      await button(toolbar, 'Format du texte').click();
+      const pressed = await button(format, 'Sérif').getAttribute('aria-pressed');
+      await page.keyboard.press('Escape');
+      await expect(format).toHaveCount(0);
+      return pressed === 'true';
+    };
+    const applied = async () => (await scene()).objects.map(({ fontSize, fontStyle, fill }) => ({ fontSize, fontStyle, fill }));
+    const [plain, slanted] = before.objects.map(({ fontStyle, fill }) => ({ fontStyle, fill }));
+    const mint = { fontStyle: 'italic', fill: '#bde9e1' };
+    await expect.poll(applied).toEqual([{ fontSize: 60, ...mint }, { fontSize: 60, ...mint }]);
+    await expect(undo).toBeEnabled();
+    expect(await serif()).toBe(true);
+
+    // Chacune s’annule séparément, la dernière d’abord.
+    const back = async expected => {
+      await undo.click();
+      await expect.poll(applied).toEqual(expected);
+      await expect(undo).toBeEnabled();
+    };
+    await back([{ fontSize: 60, ...plain, fontStyle: 'italic' }, { fontSize: 60, ...slanted }]);
+    expect(await serif()).toBe(true);
+    await back([{ fontSize: 60, ...plain, fontStyle: 'italic' }, { fontSize: 60, ...slanted }]);
+    expect(await serif()).toBe(false);
+    for (const fontSize of [60, 48, 36, 24]) await back([{ fontSize, ...plain }, { fontSize, ...slanted }]);
+  });
+
+  test('changer de sélection abandonne la commande en attente et le dit', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const { pick, first, second, undo, canvas, scene, toolbar, size, writes } = await openSelection(page);
+    await pick(first);
+    await pick(second, true);
+    await size.fill('24');
+    await size.press('Enter');
+    await expect.poll(async () => (await scene()).objects.map(note => note.fontSize)).toEqual([24, 24]);
+    await expect(undo).toBeEnabled();
+    writes.length = 0;
+    receipts.hold();
+    const larger = button(toolbar, 'Augmenter la taille du texte');
+    await larger.click();
+    await expect.poll(() => writes.length).toBe(1);
+    await larger.click();
+    await expect(toolbar).toHaveAttribute('aria-busy', 'true');
+    await expect(droppedCommand(page)).toHaveCount(0);
+    await canvas.press('Escape');
+    await expect(toolbar).toHaveCount(0);
+    await expect(droppedCommand(page)).toBeVisible();
+    await expect.poll(async () => { receipts.confirm(); return undo.isEnabled(); }).toBe(true);
+
+    // La commande abandonnée ne revient pas avec la même sélection : le palier suivant part de 36.
+    await pick(first);
+    await pick(second, true);
+    await expect(size).toHaveValue('36');
+    await larger.click();
+    await expect.poll(async () => { receipts.confirm(); return (await scene()).objects.map(note => note.fontSize); }).toEqual([48, 48]);
+    expect(writes).toHaveLength(2);
+  });
+
+  test('pendant l’attente, revenir à la valeur encore affichée l’emporte sur le choix précédent', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const { pick, first, second, undo, scene, toolbar, size, writes } = await openSelection(page);
+    const choose = async name => {
+      await button(toolbar, 'Couleur des post-it').click();
+      const palette = toolbar.getByRole('group', { name: 'Palette', exact: true });
+      await button(palette, `Appliquer la couleur ${name}`).click();
+      await expect(palette).toHaveCount(0);
+    };
+    const look = async () => (await scene()).objects.map(({ fontSize, fill }) => ({ fontSize, fill }));
+    const both = value => [value, value];
+    await pick(first);
+    await pick(second, true);
+    await size.fill('24');
+    await size.press('Enter');
+    await expect.poll(async () => (await look()).map(note => note.fontSize)).toEqual([24, 24]);
+    await choose('Bleu');
+    await expect.poll(look).toEqual(both({ fontSize: 24, fill: '#cbdcfa' }));
+    // La barre montre la couleur quand la réponse est arrivée.
+    await expect(button(toolbar, 'Couleur des post-it')).toHaveAccessibleDescription('Couleur actuelle bleu.');
+    writes.length = 0;
+    receipts.hold();
+
+    // « + » part ; la barre montre encore 24 et Bleu.
+    await button(toolbar, 'Augmenter la taille du texte').click();
+    await expect.poll(() => writes.length).toBe(1);
+    await expect(size).toHaveValue('24');
+    await size.click();
+    await toolbar.getByRole('menuitemradio', { name: '24', exact: true }).click();
+    await choose('Menthe');
+    await choose('Bleu');
+    await expect(toolbar).toHaveAttribute('aria-busy', 'true');
+    receipts.resume();
+    await expect(toolbar).not.toHaveAttribute('aria-busy');
+    await expect.poll(() => writes.length).toBe(4);
+    await expect.poll(look).toEqual(both({ fontSize: 24, fill: '#cbdcfa' }));
+    await expect(undo).toBeEnabled();
+    await expect(droppedCommand(page)).toHaveCount(0);
+  });
+
+  test('Gras et Italique demandés deux fois pendant l’attente reviennent à leur état', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const { pick, first, second, undo, scene, toolbar, writes } = await openSelection(page);
+    await pick(first);
+    await pick(second, true);
+    receipts.hold();
+    await button(toolbar, 'Augmenter la taille du texte').click();
+    await expect.poll(() => writes.length).toBe(1);
+    const bold = button(toolbar, 'Gras');
+    await bold.click();
+    await bold.click();
+    await button(toolbar, 'Format du texte').click();
+    const italic = button(toolbar.getByRole('group', { name: 'Format du texte', exact: true }), 'Italique');
+    await italic.click();
+    await italic.click();
+    await expect(toolbar).toHaveAttribute('aria-busy', 'true');
+    receipts.resume();
+    await expect(toolbar).not.toHaveAttribute('aria-busy');
+    // D’un état mixte, le premier appui l’applique à tous et le second le retire à tous.
+    await expect.poll(() => writes.length).toBe(5);
+    await expect.poll(async () => (await scene()).objects.map(({ fontWeight, fontStyle }) => ({ fontWeight, fontStyle })))
+      .toEqual([{ fontWeight: 'normal', fontStyle: 'normal' }, { fontWeight: 'normal', fontStyle: 'normal' }]);
+    await expect(undo).toBeEnabled();
+  });
+
+  test('ouvrir un panneau pendant la saisie n’attend pas la réponse du serveur', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const { pick, first, undo, scene, toolbar, writes } = await openSelection(page);
+    await pick(first);
+    await page.keyboard.press('Enter');
+    await page.getByTestId('canvas-text-editor').fill('Première idée précisée');
+    receipts.hold();
+    const tags = button(toolbar, 'Étiquettes du post-it');
+    await tags.click();
+    await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
+    await expect(tags).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(async () => (await scene()).objects[0].text).toBe('Première idée précisée');
+    expect(writes).toHaveLength(1);
+    await expect.poll(receipts.waiting).toBeGreaterThan(0);
+    receipts.resume();
+    await expect(undo).toBeEnabled();
+    await expect(tags).toHaveAttribute('aria-expanded', 'true');
+    await expect(droppedCommand(page)).toHaveCount(0);
+  });
 });
 
 test('reducing the text on a densely filled note never increases its automatic size', async ({ page }) => {
