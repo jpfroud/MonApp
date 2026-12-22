@@ -39,7 +39,7 @@ export default function CommentMessages({ thread, comments, linkedId, linked, re
 
   async function toggleResolved() {
     setResolving(true);
-    if (await comments.resolve(thread)) resolved?.();
+    if (await comments.resolve(thread, Boolean(card))) resolved?.();
     setResolving(false);
   }
 

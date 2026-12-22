@@ -23,10 +23,9 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
   composeRequest?: object;
   onComposeFocused: () => void;
 }) {
-  const { threads, active, activate, deactivate, canComment, canEdit, drafts, follows, selectedId, places } = comments;
-  const [tab, setTab] = useState<Tab>('open');
-  /** Fil lu en ce moment : une résolution venue d’ailleurs ne le retire pas de la liste. */
-  const [held, setHeld] = useState<string>();
+  const { threads, active, activate, deactivate, canComment, follows, selectedId, places } = comments;
+  /** `held` : fil lu en ce moment dans cet onglet ; une résolution venue d’ailleurs ne le retire pas de la liste. */
+  const [{ tab, held }, setShown] = useState<{ tab: Tab; held?: string }>({ tab: 'open' });
   const list = useRef<HTMLDivElement>(null);
   const tabButtons = useRef<HTMLDivElement>(null);
   const linked = useRef<HTMLDivElement>(null);
@@ -34,6 +33,7 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
   const filtered = Boolean(selectedId) && onlySelection;
   const candidates = useMemo(() => filtered ? threads.filter(({ root }) => root.objectId === selectedId) : threads, [filtered, selectedId, threads]);
   const listed = candidates.filter(thread => tabOf(thread) === tab || thread.root.id === held);
+  const articleOf = (id: string) => list.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(id)}"]`);
   const linkedThread = link ? threads.find(({ root, replies }) => root.id === link.id || replies.some(reply => reply.id === link.id)) : undefined;
 
   useEffect(() => deactivate, [deactivate]);
@@ -43,8 +43,7 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
   useLayoutEffect(() => {
     if (!link || !linkedThread || shownLink.current === link) return;
     if (tabOf(linkedThread) !== tab && linkedThread.root.id !== held) {
-      setTab(tabOf(linkedThread));
-      setHeld(linkedThread.root.id);
+      setShown({ tab: tabOf(linkedThread), held: linkedThread.root.id });
       return;
     }
     const target = linked.current;
@@ -54,18 +53,17 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
     target.focus({ preventScroll: true });
     if (target.ownerDocument.activeElement !== target) return;
     shownLink.current = link;
-    setHeld(linkedThread.root.id);
+    setShown({ tab, held: linkedThread.root.id });
   }, [held, link, linkedThread, listed.length, tab]);
 
   useEffect(() => {
     if (!active) return;
-    setHeld(active.id);
-    list.current?.querySelector(`[data-thread-id="${CSS.escape(active.id)}"]`)?.scrollIntoView({ block: 'nearest' });
+    setShown(current => ({ ...current, held: active.id }));
+    articleOf(active.id)?.scrollIntoView({ block: 'nearest' });
   }, [active]);
 
   function chooseTab(next: Tab) {
-    setTab(next);
-    setHeld(undefined);
+    setShown({ tab: next });
     deactivate();
   }
 
@@ -82,15 +80,18 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
     if (next) activate(next, false);
   }
 
-  /** Le fil quitte l’onglet : le clavier passe au suivant. */
+  /** Le fil quitte l’onglet : le clavier passe au suivant, s’il n’est pas déjà ailleurs. */
   function leave(thread: CommentThread) {
-    const index = listed.indexOf(thread);
-    const next = listed[index + 1] ?? listed[index - 1];
-    const target = next ? list.current?.querySelector<HTMLElement>(`[data-thread-id="${CSS.escape(next.root.id)}"]`)
-      : tabButtons.current?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (active?.id === thread.root.id) deactivate();
-    setHeld(undefined);
-    target?.focus({ preventScroll: true });
+    const { id } = thread.root;
+    const { activeElement } = document;
+    if (activeElement === document.body || articleOf(id)?.contains(activeElement)) {
+      const index = listed.indexOf(thread);
+      const next = listed[index + 1] ?? listed[index - 1];
+      const target = next ? articleOf(next.root.id) : tabButtons.current?.querySelector<HTMLElement>('[aria-selected="true"]');
+      target?.focus({ preventScroll: true });
+    }
+    deactivate(id);
+    setShown(current => current.held === id ? { tab: current.tab } : current);
   }
 
   function visit(event: MouseEvent, thread: CommentThread) {
@@ -118,19 +119,19 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
         return <article className="comment-thread" key={root.id} data-thread-id={root.id} data-active={open || undefined} tabIndex={-1} aria-label={`Fil de ${root.authorName}`}
           onClick={event => visit(event, thread)}>
           <CommentMessages thread={thread} comments={comments} linkedId={link?.id} linked={linked} resolved={() => leave(thread)}/>
-          {open && canComment ? <CommentForm name={root.id} drafts={drafts} label="Votre réponse" placeholder="Répondre…" members={members} allowBoard={canEdit}
-            focus={active.focus && active} send={async draft => { await comments.send({ parentId: root.id }, draft); }}/>
+          {open && canComment ? <CommentForm name={root.id} comments={comments} label="Votre réponse" placeholder="Répondre…" members={members}
+            focus={active.focus && active} send={async draft => { await comments.send(root.id, { parentId: root.id }, draft); }}/>
             : canComment ? <button type="button" className="text-button comment-thread__visit" onClick={() => activate(thread, true)}>Répondre</button>
               : commentPlace(root) && <button type="button" className="text-button comment-thread__visit" onClick={() => activate(thread, true)}>Voir sur le tableau</button>}
         </article>;
       })}
     </div>
-    {canComment && <CommentForm name="panel" drafts={drafts} label="Commentaire" placeholder="Écrivez un commentaire…" members={members} allowBoard={canEdit} focus={composeRequest}
+    {canComment && <CommentForm name="panel" comments={comments} label="Commentaire" placeholder="Écrivez un commentaire…" members={members} focus={composeRequest}
       hint={newPlace ? 'Lié à l’objet' : places ? 'Au centre de la vue' : undefined}
       send={async draft => {
-        const comment = await comments.send(newPlace ?? (places ? { position: comments.viewCenter() } : undefined), draft);
         if (tab !== 'open') chooseTab('open');
-        setHeld(comment.id);
+        const { id } = await comments.send('panel', newPlace ?? (places ? { position: comments.viewCenter() } : undefined), draft);
+        setShown(current => current.tab === 'open' && !current.held ? { tab: 'open', held: id } : current);
       }}/>}
   </div>;
 }

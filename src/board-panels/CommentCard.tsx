@@ -19,7 +19,7 @@ export default function CommentCard({ comments, members, sheet, objectName }: {
   /** Nom lu avec le titre de la carte. */
   objectName: (id: string) => string | undefined;
 }) {
-  const { card, openThread, closeCard, neighbours, step, canComment, canEdit, drafts, setCardElement } = comments;
+  const { card, openThread, closeCard, neighbours, step, canComment, setCardElement } = comments;
   const element = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const id = card?.kind === 'thread' ? card.id : newComment;
@@ -109,11 +109,11 @@ export default function CommentCard({ comments, members, sheet, objectName }: {
         {close}
       </div>}
       <CommentMessages key={id} thread={openThread} comments={comments} card={{ closeButton: neighbours.length > 1 ? undefined : close, list }}/>
-      {canComment && <CommentForm key={`reply:${id}`} name={id} drafts={drafts} label="Votre réponse" placeholder="Répondre…" members={members} allowBoard={canEdit}
-        focus={!touch} send={async draft => { await comments.send({ parentId: id }, draft); }}/>}
+      {canComment && <CommentForm key={`reply:${id}`} name={id} comments={comments} label="Votre réponse" placeholder="Répondre…" members={members}
+        focus={!touch} send={async draft => { await comments.send(id, { parentId: id }, draft); }}/>}
     </> : <>
       <div className="comment-card__title"><h2>Nouveau commentaire</h2>{close}</div>
-      <CommentForm key={newComment} name={newComment} drafts={drafts} label="Commentaire" placeholder="Écrivez un commentaire…" members={members} allowBoard={canEdit}
+      <CommentForm key={card?.opening} name={newComment} comments={comments} label="Commentaire" placeholder="Écrivez un commentaire…" members={members}
         focus send={comments.sendNew}/>
     </>}
   </div>;

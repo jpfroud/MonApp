@@ -1,13 +1,17 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiRequest, CanvasCommentPin, Comment, CommentPlace, Point } from '../model';
-import type { CommentDraft, CommentDrafts } from './CommentForm';
+import { createCommentDrafts, refusal, type CommentDraft } from './comment-drafts';
 import { commentPlace, commentThreads, memberColor, neighbourThread, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
 import { useCommentFollows } from './use-comment-follows';
 
 /** Nom du brouillon, de la carte et de la pastille du commentaire qui s’écrit sur le canevas. */
 export const newComment = 'new';
 
-type OpenCard = { kind: 'thread'; id: string } | { kind: 'new'; place: CommentPlace };
+type CardSubject = { kind: 'thread'; id: string } | { kind: 'new'; place: CommentPlace };
+/** `opening` distingue deux ouvertures : une réponse du serveur n’agit que sur la carte qui l’a demandée. */
+type OpenCard = CardSubject & { opening: number };
+
+const sendTimeout = 8_000;
 
 /** Pastille affichée en ce moment dans la vue. */
 function shownPin(id: string) {
@@ -59,10 +63,13 @@ export interface BoardCommentsOptions {
 export function useBoardComments({ boardId, user, comments, linkedId, hiddenObjects, onCanvas, covered, live, places, canComment, canEdit, selectedId,
   compact, panelOpen, closePanel, followRevision, request, accept, notify, link, allowed, viewCenter, show, landing, focusCanvas }: BoardCommentsOptions) {
   const [card, setCard] = useState<OpenCard | null>(null);
+  const shownCard = useRef(card);
+  shownCard.current = card;
+  const openings = useRef(0);
   const [cardElement, setCardElement] = useState<HTMLElement | null>(null);
   const [active, setActive] = useState<{ id: string; focus: boolean }>();
   const [moving, setMoving] = useState<{ id: string; place: CommentPlace }>();
-  const [drafts] = useState<CommentDrafts>(() => new Map());
+  const [drafts] = useState(createCommentDrafts);
   const pinFocus = useRef<string | null>(null);
   const boardPath = `/boards/${encodeURIComponent(boardId)}`;
   const visible = onCanvas && !covered;
@@ -133,11 +140,16 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
     if (activeElement === document.body || cardElement?.contains(activeElement)) focusCanvas();
   }, [cardElement, focusCanvas, keepDraft, lost]);
 
+  function openCard(subject: CardSubject) {
+    setActive(undefined);
+    setCard({ ...subject, opening: ++openings.current });
+  }
+
   function open(id: string) {
     if (!visible || !live || !allowed() || holdsRevision()) return;
     keepDraft();
-    setActive(undefined);
-    setCard(cardId === id ? null : { kind: 'thread', id });
+    if (cardId === id) setCard(null);
+    else openCard({ kind: 'thread', id });
   }
 
   /** Fils voisins de la carte : ceux qui ont une pastille, dans l’ordre du volet. */
@@ -151,7 +163,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
       const place = commentPlace(next.root);
       if (shownPin(next.root.id) || place && show(place)) {
         keepDraft();
-        setCard({ kind: 'thread', id: next.root.id });
+        openCard({ kind: 'thread', id: next.root.id });
         return;
       }
       next = neighbourThread(neighbours, next.root.id, direction);
@@ -165,8 +177,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   function compose(place: CommentPlace) {
     if (!visible || !live || !canComment || !allowed() || 'position' in place && !places) return false;
     if (holdsRevision()) return true;
-    setActive(undefined);
-    setCard({ kind: 'new', place });
+    openCard({ kind: 'new', place });
     return true;
   }
 
@@ -176,29 +187,41 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
     const shown = place && show(place);
     if (reply && compact && shown && visible && live && !root.resolved) {
       closePanel();
-      setActive(undefined);
-      setCard({ kind: 'thread', id: root.id });
+      openCard({ kind: 'thread', id: root.id });
       return;
     }
     setCard(null);
     setActive({ id: root.id, focus: reply });
   }
-  const deactivate = useCallback(() => setActive(undefined), []);
+  /** Rend le fil ouvert dans le volet ; avec un nom, seulement si c’est encore celui-là. */
+  const deactivate = useCallback((id?: string) => setActive(current => id && current?.id !== id ? current : undefined), []);
 
-  async function send(target: CommentPlace | { parentId: string } | undefined, { text, mentions }: CommentDraft) {
+  /** Le brouillon part avec l’envoi et ne revient que s’il échoue : entre-temps, la carte a pu se fermer ou en ouvrir une autre. */
+  async function send(name: string, target: CommentPlace | { parentId: string } | undefined, { text: written, mentions, attempt: last }: CommentDraft) {
+    const text = written.trim();
+    const attempt = last?.text === text ? last : { id: crypto.randomUUID(), text };
     const recipients = [...new Set(mentions.flatMap(mark => mark.userId ? [mark.userId] : []))];
-    const { comment } = await request<{ comment: Comment }>(`${boardPath}/comments`, 'POST', { text, ...target,
-      ...(recipients.length && { mentions: recipients }),
-      ...(mentions.some(mark => !mark.userId) && { mentionBoard: true }),
-    });
-    accept(comment);
-    return comment;
+    drafts.set(name);
+    try {
+      // Un serveur qui connaît les points libres reconnaît aussi un envoi rejoué.
+      const { comment } = await request<{ comment: Comment }>(`${boardPath}/comments`, 'POST', { text, ...target,
+        ...(places && { requestId: attempt.id }),
+        ...(recipients.length && { mentions: recipients }),
+        ...(mentions.some(mark => !mark.userId) && { mentionBoard: true }),
+      }, places ? AbortSignal.timeout(sendTimeout) : undefined);
+      accept(comment);
+      return comment;
+    } catch (failure) {
+      const refused = refusal(failure);
+      drafts.restore(name, { text: written, mentions, ...(!refused && { attempt }) });
+      throw new Error(refused ?? 'Envoi à confirmer. Réessayez pour vérifier le même commentaire.');
+    }
   }
 
   async function sendNew(draft: CommentDraft) {
     if (card?.kind !== 'new') return;
-    const comment = await send(places ? landing(newComment, card.place) : card.place, draft);
-    drafts.delete(newComment);
+    const comment = await send(newComment, places ? landing(newComment, card.place) : card.place, draft);
+    if (shownCard.current?.opening !== card.opening) return;
     setCard(null);
     focusPin(comment.id);
   }
@@ -212,25 +235,27 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
     } catch (failure) {
       const latest = failure instanceof Error && 'details' in failure ? (failure.details as { comment?: Comment } | null)?.comment : undefined;
       if (latest?.id === comment.id) accept(latest);
-      notify(failure instanceof Error ? failure.message : 'Le commentaire n’a pas pu être modifié.');
+      notify(refusal(failure) ?? 'Le commentaire n’a pas pu être modifié. Réessayez.');
       return false;
     }
   }
 
-  async function resolve({ root }: CommentThread) {
+  /** Résout ou rouvre un fil. `fromCard` : la coche de la carte, dont le clavier retourne au canevas. */
+  async function resolve({ root }: CommentThread, fromCard: boolean) {
+    const opening = cardId === root.id ? card?.opening : undefined;
     if (!await revise(root, { resolved: !root.resolved })) return false;
-    if (!root.resolved && cardId === root.id) {
-      if (drafts.has(root.id)) keepDraft();
+    if (!root.resolved && opening !== undefined && shownCard.current?.opening === opening) {
+      if (drafts.get(root.id)) keepDraft();
       else notify('Fil résolu : il reste dans le volet Commentaires.');
       setCard(null);
-      focusCanvas();
+      if (fromCard) focusCanvas();
     }
     return true;
   }
 
   async function move(id: string, place: CommentPlace) {
     if (id === newComment) {
-      setCard(current => current?.kind === 'new' ? { kind: 'new', place } : current);
+      setCard(current => current?.kind === 'new' ? { ...current, place } : current);
       return;
     }
     const thread = threads.find(({ root }) => root.id === id);
