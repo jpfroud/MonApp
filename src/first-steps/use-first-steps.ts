@@ -2,13 +2,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { readOpenings } from '../home/home-data';
 import type { ApiRequest, BoardSummary } from '../model';
 import { holdsBoardFocus } from '../typing/typed-keys';
-import { followingStep, guideSeen, guideSteps, isNewcomer, markGuideSeen, readProgress, saveProgress, stepOfCreation, viewMoved,
+import { followingStep, guideRecord, guideSteps, isNewcomer, readProgress, recordGuide, saveProgress, stepOfCreation,
   type GuideView, type StepId, type StepPlace } from './first-steps';
+import { watchView } from './watch-view';
 
 const praiseTime = 1500;
-const viewSettleTime = 350;
+/** Un clic sur « Suivant » parti au moment où l’étape changeait seule ne saute pas la nouvelle. */
+const settlingTime = 500;
 
-type HistoryStep = { order: number; redo: readonly { kind: string; object?: { type: string } }[] };
+type HistoryStep = { order: number; redo: readonly { kind: string; object?: { type: string } }[]; gridArea?: { noteChange?: { kind: string } } };
 type Guide = { step: StepPlace; done: StepId[]; /** L’étape en cours vient d’être accomplie. */ praised: boolean };
 
 export type FirstStepsGuide = {
@@ -20,6 +22,7 @@ export type FirstStepsGuide = {
   go: (step: StepId) => void;
   next: () => void;
   close: (restoreFocus?: boolean) => void;
+  focusBoard: () => void;
   /** Vrai une seule fois, quand la personne vient d’ouvrir le guide elle-même. */
   takesFocus: RefObject<boolean>;
 };
@@ -32,11 +35,13 @@ const isTextEntry = (target: EventTarget | null): target is HTMLElement => !hold
  * Guide de démarrage. Il s’ouvre seul une fois, sur le premier tableau modifiable d’une personne qui découvre
  * Canevif ; ensuite il ne revient que depuis l’Aide. Une étape se valide par le geste, observé sans l’intercepter.
  */
-export function useFirstSteps({ account, opening, board, request, ready, settled, busy, idle, panelOpen, compact, canIllustrate,
-  history, sharing, view, focusSurface, notify }: {
+export function useFirstSteps({ account, opening, revisited, board, request, ready, settled, busy, idle, panelOpen, compact, canIllustrate,
+  history, sharing, view, focusBoard, closePanel, notify }: {
   account: string;
   /** Le tableau tel que le serveur l’a donné, avant les gestes de cette visite. */
   opening: BoardSummary;
+  /** Ce navigateur avait déjà ouvert ce tableau avec ce compte. */
+  revisited: boolean;
   board: BoardSummary;
   request: ApiRequest;
   /** Les outils de création sont utilisables. */
@@ -54,10 +59,12 @@ export function useFirstSteps({ account, opening, board, request, ready, settled
   history: readonly HistoryStep[];
   sharing: boolean;
   view: RefObject<GuideView>;
-  focusSurface: () => void;
+  focusBoard: () => void;
+  closePanel: () => void;
   notify: (message: string) => void;
-}): { guide: FirstStepsGuide | undefined; start: (origin?: HTMLElement | null) => void } {
+}): { guide: FirstStepsGuide | undefined; start: (origin?: HTMLElement | null) => void; /** Le guide n’a pas pu être chargé. */ giveUp: () => void } {
   const canName = board.role === 'owner';
+  const canEdit = canName || board.role === 'editor';
   const steps = useMemo(() => guideSteps({ canName, canIllustrate }), [canIllustrate, canName]);
   const [guide, setGuide] = useState<Guide | undefined>(() => {
     const kept = readProgress(account, opening.id);
@@ -72,31 +79,42 @@ export function useFirstSteps({ account, opening, board, request, ready, settled
   const seenOrder = useRef(0);
   const origin = useRef<HTMLElement | null>(null);
   const takesFocus = useRef(false);
+  const changedAlone = useRef(-Infinity);
 
   const open = useCallback(() => {
+    recordGuide(account, 'seen');
     seenOrder.current = latestOrder.current;
     setGuide({ step: steps[0], done: [], praised: false });
-  }, [steps]);
+  }, [account, steps]);
   const start = useCallback((from: HTMLElement | null = null) => {
-    markGuideSeen(account);
     origin.current = from;
     takesFocus.current = true;
     open();
-  }, [account, open]);
+  }, [open]);
 
   const running = guide !== undefined;
-  const mayOpen = ready && settled && !busy && !running;
+  // Décidé une fois, dès la première ouverture, puis montré au premier moment calme, même lors d’une autre visite.
+  // Un navigateur piloté par un programme n’est pas une personne qui découvre Canevif.
+  const [due, setDue] = useState(() => !navigator.webdriver && guideRecord(account) === 'due');
+  const deciding = settled && canEdit && !running && !due;
   useEffect(() => {
-    // Un navigateur piloté par un programme n’est pas une personne qui découvre Canevif.
-    if (!mayOpen || navigator.webdriver || guideSeen(account)) return;
+    if (!deciding || navigator.webdriver || guideRecord(account)) return;
     const controller = new AbortController();
     void request<{ boards: BoardSummary[] }>('/boards', 'GET', undefined, controller.signal, { 'X-MonApp-Account': account }).then(({ boards }) => {
-      if (controller.signal.aborted) return;
-      const newcomer = isNewcomer({ board: opening, userId: account, opened: Object.keys(readOpenings(account)), boards });
-      if (markGuideSeen(account) && newcomer) open();
+      if (controller.signal.aborted || guideRecord(account)) return;
+      const newcomer = isNewcomer({ board: opening, userId: account, opened: Object.keys(readOpenings(account)), revisited, boards });
+      recordGuide(account, newcomer ? 'due' : 'seen');
+      setDue(newcomer);
     }).catch(() => { /* Sans la liste des tableaux, le guide attend la prochaine ouverture. */ });
     return () => controller.abort();
-  }, [account, mayOpen, open, opening, request]);
+  }, [account, deciding, opening, request, revisited]);
+  const mayOpen = due && ready && settled && !busy && !running;
+  useEffect(() => {
+    if (!mayOpen) return;
+    setDue(false);
+    // Un autre onglet a pu l’ouvrir entre-temps.
+    if (guideRecord(account) === 'due') open();
+  }, [account, mayOpen, open]);
 
   const step = guide && (guide.step === 'end' || steps.includes(guide.step) ? guide.step : followingStep(steps, guide.step, guide.done));
   const done = guide?.done;
@@ -115,33 +133,16 @@ export function useFirstSteps({ account, opening, board, request, ready, settled
   useEffect(() => {
     if (!running || !latest || latest.order <= seenOrder.current) return;
     seenOrder.current = latest.order;
-    const created = stepOfCreation(latest.redo.flatMap(({ kind, object }) => kind === 'create' && object ? [object.type] : []));
+    // Une note posée dans une zone en grille est enregistrée avec la zone, à part des autres créations.
+    const created = latest.gridArea?.noteChange?.kind === 'create' ? 'note'
+      : stepOfCreation(latest.redo.flatMap(({ kind, object }) => kind === 'create' && object ? [object.type] : []));
     if (created) complete(created);
   }, [complete, latest, running]);
 
   useEffect(() => { if (running && sharing) complete('share'); }, [complete, running, sharing]);
 
   const watchesView = running && ready && !done?.includes('move');
-  useEffect(() => {
-    if (!watchesView) return;
-    let from: GuideView | undefined;
-    let timer = 0;
-    const watch = (event: Event) => {
-      if ((event.type === 'pointermove' && !(event as PointerEvent).buttons) || (event.type === 'keydown' && isTextEntry(event.target))) return;
-      from ??= { ...view.current };
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        if (from && viewMoved(from, view.current)) complete('move');
-        from = undefined;
-      }, viewSettleTime);
-    };
-    const gestures = ['pointerdown', 'pointermove', 'pointerup', 'wheel', 'keydown'];
-    for (const type of gestures) window.addEventListener(type, watch, { capture: true, passive: true });
-    return () => {
-      window.clearTimeout(timer);
-      for (const type of gestures) window.removeEventListener(type, watch, { capture: true });
-    };
-  }, [complete, view, watchesView]);
+  useEffect(() => watchesView ? watchView(view, () => complete('move')) : undefined, [complete, view, watchesView]);
 
   // Pendant qu’on écrit sur le tableau, surtout avec un clavier à l’écran, rien ne vient par-dessus.
   const [writing, setWriting] = useState(false);
@@ -160,7 +161,7 @@ export function useFirstSteps({ account, opening, board, request, ready, settled
 
   // Le panneau d’un outil garde sa place : la bulle se range à côté pendant l’étape qui l’utilise, et s’efface sinon.
   const shown = running && ready && !busy && !writing && !(panelOpen && (compact || (step !== 'note' && step !== 'shape')));
-  const next = useCallback(() => setGuide(current => {
+  const advance = useCallback(() => setGuide(current => {
     if (!current || current.step === 'end') return current;
     const passed = current.done.includes(current.step) ? current.done : [...current.done, current.step];
     return { step: followingStep(steps, current.step, passed), done: passed, praised: false };
@@ -168,9 +169,21 @@ export function useFirstSteps({ account, opening, board, request, ready, settled
   const praised = Boolean(guide?.praised);
   useEffect(() => {
     if (!praised || !shown) return;
-    const timer = window.setTimeout(next, praiseTime);
+    const timer = window.setTimeout(() => {
+      changedAlone.current = performance.now();
+      advance();
+    }, praiseTime);
     return () => window.clearTimeout(timer);
-  }, [next, praised, shown]);
+  }, [advance, praised, shown]);
+  const next = useCallback(() => {
+    if (performance.now() - changedAlone.current < settlingTime) return;
+    closePanel();
+    advance();
+  }, [advance, closePanel]);
+  const go = useCallback((to: StepId) => {
+    closePanel();
+    setGuide(current => current && { ...current, step: to, praised: false });
+  }, [closePanel]);
 
   const close = useCallback((restoreFocus = false) => {
     const from = origin.current;
@@ -179,16 +192,26 @@ export function useFirstSteps({ account, opening, board, request, ready, settled
     saveProgress(account, undefined);
     if (restoreFocus) {
       if (from?.isConnected) from.focus({ preventScroll: true });
-      else focusSurface();
+      else focusBoard();
     }
     if (step !== 'end') notify(compact ? 'Le guide reste dans « Plus de commandes », rubrique Aide.' : 'Le guide reste dans le menu Aide.');
-  }, [account, compact, focusSurface, notify, step]);
+  }, [account, compact, focusBoard, notify, step]);
+  const giveUp = useCallback(() => {
+    setGuide(undefined);
+    saveProgress(account, undefined);
+    notify('Le guide de démarrage n’a pas pu être chargé. Vérifiez la connexion, puis rouvrez-le depuis l’Aide.');
+  }, [account, notify]);
 
   useEffect(() => {
     if (!shown || !idle) return;
-    // Noté avant que le tableau ne traite la touche : l’Échap qui vide une sélection ne ferme pas aussi le guide.
+    // Noté avant que le tableau ne traite la touche : l’Échap qui vide une sélection ou arrête un geste ne ferme pas aussi le guide.
     let expected: Event | undefined;
-    const arrive = (event: KeyboardEvent) => { expected = event.key === 'Escape' ? event : undefined; };
+    const pressed = new Set<number>();
+    const press = (event: PointerEvent) => {
+      if (event.type === 'pointerdown') pressed.add(event.pointerId);
+      else pressed.delete(event.pointerId);
+    };
+    const arrive = (event: KeyboardEvent) => { expected = event.key === 'Escape' && !pressed.size ? event : undefined; };
     const leave = (event: KeyboardEvent) => {
       // Le tableau retient toujours Échap, même quand il n’avait rien à refermer.
       const handled = event.defaultPrevented && !holdsBoardFocus(event.target);
@@ -196,14 +219,16 @@ export function useFirstSteps({ account, opening, board, request, ready, settled
         || (event.target instanceof Element && event.target.closest('dialog, [role="dialog"], [role="menu"]'))) return;
       close();
     };
+    const presses = ['pointerdown', 'pointerup', 'pointercancel'] as const;
+    for (const type of presses) window.addEventListener(type, press, { capture: true });
     window.addEventListener('keydown', arrive, { capture: true });
     window.addEventListener('keydown', leave);
     return () => {
+      for (const type of presses) window.removeEventListener(type, press, { capture: true });
       window.removeEventListener('keydown', arrive, { capture: true });
       window.removeEventListener('keydown', leave);
     };
   }, [close, idle, shown]);
 
-  const go = useCallback((to: StepId) => setGuide(current => current && { ...current, step: to, praised: false }), []);
-  return { start, guide: guide && step && { shown, step, steps, done: guide.done, praised, go, next, close, takesFocus } };
+  return { start, giveUp, guide: guide && step && { shown, step, steps, done: guide.done, praised, go, next, close, focusBoard, takesFocus } };
 }

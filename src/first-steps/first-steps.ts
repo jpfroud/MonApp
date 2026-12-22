@@ -25,11 +25,12 @@ type SeenBoard = Pick<BoardSummary, 'id' | 'role' | 'ownerId' | 'createdAt' | 'u
 
 /**
  * Vrai si rien ne dit que la personne a déjà travaillé dans Canevif : aucun autre tableau modifiable ouvert ici,
- * créé, modifié ou gardé en favori par elle, et celui-ci n’a pas encore reçu son travail.
+ * créé, modifié ou gardé en favori par elle, et celui-ci, ouvert pour la première fois, n’a pas encore reçu son travail.
  */
-export function isNewcomer({ board, userId, opened, boards }: {
-  board: SeenBoard; userId: string; opened: readonly string[]; boards: readonly SeenBoard[];
+export function isNewcomer({ board, userId, opened, revisited, boards }: {
+  board: SeenBoard; userId: string; opened: readonly string[]; revisited: boolean; boards: readonly SeenBoard[];
 }) {
+  if (revisited) return false;
   const others = new Map(boards.filter(other => other.id !== board.id).map(other => [other.id, other]));
   // Avoir seulement lu ou commenté un tableau n’apprend pas à en remplir un.
   if (opened.some(id => id !== board.id && !['viewer', 'commenter'].includes(others.get(id)?.role ?? ''))) return false;
@@ -59,17 +60,19 @@ export function parseProgress(raw: string | null, board: string): GuideProgress 
 }
 
 const guideKey = (accountId: string) => `monapp:first-steps:${accountId}`;
+/** `due` : la personne découvre Canevif et le guide attend un moment calme. `seen` : il ne s’ouvrira plus de lui-même. */
+export type GuideRecord = 'due' | 'seen';
 
-/** « Déjà vu » reste dans ce navigateur, par compte. Sans stockage, le guide ne s’ouvre pas de lui-même. */
-export function guideSeen(accountId: string) {
-  try { return window.localStorage.getItem(guideKey(accountId)) !== null; } catch { return true; }
+/** L’état reste dans ce navigateur, par compte. Sans stockage, le guide ne s’ouvre pas de lui-même. */
+export function guideRecord(accountId: string): GuideRecord | undefined {
+  try {
+    const kept = window.localStorage.getItem(guideKey(accountId));
+    return kept === null ? undefined : kept === 'due' ? 'due' : 'seen';
+  } catch { return 'seen'; }
 }
 
-export function markGuideSeen(accountId: string) {
-  try {
-    window.localStorage.setItem(guideKey(accountId), 'seen');
-    return true;
-  } catch { return false; }
+export function recordGuide(accountId: string, record: GuideRecord) {
+  try { window.localStorage.setItem(guideKey(accountId), record); } catch { /* Voir `guideRecord`. */ }
 }
 
 /** L’étape en cours appartient à l’onglet : un rechargement la reprend, un autre jour non. */
@@ -91,6 +94,13 @@ export type Placement = { left: number; top: number; /** Côté de la cible où 
 const gap = 14;
 const arrowInset = 20;
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(value, high));
+
+export function around(first: Box, second: Box): Box {
+  const left = Math.min(first.left, second.left);
+  const top = Math.min(first.top, second.top);
+  return { left, top, width: Math.max(first.left + first.width, second.left + second.width) - left,
+    height: Math.max(first.top + first.height, second.top + second.height) - top };
+}
 
 /**
  * Pose la bulle contre la cible, du premier côté où elle tient. Elle ne couvre jamais la cible : si aucun côté

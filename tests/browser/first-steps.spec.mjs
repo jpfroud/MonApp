@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { choosePaletteCommand, createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -21,11 +21,15 @@ async function open(page, board) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
 }
 
-/** Laisse au guide le temps de s’ouvrir : la liste des tableaux est lue, puis plus rien ne change. */
-async function expectNoGuide(page) {
+const records = page => page.evaluate(() => [localStorage, sessionStorage].map(store =>
+  Object.keys(store).filter(key => key.startsWith('monapp:first-steps:')).map(key => store.getItem(key))));
+
+/** Le guide n’est ni ouvert ni caché. Avec `decided`, la décision de ne pas l’ouvrir est attendue ; sinon, rien n’est décidé du tout. */
+async function expectNoGuide(page, { decided = true } = {}) {
   await expect(page.getByTestId('board-canvas')).toBeVisible();
-  await page.waitForTimeout(700);
-  await expect(guide(page)).toHaveCount(0);
+  if (!decided) await page.waitForTimeout(700);
+  await expect.poll(() => records(page)).toEqual([decided ? ['seen'] : [], []]);
+  await expect(page.locator('.first-steps')).toHaveCount(0);
 }
 
 async function firstBoard(page, name = 'Atelier produit') {
@@ -131,18 +135,87 @@ test('a selected note leaves the bubble in place, and its first letter hides it'
   await expect(step(page, 'Ajoutez une forme ou une image')).toBeVisible();
 });
 
-test('on a phone, touching Post-it writes the note and validates the step', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+test('on a phone, touching Post-it writes the note and validates its step alone', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, reducedMotion: 'reduce', locale: 'fr-FR' });
+  try {
+    const page = await context.newPage();
+    await firstBoard(page);
+    await guide(page).getByRole('button', { name: 'Suivant', exact: true }).tap();
+    await expect(guide(page)).toContainText('Touchez ce bouton et écrivez');
+    await page.locator('.board-toolbar [data-tool="sticky"]').tap();
+    await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
+    await expect(guide(page)).toBeHidden();
+    await page.keyboard.type('Première idée');
+    // Toucher à côté finit la note et rend la vue d’avant : ce n’est pas un déplacement voulu.
+    await page.touchscreen.tap(60, 640);
+    await expect(step(page, 'Ajoutez une forme ou une image')).toBeVisible();
+    await expect(guide(page).getByRole('button', { name: 'Étape 2 : Posez un post-it, faite', exact: true })).toBeVisible();
+    await expect(guide(page).getByRole('button', { name: 'Étape 4 : Déplacez-vous, zoomez', exact: true })).toBeVisible();
+  } finally { await context.close(); }
+});
+
+test('a tool dragged over the bubble drops its object there', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await firstBoard(page);
   await button(guide(page), 'Suivant').click();
-  await expect(guide(page)).toContainText('ce bouton et écrivez');
-  await page.locator('.board-toolbar [data-tool="sticky"]').click();
+  const [tool, bubble] = await Promise.all([page.locator('.board-toolbar [data-tool="sticky"]').boundingBox(), guide(page).boundingBox()]);
+  await page.mouse.move(tool.x + tool.width / 2, tool.y + tool.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bubble.x + bubble.width / 2, bubble.y + bubble.height / 2, { steps: 6 });
+  await expect(page.locator('.placement-preview')).toBeVisible();
+  await expect(page.locator('.first-steps')).toHaveCSS('opacity', '0');
+  await page.mouse.up();
   await expect(page.getByTestId('canvas-text-editor')).toBeFocused();
-  await expect(guide(page)).toBeHidden();
   await page.keyboard.type('Première idée');
   await page.keyboard.press('Escape');
   await expect(step(page, 'Ajoutez une forme ou une image')).toBeVisible();
-  await expect(guide(page).getByRole('button', { name: 'Étape 2 : Posez un post-it, faite', exact: true })).toBeVisible();
+  await expect(page.locator('.first-steps')).toHaveCSS('opacity', '1');
+});
+
+test('after « Suivant » the keyboard is back on the board: Space and a drag move it, and the overview stays visible', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await firstBoard(page);
+  await guide(page).getByRole('button', { name: /^Étape 4/u }).click();
+  await expect(step(page, 'Déplacez-vous, zoomez')).toBeVisible();
+  await expect(page.getByTestId('board-canvas')).toBeFocused();
+  // Le nom d’un bouton de la barre passe devant la bulle.
+  const map = button(page, 'Vue d’ensemble');
+  await map.click();
+  await expect.poll(async () => {
+    const [bubble, overview] = await Promise.all([guide(page).boundingBox(), page.locator('.monapp-minimap').boundingBox()]);
+    return bubble.y + bubble.height <= overview.y;
+  }).toBe(true);
+  await page.getByTestId('board-canvas').focus();
+  // Un cadre de sélection arrêté par Échap ne ferme pas le guide.
+  await page.mouse.move(600, 300);
+  await page.mouse.down();
+  await page.mouse.move(760, 420, { steps: 4 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(step(page, 'Déplacez-vous, zoomez')).toBeVisible();
+  await page.keyboard.down('Space');
+  await page.mouse.move(760, 420);
+  await page.mouse.down();
+  await page.mouse.move(600, 340, { steps: 5 });
+  await page.mouse.up();
+  await page.keyboard.up('Space');
+  await expect(step(page, 'Invitez les autres')).toBeVisible();
+  // L’étape vient de changer seule : un clic parti trop tard ne la saute pas.
+  await button(guide(page), 'Suivant').click({ delay: 0 });
+  await expect(step(page, 'Invitez les autres')).toBeVisible();
+});
+
+test('the keyboard is never lost when the last bubble replaces the button it held', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await firstBoard(page);
+  await guide(page).getByRole('button', { name: /^Étape 5/u }).click();
+  await button(page, 'Partager').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(guide(page)).toContainText('Le partage, c’est ici');
+  await button(guide(page), 'Passer').focus();
+  await expect(step(page, 'À vous de jouer')).toBeVisible();
+  await expect(button(guide(page), 'Terminer')).toBeFocused();
 });
 
 test('closing the guide midway is final, and a reload in the middle resumes the same step', async ({ page }) => {
@@ -267,49 +340,139 @@ test('a person who already works in Canevif is left alone, and finds the guide i
   await expect(step(page, 'Nommez le tableau')).toBeVisible();
 });
 
-test('an invited editor gets four steps, a reader none', async ({ browser, baseURL }) => {
-  const contexts = await Promise.all([0, 1, 2].map(() => browser.newContext({ baseURL, reducedMotion: 'reduce', locale: 'fr-FR', viewport: { width: 1440, height: 900 } })));
+test('an invited editor gets four steps, a reader and a commenter none', async ({ browser, baseURL }) => {
+  const contexts = await Promise.all([0, 1, 2, 3].map(() => browser.newContext({ baseURL, reducedMotion: 'reduce', locale: 'fr-FR', viewport: { width: 1440, height: 900 } })));
   try {
-    const [owner, editor, reader] = await Promise.all(contexts.map(async context => {
+    const [owner, editor, ...others] = await Promise.all(contexts.map(async context => {
       await asPerson(context);
       return context.newPage();
     }));
     await registerByApi(owner, 'Camille Martin');
-    const guests = await Promise.all([[editor, 'Noa Édition'], [reader, 'Sacha Lecture']].map(([page, name]) => registerByApi(page, name)));
+    const guests = await Promise.all([[editor, 'Noa Édition'], [others[0], 'Sacha Lecture'], [others[1], 'Lou Remarque']].map(([page, name]) => registerByApi(page, name)));
     const board = await createBoardByApi(owner, 'Atelier produit');
-    await grantByApi(owner, board, guests[0], 'editor');
-    await grantByApi(owner, board, guests[1], 'viewer');
+    for (const [index, role] of ['editor', 'viewer', 'commenter'].entries()) await grantByApi(owner, board, guests[index], role);
     await open(editor, board);
     await expect(step(editor, 'Posez un post-it')).toBeVisible();
     await expect(guide(editor).getByRole('list', { name: 'Étapes du guide' }).getByRole('button')).toHaveCount(4);
-    await open(reader, board);
-    await expectNoGuide(reader);
-    await button(reader, 'Aide').click();
-    await expect(helpMenu(reader).getByRole('menuitem', { name: 'Raccourcis clavier', exact: true })).toBeVisible();
-    await expect(helpMenu(reader).getByRole('menuitem', { name: 'Guide de démarrage', exact: true })).toHaveCount(0);
+    for (const page of others) {
+      await open(page, board);
+      await expectNoGuide(page, { decided: false });
+      await button(page, 'Aide').click();
+      await expect(helpMenu(page).getByRole('menuitem', { name: 'Raccourcis clavier', exact: true })).toBeVisible();
+      await expect(helpMenu(page).getByRole('menuitem', { name: 'Guide de démarrage', exact: true })).toHaveCount(0);
+    }
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
-test('the guide waits for the end of a private round', async ({ page }) => {
+test('the guide waits for the end of a private round, even until the next visit of an invited person', async ({ browser, baseURL }) => {
+  const contexts = await Promise.all([0, 1].map(() => browser.newContext({ baseURL, reducedMotion: 'reduce', locale: 'fr-FR', viewport: { width: 1440, height: 900 } })));
+  try {
+    const [owner, guest] = await Promise.all(contexts.map(context => context.newPage()));
+    await asPerson(guest.context());
+    await registerByApi(owner, 'Camille Martin');
+    const email = await registerByApi(guest, 'Noa Édition');
+    const board = await createBoardByApi(owner, 'Atelier produit');
+    await grantByApi(owner, board, email, 'editor');
+    await open(owner, board);
+    await openFacilitation(owner, 'Mode privé');
+    await button(owner, 'Lancer le mode privé').click();
+    const round = page => page.getByRole('region', { name: 'Mode privé en cours', exact: true });
+    await expect(round(owner)).toBeVisible();
+
+    await open(guest, board);
+    await expect(round(guest)).toBeVisible();
+    await expect.poll(() => records(guest)).toEqual([['due'], []]);
+    await expect(guest.locator('.first-steps')).toHaveCount(0);
+    await button(guest, 'Aide').click();
+    await expect(helpMenu(guest).getByRole('menuitem', { name: 'Guide de démarrage', exact: true })).toBeDisabled();
+    await guest.goto('/');
+
+    const reveal = async () => {
+      await button(owner, 'Tout révéler').click();
+      await button(owner.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+      await expect(round(owner)).toHaveCount(0);
+    };
+    await reveal();
+    await open(guest, board);
+    await expect(step(guest, 'Posez un post-it')).toBeVisible();
+
+    // Une manche lancée pendant qu’on tient la bulle au clavier rend le clavier au tableau.
+    await button(guide(guest), 'Suivant').focus();
+    await openFacilitation(owner, 'Mode privé');
+    await button(owner, 'Lancer le mode privé').click();
+    await expect(round(guest)).toBeVisible();
+    await expect(guide(guest)).toBeHidden();
+    await expect(guest.getByTestId('board-canvas')).toBeFocused();
+    await reveal();
+    await expect(step(guest, 'Posez un post-it')).toBeVisible();
+  } finally { await Promise.all(contexts.map(context => context.close())); }
+});
+
+test('the guide is not offered during a vote or a presentation, and starting it closes what covers the board', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await firstBoard(page);
+  await registerByApi(page, 'Camille Martin');
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Atelier produit', objects: [
+    { id: randomUUID(), type: 'frame', text: 'Idées', x: -400, y: -250, w: 800, h: 500, fill: '#eef4f8' },
+    { id: randomUUID(), type: 'sticky', text: 'Départ', x: -80, y: -80, w: 160, h: 160, color: '#f5c8d3' }] } });
+  expect(imported.status()).toBe(201);
+  await open(page, (await imported.json()).board.id);
+  const entry = helpMenu(page).getByRole('menuitem', { name: 'Guide de démarrage', exact: true });
+
+  await button(page, 'Animer').click();
+  await page.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'Lancer un vote', exact: true }).click();
+  await button(page.getByRole('dialog', { name: 'Lancer un vote', exact: true }), 'Lancer le vote').click();
+  await expect(button(page, 'Terminer')).toBeVisible();
+  // Pendant qu’on vote, le tableau ne se modifie pas : l’Aide n’a plus ce qui apprend à le remplir.
+  await button(page, 'Aide').click();
+  await expect(helpMenu(page).getByRole('menuitem', { name: 'Raccourcis clavier', exact: true })).toBeVisible();
+  await expect(entry).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await button(page, 'Terminer').click();
+  await page.getByRole('dialog', { name: 'Terminer le vote ?', exact: true }).getByRole('button', { name: 'Terminer', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Terminer le vote ?', exact: true })).toHaveCount(0);
+
+  await page.goto(page.url());
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await button(page, 'Présenter').click();
+  await expect(page.getByRole('main', { name: 'Présentation de Atelier produit' })).toBeVisible();
+  await expect(page.locator('.first-steps')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('main', { name: 'Tableau Atelier produit' })).toBeVisible();
+
+  await button(page, 'Commentaires').click();
+  const comments = page.getByRole('complementary', { name: 'Commentaires', exact: true });
+  await expect(comments).toBeVisible();
+  await button(page, 'Aide').click();
+  await entry.click();
+  await expect(comments).toHaveCount(0);
   await expect(step(page, 'Nommez le tableau')).toBeVisible();
-  await openFacilitation(page, 'Mode privé');
-  await expect(guide(page)).toBeHidden();
-  await button(page, 'Lancer le mode privé').click();
-  await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
-  await expect(guide(page)).toBeHidden();
-  await button(page, 'Tout révéler').click();
-  await button(page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
-  await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toHaveCount(0);
+  await expect(button(guide(page), 'Suivant')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(guide(page)).toHaveCount(0);
+  await choosePaletteCommand(page, 'Guide de démarrage');
   await expect(step(page, 'Nommez le tableau')).toBeVisible();
+});
+
+test('a guide that cannot be loaded says so and leaves the board usable', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, serviceWorkers: 'block', reducedMotion: 'reduce', locale: 'fr-FR', viewport: { width: 1440, height: 900 } });
+  try {
+    const page = await context.newPage();
+    await page.route(/\/FirstSteps-[^/]+\.js$/u, route => route.abort());
+    await registerByApi(page, 'Camille Martin');
+    await open(page, await createBoardByApi(page, 'Atelier produit'));
+    await button(page, 'Aide').click();
+    await helpMenu(page).getByRole('menuitem', { name: 'Guide de démarrage', exact: true }).click();
+    await expect(page.locator('.toast')).toContainText('Le guide de démarrage n’a pas pu être chargé.');
+    expect(await records(page)).toEqual([['seen'], []]);
+  } finally { await context.close(); }
 });
 
 test('a browser driven by a program, such as the other journeys, never sees the guide open by itself', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await registerByApi(page, 'Camille Martin');
   await open(page, await createBoardByApi(page, 'Atelier produit'));
-  await expectNoGuide(page);
+  await expectNoGuide(page, { decided: false });
   await button(page, 'Aide').click();
   await helpMenu(page).getByRole('menuitem', { name: 'Guide de démarrage', exact: true }).click();
   await expect(step(page, 'Nommez le tableau')).toBeVisible();
@@ -346,7 +509,7 @@ test('a visitor who may contribute never meets the guide', async ({ browser }) =
       await visitor.goto(`/visiteur#visiteur=${token}&contribution=1`);
       await button(visitor, 'Ouvrir pour contribuer').click();
       await expect(button(visitor, 'Post-it')).toBeEnabled();
-      await expectNoGuide(visitor);
+      await expectNoGuide(visitor, { decided: false });
     } finally { await visitor.context().close(); }
   } finally {
     await context?.close();

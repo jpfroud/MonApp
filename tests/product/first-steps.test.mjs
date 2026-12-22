@@ -8,7 +8,7 @@ const created = '2026-12-22T10:00:00.000Z';
 const minutesLater = minutes => new Date(Date.parse(created) + minutes * 60_000).toISOString();
 const board = (id, extra = {}) => ({ id, role: 'owner', ownerId: me, createdAt: created, updatedAt: created, ...extra });
 const shared = (id, extra = {}) => board(id, { role: 'editor', ownerId: other, ...extra });
-const newcomer = (opened, boards, current = boards[0]) => isNewcomer({ board: current, userId: me, opened, boards });
+const newcomer = (opened, boards, current = boards[0], revisited = false) => isNewcomer({ board: current, userId: me, opened, revisited, boards });
 
 test('the guide names the board only for its owner and skips what a workshop removed', () => {
   assert.deepEqual(guideSteps({ canName: true, canIllustrate: true }), ['name', 'note', 'shape', 'move', 'share']);
@@ -35,6 +35,8 @@ test('only a person without any trace of work in Canevif is a newcomer', () => {
   assert.equal(newcomer(['un'], [board('un'), board('deux')]), false, 'un autre tableau créé');
   assert.equal(newcomer(['un'], [board('un'), shared('deux', { lastEditor: { id: me, name: 'Moi' } })]), false, 'un autre tableau modifié');
   assert.equal(newcomer(['un'], [board('un'), shared('deux', { favorite: true })]), false, 'un favori');
+  const known = shared('un', { updatedAt: minutesLater(9000), lastEditor: { id: other, name: 'Autre' } });
+  assert.equal(newcomer(['un'], [known], known, true), false, 'le seul tableau partagé, déjà ouvert ici, modifié depuis par un collègue');
 });
 
 test('an invited colleague is a newcomer even when the organization already has boards', () => {

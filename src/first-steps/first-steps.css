@@ -1,15 +1,19 @@
-/* Au-dessus des barres du tableau, sous leurs menus et leurs messages. */
+/* Au-dessus de la barre du bas, sous les outils et l’en-tête : leurs infobulles et leurs menus passent par-dessus la bulle. */
 .first-steps {
   position: fixed;
-  z-index: 8;
+  z-index: 4;
   display: flex;
   width: min(312px, calc(100vw - 16px));
   border-radius: 16px;
   background: #fff;
   color: var(--ink);
   box-shadow: 0 0 0 1px #20324414, 0 3px 8px #20324417, 0 20px 46px #20324433;
+  transition: opacity 120ms ease;
   animation: first-steps-in 200ms ease-out;
 }
+.first-steps[data-aside] { opacity: 0; pointer-events: none; }
+/* La bulle posée sur la barre du bas laisse voir le nom de ses boutons. */
+@media (min-width: 840px) { .first-steps[data-side='above'] { z-index: 3; } }
 .first-steps:is([hidden], [data-lost]), .first-steps__ring:is([hidden], [data-lost]) { display: none; }
 .first-steps::before { position: absolute; width: 14px; height: 14px; border-radius: 3px; background: inherit; content: ''; rotate: 45deg; }
 .first-steps[data-side='right']::before { top: calc(var(--arrow) - 7px); left: -6px; }
@@ -17,9 +21,6 @@
 .first-steps[data-side='below']::before { top: -6px; left: calc(var(--arrow) - 7px); }
 .first-steps[data-side='above']::before { bottom: -6px; left: calc(var(--arrow) - 7px); }
 .first-steps[data-side='panel']::before, .first-steps[data-brief] .first-steps__art { display: none; }
-/* L’infobulle du bouton montré dépasserait de sous la bulle. */
-.board-app:has(> .first-steps[data-side='below']:not([hidden])) .board-header [data-tooltip]::after,
-.board-app:has(> .first-steps[data-side='above']:not([hidden])) .board-bottom [data-tooltip]::after { display: none; }
 
 .first-steps__card { display: flex; min-width: 0; min-height: 0; flex: 1; flex-direction: column; overflow-y: auto; border-radius: inherit; scrollbar-width: thin; }
 .first-steps__art { position: relative; flex: none; overflow: hidden; margin: 8px 8px 0; border-radius: 10px; background: #e3f6f4 radial-gradient(circle, #a9dcd7 1px, transparent 1.4px) 0 0 / 14px 14px; }
@@ -34,9 +35,9 @@
 .first-steps__footer { display: flex; align-items: center; gap: 14px; padding: 12px 14px 14px 13px; }
 .first-steps__footer ol { display: flex; flex: 1; margin: 0; padding: 0; list-style: none; }
 .first-steps__footer li button { display: grid; width: 24px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: 8px; background: transparent; }
-.first-steps__footer li i { display: grid; width: 9px; height: 9px; place-items: center; border-radius: 9px; background: #c3d0da; color: #fff; transition: width 160ms ease, background-color 160ms ease; }
-.first-steps__footer li button:hover i { background: #93a8b7; }
-.first-steps__footer li button[data-done] i { width: 16px; height: 16px; background: #0a7f7a; }
+.first-steps__footer li i { display: grid; width: 9px; height: 9px; place-items: center; border-radius: 9px; box-shadow: inset 0 0 0 1.5px #7b909f; color: #fff; transition: background-color 160ms ease; }
+.first-steps__footer li button:hover i { background: #b9c8d3; }
+.first-steps__footer li button[data-done] i { width: 16px; height: 16px; background: #0a7f7a; box-shadow: none; }
 .first-steps__footer li button[aria-current] i { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #0a7f7a; }
 .first-steps__footer li button:focus-visible { outline-offset: -1px; }
 .first-steps__footer .text-button { min-height: 36px; padding: 0 4px; color: #4a5e6e; font-size: 13px; }
