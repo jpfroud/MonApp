@@ -4259,6 +4259,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const votingAccess = useMemo(() => memberVoting(board.id, user.id), [board.id, user.id]);
   const voting = useVoting(accessLost || loggingOut ? null : votingAccess);
   const privateMode = usePrivateMode({ boardId: board.id, accountId: user.id, enabled: !accessLost && !loggingOut, active: privateRoundActive, revision: privateWorkshopRevision });
+  const privateBarShown = !presenting && (privateRoundActive || privateMode.unsaved.texts.length > 0 || privateMode.unsaved.removals > 0);
   const { hasUnsaved: hasPrivateWork, leaveNotice: privateLeaveNotice, reclaim: reclaimPrivateNotes, add: addPrivateNotes, select: selectPrivateNote, undo: undoPrivateNote, redo: redoPrivateNote } = privateMode;
   /** Refusés par une manche que cette page ignorait : les post-it deviennent des notes privées, et une saisie en cours y continue. */
   const keepRefusedStickies = useCallback((operations: readonly BoardOperation[], finish: () => void) => {
@@ -6407,11 +6408,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             }
             const refused = state.pendingBatches.get(data.id);
             if (data.code === 'sticky_private_workshop' && refused) {
-              // Repris en privé, l’ajout a réussi : la fenêtre qui l’a demandé se ferme, au lieu d’inviter à recommencer.
               const { accept, operations } = refused;
-              refused.reject = undefined;
-              keepRefusedStickies(operations, () => { rejectBatch(state, data.id); accept?.(state.revision); });
-              if (operations.some(op => op.kind !== 'create' || op.object.type !== 'sticky')) setNotice('Le mode privé a commencé : vos post-it sont gardés, invisibles des autres. Le reste n’a pas été ajouté.');
+              const stickiesOnly = operations.every(op => op.kind === 'create' && op.object.type === 'sticky');
+              // Repris en entier, l’ajout a réussi : la fenêtre qui l’a demandé se ferme, au lieu d’inviter à recommencer.
+              if (stickiesOnly) refused.reject = undefined;
+              keepRefusedStickies(operations, () => {
+                rejectBatch(state, data.id, data.message, data.code);
+                if (stickiesOnly) accept?.(state.revision);
+              });
+              if (!stickiesOnly) setNotice('Le mode privé a commencé : vos post-it sont gardés, invisibles des autres. Le reste n’a pas été ajouté.');
               break;
             }
             rejectBatch(state, data.id, data.message, data.code);
@@ -16386,7 +16391,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
           toggle={anchor => setFacilitation(current => current?.live ? undefined : { tool: 'timer', anchor, live: true })}
           onHide={() => setFacilitation(current => current?.live ? undefined : current)}/>}
         {/* Une seule barre à cette place : celle du mode privé, puis celle du dernier vote quand il a fini. */}
-        {!loggingOut && !accessLost && !coverPicking && !privateRoundActive && !privateMode.unsaved.texts.length && !privateMode.unsaved.removals && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
+        {!loggingOut && !accessLost && !coverPicking && !privateBarShown && <VotingBar voting={{ ...voting, join: () => { onSelection([]); setPanel(null); handlePresence(null); voting.join(); } }}
           objects={objects} touch={canvasTouchInput || compactBoard} shown={shownVotes}
           openResults={id => setVotingResults({ id })} hideResults={() => { setShownVotes(undefined); voting.dismissEnded(); }}/>}
         {!loggingOut && !presenting && <PrivateBar mode={privateMode} active={privateRoundActive && !accessLost} getCenter={getViewCenter}/>}
