@@ -7,7 +7,7 @@
 **Référence publique.** [Repères d’alignement](https://support.mural.co/s/article/override-auto-alignment-lines) : actifs d’office, Ctrl les suspend. [Dupliquer](https://support.mural.co/s/article/duplicate-objects-within-and-between-murals) : Alt+glisser copie la sélection, même multiple. [Raccourcis](https://support.mural.co/s/article/keyboard-shortcuts) : Maj garde les proportions. [Note du 09/12/2025](https://www.mural.co/blog/product-release-notes-2025) : zoom centré sur la sélection.
 
 1. **Repères d’alignement actifs d’office**, pour tout le monde. Le réglage reste, et Ctrl les suspend pendant le geste.
-2. **Alt+glisser copie tout ce que Ctrl+D copie**, dans une zone ou non, seul, en groupe ou en sélection multiple, liaisons comprises. Alt+Maj+glisser copie une zone, aussi tirée par son intérieur. Si la copie est refusée, l’original ne bouge pas et un message le dit.
+2. **Alt+glisser copie tout ce que Ctrl+D copie**, dans une zone ou non, seul, en groupe ou en sélection multiple, liaisons comprises. Alt+Maj+glisser copie une zone sans son contenu, aussi tirée par son intérieur. Si la copie est refusée, l’original ne bouge pas et un message le dit.
 3. **« + » et « − » zooment autour de la sélection**, au clavier comme par les boutons ; autour du centre de la vue s’il n’y en a pas.
 4. **Maj sur une poignée** garde les proportions pour tous les objets, qu’on l’appuie avant ou pendant le geste.
 5. **Défiler au bord** : un objet, une liaison ou un cadre de sélection tiré à moins de 40 px du bord fait suivre la vue, plus vite à mesure qu’on s’approche.

@@ -10,7 +10,7 @@
 2. **Invitations en attente**, avec rôle, échéance et « Annuler ».
 3. **Cloche** : demandes d’accès reçues, « Accepter » et « Refuser » sur place, point sur le bouton Partager. Sa propre demande acceptée est annoncée. Heure, nom du tableau, groupes « Aujourd’hui », « 7 derniers jours », « Plus ancien » ; une nouveauté se voit en moins de cinq secondes, accueil compris.
 4. **Lien visiteur** : changer la durée ou la phrase secrète sans changer de lien ; « Nouveau lien » prévient que l’ancien cessera.
-5. **Profil** : l’avatar ouvre un panneau avec nom et mot de passe. Changer le mot de passe demande l’ancien et ferme les autres sessions.
+5. **Profil** : l’avatar ouvre un panneau où l’on change son nom. Le mot de passe s’y change aussi : point 8 du lot 18 ; le faire ici s’il n’est pas encore livré, avec l’ancien mot de passe et la fermeture des autres sessions.
 6. **Étiquette de classification** : un clic ouvre son réglage. **Intégrer dans une page** : ouvert aussi depuis Partager, libellé recouvert corrigé, lien vers le tableau sous le cadre.
 
 **En attente d’une donnée nouvelle ou d’un accord.** Une case de notification par type, « ajouté à un tableau », « invitation acceptée » : `notifications` n’accepte que quatre sortes, toutes liées à un commentaire. Photo, nom affiché, adresse : colonnes nouvelles. Envoi des courriels par Canevif : un service extérieur.

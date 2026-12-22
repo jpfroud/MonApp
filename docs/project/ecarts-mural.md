@@ -70,7 +70,7 @@ Plus graves qu’un écart : du contenu se perd, se montre à tort ou reste bloq
 | « Enregistrer une version » : le nom tapé ferme la fenêtre. Après vingt versions nommées, plus rien ne s’enregistre | 35, point 4 |
 | Pages de PDF posées sur le tableau : impossibles à annuler | 37, point 3 |
 | Post-it d’une zone en grille : impossible à supprimer | 33, point 1 |
-| Mot de passe oublié : aucun moyen de revenir dans son compte | 15, transmis |
+| Mot de passe oublié : aucun moyen de revenir dans son compte | 18, point 8 |
 
 ## Lots proposés
 
@@ -109,7 +109,7 @@ La session parente a rattaché ces écarts à des lots déjà ouverts. Chacun a 
 - **09** : la présentation suit le plan ; plein écran, barre au survol, confettis ; consigne affichée ; Échap range d’abord le laser ; rôle modifiable dans Partager.
 - **11** : le visiteur a un avatar, voit minuteur, laser, curseurs, réactions et présentation commune, ajoute une image et colle par le clic droit.
 - **13** : vingt étiquettes par post-it ; texte entier au survol. **14** : commandes réservées aux animateurs, contrôlées par le serveur ; un lecteur ne voit pas le menu Animer.
-- **15 et 18** : mot de passe oublié ; types de fichiers autorisés ; couleurs et thèmes de l’entreprise.
+- **18**, fiche écrite par le lot 15 : mot de passe perdu ou à changer (point 8), fichiers et personnes extérieures (9), couleurs de l’entreprise (10).
 - **16** : tirer une sélection par le vide ; poignées d’une sélection mêlée ; raison affichée quand un collage est trop grand.
 - **20 « Gestes directs »** : taper écrit, le clic place le curseur, rien ne se perd pendant la frappe, glisser depuis la barre, post-it au téléphone. **21 « Icônes »** : icônes, émojis et leur recherche.
 
@@ -119,7 +119,7 @@ La session parente a rattaché ces écarts à des lots déjà ouverts. Chacun a 
 - **Canevif** : version `42681b1`, essayée à la souris et au clavier dans Chromium, à 1440 × 900 puis à 390 × 844 avec toucher, sur des comptes inventés. Captures gardées en local. Les numéros de ligne des fiches valent pour cette version.
 - **Poids** : 1, se voit dans les dix premières minutes ; 2, courant ; 3, rare. C’est une estimation, comme l’ordre ci-dessus.
 - **Lot** : celui qui couvre l’écart. « Transmis » : envoyé à une session en cours. « Après accord » et « externe » renvoient aux deux sections qui suivent les tableaux. « Gardé » : écart voulu.
-- **Contrôle** : deux relectures indépendantes ont comparé les écarts et les fiches ; leurs constats sont intégrés.
+- **Contrôle** : deux relectures indépendantes ont comparé les écarts et les fiches avant leur raccourcissement ; leurs constats sont intégrés. Les fiches 22 et 23, écrites ensuite, n’ont pas été relues.
 
 ## Relevé par domaine
 
@@ -178,7 +178,7 @@ La session parente a rattaché ces écarts à des lots déjà ouverts. Chacun a 
 | Markdown collé dans un texte ouvert | Mis en forme. [aide](https://support.mural.co/s/article/add-text-to-your-canvas) | Gras, italique, barré et listes : bon. Titres et citations restent bruts. | 3 | 25 |
 | Couleur personnalisée | Couleur et opacité, ou code. [aide](https://support.mural.co/s/article/choose-custom-colors) | Sans opacité. | 3 | 40 |
 | Passage surligné | Un fond de couleur derrière quelques mots. [note du 28/10/2025](https://www.mural.co/blog/product-release-notes-2025) | D’après le code : le fond vaut pour tout l’objet. | 3 | 40 |
-| Couleurs et thèmes d’entreprise | L’administration prépare une palette proposée partout. [aide](https://support.mural.co/s/article/Set-company-colors-and-themes) | Absents. | 3 | 18, transmis ; après accord |
+| Couleurs et thèmes d’entreprise | L’administration prépare une palette proposée partout. [aide](https://support.mural.co/s/article/Set-company-colors-and-themes) | Absents. | 3 | 18, après accord |
 
 ### Formes, liaisons, images, dessin et fichiers
 
@@ -216,7 +216,7 @@ La session parente a rattaché ces écarts à des lots déjà ouverts. Chacun a 
 | Coller beaucoup de texte | 256 Ko, avec un avertissement à 100 Ko. [aide](https://support.mural.co/s/article/paste-from-and-to-spreadsheets-and-documents) | D’après le code : refusé au-delà de 65 536 caractères. | 3 | 25 |
 | Coller comme image | Au clic droit, des cellules ou une diapositive se collent en image. [aide](https://support.mural.co/s/article/paste-from-and-to-spreadsheets-and-documents) | Le clic droit propose « Coller ici », sans choix d’image ; rien dans le code. | 3 | 25 |
 | Marqueur | On choisit une pointe. [aide](https://support.mural.co/s/article/draw-on-the-canvas) | Crayon et surligneur. **Incertain** : la référence §7 cite aussi un marqueur, l’aide ne nomme pas les pointes. | 3 | 34 |
-| Restreindre les types de fichiers | L’entreprise bloque ou autorise des types. [aide](https://support.mural.co/s/article/file-type-restrictions) | D’après le code : absent. | 3 | 18, transmis |
+| Restreindre les types de fichiers | L’entreprise limite, par type de fichier, le téléchargement par les personnes extérieures, et l’envoi par ses membres dans l’espace d’une autre. [aide](https://support.mural.co/s/article/file-type-restrictions) | D’après le code : absent. | 3 | 18 |
 | Icônes AWS, Azure, Google Cloud | Dans Formes, offres payantes. [aide](https://support.mural.co/s/article/working-with-shapes) | Absentes. | 3 | externe |
 | Drive, Dropbox, OneDrive | On choisit un fichier dans son compte. [aide](https://support.mural.co/s/article/import-files-onto-your-canvas) | Absents. | 3 | externe |
 | Services reliés, schémas par IA | Hub d’intégrations, schéma à partir d’une demande. [aide](https://support.mural.co/s/article/Integrations-hub) | Absents. | 3 | externe |
@@ -365,7 +365,7 @@ Essayé en HTTP, puis en HTTPS pour le partage et le lien visiteur : c’est l�
 | Vingtième version nommée | Vingt au plus aussi, mais on les renomme et on les supprime. [aide](https://support.mural.co/s/article/Version-History) | « Capacité de 20 versions nommées atteinte. » Aucun moyen d’en renommer ou d’en supprimer, ni à l’écran ni dans le serveur : on reste bloqué. | 2 | 35 |
 | Nommer une version | On tape le nom, puis on enregistre. [aide](https://support.mural.co/s/article/Version-History) | « Enregistrer une version » s’ouvre avec le focus sur « Fermer ». Taper « Avant atelier » a fermé la fenêtre et choisi l’outil rectangle. Vu deux fois. | 2 | 35 |
 | Journal d’activité | Depuis la création : objets, arrivées, départs, copies, exports, minuteur, vote. [aide](https://support.mural.co/s/article/use-the-activity-log-and-recover-content) | « Objet supprimé · Camille Martin · 22 déc. 2026 · Voir » : ni heure, ni type, ni texte. Cent lignes au plus : sur 121 changements, les 21 premiers manquent. | 2 | 35 |
-| Mot de passe oublié | Un lien à la connexion permet de le changer. [aide](https://support.mural.co/s/article/reset-your-password) | Ni lien, ni route, ni script d’administration trouvés par `grep` : un mot de passe perdu ferme le compte. | 2 | 15, transmis ; courriel : externe |
+| Mot de passe oublié | Un lien à la connexion permet de le changer. [aide](https://support.mural.co/s/article/reset-your-password) | Ni lien, ni route, ni script d’administration trouvés par `grep` : un mot de passe perdu ferme le compte. | 2 | 18 ; courriel : externe |
 | Consulter un tableau archivé | Il s’ouvre sans se modifier, depuis le salon. [aide](https://support.mural.co/s/article/archive-or-unarchive-a-mural) | Impossible avant de le restaurer. Son adresse répond « Tableau introuvable. Demander un accès », même à son propriétaire. La liste ne dit pas de quel salon il vient. | 3 | 36 |
 | Droits par personne | Administrateur, animateur, éditeur, lecteur ; puis télécharger, dupliquer, inviter. [aide](https://support.mural.co/s/article/manage-mural-members) | Lecteur, Commentateur, Éditeur, et un seul propriétaire. Aucun droit séparé. | 3 | après accord ; animateurs : 14 |
 | Invitations en attente | On les liste, on change leur droit, on les annule. [aide](https://support.mural.co/s/article/View-pending-email-invitations-to-a-mural) | Un lien d’invitation créé n’apparaît plus nulle part et ne s’annule pas : il vaut 24 h ou une personne. | 3 | 26 |
