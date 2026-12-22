@@ -6957,9 +6957,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (activeDiagram.current || (point && (ownCursorHiddenRef.current || votingPrivately.current || cursorChatPrivate.current))) return;
     if (point) moveCursorChatPointer(point);
     const connection = socket.current;
-    if (!sync.ready || connection?.readyState !== WebSocket.OPEN || connection.bufferedAmount > 32_768) return;
+    if (!sync.ready || connection?.readyState !== WebSocket.OPEN) return;
     const now = performance.now();
-    const delay = 42 - (now - lastPresence.current);
+    // Envoi saturé : la position attend, mais le retrait du curseur part toujours.
+    const delay = connection.bufferedAmount > 32_768 ? 42 : 42 - (now - lastPresence.current);
     if (point && delay > 0) {
       // La dernière position d’un geste part toujours, sinon le curseur des autres s’arrêterait avant l’endroit montré.
       presenceTimer.current = window.setTimeout(sharePointer, Math.ceil(delay), point);
@@ -7302,14 +7303,15 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     if (!inCanvas) {
       setPanel(null);
       setSelectedIds([]);
-      handlePresence(null);
     }
     canvasMode.current = inCanvas;
     joinedSharedPresentation.current = sessionId;
     setSharedMode(sessionId);
     diagramPresentation.current.local = true;
     setPresenting(true);
-  }, [handlePresence, panel, resumeNavigation]);
+  }, [panel, resumeNavigation]);
+  // Un mouvement peut encore arriver avant l’affichage : le curseur se retire une fois la présentation montrée.
+  useLayoutEffect(() => { if (presenting) handlePresence(null); }, [handlePresence, presenting]);
 
   async function startPresentation() {
     if (navigationFrame) {
@@ -7853,9 +7855,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       previousPanel.current = panel === 'presentation-outline' ? null : panel;
       setPanel(null);
       setSelectedIds([]);
-      handlePresence(null);
     }
-  }, [activeShared, handlePresence, panel, sharedCanvas]);
+  }, [activeShared, panel, sharedCanvas]);
 
   useEffect(() => {
     if (!presentationOffer) return;
@@ -15225,9 +15226,10 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const toolbarSizeTarget = toolbarNote && toolbarNoteSize !== undefined ? toolbarNote
     : formattingTarget && (formattingTarget.type === 'text' || isShape(formattingTarget)) ? formattingTarget : undefined;
   // La première taille d’un texte se compare à ses dimensions confirmées : toute écriture en cours la fait attendre.
-  const labelSizePending = toolbarSizeTarget?.type === 'text'
-    && (toolbarSizeTarget.fontSize === undefined ? sync.pendingByObject.has(toolbarSizeTarget.id)
-      : Array.from(sync.pendingByObject.get(toolbarSizeTarget.id)?.values() ?? []).some(isTextResize));
+  // Les autres tailles n’attendent rien, sauf un redimensionnement du texte.
+  const labelSizePending = toolbarSizeTarget?.type !== 'text' ? undefined
+    : toolbarSizeTarget.fontSize === undefined ? sync.pendingByObject.has(toolbarSizeTarget.id)
+      : Array.from(sync.pendingByObject.get(toolbarSizeTarget.id)?.values() ?? []).some(isTextResize) || undefined;
 
   // Plusieurs objets : la même barre règle ce que tous ont en commun.
   const groupSelection = selectedIds.length >= 2 && lockSelection.length === selectedIds.length && canPlaceNote && !breakoutSession

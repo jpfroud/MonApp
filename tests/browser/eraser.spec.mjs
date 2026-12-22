@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openBoardSearch, openCommandPalette, register, showObjectProperties } from './support.mjs';
+import { openBoardSearch, openAtStartView, openCommandPalette, register, showObjectProperties } from './support.mjs';
 
 function stroke(y, options = {}) {
   return {
@@ -36,24 +36,14 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
     expect(response.ok()).toBe(true);
     return response.json();
   };
-  let camera;
-  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
-    const frame = JSON.parse(String(payload));
-    if (frame.type === 'view') camera = frame.view;
-  }));
-  await page.goto(`/?board=${board.id}`);
-  await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByRole('button', { name: /^Niveau de zoom/ }).click();
-  await page.getByRole('menuitemradio', { name: '100 % · Taille réelle', exact: true }).click();
+  await openAtStartView(page, board.id);
   await expect(page.locator('.zoom-percent')).toHaveText('100%');
   const original = await snapshot();
   const canvas = page.getByTestId('board-canvas');
   const bounds = await canvas.boundingBox();
   expect(bounds).toBeTruthy();
-  await expect.poll(() => camera?.zoom).toBe(1);
   // La vue reste fixe après les suppressions.
-  const { x: centerX, y: centerY } = camera;
-  const move = (x, y) => page.mouse.move(bounds.x + bounds.width / 2 + x - centerX, bounds.y + bounds.height / 2 + y - centerY);
+  const move = (x, y) => page.mouse.move(bounds.x + bounds.width / 2 + x, bounds.y + bounds.height / 2 + y);
   const dragAcrossStrokes = async () => {
     await move(0, -80);
     await page.mouse.down();
