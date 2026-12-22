@@ -35,6 +35,8 @@ export interface BoardCommentsOptions {
   live: boolean;
   /** Le serveur accepte les points libres et les déplacements. */
   places: boolean;
+  /** Mode privé en cours : un commentaire du volet ne dit pas où la personne regarde. */
+  privateRound: boolean;
   canComment: boolean;
   /** Un éditeur résout et déplace tous les fils. */
   canEdit: boolean;
@@ -60,7 +62,7 @@ export interface BoardCommentsOptions {
 }
 
 /** État et commandes des commentaires, partagés par les pastilles, la carte et le volet. */
-export function useBoardComments({ boardId, user, comments, linkedId, hiddenObjects, onCanvas, covered, live, places, canComment, canEdit, selectedId,
+export function useBoardComments({ boardId, user, comments, linkedId, hiddenObjects, onCanvas, covered, live, places, privateRound, canComment, canEdit, selectedId,
   compact, panelOpen, closePanel, followRevision, request, accept, notify, link, allowed, viewCenter, show, landing, focusCanvas }: BoardCommentsOptions) {
   const [card, setCard] = useState<OpenCard | null>(null);
   const shownCard = useRef(card);
@@ -82,7 +84,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   const draftPlace = card?.kind === 'new' ? card.place : undefined;
   const cardId = card && (card.kind === 'new' ? newComment : card.id);
   const canResolve = useCallback(({ root }: CommentThread) => canComment && (canEdit || root.userId === user.id), [canComment, canEdit, user.id]);
-  const canMove = useCallback((thread: CommentThread) => places && !moving && canResolve(thread), [canResolve, moving, places]);
+  const canMove = useCallback((thread: CommentThread) => places && !privateRound && !moving && canResolve(thread), [canResolve, moving, places, privateRound]);
 
   const pins = useMemo(() => {
     if (!visible) return;
@@ -270,7 +272,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
     setMoving(undefined);
   }
 
-  return { threads, openThread, card, pins, canvasCard, pinFocus, setCardElement, active, activate, deactivate, drafts, follows, user, canComment, canEdit, places, selectedId,
+  return { threads, openThread, card, pins, canvasCard, pinFocus, setCardElement, active, activate, deactivate, drafts, follows, user, canComment, canEdit, places, privateRound, selectedId,
     canPlace, canResolve, canMove, holdsRevision, open, neighbours, step, compose, closeCard, send, sendNew, resolve, move, accept, notify, request, link, viewCenter };
 }
 

@@ -183,7 +183,9 @@
 .comments-panel .comment-thread > .comment-form { padding: 0 6px 0 36px; }
 .comments-panel .comment-linked { border-radius: 7px; outline: 2px solid #5fa9a3; outline-offset: 5px; }
 .comment-thread__visit { justify-self: start; margin-left: 36px; font-size: 12px; }
+.comments-panel__scope { flex: none; padding: 10px 12px 0; border-top: 1px solid #e6edf3; color: #51687b; font-size: 12px; line-height: 1.4; }
 .comments-panel > .comment-form { border-top: 1px solid #e6edf3; }
+.comments-panel__scope + .comment-form { border-top: 0; }
 
 @media (pointer: coarse) {
   :is(.comment-message__buttons, .comment-card__steps) .icon-button { width: 44px; height: 44px; }

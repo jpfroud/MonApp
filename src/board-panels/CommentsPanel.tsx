@@ -23,7 +23,7 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
   composeRequest?: object;
   onComposeFocused: () => void;
 }) {
-  const { threads, active, activate, deactivate, canComment, follows, selectedId, places } = comments;
+  const { threads, active, activate, deactivate, canComment, follows, selectedId, places, privateRound } = comments;
   /** `held` : fil lu en ce moment dans cet onglet ; une résolution venue d’ailleurs ne le retire pas de la liste. */
   const [{ tab, held }, setShown] = useState<{ tab: Tab; held?: string }>({ tab: 'open' });
   const list = useRef<HTMLDivElement>(null);
@@ -100,6 +100,7 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
   }
 
   const newPlace: CommentPlace | undefined = selectedId ? { objectId: selectedId } : undefined;
+  const viewPlace = places && !privateRound;
   return <div className="comments-panel">
     <div className="comments-panel__bar">
       <div className="comments-panel__tabs" role="tablist" aria-label="État des fils" ref={tabButtons} onKeyDown={navigateTabs}>
@@ -126,11 +127,12 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
         </article>;
       })}
     </div>
+    {canComment && privateRound && <p className="comments-panel__scope">Les commentaires restent signés et visibles par les membres du tableau pendant le mode privé.</p>}
     {canComment && <CommentForm name="panel" comments={comments} label="Commentaire" placeholder="Écrivez un commentaire…" members={members} focus={composeRequest}
-      hint={newPlace ? 'Lié à l’objet' : places ? 'Au centre de la vue' : undefined}
+      hint={newPlace ? 'Lié à l’objet' : privateRound ? 'Sans repère pendant le mode privé' : viewPlace ? 'Au centre de la vue' : undefined}
       send={async draft => {
         if (tab !== 'open') chooseTab('open');
-        const { id } = await comments.send('panel', newPlace ?? (places ? { position: comments.viewCenter() } : undefined), draft);
+        const { id } = await comments.send('panel', newPlace ?? (viewPlace ? { position: comments.viewCenter() } : undefined), draft);
         setShown(current => current.tab === 'open' && !current.held ? { tab: 'open', held: id } : current);
       }}/>}
   </div>;

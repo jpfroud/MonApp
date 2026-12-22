@@ -318,6 +318,51 @@ test('le mode privé retire les repères, ferme la carte ouverte et garde sa ré
   } finally { await context.close(); }
 });
 
+test('pendant le mode privé, un commentaire du volet ne dit pas où la personne regarde', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const other = await context.newPage();
+    const { note, comments, post, open } = await workshop(page, [{ view: other, name: 'Alex Bernard', role: 'editor' }]);
+    await post(other, { text: 'Avant la manche', position: { x: -60, y: 170 } });
+    await open(page, other);
+    await button(other, 'Commentaires').click();
+    const rule = panel(other).getByText('Les commentaires restent signés et visibles par les membres du tableau pendant le mode privé.', { exact: true });
+    const place = text => panel(other).getByText(text, { exact: true });
+    await expect(place('Au centre de la vue')).toBeVisible();
+    await expect(rule).toHaveCount(0);
+
+    await openFacilitation(page, 'Mode privé');
+    await button(page, 'Lancer le mode privé').click();
+    await expect(rule).toBeVisible();
+    await expect(place('Sans repère pendant le mode privé')).toBeVisible();
+    await expect(place('Au centre de la vue')).toHaveCount(0);
+    await field(panel(other)).fill('Combien de temps reste-t-il ?');
+    await field(panel(other)).press('Enter');
+    await expect(message(panel(other), 'Combien de temps reste-t-il ?')).toBeVisible();
+    const asked = (await comments()).at(-1);
+    expect(asked).toMatchObject({ text: 'Combien de temps reste-t-il ?', objectId: null });
+    expect(asked).not.toHaveProperty('position');
+    await expect(await commentOption(panel(other), 'Modifier')).toBeVisible();
+    await expect(await commentOption(panel(other), 'Déplacer au centre de la vue')).toHaveCount(0);
+    await other.keyboard.press('Escape');
+
+    // Choisir un objet reste un geste voulu : le commentaire s’y attache.
+    const at = await screenPoint(other, { x: note.x + 60, y: note.y + 70 });
+    await other.mouse.click(at.x, at.y);
+    await expect(place('Lié à l’objet')).toBeVisible();
+    await field(panel(other)).fill('Sur ce post-it');
+    await field(panel(other)).press('Enter');
+    await expect.poll(async () => (await comments()).at(-1)).toMatchObject({ text: 'Sur ce post-it', objectId: note.id });
+
+    await button(page, 'Tout révéler').click();
+    await button(page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    await expect(rule).toHaveCount(0);
+    await other.getByTestId('board-canvas').press('Escape');
+    await expect(place('Au centre de la vue')).toBeVisible();
+    for (const view of [page, other]) await expect(pins(view)).toHaveCount(2);
+  } finally { await context.close(); }
+});
+
 test('Entrée envoie, Maj+Entrée va à la ligne, une composition n’envoie rien et Échap garde le texte', async ({ page }) => {
   const { comments, open } = await workshop(page);
   await open(page);

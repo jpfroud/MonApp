@@ -13633,7 +13633,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     && !breakoutSession && !navigationFrame && !presentationOpen && !sharedMode && !sharedPresentation && !presentationOffer;
   const commentsLive = status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
   const boardComments = useBoardComments({ boardId: board.id, user, comments, linkedId: linkedComment?.id, hiddenObjects: mindMapView.hidden,
-    onCanvas: commentsOnCanvas, covered: Boolean(dialog), live: commentsLive, places: sync.commentPlaces, canComment, canEdit: editorRole, selectedId: selected?.id,
+    onCanvas: commentsOnCanvas, covered: Boolean(dialog), live: commentsLive, places: sync.commentPlaces, privateRound: privateRoundActive, canComment, canEdit: editorRole, selectedId: selected?.id,
     compact: compactBoard, panelOpen: panel === 'comments', closePanel: () => setPanel(null), followRevision: commentFollowsRevision,
     request, accept: acceptComment, notify: setNotice, focusCanvas: focusBoardSurface, show: showCommentPlace,
     landing: (id, place) => canvasPlacement.current?.commentPlace(id, place) ?? place,
