@@ -1,4 +1,5 @@
 import type { TableCellsControl } from './table-cells/table-cells-model';
+import type { OwnWrites } from './command-queue';
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 export type ObjectType = 'sticky' | 'rect' | 'ellipse' | 'text' | 'pen' | 'line' | 'arrow' | 'frame' | 'image' | 'connector' | 'card' | 'table' | 'code' | 'document' | 'chart' | 'video';
 import { omitDefaultFrameAppearance, type FrameAppearance } from '../server/frame-appearance.mjs';
@@ -709,6 +710,8 @@ export interface CanvasProps {
   onInteractionError?: (message: string) => void;
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;
+  /** Absent chez un visiteur : ses gestes s’appliquent toujours tout de suite. */
+  ownWrites?: OwnWrites;
   onMoveFinished?: () => void;
   /** Un texte saisi vient d’être accepté : la scène peut le montrer tout de suite. */
   onTextFinished?: () => void;

@@ -26,6 +26,25 @@ export type QueuedCommand = {
   once?: string;
   /** Répétition d’une touche tenue : s’ajoute à la commande qui attend déjà, au lieu de prendre rang. */
   joins?: (held: QueuedCommand) => boolean;
+  /** Abandonnée après avoir attendu. */
+  dropped?: () => void;
+};
+
+/** Geste terminé sur le canevas, qui modifie des objets existants. */
+export type CanvasGesture = {
+  ids: readonly string[];
+  /** Se compare à l’état confirmé : plus aucune écriture ne doit être en route sur ces objets. */
+  confirmed?: boolean;
+  /** Passe par la commande des zones en grille. */
+  grid?: boolean;
+} & Pick<QueuedCommand, 'joins' | 'dropped'> & { run: () => void };
+
+/** Écritures de la personne encore en route, vues du canevas. */
+export type OwnWrites = {
+  /** Un enregistrement en lot retient cet objet : même un texte doit attendre. */
+  awaits: (objectId: string) => boolean;
+  /** Applique un geste dès que ses objets peuvent être écrits : tout de suite, le plus souvent. */
+  apply: (gesture: CanvasGesture) => void;
 };
 
 /** Suivi d’une action qui lit, attend ou enchaîne plusieurs écritures avant de prendre son numéro. */
@@ -305,6 +324,7 @@ export class CommandQueue {
   #drop(dropped: Held[], reason: DropReason) {
     for (const held of dropped) held.failedAt = ++this.#rank;
     this.#held = this.#held.filter(held => !dropped.includes(held));
+    for (const held of dropped) held.dropped?.();
     this.environment.report(reason);
     this.#changed();
   }
