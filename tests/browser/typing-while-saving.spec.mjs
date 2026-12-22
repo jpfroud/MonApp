@@ -171,6 +171,21 @@ test('une frappe qui n’a plus d’objet où aller est signalée, et ne s’éc
   await expect.poll(texts).toEqual(['Première', 'Seconde note']);
 });
 
+test('rien de choisi pendant un enregistrement : une lettre prend l’outil, sans message', async ({ page }) => {
+  const { network, at, texts, embolden, saving } = await open(page, pair);
+  await embolden();
+  await page.mouse.click(...at(0, 260));
+  await saving();
+  await page.keyboard.press('n');
+  await expect(page.getByRole('button', { name: 'Post-it (N)', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(lost(page)).toHaveCount(0);
+  network.resume();
+  // Le panneau de l’outil prend la place de la barre du texte dès que celui-ci se ferme.
+  await expect(page.getByRole('group', { name: 'Créer un post-it', exact: true })).toBeVisible();
+  await expect(editor(page)).toHaveCount(0);
+  expect(await texts()).toEqual(['Première', 'Seconde ']);
+});
+
 test('passer dans un autre champ pendant l’enregistrement : l’objet choisi ne reprend pas le curseur', async ({ page }) => {
   const { network, at, texts, embolden, saving } = await open(page, pair);
   await embolden();

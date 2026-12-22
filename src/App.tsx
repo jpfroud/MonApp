@@ -53,7 +53,6 @@ import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
 import { shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
 import { holdsBoardFocus as isBoardCanvasSurface, searchesFromBoardText } from './typing/typed-keys';
-import { withoutRemoved } from './typing/without-removed';
 import { facilitationTitles, votingTitles, workshopTitles, type FacilitationTool, type WorkshopSection } from './workshop-sections';
 import FacilitationWindow from './facilitation/FacilitationWindow';
 import { designateFacilitator, isFacilitator, mayFacilitate } from './facilitation/facilitators';
@@ -2763,6 +2762,11 @@ function getProjectedObject(state: SyncState, id: string) {
 /** Une écriture groupée, ou retrouvée au chargement, doit d’abord se terminer. */
 function awaitsBatch(state: SyncState, id: string) {
   return Array.from(state.pendingByObject.get(id)?.keys() ?? []).some(id => state.batchByOperation.has(id) || state.recovered.has(id));
+}
+
+/** Un objet retiré peut rester à l’écran jusqu’à la réponse du serveur. */
+function awaitsRemoval(state: SyncState, id: string) {
+  return Array.from(state.pendingByObject.get(id)?.values() ?? []).some(({ kind }) => kind === 'delete');
 }
 
 function confirmedProjectedObject(state: SyncState, shown?: BoardObject) {
@@ -8939,7 +8943,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const order = direction === 'redo' ? ++sync.historyOrder : sync.historyOrder;
       const from = direction === 'redo' ? setRedoHistory : setUndoHistory;
       const to = direction === 'redo' ? setUndoHistory : setRedoHistory;
-      const queued = enqueueOperations(operations, false, {
+      enqueueOperations(operations, false, {
         richSelection,
         accept: afterRevision => {
           from(history => history.filter(candidate => candidate !== entry));
@@ -8960,7 +8964,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }
         },
       });
-      if (queued) setSelectedIds(ids => withoutRemoved(ids, operations));
     } catch (error) { setNotice(errorText(error)); }
   }, [enqueueOperations, recoverRemoved, sync]);
 
@@ -10041,10 +10044,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (confirmed.length !== operations.length || sync.draftScope !== entry.workshopShapeCopy.draftScope || !entry.afterRevision) return;
       try {
         const scene = selectionWithTextFormats(confirmed, sync);
-        const queued = enqueueOperations(operations, false, { accept, waitForCommit: true,
+        enqueueOperations(operations, false, { accept, waitForCommit: true,
           richSelection: { kind: 'delete', scene, observedRevision: entry.afterRevision, requireRecovery: true, localRecovery: true,
             ...(entry.atomic && { workshopCopyUndo: entry.workshopShapeCopy.requestId }) } });
-        if (queued) setSelectedIds(ids => withoutRemoved(ids, operations));
       } catch (error) { setNotice(errorText(error)); }
       return;
     }
@@ -10061,7 +10063,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return true;
     };
     const queued = enqueueOperations(atomic ? operations : orderGridReturns(operations), false, atomic ? completion : undefined, guarded ? completion : undefined);
-    if (queued) setSelectedIds(ids => withoutRemoved(ids, operations));
     if (queued && !atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [undoPrivateNote, canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
@@ -10201,7 +10202,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return true;
     };
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
-    if (queued) setSelectedIds(ids => withoutRemoved(ids, operations));
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [redoPrivateNote, canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
@@ -17060,7 +17060,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} selectedIds={presenting || voting.joined ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onSelection={onSelection}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id)} selectedIds={presenting || voting.joined ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onSelection={onSelection}
           onMindMapBranchSelection={sync.mindMapBranchStyles && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
           onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onSeparateOperations={enqueueSeparately} onEraseStrokes={eraseStrokes} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined}

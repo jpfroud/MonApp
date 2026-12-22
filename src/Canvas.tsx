@@ -5461,12 +5461,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function nextTypingTarget() {
-    const { selectedIds, canEdit, tool, voting, prototypeLink, notePlacement, stickySketchMode, linkedCopyIds, selectedMindMapBranchId } = current.current;
+    const { selectedIds, canEdit, tool, voting, prototypeLink, notePlacement, stickySketchMode, linkedCopyIds, awaitsRemoval, selectedMindMapBranchId } = current.current;
     if (!canEdit || tool !== 'select' || selectedIds.length !== 1 || voting || prototypeLink || notePlacement || stickySketchMode || selectedMindMapBranchId
       || interaction.current || activePointer.current !== null || touchGesture.current.navigating || pendingSuggestion.current
       || space.current || zoomKey.current || inspectKey.current !== null || connectorKey.current || laserKey.current) return;
     const object = objectsById.current.get(selectedIds[0]);
-    if (!object || !writesOnType(object) || linkedCopyIds?.has(object.id)) return;
+    if (!object || !writesOnType(object) || linkedCopyIds?.has(object.id) || awaitsRemoval?.(object.id)) return;
     const { width, height } = dimensions.current;
     const start = toScreen(object, viewport.current);
     const end = toScreen({ x: object.x + object.w, y: object.y + object.h }, viewport.current);
