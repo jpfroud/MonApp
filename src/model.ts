@@ -535,7 +535,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | ({ type: 'shared-presentation-comment-result'; requestId: string } & ({ accepted: true } | { accepted: false; code: string }))
   | { type: 'members'; members: Member[]; draftScope?: string }
   | { type: 'follow-view'; userId: string; view: BoardView }
-  | { type: 'follow-ended'; userId: string; reason?: 'left' | 'released' | 'paused' }
+  | { type: 'follow-ended'; userId: string; reason?: 'left' | 'released' | 'paused' | 'replaced' | 'cycle' }
   | { type: 'focus-request'; userId: string; name: string; mode?: 'ask' | 'gather' }
   | FollowControlMessage
   | { type: 'reactions'; reactions: BoardReaction[] }

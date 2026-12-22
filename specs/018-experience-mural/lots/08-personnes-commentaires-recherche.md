@@ -45,7 +45,7 @@
 |---|---|---|---|
 | Un clic sur l’avatar d’une autre personne la suit ; le survol, le clic droit, un appui long ou ↑ ouvrent ses options | Garder le clic qui ouvre un menu | C’est le geste de Mural | `activatePerson` dans `PresenceBar.tsx` : ne plus appeler `toggleFollow` |
 | « Demander à être suivi » reste ouvert aux éditeurs ; « Rassembler », « Prendre la main » et « Masquer les curseurs » sont réservés à la personne qui anime | Laisser les éditeurs rassembler, comme avant | Règle de Mural ; un éditeur propose, il n’impose plus sa vue | `canAnimate` dans `server/follow-control.mjs`, seul endroit à changer pour le lot 14 |
-| « Prendre la main » retient vraiment la vue, sans bouton pour en sortir ; modifier reste possible | Ajouter « Reprendre ma vue » | Mural n’offre pas de sortie. Une retenue oubliée tombe seule : vingt secondes après une connexion coupée, dix minutes après le dernier geste de la personne qui guide | Ajouter un bouton à `FollowBar` et accepter `follow: null` pendant une retenue |
+| « Prendre la main » retient vraiment la vue, sans bouton pour en sortir : ni l’avatar, ni le volet, ni « Présenter », ni un diagramme n’en font sortir ; modifier reste possible, et un geste en cours fige la vue jusqu’à sa fin | Ajouter « Reprendre ma vue » | Mural n’offre pas de sortie. Une retenue oubliée tombe seule : vingt secondes après une connexion coupée, dix minutes après le dernier geste de la personne qui guide | Ajouter un bouton à `FollowBar` : le serveur accepte déjà qu’on cesse de suivre pendant une retenue |
 | Une personne qui écrit ou qui a une fenêtre ouverte reçoit une proposition au lieu d’être déplacée | Déplacer tout le monde | Ne jamais faire perdre une saisie ; règle déjà en place | Condition `editing` du message `focus-request` dans `App.tsx` |
 | Un mode privé ou un vote arrête tous les suivis, et rien ne reprend avant sa fin | Garder le suivi d’une personne à l’autre pendant un vote | Une vue suivie dirait ce que regarde une personne qui réfléchit ou qui vote | `pausedBy` dans `server/follow-control.mjs` et `pauseFollowing` dans `server/live.mjs` |
 | Le masquage des curseurs vit avec la salle et tombe trente secondes après le départ de la dernière personne qui anime | L’enregistrer avec le tableau | Aucun changement de schéma ; personne ne reste masqué sans personne pour lever le réglage | `cursorPolicyGrace` dans `server/follow-control.mjs` |
@@ -53,4 +53,20 @@
 | Le volet Personnes montre nom, rôle et présence, jamais une adresse ni une activité | Montrer l’adresse aux propriétaires | Mural n’en dit rien ; les accès détaillés sont dans « Partager » | `panelPeople` dans `App.tsx` |
 | Les visiteurs ne sont ni rassemblés ni comptés ici | Les inclure | Leur canal est à part et son option reste fermée | Lot 11 |
 
-**Résultat.** À remplir par la sous-session.
+## Résultat
+
+| Tranche | État | Preuves |
+|---|---|---|
+| A. Personnes, suivi, rassemblement, curseurs (T17) | livrée | `people-follow` (8 parcours à deux ou trois comptes), `board:723`, `canvas-remote-presence`, `tests/product/follow-control.test.mjs` |
+| B. Commentaires (moitié de T18) | en cours | |
+| C. Recherche et remplacement (moitié de T18) | en cours | |
+
+**Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé.
+
+**À valider par le propriétaire à la recette**
+
+- « Prendre la main » n’offre aucune sortie aux personnes guidées, comme Mural.
+- Un éditeur ne peut plus rassembler les autres : il propose sa vue, et seule la personne qui anime rassemble.
+- Mural ne décrit pas le contenu de son volet Personnes. Celui-ci montre nom, rôle et présence.
+
+**Reste** : les visiteurs ne sont ni rassemblés ni comptés (lot 11) ; ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).

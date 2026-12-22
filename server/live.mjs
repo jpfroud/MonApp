@@ -663,7 +663,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     unfollow(client);
     if (userId === null) return;
     if (followControl.paused(client)) return sendFollowEnded(client, userId, 'paused');
-    if (!room.clientsByUser.has(userId) || startsCycle(room, session.user.id, userId)) return sendFollowEnded(client, userId, 'left');
+    if (!room.clientsByUser.has(userId)) return sendFollowEnded(client, userId, 'left');
+    if (startsCycle(room, session.user.id, userId)) return sendFollowEnded(client, userId, 'cycle');
     let followers = room.followers.get(userId);
     if (!followers) {
       followers = new Set();

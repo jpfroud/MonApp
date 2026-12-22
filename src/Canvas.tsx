@@ -3211,6 +3211,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function panWithKeyboard(direction: Vector, fast: boolean) {
+    if (current.current.viewLocked) return;
     manualNavigation();
     if (cameraMotion.current?.kind !== 'keyboard') stopCameraMotion();
     initialViewEstablished.current = true;
@@ -3285,7 +3286,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (current.current.navigationFrame) return false;
     const { width, height } = dimensions.current;
     const { x, y, zoom } = target;
-    if (!width || !height || activePointer.current !== null || touchGesture.current.navigating || !Number.isFinite(x) || !Number.isFinite(y)
+    if (!width || !height || activePointer.current !== null || touchGesture.current.navigating || stickySketchDraft.current?.gesture
+      || !Number.isFinite(x) || !Number.isFinite(y)
       || !Number.isFinite(zoom) || zoom < MIN_FRAME_ZOOM || zoom > MAX_ZOOM) return false;
     const camera = cameraTarget('follow');
     const next = { x: width / 2 - x * zoom, y: height / 2 - y * zoom, zoom };
@@ -3331,7 +3333,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function stopCameraMotion() {
-    if (!cameraMotion.current || current.current.viewLocked) return;
+    if (!cameraMotion.current) return;
     cameraMotion.current = null;
     current.current.onZoomChange?.(viewport.current.zoom);
   }
@@ -4734,7 +4736,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (!commit) {
-      stopCameraMotion();
+      if (!current.current.viewLocked) stopCameraMotion();
       return { ...toScreen(corner, camera), width: w * camera.zoom, height: h * camera.zoom };
     }
     // Un premier objet ne doit pas recentrer la vue sous le pointeur qui vient de le déposer.

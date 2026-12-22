@@ -69,7 +69,7 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       const userId = tab.following;
       if (!userId) continue;
       unfollow(tab);
-      send(tab, JSON.stringify({ type: 'follow-ended', userId, ...(tab.followControls && { reason: 'left' }) }));
+      send(tab, JSON.stringify({ type: 'follow-ended', userId, ...(tab.followControls && { reason: 'replaced' }) }));
     }
   }
 

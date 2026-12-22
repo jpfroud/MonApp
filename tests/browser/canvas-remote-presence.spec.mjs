@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, selectFromSearch, showBoardOptionsGroup } from './support.mjs';
 
 test.use({ viewport: { width: 1100, height: 800 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -236,7 +236,7 @@ async function watchOwnPointer(page, objects) {
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const surface = await page.getByTestId('board-canvas').boundingBox();
-  return { positions, middle: { x: surface.x + surface.width / 2, y: surface.y + surface.height / 2 } };
+  return { id: board.id, positions, middle: { x: surface.x + surface.width / 2, y: surface.y + surface.height / 2 } };
 }
 
 /** Posé après le minuteur de la page et pour plus longtemps, celui-ci ne se termine qu’après lui. */
@@ -294,4 +294,39 @@ test('lancer une présentation retire le curseur des autres écrans, même si la
   await expect(page.getByRole('combobox', { name: 'Zone présentée', exact: true })).toBeVisible();
   await afterHeldPosition(page);
   expect(positions.at(-1)).toMatchObject({ active: false });
+});
+
+test('un diagramme ou une présentation retire le curseur des autres écrans, et il revient à la fermeture', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1100, height: 800 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    const reader = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Curseur'), registerByApi(reader, 'Lou Témoin')]);
+    const { id, middle } = await watchOwnPointer(page, [{ id: randomUUID(), type: 'frame', text: 'Ouverture', x: -200, y: -120, w: 400, h: 240 }]);
+    await grantByApi(page, id, email, 'viewer');
+    await reader.goto('/?board=' + id);
+    await expect(reader.locator('#connection-status')).toContainText('En direct');
+    const cursorShown = () => reader.locator('canvas.monapp-canvas__surface[aria-hidden="true"]').evaluate(canvas => {
+      const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+      return data.some((value, index) => index % 4 === 3 && value >= 128);
+    });
+    // Tout se fait au clavier : la souris, posée sur le canevas, ne le quitte jamais.
+    const back = page.getByRole('button', { name: 'Revenir au tableau', exact: true });
+    await selectFromSearch(page, 'Ouverture', { properties: true, input: 'keyboard' });
+    const diagram = page.getByRole('button', { name: 'Ouvrir le diagramme', exact: true });
+    const activities = [
+      { open: () => diagram.press('Enter'), shown: back },
+      { open: () => page.locator('#present-board').press('Enter'), shown: page.getByRole('combobox', { name: 'Zone présentée', exact: true }) },
+    ];
+    for (const [step, { open, shown }] of activities.entries()) {
+      await page.mouse.move(middle.x + 10 * step, middle.y);
+      await expect.poll(cursorShown).toBe(true);
+      await open();
+      await expect(shown).toBeVisible();
+      await expect.poll(cursorShown, 'personne ne pointe plus le tableau').toBe(false);
+      await page.keyboard.press('Escape');
+      await expect(shown).toHaveCount(0);
+      await page.mouse.move(middle.x + 10 * step, middle.y + 20);
+      await expect.poll(cursorShown, 'le curseur revient au premier mouvement').toBe(true);
+    }
+  } finally { await context.close(); }
 });
