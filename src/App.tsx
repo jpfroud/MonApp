@@ -13255,6 +13255,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     resumeNavigation();
     window.clearTimeout(viewTimer.current);
     viewTimer.current = 0;
+    // Le diagramme n’annonce plus le pointeur : les autres verraient sinon le curseur arrêté à sa dernière place.
+    handlePresence(null);
     const current = { frameId, connection, role: board.role, draftScope: sync.draftScope, view: viewCenter.current };
     activeDiagram.current = current;
     setDiagramSession(current);
