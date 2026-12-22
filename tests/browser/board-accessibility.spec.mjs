@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const reportButton = 'Vérifier l’accessibilité';
@@ -77,17 +77,14 @@ test('a reader can check supported findings, refresh a stale report and select a
   } finally { await readerContext.close(); }
 });
 
-test('the Plan opens a keyboard-paginated report with at most 36 findings per page', async ({ page }) => {
+test('the display options open a keyboard-paginated report with at most 36 findings per page', async ({ page }) => {
   await registerByApi(page, 'Noa Vérification');
   const frames = Array.from({ length: 37 }, (_, index) => ({
     id: randomUUID(), type: 'frame', x: index % 7 * 340, y: Math.floor(index / 7) * 240, w: 320, h: 220,
   }));
   const boardId = await seedBoard(page, frames);
   await enterBoard(page, boardId);
-  const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
-  if (!await plan.isVisible()) await openBoardSearch(page);
-  const trigger = button(plan, reportButton);
-  await trigger.press('Enter');
+  await button(await showBoardOptionsGroup(page, 'Affichage', 'keyboard'), reportButton).press('Enter');
   const dialog = dialogOf(page);
   await button(dialog, 'Analyser le tableau').press('Enter');
   const results = resultsOf(dialog);
@@ -104,5 +101,5 @@ test('the Plan opens a keyboard-paginated report with at most 36 findings per pa
   await previous.press('Enter');
   await expect(results.getByRole('listitem')).toHaveCount(36);
   await button(dialog, 'Fermer').press('Enter');
-  await expect(trigger).toBeFocused();
+  await expect(button(page, 'Options du tableau')).toBeFocused();
 });

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApi, searchChoice, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const properties = page => page.getByRole('complementary', { name: 'Propriétés', exact: true });
@@ -295,8 +295,7 @@ test('expanded member colors are named consistently, keep the desktop row compac
   expect(Math.abs((await toolbar.boundingBox()).width - closedWidth)).toBeLessThan(8);
   await page.getByTestId('board-canvas').press('Control+f');
   const plan = page.getByRole('complementary', { name: 'Rechercher', exact: true });
-  await button(plan, 'Filtres').click();
-  await expect(plan.getByRole('combobox', { name: 'Couleur de remplissage', exact: true }).locator('option[value="#b7e5f4"]')).toHaveText('Glacier · 1');
+  await expect(searchChoice(plan, 'Couleur', 'Glacier')).toHaveAccessibleName('Glacier, 1 objet');
   await selectFromSearch(page, note);
   await color(page).press('Enter');
   const propertyPalette = swatches(page);
