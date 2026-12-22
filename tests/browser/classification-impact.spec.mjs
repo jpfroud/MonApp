@@ -45,9 +45,8 @@ test('publication review keeps the same draft until board and space references a
   const draft = await saveCatalog(published.version, nextCatalog);
 
   await page.goto('/');
-  await manageOrganization(page, organization.id);
-  await page.getByText(adminTitle, { exact: true }).click();
-  const admin = page.locator('details.organization-classification');
+  await manageOrganization(page, organization.id, 'Données et classification');
+  const admin = page.getByRole('region', { name: adminTitle, exact: true });
   await expect(admin.getByText('Brouillon enregistré', { exact: true })).toBeVisible();
   const review = admin.getByRole('group', { name: publishTitle, exact: true });
   const confirm = button(review, publishTitle);

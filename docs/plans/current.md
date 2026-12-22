@@ -1,4 +1,26 @@
 # Plan actif et passage de relais
+## 22 décembre 2026, 21 h 05 UTC · Préversion choisie, audit rendu, sept sessions au plus
+
+**Consignes du propriétaire ce soir.** Sept sessions en parallèle au plus, sans interrompre celles en cours ; pause propre à 95 % du quota, qu’il réinitialise lui-même. Méthode : [sessions](../engineering/cloud-sessions.md#parallélisme).
+
+**Préversion `f71e6d6` prête, remise au propriétaire** à 21 h 09 UTC, en quatre fichiers, dans la session du lot 04. Image contrôlée, sept bascules et trois retours réussis, commandes `oc` imitées : aucun vrai cluster essayé. Chromium 1 274 réussis, 0 échec ; Firefox 8 échecs, WebKit 19. GitHub refuse aux sessions de créer la page de publication (403) : le propriétaire peut la créer lui-même. Détail : [lot 04](../../specs/018-experience-mural/lots/04-preversion.md).
+
+**En cours, dix-sept sessions.** 04, 08, 09, 11, 13, 14, 15, 16, 17, 19, 20, 21, 24, 28, 33, 35 et l’intégration. Chacune va au bout de son lot, sans heure limite. Aucune nouvelle session tant qu’il en reste sept ou plus.
+
+**Audit (lot 17).** 237 écarts avec Mural, dont dix défauts à corriger d’abord : [relevé](../project/ecarts-mural.md). Lots 19 à 42 ajoutés aux [tâches](../../specs/018-experience-mural/tasks.md). Premiers à lancer quand une place se libère : 42 point 1, 30 point 1, 36, 22, 23.
+
+## 22 décembre 2026, 19 h 25 UTC · Autonomie, onze sessions en parallèle
+
+**Consigne du propriétaire.** Plus aucune question, choix recommandé pris et tracé, continuer jusqu’à terminer l’application, plusieurs sessions en parallèle. Méthode à jour : [sessions](../engineering/cloud-sessions.md#autonomie), registre : [décisions](../project/decisions.md).
+
+**En cours.** 02 et 04 (préversion), 08, 09, 11, 13, 14, 15, 16, 17 (audit des écarts) et une session d’intégration, seule abonnée à la PR nº 5. **Gel** : seuls 02 puis 04 poussent jusqu’à une CI entièrement verte sur le commit de la préversion.
+
+**CI.** Sur `80a543b` : Chromium 1 262 réussis, 2 échecs ; Firefox 1 230 réussis, 10 échecs. Causes établies par les lots 02 et 04, corrections en cours.
+
+**Sécurité.** Le propriétaire a accepté l’exception CVE-2026-146838 (`libc6`) pour cette seule préversion, jusqu’au 21 janvier 2027. Session parente : aucune langue système dans l’image de base épinglée, donc fonction touchée hors d’atteinte ; à confirmer sur l’image finale par le lot 04, qui inscrit EXC-01 dans `docs/security/controls.md`.
+
+**Ensuite.** Dégel, puis lots 18, 19 et suivants (fiches des lots 15 et 17), lot 12, arrêt pour la recette.
+
 ## 22 décembre 2026, 17 h 55 UTC · Lot 07 livré, lots 02 et 04 en cours
 
 **Lot 07 (`9fae418`).** Session parente : `private-workshop` rejoué, 10 réussis ; essai à deux comptes, le texte n’atteint pas l’autre navigateur avant la révélation. Un défaut d’affichage sur tableau vide est confié au lot 04.
