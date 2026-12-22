@@ -77,12 +77,16 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       if (!open()) return false;
       if (holdsGesture(event)) {
         first = event;
+        // Appuyer sur l’objet lui-même pendant que la lettre est tenue doit atteindre le canevas, pas ce champ.
+        latest.current.field.current?.style.setProperty('pointer-events', 'none');
         holdTimer = window.setTimeout(becomeGesture, holdDelay);
       }
       return true;
     };
     const forget = () => {
+      if (!first) return;
       first = undefined;
+      latest.current.field.current?.style.removeProperty('pointer-events');
       window.clearTimeout(holdTimer);
     };
     const becomeGesture = () => {
