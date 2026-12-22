@@ -63,7 +63,7 @@ export function ShapeControl({ shape, busy, change, choices }: {
   choices: readonly BarChoice[];
 }) {
   const press = usePressAction();
-  const apply = useWhenReady(change, { busy });
+  const apply = useWhenReady((next: ShapeKind) => { if (next !== shape) change(next); }, { busy });
   return <BarPanel id="type" label="Changer de type" panelLabel="Changer la forme" icon={<Shapes size={17} aria-hidden="true"/>} endsText
     panelClass="shape-switch">
     {close => <>
@@ -71,7 +71,7 @@ export function ShapeControl({ shape, busy, change, choices }: {
         <p>{group.label}</p>
         <div className="shape-switch__grid" role="group" aria-label={group.label} onKeyDown={navigateChoiceGrid}>
           {group.values.map(value => <button key={value} type="button" className="object-bar__button" aria-label={shapeOptions[value]} title={shapeOptions[value]}
-            aria-pressed={value === shape} {...press(() => { close(true); if (value !== shape) apply(value); })}><ShapeIcon shape={value}/></button>)}
+            aria-pressed={value === shape} {...press(() => { close(true); apply(value); })}><ShapeIcon shape={value}/></button>)}
         </div>
       </div>)}
       {choices.length > 0 && <div className="shape-switch__types" role="group" aria-label="Autres types"><ChoiceList choices={choices} done={() => close(true)}/></div>}

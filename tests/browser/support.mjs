@@ -355,3 +355,21 @@ export async function freeAreaCenter(page) {
       left, top, right: box.width - right, bottom: box.height - bottom };
   });
 }
+
+/** Réseau lent, du serveur vers la page : après `hold`, les messages du direct attendent `confirm`. À poser avant d’ouvrir la page. */
+export async function slowReceipts(page) {
+  const late = [];
+  let slow = false;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    const server = socket.connectToServer();
+    server.onMessage(wire => {
+      if (slow) late.push(() => socket.send(wire));
+      else socket.send(wire);
+    });
+  });
+  const confirm = () => late.splice(0).forEach(deliver => deliver());
+  return { hold: () => { slow = true; }, waiting: () => late.length, confirm, resume: () => { slow = false; confirm(); } };
+}
+
+/** Message qui annonce une commande de la barre abandonnée. */
+export const droppedCommand = page => page.getByText('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.', { exact: true });

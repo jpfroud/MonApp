@@ -3548,6 +3548,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [openedCells, setOpenedCells] = useState<TableCellSelection | null>(null);
   // Les cellules ouvertes appartiennent au tableau choisi, et à lui seul.
   const cellSelection = openedCells && selectedIds.length === 1 && selectedIds[0] === openedCells.id ? openedCells : null;
+  // Contenus de tableau en cours de lecture ou d’envoi : la commande suivante de la barre les attend.
+  const [tableWrites, setTableWrites] = useState(0);
   latestOpenedCells.current = cellSelection;
   const [styleClipboard, setStyleClipboard] = useState<{ style: BoardObjectStyle; scope: string; epoch: number } | null>(null);
   const [textStyleClipboard, setTextStyleClipboard] = useState<{ style: BoardRichTextStyleSample; scope: string; epoch: number } | null>(null);
@@ -10416,6 +10418,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   async function changeTable(id: string, next: (table: BoardObject, rows: TableRows, fields?: TableFieldState['fields']) => TableContentChange | string,
     refused: (message: string) => void = setNotice, attempts = 3): Promise<void> {
     const refuse = (message?: string) => refused(message || 'Le tableau n’a pas pu être modifié. Réessayez.');
+    setTableWrites(count => count + 1);
     try {
       const state = sync.tableFieldEdits && status === 'live' ? await currentTableFields(id) : undefined;
       const table = getProjectedObject(sync, id);
@@ -10446,6 +10449,8 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (!started) refuse('Attendez la synchronisation du tableau, puis réessayez.');
     } catch (cause) {
       refuse(cause instanceof Error ? cause.message : undefined);
+    } finally {
+      setTableWrites(count => count - 1);
     }
   }
 
@@ -15421,7 +15426,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
         whole={styledTextTarget({ bold: object.fontWeight === 'bold', italic: object.fontStyle === 'italic', color: object.textColor ?? '',
           apply: patch => updateObject(labelStylePatch(patch)) })}
         align={<AlignControl value={style.textAlign} change={textAlign => updateObject({ textAlign })}/>}/>
-      <TableControls table={object} selection={cellSelection} busy={sync.pendingByObject.has(object.id)} update={updateObject}
+      <TableControls table={object} selection={cellSelection} busy={tableWrites > 0 || sync.pendingByObject.has(object.id)} update={updateObject}
         change={change => {
           void changeTable(object.id, table => table.text === object.text && JSON.stringify(table.points) === JSON.stringify(object.points)
             ? change : 'Le tableau vient de changer. Réessayez.');
@@ -15681,7 +15686,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     onDrop={() => setNotice('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.')}
     label={allLocked ? selected?.type === 'sticky' ? 'Actions de la note verrouillée' : 'Commandes de la sélection'
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
-    owner={JSON.stringify([board.id, sync.draftScope, selectedIds, selected?.type, allLocked, mindMapBranchFormatting?.request])}>{barControls}</ObjectBar>;
+    owner={JSON.stringify([board.id, sync.draftScope, selectedIds, selected?.type, allLocked, mindMapBranchFormatting?.request, cellSelection])}>{barControls}</ObjectBar>;
   if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
 
   if (diagramProjection) {

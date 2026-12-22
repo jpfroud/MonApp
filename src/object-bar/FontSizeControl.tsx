@@ -46,7 +46,8 @@ export default function FontSizeControl({ id = 'font-size', label, value, shown,
   const size = value ?? shown;
   const automatic = auto && value === undefined && !mixed;
 
-  const apply = useWhenReady(change, { busy });
+  // Comparaison faite au départ de la commande : pendant une attente, la taille affichée au clic peut déjà être remplacée.
+  const apply = useWhenReady((next: number | null) => { if (next === null ? !automatic : next !== value) change(next); }, { busy });
   const advanceNow = useWhenReady((direction: 1 | -1) => {
     if (step) step(direction);
     else if (size !== undefined) {
@@ -67,9 +68,9 @@ export default function FontSizeControl({ id = 'font-size', label, value, shown,
   }
 
   const choices: BarChoice[] = [
-    ...(auto ? [{ label: autoLabel, text: 'Auto', checked: automatic, run: () => { if (!automatic) apply(null); bar.leave(); } }] : []),
+    ...(auto ? [{ label: autoLabel, text: 'Auto', checked: automatic, run: () => { apply(null); bar.leave(); } }] : []),
     ...fontSizes.filter(option => option <= maximum).map(option => ({ label: `${option}`, checked: value === option, group: 'sizes',
-      run: () => { if (value !== option) apply(option); bar.leave(); } })),
+      run: () => { apply(option); bar.leave(); } })),
   ];
 
   return <div className="object-bar__size" role="group" aria-label={`Taille du ${name}`}>
@@ -100,7 +101,7 @@ export default function FontSizeControl({ id = 'font-size', label, value, shown,
         const input = event.currentTarget;
         if (!input.value) { done(); return; }
         if (!input.reportValidity()) return;
-        if (input.valueAsNumber !== value) apply(input.valueAsNumber);
+        apply(input.valueAsNumber);
         done();
       }}/>
     <BarAction label={`Augmenter la taille du ${name}`} icon={<Plus size={15} aria-hidden="true"/>}

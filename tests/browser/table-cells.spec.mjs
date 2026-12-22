@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openAtStartView, redoReady, registerByApiWithLegacyCanvasLayout as registerByApi, undoReady } from './support.mjs';
+import { droppedCommand, openAtStartView, redoReady, registerByApiWithLegacyCanvasLayout as registerByApi, slowReceipts, undoReady } from './support.mjs';
 
 const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
 const grid = [['Nom', 'Statut', 'Responsable'], ['Accueil', 'En cours', ''], ['Paiement', '', '']];
@@ -120,6 +120,91 @@ test('la barre ajoute et retire des lignes et des colonnes, les fonds suivent', 
   await page.getByRole('button', { name: 'Lignes et colonnes' }).click();
   await page.getByRole('menuitem', { name: 'Supprimer la colonne' }).click();
   await expect.poll(async () => (await table.rows())[0]).toEqual(['Nom', 'Responsable']);
+});
+
+test.describe('pendant une réponse lente', () => {
+  const bar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+  const command = (page, name) => bar(page).getByRole('button', { name, exact: true });
+  async function paint(page, control, color, scope) {
+    await command(page, control).click();
+    if (scope) await bar(page).getByRole('radio', { name: scope, exact: true }).click();
+    const palette = bar(page).getByRole('group', { name: 'Palette', exact: true });
+    await palette.getByRole('button', { name: `Appliquer la couleur ${color}`, exact: true }).click();
+    await expect(palette).toHaveCount(0);
+  }
+  async function structure(page, name) {
+    await command(page, 'Lignes et colonnes').click();
+    await bar(page).getByRole('menuitem', { name, exact: true }).click();
+  }
+  /** Un premier réglage part, sa réponse reste retenue : les suivants attendent. */
+  async function busy(page, receipts, table) {
+    receipts.hold();
+    await paint(page, 'Couleur des bordures', 'Menthe');
+    await expect.poll(async () => (await table.read()).stroke).toBe('#bde9e1');
+  }
+
+  test('une commande retenue ne passe jamais à la cellule choisie ensuite', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const table = await start(page);
+    await page.mouse.click(...await table.at(1, 0));
+    await expect(field(page)).toHaveAccessibleName('Cellule A2');
+    await busy(page, receipts, table);
+    await structure(page, 'Supprimer la ligne');
+    await expect(bar(page)).toHaveAttribute('aria-busy', 'true');
+    await expect(droppedCommand(page)).toHaveCount(0);
+    await page.mouse.click(...await table.at(2, 0));
+    await expect(field(page)).toHaveAccessibleName('Cellule A3');
+    await expect(droppedCommand(page)).toBeVisible();
+    receipts.resume();
+    // La commande suivante part seule : aucune ligne n’a disparu avant elle.
+    await structure(page, 'Insérer une ligne au-dessous');
+    await expect.poll(table.rows).toEqual([...grid, ['', '', '']]);
+  });
+
+  test('deux lignes demandées de suite sont ajoutées toutes les deux', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const table = await start(page);
+    await page.mouse.click(...await table.at(1, 0, [-78, 0]));
+    await expect(command(page, 'Couleur des bordures')).toBeVisible();
+    await expect(field(page)).toHaveCount(0);
+    await busy(page, receipts, table);
+    await structure(page, 'Ajouter une ligne');
+    await structure(page, 'Ajouter une ligne');
+    await expect(bar(page)).toHaveAttribute('aria-busy', 'true');
+    receipts.resume();
+    await expect.poll(table.rows).toEqual([...grid, ['', '', ''], ['', '', '']]);
+    await expect(bar(page)).not.toHaveAttribute('aria-busy');
+    await expect(droppedCommand(page)).toHaveCount(0);
+  });
+
+  test('une ligne insérée referme la cellule : la seconde demande est annoncée, pas oubliée', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const table = await start(page);
+    await page.mouse.click(...await table.at(1, 0));
+    await expect(field(page)).toHaveAccessibleName('Cellule A2');
+    await busy(page, receipts, table);
+    await structure(page, 'Insérer une ligne au-dessous');
+    await structure(page, 'Insérer une ligne au-dessous');
+    receipts.resume();
+    await expect(droppedCommand(page)).toBeVisible();
+    await expect.poll(table.rows).toEqual([grid[0], grid[1], ['', '', ''], grid[2]]);
+    await structure(page, 'Ajouter une ligne');
+    await expect.poll(table.rows).toEqual([grid[0], grid[1], ['', '', ''], grid[2], ['', '', '']]);
+  });
+
+  test('un fond retenu garde la portée choisie avec lui', async ({ page }) => {
+    const receipts = await slowReceipts(page);
+    const table = await start(page);
+    await page.mouse.click(...await table.at(1, 0));
+    await expect(field(page)).toHaveAccessibleName('Cellule A2');
+    await busy(page, receipts, table);
+    await paint(page, 'Couleur de fond', 'Menthe', 'Ligne');
+    await paint(page, 'Couleur de fond', 'Bleu', 'Cellules');
+    receipts.resume();
+    const fills = async () => Object.fromEntries(((await table.read()).points ?? []).map(({ x, y }) => [Math.floor(x / 256), y.toString(16)]));
+    await expect.poll(fills).toEqual({ 100: 'cbdcfa', 101: 'bde9e1', 102: 'bde9e1' });
+    await expect(droppedCommand(page)).toHaveCount(0);
+  });
 });
 
 /** Colonnes texte, date et texte : une date invalide est refusée. */

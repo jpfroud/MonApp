@@ -17,6 +17,8 @@ type Bar = {
   /** Rend la main au texte en cours de saisie, sinon au canevas. */
   leave: () => void;
   hold: (command: HeldCommand) => void;
+  /** Annonce une commande retenue que le dernier état ne permet plus. */
+  drop: () => void;
 };
 
 const BarContext = createContext<Bar | null>(null);
@@ -107,10 +109,11 @@ export default function ObjectBar({ label, description, owner, request, focusCan
   const show = useCallback((id: string, keyboard: boolean) => setPanel({ owner, id, keyboard }), [owner]);
   const [held, setHeld] = useState<readonly HeldCommand[]>([]);
   const hold = useCallback((command: HeldCommand) => setHeld(commands => [...commands, command]), []);
-  const context = useMemo<Bar>(() => ({ owner, open, host, show, close, leave, hold }), [owner, open, host, show, close, leave, hold]);
-
   const waiting = useRef({ held, onDrop });
   waiting.current = { held, onDrop };
+  const drop = useCallback(() => waiting.current.onDrop?.(), []);
+  const context = useMemo<Bar>(() => ({ owner, open, host, show, close, leave, hold, drop }), [owner, open, host, show, close, leave, hold, drop]);
+
   const release = (commands: readonly HeldCommand[]) => {
     const others = (current: readonly HeldCommand[]) => current.filter(command => !commands.includes(command));
     waiting.current.held = others(waiting.current.held);
@@ -123,7 +126,7 @@ export default function ObjectBar({ label, description, owner, request, focusCan
     const lost = held.filter(command => command.owner !== owner);
     if (lost.length) {
       release(lost);
-      if (lost.some(command => !command.view)) waiting.current.onDrop?.();
+      if (lost.some(command => !command.view)) drop();
     } else if (next.ready(Boolean(unsettled?.()))) {
       release([next]);
       next.run();
@@ -132,11 +135,11 @@ export default function ObjectBar({ label, description, owner, request, focusCan
   useEffect(() => {
     if (!next) return;
     // Connexion coupée, ou texte refusé qui garde son brouillon ouvert.
-    const timer = window.setTimeout(() => { setHeld([]); waiting.current.onDrop?.(); }, 8000);
+    const timer = window.setTimeout(() => { setHeld([]); drop(); }, 8000);
     return () => window.clearTimeout(timer);
-  }, [next]);
+  }, [next, drop]);
   // La barre disparaît avec la sélection.
-  useEffect(() => () => { if (waiting.current.held.some(command => !command.view)) waiting.current.onDrop?.(); }, []);
+  useEffect(() => () => { if (waiting.current.held.some(command => !command.view)) drop(); }, [drop]);
 
   useLayoutEffect(() => {
     if (panel && !open) setPanel(undefined);
@@ -481,7 +484,11 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
   const expanded = bar.open?.id === id && !disabled;
   const show = useWhenReady((keyboard: boolean) => bar.show(id, keyboard), { disabled, endsText, view: true });
   const done = () => bar.close(true);
-  const choose = useWhenReady((name: string) => choices.find(choice => choice.label === name && !choice.disabled)?.run(), { busy, disabled });
+  const choose = useWhenReady((name: string) => {
+    const choice = choices.find(({ label: named, disabled: refused }) => named === name && !refused);
+    if (choice) choice.run();
+    else bar.drop();
+  }, { busy, disabled });
   return <>
     <button ref={trigger} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''}${chevron ? ' object-bar__button--menu' : ''} ${className}`.trimEnd()}
       aria-label={label} aria-haspopup="menu" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} aria-pressed={pressed}

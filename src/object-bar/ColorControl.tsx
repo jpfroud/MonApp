@@ -21,27 +21,30 @@ function ColorIcon({ kind, value }: { kind: Kind; value: string | null }) {
 }
 
 /** Couleur d’un fond, d’un contour ou d’un texte : la pastille du bouton montre la valeur actuelle. */
-export default function ColorControl({ id, label, kind, value, transparent, automatic, busy, disabled, description, choose, children }: {
+export default function ColorControl<Aim = undefined>({ id, label, kind, value, aim, transparent, automatic, busy, disabled, description, choose, children }: {
   id: string;
   label: string;
   kind: Kind;
   /** Couleur actuelle ; null si plusieurs, vide si aucune. */
   value: string | null;
+  /** Portée du choix, prise au clic : la commande peut partir après un changement de portée. */
+  aim?: Aim;
   transparent?: boolean;
   automatic?: { label: string; active: boolean; choose: () => void };
   busy?: boolean;
   disabled?: boolean;
   description?: string;
-  choose: (value: string) => void;
+  choose: (value: string, aim?: Aim) => void;
   children?: ReactNode;
 }) {
-  const apply = useWhenReady(choose, { busy, disabled });
+  // Comparaison faite au départ de la commande : pendant une attente, la couleur affichée au clic peut déjà être remplacée.
+  const apply = useWhenReady((next: string, chosen?: Aim) => { if (next !== value || chosen !== aim) choose(next, chosen); }, { busy, disabled });
   return <BarPanel id={id} label={label} icon={<ColorIcon kind={kind} value={value}/>} disabled={disabled} description={description ?? describe(value)}>
     {close => <>
       <ColorPanel value={value === '' && transparent ? transparentColor : value} transparent={transparent} automatic={automatic && { ...automatic, choose: () => { close(true); automatic.choose(); } }}
         choose={next => {
           close(true);
-          if (next !== value) apply(next);
+          apply(next, aim);
         }}/>
       {children}
     </>}
