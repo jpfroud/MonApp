@@ -20,7 +20,7 @@ import { stickyTagBadge, stickyTagBadgeStyle } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
 import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch.ts';
-import { parseTableText } from './table';
+import { layoutTable } from './table-style';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
@@ -226,22 +226,20 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
 }
 
 function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: number) {
-  const rows = parseTableText(object.text);
-  const columns = rows[0].length;
-  const { x, y, w, h } = object;
-  const cellW = w / columns;
-  const cellH = h / rows.length;
-  const lines: Point[][] = [];
-  for (let column = 1; column < columns; column++) lines.push([{ x: x + column * cellW, y }, { x: x + column * cellW, y: y + h }]);
-  for (let row = 1; row < rows.length; row++) lines.push([{ x, y: y + row * cellH }, { x: x + w, y: y + row * cellH }]);
-  const padding = Math.min(8, cellH * 0.17, cellW * 0.1);
-  const size = Math.min(object.fontSize ?? 15, cellH - padding * 2);
+  const layout = layoutTable(object, { x: object.x, y: object.y, width: object.w, height: object.h });
+  const size = layout.maxFont;
   const color = paint(object.textColor, ink);
-  const cells = rows.map((row, i) => row.map((text, j) => label(scene, object, text, {
-    x: x + j * cellW + padding, y: y + i * cellH + padding, w: cellW - padding * 2, h: cellH - padding * 2,
-  }, { size, weight: object.fontWeight === 'bold' ? 700 : i === 0 ? 675 : 500, color, leading: size * 1.35 })).join('')).join('');
-  const grid = lines.length ? `<path d="${pathData(lines)}" fill="none" stroke="${stroke}" stroke-width="${n(strokeWidth || 1)}"/>` : '';
-  return grid + cells;
+  const fills = layout.cells.flatMap(({ x, y, width, height, fill }) => fill
+    ? [`<rect x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" fill="${paint(fill, 'none')}"/>`] : []).join('');
+  const cells = layout.cells.map(cell => {
+    const { x, y, width, height } = layout.inner(cell);
+    return label(scene, object, cell.text, { x, y, w: width, h: height },
+      { size, weight: object.fontWeight === 'bold' ? 700 : cell.row === 0 ? 675 : 500, color, leading: size * 1.35 });
+  }).join('');
+  const line = `fill="none" stroke="${stroke}" stroke-width="${n(strokeWidth || 1)}"`;
+  const grid = layout.lines.length && object.strokeWidth !== 0 ? `<path d="${pathData(layout.lines)}" ${line}/>` : '';
+  const outline = fills && object.strokeWidth !== 0 ? `<rect ${rect(object, 10)} ${line}/>` : '';
+  return (fills && `<g clip-path="${scene.clip(object, 10)}">${fills}</g>`) + outline + grid + cells;
 }
 
 function codeBlock(scene: Scene, object: BoardObject) {

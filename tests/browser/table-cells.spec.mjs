@@ -1,0 +1,136 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+
+const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
+const grid = [['Nom', 'Statut', 'Responsable'], ['Accueil', 'En cours', ''], ['Paiement', '', '']];
+
+async function start(page, fields = {}) {
+  await registerByApi(page, 'Camille');
+  const object = { id: randomUUID(), type: 'table', x: -240, y: -90, w: 480, h: 180, text: text(grid), ...fields };
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Tableaux', objects: [object] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  expect((await page.request.put(`/api/boards/${board.id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await page.waitForTimeout(500);
+  const read = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).objects.find(entry => entry.type === 'table');
+  return {
+    id: object.id, read,
+    rows: async () => JSON.parse((await read()).text.split('\n').slice(1).join('\n')),
+    at: async (row, column, offset = [20, 0]) => {
+      const box = await page.getByTestId('board-canvas').boundingBox();
+      return [box.x + box.width / 2 - 240 + 160 * column + 80 + offset[0], box.y + box.height / 2 - 90 + 60 * row + 30 + offset[1]];
+    },
+  };
+}
+
+const field = page => page.getByTestId('table-cell-editor');
+
+test('un clic écrit dans la cellule, Tab et les flèches passent à la suivante', async ({ page }) => {
+  const table = await start(page);
+  await page.mouse.click(...await table.at(1, 1));
+  await expect(field(page)).toBeFocused();
+  await expect(field(page)).toHaveAccessibleName('Cellule B2');
+  await page.keyboard.type(' depuis lundi');
+  await page.keyboard.press('Tab');
+  await expect(field(page)).toHaveAccessibleName('Cellule C2');
+  await page.keyboard.type('Zoé');
+  await page.keyboard.press('ArrowDown');
+  await expect(field(page)).toHaveAccessibleName('Cellule C3');
+  await page.keyboard.type('Malik');
+  await page.keyboard.press('Escape');
+  await expect(field(page)).toHaveCount(0);
+  await expect.poll(table.rows).toEqual([grid[0], ['Accueil', 'En cours depuis lundi', 'Zoé'], ['Paiement', '', 'Malik']]);
+  // Échap rend la main au tableau : Ctrl+Z annule la dernière cellule écrite.
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await table.rows())[2][2]).toBe('');
+  await page.keyboard.press('Control+y');
+  await expect.poll(async () => (await table.rows())[2][2]).toBe('Malik');
+  // Suppr dans une cellule n’efface jamais le tableau.
+  await page.mouse.click(...await table.at(2, 0));
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Delete');
+  await page.mouse.click(...await table.at(0, 0, [-10, -400 + 170]));
+  await expect.poll(async () => (await table.rows())[2][0]).toBe('');
+});
+
+test('le bord choisit le tableau, et un glisser depuis une cellule le déplace', async ({ page }) => {
+  const table = await start(page);
+  await page.mouse.click(...await table.at(1, 0, [-78, 0]));
+  await expect(page.getByRole('button', { name: 'Couleur des bordures' })).toBeVisible();
+  await expect(field(page)).toHaveCount(0);
+  await page.mouse.move(...await table.at(1, 1));
+  await page.mouse.down();
+  await page.mouse.move(...await table.at(1, 1, [20, 100]), { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => (await table.read()).y).toBe(10);
+  await expect(field(page)).toHaveCount(0);
+});
+
+test('Maj étend le choix : fond, fusion, défusion et retour en arrière', async ({ page }) => {
+  const table = await start(page);
+  await page.mouse.click(...await table.at(1, 0));
+  await page.keyboard.down('Shift');
+  await page.mouse.click(...await table.at(1, 1));
+  await page.keyboard.up('Shift');
+  await page.getByRole('button', { name: 'Fusionner les cellules' }).click();
+  await expect.poll(async () => (await table.rows())[1]).toEqual(['Accueil\nEn cours', '', '']);
+  await expect.poll(async () => (await table.read()).points).toEqual([{ x: 100, y: -102 }]);
+  await page.getByRole('button', { name: 'Couleur de fond' }).click();
+  await page.getByRole('radio', { name: 'Ligne' }).click();
+  await page.getByRole('button', { name: 'Appliquer la couleur Jaune', exact: true }).click();
+  await expect.poll(async () => (await table.read()).points.length).toBe(4);
+  await page.getByRole('button', { name: 'Défusionner les cellules' }).click();
+  await expect.poll(async () => (await table.read()).points.filter(point => point.y < 0).length).toBe(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await table.read()).points.filter(point => point.y < 0).length).toBe(1);
+});
+
+test('la barre ajoute et retire des lignes et des colonnes, les fonds suivent', async ({ page }) => {
+  // Le fond rouge de A3 doit rester avec « Paiement ».
+  const table = await start(page, { points: [{ x: 200 * 256 + 255, y: 0xff0000 }] });
+  await page.mouse.click(...await table.at(1, 0));
+  await page.getByRole('button', { name: 'Lignes et colonnes' }).click();
+  await page.getByRole('menuitem', { name: 'Insérer une ligne au-dessous' }).click();
+  await expect.poll(async () => (await table.rows()).map(row => row[0])).toEqual(['Nom', 'Accueil', '', 'Paiement']);
+  await expect.poll(async () => (await table.read()).points).toEqual([{ x: 300 * 256 + 255, y: 0xff0000 }]);
+  await page.mouse.click(...await table.at(0, 1, [20, -10]));
+  await page.getByRole('button', { name: 'Lignes et colonnes' }).click();
+  await page.getByRole('menuitem', { name: 'Supprimer la colonne' }).click();
+  await expect.poll(async () => (await table.rows())[0]).toEqual(['Nom', 'Responsable']);
+});
+
+test('une colonne de dates garde sa règle pendant la saisie en place', async ({ page }) => {
+  const table = await start(page, { text: text([['Nom', 'Échéance', 'Note'], ['Accueil', '2026-12-24', ''], ['Paiement', '', '']]) });
+  await page.evaluate(async id => {
+    const board = new URL(location.href).searchParams.get('board');
+    const state = await (await fetch(`/api/boards/${board}/table-fields/${id}`)).json();
+    const { objects } = await (await fetch(`/api/boards/${board}`)).json();
+    const { text } = objects.find(object => object.id === id);
+    const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/api/boards/${board}/live`);
+    await new Promise((resolve, reject) => {
+      socket.addEventListener('message', ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.type === 'snapshot') socket.send(JSON.stringify({ type: 'op', draftScope: message.draftScope, op: { id: crypto.randomUUID(), kind: 'update', objectId: id,
+          patch: { text, tableFields: ['text', 'date', 'text'].map(kind => ({ id: crypto.randomUUID(), kind })) }, expectedText: text, expectedTableFields: state } }));
+        else if (message.type === 'error') reject(new Error(message.code));
+        else if (message.type === 'op' || message.type === 'ops') resolve();
+      });
+    });
+    socket.close();
+  }, table.id);
+  await page.mouse.click(...await table.at(2, 1));
+  await page.keyboard.type('bientôt');
+  await page.keyboard.press('Tab');
+  await expect(page.getByText(/date/iu).filter({ visible: true }).first()).toBeVisible();
+  await page.keyboard.type('à confirmer');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows())[2]).toEqual(['Paiement', '', 'à confirmer']);
+  await page.mouse.click(...await table.at(2, 1));
+  await page.keyboard.type('2027-01-08');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows())[2]).toEqual(['Paiement', '2027-01-08', 'à confirmer']);
+});

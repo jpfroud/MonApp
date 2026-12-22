@@ -65,7 +65,9 @@ import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRich
 import { centersShapeLabel, shapeLabelArea, shapeVertices } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
-import { parseTableText, type TableRows } from './table';
+import { layoutTable, type TableCell } from './table-style';
+import TableCellLayer from './table-cells/TableCellLayer';
+import type { TableCellsControl, TableCellSelection } from './table-cells/table-cells-model';
 import { blankBoardChart, encodeBoardChart } from '../server/board-chart.mjs';
 import { blankBoardDocument, encodeBoardDocument } from '../server/board-document.mjs';
 import type { VisitorBasicShapeType, VisitorConnectorAnchor, VisitorConnectorStyleTarget } from './visitor-board-api';
@@ -141,7 +143,6 @@ const reactionEmoji = new Map(reactionChoices.map(({ kind, emoji }) => [kind, em
 const OVERVIEW_TILE_SIZE = 1024;
 const OVERVIEW_TILE_PIXELS = 256;
 const gridPatterns = new WeakMap<CanvasRenderingContext2D, { style: GridStyle; color: string; pattern: CanvasPattern }>();
-const tableLayouts = new WeakMap<BoardObject, TableRows>();
 const strokeExtents = new WeakMap<BoardObject, Box>();
 const noPeers: readonly Presence[] = [];
 
@@ -698,55 +699,73 @@ function syncedTableFormats(copy: SyncedCopyContent | undefined, scope: string):
   return { scope, formats };
 }
 
-function tableCellLayout(object: BoardObject, box: Box) {
-  let rows = tableLayouts.get(object);
-  if (!rows) {
-    rows = parseTableText(object.text);
-    tableLayouts.set(object, rows);
-  }
-  const columns = rows[0].length;
-  const cellWidth = box.width / columns;
-  const cellHeight = box.height / rows.length;
-  const padding = Math.min(8, cellHeight * 0.17, cellWidth * 0.1);
-  const maxFont = Math.min(object.fontSize ?? 15, cellHeight - padding * 2);
-  function cellBox(row: number, column: number) {
-    return { x: box.x + cellWidth * column + padding, y: box.y + cellHeight * row + padding,
-      width: cellWidth - padding * 2, height: cellHeight - padding * 2 };
-  }
-  return { rows, columns, cellWidth, cellHeight, maxFont, cellBox };
-}
-
 function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats) {
-  const { rows, columns, cellWidth, cellHeight, maxFont, cellBox } = tableCellLayout(object, box);
-  context.beginPath();
-  for (let column = 1; column < columns; column += 1) {
-    const x = box.x + cellWidth * column;
-    context.moveTo(x, box.y);
-    context.lineTo(x, box.y + box.height);
+  const { cells, lines, inner, maxFont } = layoutTable(object, box);
+  if (cells.some(cell => cell.fill)) {
+    context.save();
+    roundedRect(context, box, 10);
+    context.clip();
+    for (const cell of cells) {
+      if (!cell.fill) continue;
+      context.fillStyle = cell.fill;
+      context.fillRect(cell.x, cell.y, cell.width, cell.height);
+    }
+    context.restore();
+    if (object.strokeWidth !== 0) {
+      roundedRect(context, box, 10);
+      context.stroke();
+    }
   }
-  for (let row = 1; row < rows.length; row += 1) {
-    const y = box.y + cellHeight * row;
-    context.moveTo(box.x, y);
-    context.lineTo(box.x + box.width, y);
+  if (object.strokeWidth !== 0) {
+    context.beginPath();
+    for (const [start, end] of lines) {
+      context.moveTo(start.x, start.y);
+      context.lineTo(end.x, end.y);
+    }
+    context.stroke();
   }
-  context.stroke();
   if (maxFont * zoom < 7) return;
   context.fillStyle = object.textColor ?? INK;
-  rows.forEach((row, rowIndex) => {
-    const weight = object.fontWeight === 'bold' ? 700 : rowIndex === 0 ? 675 : 500;
+  for (const cell of cells) {
+    const { row, column, text } = cell;
+    const weight = object.fontWeight === 'bold' ? 700 : row === 0 ? 675 : 500;
     context.font = `${object.fontStyle ?? 'normal'} ${weight} ${maxFont}px ${BOARD_FONT}`;
-    row.forEach((text, column) => {
-      const labelBox = cellBox(rowIndex, column);
-      if (richCells) {
-        const address = `${rowIndex}:${column}`;
-        const format = richCells.formats.get(address);
-        if (format && drawRichCanvasText(context, {
-          ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: maxFont,
-        }, text, format, labelBox, object.textColor ?? INK, zoom)) return;
-      }
-      drawWrappedText(context, text, labelBox, maxFont, maxFont * 1.35, object.textAlign);
-    });
-  });
+    const labelBox = inner(cell);
+    if (richCells) {
+      const address = `${row}:${column}`;
+      const format = richCells.formats.get(address);
+      if (format && drawRichCanvasText(context, {
+        ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: maxFont,
+      }, text, format, labelBox, object.textColor ?? INK, zoom)) continue;
+    }
+    drawWrappedText(context, text, labelBox, maxFont, maxFont * 1.35, object.textAlign);
+  }
+}
+
+// Le bord d’un tableau le choisit ; l’intérieur d’une cellule permet d’y écrire.
+const tableEdgeReach = 6;
+function tableCellAt(object: BoardObject, point: Vector, zoom: number): TableCell | undefined {
+  const box = bounds(object);
+  const local = rotateShapePoint(object, point, true);
+  const edge = Math.min(tableEdgeReach / zoom, box.width / 4, box.height / 4);
+  if (!contains({ x: box.x + edge, y: box.y + edge, width: box.width - edge * 2, height: box.height - edge * 2 }, local)) return;
+  const { cells, maxFont } = layoutTable(object, box);
+  // Trop petit pour être lu, le tableau se choisit seulement.
+  const cell = maxFont * zoom < 7 ? undefined : cells.find(entry => contains(entry, local));
+  return cell && { row: cell.row, column: cell.column };
+}
+
+const editedTables = new WeakMap<BoardObject, { address: string; table: BoardObject }>();
+function withoutCellText(object: BoardObject, { row, column }: TableCell) {
+  const address = `${row}:${column}`;
+  const known = editedTables.get(object);
+  if (known?.address === address) return known.table;
+  const { rows } = layoutTable(object, bounds(object));
+  if (!rows[row]?.[column]) return object;
+  const next = rows.map((cells, index) => index === row ? cells.map((text, position) => position === column ? '' : text) : cells);
+  const table = { ...object, text: `monapp-table/1\n${JSON.stringify(next)}` };
+  editedTables.set(object, { address, table });
+  return table;
 }
 
 function linkedTableCellLinkAt(object: BoardObject, point: Vector, zoom: number, formats: TableCellTextFormats, frame?: number): LinkedCellLink | undefined {
@@ -754,15 +773,16 @@ function linkedTableCellLinkAt(object: BoardObject, point: Vector, zoom: number,
   const box = bounds(object);
   const local = rotateShapePoint(object, point, true);
   if (!contains(box, local)) return;
-  const { rows, cellWidth, cellHeight, maxFont, cellBox } = tableCellLayout(object, box);
+  const { cells, maxFont, inner } = layoutTable(object, box);
   if (maxFont * zoom < 7) return;
-  const row = Math.floor((local.y - box.y) / cellHeight), column = Math.floor((local.x - box.x) / cellWidth);
-  const text = rows[row]?.[column];
+  const cell = cells.find(entry => contains(entry, local));
+  if (!cell) return;
+  const { row, column, text } = cell;
   const address = `${row}:${column}`;
   const format = formats.formats.get(address);
-  if (typeof text !== 'string' || !format) return;
+  if (!format) return;
   const child = { ...object, id: `${formats.scope}:${object.id}:${address}`, type: 'text' as const, fontSize: maxFont };
-  const hit = readRichCanvasTextLinkRegions(child, text, format, cellBox(row, column), object.textColor ?? INK, zoom)
+  const hit = readRichCanvasTextLinkRegions(child, text, format, inner(cell), object.textColor ?? INK, zoom)
     .find(link => contains(link.box, local));
   if (hit) return { start: hit.start, end: hit.end, href: hit.href, label: hit.label, row, column, ...(frame !== undefined && { frame }) };
 }
@@ -2117,6 +2137,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!element) selectionToolbarBounds.current = undefined;
   }, []);
   const minimap = useRef<MinimapHandle>(null);
+  const tableLayer = useRef<HTMLDivElement>(null);
   const editor = useRef<HTMLTextAreaElement>(null);
   const richToolbar = useRef<HTMLDivElement>(null);
   const caretLayer = useRef<HTMLDivElement>(null);
@@ -2389,8 +2410,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (!objectIsVisible(placed, view, objects, camera.zoom)) continue;
         const draft = sketch?.note === placed ? sketch : undefined;
         const pencil = draft?.gesture && 'pencil' in draft.gesture ? draft.gesture.pencil : undefined;
+        const writing = placed.type === 'table' ? tableWriting(placed) : undefined;
         const object = draft ? { ...placed, stickySketch: pencil?.length ? [...draft.strokes, pencil] : draft.strokes }
-          : presentedObject(placed, syncedCopies);
+          : writing ? withoutCellText(placed, writing.anchor) : presentedObject(placed, syncedCopies);
         const reactionNote = reactionCandidates && reactionCandidates.length < maximumReactionNotesInView && placed.type === 'sticky'
           && placed.opacity !== 0 && placed.w * camera.zoom >= 56 && !linkedCopyIds?.has(placed.id);
         if (reactionNote) reactionCandidates.push(placed.id);
@@ -2674,6 +2696,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       context.lineWidth = 1;
       context.fillRect(box.x, box.y, box.width, box.height);
       context.strokeRect(box.x, box.y, box.width, box.height);
+    }
+    const written = tableLayer.current && current.current.tableCells?.selection;
+    const table = written && objects.get(written.id);
+    if (tableLayer.current && table) {
+      const { x, y } = toScreen(table, camera);
+      const angle = shapeRotationDegrees(table);
+      const { style } = tableLayer.current;
+      style.setProperty('--table-zoom', String(camera.zoom));
+      style.transform = `translate(${x}px, ${y}px) scale(${camera.zoom})${angle
+        ? ` translate(${table.w / 2}px, ${table.h / 2}px) rotate(${angle}deg) translate(${-table.w / 2}px, ${-table.h / 2}px)` : ''}`;
     }
     if (editor.current && editing.current) {
       const original = editing.current.object;
@@ -5094,7 +5126,36 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       ...(basicShape(object.type) && { objectType: object.type, connectionEpoch: permissions?.basicShapesEpoch }) };
   }
 
+  /** Tableau où une seule cellule est ouverte à la saisie : son texte est alors affiché par le champ. */
+  function tableWriting(object: BoardObject): TableCellSelection | undefined {
+    const selection = current.current.tableCells?.selection;
+    if (selection?.id !== object.id || !tableLayer.current) return;
+    return selection.anchor.row === selection.focus.row && selection.anchor.column === selection.focus.column ? selection : undefined;
+  }
+
+  function canWriteCells(object: BoardObject | undefined): object is BoardObject {
+    const { tableCells, canEdit, tool, linkedCopyIds } = current.current;
+    return Boolean(tableCells && canEdit && tool === 'select' && object?.type === 'table' && !object.locked && !linkedCopyIds?.has(object.id));
+  }
+
+  function overOpenableCell(screen: Vector) {
+    const { selectedIds } = current.current;
+    const object = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
+    return canWriteCells(object) && Boolean(tableCellAt(object, toWorld(screen, viewport.current), viewport.current.zoom));
+  }
+
+  function openTableCell(object: BoardObject, cell: TableCell, extend = false) {
+    const { tableCells } = current.current;
+    const { selection } = tableCells!;
+    tableCells!.change(extend && selection?.id === object.id ? { id: object.id, anchor: selection.anchor, focus: cell }
+      : { id: object.id, anchor: cell, focus: cell });
+  }
+
   function beginEditing(object: BoardObject) {
+    if (object.type === 'table') {
+      if (canWriteCells(object)) openTableCell(object, { row: 0, column: 0 });
+      return;
+    }
     if (editing.current?.rich) {
       if (editing.current.object.id === object.id) editor.current?.focus({ preventScroll: true });
       return;
@@ -5902,7 +5963,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       : hover && !target && turning ? rotationCursor(rotationCornerAt(turning, viewport.current, hover.screen) ?? 135)
       : hover && lineEndAt(hover.screen) ? 'grab'
       : target && target.textRevision !== undefined && current.current.textResizeBusy ? 'wait'
-      : target ? resizeTargetCursor(target) : hover && stickyReactionAt(hover.screen) ? 'pointer' : toolCursor(current.current);
+      : target ? resizeTargetCursor(target) : hover && stickyReactionAt(hover.screen) ? 'pointer'
+      : hover && overOpenableCell(hover.screen) ? 'text' : toolCursor(current.current);
     if (canvas.style.cursor !== cursor) canvas.style.cursor = cursor;
   }
 
@@ -6543,6 +6605,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const extend = !event.altKey && (event.ctrlKey || event.metaKey);
     if (target) {
       const lockMoveAxis = !touching && !current.current.notePermissions && !isGridArea(target) && !gridAreaParent(target);
+      const rangeStart = current.current.tableCells?.selection;
+      if (event.shiftKey && event.button === 0 && rangeStart?.id === target.id && canWriteCells(target)) {
+        const cell = tableCellAt(target, start, viewport.current.zoom);
+        if (cell) {
+          openTableCell(target, cell, true);
+          event.preventDefault();
+          return;
+        }
+      }
       const clickedIds = selectTarget(target, selectedIds, event.shiftKey || extend);
       // A modifier click toggles membership. A drag moves only the grabbed object or the existing selection.
       const deferToggle = !touching && canEdit && canMove(target)
@@ -7018,11 +7089,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (Math.hypot(dx, dy) * viewport.current.zoom <= 3) {
         if (action.background) backgroundClick.current = true;
         if (action.toolbar && !action.toolbar.moved) current.current.selectionToolbarMove?.place?.();
-        if (action.clickSelection && distance(action.start, action.pointer ?? action.start) * viewport.current.zoom <= 3) {
-          onSelection(action.clickSelection);
-        }
+        const still = distance(action.start, action.pointer ?? action.start) * viewport.current.zoom <= 3;
+        const table = still && !action.toolbar && action.ids.length === 1 && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey
+          ? objectsById.current.get(action.ids[0]) : undefined;
+        const cell = canWriteCells(table) ? tableCellAt(table, action.start, viewport.current.zoom) : undefined;
+        if (cell) openTableCell(table!, cell);
+        else if (current.current.tableCells?.selection) current.current.tableCells.change(null);
+        if (cell) return;
+        if (action.clickSelection && still) onSelection(action.clickSelection);
         return;
       }
+      if (current.current.tableCells?.selection) current.current.tableCells.change(null);
       const autoParent = !event.ctrlKey && !event.metaKey;
       if (action.gridDrag && finishGridDrag(action.gridDrag, dx, dy, !autoParent)) {
         current.current.onMoveFinished?.();
@@ -7571,6 +7648,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   };
   const richTextReadOnly = Boolean(edit?.rich && (edit.rich.session.textReadOnly || activeRichPermission === false));
   const objectBar = Boolean(props.selectionToolbar && props.selectionToolbarEditsText);
+  const cellTable = props.tableCells?.selection && props.canEdit
+    ? props.objects.find(object => object.id === props.tableCells!.selection!.id && object.type === 'table' && !object.locked) : undefined;
+  const cellSelection = props.tableCells?.selection;
+  useLayoutEffect(() => { requestDraw(); }, [cellSelection, Boolean(cellTable)]);
   const barEditsText = Boolean(edit && objectBar && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id);
   const baseMarks = { bold: editedObject?.fontWeight === 'bold', italic: editedObject?.fontStyle === 'italic' };
   const textInk = editedObject && !props.notePermissions && !richTextReadOnly
@@ -7713,6 +7794,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           const object = hitTest(point);
           if (object) {
             if (object.groupId) onSelection([object.id]);
+            if (object.type === 'table') {
+              // Le premier clic a déjà ouvert la cellule, sauf dans un groupe.
+              const cell = canWriteCells(object) && current.current.tableCells?.selection?.id !== object.id
+                ? tableCellAt(object, point, viewport.current.zoom) : undefined;
+              if (cell) openTableCell(object, cell);
+              return;
+            }
             beginEditing(object);
             return;
           }
@@ -7832,6 +7920,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',
       }}/>}
       {props.showMinimap && (props.navigationFrame || props.cameraCommand?.action !== 'focus') && <Minimap ref={minimap} objects={props.objects} onNavigate={navigateMinimap}/>}
+      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
+        leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {edit && <>
         {isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un nœud frère ou valide le nœud racine. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
         {stickySequence && <span className="sr-only" id="sticky-editor-keys">En fin de note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab change le niveau. Maj et Tab permettent de sortir du champ.</span>}
