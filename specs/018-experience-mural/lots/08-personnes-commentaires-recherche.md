@@ -33,6 +33,7 @@
 - Un commentaire se pose sur un objet ou à un point libre. Le point tient dans `comments.object_id`, sous la forme `canvas-point_<x>_<y>` ; aucun changement de schéma. L’API l’expose en `position` et laisse `objectId` vide. L’image `856a63a` montre ce commentaire dans son volet, sans place, et sait y répondre. Négocié par `commentPlaces`.
 - Déplacer un fil : son auteur ou un éditeur, avec la version attendue ; les réponses suivent.
 - Bulle sur le canevas avec les initiales ; un clic ouvre le fil sur place, avec réponse, coche et ⋮.
+- Mode commentaire : icône après Texte ou touche C. Aperçu du fil au survol et au clavier. Fil précédent et suivant sur la carte, dans l’ordre du volet.
 
 **C. Recherche** (`SearchPanel`)
 
@@ -52,13 +53,21 @@
 | Le laser reste visible quand les curseurs sont masqués | Le masquer aussi | Montrer au laser est un geste voulu | `cursorHidden` à tester aussi pour les traits de laser |
 | Le volet Personnes montre nom, rôle et présence, jamais une adresse ni une activité | Montrer l’adresse aux propriétaires | Mural n’en dit rien ; les accès détaillés sont dans « Partager » | `panelPeople` dans `App.tsx` |
 | Les visiteurs ne sont ni rassemblés ni comptés ici | Les inclure | Leur canal est à part et son option reste fermée | Lot 11 |
+| Une pastille par fil, au bord droit de son objet ; plusieurs fils s’y empilent | Une pastille par objet, comme avant ; la pastille au point exact du clic sur l’objet | Chaque fil se lit et se déplace seul. Un point propre à l’objet demanderait une colonne | `layoutCommentPins` dans `src/board-panels/comment-pin-layout.ts` |
+| Le vide d’une zone est un point libre : le fil ne suit pas la zone | Attacher le fil à la zone | Le clic désigne un endroit, pas la zone entière ; un clic sur le bord ou le titre de la zone l’y attache | `aimComment` dans `src/Canvas.tsx` |
+| C bref, sans tracé ni sélection, passe au mode commentaire ; C tenu avec un tracé relie toujours | Retirer la liaison tenue ; décider selon la durée de l’appui | Mural réserve C au commentaire, l’application avait déjà la liaison. Seule l’absence de tracé compte, sans seuil de temps | `toggleCommentTool` dans `src/Canvas.tsx` |
+| Avec un objet sélectionné, C ne change rien, pour un commentateur aussi ; l’icône reste possible | Commenter aussitôt l’objet sélectionné | La touche servira à écrire dans l’objet (gestes directs) | Condition `selectedIds.length` de `toggleCommentTool` et du raccourci de `src/App.tsx` |
+| L’outil rend la sélection dès que la bulle s’ouvre | Rester en mode commentaire | Même règle que les autres outils de création | Effet qui suit `useBoardComments` dans `src/App.tsx` |
+| Entrée envoie un commentaire, Maj+Entrée va à la ligne ; Échap ferme et garde le texte en brouillon | Envoyer avec un bouton seulement | Geste de Mural, sans perte de saisie | `sendWithEnter` dans `src/board-panels/CommentForm.tsx` |
+| Au toucher, une pastille se tient un instant avant de se glisser et ⋮ propose « Déplacer » | Glisser aussitôt | Un balayage ne doit pas déplacer un fil | `touchHold` dans `src/board-panels/CommentPins.tsx` |
+| Déplacer un fil n’entre pas dans l’historique d’annulation | L’y ajouter | L’historique ne porte que les objets du tableau ; le fil se replace d’un glisser | Aucune donnée à reprendre |
 
 ## Résultat
 
 | Tranche | État | Preuves |
 |---|---|---|
 | A. Personnes, suivi, rassemblement, curseurs (T17) | livrée | `people-follow` (8 parcours à deux ou trois comptes), `board:723`, `canvas-remote-presence`, `tests/product/follow-control.test.mjs` |
-| B. Commentaires (moitié de T18) | en cours | |
+| B. Commentaires (moitié de T18) | livrée | `canvas-comment-threads` (8 parcours), `comment-mode` (5), `comment-preview` (3), `canvas-comment-pins`, `comment-follows`, `comment-revisions` ; `tests/product/comment-places.test.mjs` (dont la lecture par l’image `856a63a`), `tests/product/comment-threads.test.mjs` |
 | C. Recherche et remplacement (moitié de T18) | en cours | |
 
 **Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé.
@@ -68,5 +77,6 @@
 - « Prendre la main » n’offre aucune sortie aux personnes guidées, comme Mural.
 - Un éditeur ne peut plus rassembler les autres : il propose sa vue, et seule la personne qui anime rassemble.
 - Mural ne décrit pas le contenu de son volet Personnes. Celui-ci montre nom, rôle et présence.
+- La pastille d’un objet se tient à son bord, et non à l’endroit cliqué ; un fil posé dans le vide d’une zone ne suit pas la zone.
 
 **Reste** : les visiteurs ne sont ni rassemblés ni comptés (lot 11) ; ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).

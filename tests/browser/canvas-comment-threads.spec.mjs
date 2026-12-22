@@ -4,7 +4,7 @@ import { chooseContextCommand, commentOption, contextCommand, openFacilitation }
 
 test.use({ viewport, reducedMotion: 'reduce' });
 
-test('l’outil Commentaire et le clic droit dans le vide posent un repère à cet endroit, vu par tous', async ({ page, browser, baseURL }) => {
+test('la tuile Commentaire et le clic droit dans le vide posent un repère à cet endroit, vu par tous', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
   try {
     const other = await context.newPage();

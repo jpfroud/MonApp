@@ -95,7 +95,7 @@
 .comment-card:focus-visible, .comment-thread:focus-visible { outline: 2px solid #007c78; outline-offset: -2px; }
 .comment-card .comment-card__head { flex: none; padding: 12px 8px 3px 14px; }
 .comment-card__steps { display: flex; flex: none; align-items: center; padding: 6px 8px; border-bottom: 1px solid #e6edf3; color: #5b6c7e; font-size: 12px; font-variant-numeric: tabular-nums; }
-.comment-card__steps > span { min-width: 52px; text-align: center; }
+.comment-card__steps > span { min-width: 52px; margin-inline: 5px; text-align: center; }
 .comment-card__steps .icon-button { width: 28px; height: 28px; border-radius: 7px; }
 .comment-card__steps .icon-button:last-child { margin-left: auto; }
 .comment-card__previous svg { rotate: 180deg; }
