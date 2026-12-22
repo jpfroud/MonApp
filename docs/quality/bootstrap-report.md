@@ -21,6 +21,18 @@ GStack a retiré `investigate` dans cette version. Le diagnostic et la reproduct
 
 [GStack v1.104.2.0](https://github.com/garrytan/gstack/releases/tag/v1.104.2.0) · [Limite des hooks sous Windows](https://github.com/garrytan/gstack/blob/v1.104.2.0/docs/skill-routing-and-contracts.md#codex) · [Spec Kit v1.4.5](https://github.com/github/spec-kit/releases/tag/v1.4.5)
 
+## Changement d’agent du 22 décembre 2026
+
+L’agent actif passe de Codex à Claude Code 2.1.354, dans un conteneur Linux avec Node.js 24. Le profil Entreprise et les règles communes ne changent pas.
+
+| Contrôle | Preuve | État |
+|---|---|---|
+| GStack v1.104.2.0 en mode équipe | Installation globale, contrôle `.claude/hooks/check-gstack.cjs` exécuté avant chaque skill | Réussi |
+| Garde GStack contre les commandes destructrices | L’environnement hébergé fixe `GSTACK_DESTRUCTIVE_GUARD=off` | Non active ; les permissions de Claude Code restent appliquées |
+| Spec Kit 1.4.5 | Intégration `claude` ajoutée à côté de `codex`, scripts Bash, neuf skills `speckit-*` | Réussi |
+| Contrôles du socle | `tests/starter` 12 sur 12, `scripts/preflight.py` | Réussi |
+| Référence produit avant modification | `cb1fb38` : `pnpm check`, `pnpm build`, 1 843 tests produit réussis, 58 ignorés, aucun échec | Réussi |
+
 ## Recette au cours de la reprise
 
 Le gel `f2cecfe7` a passé 590 tests Node et neuf variantes sur Chromium, Firefox et WebKit. La recette locale du paquet `e4111a2a` a vérifié TLS 1.3, la sauvegarde et le retour à `251f1257`. Le paquet récent a repris 341 objets après l’interruption d’une préparation ayant déjà persisté 256 objets. [Recette produit](product-recipe.md) · [Paquet local](../../.local/preuve-livraison-abandon-import/e4111a2a-package.json) · [Reprise après coupure](../../.local/recette-import-paquets-sauvegarde-reprise-f2cecfe7.log)
