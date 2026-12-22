@@ -45,10 +45,11 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 
 | Contrôle | Résultat |
 |---|---|
-| Types et construction, `cc86b34c` | Réussis. |
-| Suite produit, `cc86b34c` | 2 100 tests, 2 042 réussis, 0 échec, 58 ignorés par la suite. |
+| Types et construction | Réussis à chaque fusion, sur le commit poussé compris. |
+| Suite produit, `a1b49039` | 2 123 tests, 2 064 réussis, 0 échec, 59 ignorés par la suite. |
+| Parcours Chromium, `a1b49039`, 20 fichiers, puis `4ccbac82`, 13 fichiers | 214 réussis, 0 échec ; puis 146 réussis, 0 échec, 1 ignoré. |
 | Parcours Chromium, `cc86b34c`, 28 fichiers | 247 réussis, 2 échecs : `touch-editor-qualification:82` et `:214`. Ils attendent la palette quand on touche « Post-it » au téléphone ; depuis le lot 20 (`629dbc74`), ce geste écrit la note. Mêmes échecs sur `3dc1210b`, sans les corrections de ce lot. |
-| Parcours Firefox et WebKit, `6f4ec885`, 24 fichiers | 222 réussis, 1 échec et 4 ignorés pour chacun. Les deux échecs lisaient un état trop tôt : corrigés, puis repassés quatre fois sur quatre. Pas rejoué en entier après la fusion des lots 16 et 20. |
+| Parcours Firefox et WebKit, `6f4ec885`, 24 fichiers | 222 réussis, 1 échec et 4 ignorés pour chacun. Les deux échecs lisaient un état trop tôt : corrigés, puis repassés quatre fois sur quatre. Pas rejoué en entier après la fusion des lots 13, 15, 16 et 20. |
 | `Ctrl+Z` après une saisie qui change la hauteur | Une seule annulation rend le texte et sa hauteur. Essayé sous Chromium, sans test ajouté. |
 | Minuteur sur un poste sans sortie son | Sous Firefox, le message de fin s’affiche et tout reste utilisable. « Écouter le son » reste muet, sans explication. |
 
