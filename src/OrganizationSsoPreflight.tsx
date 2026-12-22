@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import SettingsBlock from './admin/shared';
 
 const providerLabels = {
   disabled: 'Configuration requise',
@@ -92,8 +93,7 @@ export default function OrganizationSsoPreflight({ path, request, onVerifyIdenti
 
   function verify(event: MouseEvent<HTMLButtonElement>) { onVerifyIdentity?.(event.currentTarget); }
   const needsProof = report && report.provider.status !== 'disabled' && report.owner.status !== 'fresh';
-  return <details className="workspace-details">
-    <summary>Préparer la connexion SSO</summary>
+  return <SettingsBlock title="Préparer la connexion SSO">
     <div className="workspace-details-content workspace-sso-preflight">
       <p className="workspace-help">Examinez la configuration et les accès de cette organisation dans un bilan en lecture seule.</p>
       <button type="button" className="button button-secondary workspace-fit" disabled={busy} onClick={() => void check()}>
@@ -127,5 +127,5 @@ export default function OrganizationSsoPreflight({ path, request, onVerifyIdenti
         </button>}
       </section>}
     </div>
-  </details>;
+  </SettingsBlock>;
 }

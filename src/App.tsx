@@ -159,11 +159,14 @@ import { isBpmnShape } from './bpmn-shape';
 import { withOutsideLabel } from './shape-geometry';
 import { buildBreakoutFrameCopies } from './breakout-frame-copies';
 import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
+import { adminFromUrl, adminSections, forgetAdminAddress, useAdminAddress, type AdminSection } from './admin/admin-place';
+import AdminSidebar from './admin/AdminSidebar';
+import InviteDialog from './admin/InviteDialog';
 import BoardTile from './home/BoardTile';
 import { clearBoardPreviews } from './home/board-previews';
 import ContentResults, { type SearchResult } from './home/ContentResults';
 import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, CreateRoomDialog } from './home/CreateDialogs';
-import { countBoards, filterRooms, homeSections, matchesBoard, openedBoards, readOpenings, rememberOpening, type HomeView, type Room, type RoomFilter } from './home/home-data';
+import { countBoards, filterRooms, homeSections, matchesBoard, openedBoards, readOpenings, rememberOpening, type HomeView, type Organization, type Room, type RoomFilter } from './home/home-data';
 import HomeHelp from './home/HomeHelp';
 import HomeSearch from './home/HomeSearch';
 import HomeShell from './home/HomeShell';
@@ -275,6 +278,7 @@ const loadStickyBatch = () => import('./StickyBatch');
 const loadNoteCluster = () => import('./NoteClusterDialog');
 const loadNoteSummary = () => import('./NoteSummaryDialog');
 const loadWorkspaceLibrary = () => import('./WorkspaceLibrary');
+const loadAdministration = () => import('./admin/AdminPage');
 const loadCardTable = () => import('./BoardCardTable');
 const loadFrameStage = () => import('./FrameStage');
 const loadVisitorLinkControls = () => import('./VisitorLinkControls');
@@ -1041,7 +1045,7 @@ function ClassificationBadge({ label, inHeader = false }: { label: Classificatio
     aria-label={`Niveau de classification ${label.name}`} title={label.description || undefined}>{label.name}</span>;
 }
 
-type HomePlace = { view: HomeView; organizationId: string; roomId?: string; query?: string };
+type HomePlace = { view: HomeView; organizationId: string; roomId?: string; query?: string; section?: AdminSection };
 type CardDialogKind = 'share' | 'details' | 'move' | 'archive';
 /** Page quittée pour ouvrir un tableau : le retour à l’accueil la retrouve. */
 let lastHomePlace: { accountId: string; place: HomePlace } | undefined;
@@ -1102,8 +1106,12 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   identityOutcome: IdentityOutcome; identityVerified?: boolean; canRedirectForIdentity: () => boolean }) {
   const [boards, setBoards] = useState<BoardSummary[] | null>(null);
   const compact = useCompactBoard();
-  const [place, setPlace] = useState<HomePlace>(() => initialOrganizationId ? { view: 'rooms', organizationId: initialOrganizationId }
-    : lastHomePlace?.accountId === user.id ? lastHomePlace.place : { view: 'home', organizationId: '' });
+  const [place, setPlace] = useState<HomePlace>(() => {
+    if (initialOrganizationId) return { view: 'rooms', organizationId: initialOrganizationId };
+    const administration = adminFromUrl();
+    return administration ? { view: 'organization', ...administration }
+      : lastHomePlace?.accountId === user.id ? lastHomePlace.place : { view: 'home', organizationId: '' };
+  });
   const [openings] = useState(() => readOpenings(user.id));
   const listed = useRef(false);
   const loadFailed = useRef(false);
@@ -1114,7 +1122,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const ownsOrganization = organizations.items?.some(item => item.role === 'owner') === true;
   const [roomSettingsOpen, setRoomSettingsOpen] = useState(false);
   const [roomFilter, setRoomFilter] = useState<RoomFilter>('all');
-  const [workspaceModule, workspaceLoadError] = useBoardModule(place.view === 'organization' || roomSettingsOpen, loadWorkspaceLibrary);
+  const [workspaceModule, workspaceLoadError] = useBoardModule(roomSettingsOpen, loadWorkspaceLibrary);
+  const [administrationModule, administrationLoadError] = useBoardModule(place.view === 'organization', loadAdministration);
+  const [invitation, setInvitation] = useState<{ organization: Organization; trigger: HTMLButtonElement } | null>(null);
   const [creation, setCreation] = useState<{ kind: 'room' | 'organization'; trigger: HTMLElement | null } | null>(null);
   const [homeMenu, setHomeMenu] = useState<{ kind: 'create' | 'account'; trigger: HTMLButtonElement } | null>(null);
   const [helpTrigger, setHelpTrigger] = useState<HTMLButtonElement | null>(null);
@@ -1200,6 +1210,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     setLoadAttempt(value => value + 1);
     window.scrollTo({ top: 0 });
   }, []);
+  useAdminAddress(place, go);
   const openRoom = (room: Room) => go('room', { roomId: room.id, organizationId: place.organizationId && room.organizationId });
   useEffect(() => {
     lastHomePlace = { accountId: user.id, place: place.view === 'search' ? { view: 'home', organizationId: place.organizationId } : place };
@@ -1217,6 +1228,10 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const lostRoom = place.view === 'room' && !selectedSpace && allRooms !== null;
   const lostSettings = place.view === 'organization' && organizations.items !== null && organization?.role !== 'owner';
   useEffect(() => {
+    if (place.view === 'organization' && (lostOrganization || lostSettings)) {
+      forgetAdminAddress();
+      setNotice('L’administration de cet espace est réservée à son propriétaire.');
+    }
     if (lostOrganization) go(place.view === 'room' || place.view === 'organization' ? 'rooms' : place.view, { organizationId: '' });
     else if (lostRoom || lostSettings) go('rooms');
   }, [go, lostOrganization, lostRoom, lostSettings, place.view]);
@@ -1541,24 +1556,25 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   /** Un salon appartient à une organisation : la créer d’abord si le compte n’en possède aucune. */
   function newRoom(trigger: HTMLElement | null) { setCreation({ kind: ownsOrganization ? 'room' : 'organization', trigger }); }
 
+  const administration = adminSections.find(({ id }) => id === place.section) ?? adminSections[0];
   const titles: Record<HomeView, string> = { home: 'Accueil', recent: 'Récents', favorites: 'Favoris', boards: 'Tableaux', rooms: 'Salons',
-    room: selectedSpace?.name ?? 'Salon', search: `Résultats pour « ${query} »`, organization: organization?.name ?? 'Organisation' };
+    room: selectedSpace?.name ?? 'Salon', search: `Résultats pour « ${query} »`, organization: administration.label };
   const hints: Partial<Record<HomeView, string>> = {
     recent: 'Tableaux ouverts depuis ce navigateur.',
     boards: organization ? `Tableaux accessibles dans ${organization.name}.` : 'Tous vos tableaux et ceux partagés avec vous.',
     favorites: 'Les tableaux marqués d’une étoile.',
     room: selectedSpace && `${selectedSpace.organizationName} · ${countBoards(inSpace.length)}`,
-    organization: 'Membres, accès et règles de l’organisation.',
+    organization: administration.hint,
   };
   const shownRooms = filterRooms(rooms ?? [], roomFilter);
   const RoomAdministration = workspaceModule?.RoomAdministration;
-  const OrganizationAdministration = workspaceModule?.default;
-  const settingsFallback = workspaceLoadError ? <p className="error-banner" role="alert">Les réglages n’ont pas pu être chargés. Rechargez cette page pour réessayer.</p>
+  const AdminPage = administrationModule?.default;
+  const settingsFallback = workspaceLoadError || administrationLoadError ? <p className="error-banner" role="alert">Les réglages n’ont pas pu être chargés. Rechargez cette page pour réessayer.</p>
     : <p className="muted" role="status">Chargement des réglages…</p>;
   const verifyIdentity = identity?.enabled && identity.linked && !nativeImporting ? setIdentityVerificationTrigger : undefined;
   const nothing = boards && !inSpace.length && place.view !== 'rooms' && place.view !== 'organization';
 
-  return <HomeShell goHome={() => go('home')} compactCreate={compact && createButtons}
+  return <HomeShell place={[place.view, place.roomId, place.section].join()} goHome={() => go('home')} compactCreate={compact && place.view !== 'organization' && createButtons}
     onKeyDown={event => {
     const target = event.target;
     if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !selectingBoards
@@ -1582,12 +1598,15 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         onClick={event => { const trigger = event.currentTarget; setHomeMenu(current => current?.kind === 'account' ? null : { kind: 'account', trigger }); }}>
         <Avatar name={user.name} decorative/></button>
     </>}
-    sidebar={close => <HomeSidebar create={!compact && createButtons} view={place.view} room={selectedSpace} rooms={rooms}
+    navigation={place.view === 'organization' ? 'Navigation de l’administration' : undefined}
+    sidebar={close => place.view === 'organization' && organization ? <AdminSidebar organization={organization} section={administration.id}
+      leave={() => { close(); go('home'); }} close={close}/> : <HomeSidebar create={!compact && createButtons} view={place.view} room={selectedSpace} rooms={rooms}
       counts={{ boards: inOrganization.length, favorites: inOrganization.filter(board => board.favorite).length }}
       organizations={organizations.items} organizationId={place.organizationId}
       chooseOrganization={id => go(place.view === 'room' || place.view === 'search' || (place.view === 'organization' && !id) ? 'rooms' : place.view, { organizationId: id })}
       createOrganization={trigger => { close(); setCreation({ kind: 'organization', trigger }); }}
-      go={view => { close(); go(view); }} openRoom={room => { close(); openRoom(room); }}
+      invite={(target, trigger) => { close(); setInvitation({ organization: target, trigger }); }}
+      go={(view, change) => { close(); go(view, change); }} openRoom={room => { close(); openRoom(room); }}
       openArchives={trigger => { close(); setArchiveTrigger(trigger); }}/>}>
       <div className="library-intro">
         <div><h1>{titles[place.view]}</h1>{hints[place.view] && <p>{hints[place.view]}</p>}</div>
@@ -1609,8 +1628,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         onClick={() => { organizations.refresh(); refreshRooms(); }}>Réessayer</button></div>}
       {place.view === 'room' && roomSettingsOpen && selectedSpace && (RoomAdministration
         ? <RoomAdministration key={selectedSpace.id} room={selectedSpace} accountId={user.id} refreshRooms={refreshRooms}/> : settingsFallback)}
-      {place.view === 'organization' && organization && (OrganizationAdministration
-        ? <OrganizationAdministration key={organization.id} organization={organization} accountId={user.id}
+      {place.view === 'organization' && organization?.role === 'owner' && (AdminPage
+        ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={rooms} openRooms={() => go('rooms')}
           onClassificationPublished={() => setLoadAttempt(value => value + 1)} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
       {filtered && inSpace.length > 0 && <div className="library-filters">
         <label className="library-select"><span>Filtrer par statut</span><select value={statusFilter} onChange={event => setStatusFilter(event.currentTarget.value as typeof statusFilter)}>
@@ -1683,6 +1702,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       header={homeMenu.kind === 'account' ? <div className="home-account-card"><strong>{user.name}</strong><span>{user.email}</span></div> : undefined}
       close={restoreFocus => { setHomeMenu(null); if (restoreFocus) homeMenu.trigger.focus({ preventScroll: true }); }} actions={menuActions}/>}
     <div role="status" className={notice ? 'toast board-link-feedback' : 'sr-only'}>{notice}</div>
+    {invitation && <InviteDialog organization={invitation.organization} accountId={user.id} restoreFocus={invitation.trigger} close={() => setInvitation(null)}/>}
     {helpTrigger && <HomeHelp restoreFocus={helpTrigger} close={() => setHelpTrigger(null)}/>}
     {creation?.kind === 'room' && organizations.items && <CreateRoomDialog accountId={user.id} organizations={organizations.items} organizationId={place.organizationId}
       restoreFocus={creation.trigger} close={() => setCreation(null)} created={room => { addRoom(room); go('room', { organizationId: place.organizationId && room.organizationId, roomId: room.id }); }}/>}

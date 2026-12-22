@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import SettingsBlock from './admin/shared';
 import './organization-retention.css';
 
 type BoardState = 'held' | 'active' | 'expired' | 'recoverable';
@@ -255,9 +256,7 @@ function RetentionContent({ path, request, onVerifyIdentity }: Props) {
 }
 
 export default function OrganizationRetention(props: Props) {
-  const [open, setOpen] = useState(false);
-  return <details className="workspace-details" onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>Rétention et gel des archives</summary>
-    {open && <RetentionContent key={props.path} {...props}/>}
-  </details>;
+  return <SettingsBlock title="Rétention et gel des archives">
+    <RetentionContent key={props.path} {...props}/>
+  </SettingsBlock>;
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import SettingsBlock from './admin/shared';
 
 type Mode = 'closed' | 'read' | 'contribute';
 type Policy = {
@@ -38,7 +39,6 @@ function policyInput(value: unknown): Policy {
 }
 
 export default function OrganizationVisitorLinkPolicy({ path, catalogRevision, request }: Props) {
-  const disclosure = useRef<HTMLDetailsElement>(null);
   const pending = useRef<AbortController | null>(null);
   const [policy, setPolicy] = useState<Policy>();
   const [mode, setMode] = useState<Mode>('closed');
@@ -93,9 +93,7 @@ export default function OrganizationVisitorLinkPolicy({ path, catalogRevision, r
     }
   }, [path, request]);
 
-  useEffect(() => {
-    if (disclosure.current?.open) void submit();
-  }, [catalogRevision, submit]);
+  useEffect(() => { void submit(); }, [catalogRevision, submit]);
 
   const eligibleIds = new Set(policy?.labels.map(label => label.id));
   const hasIneligibleLabels = allowedLabelIds.some(id => !eligibleIds.has(id));
@@ -105,10 +103,7 @@ export default function OrganizationVisitorLinkPolicy({ path, catalogRevision, r
   const canSave = !busy && dirty && (mode === 'closed' || (policy.available
     && (mode === 'read' || policy.contributionAvailable) && allowedLabelIds.length > 0 && !hasIneligibleLabels));
 
-  return <details className="workspace-details" ref={disclosure} onToggle={event => {
-    if (event.currentTarget.open) void submit();
-  }}>
-    <summary>Liens visiteurs de l’organisation</summary>
+  return <SettingsBlock title="Liens visiteurs de l’organisation">
     <div className="workspace-details-content">
       <p className="workspace-help">Autorisez les propriétaires de tableaux à créer des liens visiteurs pour les classifications que vous sélectionnez.</p>
       <p className="workspace-help">Tout changement enregistré révoque les liens visiteurs déjà émis pour l’organisation.</p>
@@ -152,5 +147,5 @@ export default function OrganizationVisitorLinkPolicy({ path, catalogRevision, r
         <button type="submit" className="button button-primary workspace-fit" disabled={!canSave}>Enregistrer</button>
       </form>}
     </div>
-  </details>;
+  </SettingsBlock>;
 }

@@ -53,8 +53,7 @@
   font-size: .81rem;
 }
 
-.workspace-details-content,
-.workspace-invitation {
+.workspace-details-content {
   display: grid;
   min-inline-size: 0;
   gap: 9px;
@@ -197,13 +196,6 @@
   color: #6d493e;
 }
 
-.workspace-status:empty {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
 
 /* Les accès par groupe prennent la même carte que les autres réglages. */
 .workspace-panel > .board-group-grants {

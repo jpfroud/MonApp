@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import SettingsBlock from './admin/shared';
 
 type Policy = { enabled: boolean; available: boolean; version: number };
 type Props = {
@@ -22,9 +23,7 @@ export default function OrganizationActivityAudience({ path, request }: Props) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState('');
-  useEffect(() => () => pending.current?.abort(), []);
-
-  async function submit(update?: { enabled: boolean; expectedVersion: number }) {
+  const submit = useCallback(async (update?: { enabled: boolean; expectedVersion: number }) => {
     if (pending.current) return;
     const controller = new AbortController();
     pending.current = controller;
@@ -47,12 +46,14 @@ export default function OrganizationActivityAudience({ path, request }: Props) {
       if (pending.current === controller) pending.current = null;
       if (!controller.signal.aborted) setBusy(false);
     }
-  }
+  }, [path, request]);
 
-  return <details className="workspace-details" onToggle={event => {
-    if (event.currentTarget.open) void submit();
-  }}>
-    <summary>Invitations aux activités</summary>
+  useEffect(() => {
+    void submit();
+    return () => { pending.current?.abort(); pending.current = null; };
+  }, [submit]);
+
+  return <SettingsBlock title="Invitations aux activités">
     <div className="workspace-details-content">
       <p className="workspace-help">Le propriétaire d’un tableau éligible pourra partager une activité temporaire par QR ou code. Les invités accèdent à la question, à leur réponse et aux résultats agrégés.</p>
       {failure && <p className="workspace-error" role="alert">{failure}</p>}
@@ -71,5 +72,5 @@ export default function OrganizationActivityAudience({ path, request }: Props) {
         </button>
       </form>}
     </div>
-  </details>;
+  </SettingsBlock>;
 }
