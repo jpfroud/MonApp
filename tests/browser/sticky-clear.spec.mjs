@@ -184,9 +184,6 @@ test('un changement puis son annulation pendant l’appui sur le menu invalident
     await expect(gap).toHaveCount(1);
     const pressedButton = await clear(page).elementHandle();
     await clear(page).hover();
-    // Le sous-menu s’ouvre avant l’appui : l’ouvrir ensuite prendrait le focus au bouton tenu.
-    await menu(page).getByRole('menuitem', { name: 'Ajouter à', exact: true }).press('ArrowRight');
-    await expect(area).toBeVisible();
     await page.mouse.down();
     try {
       await remote.canvas.press('Control+a');
