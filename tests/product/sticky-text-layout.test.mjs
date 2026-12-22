@@ -35,7 +35,7 @@ test('automatic sizing keeps ordinary words intact and can still wrap an excepti
   const phrase = 'Nouvelle idée';
   const wrapped = stickyTextLayout(note, phrase);
   assert.deepEqual(wrapped.lines, ['Nouvelle', 'idée']);
-  assert.ok(wrapped.size > 30 && wrapped.offset > 0);
+  assert.ok(wrapped.size === 25.75 && wrapped.offset > 0);
 
   const text = 'https://example.test/' + 'a'.repeat(68);
   const long = stickyTextLayout(note, text);
@@ -56,24 +56,46 @@ test('a single ordinary word stays readable on one line on a standard sticky', (
     assert.ok(layout.size >= 19 && layout.offset > 0);
   }
   const phrase = stickyTextLayout(standard);
-  assert.deepEqual(phrase.lines, ['C’est', 'quand même', 'pas mal']);
-  assert.ok(phrase.size >= 23);
+  assert.deepEqual(phrase.lines, ['C’est quand', 'même pas', 'mal']);
+  assert.equal(phrase.size, 20.5);
 });
 
 test('automatic sizing still wraps when keeping a word whole makes it too small for the note', () => {
-  const small = stickyTextLayout({ ...note, w: 92, h: 80 }, 'Destination');
-  assert.ok(small.lines.length > 1 && small.size >= 20);
-  assert.equal(small.lines.join(''), 'Destination');
+  assert.deepEqual(stickyTextLayout({ ...note, w: 92, h: 80 }, 'Destination').lines, ['Destination']);
   const word = 'antidisestablishmentarianism';
-  for (const [w, h] of [[152, 128], [350, 250]]) {
+  for (const [w, h, size] of [[92, 80, 12.75], [152, 128, 20.5], [350, 250, 40.25]]) {
     const long = stickyTextLayout({ ...note, w, h }, word);
-    assert.ok(long.lines.length > 1 && long.size >= 20);
+    assert.ok(long.lines.length > 1);
+    assert.equal(long.size, size);
     assert.equal(long.lines.join(''), word);
   }
 });
 
 test('automatic sizing keeps the existing line breaks for an unspaced Han label', () => {
-  const layout = stickyTextLayout({ ...note, w: 100, h: 200 }, '你好世界');
-  assert.deepEqual(layout.lines, ['你好世', '界']);
-  assert.equal(layout.size, 45.75);
+  const layout = stickyTextLayout({ ...note, w: 100, h: 200 }, '你好世界你好世界你好世界');
+  assert.deepEqual(layout.lines, ['你好世界你好世界你', '好世界']);
+  assert.equal(layout.size, 16);
+});
+
+test('short notes share one automatic size, a fifth of the note per line, whatever they say', () => {
+  for (const [w, h] of [[80, 80], [160, 160], [320, 320], [240, 160], [160, 400]]) {
+    const layouts = ['Oui', 'Et de 3', 'Coucou, voici un texte'].map((text, index) => stickyTextLayout({ ...note, id: `court-${index}`, w, h }, text));
+    for (const { size, leading } of layouts) {
+      assert.equal(size, layouts[0].size, `${w} × ${h}`);
+      const share = leading / Math.min(w, h);
+      assert.ok(share <= 1 / 5 && share > 0.19, `${w} × ${h} : ${share}`);
+    }
+  }
+  const round = stickyTextLayout({ ...note, id: 'rond', w: 160, h: 160, shape: 'ellipse' }, 'Oui');
+  const tagged = stickyTextLayout({ ...note, id: 'étiquette', w: 160, h: 160, tags: ['À revoir'] }, 'Oui');
+  assert.deepEqual([round.size, tagged.size], [25.75, 25.75]);
+});
+
+test('the cap leaves long text and a chosen size alone', () => {
+  const square = { ...note, w: 160, h: 160 };
+  const long = stickyTextLayout(square, 'Relire et compléter les étapes avec le groupe avant la publication de vendredi matin.');
+  assert.ok(long.size < 20 && long.lines.length * long.leading <= long.height);
+  assert.equal(stickyTextLayout({ ...square, fontSize: 60 }, 'Oui').size, 60);
+  // Une très grande note garde la limite d’avant.
+  assert.equal(stickyTextLayout({ ...note, w: 1200, h: 1200 }, 'Oui').size, 96);
 });

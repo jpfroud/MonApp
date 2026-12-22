@@ -86,4 +86,10 @@
 - Mural ne décrit pas le contenu de son volet Personnes. Celui-ci montre nom, rôle et présence.
 - La pastille d’un objet se tient à son bord, et non à l’endroit cliqué ; un fil posé dans le vide d’une zone ne suit pas la zone.
 
-**Reste** : les visiteurs ne sont ni rassemblés ni comptés (lot 11) ; ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).
+**Mesuré** : sur le post-it le plus chargé que le serveur accepte (8 192 réactions de 1 366 personnes), les noms d’une réaction se lisent en 5 ms, ceux des six en 13 ms (médianes, conteneur de développement chargé). La réponse reste sous 3 Ko : vingt noms au plus par réaction.
+
+**Reste**
+
+- Les visiteurs ne sont ni rassemblés ni comptés (lot 11).
+- Ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).
+- L’inscription accepte dans un nom des caractères qui inversent le sens d’écriture (`server/auth.mjs`). Les noms des réactions sont isolés à l’affichage ; le refus à l’inscription revient au lot 15.

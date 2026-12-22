@@ -20,6 +20,7 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | `7b23d29d` | 1 274 · 0 | 1 234 · 16 | 1 227 · 23 |
 | `6f90e49d` | 1 274 · 0 | 1 236 · 14 | 1 227 · 23 |
 | `f71e6d64` | 1 274 · 0 | 1 242 · 8 | 1 231 · 19 |
+| `fdab2022` | 1 273 · 1 | 1 239 · 11 | 1 233 · 17 |
 
 ## Causes établies
 
@@ -37,10 +38,11 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 - **`board-covers:112`, WebKit, défaut du test** : sans couverture, la tuile montre l’aperçu du contenu, qui est aussi une image. Le test exigeait qu’il n’y en ait aucune et ne passait que si l’aperçu tardait.
 - **`actions-dialog:6`, Firefox, défaut de l’outil de test** : la page s’arrête (signal 11) quand Playwright lit d’un coup le texte de plusieurs éléments du dialogue Actions (`allTextContents`). Elle tient quand on tape au clavier, vite ou lentement, quand on remplit le champ, quand on lit les textes et les styles sans Playwright, et avec l’accessibilité de Firefox forcée. Corrigé dans le test par le lot 04.
 - **`canvas-context-menu:1116`, Firefox et WebKit, défaut du test** : aucun texte ne manque à l’export. La forme de 135 px est trop étroite pour la police de la CI, et le mot s’écrit sur deux lignes, comme à l’écran. Corrigé par le lot 04.
+- **`visitor-contribution:1864`, Chromium, intermittent, défaut de Canevif** : à chaque modification d’une autre personne, « Annuler » et « Rétablir » du visiteur se grisaient le temps de relire le tableau. Un clic ou un `Ctrl+Z` tombé dans cet intervalle était perdu. Avec 100 ms de réseau et 5 modifications par seconde, « Annuler » était grisé 27 % du temps ; 0 % après correction. Présent depuis `192888ba` (4 décembre). L’attente ne protégeait rien : le serveur exige que la cible soit la dernière action de cette visite et n’écrase pas une modification concurrente. Un parcours de régression retient la relecture et échoue sur l’ancien code sous les trois moteurs.
 - **`private-workshop:508`, Chromium, vu une fois ici** sous une charge de 22 sur 4 cœurs, jamais en CI. Non repris.
 - **`table-independent-duplicate:299`, Firefox, vu une fois** : la trace montre que le test compte les messages envoyés 8 ms après le relâchement, avant que Firefox ne les signale. Correction essayée et transmise au lot 04. 133 autres lignes des parcours comptent ainsi ; seules celles qui échouent sont à reprendre.
 
-`f6971f29` ne change que la documentation : sa passe rejoue le code de `42681b1f`. `eraser:16`, `facilitator-lock-batches:507` et `sticky-tag-manager:7` y passent sous Chromium : ils sont donc intermittents.
+`fdab2022` ne change que la documentation : sa passe rejoue le code de `f71e6d64`, et ses 29 échecs sont tous dans la liste ci-dessus ou corrigés par le lot 04. `f6971f29`, de même, rejoue le code de `42681b1f`. `eraser:16`, `facilitator-lock-batches:507` et `sticky-tag-manager:7` y passent sous Chromium : ils sont donc intermittents.
 
 **Pour le lot « latence »** (commande refusée ou ignorée tant que la réponse précédente n’est pas traitée) :
 
@@ -60,6 +62,7 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | Miroir Ubuntu lent | Télécharger les paquets en deux minutes au plus, puis passer au miroir suivant | Cache des paquets ; image Docker de Playwright ; délais plus longs | Aucune dépendance nouvelle, et le rendu du texte ne change pas. Éprouvé ici contre un miroir bridé à 90 ko/s : listes lentes, paquets lents, miroir rapide. Observé quatre fois en CI sur `6f90e49d` et `f71e6d64` : les 32 à 126 Mo restants sont arrivés du miroir suivant en 7 à 28 s. Pour revenir : retirer l’étape « Bibliothèques du navigateur » de `product.yml` |
 | Connexion inactive | 310 s, constante ; `headersTimeout` laissé à 60 s, alors que la consigne le voulait au-dessus | Un réglage d’environnement ; monter aussi `headersTimeout` et `requestTimeout` | Node 24 compte `headersTimeout` depuis le début de la requête, ce qui est mesuré : le monter n’évite aucun 502 et laisserait cinq minutes, au lieu d’une, à un client qui envoie ses en-têtes au compte-gouttes. Node refuse d’ailleurs une valeur supérieure à `requestTimeout`. Pour revenir : `server.keepAliveTimeout` dans `server/index.mjs` |
 | Arrêt du serveur | Fermer les connexions sans requête complète une fois les réponses en cours terminées | Ne rien changer | Une seule connexion muette retenait l’arrêt 28 s, puis le processus sortait en erreur. Défaut antérieur, trouvé en vérifiant l’arrêt |
+| Passe `f241023e` annulée | À la main, une seule fois | La laisser finir | Elle était la mienne et portait la même application que `f71e6d64` et `fdab2022`, déjà relevées. La première passe avec le code des autres lots a commencé une demi-heure plus tôt |
 | Relevé de CI | Script versionné, `scripts/agent/ci-report.mjs` | Le garder hors du dépôt | La session d’intégration suivante en aura besoin |
 
 **À valider par le propriétaire à la recette** : les trois changements de la CI, file par PR, six parties et miroir de secours. Aucun contrôle n’est retiré et `CI Success` garde ses exigences. Le miroir de secours a servi, et la file aussi : pendant la passe de `f241023e`, celles de `52499ded`, `ce4b6436` et `7f22275b`, encore en attente, ont été remplacées par la plus récente.
