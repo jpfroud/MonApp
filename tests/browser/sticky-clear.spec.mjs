@@ -179,24 +179,31 @@ test('un changement puis son annulation pendant l’appui sur le menu invalident
     await expect(activity(0)).toBeVisible();
     await canvas.press('Shift+F10');
     await expect(clear(page)).toBeVisible();
+    // « Ajouter à » n’existe que pour des objets libres : l’entrée suit ce que l’autre personne change.
+    const destinations = menu(page).getByRole('menuitem', { name: 'Ajouter à', exact: true });
+    await expect(destinations).toBeVisible();
     const pressedButton = await clear(page).elementHandle();
     await clear(page).hover();
     await page.mouse.down();
     try {
-      await remote.canvas.press('ArrowRight');
-      await expect(activity(1)).toBeVisible();
+      await remote.canvas.press('Control+a');
+      await remote.canvas.press('Control+g');
+      await expect(activity(2)).toBeVisible();
       // Le menu a suivi le changement sans remplacer le bouton tenu.
+      await expect(destinations).toHaveCount(0);
       await expect(menu(page)).toBeVisible();
       expect(await pressedButton.evaluate(node => node.isConnected)).toBe(true);
       await button(peer, 'Annuler (Ctrl+Z)').click();
-      await expect(activity(2)).toBeVisible();
+      await expect(activity(4)).toBeVisible();
+      await expect(destinations).toBeVisible();
       await expect(clear(page)).toBeVisible();
       expect(await pressedButton.evaluate(node => node.isConnected)).toBe(true);
     } finally { await page.mouse.up(); }
     await expect(menu(page)).toBeHidden();
     await expect(page.getByText(/changé|été modifié|conflit/iu)).toBeVisible();
     await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
-    expect(await archive()).toEqual({ ...before, revision: before.revision + 2 });
+    // L’autre personne a annulé son groupement : les deux objets n’ont plus aucun groupe, leur contenu est intact.
+    expect(await archive()).toEqual({ ...before, revision: before.revision + 4, objects: before.objects.map(object => ({ ...object, groupId: null })) });
   } finally { await peer.close(); }
 });
 

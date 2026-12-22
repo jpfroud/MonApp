@@ -92,6 +92,8 @@ test('a shape exposes contour color and width beside fill, opacity in its proper
     const canvas = page.getByTestId('board-canvas');
     const drawnStyle = 'data-quick-shape-style';
     await expect(canvas).toHaveAttribute(drawnStyle, '#157a6e:1.8:1');
+    // Sans contour propre, la commande annonce la couleur que la forme montre.
+    await expect(trigger).toHaveAccessibleDescription('Couleur actuelle #157a6e.');
 
     const read = () => scene(page, id);
     const undo = async (expected = before) => {
@@ -127,15 +129,17 @@ test('a shape exposes contour color and width beside fill, opacity in its proper
     // The existing history contract restores the effective color of an inherited contour.
     const restored = before.map(object => object.id === shape.id ? { ...object, stroke: '#157a6e' } : object);
     await undo(restored);
-    if (await panel.count()) await page.keyboard.press('Escape');
+    await expect(trigger).toHaveAccessibleDescription('Couleur actuelle #157a6e.');
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     // Une couleur tapée mais non validée ne s’applique pas.
     await trigger.press('Enter');
     await button(panel, 'Couleur personnalisée').press('Enter');
     await panel.getByRole('textbox', { name: 'Hexadécimal', exact: true }).fill('#ff0000');
-    await expect(async () => {
-      await page.keyboard.press('Escape');
-      await expect(panel).toHaveCount(0, { timeout: 500 });
-    }).toPass();
+    // Le premier Échap quitte la saisie, le second referme le panneau.
+    await page.keyboard.press('Escape');
+    await expect(button(panel, 'Couleur personnalisée')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
     await expect(trigger).toBeFocused();
     expect(await read()).toEqual(restored);
     await trigger.press('Enter');

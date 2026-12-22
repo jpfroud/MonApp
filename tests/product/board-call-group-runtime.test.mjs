@@ -162,6 +162,8 @@ test('a late renewal cannot reopen media once the local lease deadline has elaps
     await setImmediate();
     now = 3_500;
     assert.equal(groupRelay.available(), false);
+    // Bail échu sans arrêt prouvé : aucune manche privée ne démarre.
+    assert.equal(runtime.blocksPrivateRound, true);
     assert.equal(groupRelay.isOpen(handle), false);
     assert.equal(groupRelay.open({ boardId: 'another', generation: 'generation' }), null);
     ack.resolve(true);
