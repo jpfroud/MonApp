@@ -65,14 +65,20 @@ Les relectures indépendantes ont fait corriger, avant livraison :
 - le trait d’espacement prenait le clic d’un objet posé entre deux objets choisis, et celui d’une réaction peinte dans l’intervalle ;
 - agrandir plusieurs notes hors de leur zone ne les en détachait pas ;
 - le bouton « Changer le collage » restait à son ancienne place pendant un déplacement de la vue ;
-- posées sur un grand rectangle ou un objet verrouillé, les notes montraient des traits d’espacement qu’on ne pouvait pas saisir.
+- posées sur un grand rectangle ou un objet verrouillé, les notes montraient des traits d’espacement qu’on ne pouvait pas saisir ;
+- agrandir une sélection mêlée effaçait les couleurs et les fusions de cellules d’un tableau, et ne s’enregistrait jamais pour un texte penché sorti de sa zone ;
+- tirer une flèche ou un dessin qui traverse la sélection déplaçait la sélection ;
+- tirer depuis un objet verrouillé choisi, ou depuis le bord d’une zone qui traverse le cadre, ne déplaçait pas la sélection ;
+- Alt déplaçait les originaux quand la copie était impossible ; plus rien ne bouge et un message le dit.
 
 ### Écarts et limites
 
 - Mural propose deux cartes de tableau, dynamique et simple. Canevif n’a qu’un type de tableau, donc une carte.
 - Pas de poignées d’ensemble dès que la sélection contient une zone, un objet verrouillé, une note d’une zone en grille ou une copie liée, ni au-delà de 200 objets.
 - Un dessin ou une ligne choisi seul n’a toujours pas de poignées de taille ; dans une sélection, il suit l’ensemble.
-- Si quelqu’un d’autre change la taille d’une note pendant qu’on agrandit l’ensemble et que ce geste fait aussi changer de zone, sa taille est remplacée sans refus. Sans changement de zone, le serveur refuse.
+- Si quelqu’un d’autre change la taille d’un objet pendant qu’on agrandit l’ensemble, la dernière taille donnée l’emporte, sans message. Le serveur ne refuse le geste que pour des post-it libres qui restent dans leur zone.
+- Une sélection mêlée s’enregistre objet par objet : jusqu’à 28 d’un coup, environ trois secondes pour 200. Les autres voient alors le dessin changer par morceaux.
+- Alt et glisser depuis le vide copie ce qu’Alt copie déjà sur un objet : post-it, textes, rectangles et ellipses, hors groupe. Copier le reste est au lot 29.
 - Un geste d’un seul bloc (glisser à la souris, changer de zone, agrandir plusieurs post-it libres) sur les mêmes objets attend la réponse du serveur au précédent.
 - Les visiteurs n’ont ni poignées d’ensemble ni traits d’espacement : leur droit porte sur une note à la fois.
 - Une adresse collée reste du texte : la carte de lien est au lot 23, la mise en forme venue de Word au lot 25. `prepareExternalBoardPaste`, dans `src/external-board-paste.ts`, décide seule de ce que devient un collage.
@@ -91,7 +97,7 @@ Joués sur la branche fusionnée, le 22 décembre 2026.
 | Déplacer par le vide, 7 parcours | Chromium 7 réussis |
 | Suite Chromium entière, avant les corrections de la relecture (`7175ff82`) | 1 279 réussis, 2 échecs corrigés depuis, 4 ignorés |
 | Écrans regardés à 1440 et 390 px | 1, 10, 24 et 50 lignes, lignes vides, colonnes ; les cartes, le bouton et les traits comparés à la description |
-| Relecture par `enterprise-reviewer` | Trois relectures. Chaque défaut de comportement est corrigé avec un essai ; un coût de requête l’est sans mesure ; un défaut mineur reste, écrit dans les limites |
+| Relecture par `enterprise-reviewer` | Trois relectures. Chaque défaut de comportement est corrigé avec un essai ; la lecture du plan de présentation, une seule fois par changement, est vérifiée par le plan de requête de SQLite ; un défaut mineur reste, écrit dans les limites |
 
 L’essai ignoré sous Firefox et WebKit colle par le vrai presse-papiers du système, que seul Chromium ouvre aux tests.
 
@@ -107,12 +113,12 @@ La vidéo et les captures ne montrent pas ces points, et la documentation publiq
 | Forme au-delà d’une limite | La carte reste visible, désactivée, avec sa raison | La masquer | On comprend pourquoi 50 lignes ne tiennent pas dans un tableau |
 | Sélections qui ont des traits | Objets alignés en colonnes et en rangées par le bord ou le milieu, à une unité près, sans recouvrement ; une case peut être vide. Deux objets en diagonale ne sont pas une grille | Traits pour toute sélection | Sans alignement, « toutes les colonnes prennent le même écart » n’a pas de sens. `spacingGrid` dans `src/selection-spacing.ts` |
 | Écart minimal et maximal | 0, les objets se touchent sans se recouvrir ; pas de maximum, le trait suit le pointeur | Écart négatif ; minimum de 24 ; plafond | Zéro permet un mur de notes ; un recouvrement cacherait du texte |
-| Sous le pointeur, dans une sélection | Un objet non choisi, ou une réaction, garde son clic. Un objet verrouillé, ou qui porte toute la sélection, n’est qu’un fond : le trait et le vide passent devant, un clic simple le choisit. Au clavier, une touche maintenue ne compte qu’une fois | Le trait passe devant tout | On doit pouvoir saisir ce que l’on voit ; une touche maintenue remplirait l’historique |
+| Sous le pointeur, dans une sélection | Un objet non choisi, un trait, une réaction ou un lien garde son clic. Un objet verrouillé, un objet qui porte toute la sélection ou une zone qui en dépasse n’est qu’un fond : le trait d’espacement et le vide passent devant, un clic simple le choisit. Au clavier, une touche maintenue ne compte qu’une fois | La sélection passe devant tout | On doit pouvoir saisir ce que l’on voit ; une touche maintenue remplirait l’historique. `selectionBackdrop` dans `src/Canvas.tsx` |
 | Plus de deux colonnes, écarts inégaux | Le trait tiré suit le pointeur et tous les intervalles de la direction prennent sa valeur | Ne changer que l’intervalle tiré | La fiche demande le même écart partout |
 | Tailles différentes | Admises. Une colonne a la largeur de son objet le plus large, et chacun y garde sa place | Refuser | Une note agrandie ne doit pas retirer le réglage |
 | Objets sans espacement | Verrouillé, groupé, zone, membre d’une zone en grille, ligne, carte mentale, forme tournée : aucun trait dès qu’un seul est sélectionné | Ignorer ces objets et espacer les autres | Un geste partiel surprendrait ; un objet verrouillé ne bouge jamais |
 | Objets minuscules | Pas de trait sous 28 px à l’écran | Toujours montrer | À cette échelle, la prise couvrirait la note que l’on veut saisir |
-| Changement de zone | Une note écartée ou agrandie hors de sa zone la quitte, et entre dans celle qui l’entoure, comme quand on la glisse | Garder le rattachement | Même règle partout. `placedMembers` dans `src/frame-layout.ts` |
+| Changement de zone | Une note écartée ou agrandie hors de sa zone la quitte, et entre dans celle qui l’entoure, comme quand on la glisse | Garder le rattachement | Même règle partout. `placedBoardMembers` dans `src/board-areas.ts` |
 | Échelle de l’ensemble | Notes et intervalles changent dans la même proportion, coin opposé fixe, une note entre 16 et 1 000 000 unités. Une taille de texte choisie ne change pas | Ancien geste : même ajout à chaque note, intervalles fixes ; étirer sans garder les proportions | Mural : « they stay in proportion ». `scaledSelection` dans `src/selection-scale.ts` |
 | Sélection mêlée | Tout ce qui a une taille s’agrandit ensemble, dessins et lignes compris. Une liaison attachée aux deux bouts suit ses objets. Chaque objet garde sa propre opération | Un seul bloc, refusé en entier au premier conflit ; poignées pour les post-it seulement | Marche hors connexion, et un objet supprimé par quelqu’un d’autre ne retient pas les autres. `scalableSelection` et `scaleSeparately` dans `src/Canvas.tsx` |
 | Lettres et épaisseurs | La lettre d’un texte suit, entre 8 et 128, et l’ensemble s’arrête avec elle. Dans une forme, une carte ou une grille, elle garde sa taille ; un trait garde son épaisseur | Tout mettre à l’échelle | Même résultat qu’en agrandissant l’objet seul. `scaleRange` dans `src/selection-scale.ts` |
