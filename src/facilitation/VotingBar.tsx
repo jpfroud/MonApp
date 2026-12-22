@@ -59,7 +59,7 @@ export default function VotingBar({ voting, objects, touch, shown, openResults, 
   const left = round ? round.votes - mine.length : 0;
   const closing = closeAnchor && round && <FacilitationWindow anchor={closeAnchor} title="Terminer le vote ?" align="center" close={restore => { setCloseAnchor(null); if (restore) closeAnchor.focus(); }}>
     <p className="field-hint">{round.voters ? `${voterCount(round.voters)} jusqu’ici.` : 'Personne n’a encore voté.'} Il ne sera plus possible de voter ensuite.</p>
-    {round.voters > 0 && fewVoters(round.voters) && <p className="field-hint"><strong>{fewVotersWarning}</strong></p>}
+    {fewVoters(round.voters) && <p className="field-hint"><strong>{fewVotersWarning}</strong></p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     <div className="facilitation-actions">
       <button type="button" className="button button-secondary" data-initial-focus onClick={() => { setCloseAnchor(null); closeAnchor.focus(); }}>Continuer</button>

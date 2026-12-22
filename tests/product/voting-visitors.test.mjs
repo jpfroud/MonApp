@@ -161,8 +161,10 @@ test('a read-only visitor and a visitor during a private round cannot vote', asy
   const guest = await f.visitor(await f.link(owner, workshop, 'contribute'));
   const open = opening();
   await voting(workshop, open);
+  // Le mode privé attend désormais la fin du vote. Une manche lancée avant cette règle arrête encore le visiteur.
   const round = await f.call(`/api/boards/${workshop}/private-workshop`, { ...owner, method: 'POST', body: { action: 'start', anonymous: true, allowOthersToClose: false } });
-  assert.ok(round.status < 300, JSON.stringify(round.data));
+  assert.deepEqual([round.status, round.data.code], [409, 'private_voting_open']);
+  f.db.prepare('INSERT INTO private_workshop_rounds VALUES (?, ?, ?, 1, 0, 0, ?)').run(randomUUID(), workshop, owner.account, new Date().toISOString());
   assert.equal((await f.call(visitorPath, { ...guest, method: 'POST', body: ballot(open.id, ['alpha']) })).data.code, 'visitor_private_workshop');
   await voting(workshop, { action: 'close', id: open.id });
   assert.equal((await voting(workshop, opening())).data.code, 'voting_private_round');

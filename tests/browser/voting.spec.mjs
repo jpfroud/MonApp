@@ -120,6 +120,12 @@ for (const size of Object.keys(sizes)) {
       await expect(setup).toContainText(warning);
       await button(setup, 'Lancer le vote').click();
       await expect(bar(owner)).toContainText('2 votes restants');
+      // Un premier bulletin peut arriver pendant que cette fenêtre est ouverte : l’avertissement y est déjà.
+      const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
+      await button(bar(owner), 'Terminer').click();
+      await expect(closing).toContainText('Personne n’a encore voté.');
+      await expect(closing).toContainText(warning);
+      await button(closing, 'Continuer').click();
 
       // Chacun est prévenu avant de voter, visiteur compris.
       for (const view of [member, visitor]) {
@@ -165,7 +171,6 @@ for (const size of Object.keys(sizes)) {
       await expect(bar(visitor)).toContainText('Tous vos votes sont placés · 2 votants');
 
       await button(bar(owner), 'Terminer').click();
-      const closing = owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true });
       await expect(closing).toContainText('2 votants jusqu’ici');
       await expect(closing).toContainText(warning);
       await button(closing, 'Continuer').click();

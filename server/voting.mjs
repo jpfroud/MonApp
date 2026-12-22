@@ -14,6 +14,8 @@ import { acceptsVote, votableKind, votableKinds, votesPerPersonLimit, voteText, 
  * un choix : l’interface prévient avant de voter et avant de terminer.
  */
 const voterLimit = 2000;
+// En dessous, l’écran avertit que les totaux peuvent révéler un choix : le nombre de votants doit alors être exact.
+const exactVoterCount = 3;
 const resultEntryLimit = 100;
 const historyLimit = 50;
 const labelLimit = 500;
@@ -135,14 +137,29 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
     } };
   }
 
+  /**
+   * Votants que retiendra le dépouillement, exacts tant qu’il y en a moins de trois. Au-delà, le nombre est celui des
+   * bulletins déposés : tous les relire à chaque lecture coûterait vingt fois plus à 2 000 votants.
+   */
+  function countVoters(boardId, id, reader) {
+    let counted = 0;
+    for (const table of [members, visitors]) {
+      for (const { value } of table.all.iterate(boardId, id)) {
+        if (reader.votes(value).length) counted++;
+        if (counted === exactVoterCount) return members.count.get(boardId, id).voters + visitors.count.get(boardId, id).voters;
+      }
+    }
+    return counted;
+  }
+
   function activeState(boardId, voter, table) {
     const row = active(boardId);
     if (!row) return null;
     const scope = scopeOf(row);
     const ballot = table.own.get(boardId, row.id, voter(row.id));
-    return { id: row.id, name: row.prompt, ...scope, openedAt: row.opened_at,
-      voters: members.count.get(boardId, row.id).voters + visitors.count.get(boardId, row.id).voters,
-      mine: { version: ballot?.version ?? 0, votes: ballot ? createReader(boardId, scope).votes(ballot.value) : [] } };
+    const reader = createReader(boardId, scope);
+    return { id: row.id, name: row.prompt, ...scope, openedAt: row.opened_at, voters: countVoters(boardId, row.id, reader),
+      mine: { version: ballot?.version ?? 0, votes: ballot ? reader.votes(ballot.value) : [] } };
   }
 
   /**
@@ -242,6 +259,7 @@ export function createVoting(db, { requireBoard, transaction, authorizeVisitor, 
   }
 
   return {
+    isOpen: boardId => Boolean(active(boardId)),
     read(boardId, userId, principal) {
       return transaction(() => memberState(boardId, userId, requireBoard(boardId, userId, undefined, principal).role), 'DEFERRED');
     },
