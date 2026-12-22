@@ -99,7 +99,7 @@ Développé le 22 décembre 2026. Code : `server/board-tag-rules.mjs`, `server/b
 - « Regrouper par étiquette » s’arrête à 8 étiquettes distinctes : un post-it qui en porte plus n’y entre pas.
 - Coller dans un autre tableau emporte les noms, pas les couleurs (zone du lot 16).
 - Une version d’avant un changement de nom montre l’ancien nom sans couleur.
-- Chez un visiteur contributeur, la liste à choisir reste en texte, sans couleur (zone du lot 11). 
+- Chez un visiteur contributeur, la liste à choisir reste en texte, sans couleur (zone du lot 11).
 - Un visiteur en lecture seule et l’aperçu d’une version ne montrent un nom abrégé en entier qu’à la souris : ils n’ont ni barre ni propriétés.
 - L’intégration d’un tableau en direct, désactivée par défaut, ne montre aucune étiquette, comme avant.
 - Dans la barre du post-it, le champ se vide dès Entrée et un refus rend le nom saisi. Dans ses propriétés, il attend encore la réponse, comme avant.

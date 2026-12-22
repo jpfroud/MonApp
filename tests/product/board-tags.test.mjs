@@ -191,7 +191,10 @@ test('two people recolour the same tag: the second one is told and nothing is lo
   const f = await fixture(t, [a]);
   const [first, second] = [await f.open(), await f.open(f.editor)];
   const recolour = (from, to) => retag(a, ['Urgent'], { expected: [{ label: 'Urgent', ...(from && { color: from }) }], next: [{ label: 'Urgent', color: to }] });
+  const thumbnailColors = async () => (await f.call(f.path + '/preview')).data.tagColors;
+  assert.equal(await thumbnailColors(), undefined);
   assert.equal((await first.write(recolour(undefined, red))).type, 'op');
+  assert.deepEqual(await thumbnailColors(), [{ label: 'Urgent', color: red }]);
   const { revision } = await f.scene();
   const late = recolour(undefined, blue);
   assert.equal((await second.write(late)).code, 'board_tags_changed');
@@ -204,6 +207,7 @@ test('two people recolour the same tag: the second one is told and nothing is lo
   assert.equal((await second.write(mixed)).code, 'board_tags_changed');
   assert.deepEqual(tagsOf(await f.scene()), { A: ['Urgent'] }, 'a refused colour also leaves the note as it was');
   assert.equal((await second.write(recolour(red, blue))).type, 'op');
+  assert.deepEqual(await thumbnailColors(), [{ label: 'Urgent', color: blue }], 'the home page never keeps an old colour');
   assert.equal((await second.write(recolour(blue, red))).type, 'op', 'undoing gives the first colour back');
   assert.deepEqual((await f.scene()).boardTags, { version: 3, tags: [{ label: 'Urgent', color: red }] });
 });

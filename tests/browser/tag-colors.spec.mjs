@@ -183,6 +183,8 @@ test('image, archive et version gardent les couleurs', async ({ page }) => {
   const archive = await exportFile(page, 'Exporter le tableau (JSON)');
   expect(JSON.parse(archive.toString('utf8'))).toMatchObject({ format: 'canevif-board', version: 2, scene: { stickyTags } });
   await page.goto('/');
+  const thumbnail = page.locator('.board-card').filter({ has: page.getByText('Couleurs d’étiquettes', { exact: true }) }).locator('[data-preview="content"]');
+  await expect.poll(async () => paints(page, await thumbnail.screenshot(), green)).toBe(true);
   await chooseLibraryImport(page, 'Tableau Canevif (JSON)');
   const dialog = page.getByRole('dialog', { name: 'Importer un tableau', exact: true });
   await dialog.getByLabel('Fichier JSON', { exact: true }).setInputFiles({ name: 'couleurs.monapp.json', mimeType: 'application/json', buffer: archive });

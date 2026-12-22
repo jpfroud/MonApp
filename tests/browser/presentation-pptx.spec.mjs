@@ -13,9 +13,9 @@ async function downloadDeck(page, name, browserName, outputPath) {
   await button(page, 'Options du tableau').click();
   await showBoardOptionsGroup(page, 'Exporter');
   const [file] = await Promise.all([
-    page.waitForEvent('download'), button(page, 'Exporter en PowerPoint').click(),
+    page.waitForEvent('download'), button(page, 'Exporter les zones en PowerPoint').click(),
   ]);
-  expect(file.suggestedFilename()).toBe(expectedDownloadFilename(`${name}.pptx`, browserName));
+  expect(file.suggestedFilename()).toBe(expectedDownloadFilename(`${name}-zones.pptx`, browserName));
   if (outputPath) await file.saveAs(outputPath);
   return unzipSync(await readFile(outputPath ?? await file.path()));
 }

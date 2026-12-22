@@ -90,9 +90,8 @@ test('publishing a replication restriction disables a live editor download while
 
     const administration = await page.context().newPage();
     await administration.goto('/');
-    await manageOrganization(administration, organization.id);
-    await administration.getByText('Classification des tableaux', { exact: true }).click();
-    const catalogPanel = administration.locator('details.organization-classification');
+    await manageOrganization(administration, organization.id, 'Données et classification');
+    const catalogPanel = administration.getByRole('region', { name: 'Classification des tableaux', exact: true });
     await catalogPanel.getByRole('button', { name: /^Diffusion ciblée\b/u }).click();
     const option = catalogPanel.getByRole('checkbox', { name: 'Restreindre la réplication', exact: true });
     const confirmation = catalogPanel.getByRole('group', { name: publicationTitle, exact: true });

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
-import { chooseOrganization, manageOrganization, showHome } from './home-support.mjs';
+import { chooseOrganization, manageOrganization, openAdminSection, showHome } from './home-support.mjs';
 
 test.use({ serviceWorkers: 'block', trace: 'off', screenshot: 'off', video: 'off' });
 
@@ -34,8 +34,6 @@ test('the owner requests an organization-specific SSO preflight and ignores a la
     expect((await joined.json()).organization.role).toBe('member');
 
     await page.goto('/');
-    const organizations = page.getByRole('combobox', { name: 'Organisation', exact: true });
-    const section = page.getByText('Préparer la connexion SSO', { exact: true });
     const check = page.getByRole('button', { name: 'Vérifier la préparation SSO', exact: true });
     const report = page.getByRole('region', { name: 'Bilan de préparation SSO', exact: true });
     const fact = label => report.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd');
@@ -48,8 +46,7 @@ test('the owner requests an organization-specific SSO preflight and ignores a la
       return response.json();
     }
 
-    await manageOrganization(page, first);
-    await section.click();
+    await manageOrganization(page, first, 'Groupes et connexion');
     await expect(check).toBeVisible();
     await expect(report).toHaveCount(0);
     expect(recorded).toEqual([]);
@@ -72,8 +69,10 @@ test('the owner requests an organization-specific SSO preflight and ignores a la
     }, { times: 1 });
     await Promise.all([intercepted.promise, check.click()]);
     await expect(check).toBeDisabled();
-    await organizations.selectOption(second);
-    await section.click();
+    // L’adresse de l’autre espace remplace la page sans repasser par l’accueil.
+    await page.evaluate(id => { location.hash = `administration=${id}`; }, second);
+    await expect(page.getByRole('list', { name: 'Chiffres de l’espace', exact: true })).toBeVisible();
+    await openAdminSection(page, 'Groupes et connexion');
     await expect(report).toHaveCount(0);
     expect(recorded).toEqual([[path(first), 'GET', owner.id], [path(first), 'GET', owner.id]]);
     await requestReport(second);
