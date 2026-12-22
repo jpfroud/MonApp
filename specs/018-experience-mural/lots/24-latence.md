@@ -59,13 +59,20 @@ Hors du lot, parce qu’un message le dit déjà et que la fenêtre reste ouvert
 | Confirmé | Aucune écriture en attente sur les objets visés | Lots, verrous, styles, textes mis en forme |
 | Calme | Aucune action de la personne en vol, ni par le direct ni par HTTP | Annuler, rétablir ; niveaux et vidage : aucune écriture du tout |
 
+Annuler un déplacement simple reste immédiat, même hors ligne. Pour une étape gardée (lot, verrou, grille, conversion, texte mis en forme), annuler et rétablir attendent aussi que plus rien ne soit en vol et que l’état reçu soit au moins aussi récent qu’elle : la réponse HTTP arrive avant le message du direct.
+
 Une requête HTTP en vol (verrou, conversion, copie, recadrage…), ou une création qui va changer la sélection, fait attendre toute commande de sélection : `Verrouiller` puis `Suppr` ne supprime pas un objet dont le verrou est en route. Une commande retenue attend en plus que la connexion soit prête et que l’écran montre les écritures de la personne ; celles des autres ne comptent pas.
 
-**P3 · Viser la bonne étape.** `historyOrder` numérote déjà chaque action. À l’appui sur `Ctrl+Z`, la file associe l’annulation à la dernière action pas encore visée par une annulation retenue : une commande retenue avant elle, sinon une action en vol (numéros attribués depuis le dernier moment calme et absents de l’historique), sinon une étape déjà inscrite. À son tour, l’annulation vérifie que l’étape du sommet est bien celle-là ; sinon elle est abandonnée avec un message. Les étapes nées après l’appui, d’une création ou d’un texte qui n’attendent pas, sont sautées. Un `Ctrl+Y` retenu se lie de même à l’annulation qui le précède. `historyOrder` n’est pas incrémenté par la file : les tests `historyOrder === order` gardent leur sens. Un verrou en plusieurs étapes compte pour une seule action, numérotée à sa fin.
+**P3 · Viser la bonne étape.** `historyOrder` numérote déjà chaque action. Depuis le dernier moment calme, la file retient les actions dans l’ordre de leurs demandes, avec les numéros qu’elles ont pris. À son tour, une annulation défait l’étape de la dernière action demandée avant elle et que rien n’a encore défaite. Si cette action n’a pas été enregistrée, l’annulation est abandonnée avec un message. Une étape née après l’appui n’est jamais touchée. Un `Ctrl+Y` retenu se lie de même à la dernière annulation.
+
+- Une action qui lit, attend ou écrit plusieurs fois avant de prendre son numéro (niveau de verrou, copie de tableau, libellé, texte dont la couleur s’enregistre) se déclare dès la demande, puis donne son numéro. Elle compte pour une seule étape.
+- La file n’incrémente pas `historyOrder` : les tests `historyOrder === order` gardent leur sens.
+- Mode privé : la pile se choisit à l’appui ; défaire un post-it privé est local et immédiat.
+- Tout est confirmé : l’annulation suit l’ordre de l’historique, comme aujourd’hui.
 
 **P4 · Commandes de la sélection.** Supprimer, dupliquer, coller un style, verrouiller, organiser, vider, flèches, avec leurs entrées de menu et de palette. Chacune garde les identifiants vus à la demande. Les flèches vérifient toutes leurs cibles avant le premier envoi. Les répétitions d’une touche tenue s’additionnent en une écriture ; des appuis distincts restent des étapes distinctes.
 
-**P5 · Gestes au pointeur.** À la frontière du canevas, et là seulement : un déplacement, un redimensionnement ou un dépôt est retenu si son objet attend un lot, ou si une commande est déjà retenue. Il part ensuite avec les valeurs du geste. Avant de l’envoyer, la file vérifie qu’aucune autre personne n’a touché ses objets depuis le geste ; sinon, abandon annoncé. Une garde datée n’est redatée qu’à cette même condition, et jamais pour l’ordre des plans. Une création d’objet seul ne touche à rien d’existant et part tout de suite, comme un texte dont l’objet est libre. Une zone tracée autour d’objets les modifie : elle attend.
+**P5 · Gestes au pointeur.** À la frontière du canevas, et là seulement : un déplacement, un redimensionnement ou un dépôt est retenu si son objet attend un lot, ou si une commande est déjà retenue. Il part ensuite avec les valeurs du geste. Avant de l’envoyer, la file vérifie qu’aucune autre personne n’a touché ses objets depuis le geste ; sinon, abandon annoncé. Même abandon à chaque trou de révision et à chaque instantané différent, après une reconnexion par exemple : l’auteur des changements y est inconnu. Une garde datée n’est redatée qu’à cette même condition, et jamais pour l’ordre des plans. Une création d’objet seul ne touche à rien d’existant et part tout de suite, comme un texte dont l’objet est libre. Une zone tracée autour d’objets les modifie : elle attend.
 
 **P6 · Barre d’objet.** `useWhenReady` confie ses commandes à la même file : sans cela, deux files ne respecteraient pas I1. L’ouverture d’un panneau ne retient personne. Une commande dont le panneau s’est refermé est abandonnée aussitôt, au lieu de bloquer 8 secondes. Chez un visiteur, la barre crée sa propre file.
 
@@ -93,6 +100,17 @@ Première version relue par `enterprise-reviewer` : à ne pas coder en l’état
 | 15. 8 secondes, plus court que certaines requêtes | Conservé : c’est la règle demandée. L’action en vol garde ses propres messages |
 | 16. Seul le direct était retardé | `SLOW_HTTP` retarde aussi les réponses HTTP, à part pour ne pas changer la mesure de départ |
 
+Seconde version : quatre défauts bloquants, fermés par des règles ajoutées sans refaire le plan, et deux mineurs.
+
+| Constat | Réponse |
+|---|---|
+| Une action demandée avant l’appui peut prendre son numéro après lui : l’annulation la prenait pour une action ultérieure | P3 : elle se déclare à la demande |
+| Mode privé : la pile était choisie au départ de la commande | P3 : choisie à l’appui |
+| « Calme » trop étroit : `Ctrl+Z` puis `Ctrl+Y` sur un verrou, une grille ou une conversion restait muet | P2 : rien en vol, et un état aussi récent que l’étape |
+| Après une reconnexion, l’instantané ne dit pas qui a modifié quoi | P5 : gestes retenus abandonnés |
+| Un numéro déjà refusé ne doit pas être visé | P3 : le refus est transmis à la file |
+| Des objets libres déplacés ensemble prennent un numéro chacun | P3 : défaits un par un, comme aujourd’hui |
+
 ## Risques
 
 | Risque | Réponse |
@@ -105,6 +123,14 @@ Première version relue par `enterprise-reviewer` : à ne pas coder en l’état
 | Objet glissé qui revient à sa place avant de repartir | Seulement si un lot attendait déjà sur lui ; à regarder à l’écran |
 | Conflits avec les autres lots | Fichiers nouveaux ; dans `App.tsx` et `Canvas.tsx`, une ligne par endroit |
 
+## Mesure de départ
+
+Suite Chromium entière à 250 ms, sans correction, à `7b23d29d` : 1 213 réussis, 61 échecs, 4 non applicables, 30 minutes. Le lot 02 en comptait 72 avec son propre retard, posé dans le navigateur.
+
+- **Commandes perdues** : l’essentiel, soit annuler et rétablir, glisser, flèches, touches et lignes de menu.
+- **Le parcours agit sur une page pas encore à jour.** Il lit le serveur, puis agit dans une page qui n’a pas reçu l’information : aucune application ne peut passer. `connection-labels:22`, `mind-map-branch-style:9`, `canvas-sticky-resize:121`, `auto-grid-next:248`.
+- **À analyser** : `table-cells:280`, `canvas-sticky-appearance:139`, `sticky-palette:320`, `voting:363`, `organization-visitor-policy:37`, `visitor-tags-history:159`.
+
 ## Résultat
 
 À remplir.
@@ -112,3 +138,7 @@ Première version relue par `enterprise-reviewer` : à ne pas coder en l’état
 ## Décisions prises en autonomie
 
 - **Retard simulé côté serveur** plutôt que par `context.routeWebSocket` : une option unique, pour les trois moteurs, sans copie des parcours. Autre option : intercepter dans chaque contexte. Retour en arrière : supprimer `scripts/agent/slow-live.mjs` et l’option `SLOW`.
+- **Attendre, au lieu d’essayer puis de réessayer.** Autre option : lancer la commande, et la relancer si elle est refusée ; une flèche pouvait alors agir deux fois. Retour en arrière : retirer `src/command-queue.ts` et ses branchements, un par commande.
+- **Une annulation retenue vise l’action faite avant elle**, et n’annule rien d’autre si cette action est refusée. Autre option : défaire le sommet de l’historique au moment du départ, plus simple mais capable de défaire une autre action.
+- **Répétitions d’une touche tenue réunies, appuis distincts séparés.** Tenir une flèche pendant une attente donne un déplacement et une étape ; trois appuis donnent trois étapes, comme sans attente.
+- **Huit secondes sans progrès**, et non huit secondes en tout : cinq commandes d’une seconde chacune aboutissent.

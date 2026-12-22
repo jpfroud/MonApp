@@ -1,0 +1,294 @@
+/**
+ * Commandes demandées pendant un enregistrement : elles partent une à une, dans l’ordre des demandes, sur l’état laissé par la précédente.
+ * La file n’essaie jamais une commande : elle attend que l’état la permette, puis la lance une seule fois.
+ */
+
+/** Sans progrès pendant ce temps, tout ce qui attend est abandonné et annoncé. */
+export const commandPatience = 8000;
+
+/**
+ * Motif d’un abandon. `late` : attente trop longue. `selection` : la personne a choisi un autre objet. `context` : l’accès ou le mode du
+ * tableau a changé. `object` : une autre personne a touché l’objet du geste. `refused` : l’action visée n’a pas été enregistrée.
+ */
+export type DropReason = 'late' | 'selection' | 'context' | 'object' | 'refused';
+
+export type QueuedCommand = {
+  /** `undo` et `redo` visent une étape précise. `view` n’ouvre qu’un panneau : elle ne retient personne et son abandon ne se dit pas. */
+  kind?: 'undo' | 'redo' | 'view';
+  /** L’état permet-il cette commande ? Lu dans l’état partagé, à chaque passage. `step` : étape à annuler, 0 s’il n’y en a pas. */
+  ready: (step: number) => boolean;
+  run: (step: number) => void;
+  /** Sélection visée ; en choisir une autre abandonne la commande. */
+  target?: string;
+  /** Motif d’abandon propre à la commande. */
+  lost?: () => DropReason | undefined;
+  /** Répétition d’une touche tenue : s’ajoute à la commande qui attend déjà, au lieu de prendre rang. */
+  joins?: (held: QueuedCommand) => boolean;
+};
+
+/** Suivi d’une action qui lit, attend ou enchaîne plusieurs écritures avant de prendre son numéro. */
+export type OpenAction = {
+  /** Les numéros pris pendant cet appel sont ceux de l’action. */
+  write: <T>(write: () => T) => T;
+  /** Terminée, réussie ou non. */
+  done: () => void;
+};
+
+export type CommandEnvironment = {
+  /** L’écran et l’historique affichés contiennent toutes les écritures de la personne. */
+  fresh: () => boolean;
+  /** La connexion permet d’écrire ; une commande retenue n’est jamais tentée hors ligne. */
+  online: () => boolean;
+  selection: () => string;
+  /** Accès, mode privé, présentation : ce qui change le sens d’une commande. */
+  context: () => string;
+  /** Aucune écriture de la personne en vol dont l’étape reste à inscrire. */
+  calm: () => boolean;
+  /** Dernier numéro attribué à une action. */
+  lastOrder: () => number;
+  /** Numéros des étapes à annuler, de la plus ancienne à la plus récente. */
+  steps: () => readonly number[];
+  /** Sommet de la pile à rétablir. */
+  undone: () => unknown;
+  report: (reason: DropReason) => void;
+  hidden?: () => boolean;
+};
+
+/** Une action de la personne, passée ou non par la file, depuis le dernier moment calme. */
+type Action = {
+  /** Rang de la demande. */
+  at: number;
+  kind?: QueuedCommand['kind'];
+  /** Numéros pris par elle ; ses étapes portent les mêmes. */
+  orders: number[];
+  /** Elle n’a rien trouvé à faire. */
+  idle?: boolean;
+  /** Rang auquel on a su qu’elle n’aurait pas lieu : refusée par le serveur, ou abandonnée avant de partir. */
+  failedAt?: number;
+  /** Déjà annulée, ou déjà rétablie. */
+  spent?: boolean;
+  /** Sommet de la pile à rétablir, avant cette annulation. */
+  undone?: unknown;
+};
+
+type Held = QueuedCommand & Action & {
+  context: string;
+  /** Étapes nées après la demande. */
+  later: Set<number>;
+  /** Sélection encore affichée, que la commande précédente vient de remplacer. */
+  leaving?: string;
+};
+
+const pending = ({ failedAt, idle, spent }: Action) => failedAt === undefined && !idle && !spent;
+
+export class CommandQueue {
+  #held: Held[] = [];
+  #views: Held[] = [];
+  #actions: Action[] = [];
+  #rank = 0;
+  /** Numéros déjà rattachés à une action. */
+  #seen = 0;
+  /** Actions suivies par `begin`, pas encore terminées. */
+  #open = new Set<Action>();
+  /** Commande en train de partir. */
+  #running?: Held;
+  #expiry?: ReturnType<typeof setTimeout>;
+  #poll?: ReturnType<typeof setInterval>;
+  #listeners = new Set<() => void>();
+  readonly #environment: CommandEnvironment;
+
+  constructor(environment: CommandEnvironment) { this.#environment = environment; }
+
+  /** Nombre de commandes retenues ; l’ouverture d’un panneau n’en est pas une. */
+  get size() { return this.#held.length; }
+  get waiting() { return this.#held.length + this.#views.length > 0; }
+  /** Une action suivie par `begin` n’est pas terminée. */
+  get open() { return this.#open.size > 0; }
+  /** Une étape à annuler arrive : une action est en vol, ou retenue. */
+  get acting() {
+    this.#observe();
+    return this.#actions.some(action => action.kind !== 'undo' && pending(action));
+  }
+  /** Une étape à rétablir arrive. */
+  get undoing() { return this.#actions.some(action => action.kind === 'undo' && pending(action)); }
+
+  subscribe = (listener: () => void) => {
+    this.#listeners.add(listener);
+    return () => { this.#listeners.delete(listener); };
+  };
+
+  /** Agit tout de suite si l’état le permet et que rien n’attend ; sinon prend rang. */
+  request(command: QueuedCommand) {
+    // Une commande lancée par une autre en fait partie.
+    if (this.#running) { command.run(this.#top()); return; }
+    this.#observe();
+    const last = this.#held.at(-1);
+    if (last && command.joins?.(last)) return;
+    const held: Held = { ...command, at: ++this.#rank, orders: [], context: this.#environment.context(), later: new Set() };
+    const view = command.kind === 'view';
+    if (!view) this.#actions.push(held);
+    const step = command.kind === 'undo' ? this.#top() : 0;
+    if ((view || !last) && this.#environment.fresh() && command.ready(step)) {
+      this.#start(held, step);
+      return;
+    }
+    (view ? this.#views : this.#held).push(held);
+    if (this.#poll === undefined) this.#watch();
+    this.#changed();
+  }
+
+  /** Le serveur a refusé l’action de ce numéro : une annulation demandée ensuite visera la précédente. */
+  refuse(order: number) {
+    this.#observe();
+    const action = this.#actions.find(({ orders }) => orders.includes(order));
+    if (action) action.failedAt ??= ++this.#rank;
+  }
+
+  /** Suit une action qui prendra son numéro plus tard : la commande en train de partir, sinon une action qui n’attend pas la file. */
+  begin(): OpenAction {
+    this.#observe();
+    const action = this.#running ?? this.#add();
+    this.#open.add(action);
+    return {
+      write: write => {
+        if (this.#running) return write();
+        this.#observe();
+        const result = write();
+        this.#number(action);
+        return result;
+      },
+      done: () => {
+        if (this.#open.delete(action) && !action.orders.length) action.failedAt ??= ++this.#rank;
+      },
+    };
+  }
+
+  /** La commande précédente a elle-même changé la sélection : les suivantes visent son résultat. */
+  follow(from: string, to: string) {
+    for (const held of this.#held) if (held.target === from) { held.leaving = from; held.target = to; }
+  }
+
+  /** Après chaque rendu, et à intervalle court tant que quelque chose attend. Un seul départ par passage : son effet doit s’afficher d’abord. */
+  advance() {
+    if (this.#running) return;
+    this.#observe();
+    for (const view of [...this.#views]) {
+      if (view.context === this.#environment.context() && !view.lost?.()) {
+        if (!this.#environment.fresh() || !view.ready(0)) continue;
+        this.#start(view, 0);
+      }
+      this.#views = this.#views.filter(held => held !== view);
+      this.#changed();
+    }
+    for (let held = this.#held[0]; held; held = this.#held[0]) {
+      const { context, fresh, online, selection } = this.#environment;
+      const reason = held.context !== context() ? 'context' : held.lost?.();
+      if (reason) { this.#drop([held], reason); continue; }
+      if (!fresh()) return;
+      if (held.target !== undefined && held.target !== selection()) {
+        if (held.leaving === selection()) return;
+        this.#drop([held], 'selection');
+        continue;
+      }
+      held.leaving = undefined;
+      const { aimed, step } = this.#aim(held);
+      if (!online() || !held.ready(step)) return;
+      if (aimed && !step) { aimed.spent = true; this.#drop([held], 'refused'); continue; }
+      if (aimed && (held.kind === 'redo' || this.#steps(aimed).length < 2)) aimed.spent = true;
+      this.#held.shift();
+      if (!held.idle) this.#start(held, step);
+      if (this.#held.length) this.#watch();
+      this.#changed();
+      break;
+    }
+    if (!this.waiting) this.#rest();
+  }
+
+  /** Le tableau se ferme : plus rien ne partira. */
+  dispose() {
+    this.#held = [];
+    this.#views = [];
+    this.#actions = [];
+    this.#open.clear();
+    this.#rest();
+  }
+
+  #add() {
+    const action: Action = { at: ++this.#rank, orders: [] };
+    this.#actions.push(action);
+    return action;
+  }
+
+  /** Rattache à cette action les numéros apparus depuis le dernier passage. */
+  #number(action: Action, last = this.#environment.lastOrder()) {
+    while (this.#seen < last) {
+      action.orders.push(++this.#seen);
+      for (const held of this.#held) if (held.at < action.at) held.later.add(this.#seen);
+    }
+  }
+
+  /** Un numéro inconnu vient d’une action qui n’est pas passée par la file. */
+  #observe() {
+    while (this.#seen < this.#environment.lastOrder()) this.#number(this.#add(), this.#seen + 1);
+    if (!this.#running && !this.#open.size && !this.#held.length && this.#environment.calm()) this.#actions = [];
+  }
+
+  #steps({ orders }: Action) { return this.#environment.steps().filter(order => orders.includes(order)); }
+
+  /** Dernière étape, hors celles nées après la demande. */
+  #top(later?: ReadonlySet<number>) { return this.#environment.steps().filter(order => !later?.has(order)).at(-1) ?? 0; }
+
+  /**
+   * À son tour, une annulation défait la dernière action demandée avant elle et que rien n’a encore défaite ; un rétablissement reprend
+   * de même la dernière annulation. Si cette action n’a pas été enregistrée, `step` vaut 0 : une autre serait touchée à sa place.
+   */
+  #aim(held: Held): { aimed?: Action; step: number } {
+    const { at, kind, later } = held;
+    if (kind !== 'undo' && kind !== 'redo') return { step: 0 };
+    // Un échec connu avant l’appui ne compte pas ; après, la personne visait bien cette action.
+    const before = this.#actions.filter(action => action.at < at && !action.idle && !(action.failedAt! < at));
+    const aimed = before.filter(action => !action.spent && (action.kind === 'undo') === (kind === 'redo')).at(-1);
+    if (kind === 'undo') return aimed ? { aimed, step: this.#steps(aimed).at(-1) ?? 0 } : { step: this.#top(later) };
+    if (!aimed) return { step: 1 };
+    // Une action demandée entre les deux a vidé la pile : il n’y a plus rien à rétablir.
+    held.idle = before.some(action => !action.kind && action.at > aimed.at && action.failedAt === undefined);
+    const top = this.#environment.undone();
+    return { aimed, step: held.idle || aimed.failedAt === undefined && top !== undefined && top !== aimed.undone ? 1 : 0 };
+  }
+
+  #start(held: Held, step: number) {
+    held.undone = this.#environment.undone();
+    this.#running = held;
+    try { held.run(step); } finally { this.#running = undefined; }
+    this.#number(held);
+    held.idle = held.kind === 'undo' ? !step : !held.orders.length && !this.#open.has(held);
+  }
+
+  #drop(dropped: Held[], reason: DropReason) {
+    for (const held of dropped) held.failedAt = ++this.#rank;
+    this.#held = this.#held.filter(held => !dropped.includes(held));
+    this.#environment.report(reason);
+    this.#changed();
+  }
+
+  #watch() {
+    this.#rest();
+    this.#expiry = setTimeout(() => {
+      if (this.#environment.hidden?.()) { this.#watch(); return; }
+      this.#rest();
+      this.#views = [];
+      if (this.#held.length) this.#drop(this.#held, 'late');
+      else this.#changed();
+    }, commandPatience);
+    // La fin d’une requête ne provoque pas toujours un rendu.
+    this.#poll = setInterval(() => this.advance(), 50);
+  }
+
+  #rest() {
+    clearTimeout(this.#expiry);
+    clearInterval(this.#poll);
+    this.#poll = undefined;
+  }
+
+  #changed() { for (const listener of [...this.#listeners]) listener(); }
+}
