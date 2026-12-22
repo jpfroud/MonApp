@@ -31,14 +31,15 @@ function ToolButton({ tool }: { tool: BoardTool }) {
 export default function BoardToolbar({ navigation, tools, more, horizontal, ref }: {
   navigation: BoardTool[];
   tools: BoardTool[];
-  more: { expanded: boolean; toggle: (trigger: HTMLButtonElement, keyboard: boolean) => void; onOverflow: (hidden: string[]) => void };
+  /** Absent quand la barre n’a rien d’autre à offrir. */
+  more?: { expanded: boolean; toggle: (trigger: HTMLButtonElement, keyboard: boolean) => void; onOverflow: (hidden: string[]) => void };
   horizontal: boolean;
   ref: RefObject<HTMLDivElement | null>;
 }) {
   const [room, setRoom] = useState(Infinity);
   const visible = tools.length > room ? tools.slice(0, Math.max(0, room)) : tools;
   const hiddenIds = tools.slice(visible.length).map(tool => tool.id).join(' ');
-  const { onOverflow } = more;
+  const onOverflow = more?.onOverflow;
 
   useLayoutEffect(() => {
     const element = ref.current;
@@ -61,7 +62,7 @@ export default function BoardToolbar({ navigation, tools, more, horizontal, ref 
     return () => observer.disconnect();
   }, [horizontal, navigation.length, ref]);
 
-  useLayoutEffect(() => { onOverflow(hiddenIds ? hiddenIds.split(' ') : []); }, [hiddenIds, onOverflow]);
+  useLayoutEffect(() => { onOverflow?.(hiddenIds ? hiddenIds.split(' ') : []); }, [hiddenIds, onOverflow]);
 
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     const previous = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
@@ -82,9 +83,9 @@ export default function BoardToolbar({ navigation, tools, more, horizontal, ref 
     <div className="board-toolbar__block">{navigation.map(tool => <ToolButton key={tool.id} tool={tool}/>)}</div>
     {(tools.length > 0) && <div className="board-toolbar__block">
       {visible.map(tool => <ToolButton key={tool.id} tool={tool}/>)}
-      <button type="button" className="tool-button" aria-label="Plus d’outils" data-tool="more" data-tooltip="Plus d’outils"
+      {more && <button type="button" className="tool-button" aria-label="Plus d’outils" data-tool="more" data-tooltip="Plus d’outils"
         aria-expanded={more.expanded} data-open={more.expanded || undefined}
-        onClick={event => more.toggle(event.currentTarget, event.detail === 0)}><Ellipsis size={20} aria-hidden="true"/></button>
+        onClick={event => more.toggle(event.currentTarget, event.detail === 0)}><Ellipsis size={20} aria-hidden="true"/></button>}
     </div>}
   </div>;
 }

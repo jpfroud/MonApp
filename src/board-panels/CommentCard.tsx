@@ -40,21 +40,32 @@ export default function CommentCard({ comments, members, sheet, objectName }: {
   }, [id, replies]);
 
   useEffect(() => {
-    let pressed: { pointer: number; x: number; y: number } | undefined;
+    let pressed: { pointer: number; x: number; y: number; focused: Element | null } | undefined;
     const outside = (target: EventTarget | null) => target instanceof Element && !target.closest(companions)
       && !element.current?.querySelector('[data-unsaved]');
     // Un appui sur le tableau ferme la carte ; un glisser déplace la vue, et la carte la suit.
     const press = (event: PointerEvent) => {
-      if (pressed) { pressed = undefined; return; }
-      if (!outside(event.target)) return;
-      if (event.target instanceof HTMLCanvasElement) pressed = { pointer: event.pointerId, x: event.clientX, y: event.clientY };
-      else closeCard(false);
+      pressed = undefined;
+      // Un second doigt annonce un pincement, pas un appui.
+      if (!event.isPrimary || !outside(event.target)) return;
+      if (event.target instanceof HTMLCanvasElement) {
+        pressed = { pointer: event.pointerId, x: event.clientX, y: event.clientY, focused: document.activeElement };
+      } else closeCard(false);
     };
     const release = (event: PointerEvent) => {
       if (pressed?.pointer !== event.pointerId) return;
-      const still = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) <= clickDistance;
+      const still = event.type === 'pointerup' && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) <= clickDistance;
+      if (still && event.button === 0) return;
       pressed = undefined;
-      if (still && event.type === 'pointerup') closeCard(false);
+      if (still) closeCard(false);
+    };
+    const click = (event: MouseEvent) => {
+      if (!pressed) return;
+      const { focused } = pressed;
+      pressed = undefined;
+      // Le second appui d’un double-clic ne ferme pas la bulle que le premier vient d’ouvrir.
+      if (event.detail === 1) closeCard(false);
+      else if (focused instanceof HTMLElement && element.current?.contains(focused)) focused.focus({ preventScroll: true });
     };
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented
@@ -66,11 +77,13 @@ export default function CommentCard({ comments, members, sheet, objectName }: {
     document.addEventListener('pointerdown', press, true);
     document.addEventListener('pointerup', release, true);
     document.addEventListener('pointercancel', release, true);
+    document.addEventListener('click', click, true);
     window.addEventListener('keydown', escape, true);
     return () => {
       document.removeEventListener('pointerdown', press, true);
       document.removeEventListener('pointerup', release, true);
       document.removeEventListener('pointercancel', release, true);
+      document.removeEventListener('click', click, true);
       window.removeEventListener('keydown', escape, true);
     };
   }, [closeCard]);

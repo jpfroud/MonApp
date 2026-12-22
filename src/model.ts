@@ -30,7 +30,7 @@ import type { FollowControlMessage } from './board-panels/follow-state';
 export type ApiRequest = <T>(path: string, method?: string, body?: unknown, signal?: AbortSignal,
   headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void) => Promise<T>;
 
-export type Tool = 'select' | 'hand' | 'highlight' | 'eraser' | 'laser' | Exclude<ObjectType, 'video'>;
+export type Tool = 'select' | 'hand' | 'highlight' | 'eraser' | 'laser' | 'comment' | Exclude<ObjectType, 'video'>;
 export type CanvasPlacementKind = 'heading' | 'paragraph' | 'rect' | 'ellipse' | 'line' | 'frame';
 export type CanvasCreationShortcut = 'line' | 'connector' | 'image';
 export type ShapeKind = BpmnShapeKind | 'rectangle' | 'rounded-rectangle' | 'ellipse' | 'triangle' | 'diamond' | 'hexagon' | 'star'

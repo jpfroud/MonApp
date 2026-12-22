@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { Accessibility, Archive, Bell, Boxes, ChartColumn, ChevronDown, CircleQuestionMark, Clock, CodeXml, CopyPlus, Crop, Crosshair, Download, Ellipsis, Eraser, EyeOff, FileText,
-  DoorOpen, ExternalLink, FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageSquareText,
+  DoorOpen, ExternalLink, FolderInput, Frame, Hand, History, Image as ImageIcon, Info, Keyboard, Layers, LayoutGrid, LayoutTemplate, Link2, ListFilter, ListOrdered, Lock, LogOut, Megaphone, MessageCircle, MessageCirclePlus, MessageSquareText,
   MousePointer2, Network, Paperclip, Pencil, PencilLine, PersonStanding, Presentation as PresentationIcon, Radio, Redo2, Replace, Search, Settings, Shapes,
   LockOpen, Smile, SmilePlus, Square, SquarePlus, Star, StickyNote, Table2, Tag, TextCursorInput, Timer, Type, Undo2, Upload, UserRound, UserRoundPlus, UsersRound, VenetianMask, Video, Vote, Wrench, Zap, Captions, CaptionsOff, Eye, GitBranchPlus, ListCollapse, ListPlus, ListTree } from 'lucide-react';
 import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
@@ -2395,6 +2395,7 @@ function confirmedSummaryNotes(sync: SyncState, ids: string[]) {
 const commandTools: Array<{ id: Tool; icon: IconName; label: string; shortcut?: string }> = [
   { id: 'select', icon: 'select', label: 'Sélection', shortcut: 'V' }, { id: 'hand', icon: 'hand', label: 'Déplacer la vue', shortcut: 'H' },
   { id: 'sticky', icon: 'note', label: 'Post-it', shortcut: 'N' }, { id: 'text', icon: 'text', label: 'Texte', shortcut: 'T' },
+  { id: 'comment', icon: 'comment', label: 'Commentaire', shortcut: 'C' },
   { id: 'rect', icon: 'rectangle', label: 'Rectangle', shortcut: 'R' }, { id: 'ellipse', icon: 'ellipse', label: 'Ellipse', shortcut: 'O' },
   { id: 'connector', icon: 'connector', label: 'Connecteur', shortcut: 'L' }, { id: 'pen', icon: 'pen', label: 'Crayon', shortcut: 'P' },
   { id: 'frame', icon: 'frame', label: 'Zone libre', shortcut: 'F' },
@@ -3510,6 +3511,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
   const [chosenTool, setTool] = useState<Tool>('select');
   const [temporaryConnector, setTemporaryConnector] = useState(false);
   const tool = temporaryConnector ? 'connector' : chosenTool;
+  const canPlaceComment = useRef(false);
   const [temporaryLaser, setTemporaryLaser] = useState(false);
   const [shape, setShape] = useState<ShapeKind>('rounded-rectangle');
   const [brushPresets, setBrushPresets] = useState(() => readBrushPresets(user.id));
@@ -11489,7 +11491,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       if (event.key === '=' || event.key === '+') { event.preventDefault(); command('in'); return; }
       if (event.key === '-') { event.preventDefault(); command('out'); return; }
       const next = commandTools.find(item => item.shortcut?.toLowerCase() === event.key.toLowerCase());
-      if (next?.id === 'hand' && (event.repeat || event.isComposing || event.shiftKey || event.getModifierState('AltGraph'))) return;
+      if ((next?.id === 'hand' || next?.id === 'comment') && (event.repeat || event.isComposing || event.shiftKey || event.getModifierState('AltGraph'))) return;
+      if (next?.id === 'comment') {
+        // Sur le canevas, cette touche tient aussi le connecteur : c’est lui qui tranche au lâcher.
+        const heldByCanvas = canEdit && workshopCreationAllowed('connector') && isBoardCanvasSurface(event.target);
+        if (canPlaceComment.current && !heldByCanvas) setTool(current => current === 'comment' ? 'select' : selectedIds.length ? current : 'comment');
+        return;
+      }
       if (next && workshopCreationAllowed(next.id) && (canEdit || next.id === 'select' || next.id === 'hand')) {
         if (next.id === 'rect') setShape('rounded-rectangle');
         setTool(next.id);
@@ -11503,7 +11511,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed]);
 
   useEffect(() => {
-    if (chosenTool === 'laser' ? !canLaser : !canEdit && chosenTool !== 'select' && chosenTool !== 'hand') setTool('select');
+    if (chosenTool === 'laser' ? !canLaser : !canEdit && chosenTool !== 'select' && chosenTool !== 'hand' && chosenTool !== 'comment') setTool('select');
     if (!workshopCanvasToolVisible(chosenTool, workshopDrawingAllowed, workshopShapesAllowed)) setTool('select');
   }, [canEdit, canLaser, chosenTool, dialog, workshopDrawingAllowed, workshopShapesAllowed]);
 
@@ -13385,12 +13393,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     requestAnimationFrame(() => objectActivityHeading.current?.focus({ preventScroll: true }));
   }
 
-  const contextMenuEnabled = contentReady && !accessLost && !loggingOut && !dialog && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
-  const commentsOnCanvas = contextMenuEnabled && !canvasOnlyActive && !renewingSession && !privateRoundActive && !voting.joined
+  const canvasFree = contentReady && !accessLost && !loggingOut && !presenting && !sharedCanvas && !coverPicking && !prototypeLink;
+  const contextMenuEnabled = canvasFree && !dialog;
+  const commentsOnCanvas = canvasFree && !canvasOnlyActive && !renewingSession && !privateRoundActive && !voting.joined
     && !breakoutSession && !navigationFrame && !presentationOpen && !sharedMode && !sharedPresentation && !presentationOffer;
   const commentsLive = status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
   const boardComments = useBoardComments({ boardId: board.id, user, comments, linkedId: linkedComment?.id, hiddenObjects: mindMapView.hidden,
-    onCanvas: commentsOnCanvas, live: commentsLive, places: sync.commentPlaces, canComment, canEdit: editorRole, selectedId: selected?.id,
+    onCanvas: commentsOnCanvas, covered: Boolean(dialog), live: commentsLive, places: sync.commentPlaces, canComment, canEdit: editorRole, selectedId: selected?.id,
     compact: compactBoard, panelOpen: panel === 'comments', closePanel: () => setPanel(null), followRevision: commentFollowsRevision,
     request, accept: acceptComment, notify: setNotice, focusCanvas: focusBoardSurface, show: showCommentPlace,
     link: id => {
@@ -13401,6 +13410,16 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     allowed: () => !logoutPending.current && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN
       && checkOrganizationProof.current() && !cursorChatPrivate.current && !liveBreakoutSession.current,
     viewCenter: () => commentPoint(getViewCenter(), declaredCanvasBounds) });
+  useLayoutEffect(() => {
+    canPlaceComment.current = boardComments.canPlace;
+    if (chosenTool !== 'comment') return;
+    if (boardComments.canPlace) setToolPanel(null);
+    else setTool('select');
+  }, [boardComments.canPlace, chosenTool]);
+  // La carte qui s’ouvre rend la sélection, comme un objet tout juste posé.
+  useLayoutEffect(() => {
+    if (boardComments.card) setTool(current => current === 'comment' ? 'select' : current);
+  }, [boardComments.card]);
   const canDropPdf = canEdit && status === 'live' && canReadBoardFiles && workshopImagesAllowed && !declaredCanvasBounds
     && !privateRoundActive && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer && !coverPicking && !prototypeLink;
   useLayoutEffect(() => {
@@ -16143,9 +16162,12 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       active: tool === 'select' && !toolPanel && !temporaryLaser, run: () => pickTool('select') },
     { id: 'hand', label: 'Déplacer la vue', shortcut: 'H', icon: <Hand size={20}/>, active: tool === 'hand' && !temporaryLaser, run: () => pickTool('hand') },
   ];
+  const commentTool: BoardTool = { id: 'comment', label: 'Commentaire', shortcut: 'C', icon: <MessageCirclePlus size={20}/>, active: tool === 'comment',
+    disabled: !boardComments.canPlace, run: () => pickTool(tool === 'comment' ? 'select' : 'comment') };
   const creationTools: BoardTool[] = canEdit && privateRoundActive ? [panelTool('sticky', 'Post-it', <StickyNote size={20}/>, { shortcut: 'N' })] : canEdit ? [
     panelTool('sticky', 'Post-it', <StickyNote size={20}/>, { shortcut: 'N' }),
     panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' }),
+    commentTool,
     ...(workshopShapesAllowed ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && (temporaryConnector || !toolPanel) || undefined })] : []),
     ...(workshopImagesAllowed ? [
       panelTool('icons', 'Icônes', <Smile size={20}/>),
@@ -16159,12 +16181,13 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     ...(workshopDrawingAllowed ? [{ id: 'draw', label: 'Dessiner', shortcut: 'P', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
       disabled: !toolPanelsAvailable, run: () => pickTool(lastDrawingTool.current) }] : []),
     panelTool('import', 'Importer', <Upload size={20}/>),
-  ] : [];
+  ] : canComment && !editorRole && commentsOnCanvas ? [commentTool] : [];
 
   /** Barre complète telle qu’un participant la verrait, pour l’aperçu du réglage. */
   const participantTools: ParticipantTool[] = [
     { id: 'sticky', label: 'Post-it', icon: <StickyNote size={18}/> },
     { id: 'text', label: 'Texte', icon: <Type size={18}/> },
+    { id: 'comment', label: 'Commentaire', icon: <MessageCirclePlus size={18}/> },
     { id: 'shapes', label: 'Formes et connecteurs', icon: <Shapes size={18}/>, limit: 'shapes' },
     { id: 'icons', label: 'Icônes', icon: <Smile size={18}/>, limit: 'images' },
     { id: 'images', label: 'Images', icon: <ImageIcon size={18}/>, limit: 'images' },
@@ -16564,8 +16587,9 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
             </>}
             <button type="button" className="button button-secondary" onClick={closePresentation}>{canDriveShared ? 'Arrêter la présentation commune' : 'Quitter la présentation'}</button>
           </div>}
-          {armedTool && !presenting && <div className="board-lens" role="status">{tool === 'rect' ? shapeOptions[shape] : armedTool.label}
+          {armedTool && !presenting && <div className="board-lens" role="status" data-held={temporaryConnector || undefined}>{tool === 'rect' ? shapeOptions[shape] : armedTool.label}
             <span>{tool === 'laser' ? 'Tracez sur le tableau · Échap pour arrêter' : tool === 'connector' ? 'Tracez d’un objet à l’autre · Échap pour annuler'
+              : tool === 'comment' ? 'Cliquez sur un objet ou à un endroit libre · Échap pour annuler'
               : 'Cliquez ou tracez sur le tableau · Échap pour annuler'}</span></div>}
           {!presenting && panel !== 'properties' && selected?.linkUrl && <ObjectDestinationLink url={selected.linkUrl} className="board-object-destination"/>}
           {canChat && cursorChatDraft !== null && <CursorChatComposer value={cursorChatDraft} update={updateCursorChat} submit={submitCursorChat} close={closeCursorChatAndFocus} restoreFocus={focusBoardSurface}/>}
@@ -16592,7 +16616,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       </div>
       {!presenting && <div className="board-tools">
         <BoardToolbar ref={boardToolbar} horizontal={compactBoard} navigation={navigationTools} tools={creationTools}
-          more={{ expanded: toolPanel === 'more', toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools }}/>
+          more={canEdit ? { expanded: toolPanel === 'more', toggle: (trigger, keyboard) => toggleToolPanel('more', trigger, keyboard), onOverflow: setOverflowedTools } : undefined}/>
         <div className="tool-panel-host" ref={toolPanelHost}>
           {toolPanel === 'shapes' && <ShapesPanel place={placeShape} surface={canvasArea.current} active={tool === 'connector' ? connectorChoice.id : undefined} close={leaveToolPanel}
             connectionPoints={{ enabled: connectionPoints, change: enabled => { setConnectionPoints(enabled); saveConnectionPoints(user.id, enabled); } }}/>}
@@ -17203,7 +17227,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
     {dialog === 'shortcuts' && <ShortcutsDialog canClearNotes={canReplicateSelection && sync.stickyClearBatches} canReplicateContent={canReplicateContent} canUseStyleClipboard={canReplicateSelection}
       workshopDrawingAllowed={workshopDrawingAllowed} workshopShapesAllowed={workshopShapesAllowed}
       canInsertImages={canEdit && workshopImagesAllowed} canCreateLines={canEdit && workshopShapesAllowed} canReorder={canEdit}
-      canTogglePen={canEdit && workshopDrawingAllowed} canLaser={canLaser}
+      canTogglePen={canEdit && workshopDrawingAllowed} canLaser={canLaser} canComment={canComment}
       close={() => setDialog(null)}/>}
     {dialog === 'wireframe' && canEdit && !presenting && workshopShapesAllowed && <Dialog title="Composants de maquette" icon="frame"
       restoreFocus={wireframeTrigger.current} onClose={() => setDialog(null)}>
@@ -17504,7 +17528,7 @@ function BoardEditor({ initialSnapshot, canvasModule, user, openLibrary, openBoa
       close={() => setDialog(null)} items={exportCommandMode ? exportCommands : [
       ...commandGroup('Outils', [
       ...commandTools.filter(item => workshopCanvasToolVisible(item.id, workshopDrawingAllowed, workshopShapesAllowed)
-        && (item.id === 'laser' ? canLaser : canEdit || item.id === 'select' || item.id === 'hand')).map(item => ({ icon: item.icon, label: item.label, action: () => {
+        && (item.id === 'laser' ? canLaser : item.id === 'comment' ? boardComments.canPlace : canEdit || item.id === 'select' || item.id === 'hand')).map(item => ({ icon: item.icon, label: item.label, action: () => {
         if (item.id === 'rect') setShape('rounded-rectangle');
         setTool(item.id);
       } })),
@@ -18771,9 +18795,9 @@ function VersionDialog({ boardId, version, ready, canSubmit, close, onSaved, ope
 }
 
 function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipboard, workshopDrawingAllowed, workshopShapesAllowed,
-  canInsertImages, canCreateLines, canReorder, canTogglePen, canLaser, close }: {
+  canInsertImages, canCreateLines, canReorder, canTogglePen, canLaser, canComment, close }: {
   canClearNotes: boolean; canReplicateContent: boolean; canUseStyleClipboard: boolean; workshopDrawingAllowed: boolean; workshopShapesAllowed: boolean;
-  canInsertImages: boolean; canCreateLines: boolean; canReorder: boolean; canTogglePen: boolean; canLaser: boolean; close: () => void;
+  canInsertImages: boolean; canCreateLines: boolean; canReorder: boolean; canTogglePen: boolean; canLaser: boolean; canComment: boolean; close: () => void;
 }) {
   const clipboard = canReplicateContent ? { label: 'Copier, couper et coller', key: 'Ctrl / ⌘ + C, X, V' }
     : { label: 'Coller', key: 'Ctrl / ⌘ + V' };
@@ -18781,8 +18805,8 @@ function ShortcutsDialog({ canClearNotes, canReplicateContent, canUseStyleClipbo
     { label: 'Copier le style', key: 'Ctrl / ⌘ + Alt + C' },
     { label: 'Appliquer le style', key: 'Ctrl / ⌘ + Alt + V' },
   ] : [];
-  const toolShortcuts = commandTools.flatMap(tool => tool.shortcut && workshopCanvasToolVisible(tool.id, workshopDrawingAllowed, workshopShapesAllowed)
-    ? [{ label: tool.label, key: tool.shortcut }] : []);
+  const toolShortcuts = commandTools.flatMap(({ id, label, shortcut }) => shortcut && workshopCanvasToolVisible(id, workshopDrawingAllowed, workshopShapesAllowed)
+    && (id !== 'comment' || canComment) ? [{ label: id === 'comment' ? `${label}, sans objet sélectionné` : label, key: shortcut }] : []);
   const groups = [
     { title: 'Outils', shortcuts: [
       ...toolShortcuts,

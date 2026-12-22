@@ -248,6 +248,9 @@
   font-weight: 700;
 }
 .board-lens > span { color: #c9d6df; font-weight: 550; }
+/* Un appui bref sur C mène à l’outil Commentaire : l’aide du connecteur attend que la touche soit tenue. */
+.board-lens[data-held] { animation: board-lens-held 1ms .25s both; }
+@keyframes board-lens-held { from { visibility: hidden; } }
 .canvas-empty { position: absolute; z-index: 2; top: 46%; left: 50%; display: grid; width: min(90%, 360px); justify-items: center; gap: 8px; translate: -50% -50%; color: var(--muted); text-align: center; pointer-events: none; }
 .canvas-empty h2 { color: #34495a; font-size: 22px; letter-spacing: -.03em; }
 .canvas-empty p { font-size: 14px; }

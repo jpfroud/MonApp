@@ -19,6 +19,8 @@ export interface BoardCommentsOptions {
   hiddenObjects: ReadonlySet<string>;
   /** Pastilles et carte sont permises ; faux pendant un mode privé, un vote, une présentation ou dans une zone de groupe. */
   onCanvas: boolean;
+  /** Une fenêtre couvre le tableau : pastilles et carte s’effacent, l’outil reste armé. */
+  covered: boolean;
   /** Faux pendant une coupure : seule la carte déjà ouverte reste, avec son texte. */
   live: boolean;
   /** Le serveur accepte les points libres et les déplacements. */
@@ -46,7 +48,7 @@ export interface BoardCommentsOptions {
 }
 
 /** État et commandes des commentaires, partagés par les pastilles, la carte et le volet. */
-export function useBoardComments({ boardId, user, comments, linkedId, hiddenObjects, onCanvas, live, places, canComment, canEdit, selectedId,
+export function useBoardComments({ boardId, user, comments, linkedId, hiddenObjects, onCanvas, covered, live, places, canComment, canEdit, selectedId,
   compact, panelOpen, closePanel, followRevision, request, accept, notify, link, allowed, viewCenter, show, focusCanvas }: BoardCommentsOptions) {
   const [card, setCard] = useState<OpenCard | null>(null);
   const [cardElement, setCardElement] = useState<HTMLElement | null>(null);
@@ -55,6 +57,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   const [drafts] = useState<CommentDrafts>(() => new Map());
   const pinFocus = useRef<string | null>(null);
   const boardPath = `/boards/${encodeURIComponent(boardId)}`;
+  const visible = onCanvas && !covered;
   const follows = useCommentFollows({ path: `${boardPath}/comment-follows`, accountId: user.id, revision: followRevision,
     enabled: panelOpen || card?.kind === 'thread', request });
 
@@ -67,7 +70,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   const canMove = useCallback((thread: CommentThread) => places && !moving && canResolve(thread), [canResolve, moving, places]);
 
   const pins = useMemo(() => {
-    if (!onCanvas) return;
+    if (!visible) return;
     const shown = threads.flatMap((thread): CanvasCommentPin[] => {
       const { root } = thread;
       const place = moving?.id === root.id ? moving.place : commentPlace(root);
@@ -78,7 +81,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
     });
     if (draftPlace) shown.push({ id: newComment, place: draftPlace, count: 0, authorName: user.name, color: memberColor(user.id), movable: places });
     return shown;
-  }, [canMove, cardId, draftPlace, live, moving, onCanvas, places, threads, user.id, user.name]);
+  }, [canMove, cardId, draftPlace, live, moving, places, threads, user.id, user.name, visible]);
 
   const cardPlace = useMemo(() => draftPlace ?? (openThread && commentPlace(openThread.root)), [draftPlace, openThread]);
   const canvasCard = useMemo(() => cardId ? { id: cardId, place: cardPlace, element: cardElement }
@@ -113,7 +116,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   }, [card, focusCanvas, focusPin, keepDraft]);
 
   // Le mode privé, une présentation ou la fin du fil ferment la carte ; son texte reste en brouillon.
-  const lost = card && (!onCanvas || card.kind === 'thread' && !openThread || card.kind === 'new' && !canComment);
+  const lost = card && (!visible || card.kind === 'thread' && !openThread || card.kind === 'new' && !canComment);
   useLayoutEffect(() => {
     if (!lost) return;
     keepDraft();
@@ -123,7 +126,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   }, [cardElement, focusCanvas, keepDraft, lost]);
 
   function open(id: string) {
-    if (!onCanvas || !live || !allowed() || holdsRevision()) return;
+    if (!visible || !live || !allowed() || holdsRevision()) return;
     keepDraft();
     setActive(undefined);
     setCard(cardId === id ? null : { kind: 'thread', id });
@@ -134,7 +137,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
 
   /** Ouvre la bulle de saisie à cette place ; faux si le canevas ne peut pas la montrer. */
   function compose(place: CommentPlace) {
-    if (!onCanvas || !live || !canComment || !allowed() || 'position' in place && !places) return false;
+    if (!visible || !live || !canComment || !allowed() || 'position' in place && !places) return false;
     if (holdsRevision()) return true;
     setActive(undefined);
     setCard({ kind: 'new', place });
@@ -145,7 +148,7 @@ export function useBoardComments({ boardId, user, comments, linkedId, hiddenObje
   function activate({ root }: CommentThread, reply: boolean) {
     const place = commentPlace(root);
     const shown = place && show(place);
-    if (reply && compact && shown && onCanvas && live && !root.resolved) {
+    if (reply && compact && shown && visible && live && !root.resolved) {
       closePanel();
       setActive(undefined);
       setCard({ kind: 'thread', id: root.id });

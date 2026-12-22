@@ -46,6 +46,7 @@ import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
 import TextPalette, { type TextChoice } from './TextPalette';
 import CommentPins, { type CommentAim, type CommentPinsHandle } from './board-panels/CommentPins';
+import { commentCursor } from './board-panels/comment-cursor';
 import { pointPinSpot } from './board-panels/comment-pin-layout';
 import { commentPoint } from './board-panels/comment-threads';
 import type { PlacementPointer } from './use-placement-drag';
@@ -1482,7 +1483,7 @@ type KeyboardContainer = { kind: 'frame'; id: string }
 type KeyboardContainerLevel = { container: KeyboardContainer; anchor: BoardObject; children: BoardObject[] };
 
 type Interaction =
-  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; areaId?: string; vote?: { hold?: number; done?: true } }
+  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; areaId?: string; vote?: { hold?: number; done?: true }; comment?: boolean }
   | { kind: 'context-menu'; screen: Vector }
   | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; includeLocked: boolean }
   | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
@@ -1896,6 +1897,7 @@ function toolCursor({ tool, canEdit, canLaser, notePlacement, voting }: Pick<Can
   if (voting) return 'pointer';
   if (notePlacement && canEdit && tool === 'select') return 'crosshair';
   if (tool === 'hand') return 'grab';
+  if (tool === 'comment') return commentCursor;
   if (tool === 'laser') return canLaser ? 'crosshair' : 'default';
   if (tool === 'select' || !canEdit) return 'default';
   return tool === 'text' ? 'text' : 'crosshair';
@@ -2210,7 +2212,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const doubleClickStartedOnBackground = useRef(false);
   const zoomKey = useRef<{ code: string; out: boolean } | null>(null);
   const inspectKey = useRef<string | null>(null);
-  const connectorKey = useRef<{ code: string; released?: boolean } | null>(null);
+  const connectorKey = useRef<{ code: string; released?: boolean; used?: boolean } | null>(null);
+  const commentTap = useRef(false);
   const [suggestion, setSuggestion] = useState<ConnectorSuggestion>();
   const pendingSuggestion = useRef<ConnectorSuggestion>(undefined);
   const closeSuggestion = useCallback(() => setSuggestion(undefined), []);
@@ -4777,7 +4780,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function placePaletteComment(pointer: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
-    const { onPlaceComment, onToolPanelClose, onInteractionError } = current.current;
+    const { tool, onPlaceComment, onToolPanelClose, onInteractionError } = current.current;
     if (!canvas || !onPlaceComment || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
     const { width, height } = dimensions.current;
     const center = toWorld({ x: width / 2, y: height / 2 }, viewport.current);
@@ -4788,7 +4791,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         manualNavigation();
         onPlaceComment(aim.place);
         onToolPanelClose?.();
-      } else if (!pointer) onInteractionError?.('Posez le commentaire à l’intérieur du canevas.');
+      } else if (!pointer || tool === 'comment') onInteractionError?.('Posez le commentaire à l’intérieur du canevas.');
       return;
     }
     if (!aim || !pointer) return;
@@ -5837,6 +5840,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     surface.current?.focus({ preventScroll: true });
   }
 
+  function toggleCommentTool() {
+    const { tool, toolBeforeConnector = tool, selectedIds, onPlaceComment, onToolChange } = current.current;
+    if (toolBeforeConnector === 'comment') onToolChange('select');
+    else if (onPlaceComment && !selectedIds.length) onToolChange('comment');
+  }
+
   function endConnectorKey(canvas: HTMLCanvasElement) {
     if (!connectorKey.current) return;
     connectorKey.current = null;
@@ -6425,7 +6434,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.currentTarget.focus({ preventScroll: true });
       return;
     }
-    temporaryToolClick.current = Boolean(connectorKey.current);
+    temporaryToolClick.current = Boolean(connectorKey.current) || current.current.tool === 'comment';
+    if (connectorKey.current) connectorKey.current.used = true;
     if (laserKey.current) {
       if (event.button === 0) {
         event.preventDefault();
@@ -6517,8 +6527,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.preventDefault();
       return;
     }
-    if (current.current.voting || tool === 'hand' || space.current || event.button === 1) {
-      const pan: Extract<Interaction, { kind: 'pan' }> = { kind: 'pan', screen, origin: viewport.current };
+    if (current.current.voting || tool === 'hand' || tool === 'comment' || space.current || event.button === 1) {
+      const comment = tool === 'comment' && event.button === 0 && !space.current;
+      const pan: Extract<Interaction, { kind: 'pan' }> = { kind: 'pan', screen, origin: viewport.current, comment };
       if (current.current.voting && event.button === 0 && !space.current) {
         const vote: NonNullable<typeof pan.vote> = {};
         pan.vote = vote;
@@ -6531,7 +6542,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       interaction.current = pan;
       placeEraserCursor();
-      canvas.style.cursor = 'grabbing';
+      if (!comment) canvas.style.cursor = 'grabbing';
       event.preventDefault();
       return;
     }
@@ -6900,6 +6911,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (eraserCursor.current) placeEraserCursor(action?.kind === 'erase' || (action?.kind !== 'pan' && !space.current && !zoomKey.current) ? screen : undefined);
+    if (action?.kind === 'pan' && action.comment && distance(action.screen, screen) > voteDragThreshold) {
+      action.comment = false;
+      canvas.style.cursor = 'grabbing';
+    }
     if (action?.kind === 'pan' && !current.current.viewLocked) {
       viewport.current = limitNavigation({ ...action.origin, x: action.origin.x + screen.x - action.screen.x, y: action.origin.y + screen.y - action.screen.y });
     }
@@ -7061,6 +7076,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!save || touching) placeEraserCursor();
     refreshResizeCursor(canvas);
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    if (save && action?.kind === 'pan' && action.comment) {
+      commentTap.current = touching;
+      placePaletteComment(event, true);
+    }
     if (reaction) {
       if (save && !reaction.dragged) {
         const currentTarget = stickyReactionAt(localPoint(event, canvas))?.target;
@@ -7657,6 +7676,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         && (!event.shiftKey || current.current.selectAllIncludesLocked)) {
         onSelection(selectableCanvasObjects(current.current.objects, event.shiftKey, true).map(object => object.id));
       }
+    } else if (event.key === 'Enter' && tool === 'comment') {
+      event.preventDefault();
+      const object = selectedIds.length === 1 && objectsById.current.get(selectedIds[0]);
+      if (object) current.current.onPlaceComment?.({ objectId: object.id });
+      else placePaletteComment(undefined, true);
     } else if (event.key === 'Enter' && selectedIds.length === 1) {
       const object = objectsById.current.get(selectedIds[0]);
       if (object && (canEdit || object.type === 'code' || object.type === 'document' || object.type === 'chart' || object.type === 'video')) {
@@ -7880,6 +7904,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           placeEraserCursor();
           current.current.onPresence(null);
         }}
+        onTouchEnd={event => {
+          // Le clic de ce toucher tomberait sur la carte qui vient de s’ouvrir.
+          if (commentTap.current) event.preventDefault();
+          commentTap.current = false;
+        }}
         onContextMenu={event => {
           textLinkPress.current = null;
           // A native contextmenu can arrive before or after pointerup.
@@ -7945,6 +7974,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             if (action?.kind === 'create' && action.type === 'connector') held.released = true;
             else endConnectorKey(event.currentTarget);
           }
+          // Un appui sur C qui n’a rien tracé arme l’outil Commentaire, ou le quitte.
+          if (held && !held.used && !connectorKey.current) toggleCommentTool();
           if (event.code === 'Space') clearSpace(event.currentTarget);
           if (event.code === inspectKey.current) clearObjectPreview();
           const zoom = zoomKey.current;
@@ -8000,7 +8031,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         {stickySketchLimit && <span role="status">Le croquis a atteint sa limite.</span>}
       </div>}
       <canvas className="monapp-canvas__object-preview" aria-hidden="true" data-testid="canvas-object-preview" ref={objectPreview} hidden/>
-      {props.commentPins && <CommentPins ref={commentPins} pins={props.commentPins} card={props.commentCard} focusRequest={props.commentPinFocus}
+      {props.commentPins && <CommentPins ref={commentPins} pins={props.commentPins} card={props.commentCard} focusRequest={props.commentPinFocus} placing={props.tool === 'comment'}
         surface={() => surface.current} open={props.onOpenCommentPin} move={props.onMoveCommentPin} aim={aimComment}
         reposition={() => {
           commentPinsNeedPosition.current = true;

@@ -48,11 +48,13 @@ function moveTo(element: HTMLElement, x: number, y: number) {
 }
 
 /** Pastilles des fils ouverts, à taille constante, et carte du fil gardée à côté de la sienne. */
-export default function CommentPins({ ref, pins, card, focusRequest, surface, open, move, aim, reposition, scroll }: {
+export default function CommentPins({ ref, pins, card, focusRequest, placing, surface, open, move, aim, reposition, scroll }: {
   ref: Ref<CommentPinsHandle>;
   pins: readonly CanvasCommentPin[];
   card?: { id: string; place?: CommentPlace; element: HTMLElement | null };
   focusRequest?: RefObject<string | null>;
+  /** Outil Commentaire en main : l’objet sous la souris se marque. */
+  placing: boolean;
   surface: () => HTMLElement | null;
   open?: (id: string) => void;
   move?: (id: string, place: CommentPlace) => void;
@@ -67,6 +69,9 @@ export default function CommentPins({ ref, pins, card, focusRequest, surface, op
   const press = useRef<Press | null>(null);
   const drag = useRef<{ id: string; pointer: PlacementPointer; aim?: CommentAim } | null>(null);
   const suppressClick = useRef(false);
+  const mouse = useRef<PlacementPointer | null>(null);
+  const armed = useRef(placing);
+  armed.current = placing;
   const revealed = useRef<string | undefined>(undefined);
   const cardElement = card?.element;
 
@@ -92,7 +97,7 @@ export default function CommentPins({ ref, pins, card, focusRequest, surface, op
       spots.set(dragged.id, pointPinSpot({ x: dragged.pointer.clientX - area.left, y: dragged.pointer.clientY - area.top }, size));
     }
     if (target.current) {
-      const box = dragged?.aim?.box;
+      const box = dragged ? dragged.aim?.box : placing && mouse.current ? aim(mouse.current)?.box : undefined;
       setHidden(target.current, !box);
       if (box) {
         moveTo(target.current, Math.round(box.x), Math.round(box.y));
@@ -152,7 +157,7 @@ export default function CommentPins({ ref, pins, card, focusRequest, surface, op
 
   useImperativeHandle(ref, () => ({ position }));
 
-  useLayoutEffect(reposition, [pins, card?.id, card?.place, cardElement]);
+  useLayoutEffect(reposition, [pins, card?.id, card?.place, cardElement, placing]);
 
   useEffect(() => {
     if (!cardElement) return;
@@ -184,11 +189,21 @@ export default function CommentPins({ ref, pins, card, focusRequest, surface, op
       }
       stop();
     };
+    const canvas = surface();
+    const track = (event: PointerEvent) => {
+      const over = event.type === 'pointermove' && event.pointerType === 'mouse' && !event.buttons;
+      mouse.current = over ? { clientX: event.clientX, clientY: event.clientY } : null;
+      if (armed.current) reposition();
+    };
     root?.addEventListener('wheel', wheel, { passive: false });
+    canvas?.addEventListener('pointermove', track);
+    canvas?.addEventListener('pointerleave', track);
     window.addEventListener('keydown', abandon, true);
     window.addEventListener('blur', abandon);
     return () => {
       root?.removeEventListener('wheel', wheel);
+      canvas?.removeEventListener('pointermove', track);
+      canvas?.removeEventListener('pointerleave', track);
       window.removeEventListener('keydown', abandon, true);
       window.removeEventListener('blur', abandon);
       stop();
@@ -254,6 +269,8 @@ function Pin({ pin, active, surface, suppressClick, open, handlers }: {
     data-testid="canvas-comment-pin" data-comment-id={id} data-object-id={'objectId' in place ? place.objectId : undefined}
     data-active={active || undefined} data-movable={movable || undefined} title={preview ? `${authorName} · ${preview}` : undefined}
     onContextMenu={event => event.preventDefault()} {...handlers}
+    // Déplacer la bulle en cours n’interrompt pas la saisie.
+    onMouseDown={id === 'new' ? event => event.preventDefault() : undefined}
     onClick={event => {
       if (id === 'new' || suppressClick.current && event.detail !== 0) return;
       open?.(id);
