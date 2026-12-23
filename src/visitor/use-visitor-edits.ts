@@ -409,7 +409,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const waiting = runtime.current.entries.some(({ kind, receipt }) => kind === 'edit' && !receipt);
   const blocked = runtime.current.entries.find(({ receipt }) => !receipt);
   return {
-    scope, objects: scene.objects, formats: scene.formats, editable, linkedTexts, tools, hiddenTools, appearance: permission?.appearance === true,
+    scope, objects: scene.objects, formats: scene.formats, editable, linkedTexts, tools, hiddenTools, appearance: permission?.appearance === true, canvasBounds: permission?.canvasBounds,
     submit, beginRichText, submitRichText, appendSticky,
     canUndo: scope !== null && (waiting || undo !== null), canRedo: scope !== null && !waiting && redo !== null,
     undo: useCallback((repeated?: unknown) => step('undo', repeated === true), [step]), redo: useCallback((repeated?: unknown) => step('redo', repeated === true), [step]),

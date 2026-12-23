@@ -23,10 +23,13 @@ import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-l
 import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
 import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch.ts';
 import { layoutTable } from './table-style.ts';
+import { cellFontFamily, cellRules, tableFontFormats, type CellLook } from './table-cell-format.ts';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
-type Label = { size: number; weight: number; color: string; leading: number; align?: BoardObject['textAlign']; centered?: boolean };
+type Label = { size: number; weight: number; color: string; leading: number; align?: BoardObject['textAlign']; centered?: boolean;
+  /** Aspect propre à une cellule de tableau. */
+  look?: CellLook };
 type Scene = {
   include: (box: Box) => void;
   clip: (box: Box, outline?: number | 'ellipse') => string;
@@ -151,11 +154,12 @@ function connectionLabel(scene: Scene, object: BoardObject, start: Point, end: P
 
 function label(scene: Scene, object: BoardObject, text: string, box: Box, style: Label) {
   if (!text || style.size <= 0 || box.w <= 0 || box.h <= 0) return '';
-  const italic = object.fontStyle === 'italic' ? 'italic' : 'normal';
-  const align = object.textAlign ?? style.align;
+  const italic = (style.look ? style.look.italic : object.fontStyle === 'italic') ? 'italic' : 'normal';
+  const align = style.look?.align ?? object.textAlign ?? style.align;
+  const family = style.look ? cellFontFamily(style.look, fontFamily) : fontFamily;
   const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
   const x = n(box.x + (anchor === 'middle' ? box.w / 2 : anchor === 'end' ? box.w : 0));
-  if (scene.measure) scene.measure.font = `${italic} ${style.weight} ${style.size}px ${fontFamily}`;
+  if (scene.measure) scene.measure.font = `${italic} ${style.weight} ${style.size}px ${family}`;
   const measure = (value: string) => scene.measure?.measureText(value).width ?? [...value].length * style.size * 0.55;
   const lines = object.type === 'frame' ? [frameTitleLine(text, box.w, style.size, measure)].filter(Boolean)
     : plainCanvasLines(text, { width: box.w, height: box.h }, style.leading, measure);
@@ -164,7 +168,13 @@ function label(scene: Scene, object: BoardObject, text: string, box: Box, style:
   const baseline = box.y + plainCanvasBaseline(style.size, style.leading, scene.measure?.measureText('Égj'))
     + (style.centered ? Math.max(0, (box.h - lines.length * style.leading) / 2) : 0);
   const spans = lines.map((line, i) => `<tspan x="${x}" y="${n(baseline + i * style.leading)}">${xml(line.replaceAll('\t', '    '))}</tspan>`).join('');
-  return `<text xml:space="preserve" font-family="${fontFamily}" font-size="${n(style.size)}" font-weight="${style.weight}" font-style="${italic}" text-anchor="${anchor}" fill="${style.color}" clip-path="${scene.clip(box)}">${spans}</text>`;
+  const area = { x: box.x, width: box.w };
+  const rules = !style.look?.underline && !style.look?.strikethrough ? '' : lines.flatMap((line, i) =>
+    cellRules(style.look!, style.size, area, baseline + i * style.leading, measure(line.replaceAll('\t', '    '))))
+    .map(rule => `<rect ${rect(rule)} fill="${style.color}"/>`).join('');
+  const clip = `clip-path="${scene.clip(box)}"`;
+  return `<text xml:space="preserve" font-family="${style.look?.family ? xml(family) : family}" font-size="${n(style.size)}" font-weight="${style.weight}" font-style="${italic}" text-anchor="${anchor}" fill="${style.color}" ${clip}>${spans}</text>`
+    + (rules && `<g ${clip}>${rules}</g>`);
 }
 
 function stickyLabel(scene: Scene, object: BoardObject, text: string) {
@@ -246,13 +256,12 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
 
 function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: number) {
   const layout = layoutTable(object, { x: object.x, y: object.y, width: object.w, height: object.h });
-  const color = paint(object.textColor, ink);
   const fills = layout.cells.flatMap(({ x, y, width, height, fill }) => fill
     ? [`<rect x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" fill="${paint(fill, 'none')}"/>`] : []).join('');
   const cells = layout.cells.map(cell => {
     const { x, y, width, height } = layout.inner(cell);
     return label(scene, object, cell.text, { x, y, w: width, h: height },
-      { size: cell.font, weight: object.fontWeight === 'bold' ? 700 : cell.row === 0 ? 675 : 500, color, leading: cell.font * 1.35 });
+      { size: cell.font, weight: cell.look.weight, color: paint(cell.look.color, ink), leading: cell.font * 1.35, look: cell.look });
   }).join('');
   const line = `fill="none" stroke="${stroke}" stroke-width="${n(strokeWidth || 1)}"`;
   const grid = layout.lines.length && object.strokeWidth !== 0 ? `<path d="${pathData(layout.lines)}" ${line}/>` : '';
@@ -423,15 +432,17 @@ async function inlineSvgFonts(formats: ReadonlyMap<string, BoardLabelTextFormat>
 }
 
 export async function renderRichBoardSvg(objects: BoardObject[], options: BoardSvgOptions = {}, formats?: ReadonlyMap<string, BoardLabelTextFormat>) {
-  if (!formats?.size) return renderBoardSvg(objects, options);
+  const cells = tableFontFormats(objects);
+  if (!formats?.size && !cells.size) return renderBoardSvg(objects, options);
   const available = new Map<string, BoardLabelTextFormat>();
   for (const object of objects) {
     if (object.type !== 'sticky' && object.type !== 'text') continue;
-    const format = formats.get(object.id);
+    const format = formats?.get(object.id);
     if (format && format.label.basis === normalizeBoardRichTextLines(object.text ?? '')) available.set(object.id, format);
   }
-  if (!available.size) return renderBoardSvg(objects, options);
-  const [fonts] = await Promise.all([inlineSvgFonts(available), preloadRichCanvasFonts(available)]);
+  if (!available.size && !cells.size) return renderBoardSvg(objects, options);
+  const used = new Map([...available, ...cells]);
+  const [fonts] = await Promise.all([inlineSvgFonts(used), preloadRichCanvasFonts(used)]);
   clearRichCanvasLayouts();
   return serializeBoardSvg(objects, options, available, fonts);
 }

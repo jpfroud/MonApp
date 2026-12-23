@@ -229,3 +229,38 @@ test('table field guards honor the lock and object generation even after the sam
   assert.deepEqual(await f.fields(f.editor), current);
   assert.deepEqual(await f.scene(), final);
 });
+
+test('content and look of a typed grid are stored, published and undone as one operation', { timeout: 16_000 }, async t => {
+  const f = await fixture(t);
+  const id = f.primary.id;
+  const [owner, reader] = await Promise.all([f.open(f.owner), f.open(f.reader)]);
+  const initial = await f.fields(f.owner);
+  const fields = makeFields();
+  await submit(owner, guarded(id, initial, fields));
+  await reader.drain();
+  const typed = { generation: initial.generation, fields };
+  const text = serializeTableText([...rows, ['', '', '', '']]);
+  const look = { points: [{ x: 200 * 256 + 255, y: 0xff0000 }], y: 5, h: 293, fontSize: 18 };
+  const together = guarded(id, typed, fields, text);
+  Object.assign(together.patch, look);
+
+  for (const patch of [{ stroke: '#ff0000' }, { locked: true }, { opacity: 0.5 }]) {
+    await reject(owner, { ...together, id: randomUUID(), patch: { ...together.patch, ...patch } }, 'invalid_request');
+  }
+  await reject(reader, { ...together, id: randomUUID() }, 'forbidden');
+  await reject(owner, { ...together, id: randomUUID(), expectedText: withCell(1, 3, 'Périmé') }, 'text_changed');
+  assert.deepEqual(await reader.drain(), []);
+
+  const commit = await submit(owner, together);
+  assert.deepEqual(commit.op.patch, { text, ...look }, 'les colonnes ne partent pas avec l’aspect');
+  assert.deepEqual(await reader.drain(), [commit]);
+  assert.deepEqual((await f.scene()).objects[0], { ...f.primary, text, ...look });
+  assert.deepEqual(await f.fields(f.reader), typed);
+
+  const back = guarded(id, typed, fields, originalText, text);
+  Object.assign(back.patch, { points: [], y: f.primary.y, h: f.primary.h, fontSize: 15 });
+  await submit(owner, back);
+  await f.restart();
+  const { text: restored, y, h, points = [] } = (await f.scene()).objects[0];
+  assert.deepEqual({ text: restored, y, h, points }, { text: originalText, y: f.primary.y, h: f.primary.h, points: [] });
+});

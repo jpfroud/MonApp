@@ -8,6 +8,7 @@ import { frameAppearanceProperties, omitDefaultFrameAppearance } from './frame-a
 import { mindMapBranchStyleFields } from './mind-map-branch-style.mjs';
 import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-layout.mjs';
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
+import { isTableContentField } from './table-content-patch.mjs';
 import { tableCellLimit } from './table-text.mjs';
 import { isShapeRotationTarget } from './shape-rotation.mjs';
 import { isTextBackgroundColor } from './text-background.mjs';
@@ -152,7 +153,7 @@ export function operationInput(input, allowStickyBatch = false) {
       let fields;
       if (updatesTableFields) {
         const updatesRows = Object.hasOwn(patch, 'tableRowLayout');
-        if (!comparesText || Object.keys(patch).length !== (updatesRows ? 3 : 2) || !Object.hasOwn(patch, 'text')) {
+        if (!comparesText || !Object.hasOwn(patch, 'text') || !Object.keys(patch).every(isTableContentField)) {
           throw invalid('Accompagnez les champs de grille de ses cellules actuelles et de ses nouvelles cellules.');
         }
         const { tableFields, tableRowLayout, ...textPatch } = patch;

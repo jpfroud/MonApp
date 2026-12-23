@@ -14,6 +14,7 @@ import { mindMapRichFontInput, mindMapRichFontBatchType, stickyRichFontInput, st
 import { legacyMindMapBranchProjection } from './mind-map-branch-style.mjs';
 import { layerStepBatchInput, layerStepBatchType } from './layer-step.mjs';
 import { editableRichTextLabelTypes, projectEditableLabelFormat, richTextShapeLabelTypes } from './board-rich-text.mjs';
+import { tableObjectPatch } from './table-content-patch.mjs';
 import { projectTableRichCellFormat } from './board-rich-table-cells.mjs';
 import { richCopyBatchInput } from './board-rich-copy.mjs';
 import { noteDragBatchType } from './note-drag.mjs';
@@ -103,7 +104,7 @@ export function publicOperation(operation) {
   }
   if (operation.expectedTableFields !== undefined) {
     const { expectedText, expectedTableFields, patch, ...applied } = operation;
-    return { ...applied, patch: { text: patch.text } };
+    return { ...applied, patch: tableObjectPatch(patch) };
   }
   if (operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedTags !== undefined || operation.expectedCardDates !== undefined
     || operation.expectedCardDetails !== undefined || operation.expectedFrameLayout !== undefined || operation.expectedPrototypeTargetId !== undefined
@@ -186,7 +187,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if ((richText || client.textBackgrounds) && (!hasPresentationSession(client) || !workshopRights(client))) {
       return disconnect(client, 'Board access ended');
     }
-    send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableRowFormulas: true, tableRowRelations: true,
+    send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableLookEdits: true, tableRowFormulas: true, tableRowRelations: true,
       ...(client.canvasBounds && { canvasBounds: store.boardCanvasBounds.read(client.boardId) }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),

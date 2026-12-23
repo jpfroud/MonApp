@@ -25,7 +25,7 @@ export default function DrawBar({ tool, choose, pens, brush, change, assisted, h
   brush: BrushPreset;
   change: (preset: BrushPreset) => void;
   assisted?: { active: boolean; toggle: () => void };
-  history: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean };
+  history: { undo: () => void; redo: () => void; canUndo: boolean; canRedo: boolean; awaited?: boolean };
   done: () => void;
 }) {
   const widthId = useId();
@@ -41,8 +41,8 @@ export default function DrawBar({ tool, choose, pens, brush, change, assisted, h
     expanded={open?.settings === id} onClick={event => setOpen(open?.settings === id ? undefined : { settings: id, anchor: event.currentTarget })}/>;
 
   return <div className="board-bar draw-bar" role="toolbar" aria-label="Outils de dessin">
-    <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} disabled={!history.canUndo} onClick={history.undo}/>
-    <BarButton label="Rétablir (Ctrl+Maj+Z)" icon={<Redo2 size={19} aria-hidden="true"/>} disabled={!history.canRedo} onClick={history.redo}/>
+    <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} disabled={!history.canUndo} awaited={history.awaited} onClick={history.undo}/>
+    <BarButton label="Rétablir (Ctrl+Maj+Z)" icon={<Redo2 size={19} aria-hidden="true"/>} disabled={!history.canRedo} awaited={history.awaited} onClick={history.redo}/>
     <span className="board-bar__divider"/>
     {drawingTools.filter(({ id }) => pens || id === 'eraser').map(({ id, label, icon }) =>
       <BarButton key={id} label={label} icon={icon} active={tool === id} onClick={() => choose(id)}/>)}

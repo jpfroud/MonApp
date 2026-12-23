@@ -22,10 +22,12 @@ import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl
 import TableControls from '../object-bar/TableControls';
 import TagPicker from '../object-bar/TagPicker';
 import { styledTextTarget, type TextTarget } from '../object-bar/text-target';
+import TableTextControls from '../object-bar/TableTextControls';
 import { AlignControl, TextControls } from '../object-bar/TextControls';
 import { stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions } from '../sticky-appearance';
 import type { BoardTag } from '../board-tags';
 import { stickyTagKey, stickyTagLimit } from '../sticky-tags';
+import type { TableContentChange } from '../table-structure';
 import { layoutTable, tableRange } from '../table-style';
 import { visitorEditLimit, type VisitorPatch } from './edits';
 import type { VisitorEditing } from './use-visitor-edits';
@@ -195,19 +197,19 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
 
   function tableControls(table: BoardObject) {
     const { selection: cells } = gestures.tableCells!;
+    const change = (change: TableContentChange) => {
+      gestures.changeTable(table.id, current => current.text === table.text && JSON.stringify(current.points) === JSON.stringify(table.points)
+        ? change : 'Le tableau vient de changer. Réessayez.');
+      if (change.order) gestures.setOpenedCells(null);
+      else if (cells && change.rows) {
+        const { row, column } = tableRange(layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).style, cells.anchor, cells.focus);
+        gestures.setOpenedCells({ id: table.id, anchor: { row, column }, focus: { row, column } });
+      }
+    };
     return <>
-      <TextControls whole={label(table)} ink={canonicalFillColor(ink(table).foreground)}
-        size={<FontSizeControl label="Taille du texte" value={table.fontSize ?? 15} change={fontSize => { if (fontSize !== null) gestures.changeTable(table.id, () => ({ look: { fontSize } })); }}/>}
-        align={<AlignControl value={textStyle(table).textAlign} change={textAlign => update({ textAlign })}/>}/>
-      <TableControls table={table} selection={cells} busy={false} update={update} change={change => {
-        gestures.changeTable(table.id, current => current.text === table.text && JSON.stringify(current.points) === JSON.stringify(table.points)
-          ? change : 'Le tableau vient de changer. Réessayez.');
-        if (change.order) gestures.setOpenedCells(null);
-        else if (cells && change.rows) {
-          const { row, column } = tableRange(layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).style, cells.anchor, cells.focus);
-          gestures.setOpenedCells({ id: table.id, anchor: { row, column }, focus: { row, column } });
-        }
-      }}/>
+      <TableTextControls table={table} selection={cells} busy={false} change={change}
+        update={look => { if (look.fontSize === undefined) update(look); else gestures.changeTable(table.id, () => ({ look })); }}/>
+      <TableControls table={table} selection={cells} busy={false} update={update} change={change}/>
     </>;
   }
 
