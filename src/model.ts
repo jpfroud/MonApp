@@ -4,7 +4,8 @@ import type { OwnWrites } from './command-queue';
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 export type ObjectType = 'sticky' | 'rect' | 'ellipse' | 'text' | 'pen' | 'line' | 'arrow' | 'frame' | 'image' | 'connector' | 'card' | 'table' | 'code' | 'document' | 'chart' | 'video';
 import { omitDefaultFrameAppearance, type FrameAppearance } from '../server/frame-appearance.mjs';
-import type { MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
+import type { LineLabelDrag } from './line-label-drag';
+import { omitRootMindMapBranchStyle, type MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 import type { ReactNode, Ref, RefObject } from 'react';
 import type { BrushPresets } from './brush-settings';
 import type { CardDates, CardDetails, CardFields } from './card-fields';
@@ -154,6 +155,8 @@ export interface BoardObject extends CardFields, CardDetails {
   linePattern?: LinePattern;
   lineStartArrow?: LineArrow;
   lineEndArrow?: LineArrow;
+  /** Place du libellé sur le trait, de 0 (départ) à 1 (arrivée). Absent : au milieu. */
+  labelPosition?: number;
   opacity?: number;
   fontSize?: number;
   textColor?: string;
@@ -175,6 +178,8 @@ export interface BoardObject extends CardFields, CardDetails {
   toId?: string;
   mindMapParentId?: string | null;
   mindMapBranchStyle?: MindMapBranchStyle;
+  /** Écrit sur la liaison qui mène à ce nœud. */
+  mindMapBranchLabel?: { text: string; labelPosition?: number };
   frameParentId?: string | null;
   frameTitleHidden?: boolean;
   gridArea?: GridAreaMarker;
@@ -297,7 +302,7 @@ export type ConnectionStyleWitness = { [Field in ConnectionStyleField]?: NonNull
 export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
 
 type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'stickySketch'
-  | keyof BoardNoteTextStyle | ConnectionStyleField | 'fromId' | 'toId' | 'color' | 'fill' | 'shape' | 'tags' | 'gridArea' | 'mindMapBranchStyle'>>;
+  | keyof BoardNoteTextStyle | ConnectionStyleField | 'fromId' | 'toId' | 'color' | 'fill' | 'shape' | 'tags' | 'gridArea' | 'mindMapBranchStyle' | 'mindMapBranchLabel' | 'labelPosition'>>;
 type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & ConnectionStyleWitness & {
   type?: 'text' | 'sticky' | 'rect' | 'ellipse'; // Authoritative conversion events only.
   fromId?: string | null; // Null détache l’extrémité.
@@ -313,6 +318,9 @@ type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & Connectio
   tableRowLayout?: TableRowLayout | null;
   stickySketch?: StickySketch | null;
   mindMapBranchStyle?: MindMapBranchStyle | null;
+  mindMapParentId?: string | null; // Avec `expectedMindMapLink` seulement.
+  mindMapBranchLabel?: BoardObject['mindMapBranchLabel'] | null;
+  labelPosition?: number | null; // Null rend le libellé au milieu du trait.
 };
 
 export type BoardOperation =
@@ -340,6 +348,7 @@ export type BoardOperation =
         stickyAppearance?: { w: number; h: number; shape: ShapeKind; strokeWidth: number; observedRevision: number };
         stickySketch?: { observedRevision: number; strokes: StickySketch | null };
         frameAppearance?: { observedRevision: number; style: Partial<FrameAppearance> } }; expectedDiagramMove?: DiagramMoveGuard;
+      expectedMindMapLink?: { observedRevision: number; parentId: string | null; label?: BoardObject['mindMapBranchLabel'] | null };
       expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number;
       prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState }
   | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number };
@@ -453,6 +462,8 @@ export interface Snapshot {
   objectRichFontBatches?: boolean;
   connectionStyleBatches?: boolean;
   shapeRotation?: boolean;
+  /** Place des libellés sur les liaisons ; étiquettes et rattachement des cartes mentales. */
+  shapeLinkChoices?: boolean;
   labelRotation?: boolean;
   textResize?: boolean;
   presentationOutline?: boolean;
@@ -799,7 +810,8 @@ export interface CanvasProps {
   brushPresets: BrushPresets;
   assistedDrawing?: boolean;
   onSelection: (ids: string[]) => void;
-  onMindMapBranchSelection?: (childId: string) => void;
+  /** `write` : ouvre aussi son étiquette. */
+  onMindMapBranchSelection?: (childId: string, write?: boolean) => void;
   selectedMindMapBranchId?: string;
   onContextMenu?: (request: CanvasContextRequest) => void;
   onToolChange: (tool: Tool) => void;
@@ -840,6 +852,8 @@ export interface CanvasProps {
     current: () => boolean; place: (angle: number) => void;
   } | undefined };
   lineEndDrag?: string;
+  /** Le libellé de cette ligne, ou de cette liaison de carte mentale, se glisse le long du trait. */
+  lineLabelDrag?: LineLabelDrag;
   stickySketchMode?: {
     note: BoardObject;
     saving: boolean;
@@ -948,7 +962,7 @@ export interface CanvasProps {
 
 export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {
   const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, shape, stroke, strokeWidth, stickySketch, tags,
-    opacity, lineRoute, linePattern, lineStartArrow, lineEndArrow, mindMapBranchStyle, fromId, toId, gridArea, ...fields } = patch;
+    opacity, lineRoute, linePattern, lineStartArrow, lineEndArrow, mindMapBranchStyle, mindMapBranchLabel, labelPosition, fromId, toId, gridArea, ...fields } = patch;
   const updated = { ...object, ...fields, ...(gridArea != null && { gridArea }), ...(fontSize != null && { fontSize }),
     ...(fromId != null && { fromId }), ...(toId != null && { toId }),
     ...(textAlign != null && { textAlign }), ...(fontWeight != null && { fontWeight }),
@@ -957,7 +971,8 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     ...(strokeWidth != null && { strokeWidth }), ...(stickySketch != null && { stickySketch }), ...(tags != null && { tags }), ...(opacity != null && { opacity }),
     ...(lineRoute != null && { lineRoute }), ...(linePattern != null && { linePattern }),
     ...(lineStartArrow != null && { lineStartArrow }), ...(lineEndArrow != null && { lineEndArrow }),
-    ...(mindMapBranchStyle != null && { mindMapBranchStyle }) };
+    ...(mindMapBranchStyle != null && { mindMapBranchStyle }), ...(mindMapBranchLabel != null && { mindMapBranchLabel }),
+    ...(labelPosition != null && { labelPosition }) };
   if (updated.rotationActive === false) delete updated.rotationActive;
   if (gridArea === null) delete updated.gridArea;
   const mindMapNode = object.type === 'rect' && object.mindMapParentId !== undefined;
@@ -981,6 +996,8 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
   }
   if (mindMapNode) {
     if (mindMapBranchStyle === null) delete updated.mindMapBranchStyle;
+    if (mindMapBranchLabel === null) delete updated.mindMapBranchLabel;
+    omitRootMindMapBranchStyle(updated);
     if (textAlign === null) delete updated.textAlign;
     if (fontWeight === null) delete updated.fontWeight;
     if (fontStyle === null) delete updated.fontStyle;
@@ -990,6 +1007,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
   }
   if (object.type === 'line' || object.type === 'arrow' || object.type === 'connector') {
     for (const field of connectionStyleFields) if (patch[field] === null) delete updated[field];
+    if (labelPosition === null) delete updated.labelPosition;
     if (fromId === null) delete updated.fromId;
     if (toId === null) delete updated.toId;
   }

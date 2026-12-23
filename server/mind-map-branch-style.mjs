@@ -14,7 +14,10 @@ export function sameMindMapBranchStyle(first, second) {
 }
 
 export function omitRootMindMapBranchStyle(node) {
-  if (node.type !== 'rect' || node.mindMapParentId == null) delete node.mindMapBranchStyle;
+  if (node.type !== 'rect' || node.mindMapParentId == null) {
+    delete node.mindMapBranchStyle;
+    delete node.mindMapBranchLabel;
+  }
   return node;
 }
 

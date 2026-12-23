@@ -59,6 +59,8 @@ function objectText(object) {
     const labels = object.tags.join(' · ');
     return text ? `${text}\n${labels}` : labels;
   }
+  // L’étiquette d’une liaison de carte mentale se range avec le nœud où elle mène.
+  if (object.type === 'rect' && object.mindMapBranchLabel) return text ? `${text}\n${object.mindMapBranchLabel.text}` : object.mindMapBranchLabel.text;
   if (!text) return null;
   if (object.type !== 'table' || !text.startsWith(tablePrefix)) return text;
   try {

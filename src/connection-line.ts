@@ -19,6 +19,8 @@ type ConnectionGeometry = {
   bounds: Box;
   loopRight?: number;
   labelCenter?: Point;
+  /** Milieu propre à une route écartée ou à côtés choisis, avant tout déplacement du libellé. */
+  routeCenter?: Point;
   horizontal?: boolean;
 };
 
@@ -210,6 +212,40 @@ function cubicPoint([a, b, c, d]: CurvePoints, t: number) {
     y: first * a.y + second * b.y + third * c.y + last * d.y };
 }
 
+/** Sommets du trait. Une courbe est suivie d’assez près pour que l’écart ne se voie pas. */
+function pathVertices(path: ConnectionPath): readonly Point[] {
+  return path.kind === 'polyline' ? path.points : Array.from({ length: 65 }, (_, step) => cubicPoint(path.points, step / 64));
+}
+
+/** Point du trait à cette fraction de sa longueur, comptée depuis son départ. */
+export function connectionPointAt({ path }: Pick<ConnectionGeometry, 'path'>, position: number): Point {
+  const vertices = pathVertices(path);
+  const lengths = vertices.map((point, index) => index ? distance(vertices[index - 1], point) : 0);
+  let left = Math.min(1, Math.max(0, position)) * lengths.reduce((total, length) => total + length, 0);
+  for (let index = 1; index < vertices.length; index++) {
+    if (left <= lengths[index] && lengths[index]) {
+      const from = vertices[index - 1], to = vertices[index], t = left / lengths[index];
+      return { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t };
+    }
+    left -= lengths[index];
+  }
+  return { ...vertices.at(-1)! };
+}
+
+/** Fraction de la longueur du trait la plus proche de ce point. */
+export function connectionPositionAt({ path }: Pick<ConnectionGeometry, 'path'>, point: Point): number {
+  const vertices = pathVertices(path);
+  let total = 0, nearest = Infinity, reached = 0;
+  for (let index = 1; index < vertices.length; index++) {
+    const from = vertices[index - 1], to = vertices[index], length = distance(from, to);
+    const t = length ? Math.min(1, Math.max(0, ((point.x - from.x) * (to.x - from.x) + (point.y - from.y) * (to.y - from.y)) / length ** 2)) : 0;
+    const gap = Math.hypot(point.x - (from.x + t * (to.x - from.x)), point.y - (from.y + t * (to.y - from.y)));
+    if (gap < nearest) { nearest = gap; reached = total + t * length; }
+    total += length;
+  }
+  return total ? reached / total : 0.5;
+}
+
 function arrowHead(endpoint: Point, neighbor: Point, span: number) {
   const angle = Math.atan2(endpoint.y - neighbor.y, endpoint.x - neighbor.x);
   const length = Math.min(14, span / 3, distance(endpoint, neighbor));
@@ -239,9 +275,9 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
   const cached = geometryCache.get(object);
   if (cached && cached.loopRight === loopRight && cached.horizontal === horizontal
     && samePoint(cached.start, start) && samePoint(cached.end, end)
-    && (separated ? cached.labelCenter && samePoint(cached.labelCenter, separated.labelCenter) && cached.path.kind === separated.path.kind
+    && (separated ? cached.routeCenter && samePoint(cached.routeCenter, separated.labelCenter) && cached.path.kind === separated.path.kind
       && cached.path.points.length === separated.path.points.length
-      && separated.path.points.every((point, index) => samePoint(point, cached.path.points[index])) : !cached.labelCenter)) return cached;
+      && separated.path.points.every((point, index) => samePoint(point, cached.path.points[index])) : !cached.routeCenter)) return cached;
   const style = connectionStyle(object);
   const path: ConnectionPath = separated?.path ?? (loopRight === undefined ? connectionPath(start, end, style.lineRoute, horizontal)
     : { kind: 'polyline', points: [start, { x: loopRight, y: start.y }, { x: loopRight, y: end.y }, end] });
@@ -277,7 +313,8 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
     }
   }
   const geometry = {
-    start, end, path, heads, dash: strokeDash(style.linePattern, strokeWidth), strokeWidth, loopRight, horizontal, labelCenter: separated?.labelCenter,
+    start, end, path, heads, dash: strokeDash(style.linePattern, strokeWidth), strokeWidth, loopRight, horizontal, routeCenter: separated?.labelCenter,
+    labelCenter: object.labelPosition === undefined ? separated?.labelCenter : connectionPointAt({ path }, object.labelPosition),
     bounds: { x: left - margin, y: top - margin, w: right - left + 2 * margin, h: bottom - top + 2 * margin },
   };
   geometryCache.set(object, geometry);

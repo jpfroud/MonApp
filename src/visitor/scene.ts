@@ -6,7 +6,8 @@ import { connectionEndpoints, isConnectionLine } from '../connection-line';
 import { areaMemberLimit, areaUpdates, createArea, frameContentSelection, joinAreas, releaseAreas } from '../frame-layout';
 import { isGridArea } from '../grid-area';
 import { lineEndPatch } from '../line-end';
-import { mindMapBranchIds } from '../mind-map-tools/branch-layout';
+import { isMindMapNode, mindMapNodeSize, type MindMapNode, type MindMapRelation } from '../mind-map';
+import { createMindMapBranch, mindMapBranchIds, placeMindMapBranch, resizeMindMapNode, sizedByText } from '../mind-map-tools/branch-layout';
 import { applyBoardObjectPatch, type BoardObject, type Point } from '../model';
 import { growText } from '../text-resize';
 import { visitorEditLimit, visitorRefusal, type VisitorEdit, type VisitorPatch } from './edits';
@@ -119,10 +120,56 @@ export function copyGesture(objects: readonly BoardObject[], source: readonly Bo
   return 'refusal' in placed ? placed : { ...placed, ids: created.map(({ id }) => id) };
 }
 
-/** La hauteur d’une zone de texte suit son contenu dans le geste qui le change, pour que tous la voient à la bonne taille. */
+const held = (node: MindMapNode) => Boolean(node.locked || node.groupId);
+
+/** Un nœud neuf et, dans le même geste, les branches qu’il écarte. Si elles ne peuvent pas bouger, il prend la première place libre. */
+export function branchGesture(objects: readonly BoardObject[], nodeId: string, relation: MindMapRelation,
+  allowed: (edits: readonly VisitorEdit[]) => boolean): { id: string; gesture: VisitorGesture } | undefined {
+  const id = crypto.randomUUID();
+  const placed = placeMindMapBranch(id, objects, nodeId, relation, { fixed: held });
+  if (!placed) return;
+  const gesture = creationGesture(objects, [placed.node]);
+  if ('refusal' in gesture || !placed.moves.size) return { id, gesture };
+  const edits = [...gesture.edits, ...[...placed.moves].map(([moved, place]) => update(moved, place))];
+  if (edits.length <= visitorEditLimit && allowed(edits)) return { id, gesture: { edits } };
+  const alone = createMindMapBranch(id, objects, nodeId, relation);
+  return alone ? { id, gesture: creationGesture(objects, [alone]) } : undefined;
+}
+
+type MeasureNode = (node: BoardObject, format: BoardLabelTextFormat | null | undefined, least: Pick<BoardObject, 'w' | 'h'>) => Pick<BoardObject, 'w' | 'h'>;
+
+/** Le texte simple qu’un geste écrit seul dans un objet, avec celui qu’il remplace. */
+function writtenText(edit: VisitorEdit, formats: Formats) {
+  if (edit.kind === 'text') return edit.before.format || edit.after.format || edit.before.text === edit.after.text ? undefined
+    : { before: edit.before.text, after: edit.after.text ?? '' };
+  if (edit.kind !== 'update' || typeof edit.patch.text !== 'string' || Object.keys(edit.patch).length > 1 || formats.has(edit.objectId)) return;
+  return { before: edit.expectedText, after: edit.patch.text };
+}
+
+/**
+ * Le texte d’un nœud de carte mentale part avec la taille qu’il demande et les branches qu’elle écarte. Un texte mis en forme garde sa
+ * propre commande, qui n’enregistre pas de taille.
+ */
+function fittedNodeText(edit: VisitorEdit, node: MindMapNode, objects: readonly BoardObject[], formats: Formats, measure: MeasureNode): VisitorEdit[] {
+  const text = writtenText(edit, formats);
+  if (!text || held(node)) return [edit];
+  const least = sizedByText(node, measure(node, null, mindMapNodeSize)) ? mindMapNodeSize : node;
+  const size = measure({ ...node, text: text.after }, null, least);
+  const next = sizedByText(node, size) ? undefined : resizeMindMapNode(objects, node.id, size, held);
+  if (!next || next.moves.size >= visitorEditLimit) return [edit];
+  const written = { ...update(node.id, { ...next.box, text: text.after }), ...(text.before !== undefined && { expectedText: text.before }) } as VisitorEdit;
+  return [written, ...[...next.moves].map(([moved, place]) => update(moved, place))];
+}
+
+/** La taille d’un texte ou d’un nœud suit son contenu dans le geste qui le change, pour que tous le voient à la bonne taille. */
 export function fittedEdits(edits: readonly VisitorEdit[], objects: readonly BoardObject[], formats: Formats,
-  height: (object: BoardObject, format?: BoardLabelTextFormat | null) => number): VisitorEdit[] {
+  height: (object: BoardObject, format?: BoardLabelTextFormat | null) => number, measureNode?: MeasureNode): VisitorEdit[] {
   const byId = new Map(objects.map(object => [object.id, object]));
+  const [only] = edits;
+  if (edits.length === 1 && only.kind !== 'create' && measureNode) {
+    const node = byId.get(only.objectId);
+    if (isMindMapNode(node)) return fittedNodeText(only, node, objects, formats, measureNode);
+  }
   return edits.map(edit => {
     if (edit.kind === 'create') {
       const { object } = edit;

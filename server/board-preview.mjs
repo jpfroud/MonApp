@@ -35,7 +35,7 @@ const paragraphs = new Set(['sticky', 'text', 'rect', 'ellipse', 'card']);
 // Seuls ces champs partent. Un champ nouveau qui change le dessin s’ajoute ici ; jamais une personne, un lien ou un auteur.
 const boxFields = ['color', 'fill', 'stroke', 'strokeWidth', 'shape', 'opacity'];
 const labelFields = ['textColor', 'fontSize', 'fontWeight', 'fontStyle', 'textAlign'];
-const lineFields = ['lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'cardDependency'];
+const lineFields = ['lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', 'cardDependency'];
 
 function pick(object, fields) {
   return Object.fromEntries(fields.filter(field => object[field] != null).map(field => [field, object[field]]));
