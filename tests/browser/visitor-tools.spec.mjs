@@ -102,7 +102,7 @@ test('shapes, connectors and labels: a guest links two objects, styles the line 
     await guest.keyboard.press('Delete');
     await expect.poll(async () => (await objects()).length).toBe(2);
     expect((await line()).toId ?? null).toBeNull();
-    expect(writes.length).toBe(sent + 1);
+    await expect.poll(() => writes.length).toBe(sent + 1);
     await guest.keyboard.press('Control+z');
     await expect.poll(async () => (await objects()).length).toBe(3);
     expect(await line()).toMatchObject({ fromId: from.id, toId: to.id, text: 'puis' });
@@ -273,17 +273,22 @@ test('content pasted while a tool is hidden only offers the forms that remain, a
     const count = writes.length;
     await stage.canvas.press('Control+d');
     await expect(guest.getByText('L’animateur a retiré cet outil pendant l’atelier.', { exact: true })).toBeVisible();
-    expect(writes).toHaveLength(count);
+    await expect.poll(() => writes.length).toBe(count);
     expect(await objects('sticky')).toHaveLength(1);
   });
 });
 
 test('images come from a file and stay within the limits; tools closed by the member disappear', async ({ browser }) => {
   await visit(browser, {}, async ({ board, guest, objects, panel, writes }) => {
+    // L’écoute reste ouverte d’un choix à l’autre : installée juste avant le clic, Firefox peut l’appliquer après lui.
+    const choosers = [];
+    guest.on('filechooser', chooser => choosers.push(chooser));
     await visitorTool(guest, 'images').click();
     const choose = async files => {
-      const [chooser] = await Promise.all([guest.waitForEvent('filechooser'), panel.getByRole('button', { name: /^Importer une image/u }).click()]);
-      await chooser.setFiles(files);
+      const seen = choosers.length;
+      await panel.getByRole('button', { name: /^Importer une image/u }).click();
+      await expect.poll(() => choosers.length).toBe(seen + 1);
+      await choosers.at(-1).setFiles(files);
     };
     await choose([{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('texte') }]);
     await expect(guest.getByRole('alert')).toContainText('images PNG, JPEG, GIF, WebP ou AVIF');
@@ -316,7 +321,7 @@ test('content copied from another application asks how to arrive, and a copied o
     await button(options, 'Coller en post-it').click();
     await expect(options).toHaveCount(0);
     await expect.poll(async () => (await objects('sticky')).map(({ text }) => text).sort()).toEqual(['Deux', 'Original', 'Trois', 'Un']);
-    expect(writes.at(-1).operations).toHaveLength(3);
+    await expect.poll(() => writes.at(-1)?.operations).toHaveLength(3);
     await stage.canvas.press('Control+z');
     await expect.poll(async () => (await objects('sticky')).length).toBe(1);
 
@@ -339,7 +344,7 @@ test('a new area adopts the notes it covers, and undoing it leaves them where th
     await expect.poll(async () => (await objects('frame')).length).toBe(1);
     const [area] = await objects('frame');
     expect(await parents()).toEqual([[covered.id, area.id], [apart.id, null]].sort());
-    expect(writes).toHaveLength(1);
+    await expect.poll(() => writes.length).toBe(1);
     await guest.keyboard.press('Escape');
     // Déplacer la zone emporte ce qu’elle a adopté, et rien d’autre.
     await stage.drag([-200, 120], [-200, 180]);
@@ -390,7 +395,7 @@ test('a note keeps the size the guest gave the last one, by the handles or from 
     await expect(editor(guest)).toBeFocused();
     await guest.keyboard.press('Escape');
     await expect.poll(async () => (await objects()).find(({ id }) => id !== first.id)).toMatchObject({ w: 400, h: 240, color: '#cbdcfa' });
-    expect(writes).toHaveLength(count + 1);
+    await expect.poll(() => writes.length).toBe(count + 1);
     await guest.keyboard.press('Escape');
     await guest.keyboard.press('Control+z');
     await guest.keyboard.press('Control+z');
@@ -461,7 +466,7 @@ test('two objects can be linked without a pointer, and Escape drops a link being
     await stage.canvas.press('l');
     await stage.drag([-220, 0], [220, -120]);
     await expect.poll(() => objects('connector')).toMatchObject([{ fromId: from.id, toId: first.id }]);
-    expect(writes).toHaveLength(count + 1);
+    await expect.poll(() => writes.length).toBe(count + 1);
   });
 });
 
@@ -479,12 +484,12 @@ test('between two chosen objects, the middle line sets the gap and the rest drag
     await chooseBoth(0, 0);
     await stage.drag([-90, -60], [-60, -20]);
     await expect.poll(places).toEqual([['libre', -270, -40], ['retenu', 170, -40]]);
-    expect(writes).toHaveLength(1);
+    await expect.poll(() => writes.length).toBe(1);
     // Au milieu, le trait règle l’écart : seul l’objet de droite recule, en une commande qui s’annule d’un coup.
     await stage.drag([30, 40], [60, 40]);
     await expect.poll(async () => (await places())[1][1]).toBeGreaterThan(200);
     expect(await places()).toEqual([['libre', -270, -40], ['retenu', expect.any(Number), -40]]);
-    expect(writes).toHaveLength(2);
+    await expect.poll(() => writes.length).toBe(2);
     await guest.keyboard.press('Control+z');
     await expect.poll(places).toEqual([['libre', -270, -40], ['retenu', 170, -40]]);
 
@@ -498,8 +503,8 @@ test('between two chosen objects, the middle line sets the gap and the rest drag
     await chooseBoth(30, 40);
     await stage.drag([-60, -20], [-90, -60]);
     await expect.poll(places).toEqual([['libre', -300, -80], ['retenu', 170, -40]]);
-    expect(writes.at(-1).operations).toMatchObject([{ kind: 'update', objectId: free.id }]);
-    expect(writes.at(-1).operations).toHaveLength(1);
+    await expect.poll(() => writes.at(-1)?.operations).toMatchObject([{ kind: 'update', objectId: free.id }]);
+    await expect.poll(() => writes.at(-1)?.operations).toHaveLength(1);
   });
 });
 
@@ -522,7 +527,7 @@ test('a shape takes a fill and an outline apart, and undoing leaves no trace of 
     await pick('Couleur du contour', '#2468ac');
     await expect.poll(current).toMatchObject({ fill: '#bde4ae', stroke: '#2468ac' });
     await expect.poll(() => stage.painted(-60, 30)).toBe('#bde4ae');
-    expect(writes.map(({ operations }) => Object.keys(operations[0].patch))).toEqual([['fill'], ['stroke']]);
+    await expect.poll(() => writes.map(({ operations }) => Object.keys(operations[0].patch))).toEqual([['fill'], ['stroke']]);
 
     // Un membre déplace la forme : annuler rend la couleur précédente sans défaire son geste.
     const member = await board.member();
@@ -594,7 +599,7 @@ test('typing on a selected note writes in it, while a note with a link leaves th
     await expect(panel).toHaveCount(0);
     await guest.keyboard.press('Escape');
     await expect.poll(() => words(open.id)).toBe('Une nouvelle idée');
-    expect(writes).toHaveLength(1);
+    await expect.poll(() => writes.length).toBe(1);
     await button(guest, 'Annuler (Ctrl+Z)').click();
     await expect.poll(() => words(open.id)).toBe('Une ');
 
@@ -606,7 +611,7 @@ test('typing on a selected note writes in it, while a note with a link leaves th
     await expect(button(panel, 'Post-it Bleu')).toBeVisible();
     await expect(editor(guest)).toHaveCount(0);
     expect(await words(linked.id)).toBe(linked.text);
-    expect(writes).toHaveLength(count);
+    await expect.poll(() => writes.length).toBe(count);
   });
 });
 
@@ -623,7 +628,7 @@ test('a tool dragged from the bar drops its last choice where the guest lets go'
     }
     const middle = ({ x, y, w, h }) => [Math.round(x + w / 2), Math.round(y + h / 2)];
     await pull('sticky', -300, -120);
-    expect(writes).toHaveLength(0);
+    await expect.poll(() => writes.length).toBe(0);
     await guest.mouse.up();
     await expect(preview).toHaveCount(0);
     await expect(editor(guest)).toBeFocused();
@@ -649,7 +654,7 @@ test('a tool dragged from the bar drops its last choice where the guest lets go'
     await guest.mouse.move(box.x + 4, box.y + 60, { steps: 4 });
     await guest.mouse.up();
     await expect(editor(guest)).toHaveCount(0);
-    expect(writes).toHaveLength(count);
+    await expect.poll(() => writes.length).toBe(count);
   });
 });
 

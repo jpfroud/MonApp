@@ -130,7 +130,7 @@ test('free text grows with what the guest types, and its height is saved in the 
     const [text] = (await board.scene()).objects;
     expect(text.h).toBeGreaterThan(48);
     // Création vide, puis texte et hauteur ensemble : deux gestes, donc deux annulations.
-    expect(writes.map(({ operations }) => operations.length)).toEqual([1, 1]);
+    await expect.poll(() => writes.map(({ operations }) => operations.length)).toEqual([1, 1]);
     await stage.canvas.press('Control+z');
     await expect.poll(async () => { const [{ text: typed = '', h }] = (await board.scene()).objects; return [typed, h < text.h]; }).toEqual(['', true]);
     await stage.canvas.press('Control+z');
@@ -204,7 +204,7 @@ test('a formatted text survives a lost reply, and undoing inside the field never
     await expect(editor(guest)).toHaveValue('Texte initial complété');
     await guest.keyboard.press('Escape');
     await expect(editor(guest)).toHaveCount(0);
-    expect(writes).toHaveLength(count);
+    await expect.poll(() => writes.length).toBe(count);
   });
 });
 

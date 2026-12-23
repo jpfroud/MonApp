@@ -99,7 +99,7 @@ test('an undo pressed while the last gesture is being refused never undoes the o
     held.release();
     await expect(guest.getByText('Cet objet est verrouillé.', { exact: true })).toBeVisible();
     await expect.poll(() => stage.painted(114, -66)).toBe('#fff1a5');
-    expect(writes.map(({ kind }) => kind)).toEqual(['edit', 'edit']);
+    await expect.poll(() => writes.map(({ kind }) => kind)).toEqual(['edit', 'edit']);
     expect((await object(first.id)).y).toBe(40);
     await stage.canvas.press('Control+z');
     await expect.poll(async () => (await object(first.id)).y).toBe(-80);
@@ -158,14 +158,17 @@ test('the browser asks before leaving a page that still holds a gesture', async 
     const held = board.holdNextWrite();
     await stage.drag([0, 0], [160, 0]);
     await expect.poll(() => held.arrived).toBe(true);
+    // Recharger et non fermer : WebKit ferme sans la question une page qui tarde un peu à répondre.
     const asked = guest.waitForEvent('dialog');
-    await guest.close({ runBeforeUnload: true });
+    await guest.evaluate(() => { setTimeout(() => window.location.reload()); });
     const dialog = await asked;
     expect(dialog.type()).toBe('beforeunload');
     await dialog.dismiss();
     held.release();
     await expect.poll(async () => (await object(first.id)).x).toBe(80);
     await expect(guest.getByTestId('board-canvas')).toBeVisible();
+    // Le geste enregistré, plus rien ne retient la page.
+    await expect.poll(() => guest.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
   });
 });
 
@@ -260,6 +263,29 @@ test('a reader keeps the board through an outage and a busy server, then catches
     expect(await stage.painted(-66, -66)).toBe('#fff1a5');
     await guest.context().setOffline(false);
     await expect.poll(() => stage.painted(-66, -66), { timeout: 20_000 }).toBe('#8ce99a');
+  });
+});
+
+test('an undo that would overfill the board says who can make room, and stays available', async ({ browser }) => {
+  await visiting(browser, { objects: [note('', -80, -80)] }, async ({ board, guest, stage }) => {
+    await stage.drag([0, 0], [240, 0]);
+    await expect.poll(() => stage.painted(294, -66)).toBe('#fff1a5');
+    await expect(button(guest, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    let refusals = 0;
+    board.hooks.intercept = (request, response) => {
+      if (!isWrite(request)) return false;
+      refusals++;
+      response.writeHead(409, { 'Content-Type': 'application/json' });
+      response.end('{"code":"visitor_board_full"}');
+      return true;
+    };
+    await stage.canvas.press('Control+z');
+    await expect(guest.getByText(/Cette action pourra être reprise quand une autre personne aura supprimé du contenu\./u)).toBeVisible();
+    expect(refusals).toBe(1);
+    board.hooks.intercept = undefined;
+    await expect(button(guest, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await board.scene()).objects[0].x).toBe(-80);
   });
 });
 

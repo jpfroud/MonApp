@@ -155,7 +155,7 @@ test('a guest and someone else changing the same object keep both gestures, and 
     await guest.keyboard.press('Control+Enter');
     await expect(guest.getByLabel('Texte non enregistré')).toHaveValue('Ma version');
     await expect(guest.getByRole('alert')).toBeVisible();
-    expect(writes.at(-1).operations[0]).toMatchObject({ kind: 'update', expected: { text: 'Commun' }, patch: { text: 'Ma version' } });
+    await expect.poll(() => writes.at(-1)?.operations?.[0]).toMatchObject({ kind: 'update', expected: { text: 'Commun' }, patch: { text: 'Ma version' } });
     expect((await object(note.id)).text).toBe('Leur version');
     await button(guest, 'Fermer le brouillon').click();
     await expect(guest.getByLabel('Texte non enregistré')).toHaveCount(0);

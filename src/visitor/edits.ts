@@ -118,5 +118,8 @@ const messages = new Map(Object.entries({
   body_too_large: 'Cet envoi est trop volumineux.',
 }));
 
-export const visitorRefusal = (code: string | undefined) =>
-  (code && messages.get(code)) ?? 'Cette modification n’a pas été enregistrée.';
+/** Supprimer soi-même du contenu effacerait ce qu’on veut rétablir, ou passerait devant ce qu’on veut annuler. */
+const historyFull = 'Ce tableau a atteint la taille prévue pour ses visiteurs. Cette action pourra être reprise quand une autre personne aura supprimé du contenu.';
+
+export const visitorRefusal = (code: string | undefined, resumes = false) =>
+  (code && (resumes && code === 'visitor_board_full' ? historyFull : messages.get(code))) ?? 'Cette modification n’a pas été enregistrée.';

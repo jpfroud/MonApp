@@ -211,8 +211,7 @@ test('a guest pen checks bounds and workshop policy while retaining an independe
   const changed = await f.call(workshopPath, { ...identity, method: 'PATCH', body: policy });
   assert.equal(changed.status, 200);
   assert.equal((await f.call(visitorBoard, writer)).data.contribution.pen.writable, false);
-  assert.equal((await post(undo)).data.code, 'visitor_pen_unavailable');
-  assert.equal((await post(command)).data.code, 'visitor_pen_unavailable');
+  assert.equal((await post({ ...command, id: randomUUID(), object: { ...stroke, id: randomUUID() } })).data.code, 'visitor_pen_unavailable');
   assert.equal((await f.call(workshopPath, { ...identity, method: 'PATCH', body: { ...policy, drawing: true, expectedVersion: 1 } })).status, 200);
   const round = await f.call(`${readBoard}/private-workshop`, { ...identity, method: 'POST',
     body: { action: 'start', anonymous: true, allowOthersToClose: false } });

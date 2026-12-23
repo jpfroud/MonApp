@@ -105,6 +105,36 @@ test('a board stops growing through a link before its guests can no longer open 
   await accepted(peer.edit(await removal(peer, theirs)));
   await accepted(guest.history('undo', removed.history.undo));
   assert.equal((await scene()).objects.filter(({ type }) => type === 'image').length, pictures.length);
+
+  // Même un peu à la fois, des annulations ne referment pas le tableau : mille signes retirés vingt fois, puis de quoi le remplir.
+  const weighed = () => readingWeight(database)(boardId).bytes;
+  const long = (await scene()).objects.filter(({ type, text }) => type === 'sticky' && text.length > 7_000);
+  const shortened = long.slice(0, 20);
+  const born = new Map((await guest.read()).contribution.edits.objects);
+  const cuts = [];
+  for (const { id, text } of shortened) cuts.push(await accepted(guest.edit([{ kind: 'text', objectId: id, createdRevision: born.get(id),
+    expected: { text, format: null }, text: text.slice(1_000), format: null }])));
+  const gap = visitorBoardLimits.restored.bytes - visitorBoardLimits.added.bytes;
+  const before = weighed();
+  const spare = long.slice(20);
+  const each = spare.reduce((sum, { text }) => sum + text.length, 0) / spare.length + 700;
+  const cleared = await accepted(guest.edit(await removal(guest, [...pictures.slice(0, 2), ...spare.slice(0, Math.ceil((gap - 2 * 749_000) / each))])));
+  const target = visitorBoardLimits.restored.bytes - (before - weighed()) - 5_500;
+  assert.ok(target <= visitorBoardLimits.added.bytes, 'l’autre visite peut remplir jusque-là');
+  await accepted(peer.edit([create(picture(700_000))]));
+  await accepted(peer.edit([create(picture(700_000))]));
+  while (target - weighed() > 9_000) await accepted(peer.edit([create(sticky(0, 2_000, { text: 'b'.repeat(8_000) }))]));
+  await accepted(peer.edit([create(sticky(0, 2_000, { text: 'b'.repeat(Math.max(1, target - weighed() - 700)) }))]));
+  await accepted(guest.history('undo', cleared.history.undo));
+  let undone = 0;
+  let answer;
+  while ((answer = await guest.history('undo', cuts[19 - undone].history.undo)).status === 200) undone++;
+  assert.equal(answer.data.code, 'visitor_board_full');
+  assert.ok(undone > 2 && undone < 12, `${undone} annulations`);
+  assert.ok(weighed() <= visitorBoardLimits.restored.bytes);
+  const full = await guest.read();
+  assert.equal(full.contribution.edits.history.undo, cuts[19 - undone].history.undo, 'le geste refusé reste à reprendre');
+  assert.equal(full.objects.length, (await scene()).objects.length);
 });
 
 /** Texte de 257 signes à 128 passages mis en forme : sa mise en forme pèse trente fois plus que lui. */

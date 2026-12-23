@@ -93,7 +93,7 @@ test('Tab at the end of a guest list indents the last item instead of adding a n
     await field.press('Control+Enter');
     await expect.poll(async () => (await scene()).revision).toBe(before.revision + 1);
     expect((await scene()).objects).toEqual(before.objects);
-    expect(writes).toMatchObject([{ kind: 'edit', operations: [{ kind: 'text', objectId: source.id,
+    await expect.poll(() => writes).toMatchObject([{ kind: 'edit', operations: [{ kind: 'text', objectId: source.id,
       format: { label: { list: [list[0], { ...list[1], depth: 2 }] } } }] }]);
   }, { text: 'Alpha\nBêta', list });
 });

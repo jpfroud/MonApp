@@ -247,7 +247,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
         return;
       }
       const conflict = error.code === 'visitor_edit_changed' || error.code === 'object_replaced' || error.status === 404;
-      setNotice({ text: visitorRefusal(error.code) });
+      setNotice({ text: visitorRefusal(error.code, entry.kind !== 'edit') });
       discard(entry, conflict ? 'conflict' : false);
       state.waitForRead = live.current.reads + 1;
       live.current.refresh(true);

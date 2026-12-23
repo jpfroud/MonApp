@@ -69,7 +69,7 @@ test('a colour being typed survives someone else’s change, and both results st
     // Choisir une couleur ferme le volet et rend le focus à sa commande, comme pour un membre.
     await expect(custom).toHaveCount(0);
     await expect(button(guest, 'Couleur du post-it')).toBeFocused();
-    expect(writes).toHaveLength(1);
+    await expect.poll(() => writes.length).toBe(1);
     expect(writes[0].operations).toEqual([expect.objectContaining({ kind: 'update', objectId: first.id, patch: { fill: '#334455' } })]);
 
     // Sur le même réglage, le dernier choix l’emporte, comme entre membres ; l’annulation rend la valeur de l’autre personne.
@@ -86,7 +86,7 @@ test('a colour being typed survives someone else’s change, and both results st
     await expect(palette(guest)).toHaveCount(0);
     await guest.keyboard.press('Control+z');
     await expect.poll(async () => (await object(first.id)).fill).toBe('#f9c9d8');
-    expect(writes).toHaveLength(count + 1);
+    await expect.poll(() => writes.length).toBe(count + 1);
   });
 });
 
@@ -138,7 +138,7 @@ test('a refused gesture says why and does not hold back the next one', async ({ 
     await button(palette(guest), 'Appliquer la couleur Menthe').click();
     // Les gestes attendent leur tour : la couleur se voit déjà, mais ne part qu’après la réponse au déplacement.
     await expect.poll(() => stage.painted(second.x + 14, second.y + 14)).toBe('#bde9e1');
-    expect(writes).toHaveLength(1);
+    await expect.poll(() => writes.length).toBe(1);
     await member.write(first.id, { locked: true });
     held.release();
     await expect.poll(async () => (await object(second.id)).fill).toBe('#bde9e1');
@@ -210,7 +210,7 @@ test('a colour typed while a new note is being saved stays in its field, and is 
     await expect(field).toBeFocused();
     await field.press('Enter');
     await expect.poll(async () => (await board.scene()).objects[0].fill).toBe('#222288');
-    expect(writes.map(({ operations }) => operations.map(({ kind }) => kind))).toEqual([['create'], ['update']]);
+    await expect.poll(() => writes.map(({ operations }) => operations.map(({ kind }) => kind))).toEqual([['create'], ['update']]);
   });
 });
 
@@ -254,7 +254,7 @@ test('a link being drawn is dropped when its start disappears or when it ends du
     await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
     await guest.mouse.up();
     await expect.poll(lines).toMatchObject([{ fromId: other.id, toId: to.id }]);
-    expect(writes).toHaveLength(1);
+    await expect.poll(() => writes.length).toBe(1);
   });
 });
 
@@ -276,7 +276,7 @@ test('a note replaced before its creation is confirmed belongs to the person who
     await editor(guest).press('Escape');
     await expect(editor(guest)).toHaveCount(0);
     expect((await board.scene()).objects).toMatchObject([replaced]);
-    expect(writes).toHaveLength(1);
+    await expect.poll(() => writes.length).toBe(1);
   });
 });
 

@@ -966,7 +966,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const objectType = request.kind === 'connect' ? 'connector'
           : request.kind === 'create' ? request.object.type : request.objectType ?? 'sticky';
         const historyType = request.freeTextStyle === true ? visitorFreeTextStyleHistoryType : objectType;
-        if (objectType === 'pen' && !allowPen(session.id)) {
+        if (objectType === 'pen' && request.kind === 'create' && !allowPen(session.id)) {
           throw new RequestError(409, 'visitor_pen_unavailable', 'L’animateur a désactivé le stylo sur ce tableau.');
         }
         const shapeColor = request.shapeColor ?? null;
@@ -994,7 +994,11 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
           return { receipt: { operationId: request.id, objectId: previous.object_id, createdRevision: previous.created_revision,
             revision: previous.revision, duplicate: true, ...(stickyAppearanceField === 'shape' && { stickyGeometry: readStickyGeometryReceipt(JSON.parse(previous.patch)) }) } };
         }
-        if (!editing) edits.requireRoom(session.id, [addedBy(request)]);
+        if (!editing) {
+          edits.requireRoom(session.id, [addedBy(request)]);
+          // Un trait garde son propre contrôle, avec son épaisseur et son message.
+          if (objectType !== 'pen') edits.requireInside(session.id, request);
+        }
         if (stickyAppearanceField !== null && request.kind === 'update' && !historyV13StylesEnabled) {
           const code = stickyAppearanceField === 'shape' ? 'visitor_note_shape_unavailable'
             : stickyAppearanceField === 'tags' ? 'visitor_note_tags_unavailable' : 'visitor_note_stroke_unavailable';

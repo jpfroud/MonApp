@@ -128,7 +128,7 @@ test('a tag someone else adds at the same moment stays, and the same tag in anot
     await expect(field).toHaveValue('');
     await guest.keyboard.press('Escape');
     await expect(open).toBeFocused();
-    expect(writes).toHaveLength(count);
+    await expect.poll(() => writes.length).toBe(count);
     // Annuler rend la liste d’avant ce geste, sans l’étiquette de l’invité.
     await stage.canvas.press('Control+z');
     await expect.poll(async () => (await note(source.id)).tags).toEqual(['À revoir', 'Urgent']);

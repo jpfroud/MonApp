@@ -224,13 +224,17 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     if (size.bytes + content + style > limit.bytes || objects && size.objects + objects > limit.objects) throw boardFull();
   }
 
-  /** Reprendre ce qu’on a retiré ne ferme jamais le tableau à ses visiteurs : au-delà, rien n’est écrit. */
-  function keepReadable(boardId, write) {
+  const placeFields = new Set([...visitorGeometryFields, 'frameParentId']);
+  /** Remettre un objet à sa place ne change que des nombres, déjà comptés au plus haut par `readingCost`. */
+  const onlyMoves = ({ operation: { kind, patch }, textFormat }) => kind === 'update' && textFormat === undefined && Object.keys(patch).every(field => placeFields.has(field));
+
+  /** Reprendre ce qu’on a retiré ne ferme jamais le tableau à ses visiteurs : au-delà, rien n’est écrit, même un signe à la fois. */
+  function keepReadable(boardId, write, writes = written => [written]) {
     const size = boardSize(boardId);
     const written = write();
     const { bytes, objects } = boardSize(boardId);
     if (objects > size.objects && objects > visitorBoardLimits.restored.objects
-      || bytes > size.bytes + 1024 && bytes > visitorBoardLimits.restored.bytes) throw boardFull();
+      || bytes > size.bytes && bytes > visitorBoardLimits.restored.bytes && !writes(written).every(onlyMoves)) throw boardFull();
     return written;
   }
 
@@ -328,6 +332,14 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     updateRevision.run(revision, time, boardId);
     const { expectedCreatedRevision, expectedFrameLayout, expectedText, expectedImageAlt, ...broadcast } = operation;
     return { operation: broadcast, broadcast, objectId, createdRevision, revision, time, before, textFormat: format };
+  }
+
+  /** Les anciennes commandes, gardées pour les pages déjà ouvertes, ne sortent pas plus un objet du canevas que la commande générale. */
+  function requireInside(boardId, { kind, object, objectId, patch }) {
+    if (kind === 'create' && !fits(boardId, object)) throw outside();
+    if (kind !== 'update' || !visitorGeometryFields.some(field => has(patch, field))) return;
+    const current = live(boardId, objectId)?.object;
+    if (current && fits(boardId, current) && !fits(boardId, { ...current, ...patch })) throw outside();
   }
 
   function create(session, revision, id, source, { shared = new Set(), recovery, repeated, format } = {}) {
@@ -548,10 +560,10 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
         unused = true;
       }
       return { step, written: revertOne(session, session.revision + index + 1, visitorEditOperationId(id, index), kind, step) };
-    }));
+    }), entries => entries.map(({ written }) => written));
     requireRecoverable(boardId, written.map(entry => entry.written));
     return written;
   }
 
-  return { apply, revert, requireRoom, keepReadable };
+  return { apply, revert, requireRoom, requireInside, keepReadable };
 }

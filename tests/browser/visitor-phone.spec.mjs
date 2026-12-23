@@ -119,6 +119,8 @@ test('on a phone the panels open above the tools, close with their own button, a
 test('on a phone touching the note tool writes at once, and a long press opens the colours', async ({ browser }) => {
   // Sous Firefox, l’émulation complète d’un téléphone ne transmet pas la souris qui tient l’appui long.
   await visit(browser, { phone: { isMobile: false } }, async ({ guest, objects, stage, writes }) => {
+    const choosers = [];
+    guest.on('filechooser', chooser => choosers.push(chooser));
     const zoom = guest.locator('.zoom-percent');
     const colours = guest.getByRole('group', { name: 'Créer un post-it', exact: true });
     await visitorTool(guest, 'sticky').tap();
@@ -159,11 +161,11 @@ test('on a phone touching the note tool writes at once, and a long press opens t
     expect(await objects()).toHaveLength(3);
 
     const count = writes.length;
-    const chooser = guest.waitForEvent('filechooser');
     await visitorTool(guest, 'photo').tap();
-    await (await chooser).setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: pixel });
+    await expect.poll(() => choosers.length).toBe(1);
+    await choosers[0].setFiles({ name: 'photo.png', mimeType: 'image/png', buffer: pixel });
     await expect.poll(async () => (await objects()).at(-1).type).toBe('image');
-    expect(writes).toHaveLength(count + 1);
+    await expect.poll(() => writes.length).toBe(count + 1);
     await expect(stage.canvas).toBeVisible();
   });
 });

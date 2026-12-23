@@ -51,6 +51,14 @@ test('undo and redo meet the same protections as a first write', async t => {
   await holdByFacilitator(board, held.id);
   await refused(() => guest.history('redo', back.history.redo), 'visitor_history_conflict', 'verrou d’animateur posé depuis');
 
+  // Supprimé puis rendu par sa propriétaire, l’objet garde son identifiant : ce n’est plus celui que l’invité avait posé.
+  const own = sticky(0, 400);
+  const posed = await accepted(guest.edit([create(own)]));
+  await live.write(own.id, undefined, { kind: 'delete' });
+  await live.write(own.id, undefined, { kind: 'create', object: own, objectId: undefined });
+  await refused(() => guest.history('undo', posed.history.undo), 'visitor_history_conflict', 'objet remplacé depuis');
+  assert.equal((await current(own.id)).text, own.text);
+
   const placed = await accepted(guest.edit([await update(tiled, { x: 640 })]));
   const { x, y, w, h } = await current(tiled.id);
   const { draftScope, revision } = await scene();
@@ -175,9 +183,20 @@ test('malformed or oversized values are refused before anything is written', asy
   ]) await refused(() => guest.edit(operations), status, label);
   await accepted(guest.edit([create(picture(exact))]));
 
+  const away = sticky(3000, 0);
+  await accepted(guest.edit([create(away)]));
+  const brought = await accepted(guest.edit([await update(away, { x: 0, y: 1500 })]));
   const { draftScope } = await scene();
   assert.equal((await server.call(`${path}/appearance/canvas-bounds`, { ...owner, method: 'PATCH',
     body: { expectedVersion: 0, draftScope, bounds: { width: 4000, height: 4000 } } })).status, 200);
+  await refused(() => guest.history('undo', brought.history.undo), 'visitor_history_conflict', 'reprise d’une place hors du canevas');
+  // Une page ouverte avant la commande générale n’en sort pas davantage.
+  const { w, h, ...far } = sticky(5000, 0);
+  await refused(() => guest.post({ id: randomUUID(), kind: 'create', object: { ...far, w, h } }), 'visitor_edit_bounds', 'ancienne commande, création');
+  const near = sticky(1700, 1700);
+  await accepted(guest.edit([create(near)]));
+  await refused(async () => guest.post({ id: randomUUID(), kind: 'update', objectId: near.id, expectedCreatedRevision: await guest.generation(near.id),
+    expected: { x: 1700, y: 1700 }, patch: { x: 5000, y: 1700 } }), 'visitor_edit_bounds', 'ancienne commande, déplacement');
   const pen = points => create({ id: randomUUID(), type: 'pen', x: 1000, y: 1000, w: 10, h: 10, color: '#223344', strokeWidth: 2.5, points });
   await refused(() => guest.edit([pen([{ x: 0, y: 0 }, { x: 5000, y: 0 }])]), 'visitor_edit_bounds', 'point hors du canevas');
   await accepted(guest.edit([pen([{ x: 0, y: 0 }, { x: 10, y: 10 }])]));
