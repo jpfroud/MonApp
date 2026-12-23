@@ -138,7 +138,7 @@ curl --fail --silent --show-error "https://$ROUTE_HOST/api/ready"
 
 Pour un volume neuf, appliquer `"$BASE"` à la place de `canevif-roulant.json`. Pour une installation classique, ou plus ancienne que `2c14539`, suivre [les étapes de passage au mode roulant](rolling.md) : elles demandent une courte maintenance.
 
-Recharger ensuite les onglets déjà ouverts : ils gardent l’ancienne interface jusque-là.
+**Demander ensuite à tout le monde de recharger la page.** Un onglet déjà ouvert garde l’ancienne interface, et peut replacer au mauvais endroit le cadre d’un tableau aux dimensions limitées.
 
 ## Quoi essayer, dans l’ordre
 
@@ -155,11 +155,11 @@ Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre 
 9. **À deux.** Écrire en même temps dans le même post-it : les deux textes sont réunis, et un message le dit. Cliquer sur l’avatar de l’autre pour suivre sa vue.
 10. **Commenter.** Sans rien de choisi, outil **Commentaire** (`C`) : en poser un sur un objet, un autre dans le vide, puis répondre.
 11. **Plan et présentation.** Ajouter des étapes au plan, en masquer une, la révéler, puis **Présenter**.
-12. **Mode privé.** Le lancer pendant que l’autre personne écrit : la suite de son texte ne doit pas paraître chez vous. Révéler à la fin. Restent visibles de tous : étiquettes, commentaires, titre du tableau et consignes du plan.
+12. **Mode privé.** Le lancer pendant que l’autre personne écrit : la suite de son texte ne doit pas paraître chez vous. Révéler à la fin. Restent visibles de tous : étiquettes, commentaires, titre du tableau, consignes du plan et jalons.
 13. **Vote.** **Animer › Vote › Lancer un vote**, voter, terminer, lire les résultats. Avec un ou deux votants, le résultat peut révéler le choix de chacun ; un message le dit.
 14. **Exporter et retrouver.** `Ctrl+E` ouvre toutes les formes d’export. Dans **Options du tableau › Historique des versions**, enregistrer une version, supprimer un objet, puis le récupérer depuis cette version.
 15. **Aide et clavier.** Ouvrir l’aide, puis la liste des raccourcis. Parcourir les objets avec `Alt+→`.
-16. **Téléphone.** Refaire les étapes 2, 7 et 13 sur un petit écran.
+16. **Téléphone.** Refaire les étapes 2, 7 et 13 sur un vrai téléphone : aucun n’a servi pendant nos essais. Laisser le doigt appuyé sur un objet, puis choisir **Choisir plusieurs**. Ajouter une photo.
 
 Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce qui s’est passé. Une capture suffit souvent.
 
@@ -180,6 +180,7 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 - **Exports** : une seule fenêtre (`Ctrl+E`), images jusqu’à 8 192 pixels, une page par zone, annulation possible.
 - **Versions et journal** : chronologie des versions, à renommer ou supprimer, récupération d’objets choisis, journal d’activité avec des filtres.
 - **Aide et clavier** : une page d’aide avec recherche, les raccourcis dans un volet, une vue d’ensemble qui dessine vraiment le tableau, et un parcours des objets annoncé au lecteur d’écran.
+- **Téléphone et tablette** : un appui long ouvre le menu et permet de choisir plusieurs objets, la corbeille reste visible, le stylet dessine. Suivre quelqu’un montre tout ce que cette personne voit.
 - **Réseau lent** : une commande donnée trop tôt attend son tour au lieu d’être refusée.
 - **Mode privé** : le texte qu’une personne écrit après le lancement reste à elle, même si elle avait déjà commencé.
 - **Écrire à deux au même endroit** : les mots de chacun restent. Si les deux ont changé le même mot, le second texte revient à son auteur dans une fenêtre, à copier.
@@ -209,7 +210,8 @@ Il n’est pas utile de les signaler. Les deux premiers ont été rejoués sur l
 - **Mode privé lancé pendant qu’une personne écrit dans un objet déjà commun** : la suite de son texte passe dans une note privée, à côté. C’est voulu. Raccourcir un texte commun ou trier un tableau de cellules est refusé jusqu’à la fin de la manche.
 - **Tableau créé depuis une version enregistrée** : il naît hors du salon. Le déplacer ensuite.
 - **Mot de passe oublié** : aucun moyen de revenir seul dans son compte. *En attendant* : le garder en lieu sûr, ou utiliser le SSO.
-- **Beaucoup d’images très lourdes** : une cinquantaine de 300 Ko peut laisser le tableau « Hors ligne ».
+- **Beaucoup d’images très lourdes** : une cinquantaine de 300 Ko, déposées d’un coup, peut laisser le tableau « Hors ligne ». *En attendant* : en déposer quelques-unes à la fois.
+- **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
 
 **Corrigé depuis `21e63d8`** : le mode privé qui laissait lire un texte en cours de frappe, le texte perdu quand deux personnes écrivaient dans le même post-it, le clavier absent du champ de réponse à un commentaire et du nom d’une version, le tableau de salon dupliqué ou rétabli qui devenait personnel, les vingt versions qu’on ne pouvait plus supprimer, la commande refusée quand le réseau est lent, l’attente à chaque écran d’un prototype et les couleurs d’étiquettes perdues en changeant de tableau.
 
@@ -289,6 +291,10 @@ Ces points sont prévus ou attendent une décision. Il n’est pas utile de les 
 - **Invitations** : aucun courriel n’est envoyé.
 - **Versions** : vingt au plus sous un nom. Canevif en garde aussi tout seul, 90 par tableau et 90 jours au plus : un contenu supprimé peut donc y rester.
 - **PDF** : le texte y est une image ; il ne se cherche pas et ne se copie pas.
+
+## Taille d’une installation
+
+Un espace de travail accepte 200 membres, 200 tableaux actifs et 20 salons ; l’annuaire, 200 groupes de 200 membres. La tenue avec des milliers de comptes au total n’est pas encore mesurée : commencer par un groupe pilote.
 
 ## Laissé désactivé
 
