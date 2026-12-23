@@ -1,8 +1,9 @@
 import { Globe } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { AccessSelect } from './AccessSelect';
+import { LinkEndField } from './LinkEnd';
 import type { Audience } from './use-general-access';
-import type { VisitorAccess, VisitorLink, VisitorLinkCapacity, VisitorLinkHours, VisitorLinkState } from './use-visitor-link';
+import type { VisitorAccess, VisitorLink, VisitorLinkCapacity, VisitorLinkState } from './use-visitor-link';
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 const accessNames: Record<VisitorAccess, string> = { none: 'Aucun accès', read: 'Peut voir', contribute: 'Peut modifier' };
@@ -17,7 +18,7 @@ function PassphraseField({ visitor, disabled }: { visitor: VisitorLinkState; dis
 
 function ReplacementPrompt({ visitor }: { visitor: VisitorLinkState }) {
   return <div className="share-confirm" role="group" aria-label="Créer un nouveau lien visiteur ?">
-    <p>L’adresse actuelle cessera de fonctionner. Les visiteurs présents devront ouvrir la nouvelle.</p>
+    <p>L’adresse actuelle ne fera plus entrer de visiteurs. Les visiteurs présents devront ouvrir la nouvelle.</p>
     {visitor.settings.protect && <PassphraseField visitor={visitor} disabled={visitor.busy}/>}
     <div className="button-row">
       <button type="button" className="button button-secondary" onClick={visitor.cancel}>Annuler</button>
@@ -37,7 +38,7 @@ export function VisitorAccessRow({ visitor, canContribute, unavailable, noContri
   const hint = unavailable ?? (visitor.loading ? 'Lecture du lien visiteur…'
     : link === undefined ? 'L’accès par lien n’a pas pu être vérifié.'
       : link === null ? `Sans compte, personne n’entre.${visitor.settings.protect ? ' Le prochain lien demandera une phrase secrète.' : ''}`
-        : `Entre sans compte, jusqu’au ${dateFormat.format(new Date(link.expiresAt))}.${access === 'contribute' ? ' Visiteurs et personnes présentes voient leurs noms.' : ''}${link.protected ? ' Phrase secrète demandée.' : ''}`);
+        : `Entre sans compte, ${link.endless ? 'sans date de fin' : `jusqu’au ${dateFormat.format(new Date(link.expiresAt))}`}.${access === 'contribute' ? ' Visiteurs et personnes présentes voient leurs noms.' : ''}${link.protected ? ' Phrase secrète demandée.' : ''}`);
   return <section className="share-anyone" aria-labelledby={heading}>
     <div className="share-anyone-row">
       <span className="share-anyone-icon" aria-hidden="true"><Globe size={17}/></span>
@@ -53,6 +54,7 @@ export function VisitorAccessRow({ visitor, canContribute, unavailable, noContri
       </AccessSelect>}
     </div>
     {settings && <a className="text-button" href={settings} target="_blank" rel="noreferrer">Ouvrir le réglage de l’organisation</a>}
+    {openEntry === 'members' && access !== 'none' && <p className="field-hint">Une personne que l’accès général couvre entre aussi par ce lien, avec le droit de l’accès général.</p>}
     {openEntry === 'accounts' && access !== 'none' && <p className="field-hint">Un visiteur connaît l’adresse du tableau : même après la fin de son lien, il peut créer un compte et entrer par l’accès général.</p>}
     {access === 'contribute' && !canContribute && <p className="field-hint">La contribution est indisponible sur ce tableau : ce lien ne permet plus d’écrire.</p>}
     {visitor.replacement?.from === 'access' && <ReplacementPrompt visitor={visitor}/>}
@@ -70,7 +72,7 @@ export function LinkAddress({ label, address }: { label: string; address: string
 /** Un lien créé par une version antérieure, ou avec une autre clé, a perdu son adresse : il faut choisir, jamais copier l’autre lien en silence. */
 export function LostLinkPrompt({ visitor, copyBoardLink, cancel }: { visitor: VisitorLinkState; copyBoardLink: () => void; cancel: () => void }) {
   return <div className="share-confirm" role="group" aria-label="Quel lien copier ?">
-    <p>L’adresse du lien visiteur en service n’est plus connue de Canevif et ne peut pas être copiée. Un nouveau lien la remplacera, et l’ancienne cessera de fonctionner.</p>
+    <p>L’adresse du lien visiteur en service n’est plus connue de Canevif et ne peut pas être copiée. Un nouveau lien la remplacera, et l’ancienne ne fera plus entrer de visiteurs.</p>
     {visitor.settings.protect && <PassphraseField visitor={visitor} disabled={visitor.busy}/>}
     <div className="button-row">
       <button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>
@@ -82,18 +84,16 @@ export function LostLinkPrompt({ visitor, copyBoardLink, cancel }: { visitor: Vi
 
 /** Ce qui se change sans donner de nouvelle adresse. */
 function CurrentLinkSettings({ visitor, link, disabled }: { visitor: VisitorLinkState; link: VisitorLink; disabled: boolean }) {
-  const [hours, setHours] = useState('');
+  const [end, setEnd] = useState({ choice: '', day: '' });
   const [editing, setEditing] = useState(false);
   const secret = useRef<HTMLInputElement>(null);
   const hint = useId();
   return <>
     <div className="share-link-options">
-      <label>Fin du lien<select value={hours} disabled={disabled} onChange={event => setHours(event.currentTarget.value)}>
-        <option value="">{dateFormat.format(new Date(link.expiresAt))}</option>
-        <option value="1">Dans 1 heure</option><option value="24">Dans 24 heures</option><option value="168">Dans 7 jours</option>
-      </select></label>
-      {hours && <button type="button" className="button button-secondary" disabled={disabled}
-        onClick={() => void visitor.adjust({ durationHours: Number(hours) as VisitorLinkHours }).then(saved => { if (saved) setHours(''); })}>Enregistrer la durée</button>}
+      <LinkEndField label="Fin du lien" value={end} maxHours={visitor.maxHours} disabled={disabled} onChange={setEnd}
+        current={link.endless ? 'Sans date de fin' : dateFormat.format(new Date(link.expiresAt))}/>
+      {end.choice && <button type="button" className="button button-secondary" disabled={disabled}
+        onClick={() => void visitor.adjust({ end }).then(saved => { if (saved) setEnd({ choice: '', day: '' }); })}>Enregistrer la durée</button>}
     </div>
     {editing ? <form className="share-link-passphrase" onSubmit={event => {
       event.preventDefault();
@@ -124,14 +124,11 @@ export function VisitorLinkSettings({ visitor }: { visitor: VisitorLinkState }) 
         <button type="button" className="text-button" disabled={disabled} onClick={visitor.renew}>Créer un nouveau lien</button>
         <button type="button" className="text-button" disabled={disabled} onClick={() => visitor.choose('none')}>Retirer le lien</button>
       </div>
-      <p className="field-hint">L’adresse actuelle cessera alors de fonctionner.{link.protected ? ' Il faut un nouveau lien pour retirer la phrase secrète.' : ''}</p>
+      <p className="field-hint">L’adresse actuelle ne fera alors plus entrer de visiteurs.{link.protected ? ' Il faut un nouveau lien pour retirer la phrase secrète.' : ''}</p>
     </>}
     {(!link || renewing) && <>
       <div className="share-link-options">
-        <label>Expiration du lien<select value={settings.hours} disabled={disabled}
-          onChange={event => visitor.changeSettings({ hours: Number(event.currentTarget.value) as VisitorLinkHours })}>
-          <option value="1">1 heure</option><option value="24">24 heures</option><option value="168">7 jours</option>
-        </select></label>
+        <LinkEndField label="Expiration du lien" value={settings.end} maxHours={visitor.maxHours} disabled={disabled} onChange={end => visitor.changeSettings({ end })}/>
         {visitor.largeWorkshopAvailable && <label>Capacité du lien<select value={settings.capacity} disabled={disabled}
           onChange={event => visitor.changeSettings({ capacity: Number(event.currentTarget.value) as VisitorLinkCapacity })}>
           <option value="50">50 invités</option><option value="120">120 invités</option>

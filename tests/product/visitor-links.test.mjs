@@ -495,7 +495,7 @@ test('an owner can share one projected reader board without exposing a member id
   assert.equal(Object.hasOwn(await fixtureData.upgrade(id, reader.cookie, true), 'visitorLinks'), false);
   assert.equal((await call(`${path}/comments`, { method: 'POST', cookie: owner.cookie, body: { objectId: card.id, text: 'Commentaire réservé' } })).status, 201);
   assert.equal((await issue(fixtureData, id, reader)).status, 403);
-  assert.equal((await issue(fixtureData, id, owner, 3)).status, 400);
+  assert.equal((await issue(fixtureData, id, owner, 1.5)).status, 400);
   assert.equal((await call(linkPath(id), { method: 'POST', cookie: owner.cookie, body: { durationHours: 1 }, requestOrigin: null })).status, 403);
   const issued = await issue(fixtureData, id, owner, 24);
   assert.equal(issued.status, 201);
@@ -853,7 +853,7 @@ test('visitor workshop capacity is an opt-in setting confirmed to the owner', as
   const path = linkPath(workshop.id);
   const offered = await f.call(path, { ...identity, linkCapacity: '1' });
   assert.equal(offered.status, 200);
-  assert.deepEqual(offered.data, { link: null, largeWorkshopAvailable: true });
+  assert.deepEqual(offered.data, { link: null, largeWorkshopAvailable: true, maxHours: 0 });
 
   const body = { durationHours: 1, maxSessions: 120 };
   const create = (options = {}) => f.call(path, { ...identity, method: 'POST', body, ...options });
@@ -867,7 +867,7 @@ test('visitor workshop capacity is an opt-in setting confirmed to the owner', as
   const { link, token } = issued.data;
   assert.equal(link.maxSessions, 120);
   assert.deepEqual((await f.call(path, identity)).data, { link, token });
-  assert.deepEqual((await f.call(path, { ...identity, linkCapacity: '1' })).data, { link, token, largeWorkshopAvailable: true });
+  assert.deepEqual((await f.call(path, { ...identity, linkCapacity: '1' })).data, { link, token, largeWorkshopAvailable: true, maxHours: 0 });
   const opened = await redeem(f, token);
   assert.equal(opened.status, 200);
   assert.deepEqual(opened.data, { linkId: link.id, expiresAt: link.expiresAt });
@@ -1202,7 +1202,7 @@ test('the owner changes the duration or the passphrase without a new address', {
   const visit = cookie => f.call(visitorBoard, { cookie, visit: link.id });
   assert.equal((await visit(guest.cookie)).status, 200);
 
-  for (const body of [{}, { durationHours: 2 }, { durationHours: 24, passphrase: null }, { passphrase: 'court' }, { role: 'contribute' }]) assert.equal((await change(body)).status, 400);
+  for (const body of [{}, { durationHours: 0 }, { durationHours: 87_601 }, { durationHours: 24, expiresAt: null }, { durationHours: 24, passphrase: null }, { passphrase: 'court' }, { role: 'contribute' }]) assert.equal((await change(body)).status, 400);
   assert.equal((await change({ durationHours: 24 }, editor)).status, 404);
   assert.equal((await change({ durationHours: 24 }, owner, randomUUID())).status, 409);
   assert.equal((await change({ durationHours: 24 }, owner, link.id, { requestOrigin: 'https://ailleurs.example.test' })).status, 403);
