@@ -47,6 +47,7 @@ export const auditLabels: Record<string, string> = {
   'board.template_removed': 'Modèle retiré de l’espace',
   'space.created': 'Salon privé créé',
   'space.renamed': 'Salon renommé',
+  'space.described': 'Description du salon modifiée',
   'space.deleted': 'Salon supprimé',
   'space.classification.default_changed': 'Défaut de classification du salon modifié',
   'space.member.role_changed': 'Accès au salon modifié',

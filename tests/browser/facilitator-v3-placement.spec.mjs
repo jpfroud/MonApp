@@ -151,7 +151,7 @@ test('V3 workshop families protect rectangle and note together and resume a lost
   } finally { try { await context.close(); } finally { await app.close(); } }
 });
 
-test('a V2 board keeps ordinary rectangle locks and hides the individual animation command', async ({ page }) => {
+test('a V2 board reserves a rectangle for facilitators without the V3 registry', async ({ page }) => {
   const shape = rect({});
   const f = await prepare(page, [shape]);
   await open(page, f.board.id);
@@ -159,14 +159,14 @@ test('a V2 board keeps ordinary rectangle locks and hides the individual animati
   if (await closePanel.isVisible()) await closePanel.click();
   await chooseAt(page, shape);
   await expect(button(page, 'Verrouiller la forme')).toBeVisible();
-  await expect(levels(page)).toHaveCount(0);
-  await page.getByTestId('board-canvas').press('Control+Shift+s');
-  await expect(dialog(page)).toHaveCount(0);
+  await expect(levels(page)).toBeVisible();
   await chooseAt(page, shape, 'right');
   const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-  await expect(await contextCommand(menu, 'Verrouiller')).toBeVisible();
-  await expect(await contextCommand(menu, animatorsOnly)).toHaveCount(0);
-  expect((await f.read()).objects[0].locked).toBeFalsy();
+  await (await contextCommand(menu, animatorsOnly)).click();
+  await expect.poll(async () => (await f.read()).objects[0].locked).toBe(true);
+  // La même route sans « v3 » : la forme n’entre pas dans le registre éteint.
+  const { mode } = await (await page.request.get(`/api/boards/${f.board.id}/object-lock/${shape.id}`, { headers: { 'X-MonApp-Account': (await (await page.request.get('/api/auth/me')).json()).user.id, 'X-MonApp-Draft-Scope': (await f.read()).draftScope } })).json();
+  expect(mode).toBe('facilitator');
 });
 
 

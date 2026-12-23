@@ -177,7 +177,9 @@ async function selectionFixture(page, types, { locked, legacy } = {}) {
   });
   const commands = [];
   page.on('request', request => {
-    if (request.method() === 'POST' && new URL(request.url()).pathname === path + '/object-lock') commands.push(request.postDataJSON());
+    // « ?facilitator » ne verrouille rien : la page y lit les niveaux avant de déverrouiller.
+    const { pathname, searchParams } = new URL(request.url());
+    if (request.method() === 'POST' && pathname === path + '/object-lock' && !searchParams.has('facilitator')) commands.push(request.postDataJSON());
   });
   await page.goto(`/?board=${id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
@@ -224,7 +226,7 @@ test('mixed selection locks round-trip through the toolbar, right-click menu and
   await canvas.press('Shift+F10');
   await (await contextCommand(menu, 'Déverrouiller')).press('Enter');
   await check(21, open);
-  expect(commands).toHaveLength(6);
+  await expect.poll(() => commands.length).toBe(6);
   expect(commands.every(command => command.selection === true && command.items.length === 4)).toBe(true);
 });
 
@@ -358,7 +360,7 @@ test('successive mixed lock commands undo and redo through their own confirmed r
   await check(10, [true, true]);
   await redo.click();
   await check(12, [false, false]);
-  expect(commands).toHaveLength(6);
+  await expect.poll(() => commands.length).toBe(6);
 });
 
 test('overlapping lock history cannot skip a peer changing a target and restoring its previous value', async ({ page }) => {

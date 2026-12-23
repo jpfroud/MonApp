@@ -139,7 +139,7 @@ test('preview and CSV use the same private filtered journal and keyset order', t
 
 test('CSV escapes spreadsheet formulas in legacy metadata and both views respect retention', t => {
   const { db, audit, event, owner, organization } = fixture(t);
-  const old = event({ type: 'space.renamed', createdAt: '2026-01-01T00:00:00.000Z' });
+  const old = event({ type: 'space.deleted', createdAt: '2026-01-01T00:00:00.000Z' });
   const fill = db.prepare(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < 10000)
     INSERT INTO organization_audit (id, organization_id, type, actor_id, created_at)
     SELECT printf('00000000-0000-4000-8000-%012d', n), ?, 'organization.created', ?, '2028-01-01T00:00:00.000Z' FROM rows`);
@@ -150,7 +150,7 @@ test('CSV escapes spreadsheet formulas in legacy metadata and both views respect
   assert.match(lines[1], /^"00000000-0000-4000-8000-000000010000",/u);
   assert.match(lines.at(-2), /^"00000000-0000-4000-8000-000000000001",/u);
   assert.ok(!all.includes(old));
-  assert.deepEqual(audit.list(organization, owner, query('type=space.renamed')).events, []);
+  assert.deepEqual(audit.list(organization, owner, query('type=space.deleted')).events, []);
   assert.throws(() => audit.list(organization, owner, query(`cursor=${old}`)), { code: 'audit_cursor_changed' });
 
   event({
@@ -190,8 +190,11 @@ test('no loop of edits, shares or settings pushes out the removal of someone', t
   flood('board.member.role_changed', '20000000');
   assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events.map(({ id }) => id), [removal]);
   assert.ok(!audit.exportCsv(organization, owner, query('type=board.member.role_changed', true)).includes(share), 'chaque réserve a sa limite');
+  const deleted = event({ type: 'space.deleted', actorId: owner });
   flood('space.renamed', '30000000');
-  assert.equal(lines(), 30_002, 'trois réserves pleines ; la classification et le retrait intacts');
+  flood('space.described', '31000000');
+  assert.deepEqual(audit.list(organization, owner, query('type=space.deleted')).events.map(({ id }) => id), [deleted], 'ni la suppression d’un salon');
+  assert.equal(lines(), 30_003, 'trois réserves pleines ; la classification, le retrait et la suppression intacts');
   assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events.map(({ id }) => id), [removal],
     'renommer des salons en boucle n’efface ni un retrait ni une nomination');
   flood('organization.administrator.added', '40000000');

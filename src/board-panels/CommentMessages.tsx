@@ -4,7 +4,7 @@ import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
 import type { Comment } from '../model';
 import { Avatar, Icon, IconButton } from '../ui';
 import CommentRevisionForm from './CommentRevisionForm';
-import { commentDate, commentPlace, memberColor, sameCommentPlace, type CommentThread } from './comment-threads';
+import { commentDate, commentPlace, sameCommentPlace, type CommentThread } from './comment-threads';
 import { hideAction, readAction } from './comment-actions';
 import type { BoardComments } from './use-board-comments';
 import './comments.css';
@@ -75,7 +75,7 @@ export default function CommentMessages({ thread, comments, linkedId, linked, re
 
   function head({ id, authorName, userId, createdAt, editedAt, deletedAt }: Comment, buttons?: { before: ReactNode; after: ReactNode }) {
     return <>
-      <Avatar name={authorName} color={memberColor(userId)} small decorative/>
+      <Avatar name={authorName} color={comments.colorOf(userId)} small decorative/>
       <div className="comment-message__head">
         <strong>{authorName}</strong>
         <span><time dateTime={createdAt} title={exactDate(createdAt)}>{commentDate(createdAt)}</time>

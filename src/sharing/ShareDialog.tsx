@@ -97,7 +97,7 @@ export default function ShareDialog(props: ShareDialogProps) {
   const canManageGroups = canShare && Boolean(board.organizationId);
   const [groupModule, groupLoadError] = useBoardModule(canManageGroups, loadBoardGroupGrants);
   const BoardGroupGrants = groupModule?.default;
-  const invitations = useInvitations({ boardId: board.id, accountId, request, enabled: canShare && memberInvitations });
+  const invitations = useInvitations({ boardId: board.id, accountId, request, enabled: canShare && memberInvitations, members: members?.length });
   const [prepared, setPrepared] = useState<ReadonlySet<string>>(() => new Set());
   const onPrepared = (id: string) => setPrepared(current => new Set(current).add(id));
   const workspace = memberInvitations && Boolean(board.organizationId);

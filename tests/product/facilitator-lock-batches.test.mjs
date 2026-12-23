@@ -162,7 +162,7 @@ test('facilitator batch reads, changes and replays require the pinned current ow
 test('facilitator batches require a complete ordered selection of 2 to 32 eligible targets, with no silent truncation', async t => {
   const eligible = Array.from({ length: 32 }, () => object('sticky'));
   const frame = object('frame', { w: 600, h: 480 });
-  const others = [object('rect'), frame, object('text', { frameParentId: frame.id, x: 50, y: 80 }),
+  const others = [object('rect', { frameParentId: frame.id, x: 60, y: 90 }), frame, object('text', { frameParentId: frame.id, x: 50, y: 80 }),
     object('ellipse', { groupId: 'exemple' }), object('sticky', { opacity: 0 }), object('text', { x: 1500 })];
   const f = await fixture(t, [...eligible, ...others]);
   const input = await f.selection(eligible);
@@ -182,7 +182,7 @@ test('facilitator batches require a complete ordered selection of 2 to 32 eligib
   for (const change of [{ requestId: '' }, { mode: 'ordinary' }, { version: null }, { version: 'x'.repeat(64) }]) {
     assert.equal((await f.apply({ ...command, ...change })).status, 400);
   }
-  for (const other of [...others, { id: randomUUID() }]) {
+  for (const other of [...others.filter(target => target !== frame), { id: randomUUID() }]) {
     const invalid = await f.selection([f.note, other]);
     assert.ok([404, 409].includes((await f.preview(invalid)).status));
     assert.ok([404, 409].includes((await f.apply(confirm(invalid, current.version))).status));

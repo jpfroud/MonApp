@@ -145,7 +145,13 @@ test('un dessin SVG, en fichier ou en code collé, devient une image nette et n�
   await expect.poll(async () => (await objectsOf(page, id)).at(-1)).toMatchObject({ type: 'image', w: 50, h: 40 });
   const layers = Array.from({ length: 30 }, (_, index) => `<g id="g${index + 1}"><use href="#g${index}"/><use href="#g${index}"/></g>`).join('');
   await send(page, 'paste', { text: `<svg xmlns="http://www.w3.org/2000/svg"><g id="g0"><rect width="1" height="1"/></g>${layers}</svg>` });
-  await expect(page.getByText('Ce dessin SVG est trop complexe. Enregistrez-le en PNG pour l’ajouter.', { exact: true })).toBeVisible();
+  const refusal = page.getByText('Ce dessin SVG est trop complexe. Enregistrez-le en PNG pour l’ajouter.', { exact: true });
+  await expect(refusal).toBeVisible();
+  // Un dessin dans le dessin échapperait au compte de ses éléments : il est refusé de même.
+  const kept = (await objectsOf(page, id)).length;
+  await send(page, 'paste', { text: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><image width="9" height="9" href="data:image/svg+xml,%3Csvg/%3E"/></svg>' });
+  await page.waitForTimeout(500);
+  expect(await objectsOf(page, id)).toHaveLength(kept);
   // Un code coupé en route reste un texte.
   await send(page, 'paste', { text: '<svg xmlns="http://www.w3.org/2000/svg"><g></svg>' });
   await expect.poll(async () => (await objectsOf(page, id)).at(-1)?.type).toBe('text');

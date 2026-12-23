@@ -237,7 +237,7 @@ type SyncedPortableType = 'sticky' | 'text' | 'rect' | 'ellipse' | 'document' | 
 type SyncedDisplayFields = Pick<BoardObject, 'text' | 'fill' | 'color' | 'stroke' | 'shape' | 'strokeWidth'
   | 'textColor' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'textAlign' | 'opacity'>;
 export type SyncedFrameItem = SyncedDisplayFields & Pick<BoardObject, 'x' | 'y' | 'w' | 'h' | 'points'
-  | 'lineRoute' | 'lineAnchors' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow' | 'handRoute'> & {
+  | 'lineRoute' | 'lineAnchors' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow' | 'handRoute' | 'startTip' | 'endTip' | 'dashGap' | 'bend'> & {
   type: SyncedPortableType | 'frame' | 'pen' | 'line' | 'arrow' | 'connector';
   fromIndex?: number;
   toIndex?: number;
@@ -502,7 +502,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; largeTables?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; /** Une liaison peut viser une cellule d’un tableau. */ connectorCells?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean; /** Un lot de places peut porter la taille des lettres. */ scaleBatches?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; largeTables?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; /** Une liaison peut viser une cellule d’un tableau. */ connectorCells?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; objectHolds?: boolean; turnBatches?: boolean; /** Un lot de places peut porter la taille des lettres. */ scaleBatches?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -951,7 +951,7 @@ export interface CanvasProps {
   /** Un texte saisi vient d’être accepté : la scène peut le montrer tout de suite. */
   onTextFinished?: () => void;
   /** Un texte saisi ne peut plus être enregistré : le droit d’écrire ou le tableau s’est fermé pendant la frappe. */
-  onDraftKept?: (text: string) => void;
+  onDraftKept?: (text: string, object?: BoardObject) => void;
   /** Textes dont le contenu reste fermé : leur champ s’ouvre pour lire, choisir et mettre en forme. */
   readOnlyTexts?: ReadonlySet<string>;
   prepareFrameShellDrag?: (frame: BoardObject) => ((point: Point) => void) | undefined;

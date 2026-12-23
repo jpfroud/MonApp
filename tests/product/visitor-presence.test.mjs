@@ -252,6 +252,8 @@ test('a private round hides every guest cursor and stops following, a vote only 
     await presence(member, list => list.some(({ userId, active, x: at }) => userId === ana.id && active && at === x));
     await cursors(bob, list => list.some(([id, at]) => id === ana.id && at === x));
   };
+  // Un vote a pu commencer ou s’effacer pendant une coupure : chaque arrivée invite à le relire.
+  for (const guest of [ana, bob]) assert.deepEqual(await guest.next(({ type }) => type === 'visitor-voting'), { type: 'visitor-voting' });
   await share(11);
   ana.send({ type: 'visitor-follow', id: lou.id });
   member.send({ type: 'follow', userId: bob.id });

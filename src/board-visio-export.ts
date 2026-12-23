@@ -1,6 +1,6 @@
 import { shownFigure, shownTip } from '../server/drawing-looks.mjs';
 import { strToU8, zipSync } from 'fflate';
-import { connectionEndpoints, connectionLabelFontSize, connectionPairKey, connectionStyle } from './connection-line.ts';
+import { connectionEndpoints, connectionGeometry, connectionLabelFontSize, connectionPairKey, connectionPointAt, connectionStyle } from './connection-line.ts';
 import { canvasInk, objectBodyFill, orderObjects, textStyle } from './canvas-object-style.ts';
 import type { BoardObject, Point } from './model';
 
@@ -18,7 +18,8 @@ const margin = 96;
 type NodeKind = 'rectangle' | 'rounded-rectangle' | 'diamond' | 'ellipse';
 type Shape = { id: number; object: BoardObject; kind: NodeKind; ports: Point[] };
 type Port = { shape: Shape; row: number; point: Point };
-type Edge = { from: Port; to: Port };
+/** `route` : le tracé coudé, de bout en bout, et la place de son libellé. */
+type Edge = { from: Port; to: Port; route?: { points: readonly Point[]; label: Point } };
 
 function number(value: number) {
   return Number(value.toFixed(9)).toString();
@@ -135,7 +136,41 @@ function endpointCell(name: 'Begin' | 'End', point: Point, port: Port) {
   return cell(name + 'X', point.x, formula) + cell(name + 'Y', point.y, formula);
 }
 
+/** Une part de la largeur ou de la hauteur : le tracé reste à angles droits quand Visio déplace un des deux objets. */
+function along(name: string, dimension: 'Width' | 'Height', place: number, length: number) {
+  return Math.abs(length) < 1e-6 ? cell(name, place) : axis(name, dimension, length, place / length);
+}
+
+/** Comme le lien dynamique de Visio : sa largeur et sa hauteur vont d’un bout à l’autre, quitte à être négatives, sans rotation. */
+function emitElbow(id: number, object: BoardObject, edge: Edge, route: NonNullable<Edge['route']>, movePoint: (point: Point) => Point) {
+  const { lineStartArrow, lineEndArrow } = connectionStyle(object);
+  const begin = movePoint(edge.from.point);
+  const end = movePoint(edge.to.point);
+  const w = end.x - begin.x;
+  const h = end.y - begin.y;
+  const local = (point: Point) => { const { x, y } = movePoint(point); return { x: x - begin.x, y: y - begin.y }; };
+  const text = label(object, true);
+  const middle = local(route.label);
+  const textWidth = 1.5;
+  const textHeight = Math.min(1, 0.35 + (object.text?.split(/\r?\n/u).length ?? 1) * 0.2);
+  const textBlock = text.content ? along('TxtPinX', 'Width', middle.x, w) + along('TxtPinY', 'Height', middle.y, h)
+    + cell('TxtWidth', textWidth) + cell('TxtHeight', textHeight)
+    + cell('TxtLocPinX', textWidth / 2, 'TxtWidth*0.5') + cell('TxtLocPinY', textHeight / 2, 'TxtHeight*0.5')
+    + cell('VerticalAlign', 1) + cell('TextBkgnd', '#ffffff') : '';
+  return `<Shape ID="${id}" Type="Shape">` + endpointCell('Begin', begin, edge.from) + endpointCell('End', end, edge.to)
+    + cell('PinX', (begin.x + end.x) / 2, '(BeginX+EndX)*0.5') + cell('PinY', (begin.y + end.y) / 2, '(BeginY+EndY)*0.5')
+    + cell('Width', w, 'EndX-BeginX') + cell('Height', h, 'EndY-BeginY')
+    + cell('LocPinX', w / 2, 'Width*0.5') + cell('LocPinY', h / 2, 'Height*0.5') + cell('Angle', 0)
+    + textBlock + lineFormat(object, true) + cell('FillPattern', 0) + cell('BeginArrow', Number(lineStartArrow === 'arrow'))
+    + cell('EndArrow', Number(lineEndArrow === 'arrow'))
+    + `<Section N="Geometry" IX="0">${cell('NoFill', 1)}${route.points.map((point, index) => {
+      const { x, y } = local(point);
+      return `<Row T="${index ? 'LineTo' : 'MoveTo'}" IX="${index + 1}">${along('X', 'Width', x, w)}${along('Y', 'Height', y, h)}</Row>`;
+    }).join('')}</Section>${text.format}${text.content}</Shape>`;
+}
+
 function emitEdge(id: number, object: BoardObject, edge: Edge, movePoint: (point: Point) => Point) {
+  if (edge.route) return emitElbow(id, object, edge, edge.route, movePoint);
   const { lineStartArrow, lineEndArrow } = connectionStyle(object);
   const begin = movePoint(edge.from.point);
   const end = movePoint(edge.to.point);
@@ -207,20 +242,23 @@ function pageXml(selection: readonly BoardObject[]) {
     if (!from || !to) throw new Error('Sélectionnez aussi les deux formes reliées par chaque connecteur.');
     const { lineRoute, linePattern, lineStartArrow, lineEndArrow } = connectionStyle(object);
     const pair = connectionPairKey(from.object.id, to.object.id);
-    if (from === to || pairs.has(pair) || lineRoute !== 'straight' || linePattern !== 'solid'
+    if (from === to || pairs.has(pair) || lineRoute === 'curve' || linePattern !== 'solid'
       || shownTip(object, 'start') || shownTip(object, 'end') || !['none', 'arrow'].includes(lineStartArrow) || !['none', 'arrow'].includes(lineEndArrow)) {
-      throw new Error('Cet export Visio accepte un seul connecteur droit et plein par paire de formes, sans boucle.');
+      throw new Error('Cet export Visio accepte un seul connecteur plein, droit ou coudé, par paire de formes, sans boucle.');
     }
     if (object.lineAnchors === 'outline' && [from, to].some(shape => shape.object.type === 'ellipse' && shape.kind !== 'ellipse')) {
       throw new Error('Un connecteur vise le contour d’une ellipse dont la forme a été convertie.');
     }
-    const [start, end] = connectionEndpoints(object, nodeObjects);
+    const geometry = lineRoute === 'elbow' ? connectionGeometry(object, nodeObjects) : undefined;
+    const [start, end] = geometry ? [geometry.start, geometry.end] : connectionEndpoints(object, nodeObjects);
     const length = Math.hypot(end.x - start.x, end.y - start.y);
     if (!Number.isFinite(length) || length < 0.1 || length <= 9 && (lineStartArrow === 'arrow' || lineEndArrow === 'arrow')) {
       throw new Error('Écartez les formes pour que chaque connecteur soit suffisamment long.');
     }
     pairs.add(pair);
-    edges.set(object.id, { from: attach(from, start), to: attach(to, end) });
+    const points = geometry?.path.points.filter((point, index, all) => !index || Math.hypot(point.x - all[index - 1].x, point.y - all[index - 1].y) > 0.01);
+    edges.set(object.id, { from: attach(from, start), to: attach(to, end),
+      ...(geometry && points && points.length > 2 && { route: { points, label: geometry.labelCenter ?? connectionPointAt(geometry, 0.5) } }) });
   }
   if (!Number.isFinite(w) || !Number.isFinite(h) || w <= 0 || h <= 0 || w > 128 || h > 128) {
     throw new Error('La sélection est trop étendue pour tenir sur une page Visio.');

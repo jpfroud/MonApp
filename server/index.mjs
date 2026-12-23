@@ -52,6 +52,7 @@ import { commentMoveInput, commentPlaceInput } from './comment-places.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { answerContentLibrary, isContentLibraryPath } from './content-library-http.mjs';
 import { answerBoardTemplates, isBoardTemplatesPath } from './board-templates-http.mjs';
+import { roomSettingsInput } from './room-notes.mjs';
 import { createMutationRate } from './mutation-rate.mjs';
 import { createSceneBudget } from './scene-budget.mjs';
 import { scenePlacementBodyLimit, scenePlacementInput } from './scene-placement.mjs';
@@ -65,7 +66,8 @@ import { stickyUnlockAllInput } from './sticky-unlock-all.mjs';
 import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from './frame-stages.mjs';
 import { emojiDrawingsAnswer } from './emojis/drawings.mjs';
 import { iconPathsAnswer } from './icons/http.mjs';
-import { createLive, presenceColor, publicOperation } from './live.mjs';
+import { createLive, publicOperation } from './live.mjs';
+import { freePresenceColor } from './presence-colors.mjs';
 import { commentMentions, notificationChoiceInput, notificationQuery } from './notifications.mjs';
 import { answerApplicationAdministration } from './application-administration-http.mjs';
 import { spaceEntryInput, spaceOpeningInput, spaceRequestInput } from './space-openings.mjs';
@@ -111,6 +113,7 @@ import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVers
   visitorCookie, visitorEditsCapability, visitorWideProjectionCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkChange, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
   visitorLinkRedemption, visitorNoteRemovalCapability, visitorPassphraseRequired, visitorPenCapability, visitorRoundNotesCapability,
   visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
+import { createReadTurns } from './read-turns.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
 import { createVisitorPresence } from './visitor-presence.mjs';
 import { createVisitorAudience } from './visitor-audience.mjs';
@@ -469,7 +472,8 @@ export function createMonAppServer({
   const commentRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de commentaires en peu de temps. Réessayez dans une minute.' });
   const heavyReadRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de lectures en peu de temps. Réessayez dans une minute.' });
   const templateRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les modèles en peu de temps. Réessayez dans une minute.' });
-  const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: presenceColor, suspended: store.privateWorkshop.isActive,
+  const roomRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de demandes sur les salons en peu de temps. Réessayez dans une minute.' });
+  const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: freePresenceColor, suspended: store.privateWorkshop.isActive,
     paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer, theme: boardId => store.boardSettings.read(boardId).avatars,
     report: error => console.error('MonApp visitor presence:', error.code ?? error.name) }) : undefined;
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
@@ -500,6 +504,7 @@ export function createMonAppServer({
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
   const limitVisitors = visitorOrigin ? createVisitorRateLimits({ reads: 1200 }) : null;
+  const visitorReadTurn = createReadTurns();
   const visitorLive = visitorContributionEnabled ? createVisitorLive({
     origin: visitorOrigin, allowsHost: ingress.allowsHost,
     limit: request => limitVisitors('live', ingress.clientAddress(request)),
@@ -932,12 +937,13 @@ export function createMonAppServer({
         // En lecture seule, une page récente suit aussi le tableau en direct ; les précédentes continuent de le relire.
         const answer = snapshot => json(response, 200, visitorLive && caps.edits && !snapshot.unchanged && snapshot.role !== 'contribute'
           ? { ...snapshot, live: true } : snapshot);
+        const gone = () => response.destroyed;
         if (channel && version === null) {
           if (!visitorLive) throw new RequestError(409, 'visitor_projection_channel_unavailable', 'Reconnectez le flux de ce tableau.');
-          return answer(visitorLive.snapshotForProjection(channel, sessionHash, linkId, caps));
+          return await visitorReadTurn(() => answer(visitorLive.snapshotForProjection(channel, sessionHash, linkId, caps)), gone);
         }
-        return answer(store.visitorLinks.snapshot(sessionHash, version, linkId, caps.freeText, caps.basicShapes,
-          caps.shapeColors, caps.connectors, caps.connectorStyles, caps.noteRemoval, caps.pen, caps.roundNotes, caps.freeTextStyle, caps.stickyTagsHistory, caps.stickyTags, caps.stickyStrokeHistory, caps.stickyStroke, caps.stickyStrokeWidthHistory, caps.stickyStrokeWidth, caps.stickyShapeHistory, caps.stickyShape, caps.edits));
+        return await visitorReadTurn(() => answer(store.visitorLinks.snapshot(sessionHash, version, linkId, caps.freeText, caps.basicShapes,
+          caps.shapeColors, caps.connectors, caps.connectorStyles, caps.noteRemoval, caps.pen, caps.roundNotes, caps.freeTextStyle, caps.stickyTagsHistory, caps.stickyTags, caps.stickyStrokeHistory, caps.stickyStroke, caps.stickyStrokeWidthHistory, caps.stickyStrokeWidth, caps.stickyShapeHistory, caps.stickyShape, caps.edits)), gone);
       }
       if (method === 'POST' && path === '/api/visitors/notes' && visitorContributionEnabled) {
         requireCanonicalOrigin(request, visitorOrigin);
@@ -1560,12 +1566,12 @@ export function createMonAppServer({
       }
       if (section === 'spaces' && !target) {
         const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true, pinRequired: store.administrationInstalled() });
-        if (method === 'GET') return json(response, 200, { spaces: store.organizations.listSpaces(organizationId, user.id, principal) });
+        if (method === 'GET') return json(response, 200, { spaces: store.roomNotes.annotate(user.id, store.organizations.listSpaces(organizationId, user.id, principal)), roomNotes: true });
         if (method === 'POST') {
           const { name } = await readJson(request, false, 1024);
           requirePrincipalSession(request, principal);
           const space = store.organizations.createSpace(organizationId, user.id, nameText(name, 'Le nom du salon', 120), principal);
-          return json(response, 201, { space });
+          return json(response, 201, { space: store.roomNotes.annotate(user.id, [space])[0] });
         }
       }
       if (section === 'invites' && !url.search && (target ? method === 'DELETE' : method === 'GET')) {
@@ -1586,7 +1592,7 @@ export function createMonAppServer({
       }
       return failNotFound();
     }
-    const spaceSettings = /^\/api\/spaces\/([^/]+)(?:\/(membership|removal))?$/.exec(path);
+    const spaceSettings = /^\/api\/spaces\/([^/]+)(?:\/(membership|removal|favorite))?$/.exec(path);
     if (spaceSettings) {
       const spaceId = segment(spaceSettings[1]);
       const section = spaceSettings[2];
@@ -1605,13 +1611,18 @@ export function createMonAppServer({
         refreshOrganizationAccess(departures.leaveSpace(spaceId, user.id, hash, token, principal), user.id);
         return json(response, 200, { ok: true });
       }
+      if (section === 'favorite' && (method === 'PUT' || method === 'DELETE')) {
+        roomRate(user.id);
+        return json(response, 200, store.roomNotes.favorite(user.id, hash, spaceId, method === 'PUT', principal));
+      }
       if (section || (method !== 'PATCH' && method !== 'DELETE')) return failNotFound();
-      const input = await readJson(request, false, 1024);
+      const input = await readJson(request, false, 4096);
       requirePrincipalSession(request, principal);
       if (method === 'PATCH') {
-        const { space, changed, people } = departures.renameSpace(spaceId, user.id, nameText(input?.name, 'Le nom du salon', 120), principal);
+        roomRate(user.id);
+        const { space, changed, people } = departures.renameSpace(spaceId, user.id, roomSettingsInput(input), principal);
         if (changed) for (const id of new Set([user.id, ...people])) live.publishOrganizationChange(id);
-        return json(response, 200, { space });
+        return json(response, 200, { space: store.roomNotes.annotate(user.id, [space])[0] });
       }
       const { organizationId, spaceId: destinationId, moved, people } = departures.removeSpace(spaceId, user.id, hash, spaceRemovalInput(input), principal);
       for (const { boardId, notifications } of moved) {
@@ -2079,9 +2090,9 @@ export function createMonAppServer({
           }
           const principal = { kind: 'member', accountId: user.id, sessionHash: hash, accountPins: [user.id] };
           requirePrincipalSession(request, principal);
-          // La page prouve ce qu’elle affiche par l’empreinte de sa lecture ; une page d’avant l’a reçue sans tracé façonné, ou sans surlignage.
+          // La page prouve ce qu’elle affiche par l’empreinte de sa lecture ; une page d’avant l’a reçue sans courbure ni bouts, sans tracé façonné, ou sans surlignage.
           let projection;
-          for (const [version, highlights] of [['10', true], ['10', false], ['9', true], ['9', false]]) {
+          for (const [version, highlights] of [['11', true], ['11', false], ['10', true], ['10', false], ['9', true], ['9', false]]) {
             projection = store.syncedCopies.read(boardId, user.id, undefined, true, version, principal, true, highlights);
             if (projection.etag === input.witness) break;
           }
@@ -2133,7 +2144,7 @@ export function createMonAppServer({
           const frames = request.headersDistinct['x-monapp-frame-projection'];
           const richText = request.headersDistinct['x-monapp-synced-text-formats'];
           if (formats && (formats.length !== 1 || formats[0] !== 'compact')) throw invalid('Format de projection invalide.');
-          if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'].includes(frames[0]))) throw invalid('Format d’aperçu de zone invalide.');
+          if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'].includes(frames[0]))) throw invalid('Format d’aperçu de zone invalide.');
           if (richText && (!formats || richText.length !== 1 || richText[0] !== '1')) throw invalid('Format de texte de copie liée invalide.');
           const { etag, copies, materials, ssoLease, textFormatsOmitted } = store.syncedCopies.read(boardId, user.id,
             validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText), readsHighlights(request));
@@ -3271,8 +3282,8 @@ export function createMonAppServer({
           requirePrincipalSession(request, principal);
           return store.voting.change(boardId, user.id, input, principal, () => { changed = true; });
         });
-        if (input.action === 'start') live.votingStarted(boardId);
         if (changed) {
+          if (input.action === 'start') live.votingStarted(boardId);
           live.votingChanged(boardId);
           visitorPresence?.votingChanged(boardId);
         }

@@ -53,7 +53,7 @@ import { connectorAttachmentAnchor, connectorAttachmentChanged, connectorAttachm
 import { connectorStepConflict, connectorStepDigest, connectorStepReceiptSchema, createConnectorStepReceipts } from './connector-step-receipts.mjs';
 import { isSelectionLockTarget } from './sticky-lock-batch.mjs';
 import { createFacilitatorLocks, facilitatorLockClaimSchema, initializeFacilitatorLocks, inspectFacilitatorLocks, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
-import { facilitatorLockV2, facilitatorLockV3 } from './facilitator-lock-contract.mjs';
+import { facilitatorLockV2, facilitatorLockV3, isFacilitatorLockTarget } from './facilitator-lock-contract.mjs';
 import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
@@ -87,6 +87,8 @@ import { createObjectActivityReader } from './object-activity.mjs';
 import { checkLayerStepOrder, layerStepChanged } from './layer-step.mjs';
 import { outlinedObjectQuery, pasteChangePrivateWorkshop, pasteFormChanged, requirePastedType } from './paste-change.mjs';
 import { strokeCutChanged } from './stroke-cut.mjs';
+import { isHoldTarget } from './hold-target.mjs';
+import { heldObjectSql, objectHoldGuard } from './object-holds.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isPlainShape, isReshapableBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
@@ -164,6 +166,7 @@ import { createOrganizationDiscoveryExecutor } from './organization-discovery-wo
 import { createOrganizationInvites } from './organization-invites.mjs';
 import { createOrganizationSuspensions, createSuspensionRegister } from './organization-suspensions.mjs';
 import { createOrganizationDepartures } from './organization-departures.mjs';
+import { createRoomNotes } from './room-notes.mjs';
 import { createMuralBulkImport } from './mural/bulk-import.mjs';
 import { createOrganizations, organizationSchema, organizationLimits } from './organizations.mjs';
 import { createOrganizationOverview } from './organization-overview.mjs';
@@ -181,7 +184,7 @@ import { createPresenterNotes, presenterNoteSchema } from './presenter-notes.mjs
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranchAvailable, prototypeBranchUnavailable,
   prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
 import { createFacilitation } from './facilitation.mjs';
-import { omitEmptyLooks } from './drawing-looks.mjs';
+import { lineLookFields, omitEmptyLooks } from './drawing-looks.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
 import { bornPrivate } from './private-object-style.mjs';
 import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, preparedPrivateWorkshop, tablePrivateWorkshop, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
@@ -508,7 +511,7 @@ const commentSummary = ({ id, board_id, object_id, parent_id, user_id, author_na
 
 const visitorObjectProjection = `object.created_revision, rich.format AS text_format, ${highlightColumn('object')} AS text_highlight,
   CASE WHEN :contribution = 1 THEN EXISTS (SELECT 1 FROM board_facilitator_locks lock
-    WHERE lock.board_id = object.board_id AND lock.object_id = object.id) ELSE 0 END AS facilitator_locked,
+    WHERE lock.board_id = object.board_id AND lock.object_id = object.id) OR ${heldObjectSql('object')} ELSE 0 END AS facilitator_locked,
   CASE WHEN :contribution = 1 THEN EXISTS (SELECT 1 FROM board_synced_copies copy
     WHERE copy.board_id = object.board_id AND copy.id = object.id AND copy.revision = object.created_revision) ELSE 0 END AS linked`;
 const visitorObjectFormats = `LEFT JOIN board_rich_text rich
@@ -1113,6 +1116,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       },
     });
     if (rolling) db.exec('PRAGMA query_only = OFF');
+    db.exec(objectHoldGuard);
   } catch (error) {
     db.close();
     throw error;
@@ -1340,6 +1344,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   };
   const frameHierarchy = createFrameHierarchy(db, (boardId, objectId) => statement.objectById.get(boardId, objectId));
   const facilitatorLocks = createFacilitatorLocks(db);
+
+  // Une action de l’animation lit ses objets comme s’ils étaient libres : toutes les vérifications d’un geste ordinaire s’appliquent.
+  let liftedLocks;
+  const storedObjectById = statement.objectById;
+  statement.objectById = { get(boardId, id) {
+    const row = storedObjectById.get(boardId, id);
+    if (!row || row.deleted || !liftedLocks?.has(id) || liftedLocks.boardId !== boardId) return row;
+    return { ...row, payload: JSON.stringify({ ...JSON.parse(row.payload), locked: false }), stored: row.payload };
+  } };
 
   function transaction(work, mode) {
     flushCanvasWritesBeforeTransaction?.();
@@ -1972,7 +1985,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireUnlocked = false, followsArea = false, validatedFrameBatch = false, validatedFrameDrop = false,
     validatedConnectionStyle = false,
     validatedStickyStyle = false,
-    verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
+    verifiedRecovery = false, savedReturn = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
     verifiedTableCopyRemoval = false, areaMembers, revealed = false, visitorEdit = false, settledGrids, coverGuard, restoresCells = verifiedRecovery,
     stickyContentReset = false,
@@ -1990,6 +2003,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previous && !previous.deleted) {
         throw new RequestError(409, 'object_exists', 'Cet identifiant d’objet est déjà utilisé.');
       }
+      if (previous && !savedReturn) facilitatorLocks.requireExactReturn(boardId, object.cardAssigneeId === undefined ? object : stripCardAssignee(object), previous.created_revision);
       // Retiré avec des cellules mises en forme, un tableau attend un retour complet : une création ordinaire ne prend pas sa place.
       if (previous && !restoresCells && tableSidecars.hasCells(boardId, object.id, previous.created_revision)) throw objectReplaced();
       // Une page ancienne, ou une création restée en file, montrerait à tous un post-it que son auteur croit privé.
@@ -2014,7 +2028,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             throw frameHierarchyRejection('frame_parent_unavailable');
           }
         }
-        frameHierarchy.assign(boardId, object, object.frameParentId, areaMembers);
+        frameHierarchy.assign(boardId, liftedLocks?.has(object.id) ? { ...object, locked: false } : object, object.frameParentId, areaMembers);
       }
       if (object.prototypeTargetId !== undefined && !canBePrototypeHotspot(object)) throw invalid('Cet objet ne peut pas servir d’interaction de prototype.');
       if (object.prototypeTargetId) validatePrototypeTarget(object, prototypeTarget(boardId, object.prototypeTargetId));
@@ -2048,6 +2062,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (prior.fields) fieldChange = tableFields.write(boardId, object.id, revision, stored.text, prior.fields, prior.rowLayout);
         }
         deletedObjects.clearObject(boardId, object.id);
+        facilitatorLocks.restore(boardId, object.id, previous.created_revision, savedReturn);
       } else {
         statement.insertObject.run(boardId, object.id, JSON.stringify(stored), revision);
       }
@@ -2086,6 +2101,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || zoneAppearance.observedRevision > previousBoardRevision)) throw objectReplaced();
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
+      if (operation.kind === 'update' && operation.patch.locked === true) facilitatorLocks.forget(boardId, object.id);
       // Une page qui ignore encore la manche, ou un envoi resté en file, montrerait à tous ce que son auteur croit privé.
       if (operation.kind === 'update' && writtenByUpdate(object, operation.patch) && !writingVisibility.open(boardId)) throw textPrivateWorkshop();
       if (operation.kind === 'update' && picturedByUpdate(object, operation.patch) && !writingVisibility.open(boardId)) {
@@ -2215,7 +2231,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (object.type === 'pen' && object.groupId) presentationOutline.handOver(boardId, object, current.created_revision);
         const format = boardRichText.read(boardId, object.id, current.created_revision);
         if (captureForRecovery) {
-          deletedObjects.capture(boardId, operation.objectId, revision, current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0);
+          deletedObjects.capture(boardId, operation.objectId, revision, current.stored ?? current.payload, format ? Buffer.byteLength(JSON.stringify(format)) : 0);
         }
         if (format) {
           boardRichText.withPermit(boardId, object.id, () => {
@@ -2391,6 +2407,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (changesPrototypeBranch && next.prototypeBranch === null) delete next.prototypeBranch;
           const curtain = coverGuard === undefined ? presentationOutline.coverGuard(boardId, userId, storedPatch) : coverGuard;
           curtain?.watch(object, next, noteFormatChanged === true);
+          if (current.stored) next.locked = true;
           statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
           plannerWrites.watch(boardId, object.id, object, next);
           objectThreads.displace(boardId, object, next);
@@ -3449,11 +3466,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     previousOperation: (boardId, userId, id, scope) => statement.operationById.get(boardId, userId, id, scope, id),
     readTarget(boardId, objectId, bounds, v3) {
       const row = statement.objectById.get(boardId, objectId);
-      if (!row || row.deleted || !isSelectionLockTarget(JSON.parse(row.payload), bounds)
+      const object = row && !row.deleted ? JSON.parse(row.payload) : undefined;
+      if (!object || !lockableTogether(object, bounds)
         || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) return null;
       return facilitatorLocks.state(boardId, objectId, row, v3 ? facilitatorLockV3 : undefined, false);
     },
   });
+
+  /** Tous les types, une fois hors zone et hors groupe ; les post-it, textes et ellipses gardent les conditions de leur propre registre. */
+  function lockableTogether(object, bounds) {
+    return isSelectionLockTarget(object, bounds)
+      || isHoldTarget(object) && !isFacilitatorLockTarget(object) && object.opacity !== 0 && centeredOnCanvas(bounds, object);
+  }
 
   function requireLockSelection(board, { items, observedRevision, selection }) {
     const changed = () => new RequestError(409, 'sticky_lock_changed', 'Un objet ou son verrou a changé. Relisez la sélection.');
@@ -3463,7 +3487,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const row = statement.objectById.get(board.id, objectId);
       if (!row || row.deleted || row.created_revision > observedRevision) throw changed();
       const source = JSON.parse(row.payload);
-      const eligible = selection ? isSelectionLockTarget(source, bounds) && !managedByGrid(board.id, source) : source.type === 'sticky';
+      const eligible = selection ? lockableTogether(source, bounds) && !managedByGrid(board.id, source) : source.type === 'sticky';
       if (!eligible || boardSyncedCopies.isLinked(board.id, objectId, row.created_revision)) throw changed();
       facilitatorLocks.requireMutable(board.id, objectId);
       if (Boolean(source.locked) !== expectedLocked || statement.stickyLockChangedSince.get(board.id, objectId, observedRevision)) {
@@ -4400,8 +4424,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       accessRequests.discardBoard(boardId);
     },
   });
+  const roomNotes = createRoomNotes(db, { transaction, requireCurrentSession, requireVisibleSpace: organizations.requireVisibleSpace });
   const organizationDepartures = createOrganizationDepartures(db, {
-    transaction, organizations, roleLevels, spaceGroupGrants, frameStages, receipts: spaceMoveReceipts, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
+    transaction, organizations, roomNotes, roleLevels, spaceGroupGrants, frameStages, receipts: spaceMoveReceipts, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
     /** Mêmes effets qu’un déplacement : les liens d’invitation en attente expirent. */
     boardMoved(board, previousSpaceId, actorId, createdAt) {
       expireBoardInvites.run(board.id);
@@ -6968,7 +6993,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     frameStages,
     commentFollows,
     cardAssignees: cardAssignees.list,
-    organizations, organizationDepartures, organizationInvites, muralBulkImport,
+    organizations, organizationDepartures, roomNotes, organizationInvites, muralBulkImport,
     presentationSequences,
     presentationOutline,
     /** Ordre du plan pour une présentation commune. Hors du canevas, une étape n’est pas montrée. */
@@ -7683,7 +7708,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (entry.previous) throw new RequestError(409, 'operation_id_conflict', 'Cet identifiant désigne déjà une autre opération.');
           if (!locked) facilitatorLocks.release(boardId, objectId, state);
           writeOperation(boardId, userId, op, entry.payload, revision, time);
-          if (locked) facilitatorLocks.place(boardId, objectId, state.generation);
+          if (locked) facilitatorLocks.place(boardId, objectId, state.generation, v3 ? facilitatorLockV3 : undefined);
           return { op, revision, userId };
         });
         statement.updateRevision.run(receipt.lastRevision, time, boardId);
@@ -7726,7 +7751,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (v3 && contextBlocked) throw new RequestError(409, 'facilitator_lock_workshop', 'Terminez la présentation ou les sous-groupes avant de gérer ce verrou.');
         const read = () => {
           const row = statement.objectById.get(boardId, objectId);
-          if (v3 && row && boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw syncedCopyReadOnly();
+          if (row && !row.deleted && (v3 || !isFacilitatorLockTarget(JSON.parse(row.payload))) && boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw syncedCopyReadOnly();
           return facilitatorLocks.state(boardId, objectId, row, v3 ? facilitatorLockV3 : undefined);
         };
         if (!change) {
@@ -7758,7 +7783,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const revision = board.revision + 1;
         const time = revisionTime();
         writeOperation(boardId, userId, op, operationSignature({ ...op, facilitatorLockRequestHash: requestHash }), revision, time);
-        if (locked) facilitatorLocks.place(boardId, objectId, state.generation);
+        if (locked) facilitatorLocks.place(boardId, objectId, state.generation, v3 ? facilitatorLockV3 : undefined);
         statement.updateRevision.run(revision, time, boardId);
         requireCurrentSession(userId, principal.sessionHash, Date.now());
         requireOrganizationSso(board.organization_id, userId, principal);
@@ -8016,7 +8041,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
               }
             }
           }
-          const handRoutes = frameVersion === '10';
+          const lineLooks = frameVersion === '11' ? lineLookFields : frameVersion === '10' ? ['handRoute'] : [];
+          const handRoutes = lineLooks.length > 0;
           const includeCellLinks = (handRoutes || frameVersion === '9') && includeTextFormats;
           const includeScalarSketches = handRoutes || frameVersion === '8' || frameVersion === '9';
           const visible = rows.map(row => {
@@ -8037,7 +8063,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const framePatterns = includeSketches || frameVersion === '4';
           const rankIds = framePatterns || frameVersion === '3';
           const drawings = rankIds || frameVersion === '2';
-          const variant = handRoutes ? 'linked-copy-projection/frames-v10' : frameVersion === '9' ? 'linked-copy-projection/frames-v9' : includeScalarSketches ? 'linked-copy-projection/frames-v8'
+          const variant = handRoutes ? `linked-copy-projection/frames-v${frameVersion}` : frameVersion === '9' ? 'linked-copy-projection/frames-v9' : includeScalarSketches ? 'linked-copy-projection/frames-v8'
             : frameVersion === '7' ? 'linked-copy-projection/frames-v7'
             : frameVersion === '6' ? 'linked-copy-projection/frames-v6'
             : includeSketches ? 'linked-copy-projection/frames-v5'
@@ -8067,7 +8093,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             const frame = syncedFramePreview(original, descendants, available, child => {
               if (boardSyncedCopies.isLinked(boardId, child.id, child.generation)) return null;
               return boardSyncedCopies.sourcePayload(boardId, child.id, child.generation);
-            }, drawings, rankIds, includeTextFormats || includeSketches, framePatterns, includeSketches, handRoutes);
+            }, drawings, rankIds, includeTextFormats || includeSketches, framePatterns, includeSketches, lineLooks);
             frameBytes += frame.bytes;
             return frame;
           }
@@ -8793,6 +8819,36 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (result.rejection) throw result.rejection;
       return result;
     },
+    /** L’animation agit sur des objets verrouillés sans les libérer : tout se fait dans une transaction, qui remet chaque verrou à son niveau. */
+    applyHeldEdit(boardId, userId, operations, id, scope, sessionHash, principal) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        requireFacilitator(board, userId);
+        if (privateWorkshop.isActive(boardId)) {
+          throw new RequestError(409, 'facilitator_lock_private_workshop', 'Terminez l’atelier privé avant d’agir sur des objets verrouillés.');
+        }
+        const ids = operations.map(({ object, objectId }) => object?.id ?? objectId);
+        const stored = ids.map(id => storedObjectById.get(boardId, id));
+        const [{ kind }] = operations;
+        // Rétablir ne sert qu’à annuler un retrait : un objet neuf se crée par le chemin ordinaire.
+        if (kind === 'create' && stored.some(row => !row)) throw missingObject();
+        const live = ids.flatMap((id, index) => stored[index] && !stored[index].deleted ? [{ id, ...JSON.parse(stored[index].payload) }] : []);
+        const types = kind === 'create' ? operations.map(({ object }) => object.type) : live.map(({ type }) => type);
+        // Une grille range son contenu en partant et en revenant : son retrait garde ses propres commandes.
+        if (kind === 'delete' && live.some(({ gridArea }) => gridArea)) throw gridAreaManaged();
+        const resume = facilitatorLocks.suspend(boardId, ids);
+        liftedLocks = new Set(kind === 'create' ? ids : live.filter(({ locked }) => locked).map(({ id }) => id));
+        liftedLocks.boardId = boardId;
+        try {
+          const written = writeOperationBatch(board, userId, operations, id, scope, { areaBatch: types.includes('frame') });
+          resume();
+          return written;
+        } finally { liftedLocks = undefined; }
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
     applyStrokeCut(boardId, userId, batch, id, scope, sessionHash, principal) {
       const result = transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
@@ -9205,7 +9261,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         let restored;
         try {
           boardRichText.withPermit(boardId, object.id, () => {
-            const written = writeWithGrids(board, userId, op, payload, revision, time, { verifiedRecovery: true });
+            const written = writeWithGrids(board, userId, op, payload, revision, time, { verifiedRecovery: true, savedReturn: true });
             restored = tableSidecars.moveCells(boardId, object.id, generation, revision, written);
             boardRichText.write(boardId, object.id, revision, textFormat);
           });

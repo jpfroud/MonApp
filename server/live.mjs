@@ -33,12 +33,14 @@ import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './s
 import { canComment, canEdit, maximumTableCopies } from './store.mjs';
 import { areaBatchLimit, areaBatchOperations, areaBatchType } from './area-batch.mjs';
 import { pasteChangeBatchType, pasteChangeInput } from './paste-change.mjs';
+import { heldEditBatchType, heldEditInput } from './held-edit.mjs';
 import { strokeCutBatchType, strokeCutInput } from './stroke-cut.mjs';
 import { updateBatchLimit } from './turn-batch.mjs';
 import { atomicLifecycleMessageLimit, atomicLifecycleOperations, atomicUpdateMessageLimit, atomicUpdateOperations,
   coordinate, diagramMoveOperationInput, documentMergeOperationInput, frameDropBatchInput, frameDropBatchType,
   identifier, imageSizeBatchInput, invalid, operationInput, pictogramColorOperationInput, RequestError, requireRecord, requiredText,
   richCellOperationInput, richTextOperationInput, stickyStyleBatchInput, textBackgroundOperationInput } from './validation.mjs';
+import { freePresenceColor } from './presence-colors.mjs';
 import { startAutomaticVersions } from './versions.mjs';
 import { workshopToolsProjection } from './workshop-tools.mjs';
 
@@ -78,12 +80,7 @@ const heartbeatInterval = 25_000;
 const ephemeralBufferLimit = 256 * 1024;
 const ephemeralBackpressure = Symbol('ephemeralBackpressure');
 const durableBufferLimit = 8 * 1024 * 1024;
-const presenceColors = ['#7b4dd8', '#0f8278', '#bb496a', '#4169cc', '#bf711d', '#407536'];
 const callTypes = new Set(['call-start', 'call-join', 'call-leave', 'call-signal', 'call-screen', 'call-group-screen']);
-
-export function presenceColor(id) {
-  return presenceColors[Number.parseInt(id.slice(0, 4), 16) % presenceColors.length] ?? presenceColors[0];
-}
 
 function rejectUpgrade(socket, status, reason) {
   socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
@@ -218,7 +215,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.boardSettings && { boardSettings: store.boardSettings.read(client.boardId) }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, turnBatches: true, scaleBatches: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, objectHolds: true, turnBatches: true, scaleBatches: true,
       stickyTagBatches: true,
       commentPlaces: true,
       stickyAppearanceBatches: true,
@@ -504,6 +501,12 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     for (const client of rooms.get(boardId)?.clients ?? []) {
       if (client.role === 'owner') send(client, '{"type":"versions-changed"}');
     }
+  }
+
+  /** Un second onglet garde la couleur du premier ; deux personnes présentes n’ont pas la même tant qu’il en reste. */
+  function arrivalColor(room, userId) {
+    for (const { presence } of room.clientsByUser.get(userId) ?? []) return presence.color;
+    return freePresenceColor(userId, new Set([...[...room.clients].map(({ presence }) => presence.color), ...visitorPresence?.colors(room.boardId) ?? []]));
   }
 
   function detach(client, editingDeparture = true) {
@@ -1304,6 +1307,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const area = input.type === areaBatchType;
     const pasteChange = input.type === pasteChangeBatchType;
     const strokeCut = input.type === strokeCutBatchType;
+    const heldEdit = input.type === heldEditBatchType;
     const imageSize = input.type === imageSizeBatchType;
     const layerStep = input.type === layerStepBatchType;
     const stickyClear = input.type === stickyClearBatchType;
@@ -1312,7 +1316,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const objectRichFont = input.type === objectRichFontBatchType;
     const stickyStyle = input.type === 'op-batch-sticky-style';
     const connectionStyleCommand = input.type === 'op-batch-connection-style';
-    const explicitScope = lifecycleKind || frameDrop || area || pasteChange || strokeCut || imageSize || layerStep || stickyClear || mindMapRichFont || stickyRichFont || objectRichFont
+    const explicitScope = lifecycleKind || frameDrop || area || pasteChange || strokeCut || heldEdit || imageSize || layerStep || stickyClear || mindMapRichFont || stickyRichFont || objectRichFont
       || connectionStyleCommand || stickyStyle;
     const scope = writeScope(client, explicitScope ? identifier(input.draftScope) : input.draftScope);
     requireEditor(client);
@@ -1321,7 +1325,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const largeMindMapStyle = client.mindMapStyleBatches && input.type === 'op-batch' && Array.isArray(input.operations)
       && input.operations[0]?.expectedFrameLayout?.mindMapStyle !== undefined;
     const largeConnectionStyle = client.connectionStyleBatches && connectionStyleCommand;
-    const byteLimit = lifecycleKind || frameDrop || area || pasteChange || strokeCut || largeTagBatch || largeMindMapStyle || largeConnectionStyle || mindMapRichFont && client.mindMapRichFontBatches
+    const byteLimit = lifecycleKind || frameDrop || area || pasteChange || strokeCut || heldEdit || largeTagBatch || largeMindMapStyle || largeConnectionStyle || mindMapRichFont && client.mindMapRichFontBatches
       || stickyRichFont && client.stickyRichFontBatches
       || objectRichFont && client.objectRichFontBatches
       || stickyStyle && client.stickyStyleBatches
@@ -1376,13 +1380,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const frameDropBatch = frameDrop ? frameDropBatchInput(input, id) : undefined;
     const pasteChangeBatch = pasteChange ? pasteChangeInput(input) : undefined;
     const strokeCutBatch = strokeCut ? strokeCutInput(input) : undefined;
+    const heldEditOperations = heldEdit ? heldEditInput(input) : undefined;
     const imageSizeBatch = imageSize ? imageSizeBatchInput(input.operations) : undefined;
     const stickyClearBatch = stickyClear ? stickyClearBatchInput(input) : undefined;
     const mindMapRichFontBatch = mindMapRichFont ? mindMapRichFontInput(input) : undefined;
     const stickyRichFontBatch = stickyRichFont ? stickyRichFontInput(input) : undefined;
     const objectRichFontBatch = objectRichFont ? objectRichFontInput(input) : undefined;
     const layerStepBatch = layerStep ? layerStepBatchInput(input) : undefined;
-    const operations = richCopy?.operations ?? pasteChangeBatch?.operations ?? strokeCutBatch?.operations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
+    const operations = richCopy?.operations ?? pasteChangeBatch?.operations ?? strokeCutBatch?.operations ?? heldEditOperations ?? frameDropBatch?.operations ?? imageSizeBatch?.operations ?? layerStepBatch?.operations
       ?? stickyClearBatch?.operations ?? mindMapRichFontBatch?.operations ?? stickyRichFontBatch?.operations ?? objectRichFontBatch?.operations
       ?? (stickyStyle ? stickyStyleBatchInput(input.operations) : undefined)
       ?? (area ? areaBatchOperations(input.operations).map(operation => knownView(client, operation)) : undefined)
@@ -1442,6 +1447,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       result = store.applyPasteChange(client.boardId, userId, pasteChangeBatch, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (strokeCutBatch) {
       result = store.applyStrokeCut(client.boardId, userId, strokeCutBatch, id, scope, client.session.hash, client.ssoPrincipal);
+    } else if (heldEdit) {
+      result = store.applyHeldEdit(client.boardId, userId, operations, id, scope, client.session.hash, client.ssoPrincipal);
     } else if (stickyClearBatch) {
       const liveWorkshop = Boolean(client.room.breakoutSession || client.room.sharedPresentation);
       result = store.applyStickyClearBatch(client.boardId, userId, stickyClearBatch, id, scope, client.session.hash,
@@ -1801,7 +1808,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richCopyKind = gridCopyBatchKinds.get(input.type) ?? richCopyBatchKinds.get(input.type)
         ?? richRemovalBatchKinds.get(input.type) ?? sketchCutBatchKinds.get(input.type);
       const lifecycleKind = input.type === connectedShapeBatchType ? 'create' : richCopyKind ?? lifecycleBatchKinds.get(input.type);
-      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType || input.type === areaBatchType || input.type === pasteChangeBatchType || input.type === strokeCutBatchType
+      if (input.type === 'op-batch' || lifecycleKind || input.type === frameDropBatchType || input.type === areaBatchType || input.type === pasteChangeBatchType || input.type === strokeCutBatchType || input.type === heldEditBatchType
         || input.type === imageSizeBatchType || input.type === layerStepBatchType || input.type === stickyClearBatchType || input.type === mindMapRichFontBatchType
         || input.type === stickyRichFontBatchType || input.type === objectRichFontBatchType || input.type === 'op-batch-connection-style' || input.type === 'op-batch-sticky-style') {
         batchId = identifier(input.id);
@@ -2161,7 +2168,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         lastSeen: Date.now(), lastMessageAt: Date.now(), closed: false,
         messages: 0, messageWindow: Date.now(), atomicOperations: 0, checkedOperations: 0,
         following: null, viewSequence: 0,
-        presence: { userId: user.id, name: user.name, color: presenceColor(user.id), x: 0, y: 0, active: false, changedAt: 0 },
+        presence: { userId: user.id, name: user.name, color: arrivalColor(room, user.id), x: 0, y: 0, active: false, changedAt: 0 },
       };
       room.clients.add(client);
       if (canEdit(client.role) && ++room.editors === 1) automaticVersions.editorConnected(boardId);

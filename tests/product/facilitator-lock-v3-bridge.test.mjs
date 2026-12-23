@@ -178,8 +178,8 @@ test('the bridge keeps V2 unchanged and permits only an authenticated, witnessed
     using db = new DatabaseSync(database.path, { readOnly: true });
     return db.prepare('SELECT created_revision FROM board_objects WHERE board_id = ? AND id = ?').get(boardId, rect.id).created_revision;
   })();
-  assert.equal((await call(owner, lockPath)).status, 404);
-  assert.equal((await call(owner, lockPath, 'PUT', change('facilitator', generationOfRect, null))).status, 404);
+  assert.equal((await call(owner, lockPath)).data.mode, 'open');
+  assert.equal((await call(owner, lockPath, 'PUT', change('facilitator', generationOfRect + 1, null))).status, 409);
   assert.equal((await call(owner, releasePath)).status, 403, 'the current write scope is required even for the owner read');
   assert.deepEqual((await call(owner, releasePath, 'GET', undefined, ownerHeaders)).data,
     { mode: 'open', generation: generationOfRect, token: null });

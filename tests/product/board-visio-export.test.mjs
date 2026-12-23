@@ -32,6 +32,31 @@ test('Visio file contains native local shapes and fixed glue, leaving literal te
   assert.match(page, /<Cell N="Angle" V="[^"]+" F="ATAN2\(EndY-BeginY,EndX-BeginX\)"\/>/u);
 });
 
+test('an elbow connector keeps its right angles between the two shapes it is glued to', () => {
+  const [from, to, , edge] = visioExportSelection();
+  const cells = row => Object.fromEntries([...row.matchAll(/N="(\w+)" V="([^"]+)"/gu)].map(([, name, value]) => [name, Number(value)]));
+  for (const [place, handRoute] of [[{ x: from.x + 600, y: from.y + 400 }], [{ x: from.x - 600, y: from.y - 400 }], [{ x: from.x + 600, y: from.y }],
+    [{ x: from.x + 600, y: from.y + 400 }, { axis: 'x', turns: [[.3, 0]] }]]) {
+    const elbow = { ...edge, lineRoute: 'elbow', ...(handRoute && { handRoute, points: [{ x: 0, y: 0 }, { x: 1, y: 1 }, { x: 1, y: 0 }, { x: -1, y: 0 }] }) };
+    const page = partText([from, { ...to, w: from.w, h: from.h, ...place }, elbow]);
+    const shape = page.match(/<Shape ID="1".*?<\/Shape>/u)[0];
+    const [, geometry] = shape.split('<Section N="Geometry" IX="0">');
+    const points = [...geometry.matchAll(/<Row T="(?:MoveTo|LineTo)"[^>]*>.*?<\/Row>/gu)].map(([row]) => cells(row));
+    const { BeginX, BeginY, EndX, EndY, Width, Height } = cells(shape.split('<Section')[0]);
+    assert.ok(Math.abs(EndX - BeginX - Width) < 1e-6);
+    assert.deepEqual([points[0].X, points[0].Y], [0, 0]);
+    // Alignées, les deux formes gardent un lien droit, écrit comme avant.
+    if (points.length === 2) { assert.equal(place.y, from.y); continue; }
+    assert.ok(Math.abs(EndY - BeginY - Height) < 1e-6);
+    assert.ok(Math.abs(points.at(-1).X - Width) < 1e-6 && Math.abs(points.at(-1).Y - Height) < 1e-6);
+    for (const [index, { X, Y }] of points.entries()) if (index) {
+      assert.equal(Math.abs(X - points[index - 1].X) < 1e-6 || Math.abs(Y - points[index - 1].Y) < 1e-6, true, 'angle droit');
+    }
+    if (handRoute) assert.ok(Math.abs(points[1].X / Width - .3) < 1e-6);
+    assert.match(page, /<Connect FromSheet="1" FromCell="EndX"/u);
+  }
+});
+
 test('unsupported and partial Visio selections fail before writing any file', () => {
   const [from, to, other, edge, excluded] = visioExportSelection();
   const inputs = [
@@ -39,8 +64,8 @@ test('unsupported and partial Visio selections fail before writing any file', ()
     [[from, edge], /deux formes/u],
     [[from, to, { ...edge, toId: from.id }], /sans boucle/u],
     [[from, to, edge, { ...edge, id: 'reverse', fromId: to.id, toId: from.id }], /par paire/u],
-    [[from, to, { ...edge, lineRoute: 'curve' }], /connecteur droit/u],
-    [[from, to, { ...edge, linePattern: 'dotted' }], /connecteur droit/u],
+    [[from, to, { ...edge, lineRoute: 'curve' }], /connecteur plein/u],
+    [[from, to, { ...edge, linePattern: 'dotted' }], /connecteur plein/u],
     [[from, { ...to, rotation: 20 }], /rotations/u],
     [[from, { ...to, groupId: 'native-group' }], /groupes/u],
     [[from, { ...to, fill: 'hsl(1,2%,3%)' }], /couleur/u],
