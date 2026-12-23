@@ -5,6 +5,9 @@ import BarButton from './BarButton';
 
 const zoomLevels = [25, 50, 75, 100, 125, 150, 200];
 
+export const focusModeStart = (touch: boolean) => `Mode concentration. ${touch ? 'Touchez de nouveau ce bouton' : 'Appuyez sur Échap'} pour retrouver les barres.`;
+export const focusModeEnd = 'Mode concentration terminé.';
+
 /** Navigation, en bas à droite : tout afficher, vue d’ensemble, zoom et mode concentration. */
 export default function NavigationBar({ percent, setZoom, zoomIn, zoomOut, fit, minimap, focusMode }: {
   percent: number;

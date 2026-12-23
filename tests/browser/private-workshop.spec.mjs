@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { acknowledgePrivateMode, armTool, copyText, openBoardHistory, openBoardSearch, openFacilitation, pastedText, privateModeRead, registerByApi, showObjectProperties } from './support.mjs';
+import { acknowledgePrivateMode, armTool, contextCommand, copyText, openBoardHistory, openBoardSearch, openFacilitation, pastedText, privateModeRead, registerByApi, showObjectProperties } from './support.mjs';
 import { holdFor } from './touch-support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { visitorTool } from './visitor-board.mjs';
@@ -269,9 +269,10 @@ test('a phone writes and corrects its notes from the list, and a lost reply neve
     const { x, y, width: across, height } = await member.page.getByTestId('board-canvas').boundingBox();
     const menu = member.page.getByRole('menu');
     await holdFor(member.page, { x: x + across / 2 - 20, y: y + height / 2 - 170 }, menu);
-    await expect(menu.getByRole('menuitem', { name: 'Ajouter une zone', exact: true })).toHaveCount(0);
+    await expect(await contextCommand(menu.first(), 'Ajouter une zone')).toHaveCount(0);
     // Un titre naît privé, comme un post-it.
-    await expect(menu.getByRole('menuitem', { name: 'Ajouter un titre', exact: true })).toBeVisible();
+    await expect(await contextCommand(menu.first(), 'Ajouter un titre')).toBeVisible();
+    await member.page.keyboard.press('Escape');
     await member.page.keyboard.press('Escape');
 
     // Un texte tout juste saisi part avant la révélation demandée par la même personne.

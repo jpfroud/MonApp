@@ -307,6 +307,14 @@ test('every action the list announces to a reader answers', async ({ page: owner
         await hold([' '], () => drag(at(0, 300), at(-150, 300)));
         await expect.poll(() => Math.round(views.at(-1).x - x)).toBe(150);
       },
+      'Mode concentration : moins de barres': async () => {
+        const focused = page.getByRole('button', { name: 'Mode concentration', exact: true, pressed: true });
+        await canvas.press('Shift+F');
+        await expect(focused).toBeVisible();
+        await canvas.press('Shift+F');
+        await expect(focused).toHaveCount(0);
+        await canvas.focus();
+      },
       'Regarder un objet de près': async () => {
         const preview = page.getByTestId('canvas-object-preview');
         await canvas.press('Control+Alt+0');

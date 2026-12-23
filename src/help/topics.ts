@@ -67,7 +67,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Sur un objet', lines: [
           'Un objet sélectionné montre une barre au-dessus de lui : couleur, texte, verrou et ce qui lui est propre.',
-          'Un clic droit donne le reste : copier, organiser, télécharger, supprimer. Dans le vide, il ajoute un post-it, un titre ou une zone.',
+          'Un clic droit donne le reste : copier, organiser, télécharger, supprimer. Dans le vide, il ajoute du contenu, importe un fichier, annule le dernier geste ou verrouille des objets.',
         ] },
         { title: 'Une commande introuvable', lines: [
           '`Mod` + `/` ouvre « Actions » : tapez ce que vous voulez faire, par exemple ajouter 10 post-it, ranger en ligne ou minuteur 5 minutes, puis `Entrée`. De 1 à 100 objets à la fois.',
@@ -78,7 +78,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '« Guide de démarrage », dans « Aide », les montre un par un sur votre tableau, si vous pouvez le modifier.',
         ] },
         { title: 'Plus de place', lines: [
-          '« Mode concentration » ne laisse que les outils. `Échap` ramène le reste.',
+          '« Mode concentration », ou `Maj` + `F`, ne laisse que les outils les plus courants ; les autres passent dans « Plus d’outils ». `Échap` ramène le reste.',
         ] },
       ],
       see: ['vue', 'clavier', 'telephone'],
@@ -161,7 +161,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'La modifier', lines: [
           'Tirez un coin pour changer sa taille. Pour tourner une forme, une image, un croquis ou un groupe à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe. Maj arrête l’objet tous les 15 degrés.',
           'Sélectionnez-la et tapez pour écrire dedans.',
-          '« Changer de type » la remplace par une autre forme, ou par un post-it, sans perdre le texte. Un post-it qui devient une forme perd ses étiquettes, que l’annulation rend, et ses réactions, après confirmation.',
+          '« Changer de type » la remplace par une autre forme, un paragraphe ou un post-it, sans perdre le texte ; plusieurs objets choisis changent ensemble. Un post-it qui devient une forme perd ses étiquettes, que l’annulation rend, et ses réactions, après confirmation.',
         ] },
       ],
       see: ['fleches', 'carte-mentale'],

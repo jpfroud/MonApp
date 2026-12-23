@@ -145,7 +145,7 @@ export async function choosePaletteCommand(view, name) {
 const contextFolders = {
   'Informations': ['Auteur et modifications', 'Auteur et dimensions', 'Activité de l’objet', 'Commentaires des invités', 'Réactions du post-it',
     'Afficher le dernier éditeur', 'Masquer le dernier éditeur', 'Annoncer la sélection', 'Propriétés'],
-  'Ajouter du contenu': ['Ajouter un commentaire', 'Lien associé', 'Modifier le lien associé', 'Ouvrir le lien associé', 'Étiquettes'],
+  'Ajouter du contenu': ['Ajouter un post-it', 'Ajouter un titre', 'Ajouter une zone', 'Ajouter une zone en grille', 'Ajouter un commentaire', 'Lien associé', 'Modifier le lien associé', 'Ouvrir le lien associé', 'Étiquettes'],
   'Organiser': ['Mettre au premier plan', 'Avancer d’un niveau', 'Reculer d’un niveau', 'Mettre à l’arrière-plan', 'Grouper', 'Dissocier',
     'Rotation de la forme', 'Rotation du post-it', 'Rotation du texte', 'Rotation de l’image', 'Rotation du trait', 'Rotation de la sélection', 'Raccorder une extrémité', 'Entrer dans la zone', 'Entrer dans le groupe', 'Sortir du conteneur', 'Zoomer sur la sélection'],
   'Copier': ['Copier', 'Couper', 'Copier le texte', 'Coller ici', 'Coller comme image', 'Copier le style', 'Appliquer le style', 'Dupliquer la zone sans son contenu'],
@@ -163,6 +163,9 @@ export async function contextCommand(menu, name, folder = contextFolder(name)) {
   await expect(menu).toBeVisible();
   const command = scope => scope.locator('button[role^="menuitem"]').and(scope.getByLabel(name, { exact: true }));
   if (!folder) return command(menu);
+  // Une commande peut être directe dans un menu et rangée dans un autre.
+  const direct = command(menu).and(menu.locator('button:not([aria-haspopup])'));
+  if (await direct.count()) return direct;
   const entry = menu.locator('button[aria-haspopup="menu"]').and(menu.getByLabel(folder, { exact: true }));
   const submenu = menu.getByRole('menu', { name: folder, exact: true });
   if (!await entry.count()) return command(menu);

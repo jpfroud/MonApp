@@ -85,7 +85,7 @@ import { createObjectActivityReader } from './object-activity.mjs';
 import { checkLayerStepOrder, layerStepChanged } from './layer-step.mjs';
 import { outlinedObjectQuery, pasteChangePrivateWorkshop, pasteFormChanged, requirePastedType } from './paste-change.mjs';
 import { strokeCutChanged } from './stroke-cut.mjs';
-import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
+import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isPlainShape, isReshapableBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
 import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
@@ -2166,7 +2166,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (tagPatch && object.type !== 'sticky' && !restoresTags) throw invalid('Les étiquettes sont réservées aux notes autocollantes.');
         const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
         if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
-        const lineStylePatch = validateLineStyleTarget(object.type, operation.patch);
+        const lineStylePatch = validateLineStyleTarget(objectTypeConversion && isConversionShapeType(operation.patch.type) ? operation.patch.type : object.type, operation.patch);
         if (requireUnlocked && !visitorEdit && visitorStyleField === null && !stickyFill && !stickyTextSize && !stickyTypography && !appearance && !connectionStyleGuard && !stickyStyleGuard) validateGroupedFormattingTarget(object, operation.patch);
         const comparesText = operation.expectedText !== undefined;
         const textPatch = Object.hasOwn(operation.patch, 'text');
@@ -3850,11 +3850,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   const connectorStepReceipts = createConnectorStepReceipts(db);
-  const externalObjectLinks = db.prepare(`WITH targets AS (SELECT value FROM json_each(@targets))
+  /** `lines` : les liaisons comptent aussi ; un objet relié qui change de type les garde. */
+  const objectLinks = lines => db.prepare(`WITH targets AS (SELECT value FROM json_each(@targets))
     SELECT 1 FROM board_objects WHERE board_id = @boardId AND deleted = 0
       AND id NOT IN (SELECT value FROM json_each(@excluded)) AND (
-      json_extract(payload, '$.fromId') IN (SELECT value FROM targets) OR
-      json_extract(payload, '$.toId') IN (SELECT value FROM targets) OR
+      ${lines ? `json_extract(payload, '$.fromId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.toId') IN (SELECT value FROM targets) OR` : ''}
       json_extract(payload, '$.mindMapParentId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeTargetId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeBranch.checkboxId') IN (SELECT value FROM targets) OR
@@ -3866,6 +3867,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         json_extract(payload, '$.cardMirrorOf') IN (SELECT value FROM targets)
       ))
     ) LIMIT 1`);
+  const externalObjectLinks = objectLinks(true);
+  const conversionLinks = objectLinks(false);
   const externalGroupMember = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND id NOT IN (SELECT value FROM json_each(?))
     AND json_extract(payload, '$.groupId') IN (SELECT value FROM json_each(?)) LIMIT 1`);
@@ -4407,95 +4410,109 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function convertBoardObject(boardId, userId, objectId, input, principal) {
     return transaction(() => {
       requireCurrentSession(userId, principal.sessionHash, Date.now());
-      const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases } = input;
-      const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
-      if (privateWorkshop.isActive(boardId)) {
-        throw new RequestError(409, 'object_conversion_private_workshop', 'Terminez l’atelier privé avant de convertir l’objet.');
-      }
-      if (objectId !== currentObject.id) throw invalid('La cible de la conversion est invalide.');
-      const requestDigest = createHash('sha256').update(signature(input)).digest('hex');
-      const recorded = statement.operationById.get(boardId, userId, requestId, draftScope, requestId);
-      if (recorded) {
-        const proof = recorded.payload && JSON.parse(recorded.payload).objectTypeConversion;
-        if (proof?.requestDigest !== requestDigest) throw conversionChanged();
-        return { receipt: { requestId, objectId, revision: recorded.revision, type: target } };
-      }
-
-      const row = statement.objectById.get(boardId, objectId);
-      if (!row || row.deleted || row.created_revision > observedRevision || observedRevision > board.revision
-        || board.revision - observedRevision > 2048) throw conversionChanged();
-      const original = JSON.parse(row.payload);
-      facilitatorLocks.requireMutable(boardId, objectId);
-      if (original.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez l’objet avant de le convertir.');
-      if (!isConvertibleBoardObject(original) || inGrid(boardId, original)
-        || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
-        || boardSyncedCopies.isActiveOrigin(boardId, objectId, row.created_revision)) {
-        throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe, un post-it ou une forme simple autonome.');
-      }
-      const format = boardRichText.read(boardId, objectId, row.created_revision);
-      if (signature(original) !== signature(currentObject) || signature(format) !== signature(currentFormat)
-        || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw conversionChanged();
-      if (original.type === 'sticky') requirePortableNoteForConversion(boardId, userId, original, row.created_revision, releases);
-
-      const shapeConversion = isConversionShapeType(original.type) || isConversionShapeType(target);
-      if (shapeConversion) {
-        if (isConversionShapeType(target) && !isShapeConversionSource(original)) {
-          throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe ou un post-it sans rotation pour le convertir.');
-        }
-        if (!previousId && workshopTools.isHidden(boardId, userId, 'shapes')) throw workshopToolRestriction();
-        const ids = JSON.stringify([objectId]);
-        if (externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 0 })) {
-          throw new RequestError(409, 'object_conversion_shape_dependencies', 'Détachez les connecteurs ou interactions de cet objet avant de le convertir.');
-        }
-      }
-
-      const scopeHash = createHash('sha256').update(draftScope).digest('hex');
-      const stateDigest = object => createHash('sha256').update(signature([object, format])).digest('hex');
-      let shapeTargetConversion = isConversionShapeType(target);
-      let shapeParagraphConversion = isConversionShapeType(original.type) && target === 'text';
-      let style;
-      if (previousId) {
-        const previous = statement.operationById.get(boardId, userId, previousId, draftScope, previousId);
-        const preceding = previous?.payload && JSON.parse(previous.payload);
-        const proof = preceding?.objectTypeConversion;
-        const priorType = proof?.sourceType ?? (preceding?.patch?.type === 'sticky' ? 'text' : 'sticky');
-        shapeParagraphConversion = proof?.shapeParagraphDigest !== undefined;
-        if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || proof.generation !== row.created_revision
-          || preceding.patch.type !== original.type || (proof.shapeParagraphDigest ?? proof.afterDigest) !== stateDigest(original)
-          || (shapeParagraphConversion && original.type === 'text' && visibleTextBackground(boardId, objectId, row.created_revision))
-          || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
-        style = proof.inverseStyle;
-        shapeTargetConversion = proof.shapeTargetConversion === true;
-      } else if (shapeTargetConversion) style = formatAsShape(original, target);
-      else if (shapeParagraphConversion) style = shapeParagraphStyle(original);
-      else if (original.type === 'sticky') style = noteParagraphStyle(original);
-      else if (shapeConversion) style = shapeNoteStyle(original);
-      else style = paragraphNoteStyle(original);
-      const patch = { type: target, ...style };
-      const next = { ...original, ...patch };
-      const inverseStyle = {};
-      for (const field of Object.keys(style)) {
-        inverseStyle[field] = original[field] ?? (field === 'tags' ? [] : null);
-        if (next[field] === null || (target !== 'sticky' && field === 'tags')) delete next[field];
-      }
-      const approved = boardObjectInput(next);
-      if (voting.leaves(boardId, original, approved)) {
-        throw new RequestError(409, 'object_conversion_voting_open', 'Cet objet fait partie du vote en cours. Terminez le vote avant de changer son type.');
-      }
-      const op = { id: requestId, kind: 'update', objectId, patch };
-      // Older binaries check afterDigest. They must reject inverses with the new style reset rules.
-      const digestField = shapeParagraphConversion ? 'shapeParagraphDigest' : 'afterDigest';
-      const payload = signature({ ...op, objectTypeConversion: { requestDigest, scopeHash, sourceType: original.type, inverseStyle,
-        generation: row.created_revision, [digestField]: stateDigest(approved), ...(previousId && { previousId }),
-        ...(shapeTargetConversion && { shapeTargetConversion: true }) } });
-      const time = revisionTime();
-      const revision = board.revision + 1;
-      boardRichText.withPermit(boardId, objectId, () =>
-        writeOperation(boardId, userId, op, payload, revision, time, { requireUnlocked: true, objectTypeConversion: true, verifiedRepeat: Boolean(previousId) }));
-      statement.updateRevision.run(revision, time, boardId);
-      return { receipt: { requestId, objectId, revision, type: target }, commit: { op, revision, userId },
-        shapeConversion, shapeTargetConversion, shapeParagraphConversion };
+      return convertObject(boardId, userId, objectId, input, principal);
     });
+  }
+
+  function convertBoardObjects(boardId, userId, inputs, principal) {
+    return transaction(() => {
+      requireCurrentSession(userId, principal.sessionHash, Date.now());
+      return inputs.map(input => convertObject(boardId, userId, input.currentObject.id, input, principal));
+    });
+  }
+
+  function convertObject(boardId, userId, objectId, input, principal) {
+    const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases, look } = input;
+    const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
+    if (privateWorkshop.isActive(boardId)) {
+      throw new RequestError(409, 'object_conversion_private_workshop', 'Terminez l’atelier privé avant de convertir l’objet.');
+    }
+    if (objectId !== currentObject.id) throw invalid('La cible de la conversion est invalide.');
+    const requestDigest = createHash('sha256').update(signature(input)).digest('hex');
+    const recorded = statement.operationById.get(boardId, userId, requestId, draftScope, requestId);
+    if (recorded) {
+      const proof = recorded.payload && JSON.parse(recorded.payload).objectTypeConversion;
+      if (proof?.requestDigest !== requestDigest) throw conversionChanged();
+      return { receipt: { requestId, objectId, revision: recorded.revision, type: target } };
+    }
+
+    const row = statement.objectById.get(boardId, objectId);
+    if (!row || row.deleted || row.created_revision > observedRevision || observedRevision > board.revision
+      || board.revision - observedRevision > 2048) throw conversionChanged();
+    const original = JSON.parse(row.payload);
+    facilitatorLocks.requireMutable(boardId, objectId);
+    if (original.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez l’objet avant de le convertir.');
+    const looks = look !== undefined;
+    const reshaping = looks && target === original.type;
+    if (!(reshaping ? isReshapableBoardObject(original) : isConvertibleBoardObject(original, looks) && !inGrid(boardId, original))
+      || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
+      || boardSyncedCopies.isActiveOrigin(boardId, objectId, row.created_revision)) {
+      throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe, un post-it ou une forme simple autonome.');
+    }
+    const format = boardRichText.read(boardId, objectId, row.created_revision);
+    if (signature(original) !== signature(currentObject) || signature(format) !== signature(currentFormat)
+      || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw conversionChanged();
+    if (original.type === 'sticky') requirePortableNoteForConversion(boardId, userId, original, row.created_revision, releases);
+
+    const shapeConversion = isConversionShapeType(original.type) || isConversionShapeType(target);
+    if (shapeConversion) {
+      if (!reshaping && isConversionShapeType(target) && !isShapeConversionSource(original)) {
+        throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe ou un post-it sans rotation pour le convertir.');
+      }
+      if (!previousId && workshopTools.isHidden(boardId, userId, 'shapes')) throw workshopToolRestriction();
+      const ids = JSON.stringify([objectId]);
+      if (!reshaping && (looks ? conversionLinks : externalObjectLinks).get({ targets: ids, boardId, excluded: ids, structures: 0 })) {
+        throw new RequestError(409, 'object_conversion_shape_dependencies', 'Détachez les connecteurs ou interactions de cet objet avant de le convertir.');
+      }
+    }
+
+    const scopeHash = createHash('sha256').update(draftScope).digest('hex');
+    const stateDigest = object => createHash('sha256').update(signature([object, format])).digest('hex');
+    let shapeTargetConversion = isConversionShapeType(target);
+    let shapeParagraphConversion = isConversionShapeType(original.type) && target === 'text';
+    let style;
+    if (previousId) {
+      const previous = statement.operationById.get(boardId, userId, previousId, draftScope, previousId);
+      const preceding = previous?.payload && JSON.parse(previous.payload);
+      const proof = preceding?.objectTypeConversion;
+      const priorType = proof?.sourceType ?? (preceding?.patch?.type === 'sticky' ? 'text' : 'sticky');
+      shapeParagraphConversion = proof?.shapeParagraphDigest !== undefined || proof?.shapeParagraph === true;
+      if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || proof.generation !== row.created_revision
+        || preceding.patch.type !== original.type || (proof.lookDigest ?? proof.shapeParagraphDigest ?? proof.afterDigest) !== stateDigest(original)
+        || (shapeParagraphConversion && original.type === 'text' && visibleTextBackground(boardId, objectId, row.created_revision))
+        || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
+      style = proof.inverseStyle;
+      shapeTargetConversion = proof.shapeTargetConversion === true;
+    } else if (shapeTargetConversion) style = formatAsShape(original, target, look);
+    else if (shapeParagraphConversion) style = shapeParagraphStyle(original);
+    else if (original.type === 'sticky') style = noteParagraphStyle(original);
+    else if (shapeConversion) style = shapeNoteStyle(original);
+    else style = paragraphNoteStyle(original);
+    const patch = { type: target, ...style };
+    const next = { ...original, ...patch };
+    const inverseStyle = {};
+    for (const field of Object.keys(style)) {
+      inverseStyle[field] = original[field] ?? (field === 'tags' ? [] : null);
+      if (next[field] === null || (target !== 'sticky' && field === 'tags')) delete next[field];
+    }
+    const approved = boardObjectInput(next);
+    if (voting.leaves(boardId, original, approved)) {
+      throw new RequestError(409, 'object_conversion_voting_open', 'Cet objet fait partie du vote en cours. Terminez le vote avant de changer son type.');
+    }
+    const op = { id: requestId, kind: 'update', objectId, patch };
+    // Older binaries check afterDigest. They must reject inverses with the new style reset rules.
+    const drawn = reshaping || [original, approved].some(object => isConversionShapeType(object.type) && !isPlainShape(object));
+    const digestField = drawn ? 'lookDigest' : shapeParagraphConversion ? 'shapeParagraphDigest' : 'afterDigest';
+    const payload = signature({ ...op, objectTypeConversion: { requestDigest, scopeHash, sourceType: original.type, inverseStyle,
+      generation: row.created_revision, [digestField]: stateDigest(approved), ...(drawn && shapeParagraphConversion && { shapeParagraph: true }), ...(previousId && { previousId }),
+      ...(shapeTargetConversion && { shapeTargetConversion: true }) } });
+    const time = revisionTime();
+    const revision = board.revision + 1;
+    boardRichText.withPermit(boardId, objectId, () =>
+      writeOperation(boardId, userId, op, payload, revision, time, { requireUnlocked: true, objectTypeConversion: true, verifiedRepeat: Boolean(previousId) }));
+    statement.updateRevision.run(revision, time, boardId);
+    return { receipt: { requestId, objectId, revision, type: target }, commit: { op, revision, userId },
+      shapeConversion, shapeTargetConversion, shapeParagraphConversion };
   }
 
   const workshopCopyConflict = () => new RequestError(409, 'workshop_shape_copy_changed', 'La sélection a changé ou la duplication a déjà été reprise.');
@@ -6686,6 +6703,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     getImageCropAction,
     changeImageCropAction,
     convertBoardObject,
+    convertBoardObjects,
     boardReadGrants, boardNoteGrants,
     timelineMilestones,
     frameStages,
