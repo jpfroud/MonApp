@@ -2012,9 +2012,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   const heartbeat = setInterval(() => {
     const time = Date.now();
     // Une commande d’exploitation ferme des sessions sans passer par ce processus.
-    for (const hash of [...sessions.keys()]) {
-      if (!store.sessionInfo(hash)) endSession(hash);
-    }
+    try {
+      for (const hash of [...sessions.keys()]) {
+        if (!store.sessionInfo(hash)) endSession(hash);
+      }
+    } catch (error) { console.error('MonApp session check:', error.code ?? error.name); }
     for (const room of rooms.values()) {
       if (room.laser) {
         pruneLaserStreams(room.laser, time);

@@ -11,7 +11,7 @@ async function fixture(t) {
   const [owner, editor, reader, outsider] = await Promise.all([
     account(app.url, 'Nour'), account(app.url, 'Camille'), account(app.url, 'Luc'), account(app.url, 'Robin'),
   ]);
-  const call = (user, path, method = 'GET', body) => request(app.url, path, { cookie: user?.cookie, method, body });
+  const call = (user, path, method = 'GET', body, headers) => request(app.url, path, { cookie: user?.cookie, method, body, headers });
   const org = (await call(owner, '/api/organizations', 'POST', { name: 'Atelier public de recherche' })).data.organization;
   const orgPath = `/api/organizations/${org.id}`;
   const space = (await call(owner, `${orgPath}/spaces`, 'POST', { name: 'Travail confidentiel' })).data.space;
@@ -76,7 +76,11 @@ test('private space roster and board ownership stay isolated across organization
   assert.equal((await call(editor, boardPath)).data.board.role, 'owner');
   assert.equal((await call(owner, `${orgPath}/members/${editor.id}`, 'DELETE')).data.code, 'organization_board_owner');
   assert.equal((await call(editor, boardPath, 'DELETE')).status, 200);
-  assert.equal((await call(owner, `${orgPath}/members/${editor.id}`, 'DELETE')).status, 200);
+  const removal = `${orgPath}/members/${editor.id}`;
+  assert.equal((await call(owner, removal, 'DELETE')).data.code, 'organization_board_owner', 'une archive récupérable demande aussi un destinataire');
+  const pin = { 'X-MonApp-Account': owner.id };
+  const { token } = (await call(owner, `${removal}?heir=${owner.id}`, 'GET', undefined, pin)).data;
+  assert.equal((await call(owner, removal, 'DELETE', { heirId: owner.id, token }, pin)).status, 200);
   assert.deepEqual((await call(editor, '/api/organizations')).data.organizations, []);
 });
 

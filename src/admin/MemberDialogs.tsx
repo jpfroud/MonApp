@@ -61,7 +61,7 @@ export function RoomAccessDialog({ member, rooms, roomError, refreshRooms, accou
   </Dialog>;
 }
 
-type Handover = { active: number; archived: number; prepared: number; notes: number; token: string };
+type Handover = { active: number; archived: number; prepared: number; notes: number; token: string; wholeToken?: string };
 
 /** Retrait d’une personne : ce que deviennent ses accès, et qui reçoit ses tableaux. Des nombres seulement, jamais un titre. */
 export function RemoveMemberDialog({ member, members, organization, accountId, restoreFocus, refresh, removed, close }: {
@@ -79,7 +79,10 @@ export function RemoveMemberDialog({ member, members, organization, accountId, r
   if (preview.data) latest.current = preview.data;
   const { active = 0, archived = 0, prepared = 0, notes = 0 } = latest.current ?? {};
   const known = Boolean(latest.current);
-  const token = preview.data?.token;
+  // Ses tableaux ont changé entre l’aperçu et la confirmation : la suivante vaut pour tout ce qu’il possède à cet instant.
+  const [moving, setMoving] = useState(false);
+  const whole = moving && Boolean(preview.data?.wholeToken);
+  const token = whole ? preview.data?.wholeToken : preview.data?.token;
   const owned = active + archived;
   const heirs = members.filter(({ userId, suspended }) => userId !== member.userId && userId !== accountId && !suspended)
     .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
@@ -87,7 +90,14 @@ export function RemoveMemberDialog({ member, members, organization, accountId, r
 
   async function remove() {
     if (!token) return;
-    const done = await action.run(signal => accountRequest(accountId)(path, AbortSignal.any([signal, AbortSignal.timeout(20_000)]), 'DELETE', { heirId, token }), removed);
+    const done = await action.run(async signal => {
+      try {
+        return await accountRequest(accountId)(path, AbortSignal.any([signal, AbortSignal.timeout(20_000)]), 'DELETE', { heirId, token, ...(whole && { whole }) });
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.code === 'departure_changed') setMoving(true);
+        throw failure;
+      }
+    }, removed);
     if (!done) { refresh(); preview.refresh(); }
   }
 
@@ -95,7 +105,7 @@ export function RemoveMemberDialog({ member, members, organization, accountId, r
     <p className="dialog-subtitle"><bdi>{member.email}</bdi></p>
     {!known ? !preview.error && <p className="field-hint" role="status">Lecture de ses tableaux…</p> : <>
       {owned > 0 && <div className="stack-form">
-        <p>{member.name} possède {boards} dans « {organization.name} ». Aucun ne sera effacé.</p>
+        <p><bdi>{member.name}</bdi> possède {boards} dans « {organization.name} ». Aucun ne sera effacé.</p>
         <label>Qui reçoit ses tableaux ?<select value={heirId} disabled={action.busy} onChange={event => setHeirId(event.currentTarget.value)}>
           <option value={accountId}>Moi</option>
           {heirs.map(({ userId, name, email }) => <option key={userId} value={userId}>{name} · {email}</option>)}
@@ -106,6 +116,7 @@ export function RemoveMemberDialog({ member, members, organization, accountId, r
           <li>{heirId === accountId ? 'Vous en devenez propriétaire et pourrez' : 'La personne choisie en devient propriétaire et pourra'} {owned === 1 ? 'l’ouvrir' : 'les ouvrir'}{archived > 0 && ', ou restaurer les archives'}.</li>
           <li>{owned === 1 ? 'Ses' : 'Leurs'} invitations en attente, liens visiteurs et jetons de lecture s’arrêtent. L’accès général repasse à « Restreint ».</li>
         </>}
+        {whole && <li>Si ses tableaux changent encore, tous ceux que cette personne possède au moment du retrait seront transmis, et les notes privées non révélées effacées.</li>}
         {prepared > 0 && <li>Les notes préparées en privé dans {count(prepared, 'un tableau', 'tableaux')} seront effacées.</li>}
         {notes > 0 && <li>{count(notes, 'Une note privée non révélée sera effacée', 'notes privées non révélées seront effacées')}.</li>}
         <li>Les accès de cette personne à « {organization.name} » s’arrêtent tout de suite.</li>

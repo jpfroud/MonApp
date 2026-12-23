@@ -193,3 +193,50 @@ Déjà livré par d’autres lots : changer son mot de passe en fermant les autr
 - **Invitations** : identifiant dérivé de l’empreinte par un second hachage, au format UUID, écrit dans `subject_id` du journal.
 - **Journal** : trois réserves au lieu de deux. Un membre peut répéter à volonté les partages de ses propres tableaux ; rangés avec l’administration, ils chasseraient les retraits. Donc : administration de l’espace, partage des tableaux, contenus, 10 000 actions chacune. Le journal d’annuaire en a deux : suspensions et réactivations, puis créations et noms.
 - **Noms** : refus à l’écriture dans une règle commune aux noms ; un nom reçu du fournisseur d’identité est nettoyé au lieu d’être refusé, pour ne pas bloquer une connexion.
+
+## Résultat de la première session, 23 décembre 2026
+
+Livrés et poussés, sans table, colonne ni index de plus : les points **1**, **3**, **4**, **8**, **11**, **12** et l’ajout du 23 décembre. Le point 2 vient du lot 36.
+
+| Point | Ce qui est livré | Preuve |
+|---|---|---|
+| Ajout du 23 décembre, 8 | Inscription refermable ; comptes SSO antérieurs à l’annuaire rattachables ; mot de passe provisoire, sur le serveur | `account-administration`, `sessions`, `openshift-oidc` ; `closed-registration` |
+| 1 | « Retirer et transmettre » : à soi ou à un autre membre actif, archives récupérables comprises, tout ou rien | `member-handover` : 200 tableaux avec panne au dernier ; `administration` |
+| 4 | Onglet « Invitations » : auteur, date, expiration, « Révoquer » | `organization-invites`, `admin-invitations` |
+| 11 | Quatre réserves de 10 000 actions dans le journal d’un espace ; deux dans ceux de l’annuaire et des groupes | `organization-audit-export` : 20 000 modifications, puis 20 000 partages, après un retrait |
+| 12 | Contrôles et inversions du sens de lecture refusés dans tout nom écrit | `misleading-names` |
+| 3 | « Voir mes espaces » ; le nom de l’espace ouvre le même menu dans l’administration, rubrique gardée | `my-spaces` |
+
+### Décisions prises en autonomie
+
+- **À montrer au propriétaire à la recette : la transmission au retrait.** Elle donne à la personne choisie l’accès à des tableaux que le propriétaire de l’espace ne pouvait pas ouvrir. Il choisit « Moi » par défaut, voit un nombre et jamais un titre. Les préparations privées et les notes privées non révélées de la personne retirée sont effacées, la boîte le dit.
+- Quatre réserves au lieu de deux : un membre peut répéter les partages de ses propres tableaux, et le motif d’une classification ne doit partir ni avec eux, ni avec les contenus.
+- L’effacement du journal va par paquets de 100 : une réserve pleine demande quelques millisecondes à compter. La lecture ignore tout de suite ce qui dépasse.
+- Une invitation utilisée garde la personne pour sujet dans le journal, comme avant : la remplacer par l’identifiant du lien casserait le filtre « Objet » et les lectures par programme. Le journal ne dit donc pas quel lien a servi.
+- Révoquer une invitation déjà utilisée répond 404 : la personne est peut-être entrée. Révoquer deux fois ne se plaint pas.
+- La commande des comptes est dans `server/`, déjà empaqueté. Un compte qui garde un mot de passe local n’est rattaché à l’annuaire que s’il est désigné ; de même pour le propriétaire d’un espace.
+- Une personne qui modifie sans cesse ses tableaux ferait échouer chaque confirmation de son retrait. Après un premier refus, la boîte relit et prévient ; la confirmation suivante vaut pour tout ce que la personne possède à cet instant.
+- L’ancien retrait sans destinataire est aussi refusé quand il reste une archive récupérable.
+- Les marques U+200E, U+200F et U+061C restent admises dans un nom de personne : l’arabe et l’hébreu s’en servent.
+
+### Relecture
+
+`enterprise-security-reviewer`, en lecture seule, sur tout le lot : aucun bloquant, quatre importants, dix mineurs. Les quatre importants sont corrigés, chacun avec un essai de refus : retrait empêché par la personne retirée, classification chassée du journal, archives laissées sans propriétaire, rattachement général d’un propriétaire d’espace. Corrigés aussi : compte affiché exigé pour les invitations, erreur de base pendant le contrôle des sessions, séparateurs de ligne dans un nom OIDC, `api-lecture.md`. Retrait de quelqu’un qui a 5 000 archives : 0,9 s.
+
+### Limites
+
+- Après un mot de passe provisoire, une page de tableau déjà ouverte peut encore écrire jusqu’au contrôle suivant, 25 s au plus.
+- Une copie faite sans nouveau nom reprend un nom trompeur d’avant la règle.
+- Le transfert de propriété est rangé avec le partage : des partages répétés peuvent le chasser du journal ; le retrait lui-même reste.
+- La table des menaces n’a pas encore de ligne pour la transmission et le rattachement : à valider par une personne.
+- Un paquet antérieur ramène chaque journal à 10 000 actions à sa première écriture : exporter le CSV avant un retour arrière.
+- Le CSV du journal ne nomme pas l’ancien propriétaire d’un tableau transmis ; l’écran et la lecture par programme le font.
+- La lecture par programme repart d’une nouvelle fenêtre dès qu’une réserve a perdu une action.
+- Changer d’espace dans l’administration abandonne un réglage non enregistré, comme le retour à l’accueil.
+- `scripts/check-compose-oidc.mjs` demande Docker : non joué ici.
+
+### Reprise
+
+Restent les points **5, 6, 7, 9, 10**, qui demandent tous une donnée nouvelle, donc l’accord de la session parente sur le schéma. Suivre « Ordre conseillé » et « Stockage et bascule ». Pour le point 5, les commandes à ouvrir aux administrateurs passent toutes par `requireOrganizationWithSso(…, true)` et `requireOrganizationOwnerWithSso`. Pour le point 7, `handOver` choisit l’héritier parmi les membres actifs : en exclure les invités.
+
+Contrôles de la session : suite produit complète, puis les fichiers corrigés rejoués seuls ; `administration`, `my-spaces`, `admin-invitations`, `home`, `workspace` sous trois moteurs. Le parcours d’`administration` a planté une fois sous le Firefox du conteneur, pendant l’analyse axe, y compris sur la version d’avant le lot ; il passe à la dernière exécution.
