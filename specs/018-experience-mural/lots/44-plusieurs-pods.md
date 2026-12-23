@@ -11,20 +11,20 @@
 - Le direct d’un tableau (présence, laser, minuteur, réactions, file des opérations) vit en mémoire dans `server/live.mjs`.
 - Des tâches de fond supposent un seul processus : versions automatiques, purge, classement, annuaire.
 
-## Tranche 1 · Étude et maquette, sans toucher à l’application
+## Cadre fixé par le propriétaire, 23 décembre
 
-1. **Comparer trois voies**, sur preuves :
-   - **A. PostgreSQL**, plus un canal entre pods (LISTEN/NOTIFY ou Redis), tout pod pouvant servir tout tableau ;
-   - **B. Répartition par tableau** : chaque tableau ouvert appartient à un seul pod à la fois, par un bail ; les autres pods lui relaient les connexions ; données communes dans PostgreSQL ;
-   - **C. SQLite conservé**, pods sans état devant un seul écrivain.
-   Pour chacune : ce qu’on gagne, le plafond, ce qui se passe quand un pod meurt au milieu d’un geste, ce que l’exploitation doit fournir, l’effort en fichiers touchés, le retour en arrière.
-2. **Mesurer le plafond d’un seul pod**, avec le lot 43 : à quel nombre de personnes la voie la plus simple cesse de suffire.
-3. **Maquette** de la voie recommandée, dans `experiments/` ou un dossier à part : ouvrir un tableau sur deux pods, écrire à 120, en ajouter un troisième, en tuer un ; aucune opération confirmée perdue, ordre des révisions conservé, droit retiré appliqué partout en moins d’une seconde. PostgreSQL jetable, installé dans la session.
-4. **Écrire l’ADR 0005 proposé** et le plan de passage : ordre des tranches, comment garder SQLite pour une petite installation ou l’abandonner, reprise des données existantes, sauvegarde, droits du compte de base, secrets, ce que les essais actuels couvrent. Relecture par `enterprise-reviewer` puis `enterprise-security-reviewer`.
+« À toi de prévoir dans les descripteurs OpenShift un pod PostgreSQL, un déploiement dédié pour ça aussi. On peut peut-être garder ça pour la fin. Pas besoin de partir sur quelque chose de très long alors que les fonctionnalités sont les plus importantes à faire. Peut-être ça c’est en dernier qu’il faut le faire. »
 
-## Tranche 2 · Réalisation
+La base est donc **PostgreSQL**, dans son propre pod, livrée avec les descripteurs du projet : aucun service extérieur à demander. Le lot passe **en dernier**, après tous les lots fonctionnels et la recette. L’étude ouverte le 23 décembre a été arrêtée à cette demande ; elle n’avait rien produit.
 
-Après les lots fonctionnels et l’accord humain sur l’ADR : `AGENTS.md` demande un plan et une validation explicites pour un changement de stockage. Elle touche une centaine de fichiers : la mener pendant que six lots écrivent dans les mêmes ferait perdre du travail à tous. D’ici là, tout code nouveau garde ses requêtes dans son module, sans état durable en mémoire du processus.
+## À faire, le moment venu
+
+1. **ADR 0005, court** : PostgreSQL ; soit tout pod sert tout tableau avec un canal entre pods, soit chaque tableau ouvert appartient à un pod par un bail. Choisir sur une maquette : 120 éditeurs, un pod ajouté, un pod tué, aucune opération confirmée perdue, droit retiré appliqué partout. Plan de reprise et de sauvegarde. Le propriétaire valide avant la suite.
+2. **Passage du stockage** par domaines, en tranches livrables, avec les essais existants comme filet ; outil de reprise d’une base SQLite vers PostgreSQL, essayé sur une copie de données d’essai.
+3. **Descripteurs OpenShift** : PostgreSQL à part (StatefulSet ou Deployment à un réplica, volume, Service interne, Secret fourni par l’exploitation, sonde, ressources, règle réseau qui n’admet que Canevif, image fixée par son empreinte et compatible avec un UID arbitraire) ; Canevif à plusieurs réplicas, mise à jour progressive, montée et descente automatiques (HorizontalPodAutoscaler), arrêt propre qui rend ses tableaux. Sauvegarde et restauration essayées. Garder la possibilité d’un PostgreSQL externe par simple configuration.
+4. **Dire la limite** : un seul pod PostgreSQL reste un point de coupure. Une base redondante est un choix d’exploitation, à documenter sans le construire.
+
+D’ici là, tout code nouveau garde ses requêtes dans son module, sans état durable en mémoire du processus.
 
 ## Garde-fous
 
