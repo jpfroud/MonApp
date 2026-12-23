@@ -12,7 +12,7 @@ test('captures the actual defaults and legacy text and contour colors', () => {
     kind: 'text', textColor: '#314789', fontSize: 23, fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left', opacity: 1,
   });
   assert.deepEqual(copyBoardObjectStyle(object('ellipse', { color: '#998844', opacity: 0 })), {
-    kind: 'shape', textColor: '#29263d', fontSize: 17, fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left', opacity: 0,
+    kind: 'shape', textColor: '#29263d', fontSize: null, fontWeight: 'normal', fontStyle: 'normal', textAlign: 'left', opacity: 0,
     fill: '#fff', stroke: '#998844', strokeWidth: 1.8,
   });
   assert.equal(copyBoardObjectStyle(object('rect')).stroke, '#8065e9');
@@ -105,4 +105,13 @@ test('matches board-surface ink and centered BPMN labels while preserving the ta
   assert.equal(copyBoardObjectStyle({ ...gate, textColor: '#112233' }, 'night').textColor, '#112233');
   assert.deepEqual(boardStylePatch(style, text, 'night'), { fontSize: 17, textAlign: 'center' });
   assert.deepEqual(boardStylePatch(style, task, 'night'), { textColor: '#f2f6fc' });
+});
+
+test('une taille automatique copiée reste automatique sur une forme', () => {
+  const automatic = copyBoardObjectStyle(object('rect', { text: 'Bref' }));
+  const wordy = object('rect', { text: 'Un texte long qui doit rester visible en entier dans sa forme', fontSize: 32 });
+  assert.equal(boardStylePatch(automatic, wordy).fontSize, null);
+  assert.equal(boardStylePatch(automatic, object('ellipse', { text: 'Une autre' }))?.fontSize, undefined);
+  // Un nœud de carte mentale ne s’ajuste pas : il reçoit la taille de base.
+  assert.equal(boardStylePatch(automatic, object('rect', { mindMapParentId: 'racine', fontSize: 32 })).fontSize, 17);
 });

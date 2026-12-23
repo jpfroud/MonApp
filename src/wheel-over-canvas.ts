@@ -1,14 +1,16 @@
 /** Champs et tableaux posés sur le canevas : la molette y fait avancer le tableau, comme à côté. */
 const boardContent = '.monapp-canvas__editor, .table-cells, .dynamic-table';
 
-/** Un champ ou une liste qui peut encore défiler dans ce sens garde la molette. */
-function scrolls(from: Element, root: Element, { deltaX, deltaY }: WheelEvent) {
+/** Un champ ou une liste qui défile garde la molette, même arrivé au bout. */
+function scrolls(from: Element, root: Element, event: WheelEvent) {
+  // Firefox ne compte en lignes que si ce mode est lu avant les distances.
+  if (event.deltaMode < 0) return false;
+  const { deltaX, deltaY } = event;
   for (let element: Element | null = from; element && element !== root; element = element.parentElement) {
     const { overflowX, overflowY } = getComputedStyle(element);
-    const room = (overflow: string, delta: number, at: number, size: number, shown: number) => delta !== 0 && /auto|scroll/u.test(overflow)
-      && (delta < 0 ? at > 1 : at + shown < size - 1);
-    if (room(overflowY, deltaY, element.scrollTop, element.scrollHeight, element.clientHeight)
-      || room(overflowX, deltaX, element.scrollLeft, element.scrollWidth, element.clientWidth)) return true;
+    const room = (overflow: string, delta: number, size: number, shown: number) => delta !== 0 && /auto|scroll/u.test(overflow) && size > shown + 1;
+    if (room(overflowY, deltaY, element.scrollHeight, element.clientHeight)
+      || room(overflowX, deltaX, element.scrollWidth, element.clientWidth)) return true;
   }
   return false;
 }
