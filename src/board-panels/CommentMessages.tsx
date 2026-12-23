@@ -5,6 +5,7 @@ import type { Comment } from '../model';
 import { Avatar, Icon, IconButton } from '../ui';
 import CommentRevisionForm from './CommentRevisionForm';
 import { commentDate, commentPlace, memberColor, sameCommentPlace, type CommentThread } from './comment-threads';
+import { hideAction, readAction } from './comment-actions';
 import type { BoardComments } from './use-board-comments';
 import './comments.css';
 
@@ -67,6 +68,7 @@ export default function CommentMessages({ thread, comments, linkedId, linked, re
       { label: 'Copier le lien', icon: <Icon name="link" size={16}/>, run: () => void copyLink(comment.id) },
       ...(isRoot ? [{ label: followed ? 'Ne plus suivre le fil' : 'Suivre le fil', icon: <Icon name="bell" size={16}/>, disabled: !comments.follows.ready,
         run: () => void comments.follows.toggle(root.id) }] : []),
+      ...(isRoot ? [...readAction(thread, comments), ...hideAction(comments)] : []),
       ...(own ? [{ label: 'Supprimer', icon: <Icon name="trash" size={16}/>, danger: true, run: () => setRevision({ id: comment.id, mode: 'delete' }) }] : []),
     ];
   }

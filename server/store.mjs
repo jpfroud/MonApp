@@ -3355,6 +3355,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const suspended = createSuspensionRegister(db, () => administrationInstalled);
   const organizationAudit = createOrganizationAudit(db, { transaction, administrators, requireOrganizationSso });
 
+  function boardsOf(userId, principal) {
+    const scope = ssoVisibilityFor(userId, principal);
+    const rows = scope === null ? statement.boardsByUser.all(userId) : statement.ssoBoardsByUser.all(userId, scope);
+    const organizationsWithLabels = new Set(rows.filter(row => row.classification_label_id !== null).map(row => row.organization_id));
+    const labels = boardClassification.publishedLabels(organizationsWithLabels);
+    return rows.map(row => {
+      const catalog = labels.get(row.organization_id);
+      const label = classificationWithFloor(catalog?.get(row.classification_label_id) ?? null, catalog?.get(row.classification_floor_id));
+      // La dernière écriture date le tableau : un nouveau nom, un visiteur ou une manche anonyme ne désigne aucun auteur.
+      const author = statement.revisionAuthor.get(row.id, row.revision, row.updated_at);
+      return { ...boardSummary(row, label), favorite: Boolean(row.favorite),
+        ...(author && { lastEditor: { id: author.id, name: author.name } }) };
+    });
+  }
+
   function members(boardId, userId, role) {
     const rows = statement.boardMembers.all(boardId);
     const spaceId = role === 'owner' ? rows[0]?.space_id : null;
@@ -7100,7 +7115,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }),
     boardPeople: createBoardPeople(db, {
       requireBoard: requireBoardWithSso, members, isGuest: (boardId, memberId) => organizations.isBoardGuest(boardId, memberId),
-      accountActive: memberId => Boolean(accountActive(memberId)), transaction,
+      accountActive: memberId => Boolean(accountActive(memberId)), transaction, boardsOf,
     }),
     boardSharing: createBoardSharing(db, {
       requireBoard: requireBoardWithSso, members, canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), updateMembership, transaction, recordEvent: recordBoardEvent,
@@ -7326,22 +7341,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}`);
       }
     },
-    boards(userId, principal) {
-      return transaction(() => {
-        const scope = ssoVisibilityFor(userId, principal);
-        const rows = scope === null ? statement.boardsByUser.all(userId) : statement.ssoBoardsByUser.all(userId, scope);
-        const organizationsWithLabels = new Set(rows.filter(row => row.classification_label_id !== null).map(row => row.organization_id));
-        const labels = boardClassification.publishedLabels(organizationsWithLabels);
-        return rows.map(row => {
-          const catalog = labels.get(row.organization_id);
-          const label = classificationWithFloor(catalog?.get(row.classification_label_id) ?? null, catalog?.get(row.classification_floor_id));
-          // La dernière écriture date le tableau : un nouveau nom, un visiteur ou une manche anonyme ne désigne aucun auteur.
-          const author = statement.revisionAuthor.get(row.id, row.revision, row.updated_at);
-          return { ...boardSummary(row, label), favorite: Boolean(row.favorite),
-            ...(author && { lastEditor: { id: author.id, name: author.name } }) };
-        });
-      }, 'DEFERRED');
-    },
+    boards: (userId, principal) => transaction(() => boardsOf(userId, principal), 'DEFERRED'),
     archivedBoards: boardArchive.list,
     /** Lecture d’un tableau archivé et encore récupérable, par son seul propriétaire. Rien ne s’y écrit. */
     archivedBoard(boardId, userId, principal) {
