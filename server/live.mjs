@@ -4,7 +4,7 @@ import { createBoardCalls } from './board-calls.mjs';
 import { connectedShapeBatchType, connectedShapeGuardInput } from './connected-shape.mjs';
 import { breakoutTypes, createBreakoutFrames } from './breakout-frames.mjs';
 import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
-import { createFollowControl, createFollowRoom, focusRequestInterval } from './follow-control.mjs';
+import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
 import { withoutBoardTags } from './board-tags.mjs';
@@ -71,7 +71,7 @@ const durableBufferLimit = 8 * 1024 * 1024;
 const presenceColors = ['#7b4dd8', '#0f8278', '#bb496a', '#4169cc', '#bf711d', '#407536'];
 const callTypes = new Set(['call-start', 'call-join', 'call-leave', 'call-signal', 'call-screen', 'call-group-screen']);
 
-function presenceColor(id) {
+export function presenceColor(id) {
   return presenceColors[Number.parseInt(id.slice(0, 4), 16) % presenceColors.length] ?? presenceColors[0];
 }
 
@@ -138,7 +138,7 @@ function publicCommit(commit) {
 }
 
 export function createLive(store, auth, versionOptions, allowsOrigin, allowsCalls, sharedPresentationOptions,
-  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls, visitorComments) {
+  organizationSsoNow = Date.now, issueTurnCredentials, allowsBoardNoteGrants, groupCanvasWrites = false, groupCalls, visitorComments, visitorPresence) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024, perMessageDeflate: false });
   const rooms = new Map();
   const sessions = new Map();
@@ -486,13 +486,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       room.dirtyViews.delete(userId);
       room.reactions.delete(userId);
       endFollowing(room, userId);
-    } else if (client.view && room.followers.has(userId)) {
-      room.dirtyViews.add(userId);
+    } else if (client.view) {
+      if (room.followers.has(userId)) room.dirtyViews.add(userId);
+      visitorPresence?.viewChanged(client.boardId, userId);
     }
     if (room.breakoutSession) breakouts.detach(client);
     if (!room.clients.size) {
       clearTimeout(room.laser?.timer);
       rooms.delete(client.boardId);
+      visitorPresence?.members(client.boardId, []);
     }
     const connections = sessions.get(client.session.hash);
     connections?.delete(client);
@@ -636,6 +638,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function endFollowing(room, userId, reason = 'left') {
+    visitorPresence?.release(room.boardId, userId, reason);
     const followers = room.followers.get(userId);
     if (!followers) return;
     room.followers.delete(userId);
@@ -653,6 +656,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   function latestView(room, userId) {
+    if (visitorPresence?.has(room.boardId, userId)) return visitorPresence.view(room.boardId, userId);
     const guide = followControl.holdingTab(room, userId);
     if (guide?.view) return guide.view;
     let latest;
@@ -662,20 +666,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     return latest?.view;
   }
 
-  function startsCycle(room, source, target) {
-    const visited = new Set();
-    const queue = [target];
-    while (queue.length) {
-      const userId = queue.pop();
-      if (userId === source) return true;
-      if (visited.has(userId)) continue;
-      visited.add(userId);
-      for (const tab of room.clientsByUser.get(userId) ?? []) {
-        if (tab.following) queue.push(tab.following);
-      }
-    }
-    return false;
-  }
+  const followedBy = room => userId => [...[...room.clientsByUser.get(userId) ?? []].flatMap(({ following }) => following ?? []),
+    ...visitorPresence?.following(room.boardId, userId) ?? []];
 
   function follow(client, target) {
     const userId = target === null ? null : identifier(target);
@@ -684,8 +676,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     unfollow(client);
     if (userId === null) return;
     if (followControl.paused(client)) return sendFollowEnded(client, userId, 'paused');
-    if (!room.clientsByUser.has(userId)) return sendFollowEnded(client, userId, 'left');
-    if (startsCycle(room, session.user.id, userId)) return sendFollowEnded(client, userId, 'cycle');
+    if (!room.clientsByUser.has(userId) && !visitorPresence?.has(room.boardId, userId)) return sendFollowEnded(client, userId, 'left');
+    if (startsCycle(session.user.id, userId, followedBy(room))) return sendFollowEnded(client, userId, 'cycle');
     let followers = room.followers.get(userId);
     if (!followers) {
       followers = new Set();
@@ -709,6 +701,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     client.viewSequence = ++client.room.viewSequence;
     const userId = client.session.user.id;
     if (client.room.followers.has(userId)) client.room.dirtyViews.add(userId);
+    visitorPresence?.viewChanged(client.boardId, userId);
   }
 
   function receiveReaction(client, kind, time) {
@@ -1008,8 +1001,22 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     });
   }
 
-  const followControl = createFollowControl({ send, unfollow, votingOpen: boardId => store.voting.isOpen(boardId), refreshCursorChat,
+  const followControl = createFollowControl({ send, unfollow, votingOpen: boardId => store.voting.isOpen(boardId), refreshCursorChat, guests: visitorPresence,
     facilitates: ({ boardId, session }) => store.canFacilitate(boardId, session.user.id) });
+
+  const forGuests = (boardId, change) => { const room = rooms.get(boardId); return room && change(room); };
+  visitorPresence?.connect({
+    view: (boardId, userId) => forGuests(boardId, room => latestView(room, userId)),
+    following: (boardId, userId) => forGuests(boardId, room => [...room.clientsByUser.get(userId) ?? []].flatMap(({ following }) => following ?? [])) ?? [],
+    holding: boardId => forGuests(boardId, followControl.guide),
+    cursorsHidden: boardId => Boolean(rooms.get(boardId)?.follow.cursorsHidden),
+    refresh: boardId => forGuests(boardId, presencePayload),
+    changed: boardId => forGuests(boardId, room => { room.presenceDirty = true; }),
+    followed: (boardId, userId) => forGuests(boardId, ({ follow }) => { follow.changed.add(userId); }),
+    moved: (boardId, id) => forGuests(boardId, room => { if (room.followers.has(id)) room.dirtyViews.add(id); }),
+    followersOf: (boardId, id) => forGuests(boardId, room => [...new Set([...room.followers.get(id) ?? []].map(({ session }) => session.user.id))]) ?? [],
+    left: (boardId, id, reason) => forGuests(boardId, room => endFollowing(room, id, reason)),
+  });
 
   const cursorChatAllowed = client => canEdit(client.role) && !client.room.privateRoundActive && !followControl.cursorHidden(client);
 
@@ -1059,7 +1066,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const presence = Array.from(peers.values(), ({ changedAt, ...peer }) => ({
       ...peer, active: peer.active && now - changedAt < 30_000,
     }));
-    return JSON.stringify({ type: 'presence', peers: presence });
+    visitorPresence?.members(room.boardId, presence);
+    return JSON.stringify({ type: 'presence', peers: [...presence, ...visitorPresence?.guests(room.boardId) ?? []] });
   }
 
   function flushPresence() {
@@ -1732,7 +1740,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       let room = rooms.get(boardId);
       if (!room) {
         room = {
-          clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), operations: [], operationBytes: 0,
+          boardId, clients: new Set(), clientsByUser: new Map(), editors: 0, presenceDirty: true, presencePending: new Set(), operations: [], operationBytes: 0,
           privateRoundActive: snapshot.privateRoundActive,
           reactions: new Map(), reactionTimes: new Map(),
           followers: new Map(), dirtyViews: new Set(), viewSequence: 0, focusRequests: new Map(), follow: createFollowRoom(),

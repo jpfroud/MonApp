@@ -87,6 +87,7 @@ import { useTypingField } from './typing/use-typing-field';
 import type { TableCellsControl, TableCellSelection } from './table-cells/table-cells-model';
 import { blankBoardChart, encodeBoardChart } from '../server/board-chart.mjs';
 import { blankBoardDocument, encodeBoardDocument } from '../server/board-document.mjs';
+import { markedName } from '../server/visitor-identity.mjs';
 import type { VisitorBasicShapeType, VisitorConnectorAnchor, VisitorConnectorStyleTarget } from './visitor-board-api';
 import { sameConnectorStyleTarget, visitorConnectorColor, visitorConnectorObject } from './visitor-connector';
 import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
@@ -2396,7 +2397,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (occupied.has(cell)) continue;
           occupied.add(cell);
         }
-        const name = occupied && markers >= 10 ? '' : peer.name;
+        const name = occupied && markers >= 10 ? '' : markedName(peer, 17);
         const sprites = name ? cursorSprites.current : cursorStamps.current;
         const spriteKey = name ? peer.userId : peer.color;
         let sprite = sprites.get(spriteKey);

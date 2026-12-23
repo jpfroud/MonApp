@@ -1,27 +1,24 @@
-import { Bird, Bug, Cat, Dog, Fish, Origami, Rabbit, Rat, Shell, Snail, Squirrel, Turtle } from 'lucide-react';
+import { Bird, Bug, Cat, Dog, Fish, Origami, Rabbit, Rat, Shell, Snail, Squirrel, Turtle, type LucideIcon } from 'lucide-react';
+import type { CSSProperties } from 'react';
+import { cleanVisitorName, visitorAnimals, type VisitorAnimal } from '../../server/visitor-identity.mjs';
+import { Avatar } from '../ui';
+import './visitor-avatar.css';
 
-/** Animaux de passage : un nom et un dessin pour qui n’en donne pas. */
-const animals = {
-  bird: ['Merle', Bird], bug: ['Coccinelle', Bug], cat: ['Chat', Cat], dog: ['Chien', Dog], fish: ['Poisson', Fish], crane: ['Grue', Origami],
-  rabbit: ['Lapin', Rabbit], rat: ['Souris', Rat], shell: ['Bernard-l’ermite', Shell], snail: ['Escargot', Snail], squirrel: ['Écureuil', Squirrel], turtle: ['Tortue', Turtle],
-} as const;
-export type VisitorAnimal = keyof typeof animals;
-export const visitorAnimals = Object.keys(animals) as VisitorAnimal[];
-export const visitorNameLimit = 60;
+export { cleanVisitorName, markedName, visitorName, visitorNameLimit, type VisitorAnimal } from '../../server/visitor-identity.mjs';
+
+const drawings: Record<VisitorAnimal, LucideIcon> = { bird: Bird, bug: Bug, cat: Cat, dog: Dog, fish: Fish, crane: Origami, rabbit: Rabbit, rat: Rat,
+  shell: Shell, snail: Snail, squirrel: Squirrel, turtle: Turtle };
+const animals = Object.keys(visitorAnimals) as VisitorAnimal[];
 export type VisitorIdentity = { name: string; animal: VisitorAnimal };
 const storageKey = 'canevif-visiteur';
 
-export const visitorName = ({ name, animal }: VisitorIdentity) => name || `${animals[animal][0]} de passage`;
-
-export const cleanVisitorName = (value: string) => value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, visitorNameLimit);
-
-/** Le nom reste dans cet onglet : il ne suit ni le lien, ni la personne, d’une visite à l’autre. */
+/** Le nom est gardé dans cet onglet : il ne suit ni le lien, ni la personne, d’une visite à l’autre. */
 export function readVisitorIdentity(): VisitorIdentity {
-  const picked = visitorAnimals[crypto.getRandomValues(new Uint32Array(1))[0] % visitorAnimals.length];
+  const picked = animals[crypto.getRandomValues(new Uint32Array(1))[0] % animals.length];
   try {
     const saved: unknown = JSON.parse(window.sessionStorage.getItem(storageKey) ?? 'null');
     if (saved && typeof saved === 'object' && 'name' in saved && 'animal' in saved && typeof saved.name === 'string') {
-      const animal = visitorAnimals.find(name => name === saved.animal);
+      const animal = animals.find(name => name === saved.animal);
       if (animal) return { name: cleanVisitorName(saved.name), animal };
     }
   } catch { /* Stockage fermé : l’identité vit le temps de la page. */ }
@@ -33,10 +30,20 @@ export function saveVisitorIdentity(identity: VisitorIdentity) {
   catch { /* Stockage fermé : rien à conserver. */ }
 }
 
-export function VisitorAvatar({ identity: { name, animal }, large }: { identity: VisitorIdentity; large?: boolean }) {
-  const Animal = animals[animal][1];
-  const initials = Array.from(name.split(' ').filter(Boolean).slice(0, 2), word => Array.from(word)[0]?.toLocaleUpperCase('fr')).join('');
-  return <span className="visitor-avatar" data-animal={animal} data-large={large || undefined} aria-hidden="true">
-    {initials || <Animal size={large ? 30 : 18}/>}
+/** `color` : la couleur de son curseur, quand les autres voient cet avatar. */
+export function VisitorAvatar({ animal, color, size }: { animal: VisitorAnimal; color?: string; size?: 'small' | 'large' }) {
+  const Animal = drawings[animal];
+  return <span className="visitor-avatar" data-animal={animal} data-size={size} aria-hidden="true"
+    style={color ? { '--visitor-color': color } as CSSProperties : undefined}>
+    <Animal size={size === 'large' ? 30 : size === 'small' ? 15 : 18}/>
   </span>;
+}
+
+export type AvatarPerson = { name: string; color?: string; animal?: VisitorAnimal };
+/** Ce que chacun lit sous le nom d’une personne venue sans compte. */
+export const visitorAbility = { title: 'Visiteur', detail: 'Venu par le lien visiteur, sans compte' };
+
+/** Des initiales pour un membre, un animal pour qui vient sans compte. */
+export function PersonAvatar({ name, color, animal, small }: AvatarPerson & { small?: boolean }) {
+  return animal ? <VisitorAvatar animal={animal} color={color} size={small ? 'small' : undefined}/> : <Avatar name={name} color={color} small={small} decorative/>;
 }

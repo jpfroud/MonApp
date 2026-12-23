@@ -13,26 +13,6 @@
 .visitor-card .form-error { color: #a72f37; }
 
 .visitor-identity { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 14px; width: 100%; }
-.visitor-avatar {
-  display: inline-grid;
-  width: 30px;
-  height: 30px;
-  flex: none;
-  place-items: center;
-  border: 1.5px solid #fff;
-  border-radius: 50%;
-  background: var(--visitor-color, #0d766e);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1;
-}
-.visitor-avatar[data-large] { width: 58px; height: 58px; font-size: 20px; }
-.visitor-avatar:is([data-animal='bird'], [data-animal='snail']) { --visitor-color: #2f6fb0; }
-.visitor-avatar:is([data-animal='bug'], [data-animal='fish']) { --visitor-color: #b4483b; }
-.visitor-avatar:is([data-animal='cat'], [data-animal='squirrel']) { --visitor-color: #96610a; }
-.visitor-avatar:is([data-animal='rabbit'], [data-animal='shell']) { --visitor-color: #7a4fb5; }
-.visitor-avatar:is([data-animal='rat'], [data-animal='crane']) { --visitor-color: #556575; }
 .presence-visitors { padding-inline: 4px 10px; color: #475a69; font-size: 12px; font-weight: 620; white-space: nowrap; }
 
 /* Sous les barres, au-dessus du tableau : le message ne masque ni les outils ni la barre d’objet. */

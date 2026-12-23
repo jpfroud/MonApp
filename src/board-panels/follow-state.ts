@@ -1,4 +1,6 @@
-export type Follower = { id: string; name: string; color: string };
+import { markedName, type AvatarPerson } from '../visitor/identity';
+
+export type Follower = AvatarPerson & { id: string };
 
 export type FollowControlMessage =
   | { type: 'followers'; count: number; people: Follower[]; hold: boolean }
@@ -32,8 +34,15 @@ export function updateFollowControls(state: FollowControls, message: FollowContr
   }
 }
 
-export function followersLabel(people: Follower[], count: number) {
-  if (count === 1) return `${people[0]?.name ?? 'Une personne'} suit votre vue`;
-  if (count === 2 && people.length === 2) return `${people[0].name} et ${people[1].name} suivent votre vue`;
+/** Ce que lit la personne dont le suivi s’arrête sans qu’elle l’ait demandé. */
+export function followEndedNotice(name: string, reason?: string) {
+  if (reason === 'released') return `${name} vous a rendu votre navigation.`;
+  if (reason === 'cycle') return `${name} suit déjà votre vue.`;
+  return reason === 'paused' ? 'Le suivi s’arrête pour cette activité. Vous retrouvez votre navigation.' : 'Cette vue n’est plus disponible.';
+}
+
+export function followersLabel(people: readonly Follower[], count: number) {
+  if (count === 1) return `${people[0] ? markedName(people[0], 40) : 'Une personne'} suit votre vue`;
+  if (count === 2 && people.length === 2) return `${markedName(people[0], 28)} et ${markedName(people[1], 28)} suivent votre vue`;
   return `${count} personnes suivent votre vue`;
 }

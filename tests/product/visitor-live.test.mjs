@@ -1259,7 +1259,8 @@ test('visitor channel follows both ledgers with opaque scope, guarded note metad
   await first.opened;
   first.socket.send(JSON.stringify({ type: 'join', linkId: link.id }));
   const ready = await first.next(notice('ready'));
-  const { projection, projectionChannel, ...legacyReady } = ready;
+  const { projection, projectionChannel, presence, ...legacyReady } = ready;
+  assert.equal(presence, 1);
   assert.deepEqual(legacyReady, { type: 'ready', revision: 0, writable: true, participants: 1, scope: ready.scope });
   if (projection !== undefined) {
     assert.equal(projection, 1);
