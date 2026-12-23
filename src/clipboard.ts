@@ -12,13 +12,14 @@ import { validateCardDependencyArchive } from '../server/card-dependencies.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { detachCardMirror, isCardMirror, isPlanningCard } from './card-mirrors.ts';
 import { freedGridArea, staticGridArea } from './grid-area.ts';
-import { requiresCsvFormulaEscape } from './table.ts';
+import { parseTableText, requiresCsvFormulaEscape } from './table.ts';
 import type { BoardObject, Point } from './model';
 
 const format = 'application/x-monapp-selection';
 const prefix = 'MonApp/1\n';
 const windowsPrefix = 'MonApp/1\r\n';
 const lengthLimit = 8 * 1024 * 1024;
+export { format as clipboardFormat, lengthLimit as clipboardCodeLimit };
 const objectLimit = 200;
 
 export type ClipboardScene = {
@@ -79,25 +80,41 @@ function withinObjectLimit(count: number) {
   if (count > objectLimit) throw new Error(`Sélectionnez au maximum ${objectLimit} objets à la fois.`);
 }
 
+const labelTypes = new Set(['sticky', 'text', 'rect', 'ellipse', 'card', 'frame', 'table']);
+
 export function canCopyPlainText(objects: readonly BoardObject[]) {
-  return objects.every(object => ['sticky', 'text', 'rect', 'ellipse'].includes(object.type) && object.opacity !== 0)
-    && objects.some(object => object.text?.trim());
+  return objects.every(object => labelTypes.has(object.type) && object.opacity !== 0) && objects.some(object => object.text?.trim());
+}
+
+/** Une seule cellule de tableur par libellé, sans formule, même quand un guillemet ouvrirait un champ de plusieurs lignes. */
+function spreadsheetSafe(text: string) {
+  const line = text.replace(/[\p{Cc}\u2028\u2029]+/gu, ' ');
+  const visible = line.replace(/^[\s\p{Cf}]+/u, '');
+  return requiresCsvFormulaEscape(visible) || visible.startsWith('"') ? "'" + line : line;
+}
+
+/** Texte de chaque objet, dans l’ordre de lecture : une ligne, ou celles d’un tableau. Un objet sans texte possible est omis. */
+export function selectionRows(objects: readonly BoardObject[]): { rows: string[][]; table: boolean }[] {
+  return [...objects].filter(object => labelTypes.has(object.type) && object.opacity !== 0).sort((a, b) => a.y - b.y || a.x - b.x)
+    .map(object => object.type === 'table' ? { rows: parseTableText(object.text).map(row => row.map(spreadsheetSafe)), table: true }
+      : { rows: [[spreadsheetSafe(object.text ?? '')]], table: false });
+}
+
+/** Le texte de ce qui en a un ; vide si rien n’en a. */
+export function readableSelectionText(objects: readonly BoardObject[]): string {
+  const items = selectionRows(objects);
+  if (!items.some(({ rows }) => rows.some(row => row.some(cell => cell.trim())))) return '';
+  // A pair of labels can otherwise look like the native object clipboard payload.
+  const plain = items.flatMap(({ rows }) => rows.map(row => row.join('\t'))).join('\n');
+  const text = plain.startsWith(prefix) ? "'" + plain : plain;
+  if (text.length > lengthLimit) throw new Error('La sélection dépasse la taille disponible dans le presse-papiers.');
+  return text;
 }
 
 export function selectionPlainText(objects: readonly BoardObject[]): string {
   withinObjectLimit(objects.length);
-  if (!canCopyPlainText(objects)) throw new Error('Sélectionnez des post-it, textes ou formes avec un libellé.');
-  const rows = [...objects].sort((a, b) => a.y - b.y || a.x - b.x).map(object => {
-    // Keep a single spreadsheet cell per label, including when a quote would start a multiline field.
-    const line = (object.text ?? '').replace(/[\p{Cc}\u2028\u2029]+/gu, ' ');
-    const visible = line.replace(/^[\s\p{Cf}]+/u, '');
-    return requiresCsvFormulaEscape(visible) || visible.startsWith('"') ? "'" + line : line;
-  });
-  // A pair of labels can otherwise look like the native object clipboard payload.
-  const plain = rows.join('\n');
-  const text = plain.startsWith(prefix) ? "'" + plain : plain;
-  if (text.length > lengthLimit) throw new Error('La sélection dépasse la taille disponible dans le presse-papiers.');
-  return text;
+  if (!canCopyPlainText(objects)) throw new Error('Sélectionnez des post-it, textes, formes, cartes, zones ou tableaux avec un texte.');
+  return readableSelectionText(objects);
 }
 
 function normalizeSelectionLinks(objects: BoardObject[]): BoardObject[] {
@@ -199,11 +216,12 @@ export function writeClipboardScene(data: DataTransfer, scene: ClipboardScene, o
     : textFormats.length || containsStickySketch(objects) ? { version: 2, objects, textFormats } : objects);
 }
 
-export function matchesClipboardScene(data: DataTransfer, encoded: string) {
-  const custom = data.getData(format);
+/** `code` est la sélection telle que le presse-papiers la porte ; un texte qui a la forme d’une sélection doit dire la même chose. */
+export function matchesClipboardScene(data: DataTransfer, encoded: string, code = data.getData(format) || data.getData('text/plain')) {
   const text = data.getData('text/plain');
+  const coded = text.startsWith(prefix) || text.startsWith(windowsPrefix);
   const matches = (raw: string) => (raw.startsWith(windowsPrefix) ? prefix + raw.slice(windowsPrefix.length) : raw) === encoded;
-  return Boolean(custom || text) && (!custom || matches(custom)) && (!text || matches(text));
+  return Boolean(code) && matches(code) && (!coded || matches(text));
 }
 
 function readSelectionPayload(encoded: string): unknown {

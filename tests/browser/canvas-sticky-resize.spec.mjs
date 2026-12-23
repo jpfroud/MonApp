@@ -62,8 +62,9 @@ test('sticky resize cursors match the grips and only a finished resize sets the 
     await expect(canvas).toHaveCSS('cursor', cursor);
   }
   await canvas.hover({ position: east });
+  // Maj garde les proportions : la poignée reste une poignée.
   await page.keyboard.down('Shift');
-  await expect(canvas).toHaveCSS('cursor', 'default');
+  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
   await page.keyboard.up('Shift');
   await expect(canvas).toHaveCSS('cursor', 'ew-resize');
   await page.keyboard.down('Space');

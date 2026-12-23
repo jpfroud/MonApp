@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { areaBoard, byName, canvas, gridOf, item, olderServer } from './area-board-support.mjs';
-import { chooseContextCommand, createBoardByApi, openAtStartView } from './support.mjs';
+import { chooseContextCommand, createBoardByApi, openAtStartView, withoutGuides } from './support.mjs';
+
+test.beforeEach(({ page }) => withoutGuides(page));
 
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -152,7 +154,10 @@ test.describe('sur un écran large', () => {
     expect(version(await clipboardEvent(page, 'copy'))).toBe(4);
     await board.expectContents(rows);
     // Mis en forme, un contenu coupé attend le presse-papiers du système avant de partir.
-    await page.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async text => { window.writtenClipboard = text; } }));
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: undefined });
+      Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async text => { window.writtenClipboard = text; } });
+    });
     await clipboardEvent(page, 'cut');
     await expect(page.getByText('Sélection coupée.', { exact: true })).toBeVisible();
     await board.expectContents([]);
