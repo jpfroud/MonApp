@@ -515,8 +515,8 @@ test('a visitor who may contribute never meets the guide', async ({ browser }) =
     try {
       await asPerson(visitor.context());
       await visitor.goto(`/visiteur#visiteur=${token}&contribution=1`);
-      await button(visitor, 'Ouvrir pour contribuer').click();
-      await expect(button(visitor, 'Post-it')).toBeEnabled();
+      await button(visitor, 'Entrer en visiteur').click();
+      await expect(button(visitor, 'Post-it (N)')).toBeEnabled();
       await expectNoGuide(visitor, { decided: false });
     } finally { await visitor.context().close(); }
   } finally {
