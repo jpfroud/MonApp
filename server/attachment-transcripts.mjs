@@ -70,7 +70,7 @@ function project(row) {
   return row?.cues != null ? { version: row.version, language: 'fr', cues: JSON.parse(row.cues) } : null;
 }
 
-export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoard, requireReplication, requireVideo, transaction }) {
+export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoard, requireReplication, requireVideo, requireOpenWriting, transaction }) {
   const get = db.prepare(`SELECT version, previous_version, writer_id, cues
     FROM board_attachment_transcripts WHERE board_id = ? AND attachment_id = ?`);
   const write = db.prepare(`INSERT INTO board_attachment_transcripts (board_id, attachment_id, version, previous_version, writer_id, cues)
@@ -100,6 +100,7 @@ export function createAttachmentTranscripts(db, { requireBoard, requireWriteBoar
           throw changed();
         }
         if (current?.cues === payload) return { transcript: project(current), changed: false };
+        requireOpenWriting(boardId);
         const version = randomUUID();
         write.run(boardId, id, version, expectedVersion, userId, payload);
         return { transcript: { version, language: 'fr', cues }, changed: true };

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { CloudOff, Copy, Trash2 } from 'lucide-react';
 import type { BoardPaper } from '../board-background';
-import { canvasInk, hasAutomaticInk, textStyle } from '../canvas-object-style';
+import { canvasInk, hasAutomaticInk, paperUnder, textStyle } from '../canvas-object-style';
 import type { BoardObject, Point } from '../model';
 import FontSizeControl, { steppedFontSize } from '../object-bar/FontSizeControl';
 import { WidthControl } from '../object-bar/LineControls';
@@ -216,7 +216,7 @@ function duplicate(mode: PrivateMode, note: PrivateNote) {
 }
 
 /** Notes de cette personne et contours des autres, posés dans le repère du tableau. */
-export default function PrivateNotes({ mode, surface, interactive, readOnly, drawing, paper }: {
+export default function PrivateNotes({ mode, surface, interactive, readOnly, drawing, paper, areas }: {
   mode: PrivateMode; surface: () => HTMLElement | null;
   /** Faux pendant qu’un autre outil est armé : les clics vont au tableau. */
   interactive: boolean; readOnly: boolean;
@@ -224,6 +224,8 @@ export default function PrivateNotes({ mode, surface, interactive, readOnly, dra
   drawing: PrivateDrawing;
   /** Encre des textes sans fond quand le tableau est sombre. */
   paper?: BoardPaper;
+  /** Zones peintes du tableau : un texte privé se lit sur celle qu’il recouvre. */
+  areas: readonly BoardObject[];
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const { selectedId, select } = mode;
@@ -251,7 +253,8 @@ export default function PrivateNotes({ mode, surface, interactive, readOnly, dra
   return <div ref={layer} className="private-notes" data-inert={!interactive || undefined}>
     {mode.outlines.map((outline, index) => <div key={index} className="private-outline" data-testid="private-outline" aria-hidden="true"
       style={{ left: outline.x, top: outline.y, width: outline.w, height: outline.h }}/>)}
-    {mode.notes.map(note => <Note key={note.id} note={note} mode={mode} saved={!mode.unsavedIds.has(note.id)} readOnly={readOnly} surface={surface} drawing={drawing} zoom={zoom} paper={paper}/>)}
+    {mode.notes.map(note => <Note key={note.id} note={note} mode={mode} saved={!mode.unsavedIds.has(note.id)} readOnly={readOnly} surface={surface} drawing={drawing} zoom={zoom}
+      paper={paper && paperUnder(asObject(note), areas, paper)}/>)}
   </div>;
 }
 

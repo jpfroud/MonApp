@@ -17,8 +17,8 @@ function drawnBox(indexed: () => Map<string, BoardObject>) {
 
 /** Relevé des zones du tableau. Une copie liée ne change jamais de zone. */
 export function boardAreaScene(objects: readonly BoardObject[], fixed?: (object: BoardObject) => boolean, carryGrids = false,
-  gridOthers = false, lockedContent = false, tableContent = false) {
-  return areaScene(objects, { fixed, carryGrids, gridOthers, lockedContent, tableContent, box: drawnBox(() => new Map(objects.map(item => [item.id, item]))) });
+  gridOthers = false, lockedContent = false, tableContent = false, lockedPicks = false) {
+  return areaScene(objects, { fixed, carryGrids, gridOthers, lockedContent, tableContent, lockedPicks, box: drawnBox(() => new Map(objects.map(item => [item.id, item]))) });
 }
 
 /** Zone de chaque objet quand plusieurs prennent ensemble une nouvelle place ou une nouvelle taille. */

@@ -216,7 +216,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.boardSettings && { boardSettings: store.boardSettings.read(client.boardId) }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, tableContents: true, planners: true, tableViews: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, turnBatches: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, planners: true, tableViews: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, turnBatches: true,
       stickyTagBatches: true,
       commentPlaces: true,
       stickyAppearanceBatches: true,

@@ -35,7 +35,7 @@ const isTextEntry = (target: EventTarget | null): target is HTMLElement => !hold
  * Guide de démarrage. Il s’ouvre seul une fois, sur le premier tableau modifiable d’une personne qui découvre
  * Canevif ; ensuite il ne revient que depuis l’Aide. Une étape se valide par le geste, observé sans l’intercepter.
  */
-export function useFirstSteps({ account, opening, revisited, board, request, ready, settled, busy, idle, panelOpen, compact, canNote, canIllustrate,
+export function useFirstSteps({ account, opening, revisited, board, request, ready, settled, timed, busy, idle, panelOpen, compact, canNote, canIllustrate,
   history, sharing, view, focusBoard, closePanel, notify }: {
   account: string;
   /** Le tableau tel que le serveur l’a donné, avant les gestes de cette visite. */
@@ -48,6 +48,8 @@ export function useFirstSteps({ account, opening, revisited, board, request, rea
   ready: boolean;
   /** Le contenu est arrivé et la connexion est établie : le guide peut s’ouvrir de lui-même. */
   settled: boolean;
+  /** Un minuteur est affiché : le groupe travaille, le guide ne s’ouvre pas de lui-même. */
+  timed: boolean;
   /** Une fenêtre, un volet ou un temps d’animation occupe l’écran : le guide attend. */
   busy: boolean;
   /** Échap n’a rien d’autre à refermer. */
@@ -109,7 +111,7 @@ export function useFirstSteps({ account, opening, revisited, board, request, rea
     }).catch(() => { /* Sans la liste des tableaux, le guide attend la prochaine ouverture. */ });
     return () => controller.abort();
   }, [account, deciding, opening, request, revisited]);
-  const mayOpen = due && ready && settled && !busy && !running;
+  const mayOpen = due && ready && settled && !timed && !busy && !running;
   useEffect(() => {
     if (!mayOpen) return;
     setDue(false);

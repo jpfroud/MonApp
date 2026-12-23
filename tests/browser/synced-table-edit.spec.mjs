@@ -219,6 +219,26 @@ test('permission to edit only the original leaves the destination panel in read-
   }
 });
 
+test('during a private round, a linked cell says why it waits and keeps what was typed', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const participant = await context.newPage();
+    const f = await fixture(page, participant, 'editor');
+    await f.edit.click();
+    await f.points.fill('5');
+    const started = await page.request.post(`${f.destinationPath}/private-workshop`, { data: { action: 'start', anonymous: true, allowOthersToClose: false } });
+    expect(started.status()).toBe(200);
+    const { round } = await started.json();
+    await f.save.click();
+    await expect(participant.getByText('Le mode privé est en cours : ce texte n’a pas été montré aux autres.', { exact: false })).toBeVisible();
+    await expect(f.points).toHaveValue('5');
+    expect((await f.snapshot(f.sourcePath)).objects[0].text).toBe(gridText());
+    expect((await page.request.post(`${f.destinationPath}/private-workshop`, { data: { action: 'close', roundId: round.id } })).status()).toBe(200);
+    await f.save.click();
+    await expect.poll(async () => (await f.snapshot(f.sourcePath)).objects[0].text).toBe(gridText('5'));
+  } finally { await context.close(); }
+});
+
 test('linked Kanban stages one guarded cell with drag and keyboard on the original row', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   let watcher;

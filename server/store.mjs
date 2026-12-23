@@ -178,7 +178,7 @@ import { createFacilitation } from './facilitation.mjs';
 import { omitEmptyLooks } from './drawing-looks.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
 import { bornPrivate } from './private-object-style.mjs';
-import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, tablePrivateWorkshop, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
+import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, preparedPrivateWorkshop, tablePrivateWorkshop, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
 import { createRoomChat, roomChatSchema } from './room-chat.mjs';
 import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
 import { createScimGroups, scimGroupsSchema } from './scim-groups-directory.mjs';
@@ -248,6 +248,8 @@ const richTextListRequired = () => new RequestError(409, 'rich_text_list_require
 const richTextLinkRequired = () => new RequestError(409, 'rich_text_link_required', 'Ouvrez une version de Canevif qui prend en charge les liens de sélection pour modifier ce texte.');
 const frameStageProtected = () => new RequestError(409, 'frame_stage_protected', 'Révélez ou effacez la préparation avant de modifier la géométrie ou de supprimer cette zone.');
 const frameLayoutChanged = () => new RequestError(409, 'frame_layout_changed', 'Un objet ou son rattachement a changé. Vérifiez la disposition avant de réessayer.');
+const heldOutsideAreas = () => new RequestError(409, 'object_locked',
+  'Un objet réservé aux animateurs ne se range pas dans une zone : son verrou tomberait. Une personne qui anime doit d’abord le déverrouiller.');
 const frameDropPrivateWorkshop = () => new RequestError(409, 'frame_drop_private_workshop', 'Quittez l’atelier privé pour modifier ce rattachement.');
 const stickyAppearanceWorkshop = () => new RequestError(409, 'sticky_appearance_private_workshop', 'Quittez l’atelier privé pour modifier l’apparence de ce post-it.');
 const stickyFillChanged = () => new RequestError(409, 'sticky_fill_changed', 'Le fond d’un post-it a changé. Vérifiez la sélection avant de réessayer.');
@@ -1639,11 +1641,20 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return row && !row.deleted ? JSON.parse(row.payload) : undefined;
   }
 
-  /** Un objet verrouillé ne change de zone que si celle qui le prend s’agrandit sur lui, ou si un bord de celle qui le tient recule, dans le même lot. */
-  function followsAreaResize(object, patch, batch, readObject) {
+  /**
+   * Un objet verrouillé ne change de zone que si celle qui le prend naît ou s’agrandit autour de lui, ou si celle qui le tient part ou recule,
+   * dans le même lot. Sa place ne change jamais ainsi.
+   */
+  function followsAreaResize(object, patch, batch, readObject, { created, deleted }) {
     if (Object.keys(patch).length !== 1 || !Object.hasOwn(patch, 'frameParentId')) return false;
     const left = object.frameParentId ? readObject(object.frameParentId) : undefined;
     if (left?.locked) return false;
+    const free = area => area?.type === 'frame' && !area.locked && !area.gridArea;
+    const box = rotatedShapeBounds(object);
+    const target = patch.frameParentId === null ? undefined : created.get(patch.frameParentId) ?? readObject(patch.frameParentId);
+    if (created.has(patch.frameParentId) || deleted.has(object.frameParentId) && free(left)) {
+      return patch.frameParentId === null || !deleted.has(patch.frameParentId) && free(target) && holds(target, box);
+    }
     const resized = id => {
       const change = id && batch.get(id)?.patch;
       const area = change && readObject(id);
@@ -1651,10 +1662,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const next = { ...area, ...change };
       return next.w === area.w && next.h === area.h ? undefined : next;
     };
-    const holds = (area, box) => area.x <= box.x && area.y <= box.y && area.x + area.w >= box.x + box.w && area.y + area.h >= box.y + box.h;
     const [from, to] = [resized(object.frameParentId), resized(patch.frameParentId)];
     // Annulé, un agrandissement rend aussi l’objet que la zone recouvrait déjà sans le tenir.
-    return Boolean(to && holds(to, rotatedShapeBounds(object)) || from && !holds(from, left));
+    return Boolean(to && holds(to, box) || from && !holds(from, left));
+  }
+  function holds(area, box) {
+    return area.x <= box.x && area.y <= box.y && area.x + area.w >= box.x + box.w && area.y + area.h >= box.y + box.h;
   }
 
   function checkFrameBatch(board, operations, stickyFormat, areaBatch, followers) {
@@ -1668,6 +1681,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const updates = operations.filter(operation => operation.kind === 'update');
     const batch = new Map(updates.map(operation => [operation.objectId, operation]));
     if (batch.size !== updates.length) throw invalid('Un déplacement de zone exige des objets distincts.');
+    const areas = { created: new Map(operations.flatMap(({ kind, object }) => kind === 'create' ? [[object.id, object]] : [])),
+      deleted: new Set(operations.flatMap(({ kind, objectId }) => kind === 'delete' ? [objectId] : [])) };
     for (const operation of updates) {
       const current = statement.objectById.get(boardId, operation.objectId);
       if (!current || current.deleted) throw stickyFormat ? objectReplaced() : missingObject();
@@ -1699,8 +1714,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       checkFrameLayout(object, operation.expectedFrameLayout);
       if (followers && object.locked) {
         // Une zone verrouillée ne bouge qu’avec celle qui la contient : l’écriture refuse tout objet que ce lot n’emporte pas.
-        const read = id => JSON.parse(statement.objectById.get(boardId, id)?.payload ?? 'null');
-        if (followsAreaResize(object, operation.patch, batch, read) || followsTable(object, operation.patch, batch, read)) followers.add(object.id);
+        const read = id => {
+          const row = statement.objectById.get(boardId, id);
+          return row && !row.deleted ? JSON.parse(row.payload) : null;
+        };
+        // Un verrou d’animation n’existe pas dans une zone : y ranger l’objet le ferait tomber.
+        if (operation.patch.frameParentId != null && facilitatorLocks.isHeld(boardId, object.id)) throw heldOutsideAreas();
+        if (followsAreaResize(object, operation.patch, batch, read, areas) || followsTable(object, operation.patch, batch, read)) followers.add(object.id);
       } else if (object.type === 'frame') {
         frameHierarchy.validateTranslation(boardId, object, operation.patch, batch, { membersMayLeave: Boolean(areaBatch), followers });
       }
@@ -3220,6 +3240,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const frameStages = createFrameStages(db, {
     requireBoard, requireWriteBoard, requireOrganizationSso, transaction,
     readBoardObject: (boardId, frameId) => statement.objectById.get(boardId, frameId),
+    requireOpenWriting(boardId) { if (!writingVisibility.open(boardId)) throw preparedPrivateWorkshop(); },
     publish: (board, userId, objects) => publishNotes(board, objects.map(object => ({ userId, object })), false, revisionTime()),
   });
   const cardAssignees = createCardAssignees(db);
@@ -5334,6 +5355,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireOpenRound: boardId => { if (privateWorkshop.isActive(boardId)) throw filePrivateWorkshop(); } });
   const attachmentTranscripts = createAttachmentTranscripts(db, {
     ...attachmentAccess, requireVideo: boardAttachments.requireVideo,
+    requireOpenWriting(boardId) { if (!writingVisibility.open(boardId)) throw textPrivateWorkshop(); },
   });
   const documentSuggestions = createDocumentSuggestions(db, {
     // Une suggestion se lit aussitôt chez les autres, avec le nom de son auteur.
@@ -6109,7 +6131,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       present += 1;
       if (object.type === 'frame' && !table || whole && (object.type === 'table' || inGrid(boardId, object))) areas += 1;
       else if (table ? object.type === 'frame' || inGrid(boardId, object) : !whole) throw invalid('Une action de zone ne peut supprimer que des zones.');
-      if ((whole || table) && object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+      if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
     }
     if (whole && present && !areas) throw invalid('Une action de zone doit supprimer une zone, un tableau ou un post-it d’une grille.');
     return movedGridAreas(boardId, operations);
@@ -7588,6 +7610,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (receipt.digest !== digest) throw conflict();
             return { table, revision: receipt.revision, ssoLease };
           }
+          // La manche est celle du tableau qui montre la copie : l’origine, elle, contrôle la sienne à l’écriture.
+          if (!writingVisibility.open(boardId)) throw textPrivateWorkshop();
 
           if (table.text !== expectedText) throw textChanged();
           if (!sameTableFieldState(table.columnFields, expectedTableFields)) throw tableFieldsChanged();

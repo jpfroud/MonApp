@@ -93,9 +93,29 @@
 
 **« Taille du texte ».** Le champ n’annonce plus `aria-expanded`, refusé par axe sur un champ numérique ; il garde le lien vers sa liste. Essai : `label-quick-size`.
 
+**Résultat (quatrième tranche, point 2 et reste du lot 38).**
+
+- **Tableau.** Le verrouiller verrouille aussi les objets rangés dans ses cellules, le déverrouiller les rend, en une annulation.
+- **Sélection mêlée.** Déplacer, mettre en forme et supprimer agissent sur les objets libres ; la page dit ce qui est resté et propose « Déverrouiller ». Si tout est verrouillé, l’action est refusée et la page le dit.
+- **Sélection verrouillée, au clic droit.** Déverrouiller, ranger dans une nouvelle zone (drapeau `areaLockedPicks`), dupliquer, et « Supprimer malgré le verrou ». L’objet rangé garde sa place et son verrou.
+- **Verrou réservé aux animateurs.** Le serveur refuse toute action d’un membre, seule ou en lot, et tout rangement dans une zone ; il ne lève jamais ce verrou de lui-même. La page montre sa raison, et non plus « Une modification n’a pas pu être enregistrée ».
+- Essais : `locked-objects.spec.mjs`, `area-batch.test.mjs`, `facilitator-lock.test.mjs`.
+
+**Décisions prises en autonomie (quatrième tranche).**
+- Décision du pilotage : un objet au verrou réservé ne se range pas dans une zone ; le rangement est refusé en une phrase, le verrou n’est jamais abaissé. Vaut aussi pour une personne qui anime : ce verrou n’existe pas dans une zone, elle le lève d’abord. Une zone qu’on agrandit le laisse dehors et le dit.
+- Pas de commande qui déverrouille, agit et reverrouille, contrairement à la première piste : un membre peut déjà lever un verrou de membre, et le verrou réservé reste refusé partout. Moins de code à protéger.
+- Le contenu d’un tableau prend le niveau « tout membre ». Déverrouiller le tableau libère aussi un objet verrouillé seul auparavant ; l’annulation rend l’état exact. Un objet au verrou réservé garde le sien et la page le dit.
+- La référence ne dit rien d’une sélection mêlée : agir sur le reste et le dire, comme la suppression le faisait déjà.
+
+**Limites (quatrième tranche).** Une personne qui anime déverrouille avant de déplacer ou de mettre en forme. Pas d’alignement sur une sélection mêlée. « Supprimer malgré le verrou » ne vaut pas pour une zone, un groupe, une grille, une carte mentale, une fiche, un texte mis en forme, une copie liée ni un tableau qui porte des objets : déverrouiller d’abord. « Ajouter au plan » ne se propose que pour un objet verrouillé à la fois.
+
+**Relectures des verrous et de l’encre (23 décembre).**
+
+- Verrous (`enterprise-security-reviewer`, tout le lot) : aucun point bloquant ni important ; aucun chemin trouvé pour lever ou contourner un verrou réservé. Corrigé : une zone verrouillée ne se supprime plus par le lot qui en sort le contenu ; message exact quand un objet verrouillé reste hors d’une zone agrandie.
+- Notés, non corrigés : un lot forgé qui change le texte d’un tableau peut placer ailleurs un objet au verrou de membre posé dessus (`server/table-followers.mjs`) ; ce verrou reste une protection contre les gestes maladroits, puisque tout éditeur peut le lever ; une réaction ajoutée entre la confirmation d’un changement de type et son envoi disparaît avec les autres. Sans essai propre : conversion d’un objet au verrou réservé, visiteur face à ce verrou.
+- Encre (`enterprise-reviewer`) : un point bloquant, corrigé. Un texte exporté sans la zone sombre qui le porte sortait en blanc sur blanc ; l’export ne compte plus que les zones dessinées (SVG, PNG, PDF). Corrigés aussi : titre écrit au-dessus d’une zone, texte privé sur une zone sombre, recherche par couleur, couleur choisie rendue par l’annulation.
+- Coût mesuré du calcul : 5 à 24 ms par image pour 5 000 objets, avec 50 à 500 zones, si tous se voient. Les vignettes d’accueil gardent des traits foncés pour un texte posé sur une zone sombre.
+
 **Reprise.** Dans cet ordre :
-- **Point 2** : commande du serveur non commencée. Piste retenue après lecture : une commande du canal en direct, avec son drapeau, qui compose des écritures existantes dans une transaction. Elle écrit `locked: false` sur chaque objet (et retire la ligne de `board_facilitator_locks`, que ses déclencheurs protègent), appelle `writeOperationBatch` avec l’action et tous ses contrôles, puis reverrouille ce qui reste au même niveau. Ainsi aucun des contrôles `object_locked` n’est contourné. La commande porte l’état lu de chaque verrou (génération et jeton, voir `facilitatorLocks.state`) : si une personne déverrouille entre-temps, tout est refusé. Actions permises, vérifiées par le serveur et non par le menu : déverrouiller, ranger dans une zone, ajouter au plan, supprimer pour un membre ; déplacer, dupliquer et mettre en forme pour l’animateur seulement ; un verrou réservé reste à l’animateur. L’annulation passe par la même commande : un objet supprimé puis rendu reprend son niveau. À trancher : un verrou réservé n’est pas admis dans une zone (`isFacilitatorLockTarget`) ; refuser ce rangement plutôt que d’abaisser le verrou sans le dire. Refuser pendant une manche privée et un atelier. Côté page : clic droit (`src/App.tsx`, autour de `toggleSelectedLock` et `removeSelected`), qui écarte aujourd’hui les objets verrouillés.
-- **Reste du lot 38** (demande du pilotage) : verrouiller un tableau verrouille aussi les objets rangés dans ses cellules, le déverrouiller les rend. Même transaction et même relecture de sécurité que le point 2 ; objets des cellules : `src/table-cell-objects.ts`.
-- **Essais du point 2** : un refus du serveur par action, pour membre, animateur, lecteur et visiteur ; déverrouillage pendant l’action. Puis `enterprise-security-reviewer` sur **tous** les verrous du lot : la première tranche corrigée n’a jamais été relue. Prévenir la session du lot 32.
 - **Point 7, surlignage** : non commencé. Accord de la session parente : les plages surlignées vont dans une ligne masquée de `board_objects`, comme `:tags` (marquée supprimée, qu’une purge doit épargner), réunies au format à la lecture, avec un drapeau ; aucun changement du schéma SQLite. Raison : la version précédente valide strictement `board_rich_text.format` (`normalizeRuns`), et un champ de plus dans `runStyleKeys` y rendrait le texte non modifiable. L’encre d’un passage surligné suit `inkOnFill`. Essayer le retour vers `21e63d8` et `e45dd7c`, et tous les exports.
 - **Fin du lot** : relecture par `enterprise-reviewer`, y compris les corrections de l’encre, écrans à 1440 et 390 px, T53.

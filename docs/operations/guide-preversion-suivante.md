@@ -250,6 +250,7 @@ Il n’est pas utile de les signaler. Ceux qui portent une étoile ont été rej
 
 **Une commande surprend**
 
+- **Mode privé, trois endroits qui restent visibles des autres** : le texte écrit dans une grille liée à un autre tableau, les sous-titres d’une vidéo, et une zone préparée que l’on révèle. *En attendant* : ne pas s’en servir pendant la manche, et ne traiter aucun sujet sensible en mode privé. Correction prévue dans la préversion suivante.
 - **Mode privé lancé pendant qu’une personne écrit** : son texte passe dans un objet privé. Dans un mode privé sans auteurs, il est posé ailleurs, et la vue le suit : sa place aurait dit qui l’a écrit. C’est voulu. Raccourcir un texte commun ou trier un tableau de cellules est refusé jusqu’à la fin de la manche.
 - **Tableau créé depuis une version enregistrée** : il naît hors du salon. Le déplacer ensuite.
 - **Planificateur** : une note verrouillée empêche ses voisines de quitter leur colonne. Renommer une étiquette ne renomme pas la colonne.

@@ -125,7 +125,7 @@ function stageChanged() {
   return new RequestError(409, 'frame_stage_changed', 'La préparation a changé. Relisez les notes avant de continuer.');
 }
 
-export function createFrameStages(db, { transaction, requireBoard, requireWriteBoard, requireOrganizationSso, readBoardObject, publish }) {
+export function createFrameStages(db, { transaction, requireBoard, requireWriteBoard, requireOrganizationSso, readBoardObject, requireOpenWriting, publish }) {
   const read = db.prepare('SELECT frame_revision, version, notes, note_count FROM board_frame_stages WHERE board_id = ? AND frame_id = ?');
   const write = db.prepare(`INSERT INTO board_frame_stages (board_id, frame_id, frame_revision, version, notes, note_count)
     VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(board_id, frame_id) DO UPDATE SET frame_revision = excluded.frame_revision,
@@ -222,6 +222,7 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
           }
           return { receipt: receiptOf(previous), commits: [] };
         }
+        requireOpenWriting(boardId);
         const stage = currentStage(boardId, frameId, frameRevision);
         if (stage?.version !== input.expectedVersion) throw stageChanged();
         if (!stage.note_count) throw new RequestError(409, 'frame_stage_empty', 'Ajoutez des notes avant de révéler la zone.');

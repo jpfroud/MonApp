@@ -61,6 +61,7 @@ import { facilitatorLockBatchInput } from './facilitator-lock-batches.mjs';
 import { stickyLockBatchInput } from './sticky-lock-batch.mjs';
 import { stickyUnlockAllInput } from './sticky-unlock-all.mjs';
 import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from './frame-stages.mjs';
+import { iconPathsAnswer } from './icons/http.mjs';
 import { createLive, presenceColor, publicOperation } from './live.mjs';
 import { commentMentions, notificationQuery } from './notifications.mjs';
 import { noteClusterBodyLimit, noteClusterInput } from './note-clusters.mjs';
@@ -715,6 +716,13 @@ export function createMonAppServer({
       return response.end();
     }
     if (!ingress.allowsOrigin(request)) throw new RequestError(403, 'invalid_origin', 'Origine de requête refusée.');
+
+    if (path === '/api/icons') {
+      const answer = method === 'GET' && iconPathsAnswer(url);
+      if (!answer) return failNotFound();
+      response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(answer.body), 'Cache-Control': answer.cache });
+      return response.end(answer.body);
+    }
 
     if (path.startsWith('/api/v1/')) {
       const route = /^\/api\/v1\/boards(?:\/([^/]+)(?:\/(?:(items)(?:\/([^/]+))?|(changes)))?)?$/u.exec(path);
