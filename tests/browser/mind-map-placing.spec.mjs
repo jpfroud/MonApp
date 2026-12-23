@@ -62,6 +62,23 @@ test('Échap, le même bouton ou un autre outil abandonnent la pose sans rien cr
   expect(await objects()).toEqual([]);
 });
 
+test('Espace déplace la vue pendant que le nœud attend, sans rien poser', async ({ page }) => {
+  const { objects, at } = await open(page);
+  await tool(page).click();
+  await page.mouse.move(...at(-100, 60), { steps: 3 });
+  await expect(preview(page)).toBeVisible();
+  await page.keyboard.down('Space');
+  await page.mouse.down();
+  await page.mouse.move(...at(20, 60), { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up('Space');
+  await expect(tool(page)).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.click(...at(0, 60));
+  await expect(editor(page)).toBeFocused();
+  // La vue a glissé de 120 px : le nœud est sous le pointeur, donc à −120 dans le tableau.
+  await expect.poll(async () => (await objects()).map(({ x, w }) => Math.round(x + w / 2))).toEqual([-120]);
+});
+
 test('au clavier et au téléphone, le nœud se pose au milieu, déjà en saisie', async ({ page }) => {
   const { objects } = await open(page);
   await tool(page).press('Enter');

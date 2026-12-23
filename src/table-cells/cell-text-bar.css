@@ -12,10 +12,12 @@
   color: #25243a;
   font-size: 13px;
   pointer-events: auto;
-  transform: translate(calc(var(--back, 0px) / var(--table-zoom, 1)), calc(-100% - 6 * var(--px))) scale(calc(1 / var(--table-zoom, 1)));
+  transform: translate(calc(var(--move-x, 0px) + var(--back, 0px) / var(--table-zoom, 1)), calc(var(--move-y, 0px) - 100% - 6 * var(--px))) scale(calc(1 / var(--table-zoom, 1)));
   transform-origin: 0 100%;
 }
-.cell-text-bar[data-below] { transform: translate(calc(var(--back, 0px) / var(--table-zoom, 1)), calc(6 * var(--px))) scale(calc(1 / var(--table-zoom, 1))); transform-origin: 0 0; }
+.cell-text-bar[data-below] { transform: translate(calc(var(--move-x, 0px) + var(--back, 0px) / var(--table-zoom, 1)), calc(var(--move-y, 0px) + 6 * var(--px))) scale(calc(1 / var(--table-zoom, 1))); transform-origin: 0 0; }
+.cell-text-bar[data-stuck-rows] { --move-y: var(--stuck-y, 0px); }
+.cell-text-bar[data-stuck-columns] { --move-x: var(--stuck-x, 0px); }
 .cell-text-bar button { display: grid; min-width: 32px; height: 32px; padding: 0 7px; place-items: center; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; }
 .cell-text-bar button:hover { background: #eef1f6; }
 .cell-text-bar button[aria-pressed="true"] { background: #e9effd; color: #2349b8; }
