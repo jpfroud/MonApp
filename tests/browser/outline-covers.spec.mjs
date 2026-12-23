@@ -197,7 +197,7 @@ test('a refused curtain replaces the last message of the plan', async ({ browser
     const elsewhere = plan.getByText('Masquée ici. Un jeton ou une version publiée plus tôt la montre encore.', { exact: true });
     await expect(elsewhere).toHaveCount(0);
     expect((await page.request.post(`${board.path}/read-grants`, { headers: board.headers, data: { label: 'Export du soir', lifetime: '1h' } })).status()).toBe(201);
-    const list = plan.getByRole('list', { name: 'Repères du plan de présentation', exact: true });
+    const list = plan.getByRole('list', { name: 'Étapes du plan de présentation', exact: true });
     const top = (await list.boundingBox()).y;
     await button(plan, 'Masquer Question libre').click();
     await expect(elsewhere).toBeVisible();

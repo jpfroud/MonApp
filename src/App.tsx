@@ -196,7 +196,7 @@ import PrototypeLinkControl, { prototypeLinkDefinition, type PrototypeLinkDefini
 import Presentation from './Presentation';
 import Celebration from './Celebration';
 import Snow from './snow/Snow';
-import { stepLabel } from './outline/step-label';
+import { sourceLabel, stepLabel } from './outline/step-label';
 import StepInstruction from './presentation/StepInstruction';
 import PresenterNotes, { type PresenterNoteDrafts } from './PresenterNotes';
 import type { RoomChatDraft } from './RoomChatPanel';
@@ -9122,7 +9122,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       || !contentReady || status !== 'live') return;
     const link = linkedObject;
     const scope = activeOutlineScope;
-    const unavailable = 'Ce repère n’est plus disponible dans le plan de présentation.';
+    const unavailable = 'Cette étape n’est plus disponible dans le plan de présentation.';
     if (!scope || remoteOutline || dialog || !sync.ready || !checkOrganizationProof.current()) {
       consumedStep.current = link;
       if (!dialog) setNotice(unavailable);
@@ -9164,7 +9164,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }, () => {
       if (current()) {
         consumedStep.current = link;
-        setNotice('Impossible d’ouvrir ce repère. Rouvrez le lien pour réessayer.');
+        setNotice('Impossible d’ouvrir cette étape. Rouvrez le lien pour réessayer.');
       }
     }).finally(stopListening);
     return () => controller.abort();
@@ -9253,8 +9253,32 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders);
       if (current()) {
         setOutlineRefresh(value => value + 1);
-        setNotice(action === 'add' ? 'Repère ajouté au plan de présentation.' : 'Repère retiré du plan de présentation.');
+        setNotice(action === 'add' ? 'Étape ajoutée au plan de présentation.' : 'Étape retirée du plan de présentation.');
       }
+    });
+  }
+
+  /** Ajoute plusieurs zones d’affilée : chaque écriture part de la version rendue par la précédente. */
+  function addOutlineSteps(ids: readonly string[]) {
+    const draftScope = sync.draftScope;
+    if (!canEditOutline || !draftScope) return;
+    setOutlineOrderStatus('');
+    void runPresentationOutlineAction(true, async (signal, current) => {
+      let { outline } = await readPresentationOutline(signal);
+      let added = 0;
+      try {
+        for (const id of ids) {
+          const note = presentationOutlineSource(id);
+          if (!current() || !replication.current.allowed || sync.draftScope !== draftScope || !sync.ready || !sync.writeAllowed) return;
+          if (!note || sync.pendingByObject.has(id) || outline.steps.some(step => step.id === id)) continue;
+          const changed = await request<{ outline: PresentationOutlineState }>(presentationOutlinePath, 'PATCH',
+            { action: 'add', objectId: id, observedRevision: sync.revision, expectedVersion: outline.version, draftScope, kind: note.type },
+            AbortSignal.any([signal, AbortSignal.timeout(8000)]), outlineHeaders);
+          outline = changed.outline;
+          added++;
+        }
+      } finally { if (added && current()) setOutlineRefresh(value => value + 1); }
+      if (current()) setOutlineOrderStatus(added ? added === 1 ? 'Étape ajoutée au plan.' : `${added} étapes ajoutées au plan.` : 'Le plan contient déjà ces zones.');
     });
   }
 
@@ -9269,6 +9293,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
       if (readableElsewhere) setOutlineOrderStatus(readableElsewhereNotice);
     }, error => setOutlineOrderStatus(errorText(error)));
+  }
+
+  /** Ajout de la sélection au plan, comme au clic droit : un objet, un croquis, ou une zone autour de plusieurs objets. */
+  function selectionAsStep() {
+    const chosen = selectedIds.flatMap(id => sync.objects.get(id) ?? []);
+    if (!canEditOutline || !chosen.length || chosen.length !== selectedIds.length) return undefined;
+    const id = (sync.presentationOutlineSketches && selectedSketch(chosen, sync.objects)?.[0].id) || (chosen.length === 1 ? chosen[0].id : undefined);
+    if (id) {
+      const sketch = selectedSketch(chosen, sync.objects);
+      return !presentationOutlineSource(id) || (sketch ?? chosen).some(item => outlineRows?.has(item.id)) ? undefined : () => addToOutline(id);
+    }
+    const scope = outlineAreaAvailable;
+    return areaRoots && scope ? () => openSettledCluster('area', undefined, scope) : undefined;
   }
 
   function movePresentationOutlineStep(id: string, anchorId: string, side: 'before' | 'after') {
@@ -9289,8 +9326,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (current()) {
         setPresentationOutline(previous => previous?.version === expectedVersion ? outline : previous);
         setOutlineRefresh(value => value + 1);
-        const status = outline.version === expectedVersion ? 'Le repère est déjà à cette place.'
-          : side === 'before' ? 'Repère monté dans le Plan.' : 'Repère descendu dans le Plan.';
+        const status = outline.version === expectedVersion ? 'L’étape est déjà à cette place.'
+          : side === 'before' ? 'Étape montée dans le plan.' : 'Étape descendue dans le plan.';
         setOutlineOrderStatus(status);
       }
     }, error => setOutlineOrderStatus(errorText(error)));
@@ -9327,7 +9364,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { outline } = await readPresentationOutline(signal);
     signal.throwIfAborted();
     const step = outline.steps.find(step => step.id === target.id && step.generation === target.generation);
-    if (!scope || scope !== outlineScope.current || !outline.titlesSupported || !step) throw new Error('Ce repère ne figure plus dans le Plan.');
+    if (!scope || scope !== outlineScope.current || !outline.titlesSupported || !step) throw new Error('Cette étape ne figure plus dans le plan.');
     return { title: step.title ?? null, titleVersion: step.titleVersion ?? null, outlineVersion: outline.version };
   }
 
@@ -9385,7 +9422,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : note.type === 'text' ? 'shared-presentation-outline-paragraph-focus' : 'shared-presentation-outline-focus';
       if (sendSharedPresentation({ type, id: sharedPresentation.id,
         step: sharedPresentation.step, objectId: id, generation })) setDialog(null);
-      else setNotice('Reconnectez le tableau pour présenter ce repère.');
+      else setNotice('Reconnectez le tableau pour présenter cette étape.');
       return;
     }
     const observed = outlineInvalidation.current;
@@ -9394,14 +9431,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const { outline } = await readPresentationOutline(signal);
       if (!current() || localNavigationAt.current !== navigationAt) return;
       if (observed !== outlineInvalidation.current) {
-        setOutlineOrderStatus('Le plan a changé. Choisissez à nouveau un repère.');
+        setOutlineOrderStatus('Le plan a changé. Choisissez de nouveau une étape.');
         return;
       }
       const refreshed = outlineSources(outline, outlineGenerations.current, outlineFrames, presentationOutlineSource).get(id);
       if (refreshed?.note !== note || refreshed.generation !== generation
         || sync.pendingByObject.has(id) || (refreshed.parentId && outline.version !== scopedOutline?.version)) {
         setPresentationOutline(outline);
-        setNotice('Le repère a changé. Vérifiez le plan de présentation.');
+        setNotice('L’étape a changé. Vérifiez le plan de présentation.');
         return;
       }
       if (!desktopOutlineOpen) {
@@ -19467,6 +19504,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     : [[id, (sketchStrokes(note, sync.objects) ?? [note]).filter(stroke => canEditOutline || !coveredSteps.hidden.has(stroke.id))] as const]));
   const shownSketch = outlineDrawings && selectedSketch(selectedIds.flatMap(id => sync.objects.get(id) ?? []), sync.objects);
   const shownSketchStep = shownSketch?.find(stroke => outlineRows?.has(stroke.id))?.id;
+  const outlineAdditions = canEditOutline && scopedOutline && outlineRows && outlineFrames ? {
+    selection: selectionAsStep(),
+    zones: slideFrames.filter(({ id }) => !outlineRows.has(id) && presentationOutlineSource(id)).map(frame => ({ id: frame.id, label: sourceLabel(frame) })),
+    add: addOutlineSteps,
+  } : undefined;
   const presentationOutlineContent = outlineOpen && <PresentationOutline key={activeOutlineScope}
     panel={desktopOutlineOpen ? { closeButton: presentationOutlineClose } : undefined} currentId={planPresentation ? activeShared?.frameId ?? presentedId : selected?.id ?? shownSketchStep ?? (coveredStepShown && coveredSteps.hidden.has(coveredStepShown) ? coveredStepShown : undefined)}
     areaObjects={outlineFrames ? mindMapView.objects.filter(object => object.frameParentId && object.opacity !== 0 && !linkedCopyIds.has(object.id)
@@ -19488,7 +19530,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     covers={outlineCovers && { hidden: coveredIds, content: coveredSteps.hidden, toggle: canEditOutline ? coverOutlineStep : undefined }}
     onPresent={!remoteOutline && !presentationOpen ? () => void startPresentation() : undefined}
     error={outlineError || undefined} onOpen={focusPresentationOutlineSource} onRemove={id => changePresentationOutline('remove', id)}
-    onRetry={() => setOutlineRefresh(value => value + 1)}/>;
+    onRetry={() => setOutlineRefresh(value => value + 1)} additions={outlineAdditions}/>;
 
   const canFollowParticipant = contentReady && !accessLost && !loggingOut && !renewingSession && !navigationFrame
     && !activeDiagram.current && status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;

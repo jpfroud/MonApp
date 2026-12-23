@@ -2835,10 +2835,10 @@ export function createMonAppServer({
           return json(response, 200, answer);
         }
         const paragraphHeaders = request.headersDistinct['x-monapp-outline-paragraphs'];
-        if (paragraphHeaders && (paragraphHeaders.length !== 1 || paragraphHeaders[0] !== '1')) throw invalid('Format de repère invalide.');
+        if (paragraphHeaders && (paragraphHeaders.length !== 1 || paragraphHeaders[0] !== '1')) throw invalid('Format d’étape invalide.');
         const frameHeaders = request.headersDistinct['x-monapp-outline-frames'];
         if (frameHeaders && (!paragraphHeaders || frameHeaders.length !== 1 || frameHeaders[0] !== '1')) {
-          throw invalid('Les repères de zone exigent la prise en charge des paragraphes.');
+          throw invalid('Les étapes de zone exigent la prise en charge des paragraphes.');
         }
         const nestingHeaders = request.headersDistinct['x-monapp-outline-nesting'];
         if (nestingHeaders && (!frameHeaders || nestingHeaders.length !== 1 || nestingHeaders[0] !== '1')) {
@@ -2846,7 +2846,7 @@ export function createMonAppServer({
         }
         const objectHeaders = request.headersDistinct['x-monapp-outline-objects'];
         if (objectHeaders && (!frameHeaders || objectHeaders.length !== 1 || objectHeaders[0] !== '1')) {
-          throw invalid('Les repères d’objet exigent la prise en charge des zones.');
+          throw invalid('Les étapes d’objet exigent la prise en charge des zones.');
         }
         const kinds = { paragraphs: Boolean(paragraphHeaders), frames: Boolean(frameHeaders), nesting: Boolean(nestingHeaders), objects: Boolean(objectHeaders) };
         if (itemId === 'instructions') {
