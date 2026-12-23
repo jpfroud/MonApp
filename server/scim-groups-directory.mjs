@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { createAuditReserves } from './audit-reserves.mjs';
 import { scimGroupMemberLimit as memberLimit } from './scim-groups-protocol.mjs';
 import { ScimError } from './scim-protocol.mjs';
 
@@ -37,7 +38,7 @@ export const scimGroupsSchema = `
 
 const groupLimit = 2000;
 const catalogPageLimit = 100;
-const auditRetention = 10_000;
+
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu;
 const invalidValue = message => new ScimError(400, 'invalidValue', message);
 const missing = () => new ScimError(404, undefined, 'Groupe d’annuaire introuvable.');
@@ -104,10 +105,11 @@ export function createScimGroups(db, {
     addMember: 'INSERT INTO scim_group_members (directory_id, group_id, user_id) VALUES (?, ?, ?)',
     removeMember: 'DELETE FROM scim_group_members WHERE directory_id = ? AND group_id = ? AND user_id = ?',
     audit: 'INSERT INTO scim_group_audit (directory_id, group_id, type, created_at) VALUES (?, ?, ?, ?)',
-    trimAudit: `DELETE FROM scim_group_audit WHERE directory_id = ? AND ordinal < (
-      SELECT ordinal FROM scim_group_audit WHERE directory_id = ? ORDER BY ordinal DESC LIMIT 1 OFFSET ?
-    )`,
+
   }).map(([name, sql]) => [name, db.prepare(sql)]));
+
+  // Une synchronisation répétée modifie les groupes sans fin : elle ne chasse ni leur création ni leur suppression.
+  const auditReserves = createAuditReserves(db, { table: 'scim_group_audit', scope: 'directory_id', reserves: [['scim.group.created', 'scim.group.deleted']] });
 
   function hasScope(scope) {
     const row = statement.directory.get(scope.id);
@@ -130,7 +132,7 @@ export function createScimGroups(db, {
 
   function record(directory, id, type, time) {
     statement.audit.run(directory, id, type, time);
-    statement.trimAudit.run(directory, directory, auditRetention - 1);
+    auditReserves.trim(directory, type);
   }
 
   function requireMembers(directory, ids) {

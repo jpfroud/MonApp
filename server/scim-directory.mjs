@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { createAuditReserves } from './audit-reserves.mjs';
 import { ScimError } from './scim-protocol.mjs';
 
 export const scimDirectorySchema = `
@@ -34,7 +35,7 @@ export const scimDirectorySchema = `
   CREATE INDEX IF NOT EXISTS scim_directory_audit_by_directory ON scim_directory_audit(directory_id, ordinal DESC);
 `;
 
-const auditRetention = 10_000;
+
 const missingUser = () => new ScimError(404, undefined, 'Utilisateur d’annuaire introuvable.');
 const missingOrganization = () => new ScimError(404, undefined, 'Organisation d’annuaire introuvable.');
 const duplicateIdentity = () => new ScimError(409, 'uniqueness', 'Un identifiant de cet utilisateur est déjà utilisé.');
@@ -82,11 +83,11 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
       SELECT m.board_id, m.user_id, lower(hex(randomblob(16))) FROM board_members m JOIN boards b ON b.id = m.board_id
       WHERE m.user_id = ? AND m.role IN ('owner', 'editor') AND b.archived = 0`,
     audit: 'INSERT INTO scim_directory_audit (directory_id, subject_user_id, type, created_at) VALUES (?, ?, ?, ?)',
-    trimAudit: `DELETE FROM scim_directory_audit WHERE directory_id = ? AND ordinal < (
-      SELECT ordinal FROM scim_directory_audit WHERE directory_id = ? ORDER BY ordinal DESC LIMIT 1 OFFSET ?
-    )`,
+
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
+  // Importer ou renommer des milliers de comptes ne chasse aucune suspension.
+  const auditReserves = createAuditReserves(db, { table: 'scim_directory_audit', scope: 'directory_id', reserves: [['scim.user.suspended', 'scim.user.reactivated']] });
   const scope = ({ id, organizationId, oidcIssuer }) => ({ directoryId: id, organizationId, issuer: oidcIssuer });
 
   function user(directory, id) {
@@ -97,7 +98,7 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
 
   function record(directoryId, userId, type, time) {
     statement.audit.run(directoryId, userId, type, time);
-    statement.trimAudit.run(directoryId, directoryId, auditRetention - 1);
+    auditReserves.trim(directoryId, type);
   }
 
   function ensure(directory) {
