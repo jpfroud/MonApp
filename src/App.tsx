@@ -341,6 +341,7 @@ import { imageSizes, type ExportChoice, type ExportContent, type ImageFill, type
 import { laidOverText, linkedCopiesText, objectsLaidOver, objectsOutsideBranches, objectsOutsidePages, outsidePagesText } from './export-coverage';
 import { connectionEndpoints, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { connectorCells, followedCells } from './connector-cells';
+import { automaticRoute } from './shape-connector';
 import { rankChange, relinkedStep, type RankChange } from './connector-history';
 import { lineEndPatch, type LineEdge } from './line-end';
 import { sideMiddle } from './connector-route';
@@ -18919,6 +18920,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const turnable = selection.every(object => !inGridArea(object) && !linkedCopyIds.has(object.id)) ? turnableObjects(selection) : undefined;
       if (turnable) organization.push(menuItem('Position', turnLabel(turnable), 'redo', () => setTurning(turnable)));
     }
+    if (single?.handRoute && single === toolbarConnection && connectionFormatting) organization.push(menuItem('Position', 'Tracé automatique', 'connector', () => { connectionFormatting.change(automaticRoute(single)); }));
     if (single && single === movableLine) organization.push(menuItem('Position', 'Raccorder une extrémité', 'connector', () => openLineEnd(single)));
     if (context.enterContainer) {
       organization.push(menuItem('Position', context.enterContainer.kind === 'frame' ? 'Entrer dans la zone' : 'Entrer dans le groupe', 'keyboard', context.enterContainer.run));

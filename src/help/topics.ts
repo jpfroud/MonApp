@@ -185,6 +185,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Le régler', lines: [
           'La barre du trait change « Trajet », ses deux bouts, « Style du trait » et l’épaisseur.',
           'Double-cliquez le trait pour écrire dessus.',
+          'Un trait coudé se façonne à la main : tirez l’un de ses segments, ou poussez-le avec les flèches du clavier. Tiré au-delà de l’objet, le trait change de côté.',
+          'Tirez un bout pour l’attacher ailleurs, même entre deux points du bord. « Tracé automatique » rend au trait son premier dessin.',
         ] },
       ],
       see: ['formes', 'carte-mentale'],

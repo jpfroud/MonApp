@@ -248,6 +248,21 @@ function cubicPoint([a, b, c, d]: CurvePoints, t: number) {
     y: first * a.y + second * b.y + third * c.y + last * d.y };
 }
 
+/** Un angle droit s’arrondit un peu ; deux coudes proches se partagent la place. */
+const cornerRadius = 8;
+export type LineCorner = { point: Point; radius: number };
+
+/** Sommets d’un trait brisé, chacun avec son arrondi. Seuls les coudes à angle droit en ont un. */
+export function lineCorners(points: readonly Point[]): LineCorner[] {
+  return points.map((point, index) => {
+    const before = points[index - 1], after = points[index + 1];
+    if (!before || !after) return { point, radius: 0 };
+    const first = distance(before, point), second = distance(point, after);
+    const turn = (point.x - before.x) * (after.x - point.x) + (point.y - before.y) * (after.y - point.y);
+    return { point, radius: Math.abs(turn) > .01 * first * second ? 0 : Math.min(cornerRadius, first / 2, second / 2) };
+  });
+}
+
 /** Sommets du trait. Une courbe est suivie d’assez près pour que l’écart ne se voie pas. */
 function pathVertices(path: ConnectionPath): readonly Point[] {
   return path.kind === 'polyline' ? path.points : Array.from({ length: 65 }, (_, step) => cubicPoint(path.points, step / 64));

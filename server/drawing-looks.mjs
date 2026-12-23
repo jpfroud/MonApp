@@ -53,6 +53,17 @@ export function shownHandRoute(object) {
   return object.handRoute && (!object.fromId || object.fromId !== object.toId) ? object.handRoute : undefined;
 }
 
+/** Coordonnées des segments intermédiaires entre ces deux bouts : ce qu’un tracé façonné peut occuper en plus d’eux. */
+export function handRouteReach(object, start, end) {
+  const { axis, turns } = object.lineRoute === 'elbow' && shownHandRoute(object) || {};
+  const reach = { x: [], y: [] };
+  for (const [index, [share, offset]] of (turns ?? []).entries()) {
+    const fixed = axis === 'x' === (index % 2 === 0) ? 'x' : 'y';
+    reach[fixed].push(start[fixed] + (end[fixed] - start[fixed]) * share + offset);
+  }
+  return reach;
+}
+
 /** Un champ remis à zéro voyage à `null` et ne se garde pas. */
 export function omitEmptyLooks(object) {
   for (const field of drawingLookFields) if (object[field] === null) delete object[field];

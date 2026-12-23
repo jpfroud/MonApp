@@ -612,6 +612,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           workshopCreation={{ drawing: tools?.drawing ?? false, shapes: tools?.shapes ?? false, allows: allowed }}
           brushPresets={inkTools.canvasBrushes} eraser={tools?.drawing ? inkTools.eraser : { ...inkTools.eraser, mode: 'stroke' }} assistedDrawing={assistedDrawing} areaBatches={canEdit}
           getStickySizeForDoubleClick={gestures.stickySize} canReuseStickyPaper={() => canEdit} freeNotesOverGrids
+          shapesConnector={canEdit && snapshot.contribution?.handRoutes && allowed('connector') ? line => !line.locked && editing.editable.has(line.id) : undefined}
           stickyResizeRevision={canEdit ? snapshot.revision : undefined} textResizeRevision={canEdit ? snapshot.revision : undefined}
           onSelection={setSelectedIds} onToolChange={next => { if (allowed(next)) setTool(next); }}
           onOperation={gestures.operation} onOperations={gestures.operations} onSeparateOperations={next => gestures.operations(next)} onEraseStrokes={gestures.erase} onDeleteSelection={() => gestures.remove()}

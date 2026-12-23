@@ -32,9 +32,10 @@ import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block
 import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
   connectionLineBounds, connectionMidpoint, connectionStrokeHit, invalidateConnectionLanes, isConnectionLine as lineObject,
-  layoutConnectionLabel, reuseConnectionLanes } from './connection-line';
+  layoutConnectionLabel, lineCorners, reuseConnectionLanes } from './connection-line';
 import { bendGrip, draggedBend } from './line-bend';
-import { canShapeConnector, segmentAt, segmentReach, shapedConnector, type HeldSegment } from './shape-connector';
+import { routeMotion } from './motions/route-motion';
+import { canShapeConnector, segmentAt, segmentReach, shapedConnector, steppedConnector, type HeldSegment } from './shape-connector';
 import { draggedLabelPosition, lineLabelArea } from './line-label-drag';
 import { framePreviewDrawing, linkedCellLinks, syncedCellFormatMap } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
@@ -143,7 +144,7 @@ import { isHighlightShortcut, toggledHighlight } from './text-highlight';
 import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
 import { paintTextCaret } from './text-caret-layer';
 import { attachmentPoints, connectedCell } from './connector-cells';
-import { connectorSidePoints, sideMiddle, type ConnectionSide } from './connector-route';
+import { connectorSidePoints, edgePlace, sideMiddle, type ConnectionSide } from './connector-route';
 import { selectionCornerPlace } from './selection-corner';
 import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawRestingLock, drawSpacing, groupOutlinePadding, hasConnectionPoints,
   drawLineEnds, hoveredLineColor, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
@@ -866,7 +867,12 @@ function strokeConnection(context: CanvasRenderingContext2D, { drawn: path, head
     const [start, first, second, end] = path.points;
     context.moveTo(start.x, start.y);
     context.bezierCurveTo(first.x, first.y, second.x, second.y, end.x, end.y);
-  } else tracePolyline(context, path.points);
+  } else for (const [index, { point, radius }] of lineCorners(path.points).entries()) {
+    const next = path.points[index + 1];
+    if (!index) context.moveTo(point.x, point.y);
+    else if (radius && next) context.arcTo(point.x, point.y, next.x, next.y, radius);
+    else context.lineTo(point.x, point.y);
+  }
   if (dash.length) context.setLineDash(dash);
   else for (const head of heads) tracePolyline(context, head);
   context.stroke();
@@ -1898,7 +1904,7 @@ type Interaction =
   | { kind: 'rotate-shape'; object: BoardObject; center: Vector; start: Vector; angle: number; turned?: number; pointerAngle?: number; moved: boolean;
       current: () => boolean; place: (angle: number) => void }
   | { kind: 'line-end'; object: BoardObject; edge: LineEdge; start: Vector; end: Vector; fixed: Vector; spacing: number;
-      targetId?: string; targetSide?: ConnectionSide; targetCell?: TableCell }
+      targetId?: string; targetSide?: ConnectionSide; targetShare?: number; targetCell?: TableCell }
   | { kind: 'line-label'; id: string; start: Vector; end: Vector; offset: Vector }
   | { kind: 'line-bend'; id: string; start: Vector; end: Vector; share: number }
   | { kind: 'line-shape'; object: BoardObject; segment: HeldSegment; start: Vector; end: Vector }
@@ -2663,6 +2669,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     selectionCorner.current = element;
   }, []);
   const spacingLayer = useRef<HTMLDivElement>(null);
+  const chosenSegment = useRef<{ id: string; index: number } | undefined>(undefined);
   const hoverLine = useRef<string | undefined>(undefined);
   const hoverSpacing = useRef<{ axis: SpacingAxis; index: number }>(undefined);
   const [spacingGaps, setSpacingGaps] = useState<SpacingGaps>({});
@@ -2946,6 +2953,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { motions } = current.current;
     const action = interaction.current;
     if (!motions) return;
+    if (action?.kind === 'line-shape') return motions.follow(action, () => {
+      const line = interaction.current === action ? objectsById.current.get(action.object.id) : undefined;
+      const shape = line && heldShape(line, action);
+      return shape && routeMotion(line, shape);
+    });
     if (!action || !['move', 'resize', 'turn', 'rotate-shape', 'spacing'].includes(action.kind)) return motions.finish();
     motions.follow(action, () => {
       if (interaction.current !== action) return undefined;
@@ -3000,6 +3012,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const chosen = selectedIds.length === 1 && selectedIds[0] === line.id;
     if (!canShapeLine(line) || !chosen && (touch || !line.fromId && !line.toId || line.groupId || selectedIds.includes(line.id))) return undefined;
     return segmentAt(line, objectsById.current, point, segmentReach(touch) / viewport.current.zoom);
+  }
+
+  /** Trait à portée du doigt, quand il ne touche aucun objet : la prise fait 24 px au lieu de 14. */
+  function lineNear(point: Vector) {
+    const zoom = viewport.current.zoom * segmentReach(false) / segmentReach(true);
+    return pointReachable(point) ? [...orderedObjects.current].reverse().find(object => lineObject(object) && object.opacity !== 0
+      && connectionStrokeHit(point, connectionGeometry(object, objectsById.current), zoom)) : undefined;
   }
 
   /** Trait sous la souris : il se colore en entier. */
@@ -8514,7 +8533,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { object, edge, fixed, spacing } = action;
     const target = connectorTargetAt(pointer, edge === 'from' ? object.toId : object.fromId);
     action.targetId = target?.object.id;
-    action.targetSide = target?.side;
+    // Ailleurs qu’aux quatre points, le bout s’attache là où le bord est visé.
+    const edgePoint = target && !target.side && target.object.type !== 'table' && canShapeLine(object)
+      ? edgePlace(shownFrame(target.object), pointer, 14 / viewport.current.zoom) : undefined;
+    action.targetSide = target?.side ?? edgePoint?.side;
+    action.targetShare = edgePoint?.share;
     action.targetCell = target?.cell;
     action.end = target ? pointer
       : constrain ? lineEndAtAngle(fixed, pointer, spacing, current.current.navigationFrame ?? activeBoardBounds())
@@ -9077,7 +9100,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         return;
       }
     }
-    const under = hitTest(start);
+    const under = hitTest(start) ?? (touching ? lineNear(start) : undefined);
     const grip = !tapping && event.isPrimary && event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey
       && (!under || selectionBackdrop(under)) ? selectionGripAt(start) : undefined;
     const target = grip ? undefined : under;
@@ -9157,6 +9180,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const segment = !tapping && !deferToggle && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
         && ids.length === 1 && lineObject(target) ? lineSegmentAt(target, start, touching) : undefined;
       if (segment) {
+        chosenSegment.current = { id: target.id, index: segment.index };
         interaction.current = { kind: 'line-shape', object: target, segment, start, end: start };
         canvas.style.cursor = segmentCursor[segment.axis];
       } else if (canEdit && ids.includes(target.id) && canMove(target)) {
@@ -10528,6 +10552,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     } else if (event.key.startsWith('Arrow')) {
       const direction = ARROW_DIRECTIONS.get(event.key);
       if (!direction || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+      const line = selectedIds.length === 1 ? objectsById.current.get(selectedIds[0]) : undefined;
+      if ((line?.fromId || line?.toId) && canShapeLine(line)) {
+        event.preventDefault();
+        stepSegment(line.id, direction, event.shiftKey ? 10 : 1);
+        return;
+      }
       // Déverrouillés à l’instant, les objets paraissent encore verrouillés : la flèche attend leur tour.
       const movableSelection = canEdit && selectedIds.length > 0 && (current.current.ownWrites?.settling() || movable(selectedIds));
       if (!movableSelection) {
@@ -10543,6 +10573,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (notePlacement && !onNotePlacementDone?.(notePlacement)) return;
       moveWithKeyboard(selectedIds, direction.x * increment, direction.y * increment, event.repeat);
     }
+  }
+
+  /** Une flèche pousse un segment du connecteur choisi : le dernier touché, sinon celui du milieu. */
+  function stepSegment(id: string, direction: Vector, increment: number) {
+    whenWritable({ ids: [id], alone: true }, () => fromReceived(() => {
+      const line = objectsById.current.get(id);
+      if (!canShapeLine(line)) return false;
+      const chosen = chosenSegment.current?.id === id ? chosenSegment.current.index : undefined;
+      const stepped = steppedConnector(line, objectsById.current, { x: direction.x * increment, y: direction.y * increment }, chosen);
+      if (!stepped) return false;
+      if (stepped.index !== undefined) chosenSegment.current = { id, index: stepped.index };
+      return current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: id, patch: stepped.shape });
+    }));
   }
 
   function movable(ids: readonly string[]) {

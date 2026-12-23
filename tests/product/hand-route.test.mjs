@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { test } from 'node:test';
+import { motionInput } from '../../server/object-motions.mjs';
 import { boardObjectInput } from '../../server/validation.mjs';
 
 const sourceDirectory = new URL('../../src/', import.meta.url).href;
@@ -14,9 +15,12 @@ const hook = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { connectorSides, connectorSidePoints } = await import('../../src/connector-route.ts');
+const { connectorSides, connectorSidePoints, edgePlace } = await import('../../src/connector-route.ts');
 const { connectionGeometry } = await import('../../src/connection-line.ts');
-const { canShapeConnector, segmentAt, shapedConnector } = await import('../../src/shape-connector.ts');
+const { automaticRoute, canShapeConnector, segmentAt, shapedConnector, steppedConnector } = await import('../../src/shape-connector.ts');
+const { lineEndPatch } = await import('../../src/line-end.ts');
+const { isRoute, routedLine, routeMotion } = await import('../../src/motions/route-motion.ts');
+const { renderBoardSvg } = await import('../../src/board-svg.ts');
 hook.deregister();
 
 const left = { id: 'a', type: 'sticky', x: 0, y: 0, w: 100, h: 100 };
@@ -117,8 +121,8 @@ test('formes tournées, rondes ou triangulaires : l’attache reste sur le conto
 });
 
 test('la prise vise le segment le plus proche et ignore ce qui ne se façonne pas', () => {
-  assert.deepEqual(segmentAt(link, scene, { x: 255, y: 150 }, 7), { index: 1, axis: 'y' });
-  assert.deepEqual(segmentAt(link, scene, { x: 150, y: 52 }, 7), { index: 0, axis: 'x' });
+  assert.deepEqual(segmentAt(link, scene, { x: 255, y: 150 }, 7), { index: 1, axis: 'y', place: 250 });
+  assert.deepEqual(segmentAt(link, scene, { x: 150, y: 52 }, 7), { index: 0, axis: 'x', place: 50 });
   assert.equal(segmentAt(link, scene, { x: 300, y: 150 }, 7), undefined);
   assert.equal(segmentAt({ ...link, lineRoute: 'curve' }, scene, { x: 250, y: 150 }, 7), undefined);
   assert.equal(canShapeConnector({ ...link, toId: 'a' }), false);
@@ -133,4 +137,69 @@ test('le serveur borne le tracé façonné', () => {
   }
   assert.throws(() => boardObjectInput({ id: 'r', type: 'rect', x: 0, y: 0, w: 10, h: 10, handRoute: { from: .2 } }));
   assert.equal(Object.hasOwn(boardObjectInput({ ...base, handRoute: null }), 'handRoute'), false);
+});
+
+test('au clavier, la flèche pousse le segment touché, passe l’angle de l’objet et ne s’arrête pas sur un alignement', () => {
+  const step = (line, x, y, chosen) => {
+    const stepped = steppedConnector(line, scene, { x, y }, chosen);
+    return stepped && { line: { ...line, ...stepped.shape }, index: stepped.index };
+  };
+  assert.deepEqual(path(step(link, 1, 0).line), [[100, 50], [251, 50], [251, 250], [400, 250]]);
+  assert.deepEqual(path(step(link, 0, 10, 2).line), [[100, 50], [250, 50], [250, 260], [400, 260]]);
+  let held = { line: link, index: 2 };
+  for (let press = 0; press < 8; press += 1) held = step(held.line, 0, 10, held.index);
+  assert.equal(connectorSides(held.line)[1], 's');
+  assert.ok(path(held.line)[2][1] > 300);
+  for (let press = 0; press < 8; press += 1) held = step(held.line, 0, -10, held.index);
+  assert.equal(connectorSides(held.line)[1], 'w', 'et revient');
+});
+
+test('un bout se rattache à un point du bord ; les segments ne restent que sur le même côté', () => {
+  assert.deepEqual(edgePlace(right, { x: 404, y: 280 }, 14), { side: 'w', share: .8 });
+  assert.equal(edgePlace(right, { x: 450, y: 250 }, 14), undefined);
+  const line = drag(link, 1, 180);
+  const end = { edge: 'to', end: { x: 400, y: 280 }, fixed: { x: 100, y: 50 }, targetId: 'b' };
+  assert.deepEqual(path({ ...line, ...lineEndPatch(line, { ...end, targetSide: 'w', targetShare: .8 }) }), [[100, 50], [180, 50], [180, 280], [400, 280]]);
+  const below = lineEndPatch(line, { ...end, targetSide: 's', targetShare: .25 });
+  assert.deepEqual(below.handRoute, { to: .25 });
+  assert.deepEqual(path({ ...line, ...below }).at(-1), [425, 300]);
+  assert.equal(lineEndPatch(line, { edge: 'to', end: { x: 300, y: 300 }, fixed: { x: 100, y: 50 } }).handRoute, null);
+  assert.equal(Object.hasOwn(lineEndPatch(link, end), 'handRoute'), false, 'un connecteur jamais façonné n’envoie rien de nouveau');
+});
+
+test('« Tracé automatique » rend au connecteur son premier dessin', () => {
+  const { handRoute, ...line } = { ...drag(drag(link, 2, 360), 0, -60), ...automaticRoute(link) };
+  assert.equal(handRoute, null);
+  assert.deepEqual(path(line), path(link));
+});
+
+test('les autres voient le même tracé pendant le geste, et un message forgé s’ignore', () => {
+  const shape = shapedConnector(link, scene, { index: 2 }, 360, 1);
+  const motion = routeMotion(link, shape);
+  const { kind, values } = motionInput({ key: 1, ...motion }, 400);
+  assert.equal(kind, 'route');
+  assert.deepEqual(path(routedLine(link, values)), path({ ...link, ...shape }));
+  assert.equal(motionInput({ key: 1, ...motion, values: values.slice(0, -1) }, 400), undefined);
+  assert.equal(motionInput({ key: 1, ...motion, values: [...values, ...Array(40).fill(0)] }, 400), undefined);
+  assert.equal(isRoute([0, 0, 0, .5]), false);
+});
+
+test('SVG : les angles s’arrondissent ; une version sans ce réglage garde les deux bouts et ses côtés', async () => {
+  const line = drag(link, 2, 360);
+  const svg = await renderBoardSvg([left, right, line]).text();
+  assert.equal(svg.match(/ A 8 8 0 0 [01] /gu).length, 3);
+  const { handRoute: _unknown, ...older } = line;
+  assert.deepEqual([path(older)[0], path(older).at(-1)], [[100, 50], [450, 300]]);
+});
+
+test('1 000 connecteurs façonnés se recalculent sans ralentir une image', () => {
+  const line = drag(drag(link, 2, 360), 0, -60);
+  const lines = Array.from({ length: 1000 }, (_, index) => ({ ...line, id: `lien-${index}` }));
+  const moved = Array.from({ length: 5 }, (_, step) => sceneOf(left, { ...right, x: 401 + step }));
+  for (const each of lines) connectionGeometry(each, scene);
+  const started = performance.now();
+  for (const objects of moved) for (const each of lines) connectionGeometry(each, objects);
+  const frame = (performance.now() - started) / moved.length;
+  console.log(`# ${frame.toFixed(1)} ms pour 1 000 connecteurs`);
+  assert.ok(frame < 100, `${frame} ms`);
 });

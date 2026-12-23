@@ -11,3 +11,4 @@ export function shownBend(object: BoardObject): Point | undefined;
 export function omitEmptyLooks<T extends object>(object: T): T;
 export const handRouteTurnLimit: number;
 export function shownHandRoute(object: Pick<BoardObject, 'handRoute' | 'fromId' | 'toId'>): HandRoute | undefined;
+export function handRouteReach(object: Pick<BoardObject, 'handRoute' | 'lineRoute' | 'fromId' | 'toId'>, start: Point, end: Point): { x: number[]; y: number[] };

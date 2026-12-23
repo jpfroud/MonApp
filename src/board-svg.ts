@@ -17,7 +17,7 @@ import { normalizeBoardRichTextLines } from './board-rich-text-layout.ts';
 import { bpmnObjectGeometry, isBpmnShape, type BpmnGeometry } from './bpmn-shape.ts';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { resolveCardMirror } from './card-mirrors.ts';
-import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionVisualBounds, isConnectionLine, layoutConnectionLabel } from './connection-line';
+import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionVisualBounds, isConnectionLine, layoutConnectionLabel, lineCorners } from './connection-line';
 import { frameTitleLine } from './frame-title-line.ts';
 import { deriveMindMapBranches } from './mind-map';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
@@ -145,7 +145,20 @@ function connectionMarkup({ drawn: path, heads, tips, dash }: ReturnType<typeof 
   if (path.kind === 'curve') {
     const [start, ...points] = path.points;
     route = `M ${n(start.x)} ${n(start.y)} C ${points.map(({ x, y }) => `${n(x)} ${n(y)}`).join(' ')}`;
-  } else route = pathData([path.points]);
+  } else {
+    // Même arrondi que l’arc du canevas, donné par ses deux points de contact.
+    route = lineCorners(path.points).map(({ point, radius }, index, corners) => {
+      if (!radius) return `${index ? 'L' : 'M'} ${n(point.x)} ${n(point.y)}`;
+      const toward = (other: Point) => {
+        const share = radius / Math.hypot(other.x - point.x, other.y - point.y);
+        return { x: point.x + (other.x - point.x) * share, y: point.y + (other.y - point.y) * share };
+      };
+      const before = corners[index - 1].point, after = corners[index + 1].point;
+      const from = toward(before), to = toward(after);
+      const sweep = (point.x - before.x) * (after.y - point.y) - (point.y - before.y) * (after.x - point.x) > 0 ? 1 : 0;
+      return `L ${n(from.x)} ${n(from.y)} A ${n(radius)} ${n(radius)} 0 0 ${sweep} ${n(to.x)} ${n(to.y)}`;
+    }).join(' ');
+  }
   const arrows = pathData(heads);
   const style = `fill="none" stroke="${stroke}" stroke-width="${width}"`;
   const ends = tips.map(({ points, filled }) => `<path d="${pathData([points])} Z" fill="${filled ? stroke : 'none'}" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round"/>`).join('');

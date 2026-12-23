@@ -95,6 +95,18 @@ export function attachment(node: BoardObject, side: ConnectionSide, share = .5) 
   return { point, normal: { x: tip.x - point.x, y: tip.y - point.y }, box: rotatedShapeBounds(node) as Box };
 }
 
+/** Place du bord sous ce point, à cette distance au plus : son côté, et la part de ce côté. */
+export function edgePlace(node: BoardObject, point: Point, reach: number): { side: ConnectionSide; share: number } | undefined {
+  const { x, y } = rotateShapePoint(node, point, true);
+  const share = (value: number) => Math.round(Math.min(.95, Math.max(.05, value)) * 1e4) / 1e4;
+  const places = connectionSides.map(side => {
+    const part = share(normals[side].x ? (y - node.y) / node.h : (x - node.x) / node.w);
+    return { side, share: part, gap: distance(outlinePoint(node, side, part), { x, y }) };
+  });
+  const { gap, ...nearest } = places.reduce((best, place) => place.gap < best.gap ? place : best);
+  return gap <= reach ? nearest : undefined;
+}
+
 function attachments(node: BoardObject | undefined, side: ConnectionSide | undefined, free: Point, share?: number): End[] {
   if (!node) return [{ point: free }];
   return side ? [attachment(node, side, share)] : connectionSides.map(candidate => attachment(node, candidate));

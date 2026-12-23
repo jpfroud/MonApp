@@ -171,3 +171,37 @@ export function shapedConnector(line: BoardObject, objects: ReadonlyMap<string, 
     handRoute: { ...(from !== undefined && { from }), ...(to !== undefined && { to }), axis: kept.axis, turns: routeTurns(kept.axis, final, start.point, end.point) },
   };
 }
+
+/** Le même connecteur, au tracé automatique : ses côtés d'attache redeviennent libres, ses cellules restent. */
+export function automaticRoute(line: BoardObject): Pick<BoardObject, 'points'> & { handRoute: null } {
+  const [first, second] = line.points ?? [{ x: 0, y: 0 }, { x: line.w, y: line.h }];
+  return { points: [first, second, ...attachmentPoints([], connectorCells(line))], handRoute: null };
+}
+
+/**
+ * Pas au clavier : la flèche pousse le segment choisi s'il va dans ce sens, sinon celui du milieu. Arrêté au bord d'un objet,
+ * le segment passe d'un pas de l'autre côté.
+ */
+export function steppedConnector(line: BoardObject, objects: ReadonlyMap<string, BoardObject>, step: Point, chosen?: number) {
+  const before = tidy(connectionGeometry(line, objects).path.points);
+  const route = routePlaces(before);
+  if (!route) return undefined;
+  const fixed: Axis = step.x ? 'x' : 'y';
+  const able = route.places.flatMap((_, index) => (index % 2 ? route.axis : across(route.axis)) === fixed ? [index] : []);
+  const middle = (route.places.length - 1) / 2;
+  const index = chosen !== undefined && able.includes(chosen) ? chosen : able.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))[0];
+  if (index === undefined) return undefined;
+  const seen = JSON.stringify(before);
+  for (const further of [0, sideReach + cornerGap]) {
+    const shape = shapedConnector(line, objects, { index }, route.places[index] + step[fixed] + Math.sign(step[fixed]) * further, Infinity);
+    if (!shape) continue;
+    const after = tidy(connectionGeometry({ ...line, ...shape }, objects).path.points);
+    if (JSON.stringify(after) === seen) continue;
+    const place = route.places[index] + step[fixed];
+    const next = routePlaces(after);
+    const held = next?.places.reduce((best, other, at) => (at % 2 ? next.axis : across(next.axis)) === fixed
+      && (best < 0 || Math.abs(other - place) < Math.abs(next.places[best] - place)) ? at : best, -1);
+    return { shape, index: held };
+  }
+  return undefined;
+}
