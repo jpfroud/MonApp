@@ -19,6 +19,8 @@ test('un menu ouvert avant la réponse du serveur copie le texte affiché, copie
   receipts.hold();
   await canvas.press('Control+d');
   await expect.poll(count).toBe(4);
+  // La copie, déjà partie, se dessine à l’image suivante : « tout sélectionner » prend ce qui est à l’écran.
+  await page.evaluate(() => new Promise(drawn => requestAnimationFrame(() => requestAnimationFrame(drawn))));
   await canvas.press('Control+a');
   await canvas.press('Shift+F10');
   const copy = await contextCommand(menu(page), 'Copier le texte');
@@ -169,4 +171,36 @@ test('changer deux fois la forme d’un collage sans attendre la réponse garde 
   await canvas.press('Control+z');
   await expect.poll(pasted).toEqual(as('sticky'));
   await expect(unapplied(page)).toHaveCount(0);
+});
+
+test('annuler vise la ligne que l’on vient d’ajouter, même si le tableau relit encore ses colonnes', async ({ page }) => {
+  const table = { id: randomUUID(), type: 'table', x: -160, y: -260, w: 320, h: 120, text: `monapp-table/1\n${JSON.stringify([['Tâche', 'Fin'], ['Cadrer', 'Jeudi']])}` };
+  const { apart, at, canvas, noted, pick } = await openBoard(page, undefined, [table]);
+  const rows = async () => JSON.parse((await noted(undefined, table.id)).text.split('\n')[1]).length;
+  const place = async () => (await noted('À part')).x;
+  await pick(apart);
+  await canvas.press('Shift+ArrowRight');
+  await expect.poll(place).toBe(apart.x + 10);
+  await everythingConfirmed(page);
+  // Chaque lecture des colonnes attend que l’essai la laisse passer.
+  let open;
+  const gate = new Promise(resolve => { open = resolve; });
+  let read = 0;
+  await page.route(url => url.pathname.includes('/table-fields/'), async route => { read++; await gate; await route.continue(); });
+  await page.mouse.click(...at(table.x + 40, table.y + 20));
+  await button(page, 'Lignes et colonnes').click();
+  await page.getByRole('menuitem', { name: 'Insérer une ligne au-dessous', exact: true }).click();
+  await expect.poll(() => read).toBeGreaterThan(0);
+  await canvas.press('Control+z');
+  open();
+  await expect(redoOf(page)).toBeEnabled();
+  expect([await rows(), await place()]).toEqual([2, apart.x + 10]);
+  await canvas.press('Control+Shift+z');
+  await expect.poll(rows).toBe(3);
+  await expect(undoOf(page)).toBeEnabled();
+  await canvas.press('Control+z');
+  await expect.poll(rows).toBe(2);
+  await expect(undoOf(page)).toBeEnabled();
+  await canvas.press('Control+z');
+  await expect.poll(place).toBe(apart.x);
 });
