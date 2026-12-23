@@ -367,6 +367,7 @@ import type { CommandQueue, OpenAction, Origin, OwnWrites, QueuedCommand } from 
 import { ForeignChanges } from './foreign-changes';
 import { mergeTextEdits } from './text-edit-merge';
 import { dropNotices, refusedTextNotice, unsavedTextNotice, useCommandQueue, useQueued, useShownState } from './use-command-queue';
+import { PressWitnessContext } from './use-press-action';
 import { useSelectionName } from './use-selection-name';
 import { isSelectionLockTarget, stickyLockBatchLimit, type StickyLockBatchInput, type StickyLockBatchReceipt } from '../server/sticky-lock-batch.mjs';
 import type { StickyUnlockAllInput, StickyUnlockAllPreview, StickyUnlockAllReceipt } from '../server/sticky-unlock-all.mjs';
@@ -2705,9 +2706,13 @@ interface SyncState {
   pendingBatches: Map<string, PendingBatch>;
   batchByOperation: Map<string, string>;
   pendingCompletions: Map<string, PendingCompletion>;
+  /** Objets que rendra l’annulation de suppressions encore sans réponse, par identifiant d’opération. */
+  removals: Map<string, { body: OperationBody & { kind: 'create' }; fields: Set<string> }>;
   historyOrder: number;
   lockHistory: SelectionLockHistory;
   others: ForeignChanges;
+  /** Mes changements venus d’ailleurs : un autre onglet, ou une demande HTTP de celui-ci. */
+  elsewhere: ForeignChanges;
   /** Révision de la dernière création confirmée de chaque objet posé ou rétabli ici. */
   createdRevisions: Map<string, number>;
   sent: Set<string>;
@@ -3342,6 +3347,7 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
   state.diagramMovesSent.delete(opId);
   state.frameDropsSent.delete(opId);
   state.boardTagsSent.delete(opId);
+  state.removals.delete(opId);
   state.retryAt.delete(opId);
   const operation = state.pending.get(opId);
   if (!operation) return;
@@ -3535,11 +3541,49 @@ function confirmLocalDrafts(state: SyncState, drafts: DraftEntry[]) {
   }
 }
 
+/** Références que le serveur vide quand une autre de mes suppressions emporte leur cible. */
+const objectReferences = new Set(['fromId', 'toId', 'frameParentId', 'mindMapParentId', 'cardMirrorOf']);
+/** Un objet a changé ailleurs avant que ma suppression n’arrive : l’annuler rend aussi ce changement. */
+function keepLaterChange(state: SyncState, operation: BoardOperation, own: boolean) {
+  if (operation.kind !== 'update') return;
+  const fields = Object.keys(operation.patch).filter(field => !own || !objectReferences.has(field));
+  for (const id of state.pendingByObject.get(operation.objectId)?.keys() ?? []) {
+    for (const field of fields) state.removals.get(id)?.fields.add(field);
+  }
+}
+
+/** Après une coupure, les changements manqués se lisent dans la différence. Une référence vidée par une autre de mes suppressions n’en est pas un. */
+function keepMissedChanges(state: SyncState, received: ReadonlyMap<string, BoardObject>) {
+  for (const { body, fields } of state.removals.values()) {
+    const before = state.objects.get(body.object.id), now = received.get(body.object.id);
+    if (!before || !now) continue;
+    for (const field of new Set([...Object.keys(before), ...Object.keys(now)])) {
+      const [was, is] = [before, now].map(object => JSON.stringify(object[field as keyof BoardObject]));
+      if (was !== is && !objectReferences.has(field)) fields.add(field);
+    }
+  }
+}
+
+/** Ma suppression arrive : pour ces champs, l’objet enregistré juste avant elle fait foi, que mes propres écritures aient été acceptées ou non. */
+function settleRemoval(state: SyncState, operation: BoardOperation) {
+  const removal = state.removals.get(operation.id);
+  const last = removal && state.objects.get(removal.body.object.id);
+  if (!removal?.fields.size || !last) return;
+  const object: Record<string, unknown> = { ...removal.body.object };
+  for (const field of removal.fields) {
+    const value = last[field as keyof BoardObject];
+    if (value === undefined) delete object[field];
+    else object[field] = value;
+  }
+  removal.body.object = object as unknown as BoardObject;
+}
+
 function commitOperation(state: SyncState, operation: BoardOperation, revision: number, textBackground?: string | null) {
   if (revision > state.revision) {
+    if (operation.kind === 'delete') settleRemoval(state, operation);
     const { existing, next } = applyIndexedOperation(state.objects, operation);
     const objectId = operationObjectId(operation);
-    if (revision !== state.revision + 1) { state.lockHistory.reset(revision); state.others.reset(revision); }
+    if (revision !== state.revision + 1) { state.lockHistory.reset(revision); state.others.reset(revision); state.elsewhere.reset(revision); }
     if (operation.kind !== 'update' || 'locked' in operation.patch || 'type' in operation.patch) state.lockHistory.observe(revision, objectId);
     if (next?.type === 'text' && (textBackground === null || isTextBackgroundColor(textBackground))) {
       const backgrounds = new Map(state.textBackgrounds);
@@ -4804,8 +4848,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextFormats: emptyRichTextFormats, publishedRichTextFormats: emptyRichTextFormats,
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
-    pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), tableViews: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false, tableContents: false,
+    pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), historyOrder: 0,
+    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false, tableContents: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -6469,7 +6513,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (revision > state.revision) {
           observePictogramCommit(state, operation, revision, authorId === user.id);
           const objectId = operationObjectId(operation);
-          if (authorId !== undefined && authorId !== user.id) state.others.touch(objectId, revision);
+          if (authorId !== undefined && authorId !== user.id) {
+            state.others.touch(objectId, revision);
+            keepLaterChange(state, operation, false);
+          } else if (!state.pending.has(operation.id)) {
+            state.elsewhere.touch(objectId, revision);
+            keepLaterChange(state, operation, true);
+          }
           // Confirmed branch style, like a lock, must reach its controls before another write.
           if (operation.kind === 'update' && (operation.patch.locked !== undefined
             || Object.hasOwn(operation.patch, 'mindMapBranchStyle') || Object.hasOwn(operation.patch, 'mindMapBranchLabel') || Object.hasOwn(operation.patch, 'mindMapParentId'))) immediatePublicationPending.current = true;
@@ -6944,11 +6994,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 prototypeProjection.current = { epoch: prototypeProjection.current.epoch + 1, incarnations: new Map() };
                 immediatePublicationPending.current = true;
               }
-              state.objects = objectIndex(data.objects);
+              const received = objectIndex(data.objects);
+              keepMissedChanges(state, received);
+              state.objects = received;
               invalidateProjection(state);
               state.revision = data.revision;
               state.lockHistory.reset(data.revision);
               state.others.reset(data.revision);
+              state.elsewhere.reset(data.revision);
               connectionSelectionEpoch.current++;
               for (const frameId of presenterDrafts.current.keys()) if (!state.objects.has(frameId)) presenterDrafts.current.delete(frameId);
             } else {
@@ -8050,7 +8103,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           const layer = tableLayers?.layers.get(id);
           if (layer !== undefined && inverse.kind === 'create') inverse.object = { ...inverse.object, layer };
           const gridPlace = removesObjects && inverse.kind === 'create' ? (batchPlaces ?? gridPlaces([id], readProjected)).get(id) : undefined;
-          undo.push(gridPlace ? { ...inverse, gridPlace } as OperationBody : inverse);
+          const body = gridPlace ? { ...inverse, gridPlace } as OperationBody : inverse;
+          undo.push(body);
+          if (operation.kind === 'delete' && body.kind === 'create' && !richSelection) sync.removals.set(operation.id, { body, fields: new Set() });
           const forward = bodyOf(operation);
           if (forward.kind === 'update' && forward.expectedText === null && inverse.kind === 'update' && inverse.patch.text === '') {
             forward.expectedText = '';
@@ -8365,6 +8420,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { selectedIds } = selectionContext.current, revision = shownRevision();
     return { ...selectionRule(true, once), lost: () => sync.others.since(selectedIds, revision) ? 'object' : undefined };
   };
+  const observePress = () => {
+    const { selectedIds } = selectionContext.current, seen = [wholeObjects(selectedIds).map(({ id }) => id), shownRevision()] as const;
+    // Rien à moi n’était en route : ce qui change sous le doigt vient d’un autre onglet.
+    const idle = !commands.size && !sync.pending.size && !requestInFlight() && !receiptAhead();
+    return () => selectionContext.current.selectedIds.join() !== selectedIds.join() ? 'selection' as const
+      : sync.others.since(...seen) || idle && sync.elsewhere.since(...seen) ? 'object' as const : undefined;
+  };
+  const latestPressObserver = useRef(observePress);
+  useLayoutEffect(() => { latestPressObserver.current = observePress; });
+  const pressWitness = useCallback(() => latestPressObserver.current(), []);
   /** Une commande remplace elle-même la sélection : celles demandées après elle visent son résultat. */
   const replaceSelection = useCallback((ids: string[], origin?: Origin) => {
     commands.follow(ids.join(), origin);
@@ -19747,7 +19812,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setBarMenu(barMenu?.id === id ? undefined : { id, anchor: event.currentTarget });
   };
 
-  return <OpenLinkContext value={followLinkClick}><div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}${drawing ? ' is-drawing' : ''}${tapSelection.active ? ' is-choosing' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
+  return <OpenLinkContext value={followLinkClick}><PressWitnessContext value={pressWitness}><div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}${drawing ? ' is-drawing' : ''}${tapSelection.active ? ' is-choosing' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
     <header className="board-header" ref={headerBars}>
       <div className="board-bar board-identity">
         <button type="button" className="home-mark" data-tooltip="Mes tableaux" aria-label="Mes tableaux" onClick={openLibrary}><Mark/></button>
@@ -21131,7 +21196,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       { icon: 'document' as const, label: 'Documentation (nouvel onglet)', words: 'aide mode emploi', action: () => openHelp() },
       ]),
     ]}/>}
-  </div></OpenLinkContext>;
+  </div></PressWitnessContext></OpenLinkContext>;
 }
 
 function InboxButton({ unread, open }: { unread: number; open: () => void }) {

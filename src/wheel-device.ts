@@ -25,3 +25,16 @@ export function wheelGesture(step: WheelStep, previous?: WheelGesture, pixelRati
     || near(ticks / distance, 1.2) || Math.abs(physical - Math.round(physical)) > 1e-4;
   return { device: notched ? 'mouse' : 'trackpad', at };
 }
+
+/** Tours de molette, en crans. Un cran vaut 120 `wheelDelta` quel que soit le zoom de la page, 3 lignes dans Firefox, ou 100 points. */
+export function wheelNotches({ deltaMode, deltaY, wheelDeltaY }: WheelStep) {
+  if (deltaMode) return deltaMode === 1 ? deltaY / 3 : Math.sign(deltaY) * 2;
+  return wheelDeltaY && wheelDeltaY % 120 === 0 ? -wheelDeltaY / 120 : deltaY / 100;
+}
+
+/** Pincement ou défilement fin avec une touche. Chromium annonce aussi 120 `wheelDelta` pour un pincement : la distance les sépare. */
+export function isPinch({ deltaMode, deltaY, wheelDeltaY }: WheelStep, pixelRatio = 1) {
+  if (deltaMode) return false;
+  const notched = wheelDeltaY ? wheelDeltaY % 120 === 0 : false;
+  return Math.abs(deltaY) * (notched ? pixelRatio : 1) < 99;
+}

@@ -826,3 +826,80 @@ test('a guest cuts a stroke pasted by a member and leaves a mixed group whole', 
     await expect(guest.getByText('Un trait d’une zone fermée ou d’un groupe mixte ne se coupe pas. Choisissez « Trait entier » pour l’effacer.', { exact: true })).toBeVisible();
   });
 });
+
+test('when the board is slow to come back, history waits and a field opened on a linked text closes', async ({ browser }) => {
+  const linked = { id: newId(), type: 'text', x: -300, y: -60, w: 600, h: 60, text: 'Ouvrir le guide', fontSize: 32, textAlign: 'left', color: 'transparent' };
+  const note = { id: newId(), type: 'sticky', x: -80, y: 100, w: 160, h: 160, text: 'Rendu', color: '#fff1a5' };
+  await visit(browser, { objects: [linked, note], context: { serviceWorkers: 'block' } }, async ({ board, guest, objects, stage }) => {
+    // Le serveur répond aux gestes, mais la relecture du tableau attend.
+    let release;
+    const late = () => { const held = Promise.withResolvers(); release = held.resolve; return held.promise; };
+    let gate = Promise.resolve();
+    await guest.route(url => url.pathname === '/api/visitors/board', async route => {
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({ response });
+    });
+    const redo = guest.getByRole('button', { name: /^Rétablir/u });
+    await stage.click(0, 180);
+    await expect(guest.locator('.object-bar')).toBeVisible();
+    await stage.canvas.press('Delete');
+    await expect.poll(async () => (await objects('sticky')).length).toBe(0);
+    await expect(guest.getByRole('button', { name: /^Annuler/u })).toBeEnabled();
+    gate = late();
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await objects('sticky')).length).toBe(1);
+    await expect(redo).toHaveAttribute('aria-disabled', 'true');
+    release();
+    await expect(redo).toBeEnabled();
+    await stage.canvas.press('Control+a');
+    await stage.canvas.press('Delete');
+    await expect.poll(async () => (await objects()).length).toBe(0);
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await objects()).length).toBe(2);
+    await expect(redo).toBeEnabled();
+
+    await guest.keyboard.press('Escape');
+    gate = late();
+    await (await board.member()).format(linked.id, null, { version: 1, label: { basis: linked.text, runs: [{ start: 0, end: 6, link: 'https://interne.example.test/' }] } });
+    await stage.click(-296, -40);
+    await expect(guest.locator('.object-bar')).toBeVisible();
+    await guest.waitForTimeout(600);
+    await stage.click(-296, -40);
+    await expect(editor(guest)).toBeFocused();
+    release();
+    await expect(editor(guest)).toHaveCount(0);
+    await expectBoardFocused(guest);
+  });
+});
+
+test('an undo pressed while the previous one is still being saved says so', async ({ browser }) => {
+  const notes = ['Un', 'Deux'].map((text, index) => ({ id: newId(), type: 'sticky', x: index * 200 - 180, y: 0, w: 160, h: 160, text, color: '#fff1a5' }));
+  await visit(browser, { objects: notes, context: { serviceWorkers: 'block' } }, async ({ guest, objects, stage }) => {
+    const left = async () => (await objects('sticky')).length;
+    for (const [index, { x }] of notes.entries()) {
+      await stage.click(x + 80, 130);
+      await stage.canvas.press('Delete');
+      await expect.poll(left).toBe(1 - index);
+      await expect(guest.getByRole('button', { name: /^Annuler/u })).toBeEnabled();
+    }
+    const held = Promise.withResolvers();
+    await guest.route('**/api/visitors/notes', async route => {
+      const response = await route.fetch();
+      await held.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    const waits = guest.getByText('Une étape précédente s’enregistre encore. Réessayez dans un instant.', { exact: true });
+    await stage.canvas.press('Control+z');
+    await expect.poll(left).toBe(1);
+    // Au-delà d’une seconde, un nouvel appui ne prend plus rang.
+    await guest.waitForTimeout(1100);
+    await stage.canvas.press('Control+z');
+    await expect(waits).toBeVisible();
+    held.resolve();
+    await expect(guest.getByRole('button', { name: /^Rétablir/u })).toBeEnabled();
+    expect(await left()).toBe(1);
+    await stage.canvas.press('Control+z');
+    await expect.poll(left).toBe(2);
+  });
+});

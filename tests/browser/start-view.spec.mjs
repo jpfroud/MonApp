@@ -50,7 +50,7 @@ test('a saved starting view opens for readers while a direct object link still t
     await expect(dialog).toHaveCount(0);
     await reader.goto('/');
     await reader.goto(link);
-    await expect(reader.locator('.zoom-percent')).toHaveText('12%');
+    await expect(reader.locator('.zoom-percent')).toHaveText('5%');
   } finally { await context.close(); }
 });
 

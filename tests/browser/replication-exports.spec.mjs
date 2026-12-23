@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument } from '../../server/board-document.mjs';
-import { contextCommand, expectedDownloadFilename, openCommandPalette, registerByApi, openExport, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { contextCommand, expectedDownloadFilename, openCommandPalette, registerByApi, openExport, showBoardOptionsGroup, showObjectProperties, undoReady } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -82,6 +82,8 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     await expect.poll(async () => (await snapshot()).objects).toMatchObject([{ type: 'text', text: marker }]);
     const pastedProperties = await showObjectProperties(editor);
     await expect(pastedProperties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(marker);
+    // Le texte collé prend ensuite la hauteur de ses lignes, dans une seconde écriture.
+    await undoReady(editor);
     const before = await snapshot();
     await canvas.press('ControlOrMeta+a');
     const unrestrictedCopy = await clipboard(canvas, 'copy', []);
