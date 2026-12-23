@@ -70,7 +70,7 @@ import { createBoardCallSignalGateway } from './board-call-signal-gateway.mjs';
 import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
 import { organizationSsoRuntimeEnabled } from './organization-sso-runtime.mjs';
 import { auditChangesQuery, auditQuery } from './organization-audit.mjs';
-import { spaceRemovalInput } from './organization-departures.mjs';
+import { handoverInput, spaceRemovalInput } from './organization-departures.mjs';
 import { discoveryReportQuery } from './organization-discovery-report.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
 import { presentationFramesInput, presentationSequenceBodyLimit, presentationSequenceInput } from './presentation-sequence.mjs';
@@ -91,7 +91,7 @@ import { createStore } from './store.mjs';
 import { publishRollingAssets } from './rolling-assets.mjs';
 import { startRolling } from './rolling.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
-import { emailAddress, identifier, invalid, requiredText, RequestError, requireRecord } from './validation.mjs';
+import { emailAddress, identifier, invalid, nameText, requiredText, RequestError, requireRecord } from './validation.mjs';
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
@@ -938,14 +938,14 @@ export function createMonAppServer({
         if (method === 'GET') {
           const followed = url.searchParams.get('session');
           limitVisitors('voting', address);
-          return json(response, 200, store.voting.readVisitor(sessionHash, linkId, scope, followed && votingSessionId(followed)));
+          return json(response, 200, store.voting.readVisitor(sessionHash, linkId, scope, followed && votingSessionId(followed), live.voters));
         }
         if (method === 'POST' && !url.search) {
           requireCanonicalOrigin(request, visitorOrigin);
           limitVisitors('write', address);
           const input = votingAction(await readJson(request, false, 4 * 1024));
           if (response.destroyed) return;
-          return json(response, 200, await activityWrites.write(() => store.voting.voteVisitor(sessionHash, linkId, scope, input)));
+          return json(response, 200, await activityWrites.write(() => store.voting.voteVisitor(sessionHash, linkId, scope, input, live.voters)));
         }
         return failNotFound();
       }
@@ -1120,7 +1120,7 @@ export function createMonAppServer({
       if (method === 'POST') {
         const { name } = await readJson(request, false, 1024);
         auth.requireSession(request);
-        const organization = store.organizations.create(user.id, requiredText(name, 'Le nom de l’organisation', 120));
+        const organization = store.organizations.create(user.id, nameText(name, 'Le nom de l’organisation', 120));
         return json(response, 201, { organization });
       }
       return failNotFound();
@@ -1301,8 +1301,22 @@ export function createMonAppServer({
       if (section === 'members') {
         const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
         if (!target && method === 'GET') return json(response, 200, { members: store.organizations.members(organizationId, user.id, principal) });
+        if (target && method === 'GET') {
+          const heirs = url.searchParams.getAll('heir');
+          if (url.searchParams.size !== 1 || heirs.length !== 1) throw invalid('Indiquez qui reçoit les tableaux.');
+          return json(response, 200, store.organizationDepartures.previewHandover(organizationId, user.id, segment(target), identifier(heirs[0]), departurePrincipal(request, user, hash)));
+        }
         if (target && method === 'DELETE') {
           const memberId = segment(target);
+          const input = await readJson(request, true, 1024);
+          requirePrincipalSession(request, principal);
+          if (Object.keys(input).length) {
+            const handover = handoverInput(input);
+            const { transferred, ...change } = store.organizationDepartures.handOver(organizationId, user.id, memberId, hash, handover, departurePrincipal(request, user, hash));
+            refreshOrganizationAccess(change, memberId);
+            if (transferred) live.publishOrganizationChange(handover.heirId);
+            return json(response, 200, { ok: true });
+          }
           refreshOrganizationAccess(store.organizations.revokeMember(organizationId, user.id, memberId, principal), memberId);
           return json(response, 200, { ok: true });
         }
@@ -1323,9 +1337,15 @@ export function createMonAppServer({
         if (method === 'POST') {
           const { name } = await readJson(request, false, 1024);
           requirePrincipalSession(request, principal);
-          const space = store.organizations.createSpace(organizationId, user.id, requiredText(name, 'Le nom du salon', 120), principal);
+          const space = store.organizations.createSpace(organizationId, user.id, nameText(name, 'Le nom du salon', 120), principal);
           return json(response, 201, { space });
         }
+      }
+      if (section === 'invites' && !url.search && (target ? method === 'DELETE' : method === 'GET')) {
+        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
+        if (!target) return json(response, 200, { invites: store.organizationInvites.list(organizationId, user.id, principal) });
+        store.organizationInvites.revoke(organizationId, user.id, segment(target), principal);
+        return json(response, 200, { ok: true });
       }
       if (section === 'invites' && !target && method === 'POST') {
         const principal = administrationPrincipal(request, user, hash);
@@ -1361,7 +1381,7 @@ export function createMonAppServer({
       const input = await readJson(request, false, 1024);
       requirePrincipalSession(request, principal);
       if (method === 'PATCH') {
-        const { space, changed, people } = departures.renameSpace(spaceId, user.id, requiredText(input?.name, 'Le nom du salon', 120), principal);
+        const { space, changed, people } = departures.renameSpace(spaceId, user.id, nameText(input?.name, 'Le nom du salon', 120), principal);
         if (changed) for (const id of new Set([user.id, ...people])) live.publishOrganizationChange(id);
         return json(response, 200, { space });
       }
@@ -1483,7 +1503,7 @@ export function createMonAppServer({
       try { tableFields = normalizeTableFieldArchive(scene.tableFields, normalized, scene.tableFormulas, scene.tableRowLayouts); }
       catch (error) { throw invalid(error.message); }
       const frames = presentationSequence === undefined ? undefined : presentationFramesInput(presentationSequence);
-      const board = store.importBoard(user.id, requiredText(name, 'Le nom du tableau', 120), normalized, {
+      const board = store.importBoard(user.id, nameText(name, 'Le nom du tableau', 120), normalized, {
         details, presentationSequence: frames, background: background === undefined ? undefined : boardBackgroundInput(background),
         ...(timelineMilestones !== undefined && { timelineMilestones: timelineMilestoneList(timelineMilestones) }),
         ...(tableFields && { tableFields }),
@@ -1568,7 +1588,7 @@ export function createMonAppServer({
       if (method === 'POST') {
         const { name, spaceId } = await readJson(request);
         auth.requireSession(request);
-        const board = store.createBoard(user.id, requiredText(name, 'Le nom du tableau', 120),
+        const board = store.createBoard(user.id, nameText(name, 'Le nom du tableau', 120),
           spaceId == null ? undefined : identifier(spaceId), organizationMemberPrincipal(request, user, hash));
         return json(response, 201, { board });
       }
@@ -2402,7 +2422,7 @@ export function createMonAppServer({
           const input = requireRecord(await readJson(request, false, 96 * 1024));
           if (Object.hasOwn(input, 'name')) {
             if (Object.keys(input).length !== 2 || typeof input.expectedName !== 'string') throw invalid('Renommage de la version invalide.');
-            const name = requiredText(input.name, 'Le nom de la version', 120);
+            const name = nameText(input.name, 'Le nom de la version', 120);
             requirePrincipalSession(request, principal);
             const version = store.versionManagement.rename(boardId, user.id, hash, segment(itemId), { name, expectedName: input.expectedName }, principal);
             live.publishVersionsChanged(boardId);
@@ -2426,10 +2446,10 @@ export function createMonAppServer({
           const { name } = await readJson(request, Boolean(itemId));
           auth.requireSession(request);
           if (itemId) {
-            const copyName = name === undefined ? undefined : requiredText(name, 'Le nom du tableau', 120);
+            const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
             return json(response, 201, { board: store.versions.restore(boardId, user.id, segment(itemId), copyName, principal) });
           }
-          const version = await saveNamedVersion(response, boardId, user.id, hash, requiredText(name, 'Le nom de la version', 120), principal);
+          const version = await saveNamedVersion(response, boardId, user.id, hash, nameText(name, 'Le nom de la version', 120), principal);
           live.publishVersionsChanged(boardId);
           return json(response, 201, { version });
         }
@@ -2505,7 +2525,7 @@ export function createMonAppServer({
         if (method === 'POST' && !itemId) {
           const { name, spaceId } = await readJson(request, true);
           auth.requireSession(request);
-          const copyName = name === undefined ? undefined : requiredText(name, 'Le nom du tableau', 120);
+          const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
           const placement = { spaceId: spaceId == null ? null : identifier(spaceId), origin: request.headers.origin };
           return json(response, 201, {
             board: store.duplicateBoard(boardId, user.id, copyName, organizationMemberPrincipal(request, user, hash), placement),
@@ -2940,7 +2960,7 @@ export function createMonAppServer({
           throw new RequestError(403, 'voting_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour voter.');
         }
         if (method === 'GET') {
-          if (!itemId) return json(response, 200, store.voting.read(boardId, user.id, principal));
+          if (!itemId) return json(response, 200, store.voting.withRemaining(boardId, store.voting.read(boardId, user.id, principal), () => live.voters(boardId)));
           if (itemId === 'history') return json(response, 200, store.voting.history(boardId, user.id, principal));
           return json(response, 200, store.voting.results(boardId, user.id, votingSessionId(segment(itemId)), principal));
         }
@@ -2951,7 +2971,7 @@ export function createMonAppServer({
           return store.voting.change(boardId, user.id, input, principal);
         });
         if (input.action === 'start') live.votingStarted(boardId);
-        return json(response, 200, snapshot);
+        return json(response, 200, store.voting.withRemaining(boardId, snapshot, () => live.voters(boardId)));
       }
       case 'activities': {
         if (itemId !== 'audience' && method !== 'POST' && method !== 'GET') break;

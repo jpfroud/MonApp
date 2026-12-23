@@ -517,6 +517,7 @@ test('a style set on one pasted object then undone leaves the change of form und
   await changeButton(page).click();
   await form(page, 'Plusieurs post-it').click();
   await expect.poll(async () => (await objectsOf(page, id)).map(({ type }) => type)).toEqual(['sticky', 'sticky', 'sticky']);
+  await undoReady(page);
   const notes = await objectsOf(page, id);
   await selectOne(page, centered, notes[0]);
   await objectBar(page).getByRole('button', { name: 'Couleur du post-it', exact: true }).click();

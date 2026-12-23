@@ -867,6 +867,8 @@ test('people exchange temporary reactions while a frame is being presented', asy
     await expect(reactInPresentation).toBeFocused();
     await reactInPresentation.click();
     await page.getByRole('dialog', { name: 'Réagir' }).getByRole('button', { name: 'Célébrer', exact: true }).press('Enter');
+    // La liste reste ouverte pour les clics suivants.
+    await page.keyboard.press('Escape');
     await expect(reactInPresentation).toBeFocused();
 
     const badge = audience.locator('[data-reaction-kind="celebrate"]');

@@ -9,7 +9,7 @@ const count = (value: number, one: string, many: string) => value === 1 ? one : 
 type Common = { accountId: string; restoreFocus: HTMLElement | null; close: () => void };
 
 /** Lecture rejouée après un refus : ce que la fenêtre annonce doit rester vrai au moment de confirmer. */
-function usePreview<T>(path: string, accountId: string) {
+export function usePreview<T>(path: string, accountId: string) {
   const [state, setState] = useState<{ path: string; data?: T; error?: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {

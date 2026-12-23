@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { Minus, Plus } from 'lucide-react';
 import { votableKind, votableKinds, votesPerPersonLimit, votingNameLimit, votingSelectionLimit, type VotableKind } from '../../server/voting-objects.mjs';
 import type { BoardObject } from '../model';
@@ -24,30 +24,40 @@ export function votableSelection(objects: readonly BoardObject[], selectedIds: r
   return [...inside, ...objects.filter(object => object.type === 'frame' && chosen.has(object.id) && !filled.has(object.id))].map(object => object.id);
 }
 
+/** Réglage gardé pendant que l’animation trace sur le tableau la partie soumise au vote. */
+export type VotingDraft = { id: string; name: string; votes: number; closers: 'owner' | 'editors'; kinds: ReadonlySet<VotableKind>; area?: readonly string[] };
+
 /** Réglage d’un vote : nom, voix par personne, objets et personnes qui peuvent terminer. */
-export default function VotingSetup({ objects, selectedIds, busy, error, blocked, start }: {
+export default function VotingSetup({ objects, selectedIds, busy, error, blocked, start, draft, trace }: {
+  /** Réglage repris après le tracé, et commande qui le lance. */
+  draft?: VotingDraft; trace: (draft: VotingDraft) => void;
   objects: readonly BoardObject[]; selectedIds: readonly string[]; busy: boolean; error: string; blocked?: string; start: (round: VotingStart) => void;
 }) {
-  const [name, setName] = useState('');
-  const [votes, setVotes] = useState(3);
-  const [closers, setClosers] = useState<'owner' | 'editors'>('owner');
-  const [kinds, setKinds] = useState<ReadonlySet<VotableKind>>(() => new Set(votableKinds.filter(kind => kind !== 'frame')));
+  const [name, setName] = useState(draft?.name ?? '');
+  const [votes, setVotes] = useState(draft?.votes ?? 3);
+  const [closers, setClosers] = useState<'owner' | 'editors'>(draft?.closers ?? 'owner');
+  const [kinds, setKinds] = useState<ReadonlySet<VotableKind>>(() => draft?.kinds ?? new Set(votableKinds.filter(kind => kind !== 'frame')));
   const [selection] = useState(() => votableSelection(objects, selectedIds));
-  const [scope, setScope] = useState<'board' | 'selection'>(selection.length > 1 && selection.length <= votingSelectionLimit ? 'selection' : 'board');
-  const [id] = useState(() => crypto.randomUUID());
+  const area = draft?.area && votableSelection(objects, draft.area);
+  const [scope, setScope] = useState<'board' | 'selection' | 'area'>(draft ? draft.area ? 'area' : 'board' : selection.length > 1 && selection.length <= votingSelectionLimit ? 'selection' : 'board');
+  /** La souris et le doigt tracent aussitôt ; au clavier, une flèche ne fait que choisir, puis « Tracer » commence. */
+  const pointed = useRef(false);
+  const [id] = useState(() => draft?.id ?? crypto.randomUUID());
   const counts = new Map<VotableKind, number>();
   for (const object of objects) {
     const kind = votableKind(object);
     if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   }
   const present = votableKinds.filter(kind => counts.has(kind));
-  const targets = scope === 'selection' ? selection.length : present.reduce((total, kind) => total + (kinds.has(kind) ? counts.get(kind)! : 0), 0);
+  const listed = scope === 'selection' ? selection : scope === 'area' ? area ?? [] : null;
+  const tooMany = Boolean(listed && listed.length > votingSelectionLimit);
+  const targets = listed ? listed.length : present.reduce((total, kind) => total + (kinds.has(kind) ? counts.get(kind)! : 0), 0);
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || !targets) return;
-    start({ action: 'start', id, name: name.trim() || 'Vote', votes, closers, kinds: scope === 'selection' ? [] : votableKinds.filter(kind => kinds.has(kind)),
-      objectIds: scope === 'selection' ? selection : null });
+    if (busy || !targets || tooMany) return;
+    start({ action: 'start', id, name: name.trim() || 'Vote', votes, closers, kinds: listed ? [] : votableKinds.filter(kind => kinds.has(kind)),
+      objectIds: listed });
   }
 
   if (blocked) return <p className="field-hint">{blocked}</p>;
@@ -58,8 +68,8 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
       <button type="button" className="facilitation-icon" aria-label="Un vote de moins" disabled={votes <= 1} onClick={() => setVotes(votes - 1)}><Minus size={16} aria-hidden="true"/></button>
       <output aria-live="polite">{votes}</output>
       <button type="button" className="facilitation-icon" aria-label="Un vote de plus" disabled={votes >= votesPerPersonLimit} onClick={() => setVotes(votes + 1)}><Plus size={16} aria-hidden="true"/></button></div>
-    <fieldset className="facilitation-choices">
-      <legend>Voter sur</legend>
+    <fieldset className="facilitation-choices" onKeyDown={() => { pointed.current = false; }}>
+      <legend>Où voter</legend>
       <label><input type="radio" name="voting-scope" checked={scope === 'board'} onChange={() => setScope('board')}/>Tout le tableau</label>
       {scope === 'board' && present.length > 0 && <div className="facilitation-kinds">{present.map(kind => <label key={kind}>
         <input type="checkbox" checked={kinds.has(kind)} onChange={event => setKinds(current => {
@@ -70,16 +80,18 @@ export default function VotingSetup({ objects, selectedIds, busy, error, blocked
       <label data-disabled={!selection.length || selection.length > votingSelectionLimit || undefined}>
         <input type="radio" name="voting-scope" checked={scope === 'selection'} disabled={!selection.length || selection.length > votingSelectionLimit} onChange={() => setScope('selection')}/>
         La sélection{selection.length ? ` (${selection.length})` : ''}</label>
-      {!selection.length && <p className="field-hint">Sélectionnez des objets ou une zone avant d’ouvrir ce réglage pour limiter le vote.</p>}
-      {selection.length > votingSelectionLimit && <p className="field-hint">Un vote accepte {votingSelectionLimit} objets choisis au plus.</p>}
+      <div className="voting-area"><label onPointerDown={() => { pointed.current = true; }}><input type="radio" name="voting-scope" checked={scope === 'area'}
+        onChange={() => { if (area || !pointed.current) setScope('area'); else trace({ id, name, votes, closers, kinds }); }}/>Une partie du tableau{area ? ` (${area.length})` : ''}</label>
+        {(area || scope === 'area') && <button type="button" className="text-button" onClick={() => trace({ id, name, votes, closers, kinds, area: draft?.area })}>{area ? 'Tracer de nouveau' : 'Tracer'}</button>}</div>
+      {(tooMany || selection.length > votingSelectionLimit) && <p className="field-hint">Un vote accepte {votingSelectionLimit} objets choisis au plus.</p>}
     </fieldset>
     <fieldset className="facilitation-choices">
       <legend>Qui peut terminer le vote</legend>
       <label><input type="radio" name="voting-closers" checked={closers === 'owner'} onChange={() => setClosers('owner')}/>Les personnes qui animent</label>
       <label><input type="radio" name="voting-closers" checked={closers === 'editors'} onChange={() => setClosers('editors')}/>Toute personne qui modifie le tableau</label>
     </fieldset>
-    <p className="field-hint">{targets ? `Le vote est anonyme : seuls les totaux sont montrés. ${fewVotersWarning}` : 'Aucun objet du tableau ne correspond.'}</p>
+    <p className="field-hint">{targets ? `Le vote est anonyme : seuls les totaux sont montrés. ${fewVotersWarning}` : scope === 'area' ? area ? 'Cette partie ne contient aucun objet votable.' : 'Tracez d’abord la partie du tableau.' : 'Aucun objet du tableau ne correspond.'}</p>
     {error && <p className="form-error" role="alert">{error}</p>}
-    <button type="submit" className="button button-primary" disabled={busy || !targets}>{busy ? 'Lancement…' : 'Lancer le vote'}</button>
+    <button type="submit" className="button button-primary" disabled={busy || !targets || tooMany}>{busy ? 'Lancement…' : 'Lancer le vote'}</button>
   </form>;
 }

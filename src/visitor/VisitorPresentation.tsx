@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { ReactionsPicker } from '../BoardReactions';
 import Popover from '../board-shell/Popover';
 import { shownBox } from '../export-coverage';
-import type { BoardObject, CameraCommand, ReactionKind } from '../model';
+import type { BoardObject, CameraCommand, LiveReactionKind } from '../model';
 import type { CoveredView } from '../outline/covers';
 import Presentation from '../Presentation';
 import type { VisitorPresentation as Shown } from './presence-messages';
@@ -16,7 +16,7 @@ export default function VisitorPresentation({ presentation, scene, covered, time
   scene: readonly BoardObject[];
   covered: CoveredView;
   timer: (idle: ReactNode, shown: (shown: boolean) => void) => ReactNode;
-  react?: (kind: ReactionKind) => boolean;
+  react?: (kind: LiveReactionKind) => boolean;
   reactionError: string;
   moveCamera: (action: CameraCommand['action'], extra?: Partial<CameraCommand>) => void;
   dock: (element: HTMLDivElement | null) => void;
@@ -37,14 +37,14 @@ export default function VisitorPresentation({ presentation, scene, covered, time
   }, [moveCamera, scene, shownId]);
   return <>
     <Presentation frames={step ? [step] : []} currentId={step?.id ?? ''} onCurrent={nothing} renderTimer={timer} busy={Boolean(reacting)}
-      onCelebrate={react && (() => void react('celebrate'))} onReact={react && (origin => setReacting(current => current ? undefined : origin))}
+      onCelebrate={react && (() => void react('confetti'))} onReact={react && (origin => setReacting(current => current ? undefined : origin))}
       onDock={dock} onFocus={focus} onWhole={nothing} onExit={leave} onEscape={leave}
       shared={{ frameId: step?.id ?? '', index, count, hostName: host?.name, veiled }}/>
     {reacting && react && <Popover anchor={reacting} label="Réagir" className="reaction-popover" close={restoreFocus => {
       if (restoreFocus) reacting.focus({ preventScroll: true });
       setReacting(undefined);
     }}>
-      <ReactionsPicker onSend={react} close={() => { reacting.focus({ preventScroll: true }); setReacting(undefined); }}/>
+      <ReactionsPicker onSend={react}/>
       {reactionError && <p className="form-error" role="alert">{reactionError}</p>}
     </Popover>}
   </>;

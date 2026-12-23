@@ -395,3 +395,58 @@ test('one hundred and twenty people vote at the same time without losing a vote'
   assert.deepEqual(results.entries[0], { label: 'note-0', count: 144, voters: 120, objectId: 'note-0', kind: 'sticky' });
   assert.ok(results.entries.slice(1).every(entry => entry.count === 24 && entry.voters === 12));
 });
+
+test('the number of people still voting counts those present with votes left, without a name', async t => {
+  const f = await fixture(t);
+  const [owner, viewer] = await Promise.all(['Nour', 'Mina'].map(f.account));
+  const board = await f.board(owner);
+  await f.share(owner, board, viewer, 'viewer');
+  for (const id of ['alpha', 'beta']) f.object(board, id);
+  const sockets = [];
+  t.after(() => sockets.forEach(socket => socket.terminate()));
+  const enter = async user => {
+    const socket = new WebSocket(`${f.url.replace('http', 'ws')}/api/boards/${board}/live`, { headers: { Cookie: user.cookie, Origin: f.url } });
+    sockets.push(socket);
+    await once(socket, 'message');
+  };
+  // Le compte se partage une seconde entre toutes les pages.
+  const remaining = async expected => {
+    let state;
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      state = (await f.voting(viewer, board)).data.active;
+      if (state.remaining === expected) return state;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    return assert.equal(state.remaining, expected);
+  };
+  await enter(owner);
+  const session = opening({ votes: 2 });
+  await f.voting(owner, board, session);
+  await remaining(1);
+  await enter(viewer);
+  await remaining(2);
+  await f.voting(viewer, board, ballot(session.id, ['alpha']));
+  await remaining(2);
+  await f.voting(viewer, board, ballot(session.id, ['alpha', 'beta'], 1));
+  const state = await remaining(1);
+  assert.ok(!JSON.stringify(state).match(/Nour|Mina/u));
+  // Supprimer un objet ne dit pas combien de personnes, ni laquelle, avaient voté pour lui.
+  f.remove(board, 'beta');
+  await new Promise(resolve => setTimeout(resolve, 1_100));
+  assert.equal((await f.voting(viewer, board)).data.active.remaining, 1);
+});
+
+test('a vote accepts exactly two hundred chosen objects, one of them locked during the vote', async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Nour');
+  const board = await f.board(owner);
+  const ids = Array.from({ length: 201 }, (_, index) => `note-${index}`);
+  for (const id of ids) f.object(board, id);
+  const choose = objectIds => opening({ votes: 1, kinds: [], objectIds });
+  for (const refused of [[], ids]) assert.equal((await f.voting(owner, board, choose(refused))).status, 400);
+  const session = choose(ids.slice(0, 200));
+  assert.equal((await f.voting(owner, board, session)).status, 200);
+  f.db.prepare("UPDATE board_objects SET payload = json_set(payload, '$.locked', json('true')) WHERE board_id = ? AND id = 'note-199'").run(board);
+  assert.notEqual((await f.voting(owner, board, ballot(session.id, ['note-200']))).status, 200, 'an object left out');
+  assert.equal((await f.voting(owner, board, ballot(session.id, ['note-199']))).status, 200);
+});

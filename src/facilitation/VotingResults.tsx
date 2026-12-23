@@ -25,6 +25,7 @@ export default function VotingResults({ access, initialId, canManage, voteOpen, 
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -34,7 +35,6 @@ export default function VotingResults({ access, initialId, canManage, voteOpen, 
 
   useEffect(() => {
     const controller = new AbortController();
-    setFailure('');
     requestVoting<{ sessions: VotingSummary[] }>({ ...access, path: `${access.path}/history` }, controller.signal).then(({ sessions: found }) => {
       setSessions(found);
       setSelected(current => found.some(session => session.id === current) ? current : found[0]?.id);
@@ -52,26 +52,42 @@ export default function VotingResults({ access, initialId, canManage, voteOpen, 
     return () => controller.abort();
   }, [access, selected, sessions]);
 
+  // La session ouverte, ou toutes celles que l’on a cochées.
+  const doomed = checked.size ? [...checked] : selected ? [selected] : [];
+  const several = doomed.length > 1;
   async function removeSelected() {
-    if (!selected) return;
     setBusy(true);
-    const removed = await remove(selected);
+    let failed = 0;
+    for (const id of doomed) if (!await remove(id)) failed++;
     setBusy(false);
     setConfirming(false);
-    if (removed) setAttempt(value => value + 1);
-    else setFailure('Ce vote n’a pas pu être supprimé. Réessayez.');
+    setChecked(new Set());
+    if (failed < doomed.length) setAttempt(value => value + 1);
+    if (failed) setFailure(several ? `${failed} vote${failed > 1 ? 's n’ont' : ' n’a'} pas pu être supprimé${failed > 1 ? 's' : ''}. Réessayez.` : 'Ce vote n’a pas pu être supprimé. Réessayez.');
   }
+  const removeLabel = several ? `Supprimer ${doomed.length} votes` : checked.size ? 'Supprimer le vote coché' : 'Supprimer ce vote';
+  const confirmation = <span className="voting-results__confirm" role="group" aria-label={`${removeLabel} ?`}>
+    <button type="button" className="button button-secondary" disabled={busy} onClick={() => setConfirming(false)}>Garder</button>
+    <button type="button" className="button button-danger" disabled={busy} autoFocus onClick={() => void removeSelected()}>{removeLabel}</button></span>;
 
   const entries = results?.entries ? ranked(results.entries) : [];
   const highest = entries[0]?.count ?? 1;
   return <dialog ref={dialog} className="voting-results" aria-labelledby="voting-results-title" onCancel={event => { event.preventDefault(); close(); }}>
     <header><h2 id="voting-results-title">Résultats des votes</h2>
       <button type="button" className="facilitation-icon" aria-label="Fermer" onClick={close}><X size={20} aria-hidden="true"/></button></header>
-    {failure && <p className="form-error" role="alert">{failure} <button type="button" className="text-button" onClick={() => setAttempt(value => value + 1)}>Réessayer</button></p>}
+    {failure && <p className="form-error" role="alert">{failure} <button type="button" className="text-button" onClick={() => { setFailure(''); setAttempt(value => value + 1); }}>Réessayer</button></p>}
     {!sessions ? !failure && <p className="voting-results__empty" role="status">Lecture des votes…</p>
       : !sessions.length ? <div className="voting-results__empty"><h3>Aucun vote terminé</h3><p>{canManage ? 'Lancez un vote depuis le menu Animer ; son classement apparaîtra ici.' : 'Le classement apparaîtra ici à la fin du premier vote.'}</p></div>
       : <div className="voting-results__body">
-        <nav aria-label="Votes terminés"><ul>{sessions.map(session => <li key={session.id}>
+        <nav aria-label="Votes terminés">{checked.size > 0 && <div className="voting-results__several">
+          {confirming ? confirmation : <button type="button" className="button button-secondary" onClick={() => setConfirming(true)}><Trash2 size={16} aria-hidden="true"/>{removeLabel}</button>}</div>}
+        <ul>{sessions.map(session => <li key={session.id}>
+          {canManage && sessions.length > 1 && <input type="checkbox" aria-label={`Cocher « ${session.name} »`} checked={checked.has(session.id)} disabled={busy} onChange={event => {
+            const next = new Set(checked);
+            if (event.target.checked) next.add(session.id); else next.delete(session.id);
+            setChecked(next);
+            setConfirming(false);
+          }}/>}
           <button type="button" aria-current={session.id === selected || undefined} onClick={() => { setFailure(''); setSelected(session.id); }}><strong>{session.name}</strong>
             <span>{dates.format(session.closedAt)}</span></button></li>)}</ul></nav>
         <section aria-label="Classement" aria-busy={!results}>
@@ -83,9 +99,7 @@ export default function VotingResults({ access, initialId, canManage, voteOpen, 
                 {results.entries && results.entries.length > 0 && <>
                   <button type="button" className="button button-secondary" disabled={voteOpen} title={voteOpen ? 'Possible après le vote en cours' : undefined} onClick={() => show(results)}><Eye size={16} aria-hidden="true"/>Afficher sur le tableau</button>
                   <button type="button" className="button button-secondary" onClick={() => downloadFile(new Blob([votingCsv(results)], { type: 'text/csv;charset=utf-8' }), `${results.name} - votes.csv`)}><Download size={16} aria-hidden="true"/>Exporter en CSV</button></>}
-                {canManage && (confirming ? <span className="voting-results__confirm" role="group" aria-label="Supprimer ce vote ?">
-                  <button type="button" className="button button-secondary" disabled={busy} onClick={() => setConfirming(false)}>Garder</button>
-                  <button type="button" className="button button-danger" disabled={busy} autoFocus onClick={() => void removeSelected()}>Supprimer ce vote</button></span>
+                {canManage && !checked.size && (confirming ? confirmation
                   : <button type="button" className="facilitation-icon" aria-label="Supprimer ce vote" title="Supprimer ce vote" onClick={() => setConfirming(true)}><Trash2 size={18} aria-hidden="true"/></button>)}
               </div></div>
             {!results.entries ? <p className="voting-results__empty">Ce vote a été clos pendant une mise à jour de Canevif. Ses totaux ne peuvent pas être affichés.</p>

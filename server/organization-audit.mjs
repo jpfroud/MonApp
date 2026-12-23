@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { auditRetention, createAuditReserves } from './audit-reserves.mjs';
 import { invalid, RequestError } from './validation.mjs';
 
 export const organizationAuditSchema = `
@@ -27,7 +28,7 @@ export const organizationAuditSchema = `
 `;
 
 export const eventTypes = new Set([
-  'organization.created', 'organization.invite.created', 'organization.invite.redeemed', 'organization.member.removed',
+  'organization.created', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.member.removed',
   'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed',
   'organization.activity_audience.enabled', 'organization.activity_audience.disabled',
   'organization.visitor_links.changed',
@@ -44,7 +45,13 @@ export const eventTypes = new Set([
 ]);
 const roles = new Set(['owner', 'member', 'editor', 'commenter', 'viewer', null]);
 const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);
-const auditRetention = 10_000;
+/**
+ * Trois réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait ni un réglage de l’espace.
+ * Tout nouveau type `organization.*` ou `space.*` rejoint l’administration ; un type inconnu va avec les contenus.
+ */
+const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type));
+const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved$/u.test(type));
+const reserveCount = 3;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);
@@ -123,10 +130,12 @@ export function auditChangesQuery(params) {
   };
 }
 
-const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_role, role, created_at, classification, previous_space_id }) => ({
+const summary = ({ id, type, actor_id, subject_id, board_id, space_id, previous_role, role, created_at, classification, previous_space_id, previous_owner_id }) => ({
   id, type, actorId: actor_id, subjectId: subject_id, boardId: board_id, spaceId: space_id,
   previousRole: previous_role, role, createdAt: created_at,
   ...(classification !== null && classification !== undefined && { classification: JSON.parse(classification) }),
+  // Un transfert ordinaire vient de l’ancien propriétaire : le nommer n’est utile que si quelqu’un d’autre a décidé.
+  ...(previous_owner_id && previous_owner_id !== actor_id && { previousOwnerId: previous_owner_id }),
   ...(previous_space_id && { placement: { previousSpaceId: previous_space_id, spaceId: space_id } }),
 });
 
@@ -151,14 +160,18 @@ function auditCsv(rows, withClassification) {
   return [`\uFEFF${header.join(',')}`, ...lines, ''].join('\r\n');
 }
 
-const retainedEvents = `SELECT ${auditColumns.join(', ')},
+const events = `SELECT ${auditColumns.join(', ')},
   (SELECT details FROM organization_classification_audit WHERE event_id = organization_audit.id) AS classification,
-  (SELECT previous_space_id FROM organization_board_move_audit WHERE event_id = organization_audit.id) AS previous_space_id
+  (SELECT previous_space_id FROM organization_board_move_audit WHERE event_id = organization_audit.id) AS previous_space_id,
+  CASE WHEN type = 'board.ownership.transferred' THEN (SELECT t.actor_id FROM board_ownership_transfers t WHERE t.board_id = organization_audit.board_id
+    AND t.target_id = organization_audit.subject_id AND t.created_at = organization_audit.created_at ORDER BY t.id DESC LIMIT 1) END AS previous_owner_id
   FROM organization_audit
-  WHERE organization_id = @organizationId
+  WHERE organization_id = @organizationId`;
+const retainedEvents = `${events}
   AND ordinal >= @firstRetained`;
 
-const selectedEvents = `${retainedEvents}
+const selectedEvents = floorSql => `${events}
+  AND ordinal >= ${floorSql}
   AND (@from IS NULL OR created_at >= @from)
   AND (@to IS NULL OR created_at <= @to)
   AND (@actor IS NULL OR actor_id IN (SELECT value FROM json_each(@actor)))
@@ -171,6 +184,7 @@ const selectedEvents = `${retainedEvents}
         AND move.previous_space_id IN (SELECT value FROM json_each(@affected))))`;
 
 export function createOrganizationAudit(db, { transaction, requireOrganizationSso = () => {} }) {
+  const reserves = createAuditReserves(db, { table: 'organization_audit', scope: 'organization_id', reserves: [administrationEvents, sharingEvents] });
   const statement = Object.fromEntries(Object.entries({
     member: 'SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?',
     insert: `INSERT INTO organization_audit
@@ -178,17 +192,13 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     insertClassification: 'INSERT INTO organization_classification_audit (event_id, details) VALUES (?, ?)',
     insertBoardMove: 'INSERT INTO organization_board_move_audit (event_id, previous_space_id) VALUES (?, ?)',
-    trim: `DELETE FROM organization_audit WHERE organization_id = ? AND ordinal < (
-      SELECT ordinal FROM organization_audit WHERE organization_id = ? ORDER BY ordinal DESC LIMIT 1 OFFSET ?
-    )`,
-    firstRetained: 'SELECT ordinal FROM organization_audit WHERE organization_id = ? ORDER BY ordinal DESC LIMIT 1 OFFSET ?',
-    before: 'SELECT ordinal FROM organization_audit WHERE organization_id = ? AND id = ?',
+    before: 'SELECT ordinal, type FROM organization_audit WHERE organization_id = ? AND id = ?',
     oldest: `SELECT id FROM organization_audit WHERE organization_id = ? AND ordinal >= ? ORDER BY ordinal ASC LIMIT 1`,
     newest: `SELECT id FROM organization_audit WHERE organization_id = ? AND ordinal >= ? ORDER BY ordinal DESC LIMIT 1`,
     changesFrom: `${retainedEvents} AND ordinal >= @lower AND ordinal <= @upper ORDER BY ordinal ASC LIMIT @limit`,
     changesAfter: `${retainedEvents} AND ordinal > @lower AND ordinal <= @upper ORDER BY ordinal ASC LIMIT @limit`,
-    latest: `${selectedEvents} ORDER BY ordinal DESC LIMIT @limit`,
-    page: `${selectedEvents} AND ordinal < @ordinal ORDER BY ordinal DESC LIMIT @limit`,
+    latest: `${selectedEvents(reserves.floorSql)} ORDER BY ordinal DESC LIMIT @limit`,
+    page: `${selectedEvents(reserves.floorSql)} AND ordinal < @ordinal ORDER BY ordinal DESC LIMIT @limit`,
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
   function requireAuditOwner(organizationId, userId, principal) {
@@ -198,8 +208,9 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
     requireOrganizationSso(organizationId, userId, principal);
   }
 
+  /** Lecture par programme : une suite sans trou. Elle commence donc là où plus aucune réserve n’a perdu d’action. */
   function firstRetainedOrdinal(organizationId) {
-    return statement.firstRetained.get(organizationId, auditRetention - 1)?.ordinal ?? 0;
+    return Math.max(...reserves.floors(organizationId));
   }
 
   function checkpoint(organizationId, id, firstRetained) {
@@ -212,16 +223,16 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
 
   function read(organizationId, userId, { cursor = null, limit, from = null, to = null, actor = [], type = [], affected = [] }, principal) {
     requireAuditOwner(organizationId, userId, principal);
-    const firstRetained = firstRetainedOrdinal(organizationId);
+    const floors = reserves.floors(organizationId);
     const params = {
-      organizationId, limit, firstRetained,
+      organizationId, limit, ...Object.fromEntries(floors.map((floor, index) => [`floor${index}`, floor])),
       from: from === null ? null : `${from}T00:00:00.000Z`, to: to === null ? null : `${to}T23:59:59.999Z`,
       actor: actor.length ? JSON.stringify(actor) : null, type: type.length ? JSON.stringify(type) : null,
       affected: affected.length ? JSON.stringify(affected) : null,
     };
     if (cursor === null) return statement.latest.all(params);
     const position = statement.before.get(organizationId, cursor);
-    if (!position || position.ordinal < firstRetained) throw new RequestError(409, 'audit_cursor_changed', 'Actualise le journal d’audit.');
+    if (!position || position.ordinal < floors[reserves.reserveOf(position.type)]) throw new RequestError(409, 'audit_cursor_changed', 'Actualise le journal d’audit.');
     return statement.page.all({ ...params, ordinal: position.ordinal });
   }
 
@@ -241,7 +252,7 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
       statement.insert.run(id, organizationId, type, actorId, subjectId, boardId, spaceId, previousRole, role, createdAt);
       if (classification !== null) statement.insertClassification.run(id, JSON.stringify(classification));
       if (previousSpaceId !== null) statement.insertBoardMove.run(id, previousSpaceId);
-      statement.trim.run(organizationId, organizationId, auditRetention - 1);
+      reserves.trim(organizationId, type);
     },
     list(organizationId, userId, query, principal) {
       return transaction(() => {
@@ -272,7 +283,7 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
     },
     exportCsv(organizationId, userId, filters, principal) {
       const rows = transaction(() => read(organizationId, userId, {
-        ...filters, cursor: null, limit: auditRetention,
+        ...filters, cursor: null, limit: reserveCount * auditRetention,
       }, principal), 'DEFERRED');
       return auditCsv(rows, filters.details === 'classification');
     },

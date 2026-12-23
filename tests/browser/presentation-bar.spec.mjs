@@ -399,12 +399,12 @@ test('a guided view and a common show come before one’s own presentation, and 
     await plan.during(async () => {
       await button(owner, 'Lou Animation (vous)').click();
       await owner.getByRole('menuitem', { name: 'Rassembler les participants ici', exact: true }).click();
-      await button(owner, 'Prendre la main').click();
+      await button(owner, 'Garder les vues avec moi').click();
       await expect(status('Lou Animation guide votre vue')).toHaveCount(1);
     });
     await expect(page.getByText('Lou Animation guide votre vue.', { exact: true })).toBeVisible();
     await expect(bar(page)).toHaveCount(0);
-    await button(owner, 'Rendre la main').click();
+    await button(owner, 'Les libérer').click();
     await expect(status('Vous suivez Lou Animation')).toBeVisible();
 
     // Une présentation commune rejointe pendant cette lecture n’est pas remplacée : elle suit toujours qui présente.

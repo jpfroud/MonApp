@@ -54,6 +54,16 @@ function expectedPhase({ expectedPhaseToken }) {
   return { expectedPhaseToken: expectedPhaseToken === null ? null : identifier(expectedPhaseToken) };
 }
 
+/** Minuteur en marche que la page voit, désigné par son échéance. */
+function timerPhase(input) {
+  const { action, expectedEndsAt, expectedTimerToken } = input;
+  if (!Number.isSafeInteger(expectedEndsAt) || expectedEndsAt < 1) {
+    throw invalid('Indiquez l’échéance actuelle du minuteur.');
+  }
+  return { action, expectedEndsAt,
+    ...((action === 'timer-pause' || expectedTimerToken !== undefined) && { expectedTimerToken: identifier(expectedTimerToken) }) };
+}
+
 export function workshopAction(input) {
   switch (input.action) {
     case 'timer-start': {
@@ -63,16 +73,14 @@ export function workshopAction(input) {
       }
       return { action: input.action, durationSeconds, ...expectedPhase(input) };
     }
-    case 'timer-extend':
-    case 'timer-pause': {
-      const { expectedEndsAt } = input;
-      if (!Number.isSafeInteger(expectedEndsAt) || expectedEndsAt < 1) {
-        throw invalid('Indiquez l’échéance actuelle du minuteur.');
-      }
-      return { action: input.action, expectedEndsAt,
-        ...((input.action === 'timer-pause' || input.expectedTimerToken !== undefined)
-          && { expectedTimerToken: identifier(input.expectedTimerToken) }) };
+    case 'timer-extend': {
+      const { seconds = timerExtensionSeconds, expectedPauseToken } = input;
+      if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds >= timerMaximumSeconds) throw invalid('Ajoutez de 1 seconde à moins de deux heures.');
+      if (expectedPauseToken === undefined) return { ...timerPhase(input), seconds };
+      return { action: input.action, seconds, expectedPauseToken: identifier(expectedPauseToken) };
     }
+    case 'timer-pause':
+      return timerPhase(input);
     case 'timer-resume':
       return { action: input.action, expectedPauseToken: identifier(input.expectedPauseToken) };
     case 'vote-start': {
@@ -149,7 +157,7 @@ export function createWorkshop(db, requireBoard, transaction, facilitation = own
       ...(pauseSupported && facilitates && stored.pauseToken && { pauseToken: stored.pauseToken }),
       ...(pauseSupported && facilitates && endsAt !== null && stored.timerToken && { timerToken: stored.timerToken }) };
     const poll = statement.latestPoll.get(boardId);
-    const workshop = { timer, ...(pauseSupported && { timerPauseSupported: true }) };
+    const workshop = { timer, ...(pauseSupported && { timerPauseSupported: true, timerExtensionSupported: true }) };
     if (!poll) return { ...workshop, vote: null };
 
     const active = poll.closed_at === null;
@@ -177,14 +185,21 @@ export function createWorkshop(db, requireBoard, transaction, facilitation = own
         break;
       case 'timer-extend': {
         const timer = readTimer(boardId);
-        if (timer.endsAt !== input.expectedEndsAt || timer.endsAt <= time
+        const { seconds = timerExtensionSeconds, expectedPauseToken } = input;
+        if (expectedPauseToken !== undefined ? timer.pauseToken !== expectedPauseToken : timer.endsAt !== input.expectedEndsAt || timer.endsAt <= time
             || (input.expectedTimerToken !== undefined && timer.timerToken !== input.expectedTimerToken)) {
           throw timerChanged();
         }
-        const duration = timer.durationSeconds + timerExtensionSeconds;
-        const endsAt = timer.endsAt + timerExtensionSeconds * 1000;
-        if (duration > timerMaximumSeconds || endsAt > time + timerMaximumSeconds * 1000) {
-          throw new RequestError(409, 'workshop_timer_limit', 'L’ajout d’une minute dépasserait la durée maximale de deux heures.');
+        const duration = timer.durationSeconds + seconds;
+        const endsAt = timer.endsAt + seconds * 1000;
+        if (duration > timerMaximumSeconds || expectedPauseToken === undefined && endsAt > time + timerMaximumSeconds * 1000) {
+          throw new RequestError(409, 'workshop_timer_limit', 'Cet ajout dépasserait la durée maximale de deux heures.');
+        }
+        if (expectedPauseToken !== undefined) {
+          // La durée totale change avec le temps qui reste ; la pause continue sous un nouveau jeton.
+          statement.startTimer.run(boardId, null, duration);
+          statement.pauseTimer.run(boardId, randomUUID(), timer.pausedRemainingMs + seconds * 1000);
+          break;
         }
         statement.startTimer.run(boardId, endsAt, duration);
         break;

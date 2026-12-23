@@ -117,7 +117,7 @@ test('le volet Personnes montre qui est là, le rôle de chacun et laisse le tab
     await expect(status(page, 'Vous suivez Émile Relecteur')).toBeVisible();
     await expect(online.getByRole('button', { name: /Émile Relecteur/u })).toContainText('vous suivez sa vue');
     await expect(status(emile, 'Anne Pilote suit votre vue')).toBeVisible();
-    await expect(button(emile, 'Prendre la main'), 'guider reste réservé à la personne qui anime').toHaveCount(0);
+    await expect(button(emile, 'Garder les vues avec moi'), 'guider reste réservé à la personne qui anime').toHaveCount(0);
     if (browserName === 'chromium') await expectAccessible(page);
     await button(online, 'Arrêter de suivre').click();
     await expect(status(emile, 'suit votre vue')).toHaveCount(0);
@@ -145,7 +145,7 @@ test('le volet Personnes montre qui est là, le rôle de chacun et laisse le tab
   } finally { await room.close(); }
 });
 
-test('proposer, rassembler, prendre la main puis libérer', async ({ page, browser, baseURL, browserName }) => {
+test('proposer, rassembler, garder les vues puis les libérer', async ({ page, browser, baseURL, browserName }) => {
   const room = await openTogether({ page, browser, baseURL }, [['Émile Relecteur', 'editor'], ['Lila Lectrice', 'viewer']]);
   try {
     const [emile, lila] = room.views;
@@ -159,7 +159,7 @@ test('proposer, rassembler, prendre la main puis libérer', async ({ page, brows
     await expect(status(page, 'vous propose de suivre')).toHaveCount(0);
     await button(lila, 'Suivre').click();
     await expect(status(emile, 'Lila Lectrice suit votre vue')).toBeVisible();
-    await button(emile, 'Libérer les personnes qui suivent votre vue').click();
+    await button(emile, 'Arrêter le suivi').click();
     await expect(status(lila, 'Vous suivez Émile Relecteur')).toHaveCount(0);
     await expect(status(lila, 'Émile Relecteur vous a rendu votre navigation.')).toBeVisible();
     await expect(status(emile, 'suit votre vue')).toHaveCount(0);
@@ -172,7 +172,7 @@ test('proposer, rassembler, prendre la main puis libérer', async ({ page, brows
     const [first] = await zoom(page).allInnerTexts();
     for (const view of [emile, lila]) await expect(zoom(view)).toHaveText(first);
 
-    await button(page, 'Prendre la main').click();
+    await button(page, 'Garder les vues avec moi').click();
     for (const view of [emile, lila]) await expect(status(view, 'Anne Pilote guide votre vue')).toBeVisible();
     if (browserName === 'chromium') for (const view of [page, lila]) await expectAccessible(view);
     const seen = await lila.evaluateHandle(() => {
@@ -212,19 +212,26 @@ test('proposer, rassembler, prendre la main puis libérer', async ({ page, brows
     expect([...new Set(await seen.jsonValue())], 'aucun geste ne change le zoom d’une vue guidée').toEqual([first, second]);
     await expect(status(lila, 'Anne Pilote guide votre vue')).toBeVisible();
 
-    await button(page, 'Rendre la main').click();
+    await button(page, 'Les libérer').click();
     await expect(status(lila, 'Vous suivez Anne Pilote')).toBeVisible();
     await button(lila, 'Réduire le zoom').click();
     await expect(status(lila, 'Vous suivez Anne Pilote'), 'naviguer arrête de suivre').toHaveCount(0);
     await expect(status(page, 'Émile Relecteur suit votre vue')).toBeVisible();
 
-    await button(page, 'Prendre la main').click();
+    await button(page, 'Garder les vues avec moi').click();
     await expect(status(emile, 'Anne Pilote guide votre vue')).toBeVisible();
-    await button(page, 'Libérer les personnes qui suivent votre vue').click();
+    await button(page, 'Arrêter le suivi').click();
     await expect(status(emile, 'Anne Pilote vous a rendu votre navigation.')).toBeVisible();
     await button(emile, 'Anne Pilote').click();
     await expect(status(emile, 'Vous suivez Anne Pilote'), 'une retenue finie ne revient pas').toBeVisible();
-    await button(emile, 'Arrêter de suivre Anne Pilote').click();
+    await button(page, 'Garder les vues avec moi').click();
+    await expect(status(emile, 'Anne Pilote guide votre vue')).toBeVisible();
+    // Une vue retenue se quitte, après un avertissement : au clavier par Échap, au doigt par son bouton.
+    await emile.getByTestId('board-canvas').press('Escape');
+    await expect(emile.getByText('Anne Pilote garde votre vue. Recommencez pour la quitter.', { exact: true })).toBeVisible();
+    await expect(status(emile, 'Anne Pilote guide votre vue')).toBeVisible();
+    await button(emile, 'Quitter').click();
+    await expect(status(emile, 'Anne Pilote guide votre vue')).toHaveCount(0);
     await expect(status(page, 'suit votre vue')).toHaveCount(0);
   } finally { await room.close(); }
 });
@@ -313,7 +320,7 @@ test('une vue guidée s’arrête pendant un geste, puis rattrape la personne qu
     const [guide, held] = room.cameras;
     await chooseOwn(page, 'Anne Pilote', 'Rassembler les participants ici');
     await expect(status(emile, 'Vous suivez Anne Pilote')).toBeVisible();
-    await button(page, 'Prendre la main').click();
+    await button(page, 'Garder les vues avec moi').click();
     await expect(status(emile, 'Anne Pilote guide votre vue')).toBeVisible();
     const box = await page.getByTestId('board-canvas').boundingBox();
     const middle = [box.x + box.width / 2, box.y + box.height / 2];
@@ -359,7 +366,7 @@ test('qui arrive ou recharge pendant une retenue rejoint la vue guidée, sans po
     const guide = room.cameras[0];
     await chooseOwn(page, 'Anne Pilote', 'Rassembler les participants ici');
     await expect(status(lila, 'Vous suivez Anne Pilote')).toBeVisible();
-    await button(page, 'Prendre la main').click();
+    await button(page, 'Garder les vues avec moi').click();
     await button(page, 'Augmenter le zoom').click();
     await expectSameView(guide, room.cameras[1]);
     await emile.addInitScript(() => {
@@ -384,8 +391,8 @@ test('qui arrive ou recharge pendant une retenue rejoint la vue guidée, sans po
     await cut(emile);
     await expect(status(emile, 'Anne Pilote vous propose de suivre sa vue.'), 'une saisie en cours reçoit une proposition au retour de la connexion').toBeVisible();
     await button(emile, 'Suivre').click();
-    await expect(status(emile, 'La navigation vous revient quand cette personne rend la main.')).toBeVisible();
-    await button(page, 'Rendre la main').click();
+    await expect(status(emile, 'Vous pourrez vous déplacer quand les vues seront libérées.')).toBeVisible();
+    await button(page, 'Les libérer').click();
     await expect(status(emile, 'Vous suivez Anne Pilote')).toBeVisible();
     await button(emile, 'Présenter').click();
     await expect(emile.locator('.board-app.is-presenting')).toHaveCount(1);
@@ -424,7 +431,7 @@ test('un mode privé arrête les suivis, et le volet dit pourquoi', async ({ pag
     };
     await chooseOwn(page, 'Anne Pilote', 'Rassembler les participants ici');
     await expect(status(lila, 'Vous suivez Anne Pilote')).toBeVisible();
-    await button(page, 'Prendre la main').click();
+    await button(page, 'Garder les vues avec moi').click();
     await expect(status(lila, 'Anne Pilote guide votre vue')).toBeVisible();
 
     const { round } = await command('private-workshop', { action: 'start', anonymous: true, allowOthersToClose: false });

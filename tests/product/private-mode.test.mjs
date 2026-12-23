@@ -346,3 +346,23 @@ test('nothing written during the round reaches the others through an object they
   write({ kind: 'update', objectId: 'note', patch: { text: 'De nouveau commun' } });
   await applied('update', 'note');
 });
+
+test('a round that shows its authors also names them as last editors, an anonymous one never does', async t => {
+  const f = await fixture(t);
+  const editors = async () => {
+    const answer = await f.send(f.editor, `${f.path}/note-last-editors`, 'GET', undefined, { 'X-MonApp-Account': f.editor.id });
+    assert.equal(answer.status, 200, JSON.stringify(answer.data));
+    return answer.data.editors;
+  };
+  const reveal = async anonymous => {
+    const { round } = (await f.round(f.owner, start({ anonymous }))).data;
+    assert.equal((await f.round(f.author, { action: 'save-note', roundId: round.id, noteId: randomUUID(), text: 'Une idée', x: 0, y: 0 })).status, 200);
+    assert.equal((await f.round(f.owner, { action: 'close', roundId: round.id })).status, 200);
+  };
+  await reveal(false);
+  const [named, ...others] = await editors();
+  assert.deepEqual([named.kind, named.name, others], ['member', 'Zélie Autrice', []]);
+  await reveal(true);
+  const hidden = (await editors()).filter(({ objectId }) => objectId !== named.objectId);
+  assert.ok(hidden.every(entry => entry.kind === 'anonymous' && entry.name === undefined && entry.key === undefined));
+});

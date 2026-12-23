@@ -86,6 +86,8 @@ test('a V3 owner protects a rectangle from the floating control, context menu an
     const canvas = owner.getByTestId('board-canvas');
     await button(owner, 'Déverrouiller la forme').click();
     await expect.poll(async () => (await f.read()).objects[0].locked).toBe(false);
+    // Le menu ouvert avant la réponse porterait encore sur une forme verrouillée.
+    await expect(button(owner, 'Verrouiller la forme')).toBeVisible();
     await chooseAt(owner, shape, 'right');
     const menu = owner.getByRole('menu', { name: 'Actions de la sélection', exact: true });
     await chooseContextCommand(menu, animatorsOnly);

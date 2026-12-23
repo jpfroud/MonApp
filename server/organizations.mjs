@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { RequestError } from './validation.mjs';
+import { organizationInviteId } from './organization-invites.mjs';
 import { organizationSsoOrganizationVisibility } from './organization-sso-gate.mjs';
 
 export const organizationSchema = `
@@ -360,7 +361,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
           throw limited('Cette organisation a déjà atteint sa limite d’invitations actives.');
         }
         statement.createInvite.run(tokenHash, organizationId, expiresAt);
-        audit.record(organizationId, { type: 'organization.invite.created', actorId: userId, role: 'member' });
+        audit.record(organizationId, { type: 'organization.invite.created', actorId: userId, subjectId: organizationInviteId(tokenHash), role: 'member' });
       });
     },
     redeemInvite(tokenHash, userId, principal) {

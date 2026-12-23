@@ -99,8 +99,24 @@ function DurationForm({ initial, busy, sound, start }: { initial: number; busy: 
   </form>;
 }
 
-function OwnerTimer({ timer, live, shared, canPause, busy, perform, close }: {
-  timer: TimerState; live: WorkshopLiveDeadline | null; shared: boolean; canPause: boolean; busy: boolean; perform: Perform; close: () => void;
+/** Ajoute 1, 5 ou un nombre choisi de minutes au minuteur en cours, même en pause. */
+function AddTime({ room, busy, add }: { room: number; busy: boolean; add: (seconds: number) => void }) {
+  const [minutes, setMinutes] = useState('10');
+  const seconds = Number(minutes) * 60;
+  return <form className="facilitation-add" role="group" aria-label="Ajouter du temps" onSubmit={event => {
+    event.preventDefault();
+    if (!busy && seconds > 0 && seconds <= room) add(seconds);
+  }}>
+    {[1, 5].map(value => <button type="button" key={value} className="button button-secondary" aria-label={`Ajouter ${value} minute${value > 1 ? 's' : ''}`} disabled={busy || value * 60 > room}
+      onClick={() => add(value * 60)}><Plus size={14} aria-hidden="true"/>{value} min</button>)}
+    <span><input aria-label="Minutes à ajouter" inputMode="numeric" value={minutes} maxLength={3} onFocus={event => event.target.select()}
+      onChange={event => setMinutes(event.target.value.replace(/\D/gu, ''))}/>min</span>
+    <button type="submit" className="button button-secondary" disabled={busy || !(seconds > 0 && seconds <= room)}>Ajouter</button>
+  </form>;
+}
+
+function OwnerTimer({ timer, live, shared, canPause, canAdd, busy, perform, close }: {
+  timer: TimerState; live: WorkshopLiveDeadline | null; shared: boolean; canPause: boolean; canAdd: boolean; busy: boolean; perform: Perform; close: () => void;
 }) {
   const [now, setNow] = useState(() => performance.now());
   const [ended, setEnded] = useState(false);
@@ -152,10 +168,14 @@ function OwnerTimer({ timer, live, shared, canPause, busy, perform, close }: {
       <span role="status">{paused ? 'En pause' : finished ? 'Temps écoulé' : ''}</span>
     </div>}
     {running || paused ? <>
+      {canAdd && (timerToken || pauseToken) && <AddTime room={timerMaximumSeconds - timer.durationSeconds} busy={busy} add={seconds => {
+        if (paused && pauseToken) void perform({ action: 'timer-extend', expectedPauseToken: pauseToken, seconds });
+        else if (endsAt !== null) void perform({ action: 'timer-extend', expectedEndsAt: endsAt, expectedTimerToken: timerToken, seconds });
+      }}/>}
       <div className="facilitation-actions">
-        <button type="button" className="button button-secondary" disabled={busy || !running || tooLong} title={paused ? 'Reprenez le minuteur pour ajouter du temps.' : undefined}
+        {!canAdd && <button type="button" className="button button-secondary" disabled={busy || !running || tooLong} title={paused ? 'Reprenez le minuteur pour ajouter du temps.' : undefined}
           onClick={() => endsAt !== null && void perform({ action: 'timer-extend', expectedEndsAt: endsAt, expectedTimerToken: timerToken })}>
-          <Plus size={16} aria-hidden="true"/> Ajouter 1 minute</button>
+          <Plus size={16} aria-hidden="true"/> Ajouter 1 minute</button>}
         {running && canPause && timerToken && <button type="button" className="button button-secondary" disabled={busy}
           onClick={() => endsAt !== null && void perform({ action: 'timer-pause', expectedEndsAt: endsAt, expectedTimerToken: timerToken })}>
           <Pause size={16} aria-hidden="true"/> Mettre en pause</button>}
@@ -181,7 +201,7 @@ function OwnerTimerCard({ boardId, accountId, live, shared, close }: {
     {!snapshot && !syncError && <p className="field-hint" role="status">Lecture du minuteur…</p>}
     {syncError && <p className="field-hint" role="status">{snapshot ? 'La synchronisation est interrompue.' : 'Le minuteur est indisponible.'}{' '}
       <button type="button" className="text-button" onClick={refresh}>Réessayer</button></p>}
-    {snapshot && <OwnerTimer timer={snapshot.timer} live={live} shared={shared} canPause={snapshot.timerPauseSupported === true} busy={busy} perform={perform} close={close}/>}
+    {snapshot && <OwnerTimer timer={snapshot.timer} live={live} shared={shared} canPause={snapshot.timerPauseSupported === true} canAdd={snapshot.timerExtensionSupported === true} busy={busy} perform={perform} close={close}/>}
     {actionError && <p className="form-error" role="alert">{actionError}</p>}
   </>;
 }

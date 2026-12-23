@@ -170,6 +170,35 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     return results.withheld || Number.isSafeInteger(results.voteCount) ? results : null;
   }
 
+  /**
+   * Personnes présentes à qui il reste des votes, en nombre seulement. Chaque page relit le vote toutes les deux secondes :
+   * ce compte se partage pendant une seconde.
+   */
+  const remainingCounts = new Map();
+  function countRemaining(boardId, present) {
+    const row = active(boardId);
+    if (!row) {
+      remainingCounts.delete(boardId);
+      return undefined;
+    }
+    const time = Date.now();
+    const known = remainingCounts.get(boardId);
+    if (known?.id === row.id && time - known.at < 1_000) return known.count;
+    const scope = scopeOf(row);
+    // Voix déposées, objet supprimé compris : sinon, supprimer un objet dirait combien de personnes l’avaient choisi.
+    const unfinished = (table, voter) => {
+      const ballot = table.own.get(boardId, row.id, voter);
+      const votes = ballot && JSON.parse(ballot.value);
+      return typeof votes !== 'string' || votes.split(' ').filter(Boolean).length < scope.votes;
+    };
+    const { users, sessions } = present();
+    const count = users.filter(id => unfinished(members, id)).length
+      + sessions.filter(hash => unfinished(visitors, visitorVoter(row.id, hash))).length;
+    if (remainingCounts.size >= 1_000) remainingCounts.clear();
+    remainingCounts.set(boardId, { id: row.id, at: time, count });
+    return count;
+  }
+
   function memberState(board, userId) {
     const current = activeState(board.id, () => userId, members);
     const facilitates = canFacilitate(board, userId);
@@ -254,12 +283,20 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     for (const [table, ordinal] of counted) table.drop.run(ordinal);
   }
 
+  function visitorState(boardId, sessionHash, present) {
+    const state = activeState(boardId, id => visitorVoter(id, sessionHash), visitors);
+    return state && present ? { ...state, remaining: countRemaining(boardId, () => present(boardId)) } : state;
+  }
+
   function requireVisitorTurn(boardId) {
     if (privateRoundActive(boardId)) throw conflict('visitor_private_workshop', 'La contribution par lien reprend à la fin de l’atelier privé.');
   }
 
   return {
     isOpen: boardId => Boolean(active(boardId)),
+    /** Ajoute à un état déjà autorisé le nombre de personnes présentes qui votent encore. */
+    withRemaining: (boardId, state, present) => state.active
+      ? { ...state, active: { ...state.active, remaining: transaction(() => countRemaining(boardId, present), 'DEFERRED') } } : state,
     /** Le vote ouvert porte sur l’un de ces objets, ou quelqu’un a déjà voté pour lui. */
     concerns(boardId, ids) {
       const row = active(boardId);
@@ -318,23 +355,23 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
       });
     },
     /** Un visiteur ne reçoit que sa session, son bulletin et les totaux du vote qu’il a suivi. */
-    readVisitor(sessionHash, linkId, scope, followed) {
+    readVisitor(sessionHash, linkId, scope, followed, present) {
       return transaction(() => {
         const boardId = authorizeVisitor(sessionHash, linkId, scope);
         const row = followed && byId.get(boardId, followed);
         const results = row && row.closed_at !== null ? readResults(row) : null;
-        return { active: activeState(boardId, id => visitorVoter(id, sessionHash), visitors),
+        return { active: visitorState(boardId, sessionHash, present),
           closed: results && { id: row.id, name: row.prompt, voters: results.responseCount, voteCount: results.voteCount ?? null, withheld: Boolean(results.withheld),
             entries: results.entries.map(({ objectId, count, voters }) => ({ objectId, count, voters })) } };
       }, 'DEFERRED');
     },
-    voteVisitor(sessionHash, linkId, scope, input) {
+    voteVisitor(sessionHash, linkId, scope, input, present) {
       return transaction(() => {
         const boardId = authorizeVisitor(sessionHash, linkId, scope);
         if (input.action !== 'vote') throw new RequestError(403, 'voting_visitor_forbidden', 'Un visiteur vote sans pouvoir lancer ni terminer un vote.');
         requireVisitorTurn(boardId);
         vote(boardId, visitorVoter(input.id, sessionHash), input, visitors);
-        return { active: activeState(boardId, id => visitorVoter(id, sessionHash), visitors), closed: null };
+        return { active: visitorState(boardId, sessionHash, present), closed: null };
       });
     },
   };
