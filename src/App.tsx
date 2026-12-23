@@ -183,6 +183,8 @@ import FacilitatorLock, { EditorOrdinaryUnlock, parseLockState, type EditorUnloc
 import type { V3ReleaseTransport } from './FacilitatorV3ReleasePanel';
 import { useObjectMotions } from './motions/use-object-motions';
 import { useTyping } from './typing/use-typing';
+import { forgetKeptTyping } from './typing/kept-typing';
+import { useResumedTyping } from './typing/use-resumed-typing';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
 import { type Association, AutomaticIdentitySignIn, canStartAutomaticLogin, completeIdentityLogin, forgetIdentityInvitation, forgetIdentityVerification,
   IdentityAssociation, IdentityLinkForm, IdentitySignIn, IdentityVerificationForm, keepLocalLogin, rememberIdentityInvitation,
@@ -1189,6 +1191,7 @@ export default function App() {
     try {
       onStarted?.();
       await request('/auth/logout', 'POST');
+      if (user) void forgetKeptTyping(user.id).catch(() => {});
       endCurrentSession();
       openBoard(null);
       forgetAdminAddress();
@@ -4921,7 +4924,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     close: closeCursorChat, update: updateCursorChat, submit: submitCursorChat, applyPolicy: applyCursorChatPolicy, clearMessages: clearCursorChatMessages,
     reset: resetCursorChat, movePointer: moveCursorChatPointer, receive: receiveCursorChat } = useCursorChat(socket, viewCenter);
   const typing = useTyping(socket, () => ownCursorHiddenRef.current || votingPrivately.current || cursorChatPrivate.current || Boolean(activeDiagram.current),
-    id => !settledObjects([id], false));
+    id => !settledObjects([id], false),
+    // La clé d’un tableau protégé par son organisation se retire avec la preuve : la saisie n’y est pas gardée.
+    { userId: user.id, boardId: initialBoard.id, allowed: () => !organizationProofDeadline.current });
   const typingSupported = useRef(false);
   const motions = useObjectMotions(socket, ids => !settledObjects(ids, false));
   const lastViewSent = useRef<{ view: BoardView; time: number; connection: WebSocket } | null>(null);
@@ -5239,6 +5244,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [voting.joined, voting.round, voting.mine, shownVotes]);
   // Pendant son vote, une personne ne modifie rien : un clic désigne un objet, un glisser déplace la vue.
   const canEdit = !accessLost && !loggingOut && !renewingSession && contentReady && editingReady && editorRole && !voting.joined;
+  useResumedTyping({ keeper: typing.keeper, ready: contentReady && !accessLost && (editingReady || !editorRole), placement: canvasPlacement,
+    find: id => objects.find(object => object.id === id), isPrivate: () => cursorChatPrivate.current,
+    resumed: () => setNotice('Votre saisie a été retrouvée.'),
+    giveBack: (text, reason, forget) => {
+      if (!text.trim()) return void forget().catch(() => {});
+      forgetReturned.current.push(forget);
+      returnTypedText(text, reason);
+    } });
   // Une commande armée avant le mode privé poserait un objet visible de tous.
   useEffect(() => {
     if (!privateRoundActive) return;

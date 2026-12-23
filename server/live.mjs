@@ -1082,6 +1082,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     presentation: boardId => forGuests(boardId, presentations.audience),
     moving: (boardId, owner, source, input) => forGuests(boardId, room => moveObjects(room, owner, source, input, 0, true)),
     stilled: (boardId, owner, source) => forGuests(boardId, ({ motions }) => motions?.clear(owner, source)),
+    typing: (boardId, writer, input) => forGuests(boardId, room => receiveVisitorTyping(room, writer, input)),
+    typed: (boardId, writer) => forGuests(boardId, ({ typing }) => typing?.clear(writer)),
   });
 
   const cursorChatAllowed = client => canEdit(client.role) && !client.room.privateRoundActive && !followControl.cursorHidden(client);
@@ -1110,12 +1112,21 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     client.room.typing.update(client, update, performance.now());
   }
 
+  const visitorsMayShowTyping = room => !room.privateRoundActive && !room.follow.cursorsHidden;
+
+  /** La frappe d’un visiteur, au débit que sa salle a déjà contrôlé : les mêmes gardes que celle d’un membre. */
+  function receiveVisitorTyping(room, writer, input) {
+    if (!visitorsMayShowTyping(room)) return;
+    room.typing ??= createTypingPreviews();
+    room.typing.update(writer, input, performance.now());
+  }
+
   function readTyping(room) {
     const time = Date.now();
     try {
       const shows = store.typingTargets(room.boardId);
-      return room.typing.flush(performance.now(), stream => !stream.client.closed && stream.client.session.expiresAt > time
-        && cursorChatAllowed(stream.client) && shows(stream));
+      return room.typing.flush(performance.now(), stream => (stream.client.visitor ? stream.client.writes() && visitorsMayShowTyping(room)
+        : !stream.client.closed && stream.client.session.expiresAt > time && cursorChatAllowed(stream.client)) && shows(stream));
     } catch (error) {
       // Sans contrôle possible, rien ne se montre.
       console.error('MonApp typing previews:', error.code ?? error.name);

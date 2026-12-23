@@ -219,7 +219,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     }
     if (++client.messages > joinedMessageLimit) return end(client);
     if (presence && isVisitorPresence(message)) {
-      try { presence.receive(client, message); } catch { end(client); }
+      try { presence.receive(client, message, bytes); } catch { end(client); }
       return;
     }
     if (!visitorComments || !isVisitorCommentWatch(message)) return receiveProjection(client, message);

@@ -2,6 +2,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { startsCycle } from './follow-control.mjs';
 import { liveReactionInput, liveReactionLimits, paceReaction } from './live-reactions.mjs';
 import { followedView } from './followed-view.mjs';
+import { paceVisitorTyping, typingInput } from './typing-previews.mjs';
 import { coordinate, invalid } from './validation.mjs';
 import { cleanVisitorName, visitorAnimals, visitorName, withoutAddress } from './visitor-identity.mjs';
 
@@ -12,7 +13,7 @@ const cursorSilence = 30_000;
 const guestPrefix = 'visiteur-';
 /** Les membres voient les 120 visiteurs qu’admet un lien. La liste d’un visiteur tient dans la mémoire d’envoi de sa liaison. */
 export const visitorPresenceLimits = { guests: 120, cursors: 60, followers: 20, reactions: 60, rosterBytes: 12 * 1024 };
-const messageTypes = new Set(['visitor-identity', 'visitor-cursor', 'visitor-view', 'visitor-follow', 'visitor-release', 'visitor-reaction', 'visitor-typing-watch', 'visitor-motion-watch', 'visitor-motion']);
+const messageTypes = new Set(['visitor-identity', 'visitor-cursor', 'visitor-view', 'visitor-follow', 'visitor-release', 'visitor-reaction', 'visitor-typing-watch', 'visitor-typing', 'visitor-motion-watch', 'visitor-motion']);
 /** Un aperçu de frappe tient dans la mémoire d’envoi d’un visiteur ; au-delà, il attend le texte enregistré. */
 const typingBytes = 12 * 1024;
 const motionBytes = 12 * 1024;
@@ -22,7 +23,7 @@ export const isVisitorPresence = message => messageTypes.has(message?.type);
 const rounded = value => Math.round(value * 10) / 10;
 /** Ce que la salle des membres dit d’elle et ce dont elle est prévenue ; sans elle, les visiteurs sont seuls. */
 const none = { view: () => undefined, following: () => [], followersOf: () => [], holding: () => undefined, cursorsHidden: () => false,
-  presentation: () => undefined, refresh() {}, changed() {}, moved() {}, followed() {}, left() {}, reacted() {}, moving() {}, stilled() {} };
+  presentation: () => undefined, refresh() {}, changed() {}, moved() {}, followed() {}, left() {}, reacted() {}, moving() {}, stilled() {}, typing() {}, typed() {} };
 
 /**
  * Présence des visiteurs : la seule passerelle entre leur salle et celle des membres.
@@ -148,7 +149,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     board.clients.add(client);
     // Un second onglet, ou une liaison revenue avant que l’ancienne soit oubliée, apprend aussi qui le suit déjà.
     presence.late = { roster: true, cursors: true, followers: true, timer: true, presentation: true };
-    presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true, viewSize: true, typing: 1, motions: 1 });
+    presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true, viewSize: true, typing: 1, typingWrites: 1, motions: 1 });
     // Une personne qui guide le groupe accueille aussi qui arrive.
     const guide = board.people.get(board.byUser.get(members.holding(boardId)));
     if (guide) invitation(presence, guide, 'gather');
@@ -208,6 +209,43 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     board.reactions.set(guest.id, { ...reaction, person: guest.id });
     members.reacted(boardId, { ...reaction, userId: guest.id });
   }
+
+  /**
+   * Un visiteur écrit : les membres et les autres visiteurs voient son texte, sous la règle du moment (`epoch`). Un aperçu refusé
+   * s’ignore sans réponse, comme celui d’un membre. Fermer son champ passe toujours, quel que soit le débit.
+   */
+  function showTyping(client, { type: _, epoch, ...input }, byteLength) {
+    const { presence, presence: { boardId, guest, typingRule, writer } } = client;
+    if (!typingRule?.epoch || epoch !== typingRule.epoch || !presence.writes()) return;
+    const update = typingInput(input, byteLength);
+    if (!update) return;
+    if (update.objectId === undefined) return members.typed(boardId, writer);
+    // Le débit passe avant toute lecture de la base.
+    const pace = paceVisitorTyping(guest.typed, performance.now());
+    if (!pace) return;
+    guest.typed = pace;
+    if (cursorsHidden(boardId)) return;
+    members.typing(boardId, writer, update);
+  }
+
+  /** Dit à chaque page qui écrit si sa frappe peut se montrer. Une règle retirée ne resservira pas, même reçue en retard. */
+  function publishTypingRules(boardId, board) {
+    const isPrivate = board.hidden && suspended(boardId);
+    for (const { presence } of board.clients) {
+      if (!presence.writer) continue;
+      const allowed = !board.hidden && presence.writes();
+      if (!presence.typingRule || Boolean(presence.typingRule.epoch) !== allowed || presence.typingRule.private !== isPrivate) {
+        if (!allowed) members.typed(boardId, presence.writer);
+        presence.typingRule = { epoch: allowed ? randomUUID() : null, private: isPrivate };
+        presence.late.typing = true;
+      }
+      if (presence.late.typing) presence.late.typing = !presence.offer(JSON.stringify({ type: 'visitor-typing-rule', ...presence.typingRule }));
+    }
+  }
+
+  /** Un visiteur, sous la forme d’une personne qui écrit : son nom du moment, sans rien de sa session. */
+  const writerOf = (client, { guest, writes }) => ({ visitor: true, writes: () => Boolean(client.presence) && writes(), presence: { color: guest.color },
+    session: { user: { id: guest.id, get name() { return visitorName(guest.identity, guest.look.theme); }, animal: guest.identity.animal } } });
 
   const person = ({ id, name, color }) => ({ id, name: withoutAddress(name), color });
   const stranger = ({ id, identity, look, color }) => ({ id, name: visitorName(identity, look.theme), color, animal: identity.animal });
@@ -309,6 +347,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
         if (hidden) for (const guest of board.guests.values()) guest.cursor = { x: 0, y: 0, active: false, changedAt: time };
         members.changed(boardId);
       }
+      publishTypingRules(boardId, board);
       if (board.followers.size && paused(boardId)) for (const id of [...board.followers.keys()]) endFollowers(board, id, 'paused');
       publishViews(boardId, board);
       publishFollowers(boardId, board);
@@ -335,18 +374,20 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     attach(client, { boardId, sessionHash, writes, offer, tell }) {
       client.presence = { client, boardId, sessionHash, writes, offer, tell, following: null, late: {} };
     },
-    receive(client, message) {
+    receive(client, message, byteLength) {
       const { presence } = client;
       const { type } = message;
       const fields = Object.keys(message).length;
       if (!presence) throw invalid('Présence indisponible.');
       if (type === 'visitor-identity' && fields === 3) return identify(client, message);
       if (!presence.guest) throw invalid('Le visiteur ne s’est pas présenté.');
-      if (type === 'visitor-typing-watch' && fields === 1) {
+      if (type === 'visitor-typing-watch' && (fields === 1 || fields === 2 && message.writes === true)) {
         // Une page restée sur la version précédente ne connaît pas ces messages : elle ne les demande pas.
         presence.typing ??= new Map();
+        if (message.writes) presence.writer ??= writerOf(client, presence);
         return;
       }
+      if (type === 'visitor-typing' && fields <= 5) return showTyping(client, message, byteLength);
       if (type === 'visitor-motion-watch' && fields === 1) {
         presence.motions ??= new Map();
         presence.moves = () => Boolean(client.presence?.writes());
@@ -371,6 +412,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
       const { boardId, guest } = presence;
       const board = boards.get(boardId);
       members.stilled(boardId, guest.id, presence);
+      if (presence.writer) members.typed(boardId, presence.writer);
       if (presence.following) unfollow(board, { presence });
       board.clients.delete(client);
       guest.clients.delete(client);
@@ -509,19 +551,36 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
       if (!board) return settled;
       const streams = new Map();
       for (const stream of suspended(boardId) ? [] : shown) {
-        const { id, userId, name, color, objectId, cell, text } = stream;
-        const message = JSON.stringify({ type: 'visitor-typing', id, person: board.byUser.get(userId) ?? null, name: withoutAddress(name), color, objectId, ...(cell && { cell }), text });
-        if (Buffer.byteLength(message) <= typingBytes) streams.set(id, { stream, message });
+        const { id, userId, name, animal, color, objectId, cell, text } = stream;
+        const message = JSON.stringify({ type: 'visitor-typing', id, person: animal ? userId : board.byUser.get(userId) ?? null, name: withoutAddress(name), ...(animal && { animal }), color, objectId, ...(cell && { cell }), text });
+        const bytes = Buffer.byteLength(message) + 1;
+        if (bytes <= typingBytes) streams.set(id, { stream, message, bytes });
       }
-      for (const { presence: { typing, offer } } of board.clients) {
+      for (const { presence: { guest, typing, writer, offer } } of board.clients) {
         if (!typing) continue;
         const gone = [...typing.keys()].filter(id => !streams.has(id));
         if (gone.length) {
           if (!offer(JSON.stringify({ type: 'visitor-typing-end', ids: gone }))) { settled = false; continue; }
           for (const id of gone) typing.delete(id);
         }
+        if (writer) {
+          // Une page récente reçoit plusieurs aperçus par envoi : à soixante auteurs, un message chacun saturerait le service.
+          const batch = [];
+          let bytes = 0;
+          for (const [id, entry] of streams) {
+            if (typing.get(id) === entry.stream || entry.stream.userId === guest.id) continue;
+            if (bytes + entry.bytes > typingBytes) { settled = false; break; }
+            bytes += entry.bytes;
+            batch.push([id, entry]);
+          }
+          if (!batch.length) continue;
+          if (!offer(`{"type":"visitor-typing-batch","previews":[${batch.map(([, { message }]) => message).join()}]}`)) { settled = false; continue; }
+          for (const [id, { stream }] of batch) typing.set(id, stream);
+          continue;
+        }
         for (const [id, { stream, message }] of streams) {
-          if (typing.get(id) === stream) continue;
+          // Personne ne reçoit sa propre frappe, pas même dans un autre onglet.
+          if (typing.get(id) === stream || stream.userId === guest.id) continue;
           if (!offer(message)) { settled = false; break; }
           typing.set(id, stream);
         }

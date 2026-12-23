@@ -1,12 +1,16 @@
 import type { BoardObject } from '../model';
 import type { TableCell } from '../table-style';
+import type { VisitorAnimal } from '../visitor/identity';
 
 /** Texte qu’une autre personne tape, tel qu’il arrive. Il ne modifie jamais l’objet : le tableau le peint par-dessus. */
-export type TypingPreview = { id: string; userId: string; name: string; color: string; objectId: string; cell?: TableCell; text: string };
+export type TypingPreview = { id: string; userId: string; name: string; animal?: VisitorAnimal; color: string; objectId: string; cell?: TableCell; text: string };
 export type TypingFrame = { updates: TypingPreview[]; removed: string[]; reset?: boolean };
 /** Ce que le canevas peint : les aperçus de chaque objet, le plus récent en dernier. */
 export type TypingOverlay = { byObject: ReadonlyMap<string, readonly TypingPreview[]>; repaint?: () => void };
-export type TypingPlace = { objectId: string; cell?: TableCell; text: string };
+/** `base` et `changed` restent sur l’appareil : le texte de l’objet à l’ouverture du champ, et s’il a changé depuis. */
+export type TypingPlace = { objectId: string; cell?: TableCell; text: string; base?: string; changed?: boolean };
+/** La liaison ouverte de cette page. Sans texte, le champ est toujours ouvert ; sans objet, il se ferme. */
+export type TypingChannel = { waiting: number; post: (message: { epoch: string; objectId?: string; cell?: TableCell; text?: string }) => void };
 export type TypingControl = { overlay: TypingOverlay; write: (place: TypingPlace) => void; finish: () => void };
 
 const interval = 250;
@@ -75,7 +79,7 @@ export function writtenObject(source: BoardObject, preview: TypingPreview, write
 
 /** Envoie ce que cette personne tape, sans jamais retarder ni remplacer l’enregistrement. */
 export function createTypingSender({ connection, hidden, awaits }: {
-  connection: () => WebSocket | null;
+  connection: () => TypingChannel | undefined;
   /** La personne ne montre pas son curseur, vote, ou travaille dans une fenêtre à elle. */
   hidden: () => boolean;
   /** Son dernier texte attend encore la réponse du serveur. */
@@ -96,10 +100,8 @@ export function createTypingSender({ connection, hidden, awaits }: {
   let signalTimer = 0;
   let finishTimer = 0;
 
-  const open = () => {
-    const socket = connection();
-    return epoch && socket?.readyState === WebSocket.OPEN ? socket : undefined;
-  };
+  const open = () => epoch ? connection() : undefined;
+  const post = (message: Partial<TypingPlace> = {}) => { if (epoch) open()?.post({ epoch, ...message }); };
   function stop() {
     window.clearTimeout(sendTimer);
     // Un champ déjà fermé n’attendait plus que la réponse du serveur : il ne se montrera plus.
@@ -107,30 +109,32 @@ export function createTypingSender({ connection, hidden, awaits }: {
     window.clearTimeout(finishTimer);
     window.clearInterval(signalTimer);
     sendTimer = finishTimer = signalTimer = 0;
-    if (shown) open()?.send(JSON.stringify({ type: 'typing', epoch }));
+    if (shown) post();
     shown = false;
   }
   function send() {
     sendTimer = 0;
-    const socket = open();
-    if (!place || sealed.has(place.objectId) || !socket || hidden()) return;
+    const channel = open();
+    if (!place || sealed.has(place.objectId) || !channel || hidden()) return;
     const pause = place.text.length > longText ? longInterval : interval;
-    const wait = socket.bufferedAmount > busyBytes ? pause : pause - (performance.now() - sentAt);
+    const wait = channel.waiting > busyBytes ? pause : pause - (performance.now() - sentAt);
     if (wait > 0) {
       sendTimer = window.setTimeout(send, Math.ceil(wait));
       return;
     }
     sentAt = performance.now();
     shown = true;
-    socket.send(JSON.stringify({ type: 'typing', epoch, ...place }));
+    const { objectId, cell, text } = place;
+    post({ objectId, ...(cell && { cell }), text });
     if (!signalTimer) signalTimer = window.setInterval(signal, signalInterval);
   }
   /** Une pause pour réfléchir n’efface rien : le champ est toujours ouvert. */
   function signal() {
-    const socket = open();
-    if (place && socket && !socket.bufferedAmount) socket.send(JSON.stringify({ type: 'typing', epoch, objectId: place.objectId }));
+    if (place && open()?.waiting === 0) post({ objectId: place.objectId });
   }
   return {
+    /** Cette personne y a écrit pendant une manche privée, et son champ n’est pas encore fermé hors d’elle. */
+    sealed: (objectId: string) => sealed.has(objectId),
     write(next: TypingPlace) {
       const reopened = finishTimer !== 0;
       window.clearTimeout(finishTimer);

@@ -7320,7 +7320,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     editing.current = next;
     setEdit(next);
-    if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value });
+    if (next) current.current.typing?.write({ objectId: next.object.id, text: next.value, base: next.object.text ?? '', changed: fieldText(next.object) !== next.value });
     else current.current.typing?.finish();
     const rich = next?.rich;
     notifyRichDraftDirty(Boolean(next && rich && (rich.saving || richDraftChanged(next, rich))));
@@ -7585,6 +7585,28 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Affiche la saisie et lui donne le curseur avant la prochaine touche, qui se perdrait entre deux rendus. */
   function openAtOnce(open: () => void) {
     queueMicrotask(() => flushSync(open));
+  }
+
+  /** Une saisie que le rechargement de la page avait interrompue reprend dans son champ, curseur à la fin. */
+  function resumeText(id: string, text: string) {
+    if (!dimensions.current.width || !initialViewEstablished.current || !current.current.canEdit) return undefined;
+    const object = objectsById.current.get(id);
+    if (!object || editing.current) return false;
+    flushSync(() => {
+      current.current.onSelection([id]);
+      beginEditing(object, { passage: { start: text.length, end: text.length } });
+      const active = editing.current as Edit | null;
+      if (active?.object.id !== id) return;
+      const rebased = rebaseBoardRichTextDraft(active.value, text, active.rich?.format ?? null);
+      if (rebased.ok) updateEdit({ ...active, value: text, ...(active.rich && { rich: { ...active.rich, format: rebased.format } }) });
+      else stopEditing(false);
+    });
+    if ((editing.current as Edit | null)?.object.id !== id) return false;
+    const topLeft = toScreen(object, viewport.current);
+    const bottomRight = toScreen({ x: object.x + object.w, y: object.y + object.h }, viewport.current);
+    if (topLeft.x < 16 || topLeft.y < 16 || bottomRight.x > dimensions.current.width - 16 || bottomRight.y > dimensions.current.height - 16) centerObject(object);
+    requestDraw();
+    return true;
   }
 
   /** Quitte la saisie en gardant le texte. Un brouillon que l’on ne peut plus enregistrer reste abandonnable. */
@@ -10538,7 +10560,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     refreshResizeCursor(canvas);
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, shownArea, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, resumeText, writeSticky, shownArea, shownLanes: () => lanesOf.current, laneAt: (id, point) => laneAt(id, point)?.dataset.lane, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
     const active = editing.current;

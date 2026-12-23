@@ -5529,7 +5529,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const liveTargets = { privateRoundActive: privateWorkshop.isActive, curtain: createCurtainReader(db, presentationOutline.curtain),
     linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation) };
-  const typingTargets = createTypingTargets(db, liveTargets);
+  // Les gestes des visiteurs se préparent plus bas : cette règle ne se lit qu’à l’envoi.
+  const typingTargets = createTypingTargets(db, { ...liveTargets, visitorWrites: (...place) => visitorEdits.writesText(...place) });
   const motionTargets = createMotionTargets(db, { ...liveTargets, 
     // Un post-it de grille ne se déplace pas depuis un lien : son enregistrement serait refusé.
     visitorMoves: (boardId, object) => isVisitorEditable(object) && !object.gridArea && !managedByGrid(boardId, object) });

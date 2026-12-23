@@ -596,5 +596,12 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     return written;
   }
 
-  return { apply, revert, requireRoom, requireInside, keepReadable };
+  /** Ce visiteur pourrait-il enregistrer un texte ici ? Mêmes refus que `write` et `update`, sans les dire. */
+  function writesText(boardId, objectId, generation) {
+    const found = live(boardId, objectId);
+    return found?.createdRevision === generation && isVisitorEditable(found.object) && visitorEditableFields.get(found.object.type).has('text')
+      && !holdsCells(boardId, found.object, generation) && !hasRichTextLinks(boardRichText.read(boardId, objectId, generation));
+  }
+
+  return { apply, revert, writesText, requireRoom, requireInside, keepReadable };
 }
