@@ -55,6 +55,15 @@ test('the board link is private, people are invited with their own right and inv
     await advanced.press('Enter');
     const invitationRole = dialog.getByRole('combobox', { name: 'Rôle de l’invitation', exact: true });
     await expect(button(dialog, 'Retour')).toBeFocused();
+    // Trois onglets, au clavier comme à la souris ; un seul montre ses réglages.
+    const tab = name => dialog.getByRole('tab', { name, exact: true });
+    await expect(dialog.getByRole('tab')).toHaveText(['Lien visiteur', 'Invitations', 'Tableau']);
+    await expect(invitationRole).toHaveCount(0);
+    await tab('Lien visiteur').press('ArrowLeft');
+    await expect(tab('Tableau')).toBeFocused();
+    await expect(dialog.getByRole('heading', { name: 'Propriété du tableau', exact: true })).toBeVisible();
+    await tab('Tableau').press('ArrowLeft');
+    await expect(tab('Invitations')).toHaveAttribute('aria-selected', 'true');
     await expect(invitationRole).toHaveValue('editor');
     await invitationRole.selectOption('viewer');
     await createInvitation.press('Enter');

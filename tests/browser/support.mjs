@@ -454,12 +454,14 @@ export async function share(page, email, role) {
   await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
 }
 
-/** Fenêtre « Partager » : `share` est la vue du départ, `people` la liste des accès, `advanced` les réglages. */
+/** Fenêtre « Partager » : `share` est la vue du départ, `people` la liste des accès, `advanced` les réglages, dont `invitations` et `board` ouvrent un autre onglet. */
 export async function sharingView(dialog, view) {
   const back = dialog.getByRole('button', { name: 'Retour', exact: true });
   if (await back.isVisible()) await back.click();
   if (view === 'people') await dialog.getByRole('button', { name: /^(\d+ personnes? (a|ont) accès|Personnes ayant accès|Liste des accès)/u }).click();
-  if (view === 'advanced') await dialog.getByRole('button', { name: 'Réglages avancés', exact: true }).click();
+  if (!['advanced', 'invitations', 'board'].includes(view)) return;
+  await dialog.getByRole('button', { name: 'Réglages avancés', exact: true }).click();
+  await dialog.getByRole('tab', { name: { advanced: 'Lien visiteur', invitations: 'Invitations', board: 'Tableau' }[view], exact: true }).click();
 }
 
 /** Adresse du lien visiteur, rangée dans les réglages avancés : elle se lit sans quitter la vue ouverte. */

@@ -364,7 +364,7 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
     // Le même réglage s’ouvre depuis Partager.
     await owner.locator('#share-board').click();
     const sharing = owner.getByRole('dialog', { name: /^Partager « /u });
-    await sharingView(sharing, 'advanced');
+    await sharingView(sharing, 'board');
     await button(sharing, 'Intégrer le tableau').click();
     const dialog = owner.getByRole('dialog', { name: 'Intégrer le tableau en direct', exact: true });
     const publication = await issue(dialog, owner, allowedOrigin, appOrigin, true);
