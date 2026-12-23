@@ -1,3 +1,4 @@
+import { shownFigure } from '../server/drawing-looks.mjs';
 import { normalizeEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { frameBox, frameTitleBox, frameTitleInside, frameTitleText } from '../server/frame-appearance.mjs';
 import {
@@ -45,7 +46,7 @@ function shapeKind(object: BoardObject, richLabels: boolean, refuse: Refuse): Ed
   if (object.type === 'text') return 'text';
   if (richLabels && object.type === 'sticky') return roundedSticky(object) ? 'ellipse' : 'rect';
   if (object.type === 'rect' || object.type === 'ellipse') {
-    const shape = object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+    const shape = shownFigure(object) ?? object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
     if (shape === 'rectangle') return 'rect';
     if (shape === 'ellipse' || shape === 'diamond' || shape === 'triangle') return shape;
   }

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { hasRichTextLinks, normalizeEditableLabelFormat, projectEditableLabelFormat, restoreEditableLabelLinks } from './board-rich-text.mjs';
 import { fitsOnCanvas } from './canvas-area.mjs';
+import { shownBend } from './drawing-looks.mjs';
 import { omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
 import { visitorCreationFields, visitorEditableFields, visitorFormattedTypes, visitorGeometryFields, visitorRemovableFields,
@@ -243,7 +244,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     return written;
   }
 
-  /** Place réellement occupée : les coins d’un objet tourné, les deux bouts d’une ligne, chaque point d’un trait et son épaisseur. */
+  /** Place réellement occupée : les coins d’un objet tourné, les deux bouts d’une ligne et le milieu de sa courbe, chaque point d’un trait et son épaisseur. */
   function footprint(object) {
     const { x, y, w, h, type, points, strokeWidth } = object;
     const box = rotatedShapeBounds({ ...object, x: Math.min(x, x + w), y: Math.min(y, y + h), w: Math.abs(w), h: Math.abs(h) });
@@ -256,6 +257,16 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       area.top = Math.min(area.top, y + point.y);
       area.right = Math.max(area.right, x + point.x);
       area.bottom = Math.max(area.bottom, y + point.y);
+    }
+    const bend = traced.length === 2 && shownBend(object);
+    if (bend) {
+      const [start, end] = traced;
+      const [dx, dy] = [end.x - start.x, end.y - start.y];
+      const middle = { x: x + (start.x + end.x) / 2 + bend.x * dx - bend.y * dy, y: y + (start.y + end.y) / 2 + bend.x * dy + bend.y * dx };
+      area.left = Math.min(area.left, middle.x);
+      area.top = Math.min(area.top, middle.y);
+      area.right = Math.max(area.right, middle.x);
+      area.bottom = Math.max(area.bottom, middle.y);
     }
     const ink = type === 'pen' ? (strokeWidth ?? 0) / 2 : 0;
     return { left: area.left - ink, top: area.top - ink, right: area.right + ink, bottom: area.bottom + ink };
@@ -371,7 +382,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     if (moves && (object.gridArea || managedByGrid(boardId, object))) throw gridAreaManaged();
     if (has(patch, 'text') && holdsCells(boardId, object, createdRevision)) throw tableCellsHeld();
     const next = { ...object, ...patch };
-    const placed = moves || lineTypes.has(object.type) && has(patch, 'points');
+    const placed = moves || lineTypes.has(object.type) && ['points', 'bend', 'lineRoute'].some(field => has(patch, field));
     if (placed && !fits(boardId, next) && fits(boardId, object)) throw outside();
     for (const field of ['fromId', 'toId']) if (patch[field] && patch[field] !== object[field]) requireAnchor(boardId, patch[field]);
     const parent = object.frameParentId ?? null;

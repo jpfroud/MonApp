@@ -1,12 +1,13 @@
+import { shownFigure } from './drawing-looks.mjs';
 import { boardObjectInput, coordinate, invalid, signature } from './validation.mjs';
 
 const stepWidth = 64;
 const stepHeight = 44;
 const clearance = 8;
-const linkStyle = ['stroke', 'strokeWidth', 'opacity', 'lineAnchors', 'lineRoute', 'linePattern', 'layer'];
+const linkStyle = ['stroke', 'strokeWidth', 'opacity', 'lineAnchors', 'lineRoute', 'linePattern', 'dashGap', 'layer'];
 const shapeFields = ['id', 'type', 'shape', 'x', 'y', 'w', 'h', 'rotation', 'locked', 'groupId', 'frameParentId', 'mindMapParentId'];
 const connectorFields = [...shapeFields, ...linkStyle, 'fromId', 'toId', 'points', 'text', 'cardDependency',
-  'lineStartArrow', 'lineEndArrow'];
+  'lineStartArrow', 'lineEndArrow', 'startTip', 'endTip'];
 
 function pick(object, fields) {
   return Object.fromEntries(fields.filter(key => Object.hasOwn(object, key)).map(key => [key, object[key]]));
@@ -19,7 +20,7 @@ export function connectorRootObject(object) {
 export function connectorRootShape(object) {
   return connectorRootObject(object) && object.w > 0 && object.h > 0
     && (object.type === 'ellipse' || (object.type === 'rect'
-      && (!object.shape || object.shape === 'rectangle' || object.shape === 'rounded-rectangle')));
+      && !shownFigure(object) && (!object.shape || object.shape === 'rectangle' || object.shape === 'rounded-rectangle')));
 }
 
 function center({ x, y, w, h }) {
@@ -93,7 +94,7 @@ export function connectorStepPlan(connector, from, to, stepId, upstreamId) {
     y: middle.y - stepHeight / 2, w: stepWidth, h: stepHeight, text: 'Étape', fill: '#ffffff', stroke: '#33404b', strokeWidth: 2, textAlign: 'center' });
   const upstream = boardObjectInput({ id: upstreamId, type: 'connector', fromId: from.id, toId: stepId,
     ...connectorAttachmentBounds(center(from), middle, true), ...pick(connector, linkStyle), lineEndArrow: 'none',
-    ...(connector.lineStartArrow !== undefined && { lineStartArrow: connector.lineStartArrow }) });
+    ...(connector.lineStartArrow !== undefined && { lineStartArrow: connector.lineStartArrow }), ...pick(connector, ['startTip']) });
   const redirect = { fromId: stepId, ...connectorAttachmentBounds(middle, center(to), Object.hasOwn(connector, 'points')),
     ...(connector.lineStartArrow !== undefined && connector.lineStartArrow !== 'none' && { lineStartArrow: 'none' }) };
   const restore = pick(connector, Object.keys(redirect));

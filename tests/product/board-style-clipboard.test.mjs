@@ -57,6 +57,7 @@ test('copies the effective native connection style and keeps labels, attachments
     textColor: '#456', opacity: 0.6 });
   const sample = copyBoardObjectStyle(source);
   assert.deepEqual(sample, { kind: 'connection', lineRoute: 'curve', linePattern: 'dashed', lineStartArrow: 'arrow', lineEndArrow: 'none',
+    startTip: null, endTip: null, dashGap: null,
     stroke: '#123', strokeWidth: 4, textColor: '#456', fontSize: 24, fontWeight: 'bold', fontStyle: 'italic', opacity: 0.6 });
   const target = object('connector', { id: 'target', text: 'Cible', fromId: 'three', toId: 'four', lineAnchors: 'outline', color: '#abc' });
   const patch = boardStylePatch(sample, target);
@@ -66,7 +67,7 @@ test('copies the effective native connection style and keeps labels, attachments
   assert.equal(boardStylePatch(sample, object('text')), null);
   assert.equal(copyBoardObjectStyle({ ...target, cardDependency: {} }), null);
   assert.deepEqual(copyBoardObjectStyle(object('line', { opacity: 0, strokeWidth: 0 })), { kind: 'connection', lineRoute: 'straight', linePattern: 'solid',
-    lineStartArrow: 'none', lineEndArrow: 'none', stroke: '#8065e9', strokeWidth: 0, fontSize: 15, fontWeight: 'normal', fontStyle: 'normal',
+    lineStartArrow: 'none', lineEndArrow: 'none', startTip: null, endTip: null, dashGap: null, stroke: '#8065e9', strokeWidth: 0, fontSize: 15, fontWeight: 'normal', fontStyle: 'normal',
     textColor: '#29263d', opacity: 0 });
 });
 
