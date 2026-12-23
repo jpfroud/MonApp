@@ -481,7 +481,7 @@ export default function PresentationOutline({ panel, currentId, areaObjects, row
         L’ordre du plan devient celui de la présentation.</p>}
     </div>}
     {instructionEditor && createPortal(instructionEditor, instructionHost)}
-    {covers?.toggle && covers.hidden.size > 0 && <p className="field-hint">Masquer cache une étape à l’écran seulement : les membres la reçoivent, et les exports la gardent. N’y laissez rien de confidentiel.</p>}
+    {covers?.toggle && covers.hidden.size > 0 && <p className="field-hint">Masquer cache une étape à l’écran seulement : les membres et les visiteurs qui peuvent modifier la reçoivent, et les exports la gardent. N’y laissez rien de confidentiel.</p>}
     {onPresent && <div className="outline-footer">
       <button type="button" className="button button-primary" onClick={onPresent}><Play size={16} aria-hidden="true"/>Présenter</button>
     </div>}

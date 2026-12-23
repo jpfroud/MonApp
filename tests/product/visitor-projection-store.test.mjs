@@ -179,15 +179,19 @@ test('visitor projection falls back on format sidecars and history discarded at 
   assert.deepEqual(f.delta(rich.basis, visitor), { kind: 'refresh' });
 });
 
-test('visitor projection leaves readers on legacy and rejects a different visit, expiry and post-restart revocation', async t => {
+test('visitor projection gives a reader no contribution and rejects a different visit, expiry and post-restart revocation', async t => {
   const f = await fixture(t);
   const base = f.snapshot();
   const readingBoard = f.store.createBoard(f.owner.id, 'Autre tableau de lecture');
   const reader = f.admit(f.store.visitorLinks.create(readingBoard.id, f.owner.id, lifetime, null, 'read'));
   const viewer = f.snapshot(reader);
-  assert.equal(viewer.basis, null);
+  assert.equal(viewer.basis.writable, false);
+  assert.notEqual(viewer.basis.scope, base.basis.scope);
   assert.equal(Object.hasOwn(viewer.snapshot, 'contribution'), false);
-  assert.deepEqual(f.delta(base.basis, reader), { kind: 'ended' });
+  // La base d’une visite n’ouvre jamais le flux d’une autre, dans un sens comme dans l’autre.
+  assert.deepEqual(f.delta(base.basis, reader), { kind: 'refresh' });
+  assert.deepEqual(f.delta(viewer.basis), { kind: 'refresh' });
+  assert.deepEqual(f.delta({ ...base.basis, boardId: readingBoard.id }, reader), { kind: 'refresh' });
   assert.deepEqual(f.delta(base.basis, { ...f.a, linkId: reader.linkId }), { kind: 'ended' });
 
   const db = new DatabaseSync(f.database.path);

@@ -14,5 +14,5 @@ En sélection, je double-clique sur le fond à côté d’une note pour poursuiv
 Le geste vérifie localement les droits de réplication au moment de créer. Un parcours des objets déjà ordonnés choisit la note sans tri ni requête. Seules la couleur et la géométrie du nouveau papier alimentent le circuit de création existant. Aucun changement de protocole ou de stockage.
 
 - [x] PV1 et PV2 · [Limites, rotation, départage, formats et priorité des dimensions](../../tests/product/sticky-proximity.test.mjs).
-- [x] PV2 et PV3 · [Saisie à 150 % avant l’envoi au serveur, contenu vierge, préférence et retrait du droit de copie](../../tests/browser/canvas-sticky-proximity.spec.mjs), [repli en visite anonyme](../../tests/browser/visitor-sticky-palette.spec.mjs).
+- [x] PV2 et PV3 · [Saisie à 150 % avant l’envoi au serveur, contenu vierge, préférence et retrait du droit de copie](../../tests/browser/canvas-sticky-proximity.spec.mjs), [repli en visite anonyme](../../tests/browser/visitor-tools.spec.mjs).
 - [x] PV4 · [Isolation des grilles](../../tests/browser/canvas-sticky-proximity.spec.mjs), [rangement et verrou](../../tests/browser/auto-grid-create.spec.mjs), [gestes de sélection et raccourcis](../../tests/browser/canvas-sticky-double-click.spec.mjs) et [dimensions confirmées](../../tests/browser/canvas-sticky-resize.spec.mjs).
