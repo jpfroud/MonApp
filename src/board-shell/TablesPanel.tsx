@@ -5,9 +5,9 @@ import ToolPanel from './ToolPanel';
 
 export type TablesPanelChoice = 'table' | 'dynamic' | 'free' | 'grid' | 'planner';
 
-/** Dans l’ordre de Mural ; la grille, que Mural choisit dans la barre de la zone, vient en dernier. */
+/** Dans l’ordre de Mural ; la grille se choisit dans la barre de la zone et n’a de tuile que si le serveur ne sait pas changer une disposition. */
 const choices = [
-  { kind: 'free', label: 'Zone libre', use: 'Réunissez du contenu et déplacez-le d’un bloc.' },
+  { kind: 'free', label: 'Zone', use: 'Réunissez du contenu et déplacez-le d’un bloc.' },
   { kind: 'dynamic', label: 'Tableau dynamique', use: 'Rangez post-it et images dans des cases qui s’agrandissent.' },
   { kind: 'table', label: 'Tableau', use: 'Écrivez dans des lignes et des colonnes.' },
   { kind: 'planner', label: 'Planificateur', use: 'Suivez l’avancement, colonne par colonne.' },

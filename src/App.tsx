@@ -2933,7 +2933,7 @@ const commandTools: Array<{ id: Tool; icon: IconName; label: string; shortcut?: 
   { id: 'comment', icon: 'comment', label: 'Commentaire', shortcut: 'C' },
   { id: 'rect', icon: 'rectangle', label: 'Rectangle', shortcut: 'R' }, { id: 'ellipse', icon: 'ellipse', label: 'Ellipse', shortcut: 'O' },
   { id: 'connector', icon: 'connector', label: 'Connecteur', shortcut: 'L' }, { id: 'pen', icon: 'pen', label: 'Crayon', shortcut: 'P' },
-  { id: 'frame', icon: 'frame', label: 'Zone libre', shortcut: 'F' },
+  { id: 'frame', icon: 'frame', label: 'Zone', shortcut: 'F' },
   { id: 'line', icon: 'connector', label: 'Ligne' }, { id: 'arrow', icon: 'arrow', label: 'Flèche' },
   { id: 'card', icon: 'note', label: 'Carte' }, { id: 'table', icon: 'boards', label: 'Tableau' },
   { id: 'code', icon: 'code', label: 'Bloc de code' },
@@ -17734,9 +17734,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const tableChoiceAvailable = (kind: TablesPanelChoice) => canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable) && (kind !== 'dynamic' || sync.dynamicTables)
     && (kind !== 'planner' || gridAreaAvailable && sync.planners && sync.contentLibrary && offered('library'));
-  const placeTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => {
-    if (!tableChoiceAvailable(kind)) return;
-    if (commit) rememberChoice({ tables: kind });
+  /** Comme dans Mural, la grille est un réglage de la zone : elle ne se propose à part que si le serveur ne sait pas changer une disposition. */
+  const tablePanelOffers = (kind: TablesPanelChoice) => tableChoiceAvailable(kind) && (kind !== 'grid' || !sync.areaLayouts);
+  const placeTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => tableChoiceAvailable(kind) ? poseTable(kind, position, commit) : undefined;
+  /** Sans l’accord du volet : « Actions » y vient sa fenêtre à peine fermée, quand le volet se dit encore indisponible. */
+  const poseTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => {
+    if (commit && tablePanelOffers(kind)) rememberChoice({ tables: kind });
     if (kind === 'planner') return canvasPlacement.current?.place({ ...plannerSize, contained: true,
       refusal: 'Déposez tout le planificateur à l’intérieur du canevas.',
       create: origin => {
@@ -20903,7 +20906,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           }}/>}
           {toolPanel === 'images' && <ImagesPanel objects={objects} accountId={user.id} choose={() => { setToolPanel(null); chooseLocalImage(); }} take={() => { setToolPanel(null); chooseLocalImage(null, true); }}
             drop={files => { setToolPanel(null); void dropLocalImages(files, landing.imported(getViewCenter())); }} place={placeImage} surface={canvasArea.current} close={leaveToolPanel}/>}
-          {toolPanel === 'tables' && <TablesPanel available={tableChoiceAvailable} place={placeTable} surface={canvasArea.current} close={leaveToolPanel}/>}
+          {toolPanel === 'tables' && <TablesPanel available={tablePanelOffers} place={placeTable} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'library' && <LibraryPanel accountId={user.id} place={placeLibraryChoice} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'import' && <ActionsPanel id="import-panel" title="Importer" hint="Récupérez vos fichiers sur le tableau." groups={[{ actions: importActions() }]} close={leaveToolPanel}/>}
           {toolPanel === 'more' && <ActionsPanel id="more-tools-panel" title="Plus d’outils" groups={moreToolGroups()} close={leaveToolPanel}/>}
@@ -21796,7 +21799,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           unavailable: locksAvailable ? undefined : 'Revenez au tableau en direct, hors présentation, groupes et mode privé.', settling: locksSettling(), run: lockScope }),
       ] : []),
       ...actionGroup('Ranger', [
-      ...(gridAreaAvailable && offered('tables') ? [{ icon: 'boards' as const, label: 'Zone en grille', action: () => placeTable('grid', undefined, true) }] : []),
+      ...(gridAreaAvailable && offered('tables') ? [{ icon: 'boards' as const, label: 'Zone en grille', action: () => { closeToBoard(() => setDialog(null)); poseTable('grid', undefined, true); } }] : []),
       ...(canClusterNotes ? [{ icon: 'frame' as const, label: 'Regrouper dans une zone', action: () => openSettledCluster('notes') }] : []),
       ...(canSummarizeNotes ? [{ icon: 'note' as const, label: 'Synthétiser la sélection', action: () => openNoteSummary() }] : []),
       ...(canCreateTableFromNotes ? [{ icon: 'boards' as const, label: 'Créer une grille à partir des notes', action: createTableFromNotes }] : []),

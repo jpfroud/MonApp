@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showObjectProperties, withoutGuides } from './support.mjs';
+import { choosePaletteCommand, grantByApi, registerByApi, showObjectProperties, withoutGuides } from './support.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
 
@@ -100,10 +100,7 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
     const before = await scene(reader, board);
     expect(before.board.role).toBe('viewer');
 
-    await button(page, 'Tableaux et zones').click();
-    const createGrid = button(page.locator('#tables-panel'), 'Zone en grille');
-    await expect(createGrid, 'Le panneau doit offrir la création d’une zone en grille').toBeVisible();
-    await createGrid.click();
+    await choosePaletteCommand(page, 'Zone en grille');
     const readGrid = async () => [...(await scene(reader, board)).objects.values()].find(item => item.gridArea?.version === 1);
     await expect.poll(readGrid).toMatchObject({ type: 'frame', text: 'Zone en grille', w: 420, h: 80,
       gridArea: { version: 1, noteIds: [] } });
@@ -262,8 +259,7 @@ test('a pending deposit paints the grid slot locally and records one undo after 
     const [page, reader] = await Promise.all([editorContext.newPage(), readerContext.newPage()]);
     const note = object('sticky', 'Idée en attente', -125, 102, 164, 60, { fill: '#d83b40' });
     const board = await fixture(page, reader, [note]);
-    await button(page, 'Tableaux et zones').click();
-    await button(page.locator('#tables-panel'), 'Zone en grille').click();
+    await choosePaletteCommand(page, 'Zone en grille');
     const readGrid = async () => [...(await scene(reader, board)).objects.values()].find(item => item.gridArea?.version === 1);
     await expect.poll(readGrid).toMatchObject({ w: 420, h: 80, gridArea: { version: 1, noteIds: [] } });
     const grid = await readGrid();

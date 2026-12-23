@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, choosePaletteCommand, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const viewport = { width: 1440, height: 900 };
 const startView = { x: 360, y: 240, zoom: 1 };
@@ -66,8 +66,7 @@ test('a centered note shortcut obeys the grid layout and lock in the same path a
   const boardId = await createBoardByApi(page, 'Format de post-it en grille');
   expect((await page.request.put(`/api/boards/${boardId}/start-view`, { data: startView })).status()).toBe(200);
   const { canvas } = await openBoard(page, boardId);
-  await button(page, 'Tableaux et zones').click();
-  await button(page, 'Zone en grille').click();
+  await choosePaletteCommand(page, 'Zone en grille');
   const readGrid = async () => (await scene(page, boardId)).objects.find(item => item.gridArea?.version === 1);
   await expect.poll(readGrid).toMatchObject({ gridArea: { noteIds: [] } });
   const area = await readGrid();
@@ -111,8 +110,7 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     const [{ canvas, view }] = await Promise.all([openBoard(page, boardId), openBoard(reader, boardId)]);
     expect((await scene(reader, boardId)).board.role).toBe('viewer');
 
-    await button(page, 'Tableaux et zones').click();
-    await button(page, 'Zone en grille').click();
+    await choosePaletteCommand(page, 'Zone en grille');
     const readGrid = async () => (await scene(reader, boardId)).objects.find(item => item.gridArea?.version === 1);
     await expect.poll(readGrid).toMatchObject({ type: 'frame', w: 420, h: 80, gridArea: { version: 1, noteIds: [] } });
     const grid = await readGrid();
