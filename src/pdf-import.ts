@@ -1,5 +1,6 @@
 import { AnnotationMode, getDocument, PDFWorker, type PDFPageProxy, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
+import { encodeCanvas } from './encode-canvas';
 import type { BoardObject } from './model';
 
 export const pdfImportLimits = Object.freeze({ fileBytes: 30 * 1024 * 1024, selectedPages: 30 });
@@ -96,7 +97,7 @@ async function renderPage(page: PDFPageProxy, longSide: number, maxUrlChars: num
     await untilAborted(render.promise, signal);
     signal.throwIfAborted();
     for (const quality of [0.9, 0.75, 0.6]) {
-      const jpeg = await untilAborted(new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/jpeg', quality)), signal);
+      const jpeg = await untilAborted(encodeCanvas(canvas, 'image/jpeg', quality), signal);
       if (jpeg?.type !== 'image/jpeg' || 4 * Math.ceil(jpeg.size / 3) + jpegPrefix.length > maxUrlChars) continue;
       const url = await readBlob(jpeg, 'data-url', signal);
       if (typeof url === 'string' && url.startsWith(jpegPrefix) && url.length <= maxUrlChars) return { url, width: original.width, height: original.height };
