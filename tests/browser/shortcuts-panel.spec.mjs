@@ -390,6 +390,9 @@ async function workshop(host, { browser, baseURL }, objects, act) {
   } finally { await context.close(); }
 }
 const titles = page => shortcutsPanel(page).getByRole('heading', { level: 3 });
+async function expectAbsent(page, actions) {
+  for (const action of actions) await expect(await announcedKeys(page, action), action).toHaveCount(0);
+}
 
 test('someone who votes reads the gestures of the vote, which work', async ({ page: host, browser, baseURL }) => {
   const note = { id: randomUUID(), type: 'sticky', text: 'À départager', x: -80, y: -80, w: 160, h: 160, color: '#fff1a8' };
@@ -403,7 +406,7 @@ test('someone who votes reads the gestures of the vote, which work', async ({ pa
     await expect(titles(guest)).toHaveText(['Général', 'Voter', 'Se déplacer et zoomer', 'Présenter', 'Au clavier et avec un lecteur d’écran']);
     await expect(await announcedKeys(guest, 'Voter pour un objet')).toHaveText('Clic');
     await expect(await announcedKeys(guest, 'Retirer un vote')).toHaveText('Maj + clic');
-    for (const action of ['Post-it', 'Copier la sélection', 'Tout, sauf ce qui est verrouillé', 'Objet suivant ou précédent']) await expect(await announcedKeys(guest, action), action).toHaveCount(0);
+    await expectAbsent(guest, ['Post-it', 'Copier la sélection', 'Tout, sauf ce qui est verrouillé', 'Objet suivant ou précédent']);
     const mark = guest.getByTestId('canvas-vote-mark');
     await canvas.click();
     await expect(mark).toHaveText('1');
@@ -412,7 +415,7 @@ test('someone who votes reads the gestures of the vote, which work', async ({ pa
   });
 });
 
-test('in a workshop group the list drops the locks, which stay without effect', async ({ page: host, browser, baseURL }) => {
+test('in a workshop group held to its area the list drops what stays without effect', async ({ page: host, browser, baseURL }) => {
   const area = { id: randomUUID(), type: 'frame', text: 'Groupe du matin', x: -400, y: -250, w: 800, h: 500 };
   const other = { ...area, id: randomUUID(), text: 'Groupe du soir', x: 600 };
   const note = { id: randomUUID(), type: 'sticky', text: 'Du groupe', x: -80, y: -80, w: 160, h: 160, color: '#fff1a8', frameParentId: area.id };
@@ -425,14 +428,28 @@ test('in a workshop group the list drops the locks, which stay without effect', 
     await button(groups, 'Démarrer les groupes').click();
     await expect(guest.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
     await openList(guest);
+    await expect(titles(guest)).toHaveText(['Général', 'Outils', 'Ajouter', 'Écrire', 'Sélectionner', 'Modifier', 'Se déplacer et zoomer', 'Au clavier et avec un lecteur d’écran']);
     for (const action of ['Post-it carré', 'Dupliquer', 'Objet suivant ou précédent']) await expect(await announcedKeys(guest, action), action).toBeVisible();
-    for (const action of ['Verrouiller ou déverrouiller', 'Verrou d’animateur', 'Vider les post-it sélectionnés']) await expect(await announcedKeys(guest, action), action).toHaveCount(0);
+    await expectAbsent(guest, ['Verrouiller ou déverrouiller', 'Verrou d’animateur', 'Vider les post-it sélectionnés', 'Gras, italique, souligné', 'Commencer une liste',
+      'Post-it suivant, à la fin du texte', 'Tirer une copie', 'Copier le style', 'Étape suivante ou précédente']);
+    await expect(button(guest, 'Présenter')).toHaveCount(0);
+
     await canvas.click();
     await canvas.press('Control+Shift+l');
     await canvas.press('Control+Backspace');
     await canvas.press('ArrowRight');
-    const kept = async () => (await read()).filter(({ id }) => id === note.id).map(({ x, text, locked = false }) => ({ x, text, locked }));
+    const kept = async () => (await read()).filter(({ type }) => type === 'sticky').map(({ x, text, locked = false }) => ({ x, text, locked }));
     await expect.poll(kept).toEqual([{ x: -79, text: 'Du groupe', locked: false }]);
+    // Le texte s’écrit sans mise en forme : « - » reste un tiret, et Tab quitte le champ sans ouvrir de post-it.
+    await canvas.press('Enter');
+    const editor = guest.getByTestId('canvas-text-editor');
+    await editor.fill('');
+    await editor.pressSequentially('- un');
+    await expect(editor).toHaveValue('- un');
+    await expect(guest.getByRole('toolbar', { name: /mise en forme/iu })).toHaveCount(0);
+    await editor.press('Tab');
+    await expect(editor).toHaveCount(0);
+    await expect.poll(kept).toEqual([{ x: -79, text: '- un', locked: false }]);
   });
 });
 
@@ -442,17 +459,51 @@ test('the canvas opened during a shared presentation keeps the keys the list ann
     await openFacilitation(host, 'Lancer une présentation commune');
     await button(guest, 'Rejoindre la présentation').click();
     await button(host, 'Ouvrir le canevas').click();
-    await expect(guest.getByRole('region', { name: 'Commandes de présentation', exact: true }).getByRole('combobox')).toHaveCount(0);
+    const opened = guest.getByRole('status').filter({ hasText: 'Camille Atelier a ouvert le canevas.' });
+    await expect(opened).toBeVisible();
     await openList(guest);
-    await expect(titles(guest)).toHaveText(['Général', 'Outils', 'Ajouter', 'Écrire', 'Sélectionner', 'Modifier', 'Se déplacer et zoomer', 'Présenter']);
-    for (const action of ['Passer de la flèche à la main, et retour', 'Post-it carré', 'Exporter le tableau', 'Verrouiller ou déverrouiller', 'Revenir au tableau']) {
-      await expect(await announcedKeys(guest, action), action).toHaveCount(0);
-    }
+    await expect(titles(guest)).toHaveText(['Général', 'Outils', 'Ajouter', 'Écrire', 'Sélectionner', 'Modifier', 'Se déplacer et zoomer']);
+    await expectAbsent(guest, ['Passer de la flèche à la main, et retour', 'Post-it carré', 'Exporter le tableau', 'Verrouiller ou déverrouiller', 'Revenir au tableau',
+      'Gras, italique, souligné', 'Tirer une copie', 'Copier le style', 'Quitter la présentation']);
     await expect(await announcedKeys(guest, 'Post-it à l’endroit voulu')).toHaveText('Double-clic dans le vide');
     await canvas.dblclick({ position: { x: 720, y: 780 } });
     await guest.getByTestId('canvas-text-editor').fill('Ajouté d’un double-clic');
     await guest.keyboard.press('Control+Enter');
-    await expect.poll(async () => (await read()).filter(({ type }) => type === 'sticky').map(({ text }) => text)).toEqual(['Ajouté d’un double-clic']);
+    const written = async () => (await read()).filter(({ type }) => type === 'sticky').map(({ text }) => text).sort();
+    await expect.poll(written).toEqual(['Ajouté d’un double-clic']);
+    // Sélectionné, le post-it recevrait la lettre : Échap la rend à l’outil, et laisse la personne dans la présentation.
+    await canvas.press('Escape');
+    await canvas.press('Escape');
+    await expect(opened).toBeVisible();
+    await canvas.press('n');
+    await canvas.click({ position: { x: 420, y: 300 } });
+    await guest.getByTestId('canvas-text-editor').fill('Posé avec N');
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(written).toEqual(['Ajouté d’un double-clic', 'Posé avec N']);
+    await button(guest, 'Quitter la présentation').click();
+    await expect(opened).toHaveCount(0);
+    await expect(await announcedKeys(guest, 'Quitter la présentation')).toHaveText('Échap, deux fois en plein écran');
+  });
+});
+
+test('while someone holds the view the list drops the keys that would move it', async ({ page: host, browser, baseURL }) => {
+  const note = { id: randomUUID(), type: 'sticky', text: 'À suivre', x: -80, y: -80, w: 160, h: 160, color: '#fff1a8' };
+  await workshop(host, { browser, baseURL }, [note], async ({ guest, canvas }) => {
+    await button(host, 'Camille Atelier (vous)').click();
+    await host.getByRole('menuitem', { name: 'Rassembler les participants ici', exact: true }).click();
+    await button(host, 'Prendre la main').click();
+    await expect(guest.getByRole('status').filter({ hasText: 'Camille Atelier guide votre vue' })).toBeVisible();
+    await openList(guest);
+    await expect(titles(guest)).toHaveText(['Général', 'Outils', 'Ajouter', 'Écrire', 'Sélectionner', 'Modifier', 'Se déplacer et zoomer', 'Au clavier et avec un lecteur d’écran']);
+    await expect(await announcedKeys(guest, 'Regarder un objet de près')).toHaveText('Maintenir X et survoler');
+    await expectAbsent(guest, ['Zoomer, dézoomer', 'Voir tout le contenu', 'Revenir à 100 %', 'Déplacer la vue à la souris', 'Passer de la flèche à la main, et retour', 'Étape suivante ou précédente']);
+    const zoom = guest.locator('.zoom-percent');
+    const held = await zoom.innerText();
+    for (const key of ['+', '+', '0']) await canvas.press(key);
+    await button(host, 'Rendre la main').click();
+    await expect(await announcedKeys(guest, 'Voir tout le contenu')).toHaveText('0 ou Alt + 1');
+    await expect(zoom).toHaveText(held);
+    await expect(titles(guest)).toHaveText(['Se déplacer et zoomer']);
   });
 });
 

@@ -41,7 +41,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Archiver ou quitter', lines: [
           'Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.',
-          '« Quitter le tableau », dans le menu …, vous retire d’un tableau que l’on partage avec vous. Vos objets y restent. Pour y revenir, il faudra une nouvelle invitation.',
+          '« Quitter le tableau », dans le menu …, vous retire d’un tableau que l’on partage avec vous. Vos objets y restent. Pour y revenir, il faudra qu’on vous rende l’accès.',
+          'Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.',
         ] },
         { title: 'Votre compte', lines: [
           '« Mon compte », en haut à droite, contient « Se déconnecter ». Sur l’accueil, « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs.',
@@ -98,6 +99,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'La mini-carte', lines: [
           '« Vue d’ensemble » ouvre une carte du tableau, avec la couleur de chaque objet.',
           'La partie claire est ce que vous voyez : glissez-la, ou cliquez ailleurs sur la carte pour y aller.',
+          'Sur un téléphone, ouvrez-la par « Plus de commandes », « Aide », « Trouver une action », puis « Afficher la vue d’ensemble ».',
         ] },
       ],
       see: ['affichage', 'personnes'],

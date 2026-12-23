@@ -96,9 +96,9 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
     ]) },
     { id: 'write', title: 'Écrire', shortcuts: listed([
       can.edit && { label: 'Écrire dans l’objet sélectionné', keys: 'La première lettre, ou `Entrée`', also: 'modifier texte' },
-      can.rich && { label: 'Gras, italique, souligné', keys: '`Mod` + `B`, `I` ou `U`', also: 'mise en forme' },
-      can.rich && { label: 'Commencer une liste', keys: '`-` ou `1.` puis `Espace`', also: 'puces numéros' },
-      can.rich && can.notes && { label: 'Post-it suivant, à la fin du texte', keys: '`Tab`', also: 'note' },
+      add && can.rich && { label: 'Gras, italique, souligné', keys: '`Mod` + `B`, `I` ou `U`', also: 'mise en forme' },
+      add && can.rich && { label: 'Commencer une liste', keys: '`-` ou `1.` puis `Espace`', also: 'puces numéros' },
+      add && can.rich && can.notes && { label: 'Post-it suivant, à la fin du texte', keys: '`Tab`', also: 'note' },
       add && can.mindMaps && { label: 'Carte mentale : sous-idée', keys: '`Tab`', also: 'branche enfant' },
       add && can.mindMaps && { label: 'Carte mentale : idée au même niveau', keys: '`Entrée`', also: 'branche' },
       can.edit && { label: 'Terminer', keys: '`Échap` ou `Mod` + `Entrée`', also: 'valider finir' },
