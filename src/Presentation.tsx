@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 import type { PresentationQuizProps } from './PresentationQuiz';
 import type { BoardObject } from './model';
+import BarMenu, { type BarCommand } from './presentation/BarMenu';
 import { useBarReveal } from './presentation/use-bar-reveal';
+import { useCompactBoard } from './use-compact-board';
 import './presentation.css';
 
 const PresentationQuiz = lazy(() => import('./PresentationQuiz'));
@@ -42,7 +44,7 @@ interface Props {
   comments?: { key: string; available: boolean; onAvailabilityChange?: (enabled: boolean) => void; render: () => ReactNode };
   /** Proposer aux personnes présentes de suivre, ou cesser. `unavailable` dit pourquoi ce n’est pas possible. */
   follow?: { active: boolean; unavailable?: string; toggle: () => void };
-  quiz?: Omit<PresentationQuizProps, 'frames'>;
+  quiz?: Omit<PresentationQuizProps, 'frames' | 'asked' | 'onAsked' | 'onClose'>;
   shared?: { frameId: string; index: number; count: number; hostName?: string; veiled: boolean; select?: (id: string) => void };
 }
 
@@ -62,6 +64,7 @@ const icons = {
   plan: <path d="M9.5 6H20M9.5 12H20M9.5 18H20M4.2 4.8l1.3-.8v4.2M4 11h1.8L4 13.6h1.9M4 16.6h1.8v3.2H4"/>,
   fold: <path d="m6 9 6 6 6-6"/>,
   unfold: <path d="m6 15 6-6 6 6"/>,
+  quiz: <><circle cx="12" cy="12" r="9"/><path d="M9.4 9.5a2.7 2.7 0 1 1 3.7 2.6c-.8.3-1.1.8-1.1 1.6M12 16.8v.1"/></>,
   comments: <path d="M20 5H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3v4l4-4h9a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1ZM7 9h10m-10 4h7"/>,
 };
 
@@ -87,7 +90,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const dock = useRef<HTMLDivElement>(null);
   const selection = useRef<HTMLSelectElement>(null);
   const fullscreenTarget = useRef<Element | null>(null);
-  const notesButton = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const notesPanel = useRef<HTMLElement>(null);
   const followButton = useRef<HTMLButtonElement>(null);
   const lastNotesFocus = useRef<HTMLElement | null>(null);
@@ -102,6 +105,9 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const [notesOpen, setNotesOpen] = useState(false);
   const [folded, setFolded] = useState(false);
   const [dockHeight, setDockHeight] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [quizAsked, setQuizAsked] = useState(false);
+  const narrow = useCompactBoard();
   const [openCommentsKey, setOpenCommentsKey] = useState<string>();
   const activeIndex = Math.max(0, frames.findIndex(frame => frame.id === (shared?.frameId ?? frameId)));
   const active = shared ? frames.find(frame => frame.id === shared.frameId) : frames[activeIndex];
@@ -133,7 +139,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
       if (openCommentsKey !== undefined) setOpenCommentsKey(undefined);
       const former = lastCommentsFocus.current;
       if (former && !former.isConnected && document.activeElement === document.body) {
-        (commentsButton.current ?? controls.current)?.focus({ preventScroll: true });
+        (commentsButton.current ?? menuButton.current ?? controls.current)?.focus({ preventScroll: true });
       }
       lastCommentsFocus.current = null;
     }
@@ -209,11 +215,11 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   // Le compte à rebours prend la place du bouton qui vient de le lancer : le clavier reste dans la barre.
   const timerButton = onTimer && <button className="presentation__button" type="button" title="Minuteur" aria-label="Minuteur" onClick={event => onTimer(event.currentTarget)}><Icon name="timer"/></button>;
   const [timed, setTimed] = useState(false);
-  const timer = renderTimer(timerButton, setTimed);
-  const bar = useBarReveal(controls, timed || busy || notesOpen || commentsOpen || veiled);
+  const timer = renderTimer(narrow ? null : timerButton, setTimed);
+  const bar = useBarReveal(controls, timed || busy || menuOpen || notesOpen || commentsOpen || veiled);
   useLayoutEffect(() => {
     if (document.activeElement === document.body) controls.current?.focus({ preventScroll: true });
-  }, [folded, timed]);
+  }, [folded, timed, veiled]);
 
   useLayoutEffect(() => {
     // Qui vient de faire suivre garde le clavier sur ce bouton.
@@ -239,7 +245,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
           event.preventDefault();
           event.stopImmediatePropagation();
           setOpenCommentsKey(undefined);
-          commentsButton.current?.focus({ preventScroll: true });
+          (commentsButton.current ?? menuButton.current)?.focus({ preventScroll: true });
         }
         return;
       }
@@ -248,7 +254,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
           event.preventDefault();
           event.stopImmediatePropagation();
           setNotesOpen(false);
-          notesButton.current?.focus();
+          (menuButton.current ?? controls.current)?.focus({ preventScroll: true });
         }
         return;
       }
@@ -299,6 +305,35 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
   const exit = !shared || shared.select ? { label: 'Terminer', name: 'Terminer la présentation' }
     : { label: 'Quitter', name: 'Quitter la présentation' };
   const fullscreenLabel = fullscreen ? 'Quitter le plein écran' : 'Plein écran';
+  // Qui conduit garde devant lui la navigation et les outils d’animation ; qui suit, de quoi répondre. Le reste est derrière « … ».
+  const leads = !shared || controlsShared;
+  const foldable = !bar.hoverable;
+  const toggleComments = () => { setNotesOpen(false); setOpenCommentsKey(commentsOpen ? undefined : commentsKey); };
+  const laser = onLaser && { label: 'Pointeur laser', icon: <Icon name="laser"/>, on: laserActive === true, disabled: veiled, run: onLaser };
+  const celebrate = onCelebrate && { label: 'Célébrer', icon: <Icon name="celebrate"/>, run: onCelebrate };
+  const react = onReact && { label: 'Réagir', icon: <Icon name="react"/>, run: onReact };
+  const commands = ([
+    narrow && laser,
+    narrow && !timed && onTimer && { label: 'Minuteur', icon: <Icon name="timer"/>, run: onTimer },
+    narrow && celebrate,
+    leads && react,
+    narrow && plan && { label: 'Plan de présentation', icon: <Icon name="plan"/>, run: plan.toggle },
+    notable && { label: 'Notes du présentateur', icon: <Icon name="notes"/>, on: !veiled && notesOpen, disabled: veiled,
+      run: () => { setOpenCommentsKey(undefined); setNotesOpen(open => !open); } },
+    quiz?.moderator && !veiled && { label: 'Quiz de la présentation', icon: <Icon name="quiz"/>, run: () => {
+      setNotesOpen(false);
+      setOpenCommentsKey(undefined);
+      setQuizAsked(true);
+    } },
+    comments?.onAvailabilityChange && !veiled && { label: 'Commentaires des participants', icon: <Icon name="comments"/>, on: comments.available,
+      run: () => comments.onAvailabilityChange?.(!comments.available) },
+    leads && commentsKey !== undefined && { label: 'Commentaires de la zone', icon: <Icon name="comments"/>, on: commentsOpen, run: toggleComments },
+    onHandOff && { label: 'Passer la main', icon: <Icon name="handoff"/>, run: onHandOff },
+    onVeil && !veiled && { label: 'Mettre la projection en pause', icon: <Icon name="veil"/>, run: () => onVeil(true) },
+    onCanvas && { label: 'Ouvrir le canevas', icon: <Icon name="canvas"/>, disabled: veiled, run: onCanvas },
+    document.fullscreenEnabled && { label: fullscreenLabel, icon: <Icon name={fullscreen ? 'contract' : 'expand'}/>, run: () => void toggleFullscreen() },
+    narrow && foldable && !folded && { label: 'Replier les commandes', icon: <Icon name="fold"/>, run: () => setFolded(true) },
+  ] satisfies (BarCommand | false | undefined)[]).filter(command => command !== false && command !== undefined);
   return (
     <div className="presentation" ref={controls} role="region" aria-label="Commandes de présentation" tabIndex={-1}>
       <p className="presentation__announcement" role="status" aria-live="polite">
@@ -316,7 +351,8 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
       {quiz && quizKey && <div className="presentation__quiz" onFocusCapture={event => {
         if (event.target instanceof HTMLElement) lastQuizFocus.current = event.target;
       }}>
-        <Suspense fallback={null}><PresentationQuiz key={quizKey} {...quiz} frames={frames}/></Suspense>
+        <Suspense fallback={null}><PresentationQuiz key={quizKey} {...quiz} frames={frames}
+          asked={quizAsked} onAsked={() => setQuizAsked(false)} onClose={quiz.moderator ? () => menuButton.current?.focus({ preventScroll: true }) : undefined}/></Suspense>
       </div>}
       <div className="presentation__dock" ref={dock}>
         <div className="presentation__instruction" aria-live="polite">{active && !veiled && renderInstruction?.(active)}</div>
@@ -335,26 +371,17 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
           {follow && <button ref={followButton} className="presentation__button presentation__follow" type="button" aria-pressed={follow.active} disabled={Boolean(follow.unavailable)}
             title={follow.unavailable ?? (follow.active ? 'Ne plus faire suivre' : 'Proposer aux personnes présentes de vous suivre')} onClick={follow.toggle}>Faire suivre</button>}
           <span className="presentation__divider" aria-hidden="true"/>
-          {onLaser && <button className="presentation__button" type="button" title="Pointeur laser (maintenir H)" aria-label="Pointeur laser" aria-pressed={laserActive} disabled={veiled} onClick={onLaser}><Icon name="laser"/></button>}
+          {!narrow && laser && <button className="presentation__button" type="button" title="Pointeur laser (maintenir H)" aria-label={laser.label} aria-pressed={laser.on} disabled={laser.disabled} onClick={onLaser}>{laser.icon}</button>}
           {timer}
-          {onCelebrate && <button className="presentation__button" type="button" title="Célébrer" aria-label="Célébrer" onClick={onCelebrate}><Icon name="celebrate"/></button>}
-          {onReact && <button className="presentation__button" type="button" title="Réagir" aria-label="Réagir" onClick={event => onReact(event.currentTarget)}><Icon name="react"/></button>}
-          {notable && <button ref={notesButton} className="presentation__button" type="button" title="Notes du présentateur" aria-label="Notes du présentateur" aria-expanded={!veiled && notesOpen} disabled={veiled} onClick={() => { setOpenCommentsKey(undefined); setNotesOpen(open => !open); }}><Icon name="notes"/></button>}
-          {comments?.onAvailabilityChange && !veiled && <button className="presentation__button" type="button"
-            title="Commentaires des participants" aria-label="Commentaires des participants" aria-pressed={comments.available}
-            onClick={() => comments.onAvailabilityChange?.(!comments.available)}><Icon name="comments"/></button>}
-          {commentsKey !== undefined && <button ref={commentsButton} className="presentation__button" type="button"
-            title="Commentaires de la zone" aria-label="Commentaires de la zone" aria-expanded={commentsOpen}
-            onClick={() => { setNotesOpen(false); setOpenCommentsKey(commentsOpen ? undefined : commentsKey); }}><Icon name="comments"/></button>}
-          {onHandOff && <button className="presentation__button" type="button" title="Passer la main" aria-label="Passer la main" onClick={event => onHandOff(event.currentTarget)}><Icon name="handoff"/></button>}
-          {onVeil && <button className="presentation__button" type="button" title={veiled ? 'Révéler la projection' : 'Mettre la projection en pause'} aria-label="Voile de projection" aria-pressed={veiled} onClick={() => onVeil(!veiled)}><Icon name="veil"/></button>}
-          {onCanvas && <button className="presentation__button" type="button" title="Ouvrir le canevas" aria-label="Ouvrir le canevas" disabled={veiled} onClick={onCanvas}><Icon name="canvas"/></button>}
-          {document.fullscreenEnabled && (
-            <button className="presentation__button" type="button" title={fullscreenLabel} aria-label={fullscreenLabel} onClick={() => void toggleFullscreen()}><Icon name={fullscreen ? 'contract' : 'expand'}/></button>
-          )}
-          {plan && <button className="presentation__button" type="button" title="Plan de présentation" aria-label="Plan de présentation" aria-expanded={plan.open} onClick={event => plan.toggle(event.currentTarget)}><Icon name="plan"/></button>}
-          {shared?.hostName && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
-          {!bar.hoverable && <button className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
+          {!narrow && celebrate && <button className="presentation__button" type="button" title={celebrate.label} aria-label={celebrate.label} onClick={onCelebrate}>{celebrate.icon}</button>}
+          {!leads && react && <button className="presentation__button" type="button" title={react.label} aria-label={react.label} onClick={event => onReact?.(event.currentTarget)}>{react.icon}</button>}
+          {!narrow && plan && <button className="presentation__button" type="button" title="Plan de présentation" aria-label="Plan de présentation" aria-expanded={plan.open} onClick={event => plan.toggle(event.currentTarget)}><Icon name="plan"/></button>}
+          {!leads && commentsKey !== undefined && <button ref={commentsButton} className="presentation__button" type="button"
+            title="Commentaires de la zone" aria-label="Commentaires de la zone" aria-expanded={commentsOpen} onClick={toggleComments}><Icon name="comments"/></button>}
+          {onVeil && veiled && <button className="presentation__button" type="button" title="Révéler la projection" aria-label="Révéler la projection" aria-pressed="true" onClick={() => onVeil(false)}><Icon name="veil"/></button>}
+          <BarMenu button={menuButton} commands={commands} host={narrow && !leads ? shared?.hostName : undefined} onOpen={setMenuOpen}/>
+          {!narrow && !leads && shared?.hostName && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
+          {foldable && (folded || !narrow) && <button className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
           <button className="presentation__button presentation__exit" type="button" aria-label={exit.name} title={`${exit.name} (Échap)`} onClick={onExit}>{exit.label}</button>
         </div>
       </div>

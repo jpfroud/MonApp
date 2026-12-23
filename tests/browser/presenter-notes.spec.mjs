@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, presentInWindow, registerByApi, openExport, showObjectProperties } from './support.mjs';
+import { chooseBarCommand, grantByApi, openExport, presentInWindow, registerByApi, showObjectProperties } from './support.mjs';
 
 const frame = (text, x) => ({ id: randomUUID(), type: 'frame', x, y: 30, w: 420, h: 260, text });
 
@@ -42,7 +42,7 @@ test('presenter notes follow the current frame and stay private in presentation 
     await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
     await presentInWindow(page);
     const presentation = page.getByRole('region', { name: 'Commandes de présentation', exact: true });
-    await presentation.getByRole('button', { name: 'Notes du présentateur', exact: true }).click();
+    await chooseBarCommand(page, 'Notes du présentateur');
     const panel = page.getByRole('region', { name: 'Notes du présentateur', exact: true });
     const current = panel.getByRole('textbox', { name: 'Notes privées de la zone' });
     await expect(current).toHaveValue(secret);
@@ -59,7 +59,7 @@ test('presenter notes follow the current frame and stay private in presentation 
     await expect(current).toHaveValue(secret);
     await current.press('Escape');
     await expect(panel).toHaveCount(0);
-    await expect(presentation.getByRole('button', { name: 'Notes du présentateur', exact: true })).toBeFocused();
+    await expect(presentation.getByRole('button', { name: 'Autres commandes de présentation', exact: true })).toBeFocused();
     await page.getByRole('button', { name: 'Terminer la présentation', exact: true }).click();
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
     await openExport(page, 'Exporter le tableau (JSON)');

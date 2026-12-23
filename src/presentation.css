@@ -245,6 +245,8 @@
   white-space: nowrap;
 }
 
+.presentation__menu-host { margin: 4px 10px 6px; color: #617688; font-size: .8rem; overflow-wrap: anywhere; }
+
 .board-attention.presentation-handoff-offer { z-index: 9; }
 .presentation-canvas-status { flex-wrap: wrap; }
 .presentation-handoff-form { display: grid; gap: 12px; }
@@ -342,17 +344,15 @@
     max-width: 100%;
     flex-wrap: wrap;
     justify-content: center;
-  }
-}
-
-@media (max-width: 365px) {
-  .presentation__controls {
-    gap: 4px;
+    gap: 3px;
   }
 
-  .presentation__button {
-    width: 32px;
-  }
+  /* Naviguer, faire suivre, le menu et la fin tiennent sur une ligne. */
+  .presentation__divider { display: none; }
+  .presentation__button { width: 32px; }
+  .presentation__position { min-width: 44px; padding: 0 4px; }
+  .presentation__button.presentation__follow { padding: 0 7px; font-size: .78rem; }
+  .presentation__button.presentation__exit { padding: 0 9px; font-size: .78rem; }
 }
 
 .presentation__quiz { width: min(390px, calc(100vw - 28px)); }
