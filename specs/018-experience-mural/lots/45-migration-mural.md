@@ -103,7 +103,7 @@ Limites connues : un tableau dont une image est durablement refusée est relu à
 - **Guide** : [`migration-mural.md`](../../../docs/operations/migration-mural.md), et la rubrique « Importer » de l’aide.
 - **Relecture de l’import en masse** par `enterprise-security-reviewer` : un bloquant (l’annulation pouvait effacer un vote ou une note privée) et trois importants (libellé d’une liaison vers un élément caché, reçu perdu après une annulation, membre d’un salon remplacé à nombre égal), corrigés avec leur essai. Ces dernières corrections n’ont pas été relues une nouvelle fois.
 
-Limites : aucun essai contre le vrai Mural. Derrière un proxy obligatoire, les images manquent. Le dossier garde le texte des éléments cachés. Une image aux dimensions énormes peut ralentir le navigateur. L’essai Firefox de l’administration vise le champ de fichier sans `getByLabel` : la page du pilote tombait quand Axe suivait aussitôt, cause exacte non établie.
+Limites : aucun essai contre le vrai Mural. Derrière un proxy obligatoire, les images manquent. Le dossier garde le texte des éléments cachés. Une image aux dimensions énormes peut ralentir le navigateur. **Firefox et Axe** : sur l’écran d’administration, les règles ARIA d’Axe font tomber le processus de Firefox, toujours à la même adresse de `libxul`. La cause est inconnue ; une page minimale avec le même champ ne le reproduit pas, et l’écran reste stable sans Axe. Axe y est donc joué sous Chromium et WebKit seulement, le parcours complet sous les trois moteurs.
 
 ## Reprise
 
