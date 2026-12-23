@@ -420,6 +420,44 @@ test('the guide waits for the end of a private round, even until the next visit 
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
+test('the guide opens by itself only once the timer is over, and Help still opens it meanwhile', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await asPerson(page.context());
+  await registerByApi(page, 'Camille Martin');
+  const board = await createBoardByApi(page, 'Atelier produit');
+  const workshop = async data => expect((await page.request.post(`/api/boards/${board}/workshop`, { data })).ok()).toBe(true);
+  const running = page.getByRole('timer', { name: 'Temps restant de l’atelier', exact: true });
+  await workshop({ action: 'timer-start', durationSeconds: 300 });
+  await open(page, board);
+  await expect(running).toBeVisible();
+  await expect.poll(() => records(page)).toEqual([['due'], []]);
+  await page.waitForTimeout(700);
+  await expect(page.locator('.first-steps')).toHaveCount(0);
+  await workshop({ action: 'timer-stop' });
+  await expect(step(page, 'Nommez le tableau')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(guide(page)).toHaveCount(0);
+
+  await workshop({ action: 'timer-start', durationSeconds: 300 });
+  await expect(running).toBeVisible();
+  await button(page, 'Aide').click();
+  await helpMenu(page).getByRole('menuitem', { name: 'Guide de démarrage', exact: true }).click();
+  await expect(step(page, 'Nommez le tableau')).toBeVisible();
+});
+
+test('the guide opens after a timer that runs out by itself', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await asPerson(page.context());
+  await registerByApi(page, 'Camille Martin');
+  const board = await createBoardByApi(page, 'Atelier produit');
+  expect((await page.request.post(`/api/boards/${board}/workshop`, { data: { action: 'timer-start', durationSeconds: 8 } })).ok()).toBe(true);
+  await open(page, board);
+  await expect(page.getByRole('timer', { name: 'Temps restant de l’atelier', exact: true })).toBeVisible();
+  await expect(page.locator('.first-steps')).toHaveCount(0);
+  // Le serveur n’annonce pas la fin : la page la constate, puis laisse « Temps écoulé » à l’écran.
+  await expect(step(page, 'Nommez le tableau')).toBeVisible({ timeout: 30_000 });
+});
+
 test('the guide is not offered during a vote or a presentation, and starting it closes what covers the board', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await registerByApi(page, 'Camille Martin');

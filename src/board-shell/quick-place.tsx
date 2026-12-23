@@ -1,6 +1,7 @@
 import { Smile } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { BoardObject, LastPaletteChoices } from '../model';
+import { sharpSource } from '../icon-library/placed-icons';
 import type { PlaceChoice, PlacementBox, PlacementPointer } from '../use-placement-drag';
 import { defaultPictogramColor, type PictogramChoice } from './IconsPanel';
 import type { ImagePanelChoice } from './ImagesPanel';
@@ -28,7 +29,7 @@ const silhouettes: { [Tool in keyof Choices]: (choice: Choices[Tool], box: Place
     style: { fontSize: (variant === 'heading' ? 30 : 23) * width / 260 }, children: variant === 'heading' ? 'Titre' : 'Paragraphe' }),
   shapes: choice => isConnectorChoice(choice) ? { className: 'placement-preview--connector' }
     : { className: 'placement-preview--shape', children: <ShapeIcon shape={choice.shape} w={choice.w} h={choice.h}/> },
-  icons: ({ url }) => ({ className: 'placement-preview--icon', children: <img alt="" src={url}/> }),
+  icons: ({ url }) => ({ className: 'placement-preview--icon', children: <img alt="" src={sharpSource(url)}/> }),
   images: (choice, { height }) => choice.kind === 'image' ? { className: 'placement-preview--image', children: <img alt="" src={choice.url}/> }
     : { className: 'placement-preview--emoji', children: <span style={{ fontSize: height * .8 }}>{choice.emoji}</span> },
   tables: () => ({ className: 'placement-preview--area' }),

@@ -16,6 +16,7 @@ const hook = registerHooks({ resolve(specifier, context, next) {
 } });
 const { colorGrid } = await import('../../src/color-grid.ts');
 const { renderBoardSvg } = await import('../../src/board-svg.ts');
+const { searchScene } = await import('../../src/board-panels/search-filters.ts');
 hook.deregister();
 
 const note = fields => ({ id: 'note', type: 'sticky', text: 'Idée', x: 0, y: 0, w: 160, h: 160, ...fields });
@@ -115,4 +116,36 @@ test('une cellule colorée porte l’encre qui s’y lit, et l’export SVG la m
     assert.match(svg, /<text[^>]*fill="#ffffff"/u, type);
     assert.doesNotMatch(svg, /<text[^>]*fill="#29263d"/u, type);
   }
+});
+
+test('un titre écrit au-dessus de sa zone, et un texte sans fond, se lisent sur la zone qui les porte', () => {
+  // Contraste calculé ici, sans les fonctions essayées.
+  const light = hex => [1, 3, 5].map(at => Number.parseInt(hex.slice(at, at + 2), 16) / 255)
+    .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, value, channel) => sum + value * [0.2126, 0.7152, 0.0722][channel], 0);
+  const contrast = (first, second) => { const [low, high] = [light(first), light(second)].sort((a, b) => a - b); return (high + 0.05) / (low + 0.05); };
+  const title = note({ id: 'titre', type: 'frame', x: 0, y: 0, w: 200, h: 200 });
+  const text = note({ type: 'text' });
+  for (const { surface, ink } of Object.values(boardBackgrounds)) for (const fill of papers.filter(paper => paper.length === 7)) {
+    const around = note({ id: 'autour', type: 'frame', x: -300, y: -300, w: 900, h: 900, fill });
+    for (const object of [title, text]) {
+      const { foreground } = labelInkAppearance(object, paperUnder(object, paintedAreas([around, object]), { surface, ink }));
+      assert(contrast(foreground, fill) >= 4.5, `${object.type} sur ${fill} : ${foreground}`);
+    }
+  }
+});
+
+test('exporté sans la zone qui le porte, un texte se lit sur le fond blanc de l’image', async () => {
+  const area = note({ id: 'zone', type: 'frame', fill: '#17242b', x: -100, y: -100, w: 600, h: 400 });
+  const text = note({ type: 'text' });
+  const inks = async objects => [...(await renderBoardSvg(objects, { referenceScene: [area, text] }).text()).matchAll(/<text[^>]*fill="(#[\da-f]+)"[^>]*>(?:<[^>]*>)*Idée/gu)].map(match => match[1]);
+  assert.equal((await inks([text])).at(-1), '#29263d');
+  assert.equal((await inks([area, text])).at(-1), '#ffffff');
+});
+
+test('la recherche par couleur classe un texte selon l’encre qui se voit', () => {
+  const area = note({ id: 'zone', type: 'frame', fill: '#17242b', x: -100, y: -100, w: 600, h: 400 });
+  const text = note({ type: 'text' });
+  const scene = searchScene({ objects: [area, text], background: 'white', linkedCopyIds: new Set(), syncedCopies: new Map() });
+  assert.deepEqual([...scene.colors(text, 'ink')], ['#ffffff']);
 });

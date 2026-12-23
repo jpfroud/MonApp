@@ -1,9 +1,10 @@
 import type { BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
-import type { BoardBackground } from '../board-background';
+import { boardBackgrounds, type BoardBackground } from '../board-background';
 import { chartSearchText } from '../board-chart-view';
 import { boardDocumentPreview } from '../board-document-preview';
 import { matchesObjectText, objectSearchColor, objectSearchInk, textSearchPattern, type SearchColorMode } from '../board-find';
 import { canvasBoundsContainCenter } from '../canvas-bounds';
+import { paintedAreas, paperUnder } from '../canvas-object-style';
 import { colorGrid, gridColorName } from '../color-grid';
 import type { BoardObject, SyncedCopyContent } from '../model';
 import { countKinds, objectKind, objectKindLabels, type ObjectKind } from '../object-kinds';
@@ -64,6 +65,7 @@ export function searchScene({ objects, linkedCopyIds, syncedCopies, textFormats,
     const { type, text, shape, fill, color, stroke, strokeWidth, opacity, textColor } = source;
     return { ...object, type, text, shape, fill, color, stroke, strokeWidth, opacity, textColor };
   });
+  let areas: BoardObject[] | undefined;
   const known = { fill: new Map<string, readonly string[]>(), ink: new Map<string, readonly string[]>(), stroke: new Map<string, readonly string[]>() };
 
   function readColors(object: BoardObject, part: SearchColorMode) {
@@ -74,7 +76,8 @@ export function searchScene({ objects, linkedCopyIds, syncedCopies, textFormats,
     }
     const source = syncedCopies.get(object.id);
     const format = !source ? textFormats?.get(object.id) : source.type === 'frame' ? undefined : source.textFormat;
-    return objectSearchInk(object, background, format, source ? undefined : textBackgrounds?.get(object.id));
+    areas ??= paintedAreas(objects);
+    return objectSearchInk(object, paperUnder(object, areas, boardBackgrounds[background]), format, source ? undefined : textBackgrounds?.get(object.id));
   }
 
   return { objects: shown, unavailable, colors(object, part) {

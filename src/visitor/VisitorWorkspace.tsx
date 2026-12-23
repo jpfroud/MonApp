@@ -418,8 +418,9 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       else if (key === '=' || key === '+') act(() => command('in'), false);
       else if (key === '-') act(() => command('out'), false);
       else {
-        const next = toolShortcuts.get(letter);
-        if (!next || next === 'hand' && (repeat || shiftKey) || !allowed(next) || !canEdit && next !== 'select' && next !== 'hand') return;
+        // D alterne le crayon et la sélection, comme sur le tableau lui-même.
+        const next = letter === 'd' ? tool === 'pen' ? 'select' : 'pen' : toolShortcuts.get(letter);
+        if (!next || letter === 'd' && (repeat || shiftKey) || next === 'hand' && (repeat || shiftKey) || !allowed(next) || !canEdit && next !== 'select' && next !== 'hand') return;
         if (next === 'rect') setShape('rounded-rectangle');
         setPanel(null);
         setTool(next);

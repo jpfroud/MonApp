@@ -122,6 +122,15 @@ test('shapes, connectors and labels: a guest links two objects, styles the line 
 
 test('drawing, highlighting and erasing: each stroke can be undone', async ({ browser }) => {
   await visit(browser, {}, async ({ guest, objects, stage }) => {
+    // La touche annoncée est celle d’un membre : D prend le crayon et le range.
+    await expect(visitorTool(guest, 'draw')).toHaveAccessibleName('Dessiner (D)');
+    await visitorTool(guest, 'select').click();
+    await visitorTool(guest, 'select').focus();
+    const drawing = guest.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
+    await guest.keyboard.press('d');
+    await expect(drawing).toBeVisible();
+    await guest.keyboard.press('d');
+    await expect(drawing).toHaveCount(0);
     await visitorTool(guest, 'draw').click();
     const bar = guest.getByRole('toolbar', { name: 'Outils de dessin', exact: true });
     await stage.drag([-300, 0], [-100, 80]);

@@ -166,3 +166,132 @@ test('à 390 px, le geste refusé s’explique ; un lecteur ne voit ni cadenas n
     await expect(toast(reader)).toHaveCount(0);
   } finally { await context.close(); }
 });
+
+const placed = async (page, id) => Object.fromEntries((await (await page.request.get(`/api/boards/${id}`)).json()).objects.map(object => [object.text || object.type, object]));
+/** Ouvre le tableau centré sur l’origine, quel que soit son contenu. */
+const centred = async (page, objects) => {
+  const id = await board(page, objects);
+  expect((await page.request.put(`/api/boards/${id}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+  await page.reload();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  return id;
+};
+const addToSelection = async (page, x, y) => {
+  await page.keyboard.down('Shift');
+  await page.mouse.click(x, y);
+  await page.keyboard.up('Shift');
+};
+const undo = page => page.getByTestId('board-canvas').press('Control+z');
+
+test('verrouiller un tableau verrouille ce que portent ses cellules ; le déverrouiller le rend', async ({ page }) => {
+  await registerByApi(page, 'Camille');
+  const table = { id: randomUUID(), type: 'table', text: `monapp-table/1\n${JSON.stringify([['', ''], ['', '']])}`, x: -300, y: -200, w: 400, h: 300 };
+  const id = await centred(page, [table, shape('sticky', 'Dedans', -290, { y: -190 }), shape('rect', 'Aussi', -80, { y: -30 }), shape('sticky', 'Dehors', 200)]);
+  const locked = async () => Object.fromEntries((await (await page.request.get(`/api/boards/${id}`)).json()).objects
+    .map(object => [object.type === 'table' ? 'Tableau' : object.text, Boolean(object.locked)]));
+  const [none, all] = [false, true].map(value => ({ Tableau: value, Dedans: value, Aussi: value, Dehors: false }));
+  const at = await middle(page);
+  await page.mouse.click(...at(70, -170));
+  await page.getByTestId('board-canvas').press('Control+Shift+l');
+  await expect.poll(locked).toEqual(all);
+  await expect(toast(page)).toContainText('3 objets verrouillés.');
+  await page.screenshot({ path: test.info().outputPath('tableau-verrouille.png') });
+  await undo(page);
+  await expect.poll(locked).toEqual(none);
+  await page.getByTestId('board-canvas').press('Control+y');
+  await expect.poll(locked).toEqual(all);
+  // Le geste refusé propose de lever le verrou du tableau, contenu compris.
+  await page.keyboard.press('Escape');
+  await page.mouse.move(...at(70, -170));
+  await page.mouse.down();
+  await page.mouse.move(...at(110, -130), { steps: 6 });
+  await page.mouse.up();
+  await toast(page).getByRole('button', { name: 'Déverrouiller', exact: true }).click();
+  await expect.poll(locked).toEqual(none);
+
+  // Un post-it réservé aux animateurs garde son verrou quand le tableau se libère, et la page le dit.
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...at(-230, -130));
+  await page.getByRole('button', { name: 'Options de verrouillage', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Seuls les animateurs peuvent déverrouiller' }).click();
+  await expect.poll(locked).toEqual({ ...none, Dedans: true });
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...at(70, -170));
+  await page.getByTestId('board-canvas').press('Control+Shift+l');
+  await expect.poll(locked).toEqual(all);
+  await expect(toast(page)).toContainText('2 objets verrouillés.');
+  await page.getByTestId('board-canvas').press('Control+Shift+l');
+  await expect.poll(locked).toEqual({ ...none, Dedans: true });
+  await expect(toast(page)).toContainText('2 objets déverrouillés. Un verrou reste. S’il est réservé aux animateurs, eux seuls peuvent le lever.');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: test.info().outputPath('tableau-390.png') });
+});
+
+test('une sélection mêlée : déplacer, mettre en forme et supprimer agissent sur le reste et le disent', async ({ page }) => {
+  await registerByApi(page, 'Camille');
+  const id = await centred(page, [shape('sticky', 'Libre', -200), shape('rect', 'Fixe', 40, { locked: true })]);
+  const at = await middle(page);
+  const both = async () => {
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...at(-140, 0));
+    await addToSelection(page, ...at(100, 0));
+  };
+  await both();
+  await page.mouse.move(...at(-140, 0));
+  await page.mouse.down();
+  await page.mouse.move(...at(-100, 100), { steps: 6 });
+  await page.mouse.up();
+  await expect(toast(page)).toContainText('Un objet verrouillé est resté en place.');
+  await expect.poll(async () => { const now = await placed(page, id); return [now.Libre.x, now.Fixe.x]; }).toEqual([-160, 40]);
+  await page.getByRole('button', { name: 'Gras', exact: true }).click();
+  await expect(toast(page)).toContainText('Un objet verrouillé est resté sans changement.');
+  await expect.poll(async () => { const now = await placed(page, id); return [now.Libre.fontWeight, now.Fixe.fontWeight]; }).toEqual(['bold', undefined]);
+  await page.screenshot({ path: test.info().outputPath('selection-melee.png') });
+  await page.getByTestId('board-canvas').press('Delete');
+  await expect(toast(page)).toContainText('Un objet verrouillé est resté.');
+  await expect.poll(() => locks(page, id)).toEqual({ Fixe: true });
+});
+
+test('au clic droit, une sélection verrouillée se range dans une zone ou se supprime ; un verrou d’animation tient', async ({ page, browser }) => {
+  await registerByApi(page, 'Animatrice');
+  const id = await centred(page, [shape('sticky', 'Une', -200, { locked: true }), shape('rect', 'Deux', -40, { locked: true }), shape('sticky', 'Réservé', 200)]);
+  const at = await middle(page);
+  await page.mouse.click(...at(260, 0));
+  await page.getByRole('button', { name: 'Options de verrouillage', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Seuls les animateurs peuvent déverrouiller' }).click();
+  await expect.poll(async () => (await locks(page, id)).Réservé).toBe(true);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+  try {
+    const member = await context.newPage();
+    await grantByApi(page, id, await registerByApi(member, 'Membre'), 'editor');
+    await member.goto(`/?board=${id}`);
+    await expect(member.locator('#connection-status')).toContainText('En direct');
+    const there = await middle(member);
+    const menu = member.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+    await member.mouse.click(...there(-140, 0));
+    await addToSelection(member, ...there(20, 0));
+    await member.mouse.click(...there(20, 0), { button: 'right' });
+    await chooseContextCommand(menu, 'Zone');
+    await expect.poll(async () => { const { Une, Deux } = await placed(page, id); return [Boolean(Une.frameParentId), Une.frameParentId === Deux.frameParentId, Une.locked, Deux.locked]; })
+      .toEqual([true, true, true, true]);
+    await member.keyboard.press('Escape');
+    await undo(member);
+    await expect.poll(async () => (await placed(page, id)).Une.frameParentId ?? null).toBe(null);
+
+    await member.keyboard.press('Escape');
+    await member.mouse.click(...there(20, 0), { button: 'right' });
+    await member.screenshot({ path: test.info().outputPath('menu-verrouille.png') });
+    await chooseContextCommand(menu, 'Supprimer malgré le verrou');
+    await expect.poll(async () => Object.keys(await locks(page, id)).sort()).toEqual(['Réservé', 'Une']);
+    await undo(member);
+    await expect.poll(() => locks(page, id)).toEqual({ Une: true, Deux: true, Réservé: true });
+
+    for (const [command, message] of [['Zone', 'ne se range pas dans une zone'], ['Supprimer malgré le verrou', 'Seules les personnes qui animent']]) {
+      await member.keyboard.press('Escape');
+      await member.mouse.click(...there(260, 0), { button: 'right' });
+      await chooseContextCommand(menu, command);
+      await expect(toast(member)).toContainText(message);
+      expect(await locks(page, id)).toEqual({ Une: true, Deux: true, Réservé: true });
+    }
+  } finally { await context.close(); }
+});
