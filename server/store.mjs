@@ -124,6 +124,9 @@ import { changedComment, commentRevisionSchema, deletedComment } from './comment
 import { commentPlaceSummary, createObjectThreads, decodeCommentPoint, sameCommentPlace } from './comment-places.mjs';
 import { createContentLibrary } from './content-library.mjs';
 import { createScenePlacements } from './scene-placement.mjs';
+import { createBoardTemplates } from './board-templates.mjs';
+import { templateScene } from './template-scene.mjs';
+import { portableScene } from './portable-scene.mjs';
 import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema, describedObject, historyPage } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createTableSidecars } from './table-sidecars.mjs';
@@ -6689,6 +6692,55 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, requireOwner: requireOrganizationAdministratorWithSso, requireCurrentSession,
     spaceRoster: spaceGroupGrants.roster, roleOf: organizations.roleOf, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
   });
+  const syncedCopyIds = db.prepare('SELECT DISTINCT id FROM board_synced_copies WHERE board_id = ?');
+  const boardTemplates = createBoardTemplates(db, {
+    transaction, requireCurrentSession, requireOrganizationSso, requireMembership: organizations.requireMembership,
+    administers: organizations.administers, roleOf: organizations.roleOf, spaces: organizations.visibleTo,
+    requireCopy(boardId, userId, principal) {
+      requireLibraryCopy(boardId, userId, principal);
+      return access(boardId, userId);
+    },
+    reservesCopies: board => Boolean(board.organization_id) && boardClassification.label(board.id, board.organization_id)?.restrictReplication === true,
+    privateRound: boardId => privateWorkshop.isActive(boardId),
+    audit: organizationAudit.record,
+    /** Une vidéo garde son fichier et une copie liée sa source : elles restent sur le tableau, comme ce que le plan masque. */
+    capture(board) {
+      const objects = snapshotObjects(board);
+      const linked = new Set(syncedCopyIds.all(board.id).flatMap(({ id }) => {
+        const row = statement.objectById.get(board.id, id);
+        return row && !row.deleted && boardSyncedCopies.isLinked(board.id, id, row.created_revision) ? [id] : [];
+      }));
+      const curtain = presentationOutline.curtain(board.id);
+      const byId = new Map(objects.map(object => [object.id, object]));
+      const layouts = Array.from(tableFields.active(board.id), ([objectId, layout]) => ({ objectId, ...layout }));
+      return {
+        ...templateScene({
+          objects, layouts, textFormats: boardTextFormatsForSnapshot(board.id, objects, { shapeLabels: true, highlights: true }),
+          tableTextFormats: normalizeNativeTableTextFormats(boardRichCells.active(board.id), objects, layouts),
+          stickyTags: boardTags.read(board.id).tags,
+          textBackgrounds: statement.visibleTextBackgrounds.all(board.id, board.revision).map(({ objectId, color }) => ({ objectId, color })),
+        }, object => object.type === 'video' || linked.has(object.id) || Boolean(curtain?.(object.id, id => byId.get(id)))),
+        background: boardAppearance.read(board.id),
+      };
+    },
+    createBoard(userId, name, stored, { spaceId, organizationId, sourceId, background, origin, principal }) {
+      const placement = organizationId ? organizations.boardPlacementWithoutSpace(organizationId, userId, principal) : authorizeBoardPlacement(spaceId, userId, principal);
+      const id = randomUUID();
+      const relink = sourceId ? boardCopyLinks(sourceId, id, origin) : value => value;
+      const scene = portableScene(stored);
+      const board = boardWithObjects(userId, name, scene.objects.map(object => JSON.stringify(relink(object))), {
+        id, placement, auditType: 'board.created', background, bulkSearchIndex: true, allowMissingBranches: false,
+        gridAreas: scene.gridAreas, stickyTags: scene.stickyTags,
+        columnLayouts: new Map(scene.tableFields.map(({ objectId, ...layout }) => [objectId, layout])),
+        richTextFormats: new Map(scene.textFormats.map(({ objectId, format }) => [objectId, relink(format)])),
+        richCellFormats: scene.tableTextFormats.length ? new Map(scene.tableTextFormats.map(({ objectId, format }) => [objectId, relink(format)])) : undefined,
+      });
+      for (const { objectId, color } of scene.textBackgrounds) {
+        statement.setTextBackground.run(id, objectId, statement.objectById.get(id, objectId).created_revision, 0, color);
+      }
+      return board;
+    },
+  });
   const scenePlacements = createScenePlacements({
     db, sceneLimit: sceneExpansionLimit, boardBytes: id => nativeArchiveBatchSourceSize.get({ id }).bytes,
     transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
@@ -6747,6 +6799,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
     contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso, recordBoardEvent }),
     scenePlacements,
+    boardTemplates,
     organizationVisitorOptions, spaceOpenings,
     administrationInstalled: () => administrationInstalled, organizationAdministrators, organizationSuspensions,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,

@@ -393,6 +393,8 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     list(userId, principal) {
       return transaction(() => listOrganizations(userId, principal).map(organizationSummary), 'DEFERRED');
     },
+    /** Dans une transaction déjà ouverte : ses espaces, avec son rôle dans chacun. */
+    visibleTo: listOrganizations,
     requireAdministrator(organizationId, userId) { requireOrganization(organizationId, userId, 'administrator'); },
     requireOwner(organizationId, userId) { requireOrganization(organizationId, userId, 'owner'); },
     organizationForAdministeredSpace(spaceId, userId, principal) { return requireAdministeredSpaceWithSso(spaceId, userId, principal).organization_id; },

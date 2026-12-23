@@ -1,0 +1,136 @@
+{
+ "format": "canevif-board",
+ "version": 3,
+ "name": "Semaine de l’équipe",
+ "description": "Les priorités, le programme de chaque jour, ce qui bloque et ce que l’on retient le vendredi.",
+ "category": "planning",
+ "scene": {
+  "objects": [
+   {
+    "id": "29618722-1a58-5351-976f-b13cc0306a86",
+    "type": "text",
+    "x": 0,
+    "y": -150,
+    "w": 1500,
+    "h": 60,
+    "text": "Semaine de l’équipe",
+    "fontSize": 48,
+    "fontWeight": "bold",
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "7b2ea27b-7a56-5d41-8f8f-bb73d6423258",
+    "type": "text",
+    "x": 0,
+    "y": -78,
+    "w": 1500,
+    "h": 40,
+    "text": "À remplir le lundi en quinze minutes, à relire le vendredi.",
+    "fontSize": 22,
+    "textColor": "#1f3547"
+   },
+   {
+    "id": "fb85d3ab-e19f-554f-8b8b-cc9584ee3392",
+    "type": "frame",
+    "x": 0,
+    "y": 0,
+    "w": 460,
+    "h": 620,
+    "text": "Ce qui compte cette semaine",
+    "fill": "#fffbe6"
+   },
+   {
+    "id": "2eb6367f-b5c6-5e56-8a1b-470e60d9b7bf",
+    "type": "sticky",
+    "x": 32,
+    "y": 60,
+    "w": 168,
+    "h": 168,
+    "text": "Priorité 1",
+    "fill": "#fff2a8",
+    "layer": 1,
+    "frameParentId": "fb85d3ab-e19f-554f-8b8b-cc9584ee3392"
+   },
+   {
+    "id": "75687532-6909-58de-8e8e-fdc14c337d94",
+    "type": "sticky",
+    "x": 236,
+    "y": 60,
+    "w": 168,
+    "h": 168,
+    "text": "Priorité 2",
+    "fill": "#fff2a8",
+    "layer": 1,
+    "frameParentId": "fb85d3ab-e19f-554f-8b8b-cc9584ee3392"
+   },
+   {
+    "id": "9345d448-9311-576b-b99a-41555e293fc9",
+    "type": "sticky",
+    "x": 32,
+    "y": 260,
+    "w": 168,
+    "h": 168,
+    "text": "Priorité 3",
+    "fill": "#fff2a8",
+    "layer": 1,
+    "frameParentId": "fb85d3ab-e19f-554f-8b8b-cc9584ee3392"
+   },
+   {
+    "id": "0460df17-6e40-55f4-a834-e7e00437d02b",
+    "type": "table",
+    "x": 520,
+    "y": 0,
+    "w": 980,
+    "h": 360,
+    "text": "monapp-table/1\n[[\"Jour\",\"À faire\",\"À livrer\"],[\"Lundi\",\"\",\"\"],[\"Mardi\",\"\",\"\"],[\"Mercredi\",\"\",\"\"],[\"Jeudi\",\"\",\"\"],[\"Vendredi\",\"\",\"\"]]",
+    "fill": "#ffffff"
+   },
+   {
+    "id": "0c7416b6-90e3-5f64-9ebc-b0e148b3c260",
+    "type": "frame",
+    "x": 520,
+    "y": 400,
+    "w": 470,
+    "h": 220,
+    "text": "Ce qui bloque",
+    "fill": "#fdf3f6"
+   },
+   {
+    "id": "ee301421-2282-563b-9970-ce357e6e536f",
+    "type": "sticky",
+    "x": 552,
+    "y": 440,
+    "w": 150,
+    "h": 150,
+    "text": "Un point à lever",
+    "fill": "#f9d3e0",
+    "layer": 1,
+    "frameParentId": "0c7416b6-90e3-5f64-9ebc-b0e148b3c260"
+   },
+   {
+    "id": "cc4ff0ec-7ec9-51fc-b068-1fe938916c7a",
+    "type": "frame",
+    "x": 1030,
+    "y": 400,
+    "w": 470,
+    "h": 220,
+    "text": "Vendredi, on retient",
+    "fill": "#f1faf2"
+   },
+   {
+    "id": "cfe0a92a-c350-5b40-8d56-ecadfe666994",
+    "type": "sticky",
+    "x": 1062,
+    "y": 440,
+    "w": 150,
+    "h": 150,
+    "text": "Une réussite",
+    "fill": "#c9edcf",
+    "layer": 1,
+    "frameParentId": "cc4ff0ec-7ec9-51fc-b068-1fe938916c7a"
+   }
+  ],
+  "textFormats": [],
+  "gridAreas": []
+ }
+}

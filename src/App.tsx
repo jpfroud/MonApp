@@ -281,9 +281,12 @@ import BoardTile from './home/BoardTile';
 import { clearBoardPreviews } from './home/board-previews';
 import { clearContentLibrary, libraryMessage, readLibraryScene, type LibraryItem } from './content-library/library-data';
 import LibraryPanel from './content-library/LibraryPanel';
-import { captureScene, copyLibraryScene, librarySelection, restoredDefaults, suggestedName } from './content-library/library-scene';
+import { captureScene, copyLibraryScene, librarySelection, restoredDefaults, suggestedName, type LibraryScene } from './content-library/library-scene';
 import SaveToLibrary from './content-library/SaveToLibrary';
 import { useScenePlacement, type PlacedScene } from './content-library/use-scene-placement';
+import PublishTemplate from './templates/PublishTemplate';
+import { clearTemplates, readTemplateScene, type BoardTemplate } from './templates/template-data';
+import TemplatesWindow from './templates/TemplatesWindow';
 import ContentResults, { type SearchResult } from './home/ContentResults';
 import WelcomePanel, { expectWelcome, welcomeDone, welcomeExpected } from './home/WelcomePanel';
 import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, CreateRoomDialog } from './home/CreateDialogs';
@@ -912,7 +915,7 @@ export default function App() {
   }, []);
 
   const identityUserId = user?.id;
-  useEffect(() => () => { clearBoardPreviews(); clearContentLibrary(); forgetCommentDrafts(identityUserId); }, [identityUserId]);
+  useEffect(() => () => { clearBoardPreviews(); clearContentLibrary(); clearTemplates(); forgetCommentDrafts(identityUserId); }, [identityUserId]);
   const identity = identityConfig?.userId === identityUserId ? identityConfig?.config : undefined;
   useEffect(() => {
     if (checking || participation === null || (inParticipation && identityUserId)) return;
@@ -1377,7 +1380,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [refusedSpace, setRefusedSpace] = useState('');
   const [creation, setCreation] = useState<{ kind: 'room' | 'organization'; trigger: HTMLElement | null } | null>(null);
   const [homeMenu, setHomeMenu] = useState<{ kind: 'create' | 'account'; trigger: HTMLButtonElement } | null>(null);
-  const [createOpen, setCreateOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState<'blank' | 'templates' | false>(false);
+  const [templatesOffered, setTemplatesOffered] = useState(false);
+  const templatesTrigger = useRef<HTMLButtonElement>(null);
   const [importChoicesOpen, setImportChoicesOpen] = useState(false);
   const importButton = useRef<HTMLButtonElement | null>(null);
   const firstImportChoice = useRef<HTMLButtonElement>(null);
@@ -1517,12 +1522,13 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
-    request<{ boards: BoardSummary[]; nativeArchiveBatch?: boolean; boardDeparture?: boolean; personPage?: boolean }>('/boards', 'GET', undefined, signal, { 'X-MonApp-Account': user.id })
-      .then(({ boards, nativeArchiveBatch, boardDeparture, personPage }) => {
+    request<{ boards: BoardSummary[]; nativeArchiveBatch?: boolean; boardDeparture?: boolean; personPage?: boolean; templates?: boolean }>('/boards', 'GET', undefined, signal, { 'X-MonApp-Account': user.id })
+      .then(({ boards, nativeArchiveBatch, boardDeparture, personPage, templates }) => {
         if (controller.signal.aborted) return;
         setCanDownloadArchiveBatch(nativeArchiveBatch === true);
         setCanLeaveBoards(boardDeparture === true);
         setPersonPages(personPage === true);
+        setTemplatesOffered(templates === true);
         listed.current = true;
         if (loadFailed.current) { loadFailed.current = false; setError(''); }
         setBoards(boards);
@@ -1845,11 +1851,13 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   </li>)}</ul>;
 
   const createButtons = <CreateButtons disabled={place.view === 'room' && selectedSpace?.canCreate === false} menuOpen={homeMenu?.kind === 'create'}
-    create={() => { setError(''); setCreateOpen(true); }}
+    create={() => { setError(''); setCreateOpen('blank'); }}
     toggleMenu={trigger => setHomeMenu(current => current?.kind === 'create' ? null : { kind: 'create', trigger })}/>;
   const menuActions: BoardContextAction[] = homeMenu?.kind === 'create' ? [
     { label: 'Tableau vierge', icon: <Square size={16}/>, disabled: place.view === 'room' && selectedSpace?.canCreate === false,
-      run: () => { setError(''); setCreateOpen(true); } },
+      run: () => { setError(''); setCreateOpen('blank'); } },
+    ...(templatesOffered ? [{ label: 'Partir d’un modèle', icon: <LayoutTemplate size={16}/>, disabled: place.view === 'room' && selectedSpace?.canCreate === false,
+      run: () => { setError(''); templatesTrigger.current = homeMenu.trigger as HTMLButtonElement; setCreateOpen('templates'); } }] : []),
     { label: 'Nouveau salon', icon: <DoorOpen size={16}/>, run: () => newRoom(homeMenu.trigger) },
     { group: 'Import', label: 'Importer', icon: <Upload size={16}/>, run: () => { importButton.current = homeMenu.trigger; setImportChoicesOpen(true); } },
   ] : homeMenu ? [
@@ -1944,6 +1952,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       leave={(target, trigger) => { close(); setDeparture({ kind: 'leave-space', organization: target, trigger }); }}
       go={(view, change) => { close(); go(view, change); }} openRoom={room => { close(); openRoom(room); }}
       canDrop={room => draggedBoard !== null && room.canCreate && room.id !== draggedBoard.spaceId && (!draggedBoard.organizationId || draggedBoard.organizationId === room.organizationId)}
+      openTemplates={templatesOffered ? trigger => { close(); setError(''); templatesTrigger.current = trigger; setCreateOpen('templates'); } : undefined}
       drop={room => { if (draggedBoard) moveByDrop(draggedBoard, room.id); }}
       openArchives={trigger => { close(); setArchiveTrigger(trigger); }}/>}>
       <div className="library-intro">
@@ -2056,7 +2065,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
           : <HomeEmpty icon={<LayoutGrid size={30}/>} title={place.view === 'room' ? 'Ce salon est vide' : organization && inOrganization.length !== boards.length ? 'Aucun tableau accessible' : 'Votre espace est prêt'}
             text={place.view === 'room' && selectedSpace?.canCreate === false ? 'Ses membres n’y ont pas encore créé de tableau.' : 'Créez un tableau pour commencer à poser vos idées.'}
             action={!(place.view === 'room' && selectedSpace?.canCreate === false) && <button type="button" className="button button-primary"
-              onClick={() => { setError(''); setCreateOpen(true); }}><Icon name="plus" size={17}/> Créer un tableau</button>}/>)}
+              onClick={() => { setError(''); setCreateOpen('blank'); }}><Icon name="plus" size={17}/> Créer un tableau</button>}/>)}
     {homeMenu && <BoardContextMenu anchor={homeMenu.trigger} align={homeMenu.kind === 'create' && !compact ? 'start' : 'end'} label={homeMenu.kind === 'create' ? 'Autres créations' : 'Mon compte'}
       header={homeMenu.kind === 'account' ? <div className="home-account-card"><strong>{user.name}</strong><span>{user.email}</span></div> : undefined}
       close={restoreFocus => { setHomeMenu(null); if (restoreFocus) homeMenu.trigger.focus({ preventScroll: true }); }} actions={menuActions}/>}
@@ -2108,7 +2117,8 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       setLoadAttempt(value => value + 1);
     }}/>}
     {createOpen && <CreateBoardDialog request={request} accountId={user.id} spaces={boardSpaces} rooms={allRooms ?? (organizations.error ? [] : null)}
-      roomId={place.view === 'room' ? place.roomId : undefined} organizationId={place.organizationId} close={() => setCreateOpen(false)} openBoard={id => openBoard(id)}/>}
+      roomId={place.view === 'room' ? place.roomId : undefined} organizationId={place.organizationId} templates={createOpen === 'templates' ? 'first' : templatesOffered ? 'offered' : undefined}
+      restoreFocus={createOpen === 'templates' ? templatesTrigger.current : undefined} close={() => setCreateOpen(false)} openBoard={id => openBoard(id)}/>}
     {copyTarget && <CreateBoardDialog request={request} accountId={user.id} rooms={allRooms ?? (organizations.error ? [] : null)} roomId={copyTarget.board.spaceId}
       copyOf={copyTarget.board} restoreFocus={copyTarget.trigger} close={() => setCardAction(null)} openBoard={(_, copy) => { if (copy) cardCopied(copy); }}/>}
     {importChoicesOpen && <Dialog title="Choisir un format d’import" icon="upload" restoreFocus={importButton.current}
@@ -2693,6 +2703,7 @@ interface SyncState {
   stickySketches: boolean;
   stickySketchClipboard: boolean;
   contentLibrary: boolean;
+  templates: boolean;
   workshopShapeCopy: boolean;
   workshopShapeBatch: boolean;
   workshopShapeBatchMixed: boolean;
@@ -4349,11 +4360,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const tableCopyReply = useRef<(result: TableIndependentCopyReceipt | TableIndependentCopyGroupReceipt | { code: string; message: string }) => void>(() => {});
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
   const [areaRemoval, setAreaRemoval] = useState<AreaRemoval>({ title: '', count: 1, mixed: false });
+  const templatesTrigger = useRef<HTMLElement | null>(null);
+  const [chosenTemplate, setChosenTemplate] = useState<BoardTemplate>();
   const shownDialog = useRef<string | null>(null);
   useLayoutEffect(() => { shownDialog.current = dialog; });
   const [librarySave, setLibrarySave] = useState<{ ids: string[]; suggestion: string }>();
   const [librarySaved, setLibrarySaved] = useState('');
-  const [dialog, setDialog] = useState<DialogMode | 'area-removal' | 'library-save' | 'sticky-unlock-all' | 'facilitator-batch' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
+  const [dialog, setDialog] = useState<DialogMode | 'area-removal' | 'library-save' | 'templates' | 'template-publish' | 'sticky-unlock-all' | 'facilitator-batch' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number; replacesText?: boolean }>();
   const [canvasStickySketch, setCanvasStickySketch] = useState<{
     note: BoardObject; scope: string; observedRevision: number; replacesText?: boolean; connection: WebSocket;
@@ -4928,7 +4941,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
     presentationOutlineParagraphs: false, presentationOutlineFrames: false, presentationOutlineObjects: false, presentationOutlineSketches: false, presentationOutlineFocus: false,
     presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false, presentationOutlineFrameVeil: false, presentationPlan: false,
-    stickySketches: false, stickySketchClipboard: false, contentLibrary: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
+    stickySketches: false, stickySketchClipboard: false, contentLibrary: false, templates: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, facilitatorLockBatches: false, parentAreas: false, parentAreaObjects: false, parentAreaOutline: false,
     pictogramColors: false, iconLibrary: false, fileTiles: false, pictogramSeries: new Map(),
     stickyUnlockAll: false, facilitation: Boolean(initialSnapshot.facilitation), imageSizeBatches: false, layerStepBatches: false, stickyClearBatches: false, stickyClearLook: false, stickyContentSwap: false, stickyStyleBatches: false, tableIndependentCopies: false, tableIndependentCopyBatches: false,
@@ -6117,6 +6130,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.gridAreaCutBatches = false;
       state.stickySketchClipboard = false;
       state.contentLibrary = false;
+      state.templates = false;
       state.workshopShapeCopy = false;
       state.workshopShapeBatch = false;
       state.workshopShapeBatchMixed = false;
@@ -6515,6 +6529,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.stickySketches = false;
         state.stickySketchClipboard = false;
         state.contentLibrary = false;
+        state.templates = false;
         state.workshopShapeCopy = false;
         state.workshopShapeBatch = false;
         state.workshopShapeBatchMixed = false;
@@ -6877,6 +6892,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setWorkshopTimer(workshopLiveDeadline(data.workshopTimer));
             receiveWorkshopTools(data.workshopTools, true);
             state.contentLibrary = data.contentLibrary === true;
+            state.templates = data.templates === true;
             if (!state.contentLibrary) {
               setUndoHistory(entries => entries.filter(entry => !entry.scenePlacement));
               setRedoHistory(entries => entries.filter(entry => !entry.scenePlacement));
@@ -17793,8 +17809,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   /** Un contenu de la bibliothèque arrive au-dessus du tableau et entre dans la zone où il tombe. */
-  const placeLibraryChoice: PlaceChoice<LibraryItem> = (choice, position, commit) => canvasPlacement.current?.place({ w: choice.w, h: choice.h,
-    refusal: 'Déposez le contenu à l’intérieur du canevas.',
+  const placeLibraryChoice: PlaceChoice<LibraryItem> = (choice, position, commit) => placeContent(choice, position, commit, () => readLibraryScene(user.id, choice));
+  /** Un modèle se pose de même, au centre de la vue, et s’annule en une fois ; il ne se range jamais dans un tableau dynamique. */
+  function placeTemplate(template: BoardTemplate) {
+    placeContent(template, undefined, true, () => readTemplateScene(user.id, template), true);
+    focusBoardSurface();
+  }
+  // Une fenêtre ouverte suspend la pose : le modèle choisi se pose une fois la sienne refermée.
+  useEffect(() => {
+    if (!chosenTemplate || dialog === 'templates') return;
+    setChosenTemplate(undefined);
+    if (canPlaceFromPanel) placeTemplate(chosenTemplate);
+    else setNotice('Le tableau n’est pas modifiable pour l’instant. Choisissez de nouveau le modèle ensuite.');
+  });
+  const placeContent = (choice: { id: string; w: number; h: number }, position: Parameters<PlaceChoice<LibraryItem>>[1], commit: boolean, read: () => Promise<LibraryScene>, apart = false) => canvasPlacement.current?.place({ w: choice.w, h: choice.h,
+    refusal: apart ? 'Ce modèle ne tient pas ici dans les limites du canevas.' : 'Déposez le contenu à l’intérieur du canevas.',
     create: ({ x, y }) => {
       if (!canPlaceFromPanel || sync.terminal || !checkOrganizationProof.current() || cursorChatPrivate.current) return false;
       if (hasRichTextWork()) {
@@ -17802,7 +17831,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return false;
       }
       const pose = () => placeScene(async () => {
-        const content = await readLibraryScene(user.id, choice);
+        const content = await read();
         if (!workshopToolAllowed('library') || content.objects.some(object => !creationAllowed(workshopHidden(), object))) {
           throw new Error(workshopToolUnavailable);
         }
@@ -17815,8 +17844,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       });
       const table = sync.tableContents ? tableUnder(currentAreaScene(), [], { x: x + choice.w / 2, y: y + choice.h / 2 }) : undefined;
       const style = dynamicStyleOf(table);
-      const listed = table && style && !style.asking && !table.locked && !linkedCopyIds.has(table.id) && !underCover(coverPanels.current, table);
-      const started = afterHeld(() => { if (!listed) return pose(); void takeLibraryNotes(table.id, choice, pose); return true; });
+      const listed = !apart && table && style && !style.asking && !table.locked && !linkedCopyIds.has(table.id) && !underCover(coverPanels.current, table);
+      const started = afterHeld(() => { if (!listed) return pose(); void takeLibraryNotes(table.id, choice as LibraryItem, pose); return true; });
       if (!started) return false;
       setToolPanel(null);
       focusBoardSurface();
@@ -18634,6 +18663,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return entries.length ? [{ group, label, icon: <Icon name={icon} size={16}/>, submenu: entries }] : [];
   }
 
+  const canPublishTemplate = sync.templates && !board.guest && canReplicateContent && contentReady && status === 'live' && !privateRoundActive;
   const canSaveToLibrary = sync.contentLibrary && canReplicateContent && contentReady && status === 'live' && !presenting && !privateRoundActive;
   /** Une vidéo garde son fichier et une copie liée sa source : toutes deux restent sur ce tableau, comme ce que le plan masque. */
   function libraryContent(ids: readonly string[]) {
@@ -19884,6 +19914,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     try { setNotice(await commandTimer(board.id, user.id, sync.facilitation, command)); } catch (failure) { setNotice(errorText(failure)); }
   }
 
+  function openTemplates(trigger: HTMLElement | null) {
+    templatesTrigger.current = trigger;
+    setToolPanel(null);
+    setPlacingNote(null);
+    setTool('select');
+    setDialog('templates');
+  }
   function openPanelFromActions(id: ToolPanelId) {
     setPlacingNote(null);
     setTool('select');
@@ -20082,6 +20119,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       [
         { label: 'Nouveau tableau', icon: <SquarePlus size={16}/>, opensDialog: true, run: () => setDialog('create') },
         boardOwner && { label: 'Dupliquer', icon: <CopyPlus size={16}/>, opensDialog: true, run: duplicateBoard },
+        canPublishTemplate && { label: 'Publier comme modèle', icon: <LayoutTemplate size={16}/>, opensDialog: true, run: () => setDialog('template-publish') },
       ],
       [
         { label: board.favorite ? 'Retirer des favoris' : 'Ajouter aux favoris', icon: <Star size={16}/>, disabled: status !== 'live', run: () => void toggleFavorite() },
@@ -20387,7 +20425,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ...(workshopShapesAllowed ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && !toolPanel || undefined })] : []),
     ...drawTools,
   ] : [])];
+  /** En tête sur un grand écran ; au téléphone, dans « Plus d’outils », pour laisser l’écriture sous le pouce. */
+  const templateTools: BoardTool[] = sync.templates && sync.contentLibrary && offered('library') ? [{ id: 'templates', label: 'Modèles', icon: <LayoutTemplate size={20}/>, disabled: !toolPanelsAvailable,
+      run: (trigger: HTMLButtonElement) => openTemplates(trigger) }] : [];
   const creationTools: BoardTool[] = canEdit && privateRoundActive ? privateCreationTools : canEdit ? [
+    ...(compactBoard ? [] : templateTools),
     ...stickyTools,
     ...(compactBoard ? [...drawTools, ...photoTools] : []),
     ...(offered('text') ? [panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' })] : []),
@@ -20402,6 +20444,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ...(offered('tables') ? [panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: (tool === 'frame' || tool === 'table') && !toolPanel || undefined })] : []),
     ...(compactBoard ? [] : drawTools),
     ...(sync.contentLibrary && offered('library') ? [panelTool('library', 'Bibliothèque de contenu', <LibraryBig size={20}/>)] : []),
+    ...(compactBoard ? templateTools : []),
     ...(offered('import') ? [panelTool('import', 'Importer', <Upload size={20}/>)] : []),
   ] : canComment && !editorRole && commentsOnCanvas ? [commentTool] : [];
 
@@ -21328,7 +21371,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     {dialog === 'reactions' && <Dialog title="Réagir" icon="spark" restoreFocus={reactionOrigin.current} onClose={() => setDialog(null)}><ReactionsPicker onSend={sendReaction}/>{reactionError && <p className="form-error" role="alert">{reactionError}</p>}</Dialog>}
     {dialog === 'profile' && !loggingOut && <AccountProfile user={user} request={request} onUser={inbox.onUser} close={() => setDialog(null)}/>}
     {dialog === 'inbox' && <InboxDialog inbox={inbox} close={() => setDialog(null)}/>}
-    {dialog === 'create' && !loggingOut && <StandaloneCreateBoard request={request} accountId={user.id} roomId={board.spaceId} restoreFocus={boardOptionsButton.current}
+    {dialog === 'create' && !loggingOut && <StandaloneCreateBoard request={request} accountId={user.id} roomId={board.spaceId} templates={sync.templates ? 'offered' : undefined} restoreFocus={boardOptionsButton.current}
       obstacle={leaveObstacle} close={() => setDialog(null)} openBoard={id => openBoard(id)}/>}
     {dialog === 'copy' && !loggingOut && <StandaloneCreateBoard request={request} accountId={user.id} roomId={board.spaceId} copyOf={board} restoreFocus={boardOptionsButton.current}
       obstacle={leaveObstacle} close={() => setDialog(null)} openBoard={id => openBoard(id)}/>}
@@ -21451,6 +21494,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       close={closeProtection} complete={message => { setNotice(message); closeProtection(); }}
       render={(content, busy) => <Dialog title="Verrou d’animation" icon="shield" onClose={closeProtection} dismissible={!busy}
         restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}>{content}</Dialog>}/>}
+    {dialog === 'templates' && !accessLost && !loggingOut && canEdit && !privateRoundActive && <TemplatesWindow accountId={user.id} restoreFocus={templatesTrigger.current}
+      hint="Cliquez sur un modèle : il se pose au centre de la vue. Annuler le retire en une fois." choose={template => { setChosenTemplate(template); setDialog(null); }} close={() => setDialog(null)}/>}
+    {dialog === 'template-publish' && canPublishTemplate && <PublishTemplate accountId={user.id} settled={pendingCount === 0 && processingFiles === 0} restoreFocus={boardOptionsButton.current}
+      board={{ id: board.id, name: board.name, description: board.description ?? undefined, organizationId: board.organizationId, canEdit: editorRole, owned: boardOwner }}
+      published={message => { setDialog(null); setNotice(message); }} close={abandoned => { setDialog(null); if (abandoned) setNotice('Publication abandonnée. Si le modèle apparaît quand même, retirez-le dans Modèles.'); }}/>}
     {libraryChoice && !accessLost && !loggingOut && <SaveToLibrary accountId={user.id} boardId={board.id} suggestion={libraryChoice.suggestion}
       omitted={libraryChoice.omitted} covered={libraryChoice.covered} capture={() => captureScene(() => libraryContent(libraryChoice.ids).saved, {
         settled: id => objectSettled(sync, id), object: id => getProjectedObject(sync, id), tableFields: currentTableFields,
@@ -21875,6 +21923,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         action: () => { if (!sendReaction('confetti')) setNotice('Patientez avant de relancer des confettis.'); } }] : []),
       ]),
       ...actionGroup('Ouvrir', [
+      ...(toolPanelsOffered && sync.templates && sync.contentLibrary && offered('library') ? [{ icon: 'panel' as const, label: 'Modèles', words: 'modele template partir', action: () => openTemplates(null) }] : []),
+      ...(canPublishTemplate ? [{ icon: 'panel' as const, label: 'Publier comme modèle', words: 'modele template', action: () => setDialog('template-publish') }] : []),
       ...(toolPanelsOffered ? ([['sticky', 'Post-it', offered('sticky')], ['text', 'Texte', offered('text')], ['images', 'Images', workshopImagesAllowed], ['tables', 'Tableaux et zones', offered('tables')],
         ['library', 'Bibliothèque de contenu', Boolean(sync.contentLibrary) && offered('library')], ['import', 'Importer', offered('import')]] as const).filter(([,, shown]) => shown)
         .map(([id, label]) => ({ icon: 'panel' as const, label: `Panneau ${label}`, action: () => openPanelFromActions(id) })) : []),

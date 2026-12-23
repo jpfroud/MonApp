@@ -1,0 +1,216 @@
+import { EllipsisVertical, LayoutTemplate, PencilLine, Star, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { templateCategories } from '../../server/template-categories.mjs';
+import BoardContextMenu from '../BoardContextMenu';
+import { navigateChoiceGrid } from '../board-shell/grid-navigation';
+import PanelSearch, { matchesSearch } from '../board-shell/PanelSearch';
+import { Dialog } from '../ui';
+import TemplateFields, { readTemplateFields } from './TemplateFields';
+import { drawTemplate, isGone, listTemplates, markTemplate, removeTemplate, templateMessage, updateTemplate, type BoardTemplate, type TemplateList } from './template-data';
+import './templates.css';
+
+type Shelf = { id: string; name: string; templates: BoardTemplate[] };
+
+/** Le dessin se charge quand la vignette approche de l’écran. */
+function Drawing({ accountId, template }: { accountId: string; template: BoardTemplate }) {
+  const frame = useRef<HTMLSpanElement>(null);
+  const [image, setImage] = useState<string | null>();
+  useEffect(() => {
+    const element = frame.current;
+    if (!element) return;
+    let shown = true;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      drawTemplate(accountId, template).then(url => { if (shown) setImage(url ?? null); }, () => { if (shown) setImage(null); });
+    }, { rootMargin: '120px' });
+    observer.observe(element);
+    return () => { shown = false; observer.disconnect(); };
+  }, [accountId, template]);
+  return <span ref={frame} className="template-card__art" aria-hidden="true" data-loading={image === undefined || undefined}>
+    {image ? <img alt="" src={image} draggable={false}/> : image === null && <LayoutTemplate size={26}/>}
+  </span>;
+}
+
+function EditTemplate({ accountId, template, saved, close }: { accountId: string; template: BoardTemplate; saved: (template?: BoardTemplate) => void; close: () => void }) {
+  const field = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const details = readTemplateFields(event.currentTarget);
+    if (busy || !details.name) return;
+    setBusy(true);
+    setError('');
+    try { saved(await updateTemplate(accountId, template.id, details, new AbortController().signal)); }
+    catch (failure) {
+      if (isGone(failure)) { saved(); return; }
+      setError(templateMessage(failure));
+      setBusy(false);
+    }
+  }
+  return <Dialog title="Modifier le modèle" initialFocus={field} dismissible={!busy} onClose={close}>
+    <form className="stack-form" onSubmit={save}>
+      <TemplateFields field={field} values={template}/>
+      <p className="field-hint">Le contenu du modèle ne change pas. Pour le renouveler, publiez de nouveau le tableau.</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button>
+        <button className="button button-primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button></div>
+    </form>
+  </Dialog>;
+}
+
+function RemoveTemplate({ accountId, template, removed, close }: { accountId: string; template: BoardTemplate; removed: () => void; close: () => void }) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function remove() {
+    setBusy(true);
+    setError('');
+    try { await removeTemplate(accountId, template.id, new AbortController().signal); }
+    catch (failure) {
+      if (!isGone(failure)) { setError(templateMessage(failure)); setBusy(false); return; }
+    }
+    removed();
+  }
+  return <Dialog title="Retirer le modèle" initialFocus={cancel} dismissible={!busy} onClose={close}>
+    <p>« {template.name} » disparaît {template.scope === 'space' ? 'pour tous les membres de l’espace' : 'de vos modèles'}. Les tableaux créés avec lui restent.</p>
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <div className="dialog-actions"><button ref={cancel} type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button>
+      <button type="button" className="button button-danger" disabled={busy} onClick={() => void remove()}>{busy ? 'Retrait…' : 'Retirer'}</button></div>
+  </Dialog>;
+}
+
+/** Une même fenêtre depuis l’accueil, la création d’un tableau et la barre d’outils : seul change ce que fait le choix d’un modèle. */
+export default function TemplatesWindow({ accountId, hint, restoreFocus, choose, close }: {
+  accountId: string;
+  /** Ce que fait un clic sur un modèle. */
+  hint: string;
+  restoreFocus?: HTMLElement | null;
+  choose: (template: BoardTemplate) => void;
+  close: () => void;
+}) {
+  const search = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  const [list, setList] = useState<TemplateList>();
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState('');
+  const [failure, setFailure] = useState('');
+  const [query, setQuery] = useState('');
+  const [shelf, setShelf] = useState('all');
+  const [announcement, setAnnouncement] = useState('');
+  const [menu, setMenu] = useState<{ template: BoardTemplate; anchor: HTMLButtonElement }>();
+  const [dialog, setDialog] = useState<{ kind: 'edit' | 'remove'; template: BoardTemplate; anchor: HTMLButtonElement }>();
+  const marking = useRef(new Set<string>());
+  /** Où va le clavier une fois la page à jour et la fenêtre du dessus refermée. */
+  const refocus = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (dialog) return;
+    refocus.current?.();
+    refocus.current = undefined;
+  });
+
+  useEffect(() => {
+    const reading = new AbortController();
+    setError('');
+    listTemplates(accountId, reading.signal).then(answer => { if (!reading.signal.aborted) setList(answer); },
+      reason => { if (!reading.signal.aborted) setError(templateMessage(reason)); });
+    return () => reading.abort();
+  }, [accountId, attempt]);
+
+  const { shelves, categories } = useMemo(() => {
+    const { templates = [], spaces = [], favorites = [] } = list ?? {};
+    const known = new Map(templates.map(template => [template.id, template]));
+    const all: Shelf[] = [
+      { id: 'favorites', name: 'Favoris', templates: favorites.flatMap(id => known.get(id) ?? []) },
+      { id: 'mine', name: 'Mes modèles', templates: templates.filter(({ scope }) => scope === 'mine') },
+      ...spaces.map(({ id, name }) => ({ id: `space-${id}`, name, templates: templates.filter(({ organizationId }) => organizationId === id) })),
+      { id: 'canevif', name: 'Canevif', templates: templates.filter(({ scope }) => scope === 'canevif') },
+    ];
+    return { shelves: all.filter(entry => entry.templates.length), categories: templateCategories.filter(({ id }) => templates.some(({ category }) => category === id)) };
+  }, [list]);
+  // Le dernier modèle d’un rayon vient de partir : le rayon aussi.
+  const current = shelf === 'all' || [...shelves, ...categories].some(({ id }) => id === shelf) ? shelf : 'all';
+  const words = (template: BoardTemplate) => `${template.name} ${template.description} ${templateCategories.find(({ id }) => id === template.category)?.name}`;
+  const seen = new Set<string>();
+  // Un favori se montre une fois : dans « Favoris », puis plus dans son propre rayon.
+  const shown = shelves.filter(({ id }) => current === 'all' || current === id || categories.some(category => category.id === current)).map(entry => ({ ...entry,
+    templates: entry.templates.filter(template => (current === 'all' || current === entry.id || template.category === current) && matchesSearch(words(template), query)
+      && !seen.has(template.id) && Boolean(seen.add(template.id))) })).filter(({ templates }) => templates.length);
+  const favorites = new Set(list?.favorites);
+
+  const cards = () => [...results.current?.querySelectorAll<HTMLButtonElement>('[data-template]') ?? []];
+  async function mark(template: BoardTemplate, favorite: boolean) {
+    if (marking.current.has(template.id)) return;
+    marking.current.add(template.id);
+    setFailure('');
+    const change = (kept: boolean) => setList(previous => previous && ({ ...previous,
+      favorites: [...(kept ? [template.id] : []), ...previous.favorites.filter(id => id !== template.id)] }));
+    change(favorite);
+    // La vignette change de rayon : le clavier la suit.
+    refocus.current = () => results.current?.querySelector<HTMLButtonElement>(`[data-star="${CSS.escape(template.id)}"]`)?.focus({ preventScroll: true });
+    try { await markTemplate(accountId, template.id, favorite, new AbortController().signal); }
+    catch (reason) {
+      if (isGone(reason)) forget(template);
+      else { change(!favorite); setFailure(templateMessage(reason)); }
+    } finally { marking.current.delete(template.id); }
+  }
+  function forget(template: BoardTemplate) {
+    const index = cards().findIndex(card => card.dataset.template === template.id);
+    setList(previous => previous && ({ ...previous, templates: previous.templates.filter(({ id }) => id !== template.id), favorites: previous.favorites.filter(id => id !== template.id) }));
+    setDialog(undefined);
+    refocus.current = () => (cards()[Math.max(0, index - 1)] ?? search.current)?.focus();
+  }
+
+  const pick = (id: string, name: string) => <li key={id}><button type="button" aria-current={current === id ? 'true' : undefined} onClick={() => setShelf(id)}>{name}</button></li>;
+  return <Dialog title="Modèles" wide initialFocus={search} restoreFocus={restoreFocus} onClose={close}>
+    <div className="templates">
+      <PanelSearch ref={search} label="Rechercher un modèle" placeholder="Nom, sujet ou catégorie" value={query} change={setQuery} onKeyDown={event => {
+        if (event.key !== 'ArrowDown' || !cards().length) return;
+        event.preventDefault();
+        cards()[0].focus();
+      }}/>
+      <nav className="templates__shelves" aria-label="Rayons des modèles">
+        <ul>{pick('all', 'Tous les modèles')}{shelves.map(({ id, name }) => pick(id, name))}</ul>
+        {categories.length > 0 && <><h3 id="template-categories">Catégories</h3><ul aria-labelledby="template-categories">{categories.map(({ id, name }) => pick(id, name))}</ul></>}
+      </nav>
+      <div className="templates__results" ref={results} onKeyDown={event => navigateChoiceGrid(event, '[data-template]')}>
+        <p className="field-hint">{hint}</p>
+        {error && <div className="templates__message" role="alert"><p>{error}</p>
+          <button type="button" className="button button-secondary" onClick={() => { setAttempt(value => value + 1); search.current?.focus(); }}>Réessayer</button></div>}
+        {failure && <p className="form-error" role="alert">{failure}</p>}
+        {!list && !error && <p className="templates__message" role="status">Chargement…</p>}
+        {list && !shown.length && <p className="templates__message">Aucun modèle ne correspond à cette recherche.</p>}
+        {shown.map(entry => <section key={entry.id} aria-labelledby={`templates-${entry.id}`}>
+          <h3 id={`templates-${entry.id}`}>{entry.name}</h3>
+          <ul className="templates__grid">{entry.templates.map(template => <li key={template.id} className="template-card">
+            <button type="button" className="template-card__choice" data-template={template.id} aria-describedby={template.description ? `about-${template.id}` : undefined} onClick={() => choose(template)}>
+              <Drawing accountId={accountId} template={template}/><strong>{template.name}</strong></button>
+            {template.description && <p id={`about-${template.id}`}>{template.description}</p>}
+            <div className="template-card__tools">
+              {template.manage && <button type="button" className="icon-button" aria-label={`Actions de « ${template.name} »`} title="Actions" aria-haspopup="menu" aria-expanded={menu?.template.id === template.id}
+                onClick={event => setMenu({ template, anchor: event.currentTarget })}><EllipsisVertical size={17} aria-hidden="true"/></button>}
+              <button type="button" className="icon-button" data-star={template.id} aria-pressed={favorites.has(template.id)} aria-label={`Garder « ${template.name} » en favori`}
+                title={favorites.has(template.id) ? 'Retirer des favoris' : 'Ajouter aux favoris'} onClick={() => void mark(template, !favorites.has(template.id))}><Star size={17} aria-hidden="true"/></button>
+            </div>
+          </li>)}</ul>
+        </section>)}
+        {Boolean(list?.restricted) && <p className="field-hint" role="note">{list?.restricted === 1 ? 'Un modèle demande' : `${list?.restricted} modèles demandent`} de prouver votre identité auprès de l’organisation.</p>}
+        <p className="sr-only" role="status">{announcement}</p>
+      </div>
+    </div>
+    {menu && <BoardContextMenu anchor={menu.anchor} align="end" downward label={`Actions de « ${menu.template.name} »`} close={restore => { setMenu(undefined); if (restore) menu.anchor.focus({ preventScroll: true }); }} actions={[
+      { label: 'Modifier', icon: <PencilLine size={16}/>, run: () => setDialog({ kind: 'edit', ...menu }) },
+      { label: 'Retirer', icon: <Trash2 size={16}/>, danger: true, run: () => setDialog({ kind: 'remove', ...menu }) },
+    ]}/>}
+    {dialog?.kind === 'edit' && <EditTemplate accountId={accountId} template={dialog.template} close={() => { setDialog(undefined); dialog.anchor.focus(); }} saved={next => {
+      if (!next) { setAnnouncement('Ce modèle n’est plus disponible.'); forget(dialog.template); return; }
+      setList(previous => previous && ({ ...previous, templates: previous.templates.map(entry => entry.id === next.id ? next : entry) }));
+      setAnnouncement(`Modèle « ${next.name} » modifié.`);
+      setDialog(undefined);
+      refocus.current = () => cards().find(card => card.dataset.template === next.id)?.focus();
+    }}/>}
+    {dialog?.kind === 'remove' && <RemoveTemplate accountId={accountId} template={dialog.template} close={() => { setDialog(undefined); dialog.anchor.focus(); }}
+      removed={() => { setAnnouncement(`Modèle « ${dialog.template.name} » retiré.`); forget(dialog.template); }}/>}
+  </Dialog>;
+}
