@@ -50,6 +50,9 @@ Code : `src/first-steps/` (guide), `src/help/` (documentation et raccourcis), `s
 | Suite produit complète | correctif final sur `9ab5908d` | 2 552 essais, 2 489 réussis, aucun échec, 63 ignorés d’avance |
 | Types, construction, 15 essais produit et 4 fichiers du lot, Chromium | `9300b1af` | Réussis, dont 40 parcours |
 | Suite navigateur complète, Chromium | `073d27c4` | 386 fichiers, 1 491 réussis, 2 échecs d’un autre lot, corrigés depuis, 4 ignorés d’avance |
+| Point 5 : 33 fichiers, trois moteurs, lot 24 fusionné | `5db95e2e` | 806 réussis, 4 ignorés d’avance, 6 échecs, soit deux parcours de `shortcuts-panel` : l’un corrigé par le lot 25, l’autre mis à jour |
+| Point 5 : 10 fichiers rejoués après la fusion des lots 23 et 25 | commit suivant | 325 réussis, 2 ignorés d’avance ; un seul parcours en échec, la vérification ajoutée au vote, corrigée et rejouée |
+| Point 5 avec un réseau ralenti (`SLOW=250`), 3 fichiers, Chromium | `5db95e2e` | 28 réussis, aucun échec |
 
 La suite navigateur complète n’a pas été rejouée ici sur la dernière version : la CI la joue. Écrans regardés à 1440 et 390 px : recherche de l’aide, liste des raccourcis (1440), mini-carte ouverte depuis « Trouver une action » (390).
 
@@ -84,6 +87,8 @@ La suite navigateur complète n’a pas été rejouée ici sur la dernière vers
 19. **La couleur d’origine d’un texte ne se dit pas**, car elle suit le fond du tableau ; seule une couleur choisie se dit.
 
 ## Reste à faire
+
+**À suivre** : sous WebKit, `shortcuts-panel:189` a échoué une fois sur cinq à « Revenir au tableau » (`Alt` + `=` juste après l’ouverture de la recherche). Cause non établie ; ce chemin n’a pas changé ici.
 
 **Écarts des points 1 à 4**
 

@@ -503,11 +503,6 @@ test('someone who votes reads the gestures of the vote, which work', async ({ pa
     await expect(await announcedKeys(guest, 'Voter pour un objet')).toHaveText('Clic');
     await expect(await announcedKeys(guest, 'Retirer un vote')).toHaveText('Maj + clic');
     await expectAbsent(guest, ['Post-it', 'Copier la sélection', 'Tout, sauf ce qui est verrouillé']);
-    // Le parcours au clavier marche aussi pendant un vote : la liste le dit, et il ne sélectionne rien.
-    await expect(await announcedKeys(guest, 'Objet suivant ou précédent')).toHaveText('Alt + → ou ←');
-    await canvas.press('Alt+ArrowRight');
-    await expect(guest.getByTestId('canvas-object-announcement')).toHaveText(/^Post-it, couleur jaune\. À départager\./u);
-    await expect(guest.locator('.object-bar')).toHaveCount(0);
     await expect(await announcedKeys(guest, 'Menu du tableau')).toHaveText(new RegExp(`^${ctrl} \\+ Entrée ou Maj \\+ F10$`, 'u'));
     const menu = guest.getByRole('menu', { name: 'Actions du tableau', exact: true });
     for (const key of ['Control+Enter', 'Shift+F10']) {
@@ -521,6 +516,11 @@ test('someone who votes reads the gestures of the vote, which work', async ({ pa
     await expect(mark).toHaveText('1');
     await canvas.click({ modifiers: ['Shift'] });
     await expect(mark).toHaveCount(0);
+    // Le parcours au clavier marche aussi pendant un vote : la liste le dit, et il ne sélectionne rien.
+    await expect(await announcedKeys(guest, 'Objet suivant ou précédent')).toHaveText('Alt + → ou ←');
+    await canvas.press('Alt+ArrowRight');
+    await expect(guest.getByTestId('canvas-object-announcement')).toHaveText(/^Post-it, couleur jaune\. À départager\./u);
+    await expect(guest.locator('.object-bar')).toHaveCount(0);
   });
 });
 
