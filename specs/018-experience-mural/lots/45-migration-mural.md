@@ -97,7 +97,7 @@ Limites connues : un tableau dont une image est durablement refusée est relu à
 
 ### Seconde session
 
-- **Corrections relues, point ouvert de TM-066 fermé** (menace renumérotée TM-068, un autre lot ayant pris le même numéro). L’adresse d’une image est résolue, vérifiée puis imposée à la connexion (`public-image.mjs`) : une machine interne n’est jamais jointe, même par un domaine public. La relecture a aussi trouvé un masquage incomplet et une image refusée qui arrêtait l’export : corrigés.
+- **Corrections relues, point ouvert de TM-066 fermé**. L’adresse d’une image est résolue, vérifiée puis imposée à la connexion (`public-image.mjs`) : une machine interne n’est jamais jointe, même par un domaine public. La relecture a aussi trouvé un masquage incomplet et une image refusée qui arrêtait l’export : corrigés.
 - **Import en masse** : `server/mural/bulk-import.mjs`, routes `mural-import/{plan,boards,undo}`, écran « Administration › Venir de Mural » (`src/mural-import/`). Essai à blanc, propriétaires retrouvés, inconnus à part, relance sans doublon, annulation.
 - **Personne seule** : accueil, « Importer », « Depuis Mural », avec compte rendu.
 - **Guide** : [`migration-mural.md`](../../../docs/operations/migration-mural.md), et la rubrique « Importer » de l’aide.
