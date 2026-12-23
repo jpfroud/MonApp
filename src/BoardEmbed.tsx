@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Canvas from './Canvas';
+import { keepIconImages } from './icon-library/placed-icons';
 import type { BoardBackground } from './board-background';
 import { readTagColors, type BoardTag } from './board-tags';
 import { defaultBrushPresets } from './brush-settings';
@@ -7,6 +8,8 @@ import type { BoardObject, CameraCommand, Presence } from './model';
 import { frameBox } from '../server/frame-appearance.mjs';
 import { useLiveBoardEmbed } from './useLiveBoardEmbed';
 import './board-embed.css';
+
+keepIconImages();
 
 export interface PublishedBoard {
   title: string;
