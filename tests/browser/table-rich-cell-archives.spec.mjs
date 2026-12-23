@@ -83,9 +83,10 @@ for (const version of [2, 3]) {
     if (version === 3) {
       await button(page, 'Options du tableau').click();
       const manage = await showBoardOptionsGroup(page, 'Gérer le tableau');
+      await button(manage, 'Dupliquer').click();
       const [duplicated] = await Promise.all([
         page.waitForResponse(item => new URL(item.url()).pathname === `${boardPath(restored.id)}/duplicate` && item.request().method() === 'POST'),
-        button(manage, 'Dupliquer').click(),
+        page.getByRole('dialog', { name: 'Dupliquer le tableau', exact: true }).getByRole('button', { name: 'Dupliquer', exact: true }).click(),
       ]);
       expect(duplicated.status()).toBe(201);
       const { board: copy } = await duplicated.json();

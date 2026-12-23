@@ -5,9 +5,12 @@ import { chooseContextCommand, contextCommand, grantByApi, openBoardSearch, regi
 const label = 'Créer une zone autour de la sélection';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 // Le menu de la sélection range la création d’une zone dans « Ajouter à ».
-const item = page => contextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Nouvelle zone');
+const item = page => contextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Zone');
 const dialog = page => page.getByRole('dialog', { name: label, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
+const field = page => page.getByTestId('canvas-text-editor');
+// Une marge de 32 autour des trois objets ; en haut, la place du titre neuf, puis celle du titre de « Séance », resté au-dessus de son bord.
+const around = { x: -407, y: -176, w: 731, h: 358 };
 
 async function load(page, id) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -50,18 +53,30 @@ async function begin(page) {
   return form;
 }
 
-test('entourer plusieurs objets et une zone sans déplacer le contenu, annuler, rétablir et rouvrir', async ({ page, browser, baseURL }) => {
+/** Le titre s’ouvre en haut de la zone, à l’intérieur, là où la vue de départ la montre : rien n’a bougé. */
+async function titleInPlace(page, { x, y }) {
+  const surface = await canvas(page).boundingBox();
+  const title = await field(page).boundingBox();
+  expect(Math.abs(title.x - (surface.x + surface.width / 2 + x + 20))).toBeLessThan(4);
+  expect(Math.abs(title.y - (surface.y + surface.height / 2 + y + 16))).toBeLessThan(4);
+}
+
+test('entourer plusieurs objets et une zone sans fenêtre ni déplacement, annuler, rétablir et rouvrir', async ({ page, browser, baseURL }) => {
   const other = await browser.newContext({ baseURL });
   try {
     const peer = await other.newPage();
     const { id, frame, note, rect, title, scene } = await fixture(page, peer);
-    const before = await scene();
-    const form = await begin(page);
-    expect(await scene()).toEqual(before);
-    await button(form, 'Créer la zone').click();
-    await expect(form).toHaveCount(0);
+    await canvas(page).press('Control+a');
+    await canvas(page).press('Shift+F10');
+    await (await item(page)).press('Enter');
+    await expect(field(page)).toBeFocused();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await titleInPlace(page, around);
+    await field(page).fill('Atelier complet');
+    await field(page).press('Enter');
+    await expect(field(page)).toHaveCount(0);
     const parent = async () => (await scene()).objects.find(object => object.text === 'Atelier complet');
-    await expect.poll(parent).toMatchObject({ type: 'frame', x: -407, y: -102, w: 731, h: 284 });
+    await expect.poll(parent).toMatchObject({ type: 'frame', ...around });
     const first = await parent();
     const check = async parentId => {
       const current = await scene();
@@ -74,13 +89,17 @@ test('entourer plusieurs objets et une zone sans déplacer le contenu, annuler, 
     };
     await check(first.id);
     await expect((await openBoardSearch(peer)).locator('.outline-list')).toContainText('Atelier complet');
+    // Le titre d’abord, puis la zone.
     await button(page, 'Annuler (Ctrl+Z)').click();
     await expect.poll(parent).toBeUndefined();
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await scene()).objects.filter(object => object.type === 'frame').length).toBe(1);
     await check(null);
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
-    await expect.poll(parent).toMatchObject({ type: 'frame' });
+    await expect.poll(async () => (await scene()).objects.filter(object => object.type === 'frame').length).toBe(2);
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(parent).toMatchObject({ type: 'frame', ...around });
     const restored = await parent();
-    expect(restored.id).not.toBe(first.id);
     await check(restored.id);
     await load(page, id);
     await expect((await openBoardSearch(page)).locator('.outline-list')).toContainText('Atelier complet');
@@ -91,29 +110,36 @@ test('entourer plusieurs objets et une zone sans déplacer le contenu, annuler, 
   } finally { await other.close(); }
 });
 
-test('la création depuis les propriétés peut être annulée sans toucher aux objets', async ({ page }) => {
+test('la création depuis les propriétés se fait sans fenêtre, et une annulation rend les objets tels quels', async ({ page }) => {
   const { scene } = await fixture(page);
-  const before = await scene();
+  const { objects: before } = await scene();
   await canvas(page).press('Control+a');
   await canvas(page).press('Shift+F10');
   await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
-  const trigger = button(page.getByRole('complementary', { name: 'Propriétés', exact: true }), label);
-  await trigger.click();
-  await button(dialog(page), 'Annuler').click();
-  await expect(trigger).toBeFocused();
-  expect(await scene()).toEqual(before);
+  await button(page.getByRole('complementary', { name: 'Propriétés', exact: true }), label).click();
+  await expect(field(page)).toBeFocused();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect.poll(async () => (await scene()).objects.length).toBe(before.length + 1);
+  await field(page).press('Escape');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await scene()).objects.length).toBe(before.length);
+  const free = objects => objects.map(object => ({ ...object, frameParentId: object.frameParentId ?? null }));
+  expect(free((await scene()).objects)).toEqual(free(before));
+});
+
+/** Un serveur d’avant : il n’annonce pas ces possibilités. */
+const olderServer = (page, ...flags) => page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+  const server = socket.connectToServer();
+  server.onMessage(raw => {
+    const message = JSON.parse(String(raw));
+    if (message.type !== 'snapshot') return socket.send(raw);
+    for (const flag of flags) delete message[flag];
+    socket.send(JSON.stringify(message));
+  });
 });
 
 test('le regroupement mixte reste absent sur un serveur antérieur', async ({ page }) => {
-  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
-    const server = socket.connectToServer();
-    server.onMessage(raw => {
-      const message = JSON.parse(String(raw));
-      if (message.type !== 'snapshot') return socket.send(raw);
-      delete message.parentAreas;
-      socket.send(JSON.stringify(message));
-    });
-  });
+  await olderServer(page, 'parentAreas', 'areaBatches');
   await fixture(page);
   await canvas(page).press('Control+a');
   await canvas(page).press('Shift+F10');
@@ -121,7 +147,19 @@ test('le regroupement mixte reste absent sur un serveur antérieur', async ({ pa
   await expect(await item(page)).toHaveCount(0);
 });
 
+test('un serveur sans lots de zone garde la fenêtre et crée la même zone', async ({ page }) => {
+  await olderServer(page, 'areaBatches');
+  const { scene } = await fixture(page);
+  const before = await scene();
+  const form = await begin(page);
+  expect(await scene()).toEqual(before);
+  await button(form, 'Créer la zone').click();
+  await expect(form).toHaveCount(0);
+  await expect.poll(async () => (await scene()).objects.find(object => object.text === 'Atelier complet')).toMatchObject(around);
+});
+
 test('un enfant déplacé par un collègue pendant l’aperçu protège toute la sélection', async ({ page, browser, baseURL }) => {
+  await olderServer(page, 'areaBatches');
   const other = await browser.newContext({ baseURL });
   try {
     const peer = await other.newPage();
@@ -158,20 +196,17 @@ test('le clic droit offre aussi la zone unique pour deux objets autonomes sans z
   await surface.click({ position: await point(title), modifiers: ['Control'] });
   await surface.click({ position: await point(title), button: 'right' });
   await (await item(page)).click();
-  const form = dialog(page);
-  await expect(form).toContainText('2 objets');
-  await expect(form).not.toContainText('pages indépendantes');
-  await button(form, 'Prévisualiser la zone').click();
-  await button(form, 'Créer la zone').click();
-  await expect(form).toHaveCount(0);
+  await expect(field(page)).toHaveValue('Zone');
+  await expect.poll(async () => (await scene()).objects.some(object => object.text === 'Zone')).toBe(true);
   const { objects } = await scene();
-  const created = objects.find(object => object.text === 'Nouvelle zone');
+  const created = objects.find(object => object.text === 'Zone');
   expect(created.type).toBe('frame');
   expect(objects.filter(object => object.frameParentId === created.id).map(object => object.id).sort())
     .toEqual([rect.id, title.id].sort());
 });
 
 test('un retrait reçu avant l’aperçu ne peut pas exclure en silence un enfant de la sélection', async ({ page, browser, baseURL }) => {
+  await olderServer(page, 'areaBatches');
   const other = await browser.newContext({ baseURL });
   try {
     const peer = await other.newPage();

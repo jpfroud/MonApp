@@ -59,7 +59,8 @@ a { color: inherit; }
 .archive-library { display: grid; min-width: 0; gap: 10px; }
 .archive-library-list { display: grid; gap: 5px; max-height: min(42dvh, 320px); overflow: auto; scrollbar-width: thin; }
 .archive-library-list li { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 7px; border: 1px solid var(--border); border-radius: 7px; }
-.archive-library-list li span { display: grid; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
+.archive-library-list li span { display: grid; min-width: 0; flex: 1 1 180px; gap: 3px; overflow-wrap: anywhere; }
+.archive-library-list li div { display: flex; gap: 14px; margin-left: auto; }
 .archive-library-list li small { color: var(--muted); font-size: .75rem; }
 .archive-library-confirm { display: grid; gap: 8px; padding: 7px; border-radius: 8px; background: #eef6f7; }
 .object-destination { display: grid; gap: 6px; padding: 7px; border: 1px solid var(--border); border-radius: 8px; }

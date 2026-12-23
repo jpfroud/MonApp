@@ -575,7 +575,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'comment-follows-changed' }
   | { type: 'attachments-changed' }
   | { type: 'timeline-milestones-changed'; version: number }
-  | { type: 'board-space-changed'; spaceId: string }
+  | { type: 'board-space-changed'; spaceId?: string; organizationId?: string }
   | { type: 'shared-presentation'; presentation: SharedPresentation | null }
   | { type: 'breakout-state'; session: BreakoutSession | null }
   | { type: 'shared-presentation-offer'; offer: SharedPresentationOffer | null }

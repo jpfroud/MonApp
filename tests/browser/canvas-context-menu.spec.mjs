@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { frameBox } from '../../server/frame-appearance.mjs';
 import { armTool, contextCommand, createBoardByApi, expectBoardFocused, expectedDownloadFilename, grantByApi, openBoardHistory, openBoardSearch, registerByApi, searchChoice, showObjectProperties, undoReady } from './support.mjs';
 import { announcedKeys, shortcutsPanel } from './shortcuts-support.mjs';
 
@@ -196,11 +197,12 @@ test('object actions omit grouping for locked, rotated and grid-managed selectio
   const rotated = { ...rectangle('Repère tourné', 154), rotation: 20, rotationActive: true };
   const boardId = await makeBoard(page, 'Éligibilité au groupement', [first, locked, rotated]);
   const { canvas, view, writes } = await openBoard(page, boardId);
-  await rightAt(canvas, view(), { x: -220, y: 120 });
+  const initialView = view();
+  await rightAt(canvas, initialView, { x: -220, y: 120 });
   await action(boardActions(page), 'Ajouter une zone en grille').click();
   await expect.poll(async () => (await snapshot(page, boardId)).objects.some(object => object.gridArea)).toBe(true);
-  const grid = (await snapshot(page, boardId)).objects.find(object => object.gridArea);
-  await expect.poll(view).toMatchObject(await freeCenter(canvas, { x: grid.x + grid.w / 2, y: grid.y + grid.h / 2 }));
+  // La grille se pose sous le pointeur : la vue reste où elle est.
+  expect(view()).toEqual(initialView);
   const menu = objectActions(page);
   const initial = await snapshot(page, boardId);
   const initialWrites = writes.length;
@@ -291,7 +293,7 @@ test('adds free and grid areas at the canvas context point while keeping the rea
     await expect.poll(() => frameAt('Zone en grille')).toMatchObject({ w: 420, h: 80, gridArea: { version: 1, noteIds: [] } });
     const grid = await frameAt('Zone en grille');
     expect(Math.abs(grid.x - points[1].x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(grid.y - points[1].y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(frameBox(grid).y - points[1].y)).toBeLessThanOrEqual(1);
 
     const confirmed = await snapshot(reader, boardId);
     expect(confirmed.revision).toBe(baseline.revision + 2);
@@ -336,7 +338,7 @@ test('background area commands require the entire rectangle inside a fixed canva
     await expect.poll(placed).toMatchObject({ w, h });
     const object = await placed();
     expect(Math.abs(object.x - x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(object.y - y)).toBeLessThanOrEqual(1);
+    expect(Math.abs(frameBox(object).y - y)).toBeLessThanOrEqual(1);
     expect(object.x + object.w).toBeLessThanOrEqual(bounds.width / 2);
     expect(object.y + object.h).toBeLessThanOrEqual(bounds.height / 2);
   }

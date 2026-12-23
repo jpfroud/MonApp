@@ -18,7 +18,7 @@ import { documentPreviewStyle, layoutDocumentPreview } from './board-document-pr
 import { defaultBrushPresets, resolveBrushPreset } from './brush-settings';
 import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption';
-import { canvasInk as INK, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, objectBodyFill, orderObjects, renderedLabelColor, textBackgroundInk, textStyle } from './canvas-object-style';
+import { canvasInk as INK, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, objectBodyFill, orderObjects, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
@@ -32,7 +32,7 @@ import { underCoverNotice } from './outline/covers';
 import { boardAreaScene, placedBoardMembers } from './board-areas';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
-import { frameAppearance, frameOutlineDash, frameTitleBox, frameTitleText, newFrameTitle } from '../server/frame-appearance.mjs';
+import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox, frameTitleInside, frameTitleText, gridTitleBand, newFrameStyle, shownFrame } from '../server/frame-appearance.mjs';
 import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
@@ -63,6 +63,7 @@ import type { SketchPoint, StickySketch } from '../server/sticky-sketch.mjs';
 import { clearRichCanvasLayouts, drawRichCanvasText, moveRichCanvasCaret, preloadRichCanvasFonts, readRichCanvasTextLayout,
   fittedTextHeight, plainCanvasBaseline, plainCanvasLines, plainLabelFormat, readRichCanvasTextLinkRegions, richCanvasCaret, richCanvasOffsetAt, richCanvasSelectionBoxes,
   textBoxHeight } from './board-rich-text-canvas';
+import { frameTitleLine } from './frame-title-line';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
 import { isEditableRichTextLabelType, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { isDragCopySource } from '../server/note-drag.mjs';
@@ -430,16 +431,16 @@ function center(object: BoardObject): Vector {
 }
 
 function objectBounds(object: BoardObject, objects: Map<string, BoardObject>, zoom = 1) {
-  return bounds(lineObject(object) ? connectionLineBounds(object, objects, zoom) : rotatedShapeBounds(object));
+  return bounds(lineObject(object) ? connectionLineBounds(object, objects, zoom) : rotatedShapeBounds(shownFrame(object)));
 }
 
 /** Cadre d’un objet et du libellé qu’il peint au-dessous. */
 function paintedObjectBounds(object: BoardObject, objects: Map<string, BoardObject>) {
-  return lineObject(object) ? objectBounds(object, objects) : bounds(withOutsideLabel(object, rotatedShapeBounds(object)));
+  return lineObject(object) ? objectBounds(object, objects) : bounds(withOutsideLabel(object, rotatedShapeBounds(shownFrame(object))));
 }
 
 function objectIsVisible(object: BoardObject, view: Box, objects: Map<string, BoardObject>, zoom = 1) {
-  if (lineObject(object) || shapeRotationDegrees(object)) return intersects(objectBounds(object, objects, zoom), view);
+  if (lineObject(object) || shapeRotationDegrees(object) || gridTitleBand(object)) return intersects(objectBounds(object, objects, zoom), view);
   const label = outsideLabelBounds(object);
   if (label && intersects(bounds(label), view)) return true;
   return object.x <= view.x + view.width && object.x + object.w >= view.x
@@ -529,7 +530,7 @@ function hitPolygon(vertices: readonly (readonly [number, number])[], box: Box, 
 }
 
 function distantFill(object: BoardObject, zoom: number) {
-  if (zoom >= 0.55 || object.type === 'text' || object.type === 'pen' || lineObject(object) || shapeRotationDegrees(object)) return null;
+  if (zoom >= 0.55 || object.type === 'text' || object.type === 'pen' || lineObject(object) || shapeRotationDegrees(object) || gridTitleBand(object)) return null;
   if (object.shape && object.shape !== 'rectangle' && object.shape !== 'rounded-rectangle' && object.w * zoom >= 8 && object.h * zoom >= 8) return null;
   if (object.w * zoom >= 54 && object.h * zoom >= 42) return null;
   if (object.type === 'code') return codeBlockColors.surface;
@@ -966,9 +967,9 @@ function drawObject(
   tagColors?: ReadonlyMap<string, string>,
 ) {
   const object = item.type === 'card' ? resolveCardMirror(item, objects) : item;
-  const box = bounds(object);
-  const explicitBackground = object.type === 'text' ? textBackground : undefined;
   const isFrame = object.type === 'frame';
+  const box = bounds(isFrame ? frameBox(object) : object);
+  const explicitBackground = object.type === 'text' ? textBackground : undefined;
   const isSticky = object.type === 'sticky';
   const isShape = object.type === 'rect' || object.type === 'ellipse';
   const bpmn = isShape ? bpmnObjectGeometry(object) : undefined;
@@ -1100,7 +1101,7 @@ function drawObject(
     if (!editing && (text || hasRichList) && isSticky) drawStickyLabel(context, object, text, zoom, richTextFormat);
     else if (!editing && (text || hasRichList)) {
       const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
-      const onBoardSurface = object.type === 'text' || isFrame || (bpmn && bpmn.outline !== 'rounded-rectangle');
+      const onBoardSurface = object.type === 'text' || isFrame && !titleOnFill(object) || (bpmn && bpmn.outline !== 'rounded-rectangle');
       const ink = renderedLabelColor(object, textColor,
         explicitBackground ? textBackgroundInk(explicitBackground) : onBoardSurface ? surfaceInk : undefined);
       if (fontSize * zoom >= 7) {
@@ -1108,7 +1109,8 @@ function drawObject(
         context.fillStyle = ink;
         const labelBox = isFrame ? frameTitleBox(object, fontSize) : insetShapeLabelBox(object, padding, bpmn?.label);
         if (!richTextFormat || !drawRichCanvasText(context, object, text, richTextFormat, labelBox, ink, zoom)) {
-          drawWrappedText(context, text, labelBox, fontSize, fontSize * 1.35, textAlign, centersShapeLabel(object));
+          const label = isFrame ? frameTitleLine(text, labelBox.width, fontSize, value => context.measureText(value).width) : text;
+          drawWrappedText(context, label, labelBox, fontSize, fontSize * 1.35, textAlign, centersShapeLabel(object));
         }
       } else if (object.type === 'text') {
         const width = Math.min(box.width, text.length * fontSize * 0.45);
@@ -1260,21 +1262,15 @@ function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: Board
 }
 
 function hitFrameTitle(context: CanvasRenderingContext2D, object: BoardObject, point: Vector, zoom: number) {
-  const text = object.frameTitleHidden ? '' : frameTitleText(object.text);
-  if (!text) return false;
+  if (object.frameTitleHidden || !object.text) return false;
   const { fontSize, fontStyle, fontWeight, textAlign } = textStyle(object);
   if (fontSize * zoom < 7) return false;
   const title = frameTitleBox(object, fontSize);
   if (!contains(title, point)) return false;
   context.save();
   context.font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
-  let line = '';
-  for (const word of text.split(/\s+/)) {
-    const candidate = line ? `${line} ${word}` : word;
-    if (line && context.measureText(candidate).width > title.width) break;
-    line = candidate;
-  }
-  const width = Math.min(title.width, context.measureText(line).width);
+  const measure = (value: string) => context.measureText(value).width;
+  const width = Math.min(title.width, measure(frameTitleLine(object.text, title.width, fontSize, measure)));
   context.restore();
   const x = title.x + (textAlign === 'center' ? (title.width - width) / 2 : textAlign === 'right' ? title.width - width : 0);
   return width > 0 && contains({ ...title, x, width }, point);
@@ -1381,7 +1377,7 @@ function hitObject(object: BoardObject, point: Vector, zoom: number, objects: Ma
     return !!label && contains(bounds(label), point);
   }
   point = rotateShapePoint(object, point, true);
-  const box = bounds(object);
+  const box = bounds(object.type === 'frame' ? frameBox(object) : object);
   const shape = object.type === 'rect' || object.type === 'ellipse' || roundedSticky(object) ? effectiveShape(object) : undefined;
   const geometry = bpmnObjectGeometry(object);
   if (geometry) {
@@ -1462,7 +1458,7 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   if (type === 'chart') return { ...object, text: encodeBoardChart(blankBoardChart()) };
   if (type === 'ellipse') return { ...object, shape: 'ellipse', ...creationShapeStyle };
   if (type === 'rect') return { ...object, ...(shape && { shape }), ...creationShapeStyle };
-  if (type === 'frame') return { ...object, text: 'Zone', ...newFrameTitle };
+  if (type === 'frame') return { ...object, text: 'Zone', ...newFrameStyle };
   if (type === 'card') return { ...object, text: 'Carte' };
   if (type === 'table') return { ...object, text: blankTable };
   return object;
@@ -1500,9 +1496,12 @@ export function createPanelObject(kind: PanelObjectKind, origin: Point): BoardOb
   return makeObject(kind, crypto.randomUUID(), origin, origin, [], true);
 }
 
+/** Grille que l’on pose, vide et avec la bande de son titre. */
+export const newGridTitleBand = gridTitleBand({ type: 'frame', gridArea: { version: 1, noteIds: [] }, ...newFrameStyle });
+
 export function panelObjectSize(kind: PanelObjectKind | 'grid') {
   const { w, h } = kind === 'grid' ? layoutGridArea({ x: 0, y: 0, w: 420 }, []) : createPanelObject(kind, { x: 0, y: 0 });
-  return { w, h };
+  return { w, h: kind === 'grid' ? h + newGridTitleBand : h };
 }
 
 type Corner = 'nw' | 'ne' | 'sw' | 'se';
@@ -1603,7 +1602,7 @@ function isSecondaryGesture(action: Interaction | null) {
 function prototypeFrameAt(objects: readonly BoardObject[], point: Vector) {
   for (let index = objects.length - 1; index >= 0; index--) {
     const frame = objects[index];
-    if (frame.type === 'frame' && frame.w > 0 && frame.h > 0 && contains(bounds(frame), point)) return frame;
+    if (frame.type === 'frame' && frame.w > 0 && frame.h > 0 && contains(bounds(frameBox(frame)), point)) return frame;
   }
   return undefined;
 }
@@ -1875,14 +1874,16 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     color: renderedLabelColor(object, textColor, textBackground ? textBackgroundInk(textBackground) : undefined),
     ...(shapeRotationDegrees(object) && { transform: `rotate(${shapeRotationDegrees(object)}deg)`,
       transformOrigin: `${(object.x + object.w / 2 - box.x) * viewport.zoom}px ${(object.y + object.h / 2 - box.y) * viewport.zoom}px` }),
-    backgroundColor: textBackground ?? '#fff',
+    backgroundColor: textBackground ?? (titleOnFill(object) ? objectBodyFill(object) : '#fff'),
     outlineColor: SELECTED,
   };
 }
 
 function sameObjectOrder(before: BoardObject, after: BoardObject) {
   return before.id === after.id && before.type === after.type && before.layer === after.layer
-    && (before.type !== 'frame' || before.frameParentId === after.frameParentId && Boolean(before.gridArea) === Boolean(after.gridArea));
+    // La place d’une zone compte : elle se dessine après celles qui l’entourent.
+    && (before.type !== 'frame' || before.frameParentId === after.frameParentId && Boolean(before.gridArea) === Boolean(after.gridArea)
+      && before.x === after.x && before.y === after.y && before.w === after.w && before.h === after.h);
 }
 
 function positionChangeIndices(changes: CanvasProps['positionChanges'], before: BoardObject[], after: BoardObject[]) {
@@ -1949,7 +1950,7 @@ function enclosingObjectBounds(objects: readonly BoardObject[], indexed: Map<str
   for (const object of objects) {
     const box = measure(object, indexed);
     left = Math.min(left, box.x);
-    top = Math.min(top, box.y - (object.type === 'frame' ? frameTitleSpace : 0));
+    top = Math.min(top, box.y - (object.type === 'frame' && !frameTitleInside(object) ? frameTitleSpace : 0));
     right = Math.max(right, box.x + box.width);
     bottom = Math.max(bottom, box.y + box.height);
   }
@@ -1973,7 +1974,7 @@ function boardRasterBleed(bounds: Box, scale: number) {
 }
 
 function rasterObjectVisible(object: BoardObject, bleed: Box, indexed: Map<string, BoardObject>) {
-  if (object.type !== 'frame') return objectIsVisible(object, bleed, indexed);
+  if (object.type !== 'frame' || frameTitleInside(object)) return objectIsVisible(object, bleed, indexed);
   const titleHeight = (object.fontSize ?? 14) + 8;
   return intersects({ x: object.x, y: object.y - titleHeight, width: object.w, height: object.h + titleHeight }, bleed);
 }
@@ -2708,7 +2709,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             drawRotationAngle(context, !touched.current && hoverResize.current?.screen || grip, Number(action.angle.toFixed(1)));
           }
         }
-        if (!sketch && !action && selected.size === 1 && canStartConnector(object)) drawConnectionPoints(context, object, camera);
+        if (!sketch && !action && selected.size === 1 && canStartConnector(object)) drawConnectionPoints(context, shownFrame(object), camera);
         if (object.locked && !sketch) drawLockBadge(context, object, camera);
         if (canEdit && selected.size === 1 && !object.locked && isGridArea(object) && current.current.gridAreaControls) {
           const x = paintedBounds.x + paintedBounds.width;
@@ -2723,8 +2724,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (selected.size === 1) {
             toolbarAnchor = paintedBounds;
             const parent = object.frameParentId && objects.get(object.frameParentId);
-            if (parent && parent.type === 'frame') parentTop = toScreen(parent, camera).y;
-            if (object.type === 'frame' && object.text && !object.frameTitleHidden) {
+            if (parent && parent.type === 'frame') parentTop = toScreen(frameBox(parent), camera).y;
+            if (object.type === 'frame' && object.text && !object.frameTitleHidden && !frameTitleInside(object)) {
               const { fontSize } = frameAppearance(object);
               if (fontSize * camera.zoom >= 7) {
                 const titleTop = toScreen(frameTitleBox(object, fontSize), camera).y;
@@ -2757,7 +2758,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
     }
     if (action?.kind === 'create' && action.type === 'connector' || action?.kind === 'line-end') {
-      const target = action.targetId ? objects.get(action.targetId) : undefined;
+      const aimed = action.targetId ? objects.get(action.targetId) : undefined;
+      const target = aimed && shownFrame(aimed);
       if (target) {
         const angle = shapeRotationDegrees(target);
         const box = { ...toScreen(target, camera), width: target.w * camera.zoom, height: target.h * camera.zoom };
@@ -2776,8 +2778,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       context.strokeStyle = SELECTED;
       context.lineWidth = 2;
       if (frame && action.link.frames.get(frame.id) === frame && prototypeFrameAt(orderedObjects.current, action.end) === frame) {
-        const box = toScreen(frame, camera);
-        context.strokeRect(box.x, box.y, frame.w * camera.zoom, frame.h * camera.zoom);
+        const { x, y, w, h } = frameBox(frame);
+        const corner = toScreen({ x, y }, camera);
+        context.strokeRect(corner.x, corner.y, w * camera.zoom, h * camera.zoom);
       }
       context.setLineDash([6, 4]);
       context.beginPath();
@@ -2788,12 +2791,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (action?.kind === 'duplicate-frame' && objectsById.current.get(action.frame.id) === action.frame
       && distance(action.start, action.end) * camera.zoom > contextDragThreshold) {
-      const origin = toScreen(frameShellOrigin(action), camera);
+      const { x, y } = frameShellOrigin(action);
+      const band = gridTitleBand(action.frame);
+      const origin = toScreen({ x, y: y - band }, camera);
       context.save();
       context.strokeStyle = SELECTED;
       context.lineWidth = 2;
       context.setLineDash([6, 4]);
-      context.strokeRect(origin.x, origin.y, action.size.w * camera.zoom, action.size.h * camera.zoom);
+      context.strokeRect(origin.x, origin.y, action.size.w * camera.zoom, (action.size.h + band) * camera.zoom);
       context.restore();
     }
     if (action?.kind === 'zoom-area' && distance(action.start, action.end) > contextDragThreshold) {
@@ -3099,7 +3104,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const candidates = orderedObjects.current.filter(object => canvasObjectNavigable(object) && voting.accepts(object)).reverse();
     const context = surface.current?.getContext('2d');
     const object = candidates.find(candidate => hitObject(candidate, point, viewport.current.zoom, objectsById.current, context))
-      ?? candidates.find(candidate => candidate.type === 'frame' && contains(bounds(candidate), point));
+      ?? candidates.find(candidate => candidate.type === 'frame' && contains(bounds(frameBox(candidate)), point));
     if (object) voting.press(object.id, remove);
   }
 
@@ -4373,7 +4378,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const objects = orderedObjects.current;
     for (let index = objects.length - 1; index >= 0; index -= 1) {
       const area = objects[index];
-      if (area.type === 'frame' && area.opacity !== 0 && contains(bounds(area), point)) return canMove(area) ? area : undefined;
+      if (area.type === 'frame' && area.opacity !== 0 && contains(bounds(frameBox(area)), point)) return canMove(area) ? area : undefined;
     }
     return undefined;
   }
@@ -4780,7 +4785,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const view = { ...toWorld({ x: -20, y: -20 }, camera), width: (width + 40) / camera.zoom, height: (height + 40) / camera.zoom };
     const candidates = orderedObjects.current.flatMap(object => {
       if (excluded.has(object.id) || !isAnchor(object)) return [];
-      const area = rotatedShapeBounds(object);
+      const area = rotatedShapeBounds(shownFrame(object));
       return intersects(bounds(area), view) ? [area] : [];
     });
     if (!candidates.length) return undefined;
@@ -4860,7 +4865,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     for (let index = objects.length - 1; index >= 0; index -= 1) {
       const object = objects[index];
       // A visitor can only create a free note. Never preview or request membership in a grid.
-      if (isGridArea(object) && contains(bounds(object), point)) {
+      if (isGridArea(object) && contains(bounds(frameBox(object)), point)) {
         return freeNotesOverGrids && !object.locked ? undefined : object;
       }
     }
@@ -5179,7 +5184,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     context.lineWidth = 3 / zoom;
     for (const id of drop.targetIds) {
       const area = objects.get(id);
-      if (area) context.strokeRect(area.x, area.y, area.w, area.h);
+      if (!area) continue;
+      const { x, y, w, h } = frameBox(area);
+      context.strokeRect(x, y, w, h);
     }
     context.restore();
   }
@@ -5199,7 +5206,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const original = gridAreaParent(source);
     for (const id of keepParent ? original ? [original.id] : [] : drag.candidates) {
       const candidate = objectsById.current.get(id);
-      if (!isGridArea(candidate) || candidate.locked || !contains(bounds(candidate), target)) continue;
+      if (!isGridArea(candidate) || candidate.locked || !contains(bounds(frameBox(candidate)), target)) continue;
       if (!area || candidate.w * candidate.h < area.w * area.h) area = candidate;
     }
     if (!area) return undefined;
@@ -6409,14 +6416,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function resizeTargetAt(point: Vector, object: BoardObject): ResizeTarget | undefined {
-    const handles = corners(bounds(object));
+    const shown = object.type === 'frame' ? frameBox(object) : object;
+    const handles = corners(bounds(shown));
     if (shapeRotationDegrees(object)) {
       for (const handle of Object.keys(handles) as Corner[]) handles[handle] = rotateShapePoint(object, handles[handle]);
     }
     const zoom = viewport.current.zoom;
     if (isGridArea(object)) {
       const { nw, se } = handles;
-      const middle = object.y + object.h / 2;
+      const middle = shown.y + shown.h / 2;
       if (Math.abs(point.x - se.x) <= 9 / zoom && point.y >= nw.y && point.y <= se.y) {
         return { object, handle: 'e', anchor: nw, grip: { x: se.x, y: middle } };
       }
@@ -6621,7 +6629,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const [id] = current.current.selectedIds;
     const object = id === undefined ? undefined : objectsById.current.get(id);
     if (!object || !canStartConnector(object)) return;
-    const side = connectionPointAt(object, viewport.current, screen, 9);
+    const side = connectionPointAt(shownFrame(object), viewport.current, screen, 9);
     return side && { object, side };
   }
 
@@ -6631,13 +6639,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const screen = toScreen(point, camera);
     const snaps = current.current.connectionPoints !== false && !current.current.notePermissions;
     const touched = hitTest(point, true, false, true);
-    if (touched) return touched.id === sourceId ? undefined : { object: touched, side: snaps ? connectionSnapAt(touched, camera, screen) : undefined };
+    if (touched) return touched.id === sourceId ? undefined : { object: touched, side: snaps ? connectionSnapAt(shownFrame(touched), camera, screen) : undefined };
     if (!snaps) return undefined;
     const reach = connectionPointReach * 2 / camera.zoom;
     for (let index = orderedObjects.current.length - 1; index >= 0; index--) {
       const object = orderedObjects.current[index];
-      if (object.id === sourceId || !contains(bounds(object), point, reach)) continue;
-      const side = connectionPointAt(object, camera, screen);
+      const shown = shownFrame(object);
+      if (object.id === sourceId || !contains(bounds(shown), point, reach)) continue;
+      const side = connectionPointAt(shown, camera, screen);
       if (side) return { object, side };
     }
     return undefined;

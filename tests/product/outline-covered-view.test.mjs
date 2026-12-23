@@ -16,6 +16,7 @@ const hook = registerHooks({
 const { coveredView, slipsUnderCover, underCover, withoutCovered } = await import('../../src/outline/covers.ts');
 const { areaLayoutPlaces, areaLayoutPlan } = await import('../../src/area-layout.ts');
 hook.deregister();
+const { newFrameStyle } = await import('../../server/frame-appearance.mjs');
 const { concealCovered } = await import('../../server/outline-covered-view.mjs');
 
 const item = (id, type, x, y, w, h, fields = {}) => ({ id, type, x, y, w, h, ...fields });
@@ -83,6 +84,23 @@ test('ce qui touche le bord d’une étape reste caché quand on les déplace en
   // Deux étapes confondues à l’arrondi près gardent un seul rideau.
   const twins = [moved[0], { ...moved[0], id: 'jumelle', x: moved[0].x + 1e-9 }];
   assert.deepEqual(ids(coveredView(twins, twins.map(({ id }) => ({ id, generation: 0 }))).panels), ['étape']);
+});
+
+test('le rideau d’une grille neuve couvre aussi son titre, et ce qui est posé dessus', () => {
+  // Elle commence à ses post-it, en 100 ; son titre se lit au-dessus, à partir de 36.
+  const grid = item('grille', 'frame', 0, 100, 400, 200, { text: 'Budget', ...newFrameStyle, gridArea: { version: 1, noteIds: [] } });
+  const [onTitle, across, above] = [item('sur le titre', 'text', 20, 50, 100, 30), item('à cheval', 'text', 20, 80, 100, 60), item('au-dessus', 'text', 20, 0, 100, 60)];
+  const cover = step => [{ id: step.id, generation: 0 }];
+  const scene = [grid, onTitle, across, above];
+  const { hidden, panels } = coveredView(scene, cover(grid));
+  assert.deepEqual([...hidden], ['grille', 'sur le titre', 'à cheval']);
+  assert.deepEqual(concealCovered(scene, cover(grid)).objects.map(({ id, x, y, w, h }) => [id, x, y, w, h]), [['_step-1', 0, 36, 400, 264], ['au-dessus', 20, 0, 100, 60]]);
+  assert.equal(underCover(panels, { x: 20, y: 50, w: 60, h: 30 }), true);
+  assert.equal(underCover(panels, { x: 20, y: 0, w: 60, h: 30 }), false);
+  // Titre masqué, ou resté au-dessus d’une grille d’avant : le rideau s’arrête aux post-it.
+  for (const other of [{ ...grid, frameTitleHidden: true }, { ...grid, shape: undefined }]) {
+    assert.deepEqual([...coveredView([other, onTitle, across, above], cover(grid)).hidden], ['grille']);
+  }
 });
 
 test('un post-it masqué ne cache que lui, et rien ne change sans cache', () => {

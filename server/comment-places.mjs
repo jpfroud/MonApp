@@ -1,6 +1,6 @@
 import { commentCurtain, curtainHolds, curtainSurface, underCurtain } from './comment-curtains.mjs';
-import { drawCurtains } from './outline-covered-view.mjs';
-import { rotatedShapeBounds } from './shape-rotation.mjs';
+import { gridTitleBand, shownFrame } from './frame-appearance.mjs';
+import { drawCurtains, shownPlace } from './outline-covered-view.mjs';
 import { coordinate, identifier, invalid, isRecord } from './validation.mjs';
 
 const pointPattern = /^canvas-point_(0|-?[1-9]\d{0,8})_(0|-?[1-9]\d{0,8})(?::([A-Za-z0-9][A-Za-z0-9_.:-]*))?$/;
@@ -29,7 +29,7 @@ export function sameCommentPlace(given, stored) {
 /** Où un fil reste quand son objet disparaît : sous la pointe de sa pastille à 100 %, ou au milieu d’une ligne entre les objets qu’elle relie. */
 export function departurePoint(object, linkedObject) {
   if (!['line', 'arrow', 'connector'].includes(object.type)) {
-    const { x, y, w, h } = rotatedShapeBounds(object);
+    const { x, y, w, h } = shownPlace(object);
     return { x: x + w - Math.min(12, w / 3), y: y + Math.min(48, h) };
   }
   const [start = { x: 0, y: 0 }, end = { x: object.w, y: object.h }] = object.points ?? [];
@@ -40,7 +40,7 @@ export function departurePoint(object, linkedObject) {
   return { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
 }
 
-/** Tout ce qui change la place d’un rideau. */
+/** Tout ce qui change la place d’un rideau, avec la hauteur du titre d’une grille. */
 const curtainFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'shape'];
 const bySurface = (a, b) => curtainSurface(a.curtain) - curtainSurface(b.curtain);
 
@@ -140,7 +140,8 @@ export function createObjectThreads(db, { objectById, hiddenSteps, move, publish
     displace(boardId, object, next) {
       curtains.delete(boardId);
       const key = `${boardId}/${object.id}`;
-      if (displaced.has(key) || curtainFields.every(field => object[field] === next[field]) || !stepsOf(boardId).has(object.id)) return;
+      if (displaced.has(key) || curtainFields.every(field => object[field] === next[field]) && gridTitleBand(object) === gridTitleBand(next)
+        || !stepsOf(boardId).has(object.id)) return;
       displaced.set(key, { boardId, before: object });
     },
     /** Masquée ou révélée, une étape repart de ce qui est sous elle à cet instant. */
@@ -154,8 +155,9 @@ export function createObjectThreads(db, { objectById, hiddenSteps, move, publish
           const after = objectById(boardId, id);
           if (!after) return [];
           const { before } = displaced.get(`${boardId}/${id}`) ?? { before: after };
-          const travels = before.w === after.w && before.h === after.h;
-          return [{ id, curtain: commentCurtain(before), next: commentCurtain(after), dx: travels ? after.x - before.x : 0, dy: travels ? after.y - before.y : 0 }];
+          const [from, to] = [shownFrame(before), shownFrame(after)];
+          const travels = from.w === to.w && from.h === to.h;
+          return [{ id, curtain: commentCurtain(from), next: commentCurtain(to), dx: travels ? to.x - from.x : 0, dy: travels ? to.y - from.y : 0 }];
         }).sort(bySurface);
         for (const { id, place } of commentPlaces.all(boardId)) {
           const point = decodeCommentPoint(place);

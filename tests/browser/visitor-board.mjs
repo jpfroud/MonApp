@@ -185,8 +185,30 @@ export async function visitorBoard(browser, { objects = [], textFormats = [], gr
       /** Même identifiant, nouvel objet : ce que laisse une suppression annulée. */
       async replace(object) { await erase(object.id); await send({ kind: 'create', object }); } };
   }
+  /** Une personne membre qui anime par sa liaison, sans page à piloter : présenter, pointer au laser, réagir. */
+  async function animator() {
+    const cookie = (await owner.context().cookies(origin)).map(({ name, value }) => `${name}=${value}`).join('; ');
+    const socket = new WebSocket(`${origin.replace('https', 'wss')}${boardPath}/live?account=${user.id}&presentationVeil=1`, {
+      headers: { Cookie: cookie, Origin: origin }, rejectUnauthorized: false });
+    members.push(socket);
+    const frames = [];
+    socket.on('message', raw => frames.push(JSON.parse(raw.toString())));
+    const last = type => frames.findLast(message => message.type === type);
+    await expect.poll(() => Boolean(last('snapshot'))).toBe(true);
+    const send = message => socket.send(JSON.stringify(message));
+    const { draftScope } = last('snapshot');
+    const presented = () => last('shared-presentation')?.presentation;
+    return { send, frames, async present() {
+      send({ type: 'shared-presentation-start', draftScope });
+      await expect.poll(() => Boolean(presented())).toBe(true);
+    }, async command(name, fields) {
+      const { id, step } = presented();
+      send({ type: `shared-presentation-${name}`, id, ...(name !== 'stop' && { step }), draftScope, ...fields });
+      if (name !== 'stop') await expect.poll(() => presented()?.step > step || presented()?.veiled !== undefined).toBe(true);
+    } };
+  }
   const revoke = linkId => owner.request.delete(`${boardPath}/visitor-link/${linkId}`, { headers });
-  return { origin, hooks, liveSockets, loseNextReply, holdNextReply, holdNextWrite, holdNextRead, switchServer, member, owner, headers, boardId, boardPath, open, close, scene, savedLabel, link, revoke, watchWrites };
+  return { origin, hooks, liveSockets, loseNextReply, holdNextReply, holdNextWrite, holdNextRead, switchServer, member, animator, owner, headers, boardId, boardPath, open, close, scene, savedLabel, link, revoke, watchWrites };
 }
 
 /** Un téléphone tactile : la page des invités y reprend les barres compactes des membres. */

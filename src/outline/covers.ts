@@ -1,6 +1,5 @@
 import type { BoardObject } from '../model';
-import { coveredView } from '../../server/outline-covered-view.mjs';
-import { rotatedShapeBounds } from '../../server/shape-rotation.mjs';
+import { coveredView, shownPlace } from '../../server/outline-covered-view.mjs';
 
 export { coveredView, type CoveredView, type OutlineCover } from '../../server/outline-covered-view.mjs';
 
@@ -10,7 +9,7 @@ export function withoutCovered(objects: BoardObject[], hidden: ReadonlySet<strin
 
 /** Les rideaux en objets simples, aux teintes de `outline-covers.css`. */
 export const curtainObjects = (panels: readonly BoardObject[]): BoardObject[] => panels.map(step => {
-  const { x, y, w, h } = rotatedShapeBounds(step);
+  const { x, y, w, h } = shownPlace(step);
   return { id: `cover:${step.id}`, type: 'rect', x, y, w, h, fill: '#dee6ec', stroke: '#9db2c0' };
 });
 
@@ -29,7 +28,7 @@ export function underCover(panels: readonly BoardObject[], object: Pick<BoardObj
   const [across, down] = [span(object.x, object.w), span(object.y, object.h)];
   const [x, y] = [(across.from + across.to) / 2, (down.from + down.to) / 2];
   return panels.some(panel => {
-    const area = rotatedShapeBounds(panel);
+    const area = shownPlace(panel);
     if (panel.type === 'frame') return x >= area.x && x <= area.x + area.w && y >= area.y && y <= area.y + area.h;
     const hiddenAcross = Math.min(across.to, area.x + area.w) - Math.max(across.from, area.x);
     const hiddenDown = Math.min(down.to, area.y + area.h) - Math.max(down.from, area.y);

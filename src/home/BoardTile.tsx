@@ -1,10 +1,28 @@
 import { Star, Ellipsis } from 'lucide-react';
-import type { MouseEvent, ReactNode } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { boardStatusLabels } from '../board-status';
 import type { BoardSummary } from '../model';
 import { Avatar } from '../ui';
 import BoardPreview from './BoardPreview';
 import { relativeDate } from './home-data';
+
+/** L’avatar dit qui a modifié le tableau, au survol comme au clic, sans l’ouvrir. */
+function EditorAvatar({ name, self, detail }: { name: string; self: boolean; detail: string }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [open]);
+  return <span ref={root} className="board-card-person" onBlur={() => setOpen(false)} onKeyDown={event => {
+    if (event.key === 'Escape' && open) { event.preventDefault(); setOpen(false); }
+  }}>
+    <button type="button" aria-label={`Dernière modification par ${name}`} aria-expanded={open} title={open ? undefined : name} onClick={() => setOpen(value => !value)}><Avatar name={name} small decorative/></button>
+    {open && <span className="board-card-person-details" role="status"><Avatar name={name} decorative/><span><strong>{name}{self && ' (vous)'}</strong><span>{detail}</span></span></span>}
+  </span>;
+}
 
 /** Tuile d’un tableau : aperçu, titre, dernier auteur, date et emplacement. */
 export default function BoardTile({ board, accountId, userName, coverUrl, place, role, badge, selected, disabled, favoriteBusy, menuOpen, open, toggleFavorite, toggleMenu, select }: {
@@ -23,7 +41,7 @@ export default function BoardTile({ board, accountId, userName, coverUrl, place,
       <BoardPreview board={board} accountId={accountId} coverUrl={coverUrl}/>
       <span className="board-card-caption">
         <strong title={board.name}>{board.name}</strong>
-        <span className="board-card-edited">{editor && <Avatar name={editor.name} small decorative/>}
+        <span className="board-card-edited">{editor && <i className="board-card-person-place"/>}
           <span title={editor && !self ? `Dernière modification par ${editor.name}` : undefined}>
             {when && `${verb} ${when}`}{editor && <span className="board-card-author"> · {self ? 'Vous' : editor.name}</span>}</span></span>
         <span className="board-card-place">{place}{role && ` · ${role}`}</span>
@@ -32,6 +50,7 @@ export default function BoardTile({ board, accountId, userName, coverUrl, place,
         </span>}
       </span>
     </button>
+    {editor && <EditorAvatar name={editor.name} self={self} detail={when ? `${verb} ${when}` : verb}/>}
     {selected !== undefined ? <label className="board-card-select">
       <input type="checkbox" aria-label={`Sélectionner « ${board.name} »`} checked={selected} disabled={disabled} onChange={select}/>
     </label> : <>

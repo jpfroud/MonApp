@@ -41,6 +41,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
   say: (text: string) => void;
 }) {
   const channel = connection?.presence;
+  const observe = connection?.observe;
   /** Vrai dès la première liaison : une coupure vide la liste des personnes sans fermer leur volet. */
   const [available, setAvailable] = useState(false);
   if (channel && !available) setAvailable(true);
@@ -99,7 +100,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
           if (followed?.id === id) return;
           // Qui écrit, lit un dialogue ou vient de bouger garde sa vue : l’invitation attend sa réponse.
           const busy = document.activeElement?.matches('input, textarea, select, [contenteditable="true"]') && !holdsBoardFocus(document.activeElement)
-            || document.querySelector('dialog[open]') || performance.now() - navigatedAt.current < 800;
+            || document.querySelector('dialog[open], .board-app.is-presenting') || performance.now() - navigatedAt.current < 800;
           return mode === 'ask' || busy ? setOffer({ id, name }) : follow({ id, name });
         }
       }
@@ -107,7 +108,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
   }, [follow, followedView, say, settle, showView]);
 
   useEffect(() => {
-    if (!channel) return;
+    if (!channel || !observe) return;
     const cursorLayer = overlay.current;
     let self = '';
     let people: VisitorPerson[] = [];
@@ -120,7 +121,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
       });
       cursorLayer.repaint?.();
     };
-    const stop = channel.observe(message => {
+    const stop = observe(message => {
       if (message.type === 'visitor-self') {
         self = message.id;
         setRoom(current => ({ ...current, ownColor: message.color }));
@@ -144,7 +145,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
       settle(null);
       setRoom(alone);
     };
-  }, [channel, cursorPace, settle, viewPace]);
+  }, [channel, cursorPace, observe, settle, viewPace]);
 
   const shareView = useCallback((next: BoardView, immediate = false) => {
     view.current = next;

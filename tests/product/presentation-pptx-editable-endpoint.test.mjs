@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
+import { newFrameStyle } from '../../server/frame-appearance.mjs';
 import { buildEditablePowerPointScene } from '../../src/board-pptx-editable-scene.ts';
 import { renderEditableBoardPresentationPptx } from '../../src/board-pptx.ts';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
@@ -233,6 +234,25 @@ test('an opted-in editable export includes only the format of a published object
   assert.equal((await f.exportScene(f.owner, id, null, richExport)).status, 403);
   assert.equal((await f.exportScene(f.outsider, id, f.outsider.id, richExport)).status, 404);
   assert.equal((await f.exportScene(f.owner, id, f.owner.id, { 'X-MonApp-Pptx-Text-Formats': '1, 1' })).status, 400);
+});
+
+test('an editable slide shows a new grid under its title, and never a hidden title', async t => {
+  const f = await fixture(t);
+  const [hidden, note] = [{ ...frame('Budget', 900), ...newFrameStyle, frameTitleHidden: true }, { ...shape('Idée'), type: 'sticky', x: 20, y: 20 }];
+  const board = await f.importBoard([hidden, shape('Libellé', hidden), note]);
+  const { data: { revision, draftScope } } = await f.call(f.owner, boardPath(board.id));
+  const { x, y, w, h } = note;
+  const made = await f.call(f.owner, boardPath(board.id) + '/grid-areas', 'POST', { id: randomUUID(), draftScope, observedRevision: revision,
+    areas: [{ id: randomUUID(), expected: null, next: { x: 0, y: 100, w: 300, text: 'Priorités', noteIds: [note.id] } }],
+    notes: [{ id: note.id, expected: { x, y, w, h, parentId: null } }] });
+  assert.equal(made.status, 200, made.data?.message);
+  const { status, data } = await f.exportScene(f.owner, board.id, f.owner.id, richExport);
+  assert.equal(status, 200, data.message);
+  const slides = buildEditablePowerPointScene(data.objects, data.sequence, new Set(data.linkedCopyIds), data.textFormats);
+  assert.deepEqual(slides.map(({ title, heading }) => [title, heading?.text]).sort(), [['Budget', undefined], ['Priorités', 'Priorités']]);
+  const { heading, shapes: [ranged] } = slides.find(({ title }) => title === 'Priorités');
+  assert.equal(heading.y, 16);
+  assert.ok(ranged.y >= heading.y + heading.height, `${ranged.y} sous ${heading.y + heading.height}`);
 });
 
 test('the modern editable export accepts a post-it as an editable object', async t => {

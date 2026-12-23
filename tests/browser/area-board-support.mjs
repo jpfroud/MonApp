@@ -18,6 +18,14 @@ export function gridOf(text, x, y, w, texts, { size = 160, fields = {} } = {}) {
     objects: [{ ...frame, w: box.w, h }, ...notes.map((note, index) => ({ ...note, x: placements[index].x, y: placements[index].y }))] };
 }
 
+/** Une zone par son titre, telle que la page la tient : l’archive range à part ce qui fait d’elle une grille. */
+export async function frameNamed(board, name) {
+  const { objects, gridAreas } = await board.archive();
+  const frame = objects.find(({ type, text }) => type === 'frame' && text === name);
+  const grid = frame && gridAreas?.find(({ objectId }) => objectId === frame.id);
+  return grid ? { ...frame, gridArea: { version: 1, noteIds: grid.noteIds } } : frame;
+}
+
 /** Une deuxième personne, avec son propre compte et sa propre connexion au tableau. */
 export async function joinBoard(page, boardId, request, baseURL, role = 'editor') {
   const email = `${randomUUID()}@example.test`;
@@ -45,6 +53,12 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
       tableTextFormats: tables.flatMap(({ object, format }) => format ? [{ objectId: object.id, format }] : []), gridAreas } } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
+  // La vue que la page annonce aux autres : elle ne change que si la caméra bouge.
+  let camera;
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    const message = JSON.parse(String(payload));
+    if (message.type === 'view') camera = message.view;
+  }));
   await openAtStartView(page, board.id, view);
 
   const archive = async (id = board.id) => {
@@ -106,7 +120,7 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
     const change = async operation => expect((await operate(operation)).type, 'Le geste de l’autre personne est accepté.').toBe('op');
     return { close, change };
   };
-  return { id: board.id, headers, archive, contents, point, pixels, select, undo, redo, openMenu, expectContents, guest };
+  return { id: board.id, headers, archive, contents, point, pixels, select, undo, redo, openMenu, camera: () => camera, expectContents, guest };
 }
 
 /** Un serveur d’avant : sa première réponse n’annonce pas ces possibilités. */

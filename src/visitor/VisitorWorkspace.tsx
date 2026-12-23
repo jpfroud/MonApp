@@ -1,6 +1,6 @@
-import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
+import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
   MousePointer2, Pencil, Redo2, Scissors, Spline, StickyNote, Trash2, Type, Undo2, UsersRound, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { canvasToolAllowed } from '../facilitation/participant-limits';
 import { acceptsVote } from '../../server/voting-objects.mjs';
@@ -10,6 +10,7 @@ import FollowBar, { FollowFrame } from '../board-panels/FollowBar';
 import { boardTagList, tagColorsOf } from '../board-tags';
 import { AreaRemovalDialog } from '../board-shell/AreaRemovalDialog';
 import BarButton from '../board-shell/BarButton';
+import BoardReactions from '../BoardReactions';
 import BoardMenu from '../board-shell/BoardMenu';
 import BoardTitle from '../board-shell/BoardTitle';
 import DrawBar from '../board-shell/DrawBar';
@@ -20,12 +21,14 @@ import type { LastChoices } from '../board-shell/quick-place';
 import { connectorChoices, type ConnectorChoice } from '../board-shell/ShapesPanel';
 import { defaultBrushPresets, type BrushTool } from '../brush-settings';
 import { isConnectionLine } from '../connection-line';
+import LiveTimer from '../facilitation/LiveTimer';
 import PrivateNotice from '../facilitation/PrivateNotice';
 import { useVoting } from '../facilitation/use-voting';
 import { visitorVoting } from '../facilitation/voting-api';
 import VotingBar from '../facilitation/VotingBar';
 import { readGridPreferences, visibleGridSpacing } from '../grid-settings';
 import type { BoardObject, BoardView, CameraCommand, CanvasContextRequest, CanvasPlacementSurface, Point, ShapeKind, Tool } from '../model';
+import Celebration from '../Celebration';
 import { visitorConnectorObject } from '../visitor-connector';
 import { shapeOptions } from '../shape-options';
 import { defaultStickyDimensions } from '../sticky-appearance';
@@ -42,12 +45,14 @@ import { visitorView } from './scene';
 import type { VisitorEditing } from './use-visitor-edits';
 import { useVisitorGestures } from './use-visitor-gestures';
 import { useVisitorPresence } from './use-visitor-presence';
+import { useVisitorStage } from './use-visitor-stage';
 import type { VisitorVisit } from './use-visitor-visit';
 import VisitorLeaveDialog from './VisitorLeaveDialog';
 import VisitorLinkDialog, { canBeLinked } from './VisitorLinkDialog';
 import VisitorNameDialog from './VisitorNameDialog';
 import VisitorObjectBar from './VisitorObjectBar';
 import VisitorPeople from './VisitorPeople';
+import VisitorPresentation from './VisitorPresentation';
 import VisitorReader, { isReadable, readingLabels } from './VisitorReader';
 import VisitorShortcuts from './VisitorShortcuts';
 import VisitorTools, { type VisitorPanel } from './VisitorTools';
@@ -155,7 +160,14 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
 
   const showView = useCallback((view: BoardView) => moveCamera('follow', { view }), [moveCamera]);
   const paused = Boolean(contributionLink && connection && !connection.writable);
-  const presence = useVisitorPresence({ connection, identity, silent: voting.joined, suspended: paused || Boolean(voting.round), showView, say });
+  const stage = useVisitorStage({ connection, ended: useCallback(() => {
+    say('La présentation est terminée.');
+    moveCamera('fit');
+  }, [moveCamera, say]) });
+  const presenting = stage.shown !== null;
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  const dockBoundary = useMemo(() => dock && { current: dock }, [dock]);
+  const presence = useVisitorPresence({ connection, identity, silent: voting.joined || presenting, suspended: paused || Boolean(voting.round), showView, say });
   const { following, follow } = presence;
   const followBlocked = following?.held ? `${following.name} guide votre vue.` : paused ? 'Le suivi reprend à la fin du mode privé.'
     : voting.round ? 'Le suivi reprend à la fin du vote.' : presence.connected ? undefined : 'Le suivi reprend avec la connexion au tableau.';
@@ -167,7 +179,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   };
 
   const contributes = tools !== undefined;
-  const canEdit = editing.scope !== null && !voting.joined;
+  const canEdit = editing.scope !== null && !voting.joined && !presenting;
   const tool = temporaryConnector ? 'connector' : chosenTool;
   const allowed = useCallback((next: Tool) => next === 'select' || next === 'hand' || contributes && next !== 'laser' && canvasToolAllowed(hiddenTools, next),
     [contributes, hiddenTools]);
@@ -185,8 +197,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const objects = useMemo(() => withoutCovered(scene, covered.hidden), [scene, covered]);
   const selection = useMemo(() => {
     const chosen = new Set(selectedIds);
-    return voting.joined ? [] : objects.filter(object => chosen.has(object.id));
-  }, [objects, selectedIds, voting.joined]);
+    return voting.joined || presenting ? [] : objects.filter(object => chosen.has(object.id));
+  }, [objects, presenting, selectedIds, voting.joined]);
   const selected = selection.length === 1 ? selection[0] : undefined;
   const writable = canEdit && selection.length > 0 && selection.every(object => !object.locked);
   // La poignée déplace toute la sélection ; un simple clic confie un objet seul au pointeur, posé au clic suivant.
@@ -315,7 +327,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   useLayoutEffect(() => {
     shortcut.current = event => {
       const { key, code, altKey, shiftKey, repeat, target } = event;
-      if (event.defaultPrevented || event.isComposing || dialog || linkFrom || opened || inDialog(target) || editsField(target)) return;
+      if (event.defaultPrevented || event.isComposing || presenting || dialog || linkFrom || opened || inDialog(target) || editsField(target)) return;
       const act = (run?: () => unknown, once = true) => {
         event.preventDefault();
         if (!repeat || !once) run?.();
@@ -431,7 +443,27 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   };
   const peopleShown = peopleOpen && presence.available;
   const status = !liveLink ? undefined : connection ? 'live' : 'connecting';
-  const focused = focusMode && !paused;
+  const focused = focusMode && !paused && !presenting;
+  const joinPresentation = () => {
+    if (following?.held) return say(followBlocked!);
+    if (busyTyping()) return;
+    follow(null);
+    setMenu(false);
+    setBarMenu(undefined);
+    setPeopleOpen(false);
+    setFocusMode(false);
+    closeComments();
+    chooseTool('select');
+    setSelectedIds([]);
+    stage.join();
+  };
+  const leavePresentation = () => {
+    flushSync(stage.leave);
+    moveCamera('fit');
+    focusCanvas();
+  };
+  const liveTimer = (idle?: ReactNode, onShown?: (shown: boolean) => void) => stage.timer ? <LiveTimer timer={stage.timer} shared idle={idle} onShown={onShown}/> : idle;
+  const react = presence.connected && !paused && contributes ? stage.react : undefined;
   const leaveFocusMode = () => {
     flushSync(() => setFocusMode(false));
     focusTrigger.current?.focus({ preventScroll: true });
@@ -446,7 +478,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       openContext({ clientX: left, clientY: top, point: viewCenter.current, objectId: selection[0].id, anchor: event.currentTarget }); }}><Ellipsis size={18} aria-hidden="true"/></button>;
   const armed = canEdit && !panel && !drawing && (shownTool === 'rect' ? shapeOptions[shape] : lens.get(shownTool));
 
-  return <div className={`board-app${drawing ? ' is-drawing' : ''}${focused ? ' is-canvas-only' : ''}`} id="board-app" data-visitor>
+  return <div className={`board-app${drawing ? ' is-drawing' : ''}${focused ? ' is-canvas-only' : ''}${presenting ? ' is-presenting' : ''}`} id="board-app" data-visitor>
     <header className="board-header" ref={header}>
       <div className="board-bar board-identity">
         <button type="button" className="home-mark" data-tooltip="Mes tableaux" aria-label="Mes tableaux" onClick={() => window.location.assign('/')}><Mark/></button>
@@ -472,6 +504,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         </>}
       </div>
       <div className="board-bar board-actions" role="group" aria-label="Commandes du tableau">
+        {stage.offered?.dismissed && <BarButton label="Rejoindre la présentation" text="Rejoindre" icon={<Radio size={18} aria-hidden="true"/>} onClick={joinPresentation}/>}
         {!compact && presence.available && <BarButton label="Personnes" icon={<UsersRound size={20} aria-hidden="true"/>} active={peopleShown} onClick={togglePeople}/>}
         {!compact && <BarButton label="Aide" icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={openBarMenu('help')}/>}
         <BarButton label={`Votre visite : ${ownName}`} hint={ownName} className="account-button" icon={<VisitorAvatar animal={identity.animal} color={presence.ownColor}/>}
@@ -482,8 +515,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           ...visitorActions, ...helpActions] : visitorActions}
         close={restoreFocus => { if (restoreFocus) barMenu.anchor.focus({ preventScroll: true }); setBarMenu(undefined); }}/>}
     </header>
-    <main className="work-area" aria-label={`Tableau ${snapshot.board.name}`}>
-      <div className="canvas-area" ref={keepSurface} data-dark={'ink' in boardBackgrounds[background] || undefined}
+    <main className="work-area" aria-label={`${presenting ? 'Présentation de' : 'Tableau'} ${snapshot.board.name}`}>
+      <div className="canvas-area" ref={keepSurface} data-dark={'ink' in boardBackgrounds[background] || undefined} data-projection-veiled={stage.shown?.veiled || undefined}
         onPointerDownCapture={event => {
           setTouch(event.pointerType === 'touch');
           if (holdsBoardFocus(event.target) && chosenPanel) setPanel(null);
@@ -515,7 +548,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
               <BarGroup><button type="button" className="object-bar__button object-bar__button--text" onClick={event => read(selected, event.currentTarget)}>
                 <BookOpen size={17} aria-hidden="true"/>{readingLabels[selected.type].open}</button></BarGroup></ObjectBar> : undefined}
           selectionToolbarEditsText selectionToolbarMove={moving && { object: moving, place: canPlace ? () => { setPlacing(selected); focusCanvas(); } : undefined }}
-          selectionToolbarTopBoundary={header} selectionToolbarBottomBoundary={compact ? toolbar : bottom} selectionToolbarSideBoundary={compact ? undefined : toolbar}
+          selectionToolbarTopBoundary={header} selectionToolbarBottomBoundary={dockBoundary ?? (compact ? toolbar : bottom)} selectionToolbarSideBoundary={compact ? undefined : toolbar}
           selectionToolbarRightBoundary={compact ? undefined : sideColumn}
           wheelMode="auto" touchPans={compact} keyboardPan={!dialog} keyboardCreation={canEdit && !dialog}
           onCreationShortcut={(action, point) => {
@@ -530,15 +563,22 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
           cameraCommand={cameraCommand} onZoomChange={setZoom} onViewCenter={(point, level) => { viewCenter.current = point; presence.shareView({ ...point, zoom: level }); }}
           onManualNavigate={presence.navigate} viewLocked={following?.held}
-          gridStyle={grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors} cursorOverlay={presence.overlay} showMinimap={minimap}
-          onContextMenu={voting.joined ? undefined : openContext} onInteractionError={say} onPresence={presence.sharePointer}
-          onCodeRequest={read} onDocumentRequest={read} onChartRequest={read}/>
+          gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} laserOverlay={stage.laser}
+          showMinimap={minimap && !presenting}
+          onContextMenu={voting.joined || presenting ? undefined : openContext} onInteractionError={say} onPresence={presence.sharePointer}
+          onCodeRequest={presenting ? undefined : read} onDocumentRequest={presenting ? undefined : read} onChartRequest={presenting ? undefined : read}/>
+        {stage.shown?.veiled && <div className="presentation__veil" aria-hidden="true">Projection en pause.</div>}
+        {!presenting && liveTimer()}
         {armed && <div className="board-lens" role="status">{armed}
           <span>{shownTool === 'connector' ? 'Tracez d’un objet à l’autre · Échap pour annuler' : 'Cliquez ou tracez sur le tableau · Échap pour annuler'}</span></div>}
         {objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><StickyNote size={28} aria-hidden="true"/></span>
           <h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>{compact ? 'Touchez le post-it, en bas, pour écrire votre première idée.'
             : 'Double-cliquez où vous voulez pour ajouter un post-it.'}</p>}</div>}
       </div>
+      <BoardReactions reactions={stage.reactions}/>
+      <Celebration reactions={stage.reactions}/>
+      {stage.shown && <VisitorPresentation presentation={stage.shown} scene={scene} covered={covered} timer={liveTimer} react={react} reactionError={stage.reactionError}
+        moveCamera={moveCamera} dock={setDock} leave={leavePresentation}/>}
       <VisitorTools module={module} editing={editing} enabled={canEdit} tool={shownTool} connector={connector} panel={panel} compact={compact} objects={objects}
         surface={surface} placement={placement} bar={toolbar} host={panelHost} connectionPoints={{ enabled: connectionPoints, change: setConnectionPoints }}
         chooseTool={chooseTool} toggle={togglePanel} show={setPanel} close={() => { setTool('select'); closePanel(true); }} dismiss={() => { setPanel(null); focusCanvas(); }}
@@ -552,7 +592,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         done={() => { setTool('select'); focusCanvas(); }}/>}
       <div className="board-bottom" ref={bottom}>
         <PresenceBar people={[own, ...others]} total={presence.available ? presence.total : Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}
-          showAll={presence.available ? togglePeople : undefined} allShown={peopleShown}>
+          showAll={presence.available ? togglePeople : undefined} allShown={peopleShown}
+          reactions={contributes && presence.available ? { disabled: !react, error: stage.reactionError || undefined, send: stage.react } : undefined}>
           {connection && !presence.available && connection.participants > 1 && <span className="presence-visitors">{connection.participants} visiteurs</span>}
         </PresenceBar>
         <NavigationBar percent={Math.round(zoom * 100)} fit={() => command('fit')} zoomIn={() => command('in')} zoomOut={() => command('out')}
@@ -570,9 +611,14 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       </div>
       {following && <FollowFrame color={following.color}/>}
       <div className="board-banners">
-        <FollowBar offer={presence.offer} dismiss={() => { presence.dismissOffer(); focusCanvas(); }} accept={() => { follow(presence.offer ?? null); focusCanvas(); }}
+        {stage.offered && !stage.offered.dismissed && <div className="board-attention">
+          <Radio size={16} aria-hidden="true"/><span role="status">{stage.offered.host ? `${stage.offered.host.name} présente les zones.` : 'Une présentation est en cours.'}</span>
+          <button type="button" className="button button-primary" aria-label="Rejoindre la présentation" onClick={joinPresentation}>{compact ? 'Rejoindre' : 'Rejoindre la présentation'}</button>
+          <button type="button" className="icon-button" aria-label="Masquer l’invitation à présenter" title="Masquer l’invitation à présenter" onClick={stage.dismiss}><X size={16} aria-hidden="true"/></button>
+        </div>}
+        {!presenting && <FollowBar offer={presence.offer} dismiss={() => { presence.dismissOffer(); focusCanvas(); }} accept={() => { follow(presence.offer ?? null); focusCanvas(); }}
           followed={following ?? undefined} stop={() => { presence.navigate(); focusCanvas(); }} followers={presence.followers} count={presence.followerCount} holding={false}
-          release={() => { presence.release(); focusCanvas(); }} showPeople={() => showPeople(true)}/>
+          release={() => { presence.release(); focusCanvas(); }} showPeople={() => showPeople(true)}/>}
       </div>
       <div className="side-panel-column" ref={sideColumn}>
         {peopleShown && <VisitorPeople presence={presence} name={ownName} identity={identity} blocked={followBlocked} compact={compact} close={closePeople}/>}

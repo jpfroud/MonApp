@@ -7,7 +7,7 @@ const create = 'Créer une zone autour de la sélection';
 const title = 'Décisions du groupe';
 const instruction = 'Recueillir les avis avant le vote.';
 const button = (where, name) => where.getByRole('button', { name, exact: true });
-const zone = 'Nouvelle zone';
+const zone = 'Zone';
 const toOutline = 'Plan de présentation';
 const actions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
 const item = (page, name) => contextCommand(actions(page), name);
@@ -190,7 +190,8 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
     await expect(button(page, 'Couleur du fond de la zone')).toBeVisible();
     const grouped = await scene();
     const area = grouped.objects.find(object => object.text === title);
-    expect(area).toMatchObject({ type: 'frame', x: -212, y: -80, w: 364, h: 160 });
+    // La marge du haut laisse la place du titre, à l’intérieur de la zone.
+    expect(area).toMatchObject({ type: 'frame', x: -212, y: -132, w: 364, h: 212 });
     expect(grouped.objects).toHaveLength(before.objects.length + 1);
     for (const object of [note, paragraph]) {
       expect(grouped.objects.find(item => item.id === object.id)).toMatchObject({ ...object, frameParentId: area.id });
@@ -256,7 +257,8 @@ test('Maj + F10 donne un aperçu de la zone et des repères concernés que l’o
   await expect(form).toContainText('1 repère ne sera plus affiché séparément.');
   const region = form.getByRole('region', { name: 'Aperçu de la zone' });
   await expect(region).toContainText('714 unités');
-  await expect(region).toContainText('160 unités');
+  // Place du titre neuf, et du titre de « Séance », resté au-dessus de son bord.
+  await expect(region).toContainText('234 unités');
   await page.setViewportSize({ width: 320, height: 650 });
   const confirm = button(form, 'Créer la zone et ajouter au plan');
   await expect(confirm).toBeVisible();
@@ -287,7 +289,8 @@ test('une suppression pendant l’appui ne transforme pas le regroupement en ajo
     await canvas(peer).click({ position: await point(peer, note) });
     await peer.keyboard.press('Delete');
     await expect.poll(async () => (await scene()).revision).toBe(before.revision + 1);
-    await expect(await item(page, zone)).toHaveCount(0);
+    // Le menu a suivi : il ne porte plus que sur un objet, dont il propose le lien.
+    await expect(await item(page, 'Copier le lien')).toBeVisible();
     const changed = await plan();
     await page.keyboard.up('Space');
     await page.keyboard.press('Escape');

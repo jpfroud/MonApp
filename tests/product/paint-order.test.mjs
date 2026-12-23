@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { boardPreviewObjects } from '../../server/board-preview.mjs';
+import { syncedFramePreview } from '../../server/board-synced-copies.mjs';
 import { orderObjects } from '../../src/canvas-object-style.ts';
 
 const at = { x: 0, y: 0, w: 100, h: 100 };
@@ -21,4 +23,26 @@ test('a grid is painted after the free areas, even one drawn around it later', (
   assert.deepEqual(names(orderObjects(objects)), ['around', 'front', 'inner', 'grid', 'note']);
   const second = area('second', { gridArea: { version: 1, noteIds: [] }, layer: -1 });
   assert.deepEqual(names(orderObjects([grid, second, area('around')])), ['around', 'second', 'grid'], 'entre deux grilles, le calque décide');
+});
+
+test('an area is painted after a larger one drawn around it later, though nothing ties them', () => {
+  const box = (x, y, w, h) => ({ x, y, w, h });
+  // Verrouillée, une zone reste hors de celle que l’on trace autour d’elle, dont le fond plein la cacherait.
+  const locked = area('locked', { ...box(50, 50, 100, 100), locked: true });
+  const nested = area('nested', { ...box(20, 20, 300, 300), frameParentId: 'around' });
+  const scene = [locked, nested, area('around', box(0, 0, 400, 400)), area('beside', { ...box(300, 300, 400, 400), layer: 4 })];
+  assert.deepEqual(names(orderObjects(scene)), ['around', 'beside', 'nested', 'locked']);
+  // Devenue plus grande que sa zone, une zone rattachée reste devant elle ; à même place, l’ordre d’avant demeure.
+  assert.deepEqual(names(orderObjects([area('child', { ...box(-50, -50, 900, 900), frameParentId: 'parent' }), area('parent', box(0, 0, 400, 400))])), ['parent', 'child']);
+  assert.deepEqual(names(orderObjects([area('first'), area('second')])), ['first', 'second']);
+});
+
+test('a thumbnail and a linked copy keep a grid or an older area in front of the one around it', () => {
+  const grid = area('Idées', { x: 100, y: 200, w: 400, h: 200, shape: 'rectangle', fontSize: 36, gridArea: { version: 1, noteIds: [] } });
+  const around = area('Autour', { x: 0, y: 0, w: 900, h: 700, shape: 'rectangle', fontSize: 36 });
+  assert.deepEqual(orderObjects(boardPreviewObjects([grid, around])).map(({ text }) => text), ['Autour', 'Idées']);
+  const root = area('Racine', { x: -100, y: -100, w: 2_000, h: 2_000 });
+  const children = [{ ...area('Dedans', { x: 100, y: 200, w: 300, h: 200 }), generation: 1 }, { ...around, generation: 2 }];
+  const { preview } = syncedFramePreview(root, children, 128 * 1024, child => JSON.stringify(child));
+  assert.deepEqual(preview.objects.map(({ text }) => text), ['Autour', 'Dedans']);
 });

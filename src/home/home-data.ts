@@ -8,6 +8,8 @@ export type Room = RoomRecord & { canCreate: boolean; organizationName: string }
 export type RoomFilter = 'all' | 'create' | 'read';
 
 export const roomRoleLabels: Record<RoomRole, string> = { viewer: 'Lecteur', commenter: 'Commentateur', editor: 'Éditeur' };
+export const untitledBoard = 'Tableau sans titre';
+export const proposedSpaceName = (userName: string) => `Espace de ${userName}`.slice(0, 120);
 /** Première lettre d’un nom d’espace, entière même quand c’est un émoji. */
 export const spaceInitial = (name: string) => [...name.trim()][0]?.toLocaleUpperCase('fr');
 
@@ -41,20 +43,30 @@ export function foldText(value: string) {
   return value.normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase('fr');
 }
 
+/** Chaque mot cherché, même incomplet, doit se trouver dans le texte ; leur ordre et la ponctuation ne comptent pas. */
+export function matchesWords(value: string, query: string) {
+  const text = foldText(value);
+  return foldText(query).split(/[^\p{L}\p{N}]+/u).every(word => text.includes(word))
+    && (/[\p{L}\p{N}]/u.test(query) || text.includes(query.trim()));
+}
+
 export function matchesBoard(board: Pick<BoardSummary, 'name' | 'description'>, query: string) {
-  const text = foldText(query.trim());
-  return !text || foldText(`${board.name} ${board.description ?? ''}`).includes(text);
+  return matchesWords(`${board.name} ${board.description ?? ''}`, query);
+}
+
+/** Les tableaux ouverts récemment d’abord ; les autres gardent leur ordre. */
+export function openedFirst(boards: readonly BoardSummary[], openings: Openings) {
+  return [...boards].sort((a, b) => (openings[b.id] ?? 0) - (openings[a.id] ?? 0));
 }
 
 export function filterRooms(rooms: readonly Room[], filter: RoomFilter, query = '') {
-  const text = foldText(query.trim());
-  return rooms.filter(room => (filter === 'all' || room.canCreate === (filter === 'create'))
-    && (!text || foldText(room.name).includes(text)));
+  return rooms.filter(room => (filter === 'all' || room.canCreate === (filter === 'create')) && matchesWords(room.name, query));
 }
 
 export type Openings = Readonly<Record<string, number>>;
 const openingLimit = 60;
-const openingsKey = (accountId: string) => `monapp:recent-boards:${accountId}`;
+type OpeningKind = 'boards' | 'rooms';
+const openingsKey = (accountId: string, kind: OpeningKind) => `monapp:recent-${kind}:${accountId}`;
 
 export function parseOpenings(raw: string | null): Openings {
   try {
@@ -70,14 +82,20 @@ export function addOpening(openings: Openings, boardId: string, time: number): O
 }
 
 /** Les ouvertures restent dans ce navigateur : le serveur ne les connaît pas. */
-export function readOpenings(accountId: string): Openings {
-  try { return parseOpenings(window.localStorage.getItem(openingsKey(accountId))); } catch { return {}; }
+export function readOpenings(accountId: string, kind: OpeningKind = 'boards'): Openings {
+  try { return parseOpenings(window.localStorage.getItem(openingsKey(accountId, kind))); } catch { return {}; }
 }
 
-export function rememberOpening(accountId: string, boardId: string) {
+export function rememberOpening(accountId: string, id: string, kind: OpeningKind = 'boards') {
   try {
-    window.localStorage.setItem(openingsKey(accountId), JSON.stringify(addOpening(readOpenings(accountId), boardId, Date.now())));
+    window.localStorage.setItem(openingsKey(accountId, kind), JSON.stringify(addOpening(readOpenings(accountId, kind), id, Date.now())));
   } catch { /* Sans stockage, l’accueil montre les dernières modifications. */ }
+}
+
+/** Les trois derniers salons ouverts d’abord ; les autres gardent leur ordre alphabétique. */
+export function recentRoomsFirst<T extends { id: string }>(rooms: readonly T[], openings: Openings): T[] {
+  const recent = rooms.filter(room => openings[room.id] !== undefined).sort((a, b) => openings[b.id] - openings[a.id]).slice(0, 3);
+  return [...recent, ...rooms.filter(room => !recent.includes(room))];
 }
 
 export function openedBoards(boards: readonly BoardSummary[], openings: Openings): BoardSummary[] {

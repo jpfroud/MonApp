@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { frameBox } from '../../server/frame-appearance.mjs';
 import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -76,8 +77,10 @@ test('la palette Zones crée au centre au clavier et conserve l’outil Zone', a
   await page.keyboard.press('Enter');
   await expect(palette(page)).toHaveCount(0);
   await expect.poll(async () => (await scene(page, boardId)).objects).toMatchObject([
-    { type: 'frame', x: -210, y: -40, w: 420, h: 80, gridArea: { noteIds: [] } },
+    { type: 'frame', x: -210, y: -8, w: 420, h: 80, gridArea: { noteIds: [] } },
   ]);
+  // Avec sa bande de titre, elle est bien au centre.
+  expect(frameBox((await scene(page, boardId)).objects[0])).toEqual({ x: -210, y: -72, w: 420, h: 144 });
 
   // La zone créée est sélectionnée : une lettre y écrirait son titre. Échap la quitte, et F redevient l’outil.
   const selection = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -108,7 +111,7 @@ test('les deux zones suivent le pointeur et publient la géométrie de l’aper�
   });
   const view = await open(page, boardId);
   for (const [index, item] of [
-    { label: 'Zone libre', w: 560, h: 340 }, { label: 'Zone en grille', w: 420, h: 80 },
+    { label: 'Zone libre', w: 560, h: 340, title: 0 }, { label: 'Zone en grille', w: 420, h: 80, title: 64 },
   ].entries()) {
     await trigger(page).click();
     const bounds = await canvas(page).boundingBox();
@@ -120,7 +123,7 @@ test('les deux zones suivent le pointeur et publient la géométrie de l’aper�
     await expect(async () => {
       const box = await preview(page).boundingBox();
       expect(box.width).toBeCloseTo(item.w * camera.zoom, 0);
-      expect(box.height).toBeCloseTo(item.h * camera.zoom, 0);
+      expect(box.height).toBeCloseTo((item.h + item.title) * camera.zoom, 0);
       expect(box.x + box.width / 2).toBeCloseTo(point.x, 0);
       expect(box.y + box.height / 2).toBeCloseTo(point.y, 0);
     }).toPass({ timeout: 5000 });
@@ -134,7 +137,7 @@ test('les deux zones suivent le pointeur et publient la géométrie de l’aper�
     const object = (await scene(page, boardId)).objects.find(object => !before.objects.some(old => old.id === object.id));
     expect(object).toMatchObject({ type: 'frame', w: item.w, h: item.h });
     expect(object.x).toBeCloseTo(camera.x + (box.x - bounds.x - bounds.width / 2) / camera.zoom, 0);
-    expect(object.y).toBeCloseTo(camera.y + (box.y - bounds.y - bounds.height / 2) / camera.zoom, 0);
+    expect(frameBox(object).y).toBeCloseTo(camera.y + (box.y - bounds.y - bounds.height / 2) / camera.zoom, 0);
     // Wait for this editor's confirmation before invoking its undo history.
     await expect.poll(() => confirmedCreations.has(object.id)).toBe(true);
   }

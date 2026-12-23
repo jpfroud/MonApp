@@ -11,7 +11,7 @@ import { validateFrameHierarchyArchive } from '../server/frame-hierarchy.mjs';
 import { validateCardDependencyArchive } from '../server/card-dependencies.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { detachCardMirror, isCardMirror, isPlanningCard } from './card-mirrors.ts';
-import { staticGridArea } from './grid-area.ts';
+import { freedGridArea, staticGridArea } from './grid-area.ts';
 import { requiresCsvFormulaEscape } from './table.ts';
 import type { BoardObject, Point } from './model';
 
@@ -157,7 +157,7 @@ function writeSelectionPayload(data: DataTransfer, payload: BoardObject[]
 }
 
 export function writeSelection(data: DataTransfer, selection: BoardObject[]) {
-  writeSelectionPayload(data, portableSelectionObjects(selection.map(staticGridArea)));
+  writeSelectionPayload(data, portableSelectionObjects(selection.map(freedGridArea)));
 }
 
 function requireClipboardGridAreas(input: unknown, objects: BoardObject[]) {

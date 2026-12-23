@@ -1,6 +1,8 @@
 import type { BoardObject } from './model';
 import type { boardBackgrounds } from './board-background';
 import { bpmnObjectGeometry } from './bpmn-shape.ts';
+import { frameTitleInside } from '../server/frame-appearance.mjs';
+import { frameLevels } from '../server/frame-paint-order.mjs';
 
 export const canvasInk = '#29263d';
 
@@ -36,6 +38,19 @@ export function colorInput(value: string | undefined, fallback: string) {
   return value && /^#[\da-f]{6}([\da-f]{2})?$/i.test(value) ? value.slice(0, 7) : fallback;
 }
 
+const frameTitleInk = '#676581';
+
+/** Le titre se lit sur le fond de sa zone, et non sur celui du tableau. */
+export function titleOnFill(object: BoardObject) {
+  return frameTitleInside(object) && luminance(objectBodyFill(object)) !== undefined;
+}
+
+export function frameTitleColor(object: BoardObject) {
+  if (!titleOnFill(object)) return frameTitleInk;
+  const fill = objectBodyFill(object);
+  return (colorContrast(frameTitleInk, fill) ?? 0) >= 4.5 ? frameTitleInk : textBackgroundInk(fill);
+}
+
 export function textStyle(object: BoardObject, bpmn = false) {
   const fontSize = object.fontSize ?? (object.type === 'text' ? 23 : object.type === 'frame' ? 14 : 17);
   // Headings start bold at 30, paragraphs at 23. Never grow the original two-unit inset.
@@ -47,7 +62,7 @@ export function textStyle(object: BoardObject, bpmn = false) {
   const fontWeight = object.fontWeight === 'bold' ? 700 : object.type === 'frame' ? 650 : 550;
   const fontStyle = object.fontStyle ?? 'normal';
   const textAlign = object.textAlign ?? (bpmn || object.type === 'sticky' ? 'center' : 'left');
-  const textColor = object.textColor ?? (object.type === 'text' ? object.color ?? canvasInk : object.type === 'frame' ? '#676581' : canvasInk);
+  const textColor = object.textColor ?? (object.type === 'text' ? object.color ?? canvasInk : object.type === 'frame' ? frameTitleColor(object) : canvasInk);
   return { fontSize, padding, fontWeight, fontStyle, textAlign, textColor };
 }
 
@@ -84,21 +99,13 @@ export function canonicalFillColor(value: string) {
 }
 
 /**
- * Ordre de peinture : les zones d’abord, celle du dessus après celle qui la contient, puis le reste par calque. Une grille n’a pas
- * de zone parente : elle vient après toutes les zones libres, sans quoi celle qui l’entoure cacherait son bord et son titre.
+ * Ordre de peinture : les zones d’abord, chacune après celles qui la contiennent ou l’entourent, puis le reste par calque. Une grille
+ * vient après toutes les zones libres ; une vignette ou une page publique, qui ne la reconnaît pas, la dessine au moins après celle
+ * qui l’entoure.
  */
 export function orderObjects<T extends BoardObject>(objects: readonly T[]): T[] {
-  const parents = new Map(objects.flatMap(object => object.type === 'frame' ? [[object.id, object.frameParentId] as const] : []));
-  const levels = new Map<string, number>();
-  function level(id: string): number {
-    const known = levels.get(id);
-    if (known !== undefined) return known;
-    levels.set(id, 0);
-    const parentId = parents.get(id);
-    const depth = parentId != null && parents.has(parentId) ? level(parentId) + 1 : 0;
-    levels.set(id, depth);
-    return depth;
-  }
+  const levels = frameLevels(objects.filter(object => object.type === 'frame'));
+  const level = (id: string) => levels.get(id) ?? 0;
   return [...objects].sort((a, b) => Number(b.type === 'frame') - Number(a.type === 'frame')
     || (a.type === 'frame' && b.type === 'frame' ? Number(Boolean(a.gridArea)) - Number(Boolean(b.gridArea)) || level(a.id) - level(b.id) : 0)
     || (a.layer ?? 0) - (b.layer ?? 0));

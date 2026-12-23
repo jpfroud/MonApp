@@ -1,4 +1,5 @@
 import type { BoardObject, Point } from './model';
+import { shownFrame } from '../server/frame-appearance.mjs';
 import { rotateShapePoint } from '../server/shape-rotation.mjs';
 import { bpmnObjectGeometry, bpmnOutlineAnchor, type BpmnGeometry } from './bpmn-shape.ts';
 import { connectorSides, sidedConnectorRoute } from './connector-route.ts';
@@ -85,6 +86,12 @@ export function connectionStyle(object: BoardObject): ConnectionStyle {
   };
 }
 
+/** Objet auquel une ligne s’attache. Une grille se relie par le bord que l’on voit, bande du titre comprise. */
+function attachedNode(id: string | undefined, objects: ReadonlyMap<string, BoardObject>) {
+  const node = id ? objects.get(id) : undefined;
+  return node && shownFrame(node);
+}
+
 function center(object: Box) {
   return { x: object.x + object.w / 2, y: object.y + object.h / 2 };
 }
@@ -104,9 +111,9 @@ function outlineAnchor(node: BoardObject, toward: Point, middle = center(node), 
 }
 
 export function connectionEndpoints(object: BoardObject, objects: ReadonlyMap<string, BoardObject>): readonly [Point, Point, boolean?] {
-  const from = object.fromId && objects.get(object.fromId);
-  const to = object.toId && objects.get(object.toId);
-  const sided = sidedConnectorRoute(object, from || undefined, to || undefined);
+  const from = attachedNode(object.fromId, objects);
+  const to = object.toId === object.fromId ? from : attachedNode(object.toId, objects);
+  const sided = sidedConnectorRoute(object, from, to);
   if (sided) return [sided.path.points[0], sided.path.points.at(-1)!];
   const outlined = object.lineAnchors === 'outline';
   const fromSymbol = outlined && from ? bpmnObjectGeometry(from) : undefined;
@@ -218,8 +225,8 @@ function strokeDash(pattern: ConnectionStyle['linePattern'], width: number) {
 }
 
 export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<string, BoardObject>): ConnectionGeometry {
-  const from = object.fromId ? objects.get(object.fromId) : undefined;
-  const to = object.toId ? objects.get(object.toId) : undefined;
+  const from = attachedNode(object.fromId, objects);
+  const to = object.toId === object.fromId ? from : attachedNode(object.toId, objects);
   const family = from && to && connectionLanePair(object);
   const lane = family ? connectionLanes(objects).get(object.id) : undefined;
   const separated: SeparatedRoute | undefined = sidedConnectorRoute(object, from, to)

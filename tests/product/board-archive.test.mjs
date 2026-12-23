@@ -135,7 +135,7 @@ test('only the original owner recovers the same board privately with fresh right
   assert.equal((await call(owner, path)).status, 404);
   assert.deepEqual(await search(owner, 'amarante'), []);
   assert.deepEqual((await call(owner, archivePath)).data, {
-    boards: [{ id: board.id, name: board.name, archivedAt: new Date(startTime).toISOString() }], nextCursor: null,
+    boards: [{ id: board.id, name: board.name, archivedAt: new Date(startTime).toISOString(), space: { id: space.id, name: space.name } }], nextCursor: null,
   });
   assert.equal((await call(null, archivePath)).status, 401);
   for (const nonowner of [editor, viewer, admin]) {

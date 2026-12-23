@@ -34,7 +34,7 @@ export const eventTypes = new Set([
   'board.activity_audience.issued', 'board.activity_audience.advanced', 'board.activity_audience.revoked',
   'organization.discovery.schedule_enabled', 'organization.discovery.schedule_disabled',
   'organization.classification.automation_enabled', 'organization.classification.automation_disabled', 'board.classification.automatic_changed',
-  'space.created', 'space.member.role_changed', 'space.group.role_changed', 'space.classification.default_changed',
+  'space.created', 'space.renamed', 'space.deleted', 'space.member.role_changed', 'space.group.role_changed', 'space.classification.default_changed',
   'board.created', 'board.renamed', 'board.duplicated', 'board.version_restored', 'board.version.renamed', 'board.version.deleted', 'board.archived', 'board.restored', 'board.synced_copy.created', 'board.content_saved', 'board.moved',
   'board.details_changed', 'board.start_view_changed', 'board.outline_step.hidden', 'board.outline_step.revealed', 'board.retention_hold.placed', 'board.retention_hold.released',
   'board.replay.published', 'board.replay.revoked',
@@ -233,7 +233,8 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
       if (!db.isTransaction) throw new Error('Audit mutation requires a transaction');
       if (!eventTypes.has(type) || !roles.has(previousRole) || !roles.has(role)) throw new Error('Unknown audit event or role');
       if (eventsWithClassification.has(type) !== (classification !== null)) throw new Error('Invalid classification audit details');
-      if ((type === 'board.moved') !== (previousSpaceId !== null) || (previousSpaceId !== null && (!spaceId || !boardId))) {
+      // Pas de salon précédent pour un tableau rangé pour la première fois ; pas de salon après la suppression du sien.
+      if (type === 'board.moved' ? !boardId || !(spaceId || previousSpaceId) : previousSpaceId !== null) {
         throw new Error('Invalid board move audit details');
       }
       const id = randomUUID();

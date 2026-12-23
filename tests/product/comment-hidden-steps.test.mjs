@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { newFrameStyle } from '../../server/frame-appearance.mjs';
 import { at, commentedBoard, placeOf } from './comment-support.mjs';
 import { commentCurtain, curtainHolds } from '../../server/comment-curtains.mjs';
 
@@ -120,6 +121,32 @@ test('réduite, une étape masquée garde ses fils sous son rideau', { timeout: 
   const comments = await f.comments();
   assert.deepEqual(threads.map(({ id }) => placeOf(comments.get(id))), [at(300, 250), at(130, 250), at(1000, 200)]);
   assert.ok(threads.every(({ id }) => isHidden(steps, comments.get(id))));
+});
+
+test('une zone masquée devenue grille garde les fils posés sur son titre', { timeout: 20_000 }, async t => {
+  const zone = area(100, 36, 400, 264, newFrameStyle);
+  const f = await hidden(t, [zone], [zone]);
+  const threads = [await f.post(f.owner, 'Sur le titre', { position: { x: 200, y: 60 } }), await f.post(f.owner, 'Au-dessus', { position: { x: 200, y: 20 } })];
+  const places = async () => {
+    const comments = await f.comments();
+    return threads.map(({ id }) => placeOf(comments.get(id)));
+  };
+  const organize = async (path, change) => {
+    const { data: { revision: observedRevision, draftScope } } = await f.call(f.owner, f.path);
+    const { status, data } = await f.call(f.owner, `${f.path}/${path}`, 'POST', { id: randomUUID(), draftScope, observedRevision, ...change });
+    assert.equal(status, 200, data.message);
+  };
+  // La grille commence à ses post-it, 64 plus bas ; la zone que l’on voit garde son bord haut.
+  const free = { x: 100, y: 36, w: 400, h: 264, parentId: null, noteIds: null, notes: [] };
+  await organize('area-layouts', { areaId: zone.id, expected: free, next: { ...free, y: 100, h: 80, noteIds: [] } });
+  assert.deepEqual(await places(), [at(200, 60), at(200, 20)]);
+  const grid = { x: 100, y: 100, w: 400, h: 80, text: 'Zone', noteIds: [] };
+  const { h: _h, ...next } = { ...grid, x: 600, y: 300 };
+  await organize('grid-areas', { areas: [{ id: zone.id, expected: grid, next }], notes: [] });
+  assert.deepEqual(await places(), [at(700, 260), at(200, 20)]);
+  // Un titre plus petit remonte moins haut : le fil reste sous le rideau.
+  assert.equal((await f.operation({ kind: 'update', objectId: zone.id, patch: { fontSize: 14 } })).type, 'op');
+  assert.deepEqual(await places(), [at(700, 266), at(200, 20)]);
 });
 
 test('supprimé sous une étape masquée, ce qui en dépasse y laisse ses fils', { timeout: 20_000 }, async t => {

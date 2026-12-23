@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { deletedObjectRecoveryWindowMs } from '../../server/deleted-objects.mjs';
 import { createStore } from '../../server/store.mjs';
+import { newFrameStyle } from '../../server/frame-appearance.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -484,7 +485,7 @@ test('clipboard grids require a capable editor and reject an incomplete scene or
   await rejected(author, undo(scope, packet, committed), 'rich_text_changed');
   assert.deepEqual(await f.archive(), before);
 
-  const other = { ...frame, id: 'existing-grid', h: 80, fontSize: 24, fontWeight: 'bold' };
+  const other = { ...frame, ...newFrameStyle, id: 'existing-grid', h: 80 };
   const { status, data } = await f.call(f.path + '/grid-areas', 'POST', {
     id: randomUUID(), draftScope: scope, observedRevision: before.revision,
     areas: [{ id: other.id, expected: null, next: { x: other.x, y: other.y, w: other.w, text: other.text, noteIds: [] } }], notes: [],

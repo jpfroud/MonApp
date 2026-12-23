@@ -1,18 +1,27 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ApiRequest, BoardSummary } from '../model';
 import { Dialog } from '../ui';
-import type { Organization, Room, RoomRecord } from './home-data';
+import { proposedSpaceName, untitledBoard, type Organization, type Room, type RoomRecord } from './home-data';
 import { organizationsPath, request as workspaceRequest, useWorkspaces } from './workspace-api';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'Une erreur est survenue.';
 
 type CreateBoardProps = {
   request: ApiRequest; accountId: string; rooms: readonly Room[] | null; roomId?: string; restoreFocus?: HTMLElement | null;
-  mayLeave?: () => boolean; close: () => void; /** Rend `false` si l’ouverture est refusée. */ openBoard: (id: string) => boolean | void;
+  /** Espace choisi dans la colonne : le premier salon où l’on y crée est proposé. */ organizationId?: string;
+  /** Tableau à dupliquer : même fenêtre, avec son nom et son salon proposés. */ copyOf?: Pick<BoardSummary, 'id' | 'name' | 'organizationId'>;
+  /** Ce qui empêche de quitter le tableau ouvert. */ obstacle?: () => string | undefined; close: () => void; /** Rend `false` si l’ouverture est refusée. */ openBoard: (id: string, board?: BoardSummary) => boolean | void;
 };
 
-/** Création par nom et emplacement. */
-export function CreateBoardDialog({ request, accountId, rooms, roomId, restoreFocus, mayLeave, close, openBoard }: CreateBoardProps) {
+/** Salons rangés sous leur espace de travail, quand il y en a plusieurs. */
+export function RoomOptions({ rooms }: { rooms: readonly { id: string; name: string; organizationName?: string }[] }) {
+  const names = [...new Set(rooms.map(room => room.organizationName))];
+  const list = (name?: string) => rooms.filter(room => room.organizationName === name).map(room => <option key={room.id} value={room.id}>{room.name}</option>);
+  return names.length > 1 ? names.map(name => <optgroup key={name} label={name}>{list(name)}</optgroup>) : <>{list(names[0])}</>;
+}
+
+/** Création, ou copie, par nom et emplacement. */
+export function CreateBoardDialog({ request, accountId, rooms, roomId, organizationId, copyOf, restoreFocus, obstacle, close, openBoard }: CreateBoardProps) {
   const name = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -20,45 +29,52 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, restoreFo
   const [created, setCreated] = useState('');
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
-  const available = rooms?.filter(room => room.canCreate) ?? [];
-  const wanted = chosen ?? roomId ?? '';
+  // La copie d’un tableau d’organisation reste dans cette organisation.
+  const available = rooms?.filter(room => room.canCreate && (!copyOf?.organizationId || room.organizationId === copyOf.organizationId)) ?? [];
+  const wanted = chosen ?? roomId ?? (organizationId && available.find(room => room.organizationId === organizationId)?.id) ?? '';
   const place = available.some(room => room.id === wanted) ? wanted : '';
   // Le salon attendu manque : le tableau ne part pas ailleurs sans un choix explicite.
-  const missing = Boolean(roomId) && chosen === undefined && rooms !== null && !place;
-  const several = new Set(available.map(room => room.organizationId)).size > 1;
+  const missing = Boolean(wanted) && rooms !== null && !place;
+  const noun = copyOf ? 'Dupliquer le tableau' : 'Nouveau tableau';
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const title = String(new FormData(event.currentTarget).get('name') ?? '').trim();
-    if (busy || missing || !title || mayLeave?.() === false) return;
+    if (busy || missing) return;
+    const blocked = obstacle?.();
+    if (blocked) { setError(blocked); return; }
     setBusy(true);
     setError('');
     try {
-      const { board } = await request<{ board: BoardSummary }>('/boards', 'POST', { name: title, ...(place && { spaceId: place }) },
-        AbortSignal.timeout(15_000), { 'X-MonApp-Account': accountId });
+      const { board } = await (copyOf
+        ? request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(copyOf.id)}/duplicate`, 'POST', { ...(title && { name: title }), spaceId: place || null },
+          AbortSignal.timeout(30_000), { 'X-MonApp-Account': accountId })
+        : request<{ board: BoardSummary }>('/boards', 'POST', { name: title || untitledBoard, ...(place && { spaceId: place }) },
+          AbortSignal.timeout(15_000), { 'X-MonApp-Account': accountId }));
       if (!mounted.current) return;
-      if (openBoard(board.id) === false) setCreated(board.id);
+      if (openBoard(board.id, board) === false) setCreated(board.id);
     } catch (failure) { setError(message(failure)); }
     finally { setBusy(false); }
   }
 
-  if (created) return <Dialog title="Nouveau tableau" icon="boards" restoreFocus={restoreFocus} onClose={close}>
+  if (created) return <Dialog title={noun} icon="boards" restoreFocus={restoreFocus} onClose={close}>
     <p role="status">Votre tableau est créé. Des modifications de celui-ci restent à enregistrer avant de le quitter.</p>
     <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Rester ici</button>
       <button type="button" className="button button-primary" onClick={() => { openBoard(created); }}>Ouvrir le nouveau tableau</button></div>
   </Dialog>;
-  return <Dialog title="Nouveau tableau" icon="boards" initialFocus={name} restoreFocus={restoreFocus} dismissible={!busy} onClose={close}>
+  return <Dialog title={noun} icon="boards" initialFocus={name} restoreFocus={restoreFocus} dismissible={!busy} onClose={close}>
     <form className="stack-form" onSubmit={create}>
-      <label>Nom du tableau<input name="name" ref={name} required maxLength={120} placeholder="Atelier produit" autoComplete="off"/></label>
+      <label>Nom du tableau<input name="name" ref={name} maxLength={120} autoComplete="off" placeholder={untitledBoard}
+        defaultValue={copyOf && `${copyOf.name.slice(0, 111)} (copie)`} onFocus={copyOf && (event => event.currentTarget.select())}/></label>
       <label>Emplacement<select value={missing ? 'missing' : place} disabled={!rooms || busy} onChange={event => setChosen(event.currentTarget.value)}>
         {missing && <option value="missing" disabled>Choisir un emplacement</option>}
-        <option value="">Tableaux personnels</option>
-        {available.map(room => <option key={room.id} value={room.id}>{several ? `${room.name} · ${room.organizationName}` : room.name}</option>)}
+        <option value="">{copyOf?.organizationId ? 'Sans salon' : 'Tableaux personnels'}</option>
+        <RoomOptions rooms={available}/>
       </select></label>
-      <p className="field-hint">{missing ? 'Le salon actuel n’est pas disponible pour créer un tableau.' : place ? 'Les membres du salon y auront accès.' : 'Vous seul y aurez accès, jusqu’à ce que vous le partagiez.'}</p>
+      <p className="field-hint">{missing ? copyOf ? 'Vous ne pouvez pas créer dans le salon de ce tableau. Choisissez où ranger la copie.' : 'Le salon actuel n’est pas disponible pour créer un tableau.' : place ? 'Les membres du salon y auront accès.' : 'Vous seul y aurez accès, jusqu’à ce que vous le partagiez.'}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button>
-        <button className="button button-primary" disabled={busy || !rooms || missing}>{busy ? 'Création…' : 'Créer le tableau'}</button></div>
+        <button className="button button-primary" disabled={busy || !rooms || missing}>{busy ? copyOf ? 'Copie…' : 'Création…' : copyOf ? 'Dupliquer' : 'Créer le tableau'}</button></div>
     </form>
   </Dialog>;
 }
@@ -95,9 +111,14 @@ function useCreation(close: () => void) {
   return { busy, error, run };
 }
 
-export function CreateRoomDialog({ accountId, organizations, organizationId, restoreFocus, close, created }: {
-  accountId: string; organizations: readonly Organization[]; organizationId: string; restoreFocus?: HTMLElement | null; close: () => void; created: (room: RoomRecord) => void;
+/** Un salon a besoin d’un espace de travail : sans aucun à soi, la même fenêtre demande son nom et crée les deux. */
+export function CreateRoomDialog({ accountId, userName, organizations, organizationId, restoreFocus, close, spaceCreated, created }: {
+  accountId: string; userName: string; organizations: readonly Organization[]; organizationId: string; restoreFocus?: HTMLElement | null; close: () => void;
+  /** L’espace existe dès cet instant, même si le salon échoue ensuite. */ spaceCreated: (organization: Organization) => void; created: (room: RoomRecord) => void;
 }) {
+  const space = useRef<HTMLInputElement>(null);
+  /** Espace déjà créé quand le salon a échoué : un nouvel essai ne le crée pas deux fois. */
+  const opened = useRef<Organization | undefined>(undefined);
   const name = useRef<HTMLInputElement>(null);
   const { busy, error, run } = useCreation(close);
   const owned = organizations.filter(item => item.role === 'owner');
@@ -106,16 +127,27 @@ export function CreateRoomDialog({ accountId, organizations, organizationId, res
     <form className="stack-form" onSubmit={event => {
       event.preventDefault();
       const title = name.current?.value.trim();
-      if (title && chosen) void run(signal => workspaceRequest<{ space: RoomRecord }>(`${organizationsPath}/${encodeURIComponent(chosen)}/spaces`, signal, 'POST',
-        { name: title }, { 'X-MonApp-Account': accountId }), ({ space }) => created(space));
+      const spaceName = space.current?.value.trim();
+      if (!title || (!chosen && !spaceName)) return;
+      const headers = { 'X-MonApp-Account': accountId };
+      void run(async signal => {
+        if (!chosen && !opened.current) {
+          opened.current = (await workspaceRequest<{ organization: Organization }>(organizationsPath, signal, 'POST', { name: spaceName }, headers)).organization;
+          spaceCreated(opened.current);
+        }
+        return workspaceRequest<{ space: RoomRecord }>(`${organizationsPath}/${encodeURIComponent(chosen || opened.current!.id)}/spaces`, signal, 'POST', { name: title }, headers);
+      }, ({ space: room }) => created(room));
     }}>
       <label>Nom du salon<input ref={name} required maxLength={120} placeholder="Équipe design" autoComplete="off"/></label>
-      <label>Organisation du salon<select value={chosen} disabled={busy} onChange={event => setChosen(event.currentTarget.value)}>
+      {chosen ? <label>Organisation du salon<select value={chosen} disabled={busy} onChange={event => setChosen(event.currentTarget.value)}>
         {owned.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      <p className="field-hint">Un salon est privé : seules les personnes que vous y ajoutez voient ses tableaux.</p>
+        : <label>Nom de l’espace de travail<input ref={space} required maxLength={120} defaultValue={proposedSpaceName(userName)} readOnly={busy || Boolean(opened.current)}
+          autoComplete="off"/></label>}
+      <p className="field-hint">Un salon est privé : seules les personnes que vous y ajoutez voient ses tableaux.
+        {!chosen && ' Il se range dans un espace de travail, créé en même temps.'}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Annuler</button>
-        <button className="button button-primary" disabled={busy || !chosen}>{busy ? 'Création…' : 'Créer le salon'}</button></div>
+        <button className="button button-primary" disabled={busy}>{busy ? 'Création…' : 'Créer le salon'}</button></div>
     </form>
   </Dialog>;
 }
