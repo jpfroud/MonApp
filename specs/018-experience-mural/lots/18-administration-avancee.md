@@ -601,3 +601,10 @@ Notés, non corrigés :
 - Un WebM sans image reste rangé parmi les vidéos ; un `.m4a` à images de chapitres est refusé.
 - Un MP3 suivi d’un PDF, ou un en-tête de PDF sans numéro de version, garde sa famille déclarée.
 - L’essai des partages d’un invité propriétaire ne couvre pas l’audience d’une activité ni le retour au statut de membre.
+
+### Contrôles de la cinquième session
+
+- `pnpm check` et `pnpm build` passent après fusion. Essais serveur des fichiers touchés : passent. Suites entières laissées à la CI.
+- Parcours des fichiers et des couleurs sous Chromium et WebKit : passent. Sous Firefox, l’analyse axe fait tomber la page du conteneur ; les mêmes parcours sans cette analyse passent. À confirmer par la CI.
+- Écrans regardés à 1440 et 390 px : réglage des fichiers, liste d’un invité, rubrique Couleurs, sélecteur, palette des post-it, outil Dessiner. Pas de capture du panneau Icônes ni du volet Propriétés avec ces couleurs.
+- Aucune table modifiée, contrat éteint par défaut. Rien n’est déployé.
