@@ -134,6 +134,17 @@ test('the guests of one board share what reading it may cost, and never make tho
   for (let time = 0; time < 10; time += 1) codes.push((await push(visits[time % 2])).data.code);
   assert.deepEqual(codes, [...Array(8).fill('presentation_outline_step_hidden'), 'rate_limited', 'rate_limited']);
   await accepted(guest.edit(elsewhere));
+
+  // Faute de crédit, une annulation attend : elle n’est pas perdue.
+  t.mock.timers.tick(1_000);
+  const moved = randomUUID();
+  await accepted(visits[0].edit([{ kind: 'update', objectId: curtain.id, createdRevision, expected: { x: 0 }, patch: { x: -700 } }], moved));
+  const again = () => visits[1].edit([{ kind: 'update', objectId: curtain.id, createdRevision, expected: { x: -700 }, patch: { x: 900 } }]);
+  for (let time = 0; time < 7; time += 1) await refused(again());
+  const early = await visits[0].history('undo', moved);
+  assert.deepEqual([early.status, early.data.code], [429, 'rate_limited']);
+  t.mock.timers.tick(1_000);
+  await accepted(visits[0].history('undo', moved));
 });
 
 test('undoing never lifts a curtain: neither a move made before it, nor a deletion under it', { timeout: 15_000 }, async t => {

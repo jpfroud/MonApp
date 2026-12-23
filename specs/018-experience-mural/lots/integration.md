@@ -30,6 +30,8 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | `21e63d8a` | 1 546 · 1 | 1 523 · 0 | 1 523 · 0 |
 | `f8f30784` | 1 663 · 1 | 1 633 · 6 | 1 632 · 7 |
 | `dc74ab8d` | 1 675 · 1 | 1 650 · 1 | 1 650 · 1 |
+| `23648ad0` | 1 729 · 1 | 1 705 · 0 | 1 704 · 1 |
+| `00f76c4e` | 1 785 · 1 | 1 760 · 1 | 1 760 · 1 |
 
 ## Causes établies
 
@@ -60,6 +62,9 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 - **`zone-palette:59`, WebKit, test à suivre** : la zone créée est sélectionnée, donc « f » s’écrit dans son titre (lot 20). Le test ne passait que si la sélection tardait ; il la quitte maintenant par Échap.
 - **`tag-colors-network:146`, WebKit, intermittent, défaut de Canevif** : après un refus, le nom revenait dans le champ avant que la note soit redessinée. « Entrée » croyait alors l’étiquette déjà posée, vidait le champ et n’envoyait rien. Corrigé par le lot 13 (`08c13c23`), avec un essai qui force cet ordre ; 28 réussites sur 28 ensuite.
 - **`first-steps:175`, Chromium, défaut du test** : le guide ignore « Suivant » pendant 500 ms après avoir changé d’étape seul, et le clic du test partait parfois plus tard. Corrigé par le lot 28 (`bb7ba595`) : la page donne le clic à l’instant du changement.
+- **`first-steps:489`, « a visitor who may contribute never meets the guide », trois navigateurs, test à suivre** : le lot 11 a refait l’entrée du visiteur, et l’essai cherchait encore « Ouvrir pour contribuer ». Le message accuse `context.close()`, mais c’est le clic qui attendait. Corrigé par le lot 08 (`062c9f41`).
+- **`canvas-shape-proportions:290`, « an image corner shows the resize cursor… », WebKit, 16 échecs sur 40 sous charge, défaut de Canevif, corrigé** (`82055803`) : le curseur était recalculé avant l’affichage (`useLayoutEffect`), et les objets mis à jour après (`useEffect`). Il gardait donc l’ancienne taille tant que la souris ne bougeait pas. Écarté : une réponse tardive du serveur, l’essai réussit avec 400 ms de retard forcé. 40 réussites sur 40 depuis. Pour rejouer, après `eval "$(scripts/agent/engines.sh)"` : `MONAPP_BROWSER=webkit MONAPP_TEST_PORT=11320 MONAPP_ACTION_TIMEOUT=5000 node_modules/.bin/playwright test -c scripts/agent/playwright.config.mjs tests/browser/canvas-shape-proportions.spec.mjs:290 --repeat-each 40 --workers 8`.
+- **`table-copies`, « une zone se duplique entière… », Chromium, une fois, défaut du test** : il vérifiait le serveur, puis agissait avant que la page ait reçu la réponse. Le lot 33 a complété l’aide `expectContents` (`337a2ace`), arrivée après cette passe.
 - **`touch-object-context-menu:186`, Chromium, régression de `3fdfc8dd`** : le dessin immédiat plaçait la barre de l’objet avec ses mesures d’avant. Trop large pour la fenêtre rétrécie, elle était masquée et perdait le focus. Elle est mesurée juste avant ce dessin (`57832fd6`). J’avais rejoué une partie des parcours seulement ; les 74 fichiers qui changent la taille de la fenêtre le sont maintenant : 561 réussis, 0 échec.
 - **`outline-nesting`, « une réorganisation du plan plat… », WebKit, un tiers des essais sous charge, défaut de Canevif** : fermer la consigne raccourcit la liste, qui remonte ; le navigateur l’annonce à l’image suivante, et cette annonce refermait le menu ouvert entre-temps. Seul un défilement postérieur à l’ouverture le ferme : 24 réussites sur 24, contre 16 avant.
 - **`content-library`, « un contenu relu au moment de la pose… », Firefox, intermittent, défaut du test** : il prenait pour ancien le premier contenu demandé, alors que la bibliothèque oublie le premier arrivé. Les deux lectures partent à une milliseconde l’une de l’autre ; la seconde attend maintenant la première.
@@ -92,19 +97,17 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 
 Le commit de la prochaine préversion est `21e63d8a`, à la place de `9c5e23df`. Sa passe (51203347184) est verte sous Firefox, sous WebKit et hors navigateur. Chromium y a un seul échec, le défaut du test `first-steps:175`, corrigé depuis. Le job n’a pas été relancé : dans la file de la PR, il aurait été annulé par le premier push, ou aurait pris la place du dernier commit.
 
-**En pause depuis le 23 décembre, 1 h 50 UTC.** Tout est poussé, aucun correctif à reprendre.
+**Arrêtée le 23 décembre à 2 h 55 UTC**, à la demande du pilotage, pour économiser le quota. Tout est poussé, aucun correctif à reprendre, aucun échec ouvert.
 
-- **Dernière passe relevée** : 51214100249 (`dc74ab8d`), trois échecs, un par navigateur, tous corrigés dans `23648ad0`. Aucun échec n’est ouvert.
-- **Passe en cours** : 51220792838 (`23648ad0`). Son job `security` est rouge, et `CI Success` le sera donc aussi : GitHub a répondu 504 au téléchargement de Gitleaks. Ce n’est pas une alerte, mais la recherche de secrets n’a pas eu lieu ; elle relit tout l’historique, la passe suivante la fera.
-- **Arrivés après `23648ad0`, sans suite navigateur complète depuis** : la première tranche du lot 11 (1 h 43 UTC) et les points 3 et 4 du lot 33 (1 h 45). Les commentaires du lot 08 (1 h 24) y sont déjà.
+- **Dernière passe relevée** : 51223295954 (`00f76c4e`, tous les lots de la nuit). Un seul échec, `first-steps:489`, corrigé depuis. `security` est vert : la recherche de secrets a relu tout l’historique.
+- **Pas encore vu par la CI** : la correction du curseur (`82055803`). Rejoués ici : l’essai sous les trois navigateurs, 40 fois sous WebKit, et six fichiers voisins sous Chromium (44 réussis). La suite entière ne l’a pas été.
 - **Intermittent signalé, jamais reproduit ici** : `private-workshop:522`, dix réussites sur dix sous charge.
 
-Prochaine action, à « REPRISE » :
+Prochaine action, pour la session suivante :
 
-1. S’abonner à la PR nº 5, puis relever 51220792838 et la dernière passe terminée avec `scripts/agent/ci-report.mjs`.
-2. Un échec nouveau dans la seconde vient d’abord des lots 11 et 33. L’envoyer une fois, avec sa cause.
-3. Vérifier que `security` est vert, et que les parties WebKit durent environ 20 minutes : les poids datent de `dc74ab8d`.
-4. Entièrement verte : le dire au pilotage, avec le commit et le numéro de passe.
+1. S’abonner à la PR nº 5, puis relever la dernière passe terminée avec `scripts/agent/ci-report.mjs`.
+2. But : une passe entièrement verte sur un commit qui contient les lots 08, 09, 19 et 20 finis. Ce sera la prochaine préversion : donner au pilotage le commit et le numéro de passe.
+3. Un échec nouveau : prévenir la session dont le commit casse la branche ; corriger soi-même si elle est au repos ou archivée.
 
 À retenir :
 
@@ -122,7 +125,7 @@ Prochaine action, à « REPRISE » :
 | Premier port | 7000 au lieu de 4400 | Choisir le port selon le nombre de parcours | La suite entière sous trois moteurs prend 1 100 ports et passait sur 5060, refusé par les navigateurs |
 | File de la CI | `concurrency` par PR, ajoutée au dégel ; chaque passe de `main` ou lancée à la main garde son propre groupe | Un groupe par branche ; annuler la passe en cours | Sur `main`, aucun commit ne doit perdre sa passe, et les préversions candidates (`codex/canevif-essai-…`) n’attendent personne. Pour revenir : retirer le bloc `concurrency` de `product.yml` |
 | Durée d’une passe | 6 parties par navigateur au lieu de 3 : 23 minutes au plus par job sur `6f90e49d`, au lieu de 45 | Garder 3 parties ; allonger les délais des jobs | Une seule passe à la fois : sa durée est l’attente de chacun. Une partie Firefox prenait 22 des 30 minutes permises, et une installation lente l’a fait annuler. `ci-workflow.test.mjs` refuse une partie oubliée. Pour revenir : `shard` et `MONAPP_BROWSER_SHARD` dans `product.yml` |
-| Parties de même durée | Poids par partie, calculés sur les durées de `dc74ab8d` : la plus longue, « webkit 1 », passe de 31 à 20 minutes | Huit parties pour WebKit ; répartir les fichiers par un script | Aucune machine de plus, et une seule ligne à relire. Vérifié sur la liste réelle : 1 734 essais, chacun joué une fois. `PWTEST_SHARD_WEIGHTS` n’est pas documentée par Playwright ; si elle disparaît, les parties redeviennent égales. Pour revenir : retirer cette ligne de `product.yml` et son contrôle dans `ci-workflow.test.mjs` |
+| Parties de même durée | Poids par partie, calculés sur les durées de `dc74ab8d` : la plus longue, « webkit 1 », passe de 31 à 20 minutes d’essais. Mesuré sur `00f76c4e`, installation comprise : 18 à 23 minutes par partie WebKit, au lieu de 14 à 33 | Huit parties pour WebKit ; répartir les fichiers par un script | Aucune machine de plus, et une seule ligne à relire. Vérifié sur la liste réelle : 1 734 essais, chacun joué une fois. `PWTEST_SHARD_WEIGHTS` n’est pas documentée par Playwright ; si elle disparaît, les parties redeviennent égales. Pour revenir : retirer cette ligne de `product.yml` et son contrôle dans `ci-workflow.test.mjs` |
 | Téléchargement de Gitleaks | Cinq reprises si GitHub répond par une erreur passagère | Relancer la passe à la main ; garder une copie de l’outil | Un 504 a fait échouer `security` sur `23648ad0` sans que la recherche ait lieu. L’empreinte reste vérifiée et la recherche ne change pas ; une panne durable échoue toujours, en 31 s. Pour revenir : retirer `--retry 5` |
 | Miroir Ubuntu lent | Télécharger les paquets en deux minutes au plus, puis passer au miroir suivant | Cache des paquets ; image Docker de Playwright ; délais plus longs | Aucune dépendance nouvelle, et le rendu du texte ne change pas. Éprouvé ici contre un miroir bridé à 90 ko/s : listes lentes, paquets lents, miroir rapide. Observé quatre fois en CI sur `6f90e49d` et `f71e6d64` : les 32 à 126 Mo restants sont arrivés du miroir suivant en 7 à 28 s. Pour revenir : retirer l’étape « Bibliothèques du navigateur » de `product.yml` |
 | Connexion inactive | 310 s, constante ; `headersTimeout` laissé à 60 s, alors que la consigne le voulait au-dessus | Un réglage d’environnement ; monter aussi `headersTimeout` et `requestTimeout` | Node 24 compte `headersTimeout` depuis le début de la requête, ce qui est mesuré : le monter n’évite aucun 502 et laisserait cinq minutes, au lieu d’une, à un client qui envoie ses en-têtes au compte-gouttes. Node refuse d’ailleurs une valeur supérieure à `requestTimeout`. Pour revenir : `server.keepAliveTimeout` dans `server/index.mjs` |

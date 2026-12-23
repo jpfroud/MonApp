@@ -3,6 +3,8 @@ import { rotatedShapeBounds } from './shape-rotation.mjs';
 
 export const hiddenStepLabel = 'Étape masquée';
 const nothing = { hidden: new Set(), panels: [] };
+/** Seule une liaison dépend de ses bouts. Tout autre objet qui en nomme un, par une requête fabriquée, ne se cache pas avec lui. */
+const linkTypes = new Set(['line', 'arrow', 'connector']);
 /** Deux bords alignés que l’on déplace ensemble ne diffèrent plus que d’un arrondi. */
 const rounding = 1e-6;
 
@@ -44,9 +46,9 @@ export function drawCurtains(steps, read) {
   };
   const holds = object => nested(object) || laid(object);
   const covers = object => known.has(object.id) || holds(object);
-  return { nested, laid, holds, has: id => known.has(id),
+  return { nested, laid, holds, covers, has: id => known.has(id),
     /** Une liaison se cache avec l’un de ses bouts. */
-    hides: object => covers(object) || [object.fromId, object.toId].some(id => {
+    hides: object => covers(object) || linkTypes.has(object.type) && [object.fromId, object.toId].some(id => {
       const end = id && read(id);
       return Boolean(end) && covers(end);
     }) };
@@ -62,7 +64,7 @@ export function coveredView(objects, covers) {
   const hidden = new Set(steps.map(step => step.id));
   for (const object of objects) if (!hidden.has(object.id) && holds(object)) hidden.add(object.id);
   const ends = new Set(hidden);
-  for (const { id, fromId, toId } of objects) if (ends.has(fromId) || ends.has(toId)) hidden.add(id);
+  for (const { id, type, fromId, toId } of objects) if (linkTypes.has(type) && (ends.has(fromId) || ends.has(toId))) hidden.add(id);
   // Une étape masquée sous une autre garde son état, mais un seul rideau suffit à l’écran ; à places égales, celui de la première.
   const outer = steps.filter(step => !nested(step));
   const boxes = outer.map(bounds);

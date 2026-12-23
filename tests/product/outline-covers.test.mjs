@@ -307,6 +307,25 @@ test('only the people who facilitate take content out from under a curtain, what
   await refuse(editor, { type: 'op', op: update(picture, { x: 1_600 }) });
 });
 
+test('a link that its own end keeps hidden neither uncovers nor hides what is attached to it', async t => {
+  const link = (text, x, y, fields) => object('connector', text, { x, y, w: 200, h: 100, ...fields });
+  const step = object('rect', 'Corrigé', { x: 500, y: 0, w: 600, h: 400 });
+  const under = link('', 540, 40, { fromId: step.id });
+  const answer = link('Réponse 42', 540, 200);
+  const beside = link('', 0, 600, { fromId: step.id });
+  const shown = link('Contexte', 0, 800, { fromId: beside.id });
+  const f = await fixture(t, [step, under, answer, beside, shown]);
+  await f.pin(step);
+  await status(f.cover(f.owner, 'hide', step), 200);
+  const editor = await f.open(f.editor);
+  // Sortie de dessous l’étape, la réponse reste cachée par la liaison à laquelle on l’attache.
+  await f.write(editor, update(answer, { x: 0, y: 1_000, fromId: under.id }));
+  await refuse(editor, { type: 'op', op: update(under, { x: 0, y: 1_200 }) });
+  await refuse(editor, { type: 'op', op: update(beside, { x: 540, y: 40 }) });
+  await f.write(editor, update(under, { x: 560 }));
+  await f.write(editor, update(beside, { y: 700 }));
+});
+
 test('a grid that rearranges itself leaves nothing out from under a curtain', async t => {
   const g = await gridBoard(t, ids(6).map(id => sticky(id)));
   const [owner, member] = [await g.open(g.owner), await g.open(g.editor)];
