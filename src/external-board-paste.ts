@@ -2,6 +2,7 @@ import type { BoardObject, Point } from './model';
 import { stickyBatchLimits, stickyBatchPlacement, stickyCellBatchPlacement } from './sticky-batch.ts';
 import { stickyCellLayoutFromRows, stickyCellLimits, type StickyCellIssue, type StickyCellLayout } from './sticky-cell-batch.ts';
 import { readDelimitedRows, serializeTableText, tableColumnLimit, tableRowLimit } from './table.ts';
+import { frameContentTop } from '../server/frame-appearance.mjs';
 import { tableTextLimit } from '../server/table-text.mjs';
 
 type Frame = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
@@ -177,7 +178,7 @@ export function placeExternalBoardPaste(mode: ExternalPasteMode, center: Point, 
   const height = heights.reduce((total, item) => total + item, gap * (items.length - 1));
   const limit = 1e8;
   const left = frame ? Math.max(-limit, frame.x + gap / 2) : -limit;
-  const top = frame ? Math.max(-limit, frame.y + gap / 2) : -limit;
+  const top = frame ? Math.max(-limit, frameContentTop(frame) + gap / 2) : -limit;
   const right = frame ? Math.min(limit, frame.x + frame.w - gap / 2) : limit;
   const bottom = frame ? Math.min(limit, frame.y + frame.h - gap / 2) : limit;
   const scale = Math.min(1, (right - left) / width, (bottom - top) / height);

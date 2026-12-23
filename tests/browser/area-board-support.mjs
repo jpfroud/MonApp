@@ -45,6 +45,12 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
       tableTextFormats: tables.flatMap(({ object, format }) => format ? [{ objectId: object.id, format }] : []), gridAreas } } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
+  // La vue que la page annonce aux autres : elle ne change que si la caméra bouge.
+  let camera;
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    const message = JSON.parse(String(payload));
+    if (message.type === 'view') camera = message.view;
+  }));
   await openAtStartView(page, board.id, view);
 
   const archive = async (id = board.id) => {
@@ -106,7 +112,7 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
     const change = async operation => expect((await operate(operation)).type, 'Le geste de l’autre personne est accepté.').toBe('op');
     return { close, change };
   };
-  return { id: board.id, headers, archive, contents, point, pixels, select, undo, redo, openMenu, expectContents, guest };
+  return { id: board.id, headers, archive, contents, point, pixels, select, undo, redo, openMenu, camera: () => camera, expectContents, guest };
 }
 
 /** Un serveur d’avant : sa première réponse n’annonce pas ces possibilités. */

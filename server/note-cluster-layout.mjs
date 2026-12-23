@@ -1,4 +1,4 @@
-import { newFrameTitle } from './frame-appearance.mjs';
+import { newFrameStyle, newFrameTitleRoom } from './frame-appearance.mjs';
 import { outlineObjectKinds } from './outline-step-kinds.mjs';
 import { boardObjectInput, coordinate, identifier, invalid, RequestError, requireRecord, requiredText } from './validation.mjs';
 
@@ -47,9 +47,9 @@ export function planNoteCluster(notes, options) {
   }
 
   const x = coordinate(left - frameMargin);
-  const y = coordinate(top - frameMargin);
+  const y = coordinate(top - newFrameTitleRoom);
   const w = coordinate(right + frameMargin) - x;
   const h = coordinate(bottom + frameMargin) - y;
-  const frame = boardObjectInput({ id, type: 'frame', x, y, w, h, text, ...newFrameTitle });
+  const frame = boardObjectInput({ id, type: 'frame', x, y, w, h, text, ...newFrameStyle });
   return { frame, notes: positions };
 }

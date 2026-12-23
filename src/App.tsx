@@ -232,14 +232,14 @@ import { sideMiddle } from './connector-route';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasDragPans, readCanvasWheelMode, readConnectionPoints, saveCanvasDragPans, saveCanvasWheelMode, saveConnectionPoints } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
-import { canonicalFillColor, canvasInk, colorInput, creationInk, labelInkAppearance, memberShapeStyle, objectBodyFill, textStyle } from './canvas-object-style';
-import { areaContents, areaMemberLimit, areaUpdates, createArea, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
+import { canonicalFillColor, canvasInk, colorInput, creationInk, frameTitleColor, labelInkAppearance, memberShapeStyle, objectBodyFill, textStyle } from './canvas-object-style';
+import { areaAround, areaContents, areaMemberLimit, areaUpdates, createArea, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
 import { AreaRemovalDialog } from './board-shell/AreaRemovalDialog';
 import PasteOptions from './board-shell/PasteOptions';
 import PasteChange from './board-shell/PasteChange';
 import { areaLayoutPlaces, areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
-import { canOrganizeGridNote, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
+import { canOrganizeGridNote, freedGridArea, gridAreaPlan, gridAreaVisual, isGridArea, staticGridArea,
   type GridAreaEdit, type GridAreaNoteChange, type GridAreaPlan, type GridAreaPreview, type GridAreaReceipt } from './grid-area';
 import { carriedGridPlan, nextGridPlan } from './grid-area-carry';
 import { carryAttachments, releasesAreas } from './area-release';
@@ -292,7 +292,7 @@ import { isCompactBoard, useCompactBoard, usePhoneBoard } from './use-compact-bo
 import { defaultStickyColor, defaultStickyDimensions, nextStickyX, stickyBorderEnabled, stickyFormat, stickyFormatPatch, stickySize, stickySizeOptions, type StickyAppearancePatch } from './sticky-appearance';
 import { StickySketchEditor } from './StickySketchEditor';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
-import { frameAppearance, frameAppearanceProperties, type FrameAppearance as FrameStyle } from '../server/frame-appearance.mjs';
+import { frameAppearance, frameAppearanceProperties, frameBox, newFrameTitleRoom, shownFrame, type FrameAppearance as FrameStyle } from '../server/frame-appearance.mjs';
 import { mindMapBranchStyle, sameMindMapBranchStyle, type MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
 
@@ -2581,7 +2581,7 @@ function defaultFontSize(object: BoardObject) {
 }
 
 function defaultTextColor(object: BoardObject) {
-  return object.type === 'text' ? object.color ?? '#29263d' : object.type === 'frame' ? '#676581' : '#29263d';
+  return object.type === 'text' ? object.color ?? '#29263d' : object.type === 'frame' ? frameTitleColor(object) : '#29263d';
 }
 
 function renderedParagraphInk(object: BoardObject, background: BoardBackground, textBackground?: string) {
@@ -3918,7 +3918,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const noteSummaryOrigin = useRef<HTMLElement | null>(null);
   const [noteSummaryModule, noteSummaryLoadError] = useBoardModule(dialog === 'note-summary', loadNoteSummary);
   const NoteSummaryDialog = noteSummaryModule?.default;
-  const [placedNoteCluster, setPlacedNoteCluster] = useState<NoteClusterReceipt>();
+  const [placedNoteCluster, setPlacedNoteCluster] = useState<NoteClusterReceipt & { inPlace?: boolean }>();
   const noteClusterOrigin = useRef<HTMLElement | null>(null);
   const noteClusterPreviewBinding = useRef<{ requestId: string; draftScope: string; endpoint: NoteClusterEndpoint }>(undefined);
   const noteClusterWriting = useRef(false);
@@ -7540,6 +7540,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return true;
   }, [focusBoardSurface, resumeNavigation, revealMindMapObject, sync]);
 
+  /** Choisit un objet qu’on vient de poser sans bouger la vue : il est déjà sous les yeux. */
+  const selectInPlace = useCallback((id: string) => {
+    if (!getProjectedObject(sync, id)) return;
+    setSelectedIds([id]);
+    if (!isCompactBoard()) return;
+    if (document.activeElement?.closest('.side-panel')) focusBoardSurface();
+    setPanel(null);
+  }, [focusBoardSurface, sync]);
+
   useEffect(() => {
     if (!recoveredObject || revision < recoveredObject.revision) return;
     setRecoveredObject(undefined);
@@ -7556,8 +7565,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     if (!placedNoteCluster || revision < placedNoteCluster.lastRevision) return;
     setPlacedNoteCluster(undefined);
-    selectAndCenter(placedNoteCluster.frameId);
-  }, [placedNoteCluster, revision, selectAndCenter]);
+    if (placedNoteCluster.inPlace) selectInPlace(placedNoteCluster.frameId);
+    else selectAndCenter(placedNoteCluster.frameId);
+  }, [placedNoteCluster, revision, selectAndCenter, selectInPlace]);
 
   const jumpToCursor = useCallback((point: Point) => {
     resumeNavigation();
@@ -8659,10 +8669,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     if (!createdGridArea || revision < createdGridArea.revision) return;
     setCreatedGridArea(undefined);
-    selectAndCenter(createdGridArea.id);
+    selectInPlace(createdGridArea.id);
     // Le serveur confirme la zone : son titre ne s’ouvre que si la personne est restée sur le tableau.
     if (document.activeElement === document.body || isBoardCanvasSurface(document.activeElement)) setNodeToEdit(createdGridArea.id);
-  }, [createdGridArea, revision, selectAndCenter]);
+  }, [createdGridArea, revision, selectInPlace]);
 
   useEffect(() => {
     if (!createdGridNote) return;
@@ -8837,7 +8847,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       } else {
         setRedoHistory(history => history.filter(candidate => candidate !== entry));
         setUndoHistory(history => [...history, confirmed].sort((a, b) => a.order - b.order).slice(-50));
-        setPlacedNoteCluster(receipt);
+        setPlacedNoteCluster({ ...receipt, inPlace: group.parentArea });
       }
     } catch (error) {
       if (error instanceof ApiRequestError && error.status < 500) noteClusterRetry.current = undefined;
@@ -10724,7 +10734,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       noteCluster: { requestId: receipt.requestId, draftScope, endpoint, ...(parentArea && { parentArea: true as const }) } };
     setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
     setRedoHistory([]);
-    setPlacedNoteCluster(receipt);
+    setPlacedNoteCluster({ ...receipt, inPlace: !!parentArea });
     setNotice(parentArea?.outline ? 'Zone ajoutée à la fin du plan de présentation.'
       : parentArea ? 'Zone créée autour de la sélection.' : noteClusterNotice[endpoint]);
   }
@@ -10960,6 +10970,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     saveStickySize(user.id, initialBoard.id, { w: width, h: height });
   }, [initialBoard.id, user.id]);
 
+  /** Zone nouvelle : elle prend ce qu’elle entoure, et d’abord les objets choisis `picked`. */
+  const enqueueArea = useCallback((operation: Extract<BoardOperation, { kind: 'create' }>, picked?: readonly string[]) => {
+    const { parentId, parents, crowded } = createArea(currentAreaScene(), operation.object, picked);
+    const content = areaUpdates(new Map(projectObjects(sync).map(object => [object.id, object])), parents);
+    if (!content.ok) { setNotice(content.error.message); return false; }
+    if (crowded) setNotice(areaFullNotice);
+    const create = { ...operation, object: { ...operation.object, ...(parentId && { frameParentId: parentId }) } };
+    return content.operations.length ? enqueueAtomic([create, ...content.operations.map(newOperation)], true) : enqueue(create);
+  }, [currentAreaScene, enqueue, enqueueAtomic, sync]);
+
   const enqueueCanvasOperation = useCallback<CanvasProps['onOperation']>((operation, localIntent) => {
     if (typeof localIntent === 'object') {
       const source = localIntent.keyboardShapeResize;
@@ -10987,16 +11007,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return enqueue({ ...operation, objectId: source.id });
       }
     }
-    if (operation.kind === 'create' && operation.object.type === 'frame' && !operation.object.gridArea && areaGestures.current) {
-      const { parentId, parents, crowded } = createArea(currentAreaScene(), operation.object);
-      const content = areaUpdates(new Map(projectObjects(sync).map(object => [object.id, object])), parents);
-      if (!content.ok) { setNotice(content.error.message); return false; }
-      if (crowded) setNotice(areaFullNotice);
-      const create = { ...operation, object: { ...operation.object, ...(parentId && { frameParentId: parentId }) } };
-      return content.operations.length ? enqueueAtomic([create, ...content.operations.map(newOperation)], true) : enqueue(create);
-    }
+    if (operation.kind === 'create' && operation.object.type === 'frame' && !operation.object.gridArea && areaGestures.current) return enqueueArea(operation);
     return enqueue(operation);
-  }, [cardLookup, currentAreaScene, enqueue, enqueueAtomic, enqueueOperations, linkedCopyIds, rememberStickyDimensions, sync]);
+  }, [cardLookup, enqueue, enqueueArea, enqueueOperations, linkedCopyIds, rememberStickyDimensions, sync]);
 
   const getStickySizeForDoubleClick = useCallback(() => confirmedStickySize.current ?? readStickySize(user.id, initialBoard.id),
     [initialBoard.id, user.id]);
@@ -11577,7 +11590,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (source !== 'view' && !frame && !selectedArea) throw new Error('Choisissez une nouvelle zone du tableau.');
     const w = (area?.clientWidth ?? 0) / zoom;
     const h = (area?.clientHeight ?? 0) / zoom;
-    const bounds = selectedArea ?? frame ?? { x: x - w / 2, y: y - h / 2, w, h };
+    const bounds = selectedArea ?? (frame ? frameBox(frame) : { x: x - w / 2, y: y - h / 2, w, h });
     const { image } = await renderBoardPage(frame ? frameContentSelection(scene, [frame.id]) : scene, bounds);
     signal.throwIfAborted();
     return image;
@@ -12701,7 +12714,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const localObjectsById = !archiveScene && objects.some(object => object.prototypeBranch != null)
         ? new Map(objects.map(object => [object.id, object])) : undefined;
       const archiveObjects = (archiveScene?.objects ?? objects.map(object => detachVideoAttachment(stripCardAssignee(localObjectsById
-        ? detachUnavailablePrototypeBranch(object, id => localObjectsById.get(id)) : object)))).map(staticGridArea);
+        ? detachUnavailablePrototypeBranch(object, id => localObjectsById.get(id)) : object)))).map(gridAreas.length ? staticGridArea : freedGridArea);
       const archiveContents = { ...(board.description && { description: board.description }), ...(board.status && { status: board.status }),
         ...(board.background && board.background !== defaultBoardBackground && { background: board.background }),
         revision: archiveScene?.revision ?? revision, objects: archiveObjects,
@@ -12744,7 +12757,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const limits = declaredCanvasBounds;
         const indexed = new Map(objects.map(object => [object.id, object]));
         const visible = selection.map(object => ({ object, bounds: isConnectionLine(object)
-          ? connectionLineBounds(object, indexed) : withOutsideLabel(object, rotatedShapeBounds(object)) }))
+          ? connectionLineBounds(object, indexed) : withOutsideLabel(object, rotatedShapeBounds(shownFrame(object))) }))
           .filter(({ bounds: box }) => box.x <= limits.x + limits.w && box.y <= limits.y + limits.h
             && box.x + box.w >= limits.x && box.y + box.h >= limits.y);
         selection = visible.map(({ object }) => object);
@@ -12772,11 +12785,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     try {
       const output = captureVisualExport();
       const frameObjects = withoutCovered(frameContentSelection(objects, [frame.id]), coveredSteps.hidden);
-      const textBackgrounds = output.textBackgroundsFor(frameObjects, frame);
+      const area = frameBox(frame);
+      const textBackgrounds = output.textBackgroundsFor(frameObjects, area);
       const image = format === 'svg'
         ? await (await import('./board-svg')).renderRichBoardSvg(frameObjects,
-          { area: frame, referenceScene: objects, textBackgrounds, tagColors }, scene.richTextFormats)
-        : (await renderBoardPage(frameObjects, frame, objects, scene.richTextFormats, textBackgrounds)).image;
+          { area, referenceScene: objects, textBackgrounds, tagColors }, scene.richTextFormats)
+        : (await renderBoardPage(frameObjects, area, objects, scene.richTextFormats, textBackgrounds)).image;
       const title = Array.from(frame.text?.trim() || 'Zone').slice(0, 100).join('');
       output.download(image, `${title}.${format}`);
     } catch (error) { setNotice(errorText(error)); }
@@ -13018,7 +13032,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       for (const [index, frame] of areas.entries()) {
         controller.signal.throwIfAborted();
         requireExportAccess(epoch);
-        const render = (side?: number) => renderBoardPage(exportObjects, frame, undefined, formats, output.textBackgroundsFor(exportObjects, frame), side);
+        const area = frame && frameBox(frame);
+        const render = (side?: number) => renderBoardPage(exportObjects, area, undefined, formats, output.textBackgroundsFor(exportObjects, area), side);
         const rendered = await (frame ? render() : largestImage(render));
         bytes += rendered.image.size;
         if (bytes > maxImageBytes) throw new Error('Les images dépassent la taille disponible pour cet export PowerPoint.');
@@ -13809,14 +13824,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const object = sync.objects.get(id);
       return object ? [object] : [];
     }).sort((a, b) => a.y - b.y || a.x - b.x);
-    const { w: width, h: emptyHeight } = canvasModule.panelObjectSize('grid');
+    const { w: width, h: height } = canvasModule.panelObjectSize('grid');
     const x = notes.length ? Math.min(...notes.map(note => note.x)) - 20 : point?.x ?? center.x - width / 2;
-    const y = notes.length ? notes[0].y - 20 : point?.y ?? center.y - emptyHeight / 2;
-    if (point && declaredCanvasBounds && !canvasBoundsContainTarget(declaredCanvasBounds, { x, y, w: width, h: emptyHeight })) {
+    // Le coin choisi est celui que l’on voit : les post-it commencent sous le titre.
+    const top = point?.y ?? center.y - height / 2;
+    const y = notes.length ? notes[0].y - 20 : top + canvasModule.newGridTitleBand;
+    if (point && declaredCanvasBounds && !canvasBoundsContainTarget(declaredCanvasBounds, { x, y: top, w: width, h: height })) {
       setNotice('Choisissez un emplacement où toute la zone en grille tient dans le canevas.');
       return;
     }
-    if (underCover(coverPanels.current, { x, y, w: width, h: emptyHeight })) {
+    if (underCover(coverPanels.current, { x, y: y - canvasModule.newGridTitleBand, w: width, h: height })) {
       setNotice(underCoverNotice);
       return;
     }
@@ -14509,6 +14526,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && !breakoutSession && !noteClusterBusy && !arrangementPending
     && areaMembers.every(object => !linkedCopyIds.has(object.id) && !sync.pendingByObject.has(object.id)
       && sync.objects.get(object.id) === object) ? parentAreaRoots(areaMembers, sync.parentAreaObjects) : undefined;
+  /** « Ajouter à › Zone » : la zone se pose autour de la sélection, sans fenêtre. Un serveur plus ancien garde la fenêtre d’avant. */
+  function surroundingArea() {
+    if (!areaGestures.current || !offered('tables') || !contextMenuEnabled || !canEdit || !sync.writeAllowed || sync.terminal || cursorChatPrivate.current
+      || presentationOpen || sharedPresentation || presentationOffer || breakoutSession) return;
+    return areaAround(currentAreaScene(), selectedIds, 32, declaredCanvasBounds, newFrameTitleRoom);
+  }
+  function surroundSelection() {
+    const box = surroundingArea();
+    if (!box) { setNotice('La sélection a changé. Rouvrez le menu pour réessayer.'); return; }
+    if (hasRichTextWork()) { setNotice('Terminez la saisie en cours avant d’ajouter une zone.'); return; }
+    const object = { ...canvasModule.createPanelObject('frame', box), ...box };
+    if (!enqueueArea({ id: crypto.randomUUID(), kind: 'create', object }, selectedIds)) return;
+    setTool('select');
+    selectInPlace(object.id);
+    publishScene();
+    setNodeToEdit(object.id);
+  }
   const packingAvailable = canArrangeSelected && packingLayout?.ok !== false;
   const alignmentAvailable = canArrangeSelected
     && arrangementSelection.every(object => object.type !== 'frame' && !inGridArea(object) && !isConnectionLine(object));
@@ -16010,7 +16044,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
 
     const destinations: BoardContextAction[] = [];
-    if (areaRoots && wholeSelection) destinations.push(menuItem('Destination', 'Nouvelle zone', 'frame', () => openNoteCluster(undefined, areaRoots), { captureOnPress: true }));
+    if (wholeSelection && surroundingArea()) destinations.push(menuItem('Destination', 'Zone', 'frame', surroundSelection, { captureOnPress: true }));
+    else if (areaRoots && wholeSelection && !areaGestures.current) destinations.push(menuItem('Destination', 'Zone', 'frame', () => openNoteCluster(undefined, areaRoots), { captureOnPress: true }));
     if (areaRoots && wholeSelection && outlineAreaAvailable) {
       destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => openNoteCluster(undefined, areaRoots, outlineAreaAvailable), { captureOnPress: true }));
     } else if (canEditOutline && settledSingle && presentationOutlineSource(settledSingle.id)) {
@@ -17510,7 +17545,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               setBoardContext(null);
               if (focusWasInMenu) focusBoardSurface();
             }
-          }} viewLocked={viewIsHeld} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame}
+          }} viewLocked={viewIsHeld} onZoomChange={displayZoom} cameraCommand={cameraCommand} navigationFrame={navigationFrame && shownFrame(navigationFrame)}
           canvasBounds={presenting || sharedCanvas ? undefined : declaredCanvasBounds} showOutsideCanvas={showOutsideCanvas}
           onContextMenu={contextMenuEnabled ? openBoardContext : undefined}
           selectionToolbar={canvasSketchScope ? undefined : selectionToolbar}
@@ -17878,8 +17913,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               stepping={!!pendingStep && pendingStep.guard.objectId === selected?.id}
               forward={steps.forward} backward={steps.backward} step={executeLayerStep}
               packingIssue={packingLayout?.ok === false ? packingLayout.error.message : undefined} run={executeArrangement}/>
-            {areaRoots && <button type="button" className="button button-secondary" aria-haspopup="dialog"
-              onClick={event => openNoteCluster(event.currentTarget, areaRoots)}><Icon name="frame" size={15}/> Créer une zone autour de la sélection</button>}
+            {arrangementUnits > 1 && surroundingArea() ? <button type="button" className="button button-secondary" onClick={surroundSelection}>
+              <Icon name="frame" size={15}/> Créer une zone autour de la sélection</button>
+              : areaRoots && !areaGestures.current && <button type="button" className="button button-secondary" aria-haspopup="dialog"
+                onClick={event => openNoteCluster(event.currentTarget, areaRoots)}><Icon name="frame" size={15}/> Créer une zone autour de la sélection</button>}
             {canClusterNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"
               onClick={event => openNoteCluster(event.currentTarget)}><Icon name="frame" size={15}/> Regrouper dans une zone</button>}
             {canSummarizeNotes && <button type="button" className="button button-secondary" aria-haspopup="dialog"

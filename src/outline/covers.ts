@@ -1,4 +1,5 @@
 import type { BoardObject } from '../model';
+import { shownFrame } from '../../server/frame-appearance.mjs';
 import { coveredView } from '../../server/outline-covered-view.mjs';
 import { rotatedShapeBounds } from '../../server/shape-rotation.mjs';
 
@@ -10,7 +11,7 @@ export function withoutCovered(objects: BoardObject[], hidden: ReadonlySet<strin
 
 /** Les rideaux en objets simples, aux teintes de `outline-covers.css`. */
 export const curtainObjects = (panels: readonly BoardObject[]): BoardObject[] => panels.map(step => {
-  const { x, y, w, h } = rotatedShapeBounds(step);
+  const { x, y, w, h } = rotatedShapeBounds(shownFrame(step));
   return { id: `cover:${step.id}`, type: 'rect', x, y, w, h, fill: '#dee6ec', stroke: '#9db2c0' };
 });
 

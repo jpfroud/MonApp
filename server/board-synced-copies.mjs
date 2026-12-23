@@ -226,6 +226,8 @@ export function syncedCopyContent(raw, drawings = false, framePatterns = false, 
     const visible = diagram || styled ? [...contentFields, ...(original.type === 'pen' || styled ? ['points'] : lineFields)] : contentFields;
     const fields = Object.fromEntries(visible.filter(key => Object.hasOwn(original, key)).map(key => [key, original[key]]));
     if (original.type === 'frame' && original.frameTitleHidden === true) delete fields.text;
+    // La copie d’une grille n’a pas la bande de son titre : il reste au-dessus, sans couvrir les post-it.
+    if (original.type === 'frame' && original.gridArea) delete fields.shape;
     const { id, x, y, w, h, ...content } = boardObjectInput({
       id: 'linked-copy-projection', type: original.type, x: 0, y: 0, w: 1, h: 1, ...fields,
     });

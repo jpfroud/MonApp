@@ -35,7 +35,7 @@ import { gridNoteAppearance } from './grid-area-command.mjs';
 import { createVisitorEdits } from './visitor-board-edits.mjs';
 import { createGridAreaStore, gridAreaLimit, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, gridSettledField, withoutGridArea } from './grid-area-store.mjs';
 import { coordinateLimit, createGridAreaWrites, gridAreaFull, gridAreaManaged, gridAreaTooLarge } from './grid-area-writes.mjs';
-import { frameAppearance, newFrameTitle, omitDefaultFrameAppearance } from './frame-appearance.mjs';
+import { frameAppearance, newFrameStyle, omitDefaultFrameAppearance } from './frame-appearance.mjs';
 import { gridCutDependencies } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, nativeGridAreasFromObjects, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { anchoredConnector, connectedShapePair, isConnectedShapeSource, isConnectorDropSource } from './connected-shape.mjs';
@@ -2300,7 +2300,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const gridArea = { version: 1, noteIds };
       resultingAreas.set(id, state);
       if (expected === null) {
-        operations.push({ id: randomUUID(), kind: 'create', object: { ...boardObjectInput({ id, type: 'frame', ...newFrameTitle, ...geometry }), gridArea } });
+        operations.push({ id: randomUUID(), kind: 'create', object: { ...boardObjectInput({ id, type: 'frame', ...newFrameStyle, ...geometry }), gridArea } });
       } else if (signature(state) !== signature(expected)) {
         operations.push({ id: randomUUID(), kind: 'update', objectId: id, patch: { ...geometry, gridArea } });
       }

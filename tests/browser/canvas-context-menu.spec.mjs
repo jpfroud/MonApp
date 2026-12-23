@@ -196,11 +196,12 @@ test('object actions omit grouping for locked, rotated and grid-managed selectio
   const rotated = { ...rectangle('Repère tourné', 154), rotation: 20, rotationActive: true };
   const boardId = await makeBoard(page, 'Éligibilité au groupement', [first, locked, rotated]);
   const { canvas, view, writes } = await openBoard(page, boardId);
-  await rightAt(canvas, view(), { x: -220, y: 120 });
+  const initialView = view();
+  await rightAt(canvas, initialView, { x: -220, y: 120 });
   await action(boardActions(page), 'Ajouter une zone en grille').click();
   await expect.poll(async () => (await snapshot(page, boardId)).objects.some(object => object.gridArea)).toBe(true);
-  const grid = (await snapshot(page, boardId)).objects.find(object => object.gridArea);
-  await expect.poll(view).toMatchObject(await freeCenter(canvas, { x: grid.x + grid.w / 2, y: grid.y + grid.h / 2 }));
+  // La grille se pose sous le pointeur : la vue reste où elle est.
+  expect(view()).toEqual(initialView);
   const menu = objectActions(page);
   const initial = await snapshot(page, boardId);
   const initialWrites = writes.length;
