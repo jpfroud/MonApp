@@ -43,3 +43,8 @@
 **Preuves prévues.** Un refus par essai : réglage fermé, contrat absent, lien d’un autre tableau, SSO rendu obligatoire pendant une visite, administrateur non propriétaire, durée au-dessus du maximum. Retour réel vers `e45dd7c` sur une base qui porte le réglage. Parcours HTTPS avec le faux fournisseur, sous les trois moteurs.
 
 **Résultat.** À remplir par la sous-session.
+
+**Ajout du 23 décembre 2026**, d’après la [comparaison d’usage](../../../docs/project/usage-compare.md), rang 3. Dans Mural, l’expiration est facultative et le droit du lien se change sans changer d’adresse.
+- Durée au choix : un jour, une semaine, un mois, trois mois, un an, dans la limite fixée par l’administration ; un mois au départ. « Sans date de fin » n’est pas offert : le propriétaire en décidera à sa recette.
+- Changer le droit garde l’adresse. Un droit élargi vaut tout de suite pour les visiteurs présents ; un droit réduit s’applique aussi tout de suite, côté serveur, sans les sortir s’ils peuvent encore voir. « Couper le lien » reste la façon de rendre l’adresse inutilisable.
+- Les liens déjà créés gardent leur date et leur droit. Revue de sécurité indépendante.

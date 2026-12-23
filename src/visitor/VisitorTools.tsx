@@ -85,7 +85,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
       placement.current?.writeSticky(stickyChoice());
     },
   }) });
-  const drawTools = (): BoardTool[] => tools?.drawing ? [{ id: 'draw', label: 'Dessiner', shortcut: 'P', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
+  const drawTools = (): BoardTool[] => tools?.drawing ? [{ id: 'draw', label: 'Dessiner', shortcut: 'D', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
     disabled: !enabled, run: () => chooseTool(lastPen) }] : [];
   const photoTools = (): BoardTool[] => tools?.images ? [{ id: 'photo', label: 'Photo', icon: <Camera size={20}/>, disabled: !enabled, expanded: Boolean(photoMenu),
     run: trigger => { dismiss(); setPhotoMenu(photoMenu ? undefined : photoAnchor(trigger, bar.current)); } }] : [];

@@ -19,6 +19,17 @@ export function workshopLiveDeadline(timer?: WorkshopTimerState): WorkshopLiveDe
   return remaining > 0 ? { endsAt: timer.endsAt, deadline: performance.now() + remaining, sound: timer.sound } : null;
 }
 
+/** Vrai tant qu’un minuteur court, attend en pause ou vient de finir. Écoulé, il reste connu de la page jusqu’à la prochaine action. */
+export function useTimerInUse(timer: WorkshopLiveDeadline | null) {
+  const [over, setOver] = useState<WorkshopLiveDeadline>();
+  useEffect(() => {
+    if (!timer || !('deadline' in timer)) return;
+    const end = window.setTimeout(() => setOver(timer), Math.max(0, timer.deadline + finishDisplayMs - performance.now()));
+    return () => window.clearTimeout(end);
+  }, [timer]);
+  return timer !== null && timer !== over;
+}
+
 /** Compte à rebours visible de tous ; un clic ouvre ses réglages, ou le masque une fois le temps écoulé. */
 export default function LiveTimer({ timer, shared, open = false, toggle, onHide, onShown, idle }: {
   timer: WorkshopLiveDeadline;
