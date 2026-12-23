@@ -526,14 +526,14 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Inviter', lines: [
           'Dans « Partager », tapez le nom d’un membre de l’espace de travail et choisissez-le : il entre aussitôt. Pour toute autre personne, tapez son adresse, choisissez un droit, puis « Inviter ».',
           'Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. La ligne qui compte les personnes ayant accès liste ensuite les invitations en attente et les annule.',
-          'Sans connaître l’adresse, passez par « Réglages avancés » : « Créer un lien d’invitation ».',
+          'Sans connaître l’adresse, passez par « Réglages avancés », onglet « Invitations » : « Créer un lien d’invitation ».',
           'Pour inviter une équipe, « Choisir un fichier CSV », au même endroit, prend une colonne de 50 adresses au plus, avec un droit pour toutes. Vous voyez les lignes écartées avant d’inviter, puis la réponse de chaque adresse.',
         ] },
         { title: 'Donner l’adresse du tableau', lines: [
           '« Copier le lien » donne un seul lien, valable pour tout le monde. « Accès par le lien » dit qui peut entrer avec un compte : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.',
           'La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager » et dans « Activité », où vous l’acceptez ou la refusez. Dans « Partager », touchez la ligne qui compte les personnes ayant accès pour voir les demandes et changer le droit de chacun.',
           'Revenir à « Restreint » ferme l’entrée sans retirer les personnes déjà entrées. Pour retirer quelqu’un et l’empêcher de revenir, choisissez « Retirer et repasser à Restreint ».',
-          'Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés ».',
+          'Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés », onglet « Lien visiteur ».',
         ] },
         { title: 'Les droits', lines: [
           'Le propriétaire modifie, anime et gère les accès.',
@@ -544,7 +544,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Changer un accès', lines: [
           'La liste à côté d’un nom change son droit. La corbeille retire son accès ; ses objets restent sur le tableau.',
-          '« Transférer la propriété », dans « Réglages avancés », confie le tableau à une autre personne. Vous en devenez éditeur.',
+          '« Transférer la propriété », dans « Réglages avancés », onglet « Tableau », confie le tableau à une autre personne. Vous en devenez éditeur.',
         ] },
       ],
       who: 'Seul le propriétaire donne ou retire un accès.',

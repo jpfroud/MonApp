@@ -148,6 +148,7 @@ import { paintTextCaret } from './text-caret-layer';
 import { attachmentPoints, connectedCell } from './connector-cells';
 import { connectorSidePoints, edgePlace, sideMiddle, type ConnectionSide } from './connector-route';
 import { selectionCornerPlace } from './selection-corner';
+import { scaledAreaContent, scaledAreaMembers } from './area-scale';
 import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawRestingLock, drawSpacing, groupOutlinePadding, hasConnectionPoints,
   drawLineEnds, hoveredLineColor, lineEndRadius, rotationCornerAt, rotationCursor } from './selection-marks';
 import { canTurn, roundedAngle, snappedAngle, turnedSelection } from './turn-selection';
@@ -7989,9 +7990,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!single && selectedIds.length === 1 && objectsById.current.get(selectedIds[0])?.type !== 'pen') return;
     const visible = selectedIds.flatMap(id => objectsById.current.get(id) ?? []);
     // Dans un groupe, une branche repliée de carte mentale suit ce qui se voit.
-    const selected = layoutObjects ? [...visible, ...hiddenMembersOfSelectedGroups(layoutObjects, previousObjects.current, selectedIds)] : visible;
-    if (visible.length < selectedIds.length || selected.length > MAX_INTERACTION_CHANGES
-      || selected.some(object => object.type === 'frame' || !canMove(object) || gridAreaParent(object) || linkedCopyIds?.has(object.id))) return;
+    let selected = layoutObjects ? [...visible, ...hiddenMembersOfSelectedGroups(layoutObjects, previousObjects.current, selectedIds)] : visible;
+    const holdsArea = visible.some(object => object.type === 'frame');
+    if (holdsArea) {
+      if (!current.current.scaleBatches || !areaGesturesActive() || single) return;
+      selected = scaledAreaContent(layoutObjects ?? previousObjects.current, selected.map(({ id }) => id)) ?? [];
+    }
+    if (visible.length < selectedIds.length || !selected.length || selected.length > MAX_INTERACTION_CHANGES
+      || selected.some(object => !canMove(object) || gridAreaParent(object) || linkedCopyIds?.has(object.id))) return;
     const objects = selected.filter(object => !(object.fromId && object.toId));
     const box = selectionFrame(visible);
     if (!box || !objects.length) return;
@@ -9104,7 +9110,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const { x, y, w, h } = resizeTarget.object;
       const note = target && { ...target, geometry: { x, y, w, h } };
       interaction.current = { kind: 'resize', ...resizeTarget, start, end: resizeTarget.grip, spacing, note,
-        areas: resizeTarget.object.type === 'frame' && !isGridArea(resizeTarget.object) && areaGesturesActive() ? currentAreas() : undefined };
+        areas: !resizeTarget.selection && resizeTarget.object.type === 'frame' && !isGridArea(resizeTarget.object) && areaGesturesActive() ? currentAreas() : undefined };
       canvas.style.cursor = resizeTargetCursor(resizeTarget);
       return;
     }
@@ -10215,7 +10221,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Objets de toutes sortes : chacun garde sa propre opération, acceptées ou refusées ensemble si `whole`. Ce qui dépasse de sa zone la quitte, un groupe tout entier. */
   function scaleSeparately(places: ReturnType<typeof scaledSelection> | ReturnType<typeof turnedSelection>, whole = false) {
     const areas = areaGesturesActive() ? currentAreas() : undefined;
-    const drop = areas && placedBoardMembers(areas, places);
+    // Une zone et son contenu forment une seule écriture : l’un sans l’autre déferait le rangement.
+    const holdsArea = areas && [...places.keys()].some(id => areas.objects.get(id)?.type === 'frame');
+    const drop = areas && (holdsArea ? scaledAreaMembers(areas, places) : placedBoardMembers(areas, places));
     const parents = drop?.parents ?? new Map<string, string | null>();
     const operations = [...new Set([...places.keys(), ...parents.keys()])].map((id): BoardOperation => {
       const patch = places.get(id) ?? {};
@@ -10223,7 +10231,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return { id: crypto.randomUUID(), kind: 'update', objectId: id, ...(parentId === undefined ? { patch }
         : { patch: { ...patch, frameParentId: parentId }, expectedFrameLayout: frameLayoutGuard(areas!.objects.get(id)!) }) };
     });
-    if (whole && operations.length > 1) current.current.onOperations?.(operations);
+    if ((whole || holdsArea) && operations.length > 1) current.current.onOperations?.(operations);
     else sendSeparately(operations);
     if (drop?.crowded) current.current.onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
     current.current.onMoveFinished?.();
