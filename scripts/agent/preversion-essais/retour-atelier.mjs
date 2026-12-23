@@ -1,6 +1,7 @@
 // Retour à l'ancienne version avec un vote ou un mode privé, puis remise à niveau.
 //   node scripts/agent/preversion-essais/retour-atelier.mjs <ancienne image> <nouvelle image> <dossier des captures> <cas>
 // Cas : vote (reste ouvert), vote-clos et prive (terminés sous l'ancienne version), termine (tout est terminé avant le retour).
+// « prive » et « termine » portent aussi un texte, une forme et un dessin privés, arrivés après e45dd7c.
 import { randomUUID } from 'node:crypto';
 import { bench, expectSame, note, pixel, sticky } from './banc.mjs';
 
@@ -32,6 +33,10 @@ await bench({ first: newer, out, names: ['Camille Martin', 'Noa Petit'], objects
     roundId = (await get(owner, '/private-workshop')).round.id;
     note('note privée', (await post(member, '/private-workshop', { action: 'save-note', roundId, noteId: randomUUID(), text: 'Idée privée de Noa', x: 120, y: 80,
       style: { w: 150, h: 90, color: '#ffd1dc', round: false } })).status);
+    for (const [index, [text, object]] of [['Titre privé', { type: 'text', w: 220, h: 60, fontSize: 32 }], ['Forme privée', { type: 'ellipse', w: 160, h: 120, fill: '#bfe3f2' }],
+      ['', { type: 'pen', w: 100, h: 50, strokeWidth: 6, color: '#c62828', points: [{ x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 0 }] }]].entries()) {
+      note(`${object.type} privé`, (await post(member, '/private-workshop', { action: 'save-note', roundId, noteId: randomUUID(), text, x: 320 + index * 40, y: -300 + index * 140, object })).status);
+    }
     if (mode === 'termine') note('mode privé terminé', (await post(owner, '/private-workshop', { action: 'close', roundId })).status);
   }
   await open(owner, `${mode}-1-nouvelle`);
@@ -49,7 +54,7 @@ await bench({ first: newer, out, names: ['Camille Martin', 'Noa Petit'], objects
   }
   if (mode === 'prive') {
     note('ancienne : mode privé terminé', (await post(owner, '/private-workshop', { action: 'close', roundId })).status);
-    note('ancienne : note publiée', brief((await read()).objects.filter(object => object.text?.includes('Idée privée'))));
+    note('ancienne : notes publiées', brief((await read()).objects.filter(object => !objects.some(({ id }) => id === object.id)).map(({ type, text, w, h, color }) => ({ type, text, w, h, color }))));
   }
   if (mode === 'vote-clos') note('ancienne : vote terminé', (await post(owner, '/activities', { action: 'close', id: vote })).status);
   const middle = await read();
