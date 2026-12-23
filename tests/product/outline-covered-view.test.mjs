@@ -39,6 +39,12 @@ test('une zone masquée cache tout son contenu et les liaisons qui y mènent, ri
   assert.deepEqual(ids(withoutCovered(board, hidden)), ['à cheval', 'ailleurs', 'tournée', 'trait']);
 });
 
+test('seule une liaison se cache avec ses bouts : un post-it qui nomme une étape masquée reste en vue', () => {
+  const scene = [area, inner, deep, { ...away, fromId: 'zone', toId: 'fond' }];
+  // Les lecteurs n’apprennent pas pour autant ce qu’il nomme.
+  assert.deepEqual(concealCovered(scene, [{ id: 'zone', generation: 0 }]).objects.slice(1), [away]);
+});
+
 test('révéler une zone laisse sa sous-zone masquée, et un seul cache s’affiche tant que les deux le sont', () => {
   const both = [{ id: 'zone', generation: 0 }, { id: 'sous-zone', generation: 0 }];
   assert.deepEqual(ids(coveredView(board, both).panels), ['zone']);

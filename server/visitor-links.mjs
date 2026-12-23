@@ -316,7 +316,7 @@ function projectionCapabilities(options) {
     options?.roundNotes === true, options?.freeTextStyle === true, options?.stickyTagsHistory === true, options?.stickyTags === true, options?.stickyStrokeHistory === true, options?.stickyStroke === true, options?.stickyStrokeWidthHistory === true, options?.stickyStrokeWidth === true, options?.stickyShapeHistory === true, options?.stickyShape === true, options?.edits === true];
 }
 
-const passingRefusals = new Set(['visitor_board_full', 'presentation_outline_step_hidden']);
+const passingRefusals = new Set(['visitor_board_full', 'presentation_outline_step_hidden', 'rate_limited']);
 
 function touchedProjectionObjects(rows, after, through) {
   let count = 0;
@@ -470,7 +470,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       savepoint.run();
       try { written = edits.revert(session, request, steps); }
       catch (error) {
-        // Un tableau plein peut se vider et une étape masquée se montrer : le geste reste dans la pile.
+        // Un tableau plein peut se vider, une étape masquée se montrer et une limite de fréquence passer : le geste reste dans la pile.
         if (!(error instanceof RequestError) || passingRefusals.has(error.code)) throw error;
         // Le geste ne peut plus être repris en entier : rien n’est écrit et la pile avance.
         rollbackSavepoint.run();
