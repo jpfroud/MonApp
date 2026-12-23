@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { missingRelease, publishedReleases, startRelease } from './previous-release.mjs';
 
 const previousServer = process.env.MONAPP_OBJECT_CONVERSION_PREVIOUS;
 const body = 'Réviser le parcours\nAccepter un retour';
@@ -644,4 +645,125 @@ test('an object under vote keeps its type until the vote ends', async t => {
   const ended = await vote({ action: 'close', id });
   assert.ok(ended.status < 300, JSON.stringify(ended.data));
   await appliedConversion(f, f.owner, intent(await f.scene(), note.object, null, { target: 'text' }));
+});
+
+const looksCapability = [['objectShapeParagraphs', '1'], ['objectConversionLooks', '1']];
+const byId = (scene, id) => scene.objects.find(object => object.id === id);
+
+test('a note or a paragraph takes any shape, leaves it again and history restores both exactly', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner, true, true, true, true, looksCapability);
+  assert.equal(owner.snapshot.objectConversionLooks, true);
+  const { object: note, generation } = await f.add(owner, { type: 'sticky', color: '#fce27d', tags: ['Prioritaire'] });
+  const confirmed = await applyRichFormat(f, owner, note, generation);
+  const cloud = { shape: 'ellipse', figure: 'cloud' };
+  const first = await appliedConversion(f, f.owner, intent(await f.scene(), note, confirmed, { target: 'rect', look: cloud, releases: ['tags'] }));
+  const shaped = byId(await f.scene(), note.id);
+  assert.deepEqual([shaped.type, shaped.shape, shaped.figure, shaped.fill, shaped.tags], ['rect', 'ellipse', 'cloud', '#fce27d', undefined]);
+
+  // Sans annoncer les formes, une page antérieure ne peut ni convertir ce nuage ni l’annuler à moitié.
+  const seen = await f.scene();
+  for (const changes of [{}, { target: 'text' }, { previousId: first.requestId }]) {
+    assert.equal((await f.convert(f.owner, intent(seen, shaped, confirmed, changes))).data.code, 'object_conversion_unavailable');
+  }
+  const undone = await appliedConversion(f, f.owner, intent(seen, shaped, confirmed, { look: null, previousId: first.requestId }));
+  assert.deepEqual(byId(await f.scene(), note.id), note);
+  await appliedConversion(f, f.owner, intent(await f.scene(), note, confirmed, { target: 'rect', look: null, previousId: undone.requestId, releases: ['tags'] }));
+  assert.deepEqual(byId(await f.scene(), note.id), shaped);
+
+  for (const target of ['sticky', 'text']) {
+    const left = await appliedConversion(f, f.owner, intent(await f.scene(), shaped, confirmed, { target, look: null }));
+    const written = byId(await f.scene(), note.id);
+    assert.deepEqual([written.type, written.shape, written.figure], [target, undefined, undefined]);
+    await appliedConversion(f, f.owner, intent(await f.scene(), written, confirmed, { target: 'rect', look: null, previousId: left.requestId }));
+    assert.deepEqual(byId(await f.scene(), note.id), shaped);
+  }
+
+  const { object: ellipse } = await f.add(owner, { type: 'ellipse', shape: 'diamond', rotation: 20, x: 300 });
+  for (const changes of [{ target: 'ellipse' }, { target: 'ellipse', look: null }, { target: 'rect', look: { shape: 'star' } }, { target: 'sticky', look: { shape: 'star' } },
+    { target: 'ellipse', look: { shape: 'nuage' } }, { target: 'ellipse', look: { shape: 'rectangle', figure: 'cloud' } }, { target: 'ellipse', look: { shape: 'star', fill: '#fff' } }]) {
+    assert.equal((await f.convert(f.owner, intent(await f.scene(), ellipse, null, changes))).status, 400, JSON.stringify(changes));
+  }
+  await appliedConversion(f, f.owner, intent(await f.scene(), ellipse, null, { target: 'ellipse', look: { shape: 'star' } }));
+  assert.deepEqual(byId(await f.scene(), ellipse.id), { ...ellipse, shape: 'star' });
+});
+
+for (const release of publishedReleases) {
+  test(`version ${release} shows the fallback of converted shapes and leaves them whole`, { skip: missingRelease(release) }, async t => {
+    const f = await fixture(t);
+    const owner = await f.open(f.owner);
+    const { object: note } = await f.add(owner, { type: 'sticky', linkUrl: undefined });
+    const { object: shape } = await f.add(owner, { type: 'ellipse', shape: 'ellipse', x: 300 });
+    const clouded = await appliedConversion(f, f.owner, intent(await f.scene(), note, null, { target: 'rect', look: { shape: 'ellipse', figure: 'cloud' } }));
+    const starred = await appliedConversion(f, f.owner, intent(await f.scene(), shape, null, { target: 'ellipse', look: { shape: 'star' } }));
+    const converted = await f.scene();
+    const undoNote = intent(converted, byId(converted, note.id), null, { look: null, previousId: clouded.requestId });
+    const undoShape = intent(converted, byId(converted, shape.id), null, { target: 'ellipse', look: null, previousId: starred.requestId });
+
+    await f.restart((dbPath, options) => startRelease(release, dbPath, options));
+    const seen = await f.scene();
+    assert.deepEqual(seen.objects.map(object => [object.type, object.shape]), [['rect', 'ellipse'], ['ellipse', 'star']]);
+    // Avec ou sans le champ qu'elle ne connaît pas, elle refuse plutôt que d'annuler à moitié.
+    for (const undo of [undoNote, undoShape]) for (const look of [null, undefined]) {
+      const refused = await f.convert(f.owner, { ...undo, currentObject: byId(seen, undo.currentObject.id), look });
+      assert.ok([400, 404, 409].includes(refused.status), JSON.stringify(refused.data));
+    }
+    assert.equal((await f.scene()).revision, converted.revision);
+
+    await f.restart();
+    assert.deepEqual((await f.scene()).objects, converted.objects);
+    await appliedConversion(f, f.owner, undoNote);
+    await appliedConversion(f, f.owner, undoShape);
+    assert.deepEqual((await f.scene()).objects, [note, shape]);
+  });
+}
+
+test('a connected object keeps its connector when it changes type', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner);
+  const { object: note } = await f.add(owner, { type: 'sticky' });
+  const { object: other } = await f.add(owner, { x: 400 });
+  const made = await f.send(owner, { id: randomUUID(), kind: 'create', object: { id: randomUUID(), type: 'connector', fromId: note.id, toId: other.id, x: 0, y: 0, w: 200, h: 40 } });
+  assert.equal(made.type, 'op', made.code);
+  await appliedConversion(f, f.owner, intent(await f.scene(), note, null, { target: 'rect', look: { shape: 'star' } }));
+  const line = byId(await f.scene(), made.op.object.id);
+  assert.deepEqual([line.fromId, line.toId], [note.id, other.id]);
+});
+
+test('several objects change type together, once, or not at all', async t => {
+  const f = await fixture(t);
+  const [owner, editor, older] = await Promise.all([f.open(f.owner, true, true, true, true, looksCapability),
+    f.open(f.editor, true, true, true, true, looksCapability), f.open(f.reader)]);
+  const { object: note } = await f.add(owner, { type: 'sticky' });
+  const { object: text } = await f.add(owner, { x: 240 });
+  const { object: square } = await f.add(owner, { type: 'rect', shape: 'rectangle', rotation: 15, x: 480 });
+  const look = { shape: 'diamond' };
+  const send = (actor, items) => f.call(actor, f.path + '/object-conversion', 'POST', { items });
+  const before = await f.scene();
+  const items = [note, text, square].map(object => intent(before, object, null, { target: 'rect', look }));
+  const stale = [items[0], { ...items[1], currentObject: { ...text, x: 0 } }];
+  assert.equal((await send(f.owner, stale)).data.code, 'object_conversion_changed');
+  assert.deepEqual(await f.scene().then(({ objects, revision }) => [objects, revision]), [before.objects, before.revision]);
+  assert.equal((await send(f.reader, items)).status, 403);
+  assert.equal((await send(f.outsider, items)).status, 404);
+  const { look: omitted, ...plain } = items[1];
+  assert.deepEqual(omitted, look);
+  for (const invalid of [[], [items[0], items[0]], [items[0], { ...items[1], requestId: items[0].requestId }], [items[0], plain], [items[0], { ...items[1], draftScope: randomUUID() }]]) {
+    assert.equal((await send(f.owner, invalid)).status, 400);
+  }
+
+  const done = await send(f.owner, items);
+  assert.equal(done.status, 201, JSON.stringify(done.data));
+  assert.deepEqual(done.data.receipts.map(({ objectId, revision }) => [objectId, revision]), [note, text, square].map(({ id }, index) => [id, before.revision + index + 1]));
+  for (const { requestId } of items) assert.equal((await editor.live.next(message => message.op?.id === requestId)).type, 'op');
+  const snapshot = await older.live.next(message => message.type === 'snapshot' && message.revision === before.revision + 3);
+  assert.deepEqual(snapshot.objects.map(({ type, shape }) => [type, shape]), Array(3).fill(['rect', 'diamond']));
+  const repeated = await send(f.owner, items);
+  assert.deepEqual([repeated.status, repeated.data], [200, done.data]);
+
+  const after = await f.scene();
+  const undo = await send(f.owner, after.objects.map((object, index) => intent(after, object, null, {
+    target: before.objects[index].type, look: null, previousId: items[index].requestId })));
+  assert.equal(undo.status, 201, JSON.stringify(undo.data));
+  assert.deepEqual((await f.scene()).objects, before.objects);
 });

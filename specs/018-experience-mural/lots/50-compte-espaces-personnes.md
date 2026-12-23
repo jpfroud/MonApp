@@ -26,7 +26,7 @@ Hors périmètre : modèles, connecteurs GitHub et Slack, double authentificatio
 - **Relectures de sécurité** : trois lectures indépendantes par un agent. Un défaut bloquant corrigé : la date d’une personne trahissait l’auteur d’une publication anonyme. Aussi corrigés : plafond contourné par la copie, la restauration et la transmission ; accès général non relu avant un retrait. Contre-relecture : plus rien de bloquant. Risques restants : TM-074. Une relecture humaine reste à faire.
 
 - **Retour** : essayé vers `63cd2828` et `e45dd7c`, par leur code pris dans Git et non par leurs images Docker. Démarrage classique accepté, mode roulant refusé une fois le contrat installé, rien de perdu au retour.
-- **Relecture de sécurité du contrat** : deux lectures par un agent, aucun défaut bloquant. Corrigés : retour d’une personne retirée ou d’un invité par l’entrée libre, places réservées, journal vidé par des bascules, fermeture empêchée par une attaque. Risques non acceptés : TM-075.
+- **Relecture de sécurité du contrat** : deux lectures par un agent, aucun défaut bloquant. Corrigés : retour d’une personne retirée ou d’un invité par l’entrée libre, places réservées, journal vidé par des bascules, fermeture empêchée par une attaque. Risques non acceptés : TM-076.
 
 **Décisions prises en autonomie.**
 

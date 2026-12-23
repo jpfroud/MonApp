@@ -65,7 +65,7 @@ test('la vue Colonnes ajoute un état quand aucun choix n’existe', () => {
 test('des textes déposés prennent les lignes vides puis en ajoutent, ou rien', () => {
   const table = fill(start('skip'), [['Un'], ['']]);
   assert.deepEqual(rowsOf(apply(table, addTextRows(table, rowsOf(table), ['A', 'B', 'C']))).flat(), ['Nom', 'Un', 'A', 'B', 'C']);
-  assert.match(addTextRows(table, rowsOf(table), Array.from({ length: 23 }, () => 'x')), /plus que 22 lignes/u);
+  assert.match(addTextRows(table, rowsOf(table), Array.from({ length: 99 }, () => 'x')), /plus que 98 lignes/u);
   const note = (id, x, y) => ({ id, x, y, w: 100, h: 100 });
   assert.deepEqual(readingOrder([note('d', 0, 130), note('b', 120, 0), note('a', 0, 20), note('e', 130, 110)]).map(({ id }) => id), ['a', 'b', 'd', 'e']);
 });

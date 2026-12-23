@@ -120,7 +120,7 @@ import { visitorNoteOperation } from './visitor-note-operations.mjs';
 import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
 import { workshopAction } from './workshop.mjs';
 import { hiddenToolsInput, workshopShapeBatchInput, workshopShapeCopyInput, workshopToolsInput, workshopToolsProjection } from './workshop-tools.mjs';
-import { objectConversionInput } from './board-object-conversion.mjs';
+import { objectConversionBatchInput, objectConversionInput } from './board-object-conversion.mjs';
 
 const defaultStaticDir = fileURLToPath(new URL('../dist/', import.meta.url));
 const bodyLimit = 32 * 1024;
@@ -263,6 +263,12 @@ function nativeArchiveShapeLabels(request, richArchive) {
   }
   return true;
 }
+
+/** Une page d’avant refuserait un format surligné : seule celle qui l’annonce le reçoit. */
+const readsHighlights = request => {
+  const support = request.headersDistinct['x-monapp-text-highlights'];
+  return support?.length === 1 && support[0] === '1';
+};
 
 function nativeArchiveCellFormats(request, richArchive) {
   const support = request.headersDistinct['x-monapp-native-archive-cell-formats'];
@@ -1816,10 +1822,17 @@ export function createMonAppServer({
         return json(response, 200, { receipt });
       }
       case 'object-conversion': {
-        if (!itemId || method !== 'POST' || url.search) break;
+        if (method !== 'POST' || url.search) break;
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
           throw new RequestError(403, 'object_conversion_account_changed', 'Rouvrez le tableau avec le compte actif.');
+        }
+        if (!itemId) {
+          const inputs = objectConversionBatchInput(await readJson(request, false, 1024 * 1024));
+          requirePrincipalSession(request, principal);
+          const results = store.convertBoardObjects(boardId, user.id, inputs, principal);
+          live.publishObjectConversions(boardId, results.filter(({ commit }) => commit));
+          return json(response, results.some(({ commit }) => commit) ? 201 : 200, { receipts: results.map(({ receipt }) => receipt) });
         }
         const objectId = identifier(segment(itemId));
         const input = objectConversionInput(await readJson(request, false, 96 * 1024));
@@ -1900,7 +1913,8 @@ export function createMonAppServer({
           throw new RequestError(403, 'native_archive_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: version >= 2 });
-        return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats }));
+        return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats,
+          highlights: readsHighlights(request) }));
       }
       case 'object-lock': {
         const placementV3 = itemId && url.search === '?v3=1';
@@ -2032,7 +2046,10 @@ export function createMonAppServer({
           }
           const principal = { kind: 'member', accountId: user.id, sessionHash: hash, accountPins: [user.id] };
           requirePrincipalSession(request, principal);
-          const projection = store.syncedCopies.read(boardId, user.id, undefined, true, '9', principal, true);
+          // La page prouve ce qu’elle affiche par l’empreinte de sa lecture ; une page d’avant l’a reçue sans surlignage.
+          const seen = highlights => store.syncedCopies.read(boardId, user.id, undefined, true, '9', principal, true, highlights);
+          const current = seen(true);
+          const projection = current.etag === input.witness ? current : seen(false);
           const href = resolveSyncedCellLink(projection, identifier(segment(itemId)), input);
           response.writeHead(303, { Location: href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
           return response.end();
@@ -2084,9 +2101,9 @@ export function createMonAppServer({
           if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(frames[0]))) throw invalid('Format d’aperçu de zone invalide.');
           if (richText && (!formats || richText.length !== 1 || richText[0] !== '1')) throw invalid('Format de texte de copie liée invalide.');
           const { etag, copies, materials, ssoLease, textFormatsOmitted } = store.syncedCopies.read(boardId, user.id,
-            validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText));
+            validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText), readsHighlights(request));
           setSyncedCopyLease(response, ssoLease);
-          response.setHeader('Vary', formats ? 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats' : 'X-MonApp-Projection');
+          response.setHeader('Vary', formats ? 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats, X-MonApp-Text-Highlights' : 'X-MonApp-Projection');
           if (richText) response.setHeader('X-MonApp-Synced-Text-Formats', '1');
           if (etag) response.setHeader('ETag', etag);
           if (copies) return json(response, 200, { copies, ...(materials && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }) });
@@ -2632,7 +2649,7 @@ export function createMonAppServer({
           if (textFormats) requirePrincipalSession(request, principal);
           heavyReadRate(user.id);
           return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal,
-            { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks) }));
+            { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks), highlights: readsHighlights(request) }));
         }
         if (itemId && method === 'PATCH' && !url.search) {
           requireVersionAccount(request, user.id);
@@ -2970,7 +2987,8 @@ export function createMonAppServer({
             throw invalid('La version des formats du PowerPoint modifiable est invalide.');
           }
           requirePrincipalSession(request, principal);
-          return json(response, 200, store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats) }));
+          return json(response, 200, store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats),
+            includeHighlights: readsHighlights(request) }));
         }
         if (!itemId && method === 'GET') return json(response, 200, { sequence: store.presentationSequences.read(boardId, user.id, principal) });
         if (!itemId && method === 'PATCH') {

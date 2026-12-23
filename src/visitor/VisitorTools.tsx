@@ -1,3 +1,4 @@
+import type { Landing } from '../use-unaimed-landing';
 import { Camera, Hand, Image as ImageIcon, MousePointer2, Network, Palette, PencilLine, Shapes, Smile, StickyNote, Table2, Type, Upload } from 'lucide-react';
 import { useState, type ReactNode, type RefObject } from 'react';
 import BoardToolbar, { type BoardTool } from '../board-shell/BoardToolbar';
@@ -22,8 +23,8 @@ import type { VisitorEditing } from './use-visitor-edits';
 export type VisitorPanel = 'sticky' | 'text' | 'shapes' | 'icons' | 'images' | 'tables' | 'import' | 'more';
 
 /** Barre d’outils et panneaux des membres, sans l’animation, les composants réservés aux membres ni les imports qu’ils ouvrent. */
-export default function VisitorTools({ module, editing, enabled, tool, connector, panel, compact, objects, surface, placement, bar, host, connectionPoints,
-  chooseTool, toggle, show, close, dismiss, arm, last, remember, stickySize, report, create, pickImage, dropImages, center, view }: {
+export default function VisitorTools({ module, editing, enabled, tool, connector, panel, compact, focused, objects, surface, placement, bar, host, connectionPoints,
+  chooseTool, toggle, show, close, dismiss, arm, last, remember, stickySize, report, create, pickImage, dropImages, center, landing, view }: {
   module: typeof import('../Canvas');
   editing: VisitorEditing;
   /** Faux pendant une coupure ou un tour privé : les outils restent en place, sans agir. */
@@ -32,6 +33,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   connector: ConnectorChoice;
   panel: VisitorPanel | null;
   compact: boolean;
+  focused: boolean;
   objects: BoardObject[];
   surface: HTMLElement | null;
   placement: RefObject<CanvasPlacementSurface | null>;
@@ -54,6 +56,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   pickImage: (camera?: boolean) => void;
   dropImages: (files: readonly File[]) => void;
   center: () => Point;
+  landing: Landing;
   view: () => PhoneView | undefined;
 }) {
   const [hidden, setHidden] = useState<string[]>([]);
@@ -71,7 +74,9 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   ];
   const stickyChoice = () => last.sticky ?? { color: defaultStickyColor, ...(stickySize() ?? defaultStickyDimensions) };
   const addMindMap = (point: Point) => {
-    if (!create(createMindMapRoot(crypto.randomUUID(), point), 'type')) return false;
+    const { made, show } = landing.land(point, at => createMindMapRoot(crypto.randomUUID(), at), node => [node]);
+    if (!create(made, 'type')) return false;
+    show();
     dismiss();
     return true;
   };
@@ -129,7 +134,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
       kind === 'table' ? undefined : canvasSize(editing.canvasBounds));
     if (kind === 'table') return placement.current?.place({ ...size, refusal: 'Déposez le tableau à l’intérieur du canevas.',
       create: origin => finish({ ...module.createPanelObject('table', origin), ...size }, 'type') }, position, commit);
-    return placement.current?.place({ ...size, contained: true, refusal: 'Déposez toute la zone à l’intérieur du canevas.',
+    return placement.current?.place({ ...size, contained: true, gathers: true, refusal: 'Déposez toute la zone à l’intérieur du canevas.',
       create: origin => finish({ ...module.createCanvasObjectAt(origin, 'frame'), ...size }, 'type') }, position, commit);
   };
 
@@ -164,7 +169,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   ];
 
   return <div className="board-tools">
-    <BoardToolbar ref={bar} surface={surface} horizontal={compact} navigation={navigation} tools={creation}
+    <BoardToolbar ref={bar} surface={surface} horizontal={compact} focused={focused} navigation={navigation} tools={creation}
       more={{ expanded: panel === 'more', toggle: (trigger, keyboard) => toggle('more', trigger, keyboard), onOverflow: setHidden }}/>
     <div className="tool-panel-host" ref={host}>
       {photoMenu && compact && <PhotoMenu anchor={photoMenu} pick={pickImage} close={restoreFocus => {

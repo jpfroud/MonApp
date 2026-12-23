@@ -6,9 +6,10 @@ import { stickyBatchLimits, stickyBatchPlacement, stickyCellBatchPlacement } fro
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { styledNote, styledParagraph, styledPiece, type StyledPiece, type StyledSupport, type StyledText } from './styled-paste.ts';
 import { stickyCellLayoutFromRows, stickyCellLimits, type StickyCellIssue, type StickyCellLayout } from './sticky-cell-batch.ts';
-import { readDelimitedRows, serializeTableText, tableColumnLimit, tableRowLimit } from './table.ts';
+import { readDelimitedRows, serializeTableText } from './table.ts';
+import { tableCapacity } from './table-capacity.ts';
 import { frameContentTop } from '../server/frame-appearance.mjs';
-import { tableTextLimit } from '../server/table-text.mjs';
+import { objectTextLimit } from './text-edit-merge.ts';
 
 type Frame = Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
 type ExternalPasteTable = { kind: 'table'; text: string; rows: number; columns: number;
@@ -89,7 +90,7 @@ export function readSpreadsheetPaste(raw: string, html: string) {
     text = rows[0][0];
   }
   if (!text.trim()) return;
-  if (text.length > tableTextLimit) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
+  if (text.length > objectTextLimit) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
   return { kind: 'cell', text } as const;
 }
 
@@ -110,8 +111,8 @@ function tableText(rows: string[][]) {
 }
 
 function prepareTable(rows: string[][], columns: number): ExternalPasteTable | ExternalPasteRefusal {
-  if (columns > tableColumnLimit || rows.length > tableRowLimit) {
-    return { kind: 'table', reason: `${tableRowLimit} lignes et ${tableColumnLimit} colonnes au plus` };
+  if (columns > tableCapacity.columns || rows.length > tableCapacity.rows) {
+    return { kind: 'table', reason: `${tableCapacity.rows} lignes et ${tableCapacity.columns} colonnes au plus` };
   }
   const rectangular = rows.map(row => [...row, ...Array<string>(columns - row.length).fill('')]);
   const text = tableText(rectangular);
@@ -170,7 +171,7 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
     offer(lines.length > stickyBatchLimits.notes ? { kind: 'row-notes', reason: refusals.notes }
       : longest > stickyBatchLimits.noteLength ? { kind: 'row-notes', reason: refusals.noteLength } : { kind: 'row-notes', texts: notes?.map(note => note.text) ?? lines, ...(notes && { styles: notes }) });
     offer(lines.length > stickyBatchLimits.notes ? { kind: 'paragraphs', reason: `${count(stickyBatchLimits.notes)} paragraphes au plus` }
-      : Math.max(longest, ...(paragraphs ?? []).map(paragraph => paragraph.text.length)) > tableTextLimit ? { kind: 'paragraphs', reason: `${count(tableTextLimit)} caractères au plus par paragraphe` }
+      : Math.max(longest, ...(paragraphs ?? []).map(paragraph => paragraph.text.length)) > objectTextLimit ? { kind: 'paragraphs', reason: `${count(objectTextLimit)} caractères au plus par paragraphe` }
         : { kind: 'paragraphs', texts: paragraphs?.map(paragraph => paragraph.text) ?? lines, ...(paragraphs && { styles: paragraphs }) });
   } else {
     const reason = rows ? 'Aucune cellule remplie' : refusals.quotes;
@@ -179,7 +180,7 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
   // Le retour à la ligne qui termine une copie n’ajoute pas de ligne vide au bloc.
   const whole = styled && styledPiece(styled.lines, support);
   const block = whole?.text ?? text.replace(/[\r\n\u2028\u2029]+$/u, '');
-  offer(block.length > tableTextLimit ? { kind: 'block', reason: `${count(tableTextLimit)} caractères au plus` } : { kind: 'block', text: block, ...(whole && { styles: [whole] }) });
+  offer(block.length > objectTextLimit ? { kind: 'block', reason: `${count(objectTextLimit)} caractères au plus` } : { kind: 'block', text: block, ...(whole && { styles: [whole] }) });
   if (!modes.length) throw new Error('Le contenu ne tient dans aucun format de collage. Choisissez une plage plus petite.');
   const sample = text.trim().split(lineBreak).map(line => line.trim().replace(/\s+/gu, ' ')).filter(Boolean).join(' · ');
   const letters = Array.from(sample);

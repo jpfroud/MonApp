@@ -52,6 +52,7 @@ import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotat
 import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
+import { inside, unaimedPlace } from './unaimed-place';
 import { createCanvasImages } from './canvas-images';
 import type { PageIcon } from './icon-library/pdf-icons';
 import { drawPlacedEmoji, placedEmoji } from './emoji/placed-emojis';
@@ -136,6 +137,7 @@ import { drawTypingMark } from './typing/draw-typing-mark';
 import { writtenObject, type TypingPreview } from './typing/typing-previews';
 import type { VisitorBasicShapeType, VisitorConnectorAnchor, VisitorConnectorStyleTarget } from './visitor-board-api';
 import { sameConnectorStyleTarget, visitorConnectorColor, visitorConnectorObject } from './visitor-connector';
+import { isHighlightShortcut, toggledHighlight } from './text-highlight';
 import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
 import { paintTextCaret } from './text-caret-layer';
 import { connectorSidePoints, sideMiddle, type ConnectionSide } from './connector-route';
@@ -4321,9 +4323,29 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (camera) setCamera(camera, animate ? 'command' : undefined);
   }
 
-  /** Un objet posé dans une vue très éloignée se rapproche jusqu’à être lisible. */
-  function approachPlaced(target: FrameBounds) {
-    if (viewport.current.zoom >= farZoom) return;
+  /** Partie du tableau que l’on voit, sans ce que les panneaux couvrent. */
+  function shownArea() {
+    const { x, y, width, height } = freeArea();
+    const { zoom } = viewport.current;
+    return { ...toWorld({ x: x + 8, y: y + 8 }, viewport.current), w: (width - 16) / zoom, h: (height - 16) / zoom };
+  }
+
+  /** Coin d’un objet ajouté sans viser : à côté de ce qui est là, dans la vue si possible. */
+  function beside(corner: Vector, { w, h }: { w: number; h: number }, spacing: number, limit?: FrameBounds, { zones, gathers }: { zones?: boolean; gathers?: boolean } = {}) {
+    const { arriving } = current.current;
+    const place = unaimedPlace(arriving ? [...orderedObjects.current, ...arriving()] : orderedObjects.current, { ...corner, w, h }, { view: shownArea(), limit, spacing, zones, gathers, covers: current.current.worldObjects });
+    return place.x === corner.x && place.y === corner.y ? corner : place;
+  }
+
+  /**
+   * Un objet posé dans une vue très éloignée se rapproche jusqu’à être lisible. Sans place libre dans la vue, un objet posé sans viser
+   * (`elsewhere`) se trouve plus loin : la vue y va.
+   */
+  function approachPlaced(target: FrameBounds, elsewhere = false) {
+    if (viewport.current.zoom >= farZoom) {
+      if (elsewhere && !current.current.viewLocked && !inside(shownArea(), target)) centerObject(target);
+      return;
+    }
     const camera = centeredView(target, readableZoom);
     if (camera && camera.zoom > viewport.current.zoom) setCamera(camera, 'command');
   }
@@ -6080,7 +6102,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     createStickyOnCanvas({ x: note.x + note.w / 2, y: note.y + note.h / 2 }, note);
   }
 
-  /** Des clics répétés dans un panneau empilent les objets en cascade au lieu de les superposer. */
+  /** Des notes ajoutées à la même cellule s’y décalent en cascade au lieu de se superposer. */
   function cascade(corner: Vector, step: number) {
     const taken = orderedObjects.current;
     let next = corner;
@@ -6096,15 +6118,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return;
     }
     // La vue revient peut-être encore de la note précédente : la suivante se pose au centre de la vue d’arrivée.
-    const before = cameraTarget('command');
+    let before = cameraTarget('command');
     if (cameraMotion.current) setCamera(before);
+    const seen = shownArea();
     // Un téléphone n’ouvre son clavier que si le champ prend le curseur pendant le geste.
     flushSync(() => placePaletteSticky(choice, undefined, true, true));
     const note = (editing.current as Edit | null)?.object;
+    // Plus de place dans la vue : après la saisie, on reste près de la note au lieu de revenir là où elle ne se voit pas.
+    if (note && !inside(seen, note)) before = cameraTarget('command');
     if (note?.type === 'sticky') approach(note, before, { ...dimensions.current, top: freeArea().y });
   }
 
-  function placeFromPanel({ w, h, contained, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
+  function placeFromPanel({ w, h, contained, gathers, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
     const { canEdit, prototypeLink, notePlacement, stickySketchMode, navigationFrame, canvasBounds, snapToGrid,
       onInteractionError } = current.current;
@@ -6117,9 +6142,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
     const origin = { x: point.x - w / 2, y: point.y - h / 2 };
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
-    const corner = position ? aligned : cascade(aligned, spacing || 24);
     const limit = navigationFrame ?? (contained ? canvasBounds : activeBoardBounds());
-    if (limit && (!canvasBoundsContainPoint(limit, point) || !canvasBoundsContainTarget(limit, { ...corner, w, h }))) {
+    const corner = position ? aligned : beside(aligned, { w, h }, spacing, limit, { zones: contained, gathers });
+    if (limit && (position && !canvasBoundsContainPoint(limit, point) || !canvasBoundsContainTarget(limit, { ...corner, w, h }))) {
       if (commit) onInteractionError?.(refusal);
       return;
     }
@@ -6132,7 +6157,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     initialViewEstablished.current = true;
     if (create(corner)) {
       manualNavigation();
-      approachPlaced({ ...corner, w, h });
+      approachPlaced({ ...corner, w, h }, corner !== aligned);
     } else initialViewEstablished.current = viewed;
   }
 
@@ -6150,9 +6175,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const origin = { x: point.x - size.w / 2, y: point.y - size.h / 2 };
     const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
-    const corner = position ? aligned : cascade(aligned, spacing || 24);
     const limit = navigationFrame ?? activeBoardBounds();
-    if (limit && (!canvasBoundsContainPoint(limit, point) || !canvasBoundsContainPoint(limit, corner))) {
+    const corner = position ? aligned : beside(aligned, size, spacing, limit);
+    if (limit && (position && !canvasBoundsContainPoint(limit, point) || !canvasBoundsContainPoint(limit, corner))) {
       if (commit) onInteractionError?.('Déposez le texte à l’intérieur du canevas.');
       return;
     }
@@ -6162,7 +6187,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       // Comme les autres panneaux, celui du texte ne revient pas après la saisie.
       if (onPlaceText(corner, choice)) {
         onToolPanelClose?.();
-        approachPlaced({ ...corner, w: size.w, h: size.h });
+        approachPlaced({ ...corner, w: size.w, h: size.h }, corner !== aligned);
       }
       return;
     }
@@ -6209,8 +6234,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const area = gridAreaAt(point);
     const limit = navigationFrame ?? activeBoardBounds();
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
-    const corner = position || area ? aligned : cascade(aligned, spacing || 24);
-    if (limit && (!canvasBoundsContainPoint(limit, point) || !area && !canvasBoundsContainTarget(limit, { ...corner, ...choice }))) {
+    const corner = position || area ? aligned : beside(aligned, choice, spacing, limit);
+    if (limit && ((position || area) && !canvasBoundsContainPoint(limit, point) || !area && !canvasBoundsContainTarget(limit, { ...corner, ...choice }))) {
       if (commit) onInteractionError?.('Déposez le post-it à l’intérieur du canevas.');
       return;
     }
@@ -6222,7 +6247,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (area) canvas.focus({ preventScroll: true });
         else if (tool !== 'select') onToolChange('select');
         onToolPanelClose?.();
-        approachPlaced({ ...corner, w: choice.w, h: choice.h });
+        approachPlaced({ ...corner, w: choice.w, h: choice.h }, corner !== aligned);
       }
       return;
     }
@@ -7261,14 +7286,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function pasteEditorText(event: ReactClipboardEvent<HTMLTextAreaElement>) {
     const active = editing.current;
     if (!active?.rich) return;
-    const { richTextLists, richTextLinks, authorizeTextClipboardCopy, onInteractionError, notePermissions } = current.current;
+    const { richTextLists, richTextLinks, richTextHighlights, authorizeTextClipboardCopy, onInteractionError, notePermissions } = current.current;
     const fragment = authorizeTextClipboardCopy && readRichTextFragment(event.clipboardData);
     const selection = textSelection(event.currentTarget);
     if (fragment) {
       event.preventDefault();
       if (richComposition.current || event.currentTarget.readOnly) return;
       const result = pasteBoardRichTextFragment(active.value, active.rich.format, selection, fragment.input,
-        { lists: Boolean(richTextLists), links: Boolean(richTextLinks) });
+        { lists: Boolean(richTextLists), links: Boolean(richTextLinks), highlights: Boolean(richTextHighlights) });
       if (result.ok) applyRichInputChange(result);
       else onInteractionError?.('Ce fragment Canevif ne peut pas être collé.');
       return;
@@ -7277,7 +7302,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!richComposition.current && !event.currentTarget.readOnly) {
       const plain = event.clipboardData.getData('text/plain');
       const styled = readStyledEditorPaste(plain, event.clipboardData.getData('text/html'), window.location.origin);
-      const support = { lists: Boolean(richTextLists), links: Boolean(richTextLinks) };
+      const support = { lists: Boolean(richTextLists), links: Boolean(richTextLinks), highlights: Boolean(richTextHighlights) };
       // Au milieu d’une ligne, une vraie liste n’est pas possible : ses puces s’écrivent alors dans le texte.
       for (const kept of styled ? [support, { ...support, lists: false }] : []) {
         const { text, format } = styledPiece(styled!.lines, kept);
@@ -7349,9 +7374,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         : 'La mise en forme de ce passage ne peut pas être copiée.');
       return;
     }
-    const style = textStyleClipboard.read();
-    if (!style) return;
-    const result = applyBoardRichTextSelectionStyle(active.value, active.rich.format, selection, style);
+    const copied = textStyleClipboard.read();
+    if (!copied) return;
+    const { highlight, ...style } = copied;
+    const result = applyBoardRichTextSelectionStyle(active.value, active.rich.format, selection,
+      current.current.richTextHighlights ? { ...style, highlight } : style);
     if (result.ok) updateRichEdit({ format: result.format, error: undefined });
     else onInteractionError?.('Cette mise en forme ne peut pas être appliquée à la sélection.');
   }
@@ -10376,7 +10403,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     refreshResizeCursor(canvas);
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, holdView: () => { initialViewEstablished.current = true; },
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, shownArea, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
     const active = editing.current;
@@ -10450,7 +10477,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const passage = edit?.rich?.selection ?? { start: 0, end: edit?.value.length ?? 0 };
   const textTarget = edit?.rich && richTextTarget({
     text: edit.value, format: edit.rich.format, selection: passage,
-    base: baseMarks, typing: edit.rich.typing, ink: textInk,
+    base: baseMarks, typing: edit.rich.typing, ink: textInk, highlights: props.richTextHighlights,
     // Un texte fermé à la réécriture accepte encore un style sur le passage choisi, pas sur une frappe à venir.
     disabled: Boolean(edit.rich.saving || edit.rich.composing || edit.rich.conflicted || richEditorBlocked || richTextReadOnly && passage.start === passage.end),
     change: format => updateRichEdit({ format, error: undefined }),
@@ -10892,6 +10919,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             if (mark && textTarget) {
               event.preventDefault();
               if (!textTarget.disabled) textTarget.apply({ [mark]: textTarget.value(mark) !== true });
+              return;
+            }
+            if (textTarget?.supports('highlight') && isHighlightShortcut(event)) {
+              event.preventDefault();
+              if (!textTarget.disabled && !event.repeat) textTarget.apply({ highlight: toggledHighlight(textTarget.value('highlight')) });
               return;
             }
             if (active?.rich && current.current.textStyleClipboard && !event.currentTarget.readOnly

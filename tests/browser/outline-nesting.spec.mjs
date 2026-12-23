@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test as base } from '@playwright/test';
-import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseOutlineAction, grantByApi, inBarMenu, openOutlineActions, outlineActionsTrigger, presentationOutlinePanel, registerByApi, showBoardOptionsGroup } from './support.mjs';
 import { connectBoard } from '../product/support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -354,9 +354,9 @@ test('presenting walks through the sub-steps, in the order of the plan', async (
   await page.keyboard.press('ArrowRight');
   await expect(steps.locator('option:checked')).toHaveText('Vote');
   // Les notes du présentateur appartiennent aux zones de premier niveau.
-  await expect(button(page, 'Notes du présentateur')).toHaveCount(0);
+  await inBarMenu(page, command => expect(command('Notes du présentateur')).toHaveCount(0));
   await button(page, 'Plan de présentation').click();
   await button(plan, 'Présenter Suite').click();
   await expect(steps.locator('option:checked')).toHaveText('Suite');
-  await expect(button(page, 'Notes du présentateur')).toBeVisible();
+  await inBarMenu(page, command => expect(command('Notes du présentateur')).toBeVisible());
 });

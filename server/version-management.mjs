@@ -4,7 +4,7 @@ import { RequestError } from './validation.mjs';
 const isOwner = role => role === 'owner';
 
 /** Renommer ou supprimer une version nommée. Une version automatique reste gérée par sa durée de conservation. */
-export function createVersionManagement(db, { requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, recordEvent, versionReplays }) {
+export function createVersionManagement(db, { requireBoard, requireOrganizationSso = () => {}, requireCurrentSession, transaction, recordEvent, versionReplays, forgetHighlights = () => {} }) {
   const find = db.prepare('SELECT id, name, revision, created_at, object_count FROM board_versions WHERE board_id = ? AND id = ?');
   const rename = db.prepare('UPDATE board_versions SET name = ? WHERE board_id = ? AND id = ?');
   const held = db.prepare(`SELECT ${boardUnderRetentionHold('?')} AS held`);
@@ -44,6 +44,7 @@ export function createVersionManagement(db, { requireBoard, requireOrganizationS
         versionReplays.revokeVersion(boardId, userId, versionId);
         forgetCopies.run(versionId);
         remove.run(boardId, versionId);
+        forgetHighlights(boardId);
         recordEvent(boardId, 'board.version.deleted', userId, { subjectId: versionId });
         return { removed: true };
       });

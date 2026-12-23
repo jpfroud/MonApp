@@ -1,4 +1,4 @@
-import { normalizeEditableLabelFormat } from './board-rich-text.mjs';
+import { normalizeEditableLabelFormat, seesFormat } from './board-rich-text.mjs';
 import { normalizeStickySketch } from './sticky-sketch.mjs';
 import { originalStickyLook, stickyLook, stickyLookStyles } from './sticky-look.mjs';
 import { atomicUpdateMessageLimit, identifier, invalid, operationInput, requireRecord, RequestError, signature } from './validation.mjs';
@@ -25,7 +25,7 @@ function lookInput(look) {
 function contentSide(input) {
   const { text, textFormat, stickySketch } = requireRecord(input);
   const label = operationInput({ id: 'texte', kind: 'update', objectId: 'texte', patch: { text }, expectedText: '' }).patch.text;
-  const format = normalizeEditableLabelFormat(textFormat, label, { lists: true, links: true });
+  const format = normalizeEditableLabelFormat(textFormat, label, { lists: true, links: true, highlights: true });
   let sketch = null;
   if (stickySketch !== null) {
     try { sketch = normalizeStickySketch(stickySketch); } catch (error) { throw invalid(error.message); }
@@ -84,7 +84,7 @@ export function stickyClearBatchInput(input, { allowEmpty = false, allowLook = t
     const chosen = look && Object.fromEntries(Object.entries(look).filter(([, value]) => value !== null));
     const original = { text, tags, linkUrl, ...chosen };
     const restored = operationInput({ id, kind, objectId, patch: original, expectedTags: [], expectedText: '' });
-    const format = normalizeEditableLabelFormat(textFormat, text, { lists: true, links: true });
+    const format = normalizeEditableLabelFormat(textFormat, text, { lists: true, links: true, highlights: true });
     // Le format, rond ou non, se vérifie sur l’objet lui-même : ici, l’une des deux tailles d’origine suffit.
     const looks = !look ? [undefined] : clear ? [originalStickyLook(look), originalStickyLook(look, 'ellipse')] : [look];
     const expected = clear ? empty : { text, tags, linkUrl };
@@ -110,7 +110,8 @@ export function stickyClearBatchInput(input, { allowEmpty = false, allowLook = t
 
 export function checkStickyClearContent(object, currentFormat, item, clear, patch) {
   if (item.before) {
-    if (signature({ text: object.text ?? '', textFormat: currentFormat, stickySketch: object.stickySketch ?? null }) !== signature(item.before)) {
+    const { textFormat, ...content } = item.before;
+    if (signature({ text: object.text ?? '', stickySketch: object.stickySketch ?? null }) !== signature(content) || !seesFormat(currentFormat, textFormat)) {
       throw stickyClearChanged();
     }
     return { expectedText: object.text ?? null };
@@ -118,7 +119,7 @@ export function checkStickyClearContent(object, currentFormat, item, clear, patc
   const expected = clear ? item : empty;
   if ((object.text ?? '') !== expected.text || (object.linkUrl ?? null) !== expected.linkUrl
     || signature(object.tags ?? []) !== signature(expected.tags)
-    || signature(currentFormat) !== signature(clear ? item.textFormat : null)) {
+    || !seesFormat(currentFormat, clear ? item.textFormat : null)) {
     throw stickyClearChanged();
   }
   if (item.look) {

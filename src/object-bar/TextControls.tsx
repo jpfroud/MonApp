@@ -8,6 +8,7 @@ import type { QueuedCommand } from '../command-queue';
 import { usePressAction } from '../use-press-action';
 import ColorControl from './ColorControl';
 import ColorPanel from './ColorPanel';
+import HighlightRow from './HighlightRow';
 import { BarAction, BarGroup, BarMenu, BarPanel, useObjectBar, useWhenReady } from './ObjectBar';
 import { TextEditingContext, type TextLink, type TextTarget } from './text-target';
 import '../board-rich-text-fonts.css';
@@ -78,7 +79,8 @@ function FormatPanel({ target, whole, inks, description }: { target: TextTarget;
   const toggleList = useWhenReady((kind: (typeof listKinds)[number]['kind']) => target.lists?.toggle(kind), { busy, disabled, toggles: whole, pressed: untouched });
   const family = target.value('family');
   const marks = decorations.filter(({ key }) => target.supports(key));
-  const changed = marks.some(({ key }) => target.value(key)) || Boolean(family) && family !== 'sans';
+  const changed = marks.some(({ key }) => target.value(key)) || Boolean(family) && family !== 'sans'
+    || target.supports('highlight') && Boolean(target.value('highlight'));
   return <BarPanel id="text-format" label="Format du texte" icon={<Type size={17} aria-hidden="true"/>} disabled={disabled} description={description}
     className={changed ? 'object-bar__button--set' : ''} panelClass="text-format" keepsObject>
     {target.supports('family') && <div className="text-format__fonts" role="group" aria-label="Police">
@@ -101,6 +103,7 @@ function FormatPanel({ target, whole, inks, description }: { target: TextTarget;
         aria-pressed={target.lists?.state(kind)} aria-disabled={disabled || undefined}
         {...pressToggle(() => toggleList(kind))}><Icon size={17} aria-hidden="true"/></button>)}
     </div>}
+    {target.supports('highlight') && <HighlightRow value={target.value('highlight')} disabled={disabled} choose={highlight => apply({ highlight })}/>}
     {inks && target.ink && target.supports('color') && <InkRow ink={target.ink} value={target.value('color')} disabled={disabled} choose={color => apply({ color })}/>}
     {inks && target.supports('color') && <MoreInks value={target.value('color')} disabled={disabled} choose={color => apply({ color })}/>}
   </BarPanel>;
