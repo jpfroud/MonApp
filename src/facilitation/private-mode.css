@@ -20,6 +20,14 @@
   touch-action: none;
   user-select: none;
 }
+.private-note:is([data-kind]) { border-radius: 2px; box-shadow: none; }
+.private-note[data-traced] { pointer-events: none; }
+.private-note[data-traced] .private-note__corner { pointer-events: auto; }
+.private-note__picture, .private-note__hit { position: absolute; pointer-events: none; }
+.private-note__hit { top: 0; left: 0; overflow: visible; }
+.private-note__hit path { fill: none; stroke: transparent; stroke-width: max(var(--stroke), calc(14px / var(--canvas-zoom, 1))); pointer-events: stroke; }
+.private-notes[data-inert] .private-note__hit path { pointer-events: none; }
+.private-note[data-kind] textarea { border-radius: 0; overflow-wrap: break-word; }
 .private-notes[data-inert] .private-note { pointer-events: none; }
 .private-note[data-round] { border-radius: 50%; }
 .private-note:active { cursor: grabbing; }
@@ -66,5 +74,8 @@
 
 .private-list { display: grid; max-height: min(320px, 42vh); gap: 8px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .private-list li { display: flex; align-items: start; gap: 2px; border: 1px solid; border-left-width: 6px; border-radius: 8px; }
+.private-list li > p { flex: 1; margin: 0; padding: 9px 8px; font-size: 14px; }
 .private-list textarea { min-width: 0; flex: 1; padding: 8px; border: 0; border-radius: 8px; resize: vertical; background: #fff; color: inherit; font: inherit; font-size: 14px; }
 @media (pointer: coarse) { .private-list textarea { font-size: 16px; } }
+/* Sur téléphone, la barre de dessin tient sur deux rangs. */
+@media (max-width: 560px) { .is-drawing .private-bar { top: 116px; } }

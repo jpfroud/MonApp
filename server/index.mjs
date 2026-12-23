@@ -3157,7 +3157,7 @@ export function createMonAppServer({
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (method === 'GET' && !itemId) return json(response, 200, store.privateWorkshop.read(boardId, user.id, principal));
         if (method === 'POST' && !itemId) {
-          const action = privateWorkshopAction(await readJson(request, false, 8 * 1024));
+          const action = privateWorkshopAction(await readJson(request, false, 32 * 1024));
           const change = () => {
             requirePrincipalSession(request, principal);
             const { state, commits, notify } = store.privateWorkshop.change(boardId, user.id, action, principal);

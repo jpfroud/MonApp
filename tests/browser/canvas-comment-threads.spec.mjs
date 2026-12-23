@@ -308,7 +308,7 @@ test('le mode privé retire les repères, ferme la carte ouverte et garde sa ré
     for (const view of [page, other]) await expect(pins(view)).toHaveCount(0);
 
     await button(page, 'Tout révéler').click();
-    await button(page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    await button(page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
     for (const view of [page, other]) {
       await expect(view.getByRole('region', { name: 'Mode privé en cours', exact: true })).toHaveCount(0);
       await expect(pins(view)).toHaveCount(2);
@@ -378,7 +378,7 @@ test('pendant le mode privé, un commentaire du volet ne dit pas où la personne
     await expect.poll(async () => (await comments()).at(-1)).toMatchObject({ text: 'Sur ce post-it', objectId: note.id });
 
     await button(page, 'Tout révéler').click();
-    await button(page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    await button(page.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
     await expect(rule).toHaveCount(0);
     await other.getByTestId('board-canvas').press('Escape');
     await expect(place('Au centre de la vue')).toBeVisible();
