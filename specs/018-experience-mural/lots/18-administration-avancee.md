@@ -477,6 +477,10 @@ Deux barrières indépendantes. Un invité ne devient jamais propriétaire d’u
 - Le contrôle de connexion obligatoire ne compte pas les invitations d’invité en attente.
 - Passage par l’image `43a657c5` avec des invités : lu dans le code, pas essayé. De même pour une conversion pendant une requête et pour une page ouverte pendant une conversion.
 
+### Contrôles
+
+Sur la branche fusionnée, Node 24 : `pnpm check`, `pnpm build` ; 380 essais serveur des fichiers touchés et voisins, aucun échec, 6 ignorés ; `organization-guests`, `organization-suspensions`, `administrators`, `admin-invitations`, `home` et `workspace` sous trois moteurs. Avant la fusion : `administration`, `my-spaces` et `home-departures` sous trois moteurs, avec le seul échec déjà connu, l’analyse axe qui plante le Firefox du conteneur. Suite produit entière : laissée à la CI.
+
 ### Reprise
 
 Restent **9, puis 10**. Leurs tables existent déjà : ne pas toucher au contrat. Écrire la matrice des droits avant le code.
