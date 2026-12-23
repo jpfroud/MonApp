@@ -21,6 +21,20 @@ export async function prepareEmoji(emoji: string) {
   } catch { /* Hors ligne : la police de ce poste le dessinera. */ }
 }
 
+/** Émojis à poser sans attendre davantage leur dessin. */
+const given = new Set<string>();
+
+/** Vrai si le dessin n’est pas encore là : `place` est alors rappelé à son arrivée, ou après deux secondes sans lui. */
+export function emojiWaits(emoji: string, place: () => void) {
+  const id = emojiId(emoji);
+  if (prepared.has(id) || given.has(id)) return false;
+  void Promise.race([prepareEmoji(emoji), new Promise(resolve => { setTimeout(resolve, 2_000); })]).then(() => {
+    given.add(id);
+    try { place(); } finally { given.delete(id); }
+  });
+  return true;
+}
+
 /**
  * Image PNG de l’émoji, que tous les participants et les versions précédentes savent afficher.
  * Elle porte l’identifiant de l’émoji, pour être redessinée nettement à toute taille. Sans dessin, c’est la police de ce poste qui sert.

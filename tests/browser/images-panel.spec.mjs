@@ -143,3 +143,17 @@ test('un émoji agrandi reste net, dans le tableau et dans le SVG ; sans son des
   const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
   expect(await readFile(await download.path(), 'utf8')).toContain('data:image/svg+xml,');
 });
+
+test('un émoji choisi avant l’arrivée de son dessin l’attend au lieu de se poser flou', async ({ page }) => {
+  const { objects } = await open(page);
+  await page.route('**/api/emojis?*', async route => {
+    await new Promise(resolve => { setTimeout(resolve, 700); });
+    await route.continue();
+  });
+  await button(page, 'Images').click();
+  await button(panel(page), 'Fusée').click();
+  await expect.poll(async () => (await objects()).length).toBe(1);
+  const [{ url }] = await objects();
+  expect(Buffer.from(url.split(',')[1], 'base64').toString('latin1')).toContain('tEXtEmoji\x001f680');
+  await expect(panel(page)).toHaveCount(0);
+});

@@ -34,5 +34,7 @@ export async function loadEmojiDrawings(ids: Iterable<string>, arrived?: () => v
     const answer = ask(batch).finally(() => { for (const id of batch) awaited.delete(id); });
     for (const id of batch) awaited.set(id, answer);
   }
-  await Promise.all([...new Set(missing.flatMap(id => awaited.get(id) ?? []))].map(answer => answer.then(arrived)));
+  // Un lot en échec n’empêche pas d’attendre les autres.
+  const answers = await Promise.allSettled([...new Set(missing.flatMap(id => awaited.get(id) ?? []))].map(answer => answer.then(arrived)));
+  if (answers.some(({ status }) => status === 'rejected')) throw new Error('Dessins d’émojis indisponibles.');
 }

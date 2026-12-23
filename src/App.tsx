@@ -60,7 +60,7 @@ import { pickPhoto } from './images/pick-photo';
 import { fitToView, keepInView } from './view-fit';
 import { useTapSelection } from './board-shell/use-tap-selection';
 import { focusPanel } from './board-shell/focus-panel';
-import { emojiImage } from './emoji/emoji-image';
+import { emojiImage, emojiWaits } from './emoji/emoji-image';
 import IconsPanel, { PictogramColors, type PictogramChoice } from './board-shell/IconsPanel';
 import { namesItsIcon, pictogramPrefix } from '../server/icons/color.mjs';
 import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
@@ -17477,6 +17477,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   };
   const placeImage: PlaceChoice<ImagePanelChoice> = (choice, position, commit) => {
     if (commit) rememberChoice({ images: choice });
+    const at = position && { clientX: position.clientX, clientY: position.clientY };
+    if (commit && choice.kind === 'emoji' && emojiWaits(choice.emoji, () => { placeImage(choice, at, true); })) return;
     // Un emoji n’est dessiné qu’au moment de le poser.
     const url = choice.kind === 'image' ? choice.url : commit ? emojiImage(choice.emoji) : '';
     if (url === undefined) return;

@@ -1,7 +1,7 @@
 import { Camera, Hand, Image as ImageIcon, MousePointer2, Network, Palette, PencilLine, Shapes, Smile, StickyNote, Table2, Type, Upload } from 'lucide-react';
 import { useState, type ReactNode, type RefObject } from 'react';
 import BoardToolbar, { type BoardTool } from '../board-shell/BoardToolbar';
-import { emojiImage } from '../emoji/emoji-image';
+import { emojiImage, emojiWaits } from '../emoji/emoji-image';
 import IconsPanel, { type PictogramChoice } from '../board-shell/IconsPanel';
 import PhotoMenu, { photoAnchor } from '../board-shell/PhotoMenu';
 import { canvasSize, fitToView, type PhoneView } from '../view-fit';
@@ -117,6 +117,8 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   };
   const placeImage: PlaceChoice<ImagePanelChoice> = (choice, position, commit) => {
     if (commit) remember({ images: choice });
+    const at = position && { clientX: position.clientX, clientY: position.clientY };
+    if (commit && choice.kind === 'emoji' && emojiWaits(choice.emoji, () => { placeImage(choice, at, true); })) return;
     // Un emoji n’est dessiné qu’au moment de le poser.
     const url = choice.kind === 'image' ? choice.url : commit ? emojiImage(choice.emoji) : '';
     if (url !== undefined) return placePicture({ ...choice, url }, choice.kind === 'emoji', 'Déposez l’image à l’intérieur du canevas.', position, commit);
