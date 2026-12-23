@@ -170,12 +170,15 @@ test('changing the password needs the old one, ends every other session and spar
 });
 
 test('archives of a removed member stay closed to everyone and open again when they return', { timeout: 20_000 }, async t => {
-  const { owner, zoe, organization, call, ok, join } = await fixture(t);
+  const { owner, zoe, organization, call, ok, join, sql } = await fixture(t);
   const { space } = await ok(owner, `/api/organizations/${organization.id}/spaces`, 'POST', { name: 'Zoé' });
   await ok(owner, `/api/spaces/${space.id}/members/${zoe.id}`, 'PUT', { role: 'editor' });
   const { board } = await ok(zoe, '/api/boards', 'POST', { name: 'Notes de Zoé', spaceId: space.id });
   await ok(zoe, `/api/boards/${board.id}`, 'DELETE');
-  await ok(owner, `/api/organizations/${organization.id}/members/${zoe.id}`, 'DELETE');
+  // Un retrait demande maintenant qui reçoit l’archive. Les personnes retirées avant cette règle gardent la leur, fermée.
+  assert.equal((await call(owner, `/api/organizations/${organization.id}/members/${zoe.id}`, 'DELETE')).data.code, 'organization_board_owner');
+  sql('DELETE FROM private_space_members WHERE user_id = ?', zoe.id);
+  sql('DELETE FROM organization_members WHERE user_id = ?', zoe.id);
   for (const user of [owner, zoe]) assert.equal((await call(user, at(board, 'restore'), 'POST', {})).status, 404);
   await join(zoe);
   assert.equal((await call(zoe, at(board, 'restore'), 'POST', {})).status, 200);

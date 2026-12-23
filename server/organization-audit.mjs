@@ -46,12 +46,13 @@ export const eventTypes = new Set([
 const roles = new Set(['owner', 'member', 'editor', 'commenter', 'viewer', null]);
 const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);
 /**
- * Trois réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait ni un réglage de l’espace.
+ * Quatre réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
  * Tout nouveau type `organization.*` ou `space.*` rejoint l’administration ; un type inconnu va avec les contenus.
  */
 const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type));
 const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved$/u.test(type));
-const reserveCount = 3;
+const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
+const auditReserveTypes = [administrationEvents, sharingEvents, classificationEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);
@@ -184,7 +185,7 @@ const selectedEvents = floorSql => `${events}
         AND move.previous_space_id IN (SELECT value FROM json_each(@affected))))`;
 
 export function createOrganizationAudit(db, { transaction, requireOrganizationSso = () => {} }) {
-  const reserves = createAuditReserves(db, { table: 'organization_audit', scope: 'organization_id', reserves: [administrationEvents, sharingEvents] });
+  const reserves = createAuditReserves(db, { table: 'organization_audit', scope: 'organization_id', reserves: auditReserveTypes });
   const statement = Object.fromEntries(Object.entries({
     member: 'SELECT role FROM organization_members WHERE organization_id = ? AND user_id = ?',
     insert: `INSERT INTO organization_audit
@@ -283,7 +284,7 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
     },
     exportCsv(organizationId, userId, filters, principal) {
       const rows = transaction(() => read(organizationId, userId, {
-        ...filters, cursor: null, limit: reserveCount * auditRetention,
+        ...filters, cursor: null, limit: (auditReserveTypes.length + 1) * auditRetention,
       }, principal), 'DEFERRED');
       return auditCsv(rows, filters.details === 'classification');
     },

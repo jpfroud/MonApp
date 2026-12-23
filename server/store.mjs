@@ -3578,7 +3578,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const organizations = createOrganizations(db, {
     transaction, roleLevels, projectMember, projectGroupRevocations,
     audit: organizationAudit, boardGroupGrants, spaceGroupGrants,
-    ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso,
+    ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso, now: archiveNow,
   });
   const generalAccess = createGeneralAccess(db, {
     accountsEnabled: generalAccessAccounts, transaction, requireBoard: requireBoardWithSso, access, requireOrganizationSso, accountActive,

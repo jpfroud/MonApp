@@ -22,7 +22,7 @@ export type HelpTopic = {
 export const helpSections: readonly { title: string; topics: readonly HelpTopic[] }[] = [
   { title: 'Débuter', topics: [
     {
-      id: 'tableaux', title: 'Créer et retrouver ses tableaux', icon: 'boards', also: 'accueil salon favoris dossier archiver supprimer dupliquer renommer quitter partir organisation couverture description compte déconnexion session',
+      id: 'tableaux', title: 'Créer et retrouver ses tableaux', icon: 'boards', also: 'accueil salon favoris dossier archiver supprimer dupliquer renommer quitter partir organisation espaces couverture description compte déconnexion session',
       summary: 'Tous vos tableaux se trouvent sur la page d’accueil, avec ceux que l’on partage avec vous.',
       parts: [
         { title: 'Créer', lines: [
@@ -38,6 +38,9 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Le menu … d’un tableau sert à le renommer, le dupliquer, gérer ses accès ou l’archiver. Un tableau d’organisation peut aussi changer de salon.',
           '`Mod` + clic sélectionne plusieurs tableaux, `Maj` + clic prend tout l’intervalle. Vous pouvez alors les mettre en favoris ou télécharger leurs sauvegardes. `Échap` quitte la sélection.',
           'Sur le tableau, « Options du tableau » donne aussi « Informations du tableau », pour le décrire, et « Couverture du tableau », dans « Affichage », pour choisir son image.',
+        ] },
+        { title: 'Plusieurs espaces de travail', lines: [
+          'Le nom de l’espace, à gauche, ouvre un menu pour en changer. « Voir mes espaces » les liste tous, avec votre rôle, et de quoi les ouvrir, les gérer ou les quitter.',
         ] },
         { title: 'Archiver ou quitter', lines: [
           'Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.',
