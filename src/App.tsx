@@ -67,7 +67,7 @@ import { useVoting } from './facilitation/use-voting';
 import { memberVoting } from './facilitation/voting-api';
 import VotingBar from './facilitation/VotingBar';
 import PrivateBar, { PrivateSetup } from './facilitation/PrivateBar';
-import PrivateNotes, { privateNoteFrom, PrivateNoteBar } from './facilitation/PrivateNotes';
+import PrivateNotes, { privateNoteFrom, privateObjects, PrivateNoteBar } from './facilitation/PrivateNotes';
 import { usePrivateMode } from './facilitation/use-private-mode';
 import VotingResults from './facilitation/VotingResults';
 import VotingSetup from './facilitation/VotingSetup';
@@ -254,7 +254,7 @@ import type { ActivityEntry } from './activity-log/activity-days';
 import PlaceRecovered from './versions/PlaceRecovered';
 import type { RecoveredScene } from './versions/recovered-scene';
 import { outlineSources, type OutlineRow } from './outline-branches';
-import { coveredView, readableElsewhereNotice, slipsUnderCover, underCover, underCoverNotice, withoutCovered, type OutlineCover } from './outline/covers';
+import { coveredView, curtainObjects, readableElsewhereNotice, slipsUnderCover, underCover, underCoverNotice, withoutCovered, type OutlineCover } from './outline/covers';
 import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import OutlineCovers from './outline/OutlineCovers';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
@@ -4484,6 +4484,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const privateBarShown = !presenting && (privateRoundActive || privateMode.unsaved.texts.length > 0 || privateMode.unsaved.removals > 0);
   /** Notes privées et contours ne sont pas des objets : sans eux, le tableau passerait pour vide derrière ce qu’il montre. */
   const privateRoundShown = privateRoundActive && privateMode.notes.length + privateMode.outlines.length > 0;
+  const privateLayer = privateRoundActive ? privateMode : undefined;
+  /** Rideaux du plan et notes privées se posent par-dessus le canevas : la mini-carte les reçoit à part. */
+  const worldObjects = useMemo(() => [...curtainObjects(coveredSteps.panels), ...privateObjects(privateLayer?.notes, privateLayer?.outlines)],
+    [coveredSteps.panels, privateLayer?.notes, privateLayer?.outlines]);
   const { hasUnsaved: hasPrivateWork, leaveNotice: privateLeaveNotice, reclaim: reclaimPrivateNotes, add: addPrivateNotes, select: selectPrivateNote, undo: undoPrivateNote, redo: redoPrivateNote } = privateMode;
   /** Refusés par une manche que cette page ignorait : les post-it deviennent des notes privées, et une saisie en cours y continue. */
   const keepRefusedStickies = useCallback((operations: readonly BoardOperation[], finish: () => void) => {
@@ -17253,7 +17257,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             <OutlineCovers panels={coveredSteps.panels}/>
             {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit}/>}
           </>}
-          placePrivateNote={privateRoundActive ? placePrivateNote : undefined}
+          worldObjects={worldObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined}
           commentPins={commentPinsAvailable && !voting.joined ? commentPins : undefined}
           onOpenCommentPin={commentPinsAvailable ? openCommentPin : undefined}
           reportStickyReactionViewport={stickyReactionCountsAvailable && stickyReactionConnection && !coverPicking && scene.observedRevision !== undefined

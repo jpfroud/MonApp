@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { plannedBoard } from './planned-board.mjs';
-import { grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { armTool, grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const map = page => page.getByRole('group', { name: 'Mini-carte du tableau', exact: true });
 const toggle = page => page.getByRole('button', { name: 'Vue d’ensemble', exact: true });
 const note = (x, y, color) => ({ id: randomUUID(), type: 'sticky', text: 'Note', x, y, w: 160, h: 160, color });
 const yellow = '#fff1a8', pink = '#ffb3c1', green = '#9fe0b5', frame = '#2f66e8';
+/** Rideau d’une étape, ou place d’une note privée des autres. */
+const curtain = '#dee6ec';
 
 /** Centre et nombre des pixels d’une couleur sur la carte, à un léger mélange près. */
 const spot = (page, color, tolerance = 14) => map(page).locator('canvas').evaluate((canvas, { color, tolerance }) => {
@@ -21,6 +23,12 @@ const spot = (page, color, tolerance = 14) => map(page).locator('canvas').evalua
   }
   return count ? { count, x: x / count / width, y: y / count / height } : { count };
 }, { color, tolerance });
+
+/** La couleur en un point de la carte, à quelques unités près : le papier voilé, hors de la vue, est proche d’un rideau. */
+const near = (page, { x, y }, color) => map(page).locator('canvas').evaluate((canvas, { x, y, color }) => {
+  const pixel = canvas.getContext('2d').getImageData(Math.round(x * canvas.width), Math.round(y * canvas.height), 1, 1).data;
+  return [1, 3, 5].every((offset, channel) => Math.abs(pixel[channel] - Number.parseInt(color.slice(offset, offset + 2), 16)) <= 4);
+}, { x, y, color });
 
 async function openBoard(page, objects, viewport = { width: 1440, height: 900 }) {
   await page.setViewportSize(viewport);
@@ -200,7 +208,7 @@ test('the map shows what the view can reach: neither a transparent object, nor o
   expect((await spot(page, green, 30)).count).toBe(0);
 });
 
-test('the map gives away nothing of what a hidden step covers', async ({ page }) => {
+test('the map shows a curtain on a hidden step, and nothing of what it covers', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await registerByApi(page, 'Pat Propriétaire');
   const area = { id: randomUUID(), type: 'frame', text: 'Décision', x: -600, y: -300, w: 420, h: 300 };
@@ -209,11 +217,39 @@ test('the map gives away nothing of what a hidden step covers', async ({ page })
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await toggle(page).click();
   await expect.poll(async () => (await spot(page, pink, 30)).count).toBeGreaterThan(8);
+  const place = await spot(page, pink, 30);
   for (const [action, shown] of [['hide', false], ['reveal', true]]) {
     await board.cover(action, area);
     await expect.poll(async () => (await spot(page, pink, 30)).count > 0, action).toBe(shown);
     expect((await spot(page, green, 30)).count, action).toBeGreaterThan(8);
+    if (!shown) await expect.poll(() => near(page, place, curtain), action).toBe(true);
   }
+});
+
+test('during a private round the map shows my own notes, and only the place of the others', async ({ page: host, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', locale: 'fr-FR' });
+  try {
+    const guest = await context.newPage();
+    const id = await openBoard(host, [note(-700, -300, green)]);
+    await grantByApi(host, id, await registerByApi(guest, 'Sacha Carte'), 'editor');
+    await guest.goto(`/?board=${id}`);
+    await expect(guest.locator('#connection-status')).toContainText('En direct');
+    await toggle(guest).click();
+    await openFacilitation(host, 'Mode privé');
+    await host.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
+    for (const page of [host, guest]) await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
+
+    expect((await spot(guest, curtain, 4)).count).toBe(0);
+    await armTool(host, 'n');
+    await host.getByTestId('board-canvas').click({ position: { x: 900, y: 520 } });
+    await expect(host.getByRole('group', { name: /^Mon post-it privé/u })).toHaveCount(1);
+    await host.keyboard.type('Secret');
+    await host.keyboard.press('Escape');
+    await expect(guest.getByTestId('private-outline')).toHaveCount(1);
+    await expect.poll(async () => (await spot(host, yellow, 30)).count).toBeGreaterThan(8);
+    await expect.poll(async () => (await spot(guest, curtain, 4)).count).toBeGreaterThan(8);
+    expect((await spot(guest, yellow, 30)).count).toBe(0);
+  } finally { await context.close(); }
 });
 
 test('a linked copy takes the colour of its original, and a new diagram joins the open map', async ({ page }) => {

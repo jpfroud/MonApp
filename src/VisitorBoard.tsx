@@ -18,7 +18,7 @@ import { stickyTagKey } from './sticky-tags';
 import { stickyBorderInk, type StickyFormat } from './sticky-appearance';
 import VisitorNoteSize from './VisitorNoteSize';
 import { stickyFormat } from './sticky-appearance';
-import { coveredView, withoutCovered } from './outline/covers';
+import { coveredView, curtainObjects, withoutCovered } from './outline/covers';
 import OutlineCovers from './outline/OutlineCovers';
 import VisitorNoteTextStyle from './VisitorNoteTextStyle';
 import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from './VisitorNoteComments';
@@ -419,6 +419,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const boardObjects = contributionLink ? notes.objects : snapshot?.objects;
   const outlineCovers = snapshot?.outlineCovers;
   const covered = useMemo(() => coveredView(boardObjects ?? [], outlineCovers), [boardObjects, outlineCovers]);
+  const curtains = useMemo(() => curtainObjects(covered.panels), [covered.panels]);
   const visibleObjects = useMemo(() => withoutCovered(boardObjects ?? [], covered.hidden), [boardObjects, covered]);
   useLayoutEffect(() => {
     if (covered.hidden.size) setSelectedIds(ids => ids.some(id => covered.hidden.has(id)) ? ids.filter(id => !covered.hidden.has(id)) : ids);
@@ -970,7 +971,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         </div><a href="/" className="button button-secondary">Mes tableaux</a>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void leave()}>Fermer la visite</button></header>
       <main ref={canvasArea} aria-label={`Tableau ${snapshot.board.name}`} onKeyDown={onCanvasShortcut}>
-        <Canvas objects={visibleObjects} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} background={snapshot.board.background} tagColors={tagColors}
+        <Canvas objects={visibleObjects} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} worldObjects={curtains} background={snapshot.board.background} tagColors={tagColors}
           richTextFormats={richTextFormats} richTextScope={richTextScope} richTextLists={Boolean(richTextScope)}
           beginRichText={notes.beginRichText}
           appendSticky={snapshot.contribution?.noteRichText && offers('sticky') && !commentTarget && !openedObject
