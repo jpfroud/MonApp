@@ -38,6 +38,7 @@ import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { createCanvasImages } from './canvas-images';
+import { encodeCanvas } from './encode-canvas';
 import { isLocalImageType, localImageDropBatchLimit } from './board-files';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
@@ -2026,13 +2027,9 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     drawObject(context, object, indexed, false, (url) => images.get(url), 1, undefined, formats?.get(object.id),
       undefined, undefined, textBackgrounds?.get(object.id), tagColors);
   }
-  const image = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      canvas.width = canvas.height = 0;
-      if (blob?.type === type) resolve(blob);
-      else reject(new Error('L’export d’image a échoué.'));
-    }, type, type === 'image/jpeg' ? 0.9 : undefined);
-  });
+  const image = await encodeCanvas(canvas, type, type === 'image/jpeg' ? 0.9 : undefined);
+  canvas.width = canvas.height = 0;
+  if (image?.type !== type) throw new Error('L’export d’image a échoué.');
   return { image, width, height };
 }
 
