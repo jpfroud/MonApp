@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
 
+type DragOptions<T> = Parameters<typeof usePlacementDrag<T>>[1];
+
 /** Durée de l’appui qui prend une icône en main, et glissement toléré avant d’y voir un balayage. */
 const holdDelay = 350, slop = 10;
 type Press = { x: number; y: number; timer: number; held: boolean };
@@ -8,10 +10,11 @@ type ButtonPointer = PointerEvent<HTMLButtonElement>;
 
 /**
  * Glisser une icône hors d’une liste qui défile. À la souris ou au stylet, le geste commun aux panneaux. Au doigt,
- * un balayage fait défiler, un toucher pose l’icône, et la tenir un instant permet de la glisser.
+ * un balayage fait défiler, un toucher pose l’icône, et la tenir un instant permet de la glisser. La bibliothèque de
+ * contenu fait de même avec ses vignettes.
  */
-export function useIconDrag<T>(list: RefObject<HTMLElement | null>, place: PlaceChoice<T>) {
-  const { preview, handlers: common, cancel } = usePlacementDrag(place);
+export function useIconDrag<T>(list: RefObject<HTMLElement | null>, place: PlaceChoice<T>, options?: DragOptions<T>) {
+  const { preview, handlers: common, cancel } = usePlacementDrag(place, options);
   const press = useRef<Press>(undefined);
   /** Dernier contact au doigt ou au stylet. Windows n’ouvre son menu d’appui long qu’une fois le doigt levé. */
   const touched = useRef(false);
@@ -79,5 +82,5 @@ export function useIconDrag<T>(list: RefObject<HTMLElement | null>, place: Place
       },
     };
   }
-  return { preview, held, handlers };
+  return { preview, held, handlers, cancel: abandon };
 }

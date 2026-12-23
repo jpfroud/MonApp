@@ -189,7 +189,7 @@ import AdminSidebar from './admin/AdminSidebar';
 import InviteDialog from './admin/InviteDialog';
 import BoardTile from './home/BoardTile';
 import { clearBoardPreviews } from './home/board-previews';
-import { clearContentLibrary, libraryMessage, readLibraryScene } from './content-library/library-data';
+import { clearContentLibrary, readLibraryScene } from './content-library/library-data';
 import LibraryPanel, { type LibraryChoice } from './content-library/LibraryPanel';
 import { captureScene, copyLibraryScene, librarySelection, restoredDefaults, suggestedName } from './content-library/library-scene';
 import SaveToLibrary from './content-library/SaveToLibrary';
@@ -3308,11 +3308,11 @@ function bodyOf(operation: BoardOperation): OperationBody {
   }
 }
 
-/** Valeur que l’annulation d’un réglage laisse sur cet objet : son apparence d’avant, écrite en clair. */
-function undoneValue(object: BoardObject, field: string, background: BoardBackground): unknown {
+/** Valeur que l’annulation d’un réglage laisse sur cet objet : son apparence d’avant, écrite en clair. Le fond d’un texte et un style collé la changent. */
+function undoneValue(object: BoardObject, field: string, background: BoardBackground, textBackground?: string, pastedStyle = false): unknown {
   const operation = { id: object.id, kind: 'update', objectId: object.id, patch: { [field]: null } } as BoardOperation;
-  const ink = object.type === 'text' && object.textColor === undefined ? renderedParagraphInk(object, background) : undefined;
-  const inverse = invertOperation(operation, object, undefined, ink);
+  const ink = object.type === 'text' && object.textColor === undefined ? renderedParagraphInk(object, background, textBackground) : undefined;
+  const inverse = invertOperation(operation, object, pastedStyle ? background : undefined, ink);
   return inverse?.kind === 'update' ? inverse.patch[field as keyof typeof inverse.patch] : undefined;
 }
 
@@ -9058,9 +9058,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && !breakoutNavigation.current ? sync.draftScope ?? null : null;
   const { progress: scenePlacementProgress, resume: resumeScenePlacement, abandon: abandonScenePlacement, place: placeScene, undo: undoScenePlacement, redo: redoScenePlacement } = useScenePlacement({
     boardId: initialBoard.id, accountId: user.id, scope: scenePlacementScope, writing: scenePlacementWriting, clock: sync, setUndoHistory, setRedoHistory, notify: setNotice,
-    access: accessLost || !editorRole ? 'revoked' : privateRoundActive ? 'private' : status === 'live' && canEdit ? 'ready' : 'offline',
-    settled: ids => Promise.all(ids.map(id => objectSettled(sync, id))),
-    restored: objects => restoredDefaults(objects, id => getProjectedObject(sync, id), (object, field) => undoneValue(object, field, background)),
+    access: accessLost || !editorRole ? 'revoked' : privateRoundActive ? 'private' : status !== 'live' ? 'offline' : canEdit ? 'ready' : 'busy',
+    settled: async ids => (await Promise.all(ids.map(id => objectSettled(sync, id)))).every(Boolean),
+    restored: objects => restoredDefaults(objects, id => getProjectedObject(sync, id),
+      (object, field) => [undefined, sync.textBackgrounds.get(object.id)].flatMap(under => [false, true].map(pasted => undoneValue(object, field, background, under, pasted)))),
     record: (scenePlacement, order, afterRevision): HistoryEntry => ({ order, afterRevision, undo: [], redo: [], atomic: false, scenePlacement }),
     selection: () => selectionContext.current,
     placed: ({ scene, draftScope }, revision, selection) => setPlacedShapeCopy({ objectIds: scene.objects.map(({ id }) => id), revision,
@@ -14865,16 +14866,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setNotice('Terminez la saisie en cours avant d’ajouter un contenu.');
         return false;
       }
-      void readLibraryScene(user.id, choice).then(content => {
+      const started = placeScene(async () => {
+        const content = await readLibraryScene(user.id, choice);
         if (!workshopToolAllowed('library') || content.objects.some(object => !creationAllowed(workshopHidden(), object))) {
-          setNotice(workshopToolUnavailable);
-          return;
+          throw new Error(workshopToolUnavailable);
         }
         const copy = copyLibraryScene(content, { x: x + choice.w / 2, y: y + choice.h / 2 }, { above: projectObjects(sync) });
         // Une zone en grille n’entre dans aucune autre zone.
         const grids = new Set(copy.gridAreas?.map(({ objectId }) => objectId));
-        placeScene({ ...copy, objects: placeInAreas(copy.objects).map((object, index) => grids.has(object.id) ? copy.objects[index] : object) });
-      }).catch(error => setNotice(libraryMessage(error)));
+        return { ...copy, objects: placeInAreas(copy.objects).map((object, index) => grids.has(object.id) ? copy.objects[index] : object) };
+      });
+      if (!started) return false;
       setToolPanel(null);
       focusBoardSurface();
       return true;
@@ -17680,10 +17682,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         onClick={() => {
           if (shapeCopyAttempt.current === confirmCopy && selectionReplicationAccess()) void sendWorkshopCopy(confirmCopy);
         }}>{'items' in confirmCopy.input && confirmCopy.input.paste ? 'Confirmer le collage' : 'Confirmer la duplication'}</button>}
-    </div> : scenePlacementProgress ? <div className="toast">
+    </div> : scenePlacementProgress ? <div className="toast placement-wait">
       <span role="status">{scenePlacementProgress.message}{notice && ` ${notice}`}</span>
       {scenePlacementProgress.retry && <button type="button" className="button button-secondary" onClick={resumeScenePlacement}>Réessayer</button>}
-      {scenePlacementProgress.waiting && <button type="button" className="button button-secondary" onClick={abandonScenePlacement}>Abandonner</button>}
+      <button type="button" className="button button-secondary" onClick={abandonScenePlacement}>Abandonner</button>
     </div> : librarySaved && !notice ? <div className="toast">
       <span role="status">« {librarySaved} » est dans votre bibliothèque.</span>
       {toolPanelsAvailable && offered('library') && <button type="button" className="button button-secondary" onClick={() => {
