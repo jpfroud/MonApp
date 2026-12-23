@@ -17217,7 +17217,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     </header>
     <main className="work-area" aria-label={presenting ? `Présentation de ${board.name}` : `Tableau ${board.name}`}>
       {FirstSteps && firstSteps && <FirstSteps guide={firstSteps} compact={compactBoard} panel={toolPanel} minimap={showMinimap}
-        owner={boardOwner} grants={initialSnapshot.directGrants ?? true} shapes={workshopShapesAllowed} images={workshopImagesAllowed} icons={offered('icons')}/>}
+        owner={boardOwner} shapes={workshopShapesAllowed} images={workshopImagesAllowed} icons={offered('icons')}/>}
       <div className="canvas-area" ref={canvasArea} data-dark={'ink' in boardBackgrounds[background]} data-projection-veiled={projectionVeiled || undefined}
         onPointerDownCapture={event => {
           if (!(event.target instanceof HTMLCanvasElement)) return;

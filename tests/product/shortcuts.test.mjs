@@ -92,8 +92,8 @@ test('a word finds an action by its name, its synonyms, its section or its keys'
   assert.deepEqual(find('grouper'), ['Grouper', 'Dissocier']);
   assert.deepEqual(find('STYLE'), ['Copier le style', 'Appliquer le style']);
   assert.ok(find('defaire').includes('Annuler'));
-  assert.ok(find('presenter').includes('Première ou dernière zone'));
-  assert.deepEqual(find('origine'), ['Première ou dernière zone', 'Premier ou dernier objet']);
+  assert.ok(find('presenter').includes('Première ou dernière étape'));
+  assert.deepEqual(find('origine'), ['Première ou dernière étape', 'Premier ou dernier objet']);
   // Une lettre au milieu d’une phrase n’est pas une touche.
   assert.deepEqual(find('revenir à 100 %'), ['Revenir à 100 %']);
   assert.deepEqual(find('voir l’objet'), []);

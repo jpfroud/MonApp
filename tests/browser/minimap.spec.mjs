@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { plannedBoard } from './planned-board.mjs';
 import { registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const map = page => page.getByRole('group', { name: 'Mini-carte du tableau', exact: true });
@@ -156,6 +157,22 @@ test('the map shows what the view can reach: neither a transparent object, nor o
   await view.getByRole('button', { name: 'Voir hors limites', exact: true }).click();
   await expect.poll(async () => (await spot(page, pink, 30)).count).toBeGreaterThan(8);
   expect((await spot(page, green, 30)).count).toBe(0);
+});
+
+test('the map gives away nothing of what a hidden step covers', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await registerByApi(page, 'Pat Propriétaire');
+  const area = { id: randomUUID(), type: 'frame', text: 'Décision', x: -600, y: -300, w: 420, h: 300 };
+  const board = await plannedBoard(page, [area, { ...note(-540, -220, pink), frameParentId: area.id }, note(200, 0, green)], [area]);
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await toggle(page).click();
+  await expect.poll(async () => (await spot(page, pink, 30)).count).toBeGreaterThan(8);
+  for (const [action, shown] of [['hide', false], ['reveal', true]]) {
+    await board.cover(action, area);
+    await expect.poll(async () => (await spot(page, pink, 30)).count > 0, action).toBe(shown);
+    expect((await spot(page, green, 30)).count, action).toBeGreaterThan(8);
+  }
 });
 
 test('a linked copy takes the colour of its original, and a new diagram joins the open map', async ({ page }) => {

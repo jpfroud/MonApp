@@ -247,7 +247,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Quand vous supprimez une zone libre, vous choisissez de garder son contenu ou non. Une zone en grille se vide d’abord.',
         ] },
         { title: 'S’en servir', lines: [
-          'Chaque zone devient une page de la présentation et des exports, sauf si elle est placée dans une autre.',
+          'Chaque zone devient une page des exports et de la présentation commune, sauf si elle est placée dans une autre.',
+          'Elle peut aussi former une étape du plan : au clic droit, « Ajouter à », puis « Plan de présentation ».',
         ] },
       ],
       see: ['presentation', 'exporter'],
@@ -438,40 +439,45 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Vous pouvez remonter 50 gestes, tant que la page reste ouverte.',
         ] },
         { title: 'Revenir plus loin', lines: [
-          '« Historique », dans « Options du tableau », montre les dernières modifications.',
-          'La liste « Afficher l’activité » propose « Suppressions récupérables » : les 100 derniers objets supprimés, depuis moins de 30 minutes.',
+          '« Journal d’activité », dans « Options du tableau », dit qui a changé quoi, et quand. Un clic sur une ligne mène à l’objet.',
+          'La liste « Afficher l’activité » propose « Suppressions récupérables » : les 100 derniers objets supprimés, depuis moins de 30 minutes. « Récupérer » les remet à leur place.',
         ] },
         { title: 'Les versions', lines: [
           'Une version se garde toute seule pendant le travail, puis quand la dernière personne qui modifie s’en va. Les 90 plus récentes restent, 90 jours au plus.',
+          '« Historique des versions », dans « Options du tableau », les range sur une frise en bas de l’écran : déplacez le curseur pour revoir le tableau tel qu’il était.',
+          'Sélectionnez des objets d’une version, puis « Récupérer » : ils s’ajoutent au tableau actuel, là où vous cliquez.',
           '« Enregistrer une version » en garde une sous un nom, 20 au plus.',
-          '« Aperçu », à côté d’une version, la montre et la compare au tableau actuel. « Restaurer en copie privée » l’ouvre dans un nouveau tableau, sans toucher au vôtre.',
+          'Le menu … d’une version contient « Créer un tableau depuis cette version », qui ne touche pas au vôtre, et « Détails et partage de la version », qui la compare au tableau actuel.',
         ] },
       ],
-      who: 'Récupérer un objet demande de pouvoir modifier. Les versions reviennent au propriétaire.',
+      who: 'Tout le monde lit le journal. Y récupérer un objet demande de pouvoir modifier. Les versions sont réservées au propriétaire.',
       see: ['personnes', 'tableaux'],
     },
   ] },
   { title: 'Travailler à plusieurs', topics: [
     {
       id: 'partage', title: 'Partager un tableau', icon: 'share', also: 'inviter envoyer collaborer travailler ensemble accès droit rôle lien éditeur lecteur lecture animateur visiteur mail e-mail email courriel équipe transférer propriété',
-      summary: 'Donnez à chaque personne le rôle dont elle a besoin.',
+      summary: 'Donnez à chaque personne le droit dont elle a besoin.',
       parts: [
         { title: 'Inviter', lines: [
-          'Dans « Partager », ouvrez « Options avancées », choisissez un rôle, puis « Créer un lien d’invitation ».',
-          'Copiez-le avec « Copier l’invitation » et envoyez-le. Il sert une seule fois, dans les 24 heures : créez-en un par personne.',
-          '« Copier le lien privé » donne l’adresse du tableau : elle n’ouvre qu’aux personnes qui ont déjà un accès.',
-          'Une personne sans accès qui suit ce lien peut vous en demander un : la demande apparaît dans « Partager ».',
+          'Dans « Partager », tapez une ou plusieurs adresses, choisissez un droit, puis « Inviter ».',
+          'Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures.',
+          'Sans connaître l’adresse, passez par « Réglages avancés » : « Créer un lien d’invitation ».',
         ] },
-        { title: 'Les rôles', lines: [
+        { title: 'Donner l’adresse du tableau', lines: [
+          '« Copier le lien » donne une adresse qui n’ouvre qu’aux personnes ayant déjà un accès. Les autres peuvent vous en demander un : la demande apparaît dans « Partager ».',
+          'Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit l’adresse, pendant 7 jours au plus.',
+        ] },
+        { title: 'Les droits', lines: [
           'Le propriétaire modifie, anime et gère les accès.',
-          'L’animateur modifie et anime. Le propriétaire le choisit parmi les éditeurs, à côté de son nom.',
-          'L’éditeur ajoute et modifie des objets.',
-          'Le commentateur lit et commente.',
-          'Le lecteur lit, et peut voter ou répondre à une activité.',
+          '« Peut animer » : l’animateur modifie, prépare le plan et anime la séance.',
+          '« Peut modifier » : l’éditeur ajoute et modifie des objets.',
+          '« Peut commenter » : le commentateur lit et commente.',
+          '« Peut voir » : le lecteur lit, et peut voter ou répondre à une activité.',
         ] },
         { title: 'Changer un accès', lines: [
-          'La croix à côté d’un nom retire son accès. Ses objets restent sur le tableau.',
-          '« Transférer la propriété », dans « Options avancées », confie le tableau à une autre personne. Vous en devenez éditeur.',
+          'La liste à côté d’un nom change son droit. La corbeille retire son accès ; ses objets restent sur le tableau.',
+          '« Transférer la propriété », dans « Réglages avancés », confie le tableau à une autre personne. Vous en devenez éditeur.',
         ] },
       ],
       who: 'Seul le propriétaire donne ou retire un accès.',
@@ -629,20 +635,27 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['vote', 'presentation'],
     },
     {
-      id: 'presentation', title: 'Présenter', icon: 'present', also: 'diapositive plein écran projeter ordre plan notes diaporama',
-      summary: 'Les zones du tableau deviennent des pages, dans l’ordre que vous choisissez.',
+      id: 'presentation', title: 'Présenter', icon: 'present', also: 'diapositive plein écran projeter ordre plan étape consigne masquer cacher rideau notes diaporama',
+      summary: 'Montrez le tableau étape par étape, en plein écran.',
       parts: [
         { title: 'Présenter', lines: [
-          'Il faut au moins une zone. « Présenter » montre la première en grand. `→` et `←` passent de l’une à l’autre, `Échap` termine.',
-          'Personne d’autre ne la voit. « Lancer une présentation commune » propose à toutes les personnes présentes de la suivre : dans « Animer », ou dans « Options du tableau » puis « Atelier ».',
+          '« Présenter », en haut, ouvre la première étape du plan. Sans plan, les zones défilent. Sans zone, tout le tableau s’affiche.',
+          '`→` et `←` changent d’étape. `Échap` quitte le plein écran, un second `Échap` quitte la présentation.',
+          'La barre s’efface après quelques secondes : amenez la souris en bas de l’écran pour la revoir.',
         ] },
-        { title: 'Préparer', lines: [
-          '« Ordre de présentation », dans « Options du tableau » puis « Vues et présentation », classe les zones et retire celles à ne pas montrer.',
-          'Pendant la présentation, « Notes du présentateur » garde un texte pour chaque zone, que vous seul voyez.',
+        { title: 'Présenter à tous', lines: [
+          '« Présenter » ne change que votre écran. « Lancer une présentation commune » propose à toutes les personnes présentes de vous suivre, de zone en zone.',
+          'La commande se trouve dans « Animer », ou dans « Options du tableau » puis « Atelier ». Il faut au moins une zone.',
         ] },
-        { title: 'Suivre un plan', lines: [
-          '« Plan de présentation », en haut, garde la liste des étapes d’une séance : des post-it, des textes ou des zones.',
-          'Pour en ajouter une, faites un clic droit sur un objet, « Ajouter à », puis « Plan de présentation ». Un clic sur une étape y amène la vue.',
+        { title: 'Préparer le plan', lines: [
+          'Au clic droit sur un objet, « Ajouter à », puis « Plan de présentation » : il devient une étape. Plusieurs objets sélectionnés donnent une zone autour d’eux.',
+          '« Plan de présentation », en haut, montre les étapes. Glissez-en une pour changer l’ordre, cliquez-la pour y amener la vue.',
+          'Le menu … d’une étape la renomme, la retire ou lui ajoute une consigne, qui s’affiche pendant la présentation.',
+          'L’œil cache une étape à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.',
+        ] },
+        { title: 'Préparer les zones', lines: [
+          '« Ordre de présentation », dans « Options du tableau » puis « Vues et présentation », classe les zones pour la présentation commune et les exports PDF et PowerPoint. Il retire aussi celles à ne pas montrer.',
+          '« Notes du présentateur », pendant la présentation, garde un texte pour chaque zone, que vous seul voyez.',
         ] },
       ],
       who: 'Tout le monde peut présenter sur son écran et lire le plan. Lancer une présentation commune demande de pouvoir modifier. Le plan et l’ordre des zones se préparent quand on anime.',

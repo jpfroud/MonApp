@@ -136,9 +136,9 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
       { label: 'Regarder un objet de près', keys: 'Maintenir `X` et survoler', also: 'agrandir loupe lire' },
     ]) },
     { id: 'present', title: 'Présenter', shortcuts: [
-      { label: 'Zone suivante ou précédente', keys: '`→` ou `←`, `Page suiv.` ou `Page préc.`', also: 'diapositive avancer reculer télécommande' },
-      { label: 'Première ou dernière zone', keys: '`Origine` ou `Fin`' },
-      { label: 'Quitter la présentation', keys: '`Échap`' },
+      { label: 'Étape suivante ou précédente', keys: '`→` ou `←`, `↓` ou `↑`, `Page suiv.` ou `Page préc.`', also: 'zone diapositive avancer reculer télécommande' },
+      { label: 'Première ou dernière étape', keys: '`Origine` ou `Fin`', also: 'zone' },
+      { label: 'Quitter la présentation', keys: '`Échap`, deux fois en plein écran' },
     ] },
     { id: 'reader', title: 'Au clavier et avec un lecteur d’écran', shortcuts: listed(!can.board ? [] : [
       { label: 'Revenir au tableau', keys: '`Alt` + `=`', also: 'canevas' },

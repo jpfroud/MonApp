@@ -62,7 +62,7 @@ test('the commands named by the help are where it says, for each role', async ({
 
     const everyone = [
       'Plan de présentation', 'Présenter', 'Commentaires', 'Personnes', 'Partager',
-      ...inside('Options du tableau', ['Rechercher dans le tableau', 'Informations du tableau', 'Exporter', 'Discussion du tableau', 'Historique', 'Navigation']),
+      ...inside('Options du tableau', ['Rechercher dans le tableau', 'Informations du tableau', 'Exporter', 'Discussion du tableau', 'Journal d’activité', 'Navigation']),
       ...inside('Options du tableau › Affichage', ['Apparence du tableau', 'Afficher la grille', 'Afficher les curseurs', 'Partager mon curseur']),
       ...inside('Options du tableau › Vues et présentation', ['Vue Kanban', 'Chronologie du tableau', 'Table des cartes', 'Ordre de présentation']),
       'Options du tableau › Accès et collaboration › Notifications du tableau',
@@ -76,7 +76,7 @@ test('the commands named by the help are where it says, for each role', async ({
     ];
     const participation = inside('Options du tableau › Atelier', ['Activités', 'Résultats des votes', 'Question à choix']);
     const together = 'Options du tableau › Atelier › Lancer une présentation commune';
-    const owned = [...inside('Options du tableau › Affichage', ['Couverture du tableau', 'Vue de départ']), ...inside('Options du tableau', ['Renommer', 'Dupliquer', 'Archiver'])];
+    const owned = [...inside('Options du tableau › Affichage', ['Couverture du tableau', 'Vue de départ']), ...inside('Options du tableau', ['Historique des versions', 'Renommer', 'Dupliquer', 'Archiver'])];
     const [guide, leave, undo] = ['Aide › Guide de démarrage', 'Options du tableau › Quitter le tableau', 'Annuler (Ctrl+Z)'];
     expect({
       owner: await mismatches(page, { offers: [...everyone, ...facilitation, ...owned, guide, undo], hides: ['Options du tableau › Atelier', leave] }),

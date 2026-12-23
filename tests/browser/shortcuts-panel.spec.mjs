@@ -292,15 +292,15 @@ test('every action the list announces to a reader answers', async ({ page: owner
         await expect(preview).toBeHidden();
         await start();
       },
-      'Zone suivante ou précédente': async () => {
+      'Étape suivante ou précédente': async () => {
         await button(page, 'Présenter').click();
         await expect(zone).toHaveText('Première');
-        for (const [key, title] of [['ArrowRight', 'Seconde'], ['ArrowLeft', 'Première'], ['PageDown', 'Seconde'], ['PageUp', 'Première']]) {
+        for (const [key, title] of [['ArrowRight', 'Seconde'], ['ArrowLeft', 'Première'], ['ArrowDown', 'Seconde'], ['ArrowUp', 'Première'], ['PageDown', 'Seconde'], ['PageUp', 'Première']]) {
           await page.keyboard.press(key);
           await expect(zone, key).toHaveText(title);
         }
       },
-      'Première ou dernière zone': async () => {
+      'Première ou dernière étape': async () => {
         await page.keyboard.press('End');
         await expect(zone).toHaveText('Seconde');
         await page.keyboard.press('Home');
