@@ -352,7 +352,7 @@ import { arrangeMindMap, mindMapBranchIds, mindMapDirection, placeMindMapBranch,
 import { readFoldedBranches, rememberFoldedBranches } from './mind-map-tools/folded-branches';
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
 import PresentationOutline, { type PresentationOutlineState } from './PresentationOutline';
-import ActivityLog from './activity-log/ActivityLog';
+import ActivityLog, { type RecoveryBatch } from './activity-log/ActivityLog';
 import type { ActivityEntry } from './activity-log/activity-days';
 import PlaceRecovered from './versions/PlaceRecovered';
 import { datedVersionName } from './versions/version-name';
@@ -2498,7 +2498,7 @@ type GridStickyFollower = {
   createdRevision?: number;
   replaced?: true;
 };
-interface RecoveryAttempt { scope: string; order: number; committed: boolean; canReveal: () => boolean }
+interface RecoveryAttempt { scope: string; order: number; committed: boolean; canReveal: () => boolean; together?: RecoveryBatch }
 const connectedShapeDirections = [
   ['right', 'À droite'], ['down', 'En dessous'], ['left', 'À gauche'], ['up', 'Au-dessus'],
 ] as const satisfies readonly (readonly [ConnectedShapeDirection, string])[];
@@ -4931,8 +4931,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       undo: [{ kind: 'delete', objectId: operation.object.id, expectedCreatedRevision: afterRevision }],
       redo: [{ kind: 'create', object: operation.object }], atomic: false, order: attempt.order, afterRevision,
     };
-    setUndoHistory(history => [...history, restored].sort((first, second) => first.order - second.order).slice(-50));
+    const { together } = attempt;
+    // Un lot récupéré s’annule d’un geste.
+    setUndoHistory(history => {
+      const started = together && history.find(({ order }) => order === attempt.order);
+      return started ? history.map(entry => entry !== started ? entry : { ...entry, undo: [...restored.undo, ...entry.undo],
+        redo: [...entry.redo, ...restored.redo], afterRevision: Math.max(entry.afterRevision ?? 0, afterRevision) })
+        : [...history, restored].sort((first, second) => first.order - second.order).slice(-50);
+    });
     setRedoHistory([]);
+    // La vue ne saute pas d’un objet à l’autre : le lot se dit une fois, à la fin.
+    if (together) return;
     setNotice('Objet récupéré sur le tableau.');
     if (attempt.canReveal()) setRecoveredObject({ id: operation.object.id, revision: afterRevision, attempt });
   }, [sync]);
@@ -11826,7 +11835,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [commands, redoPrivateNote, stepOvertaken]);
   useLayoutEffect(() => { again.current = { undo: performUndo, redo: performRedo }; });
 
-  async function recoverHistoryObject(entry: ActivityEntry, operationId: string) {
+  async function recoverHistoryObject(entry: ActivityEntry, operationId: string, together?: RecoveryBatch) {
     const draftScope = sync.draftScope;
     if (!canEdit || !sync.ready || !sync.writeAllowed || !draftScope || sync.pendingByObject.has(entry.objectId)) {
       throw new Error('Attendez la synchronisation de l’objet avant de le récupérer.');
@@ -11837,7 +11846,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const context = contextWriteSession.current;
     const canReveal = () => context !== undefined && contextWriteSession.current === context
       && selectionContext.current === selection && selection.panel === 'history' && viewCenter.current === view;
-    const attempt = attempts.get(operationId) ?? { scope: draftScope, order: ++sync.historyOrder, committed: false, canReveal };
+    const order = together?.order ?? ++sync.historyOrder;
+    if (together) together.order = order;
+    const attempt = attempts.get(operationId) ?? { scope: draftScope, order, committed: false, canReveal, together };
     attempts.set(operationId, attempt);
     const oldest = attempts.keys().next().value;
     if (attempts.size > 100 && oldest) attempts.delete(oldest);
@@ -19702,7 +19713,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           requestAnimationFrame(() => boardHistoryHeading.current?.focus({ preventScroll: true }));
         } },
         boardOwner && { label: 'Historique des versions', icon: <History size={16}/>, opensDialog: true, run: () => setDialog('version-history') },
-        { label: 'Neige', checked: snowing, disabled: stillness, title: stillness ? 'Votre appareil demande moins d’animations.' : 'Pour vous seul', run: () => setSnowing(value => !value) },
+        { label: 'Neige', checked: snowing, disabled: stillness && !snowing, title: stillness ? 'Votre appareil demande moins d’animations.' : 'Pour vous seul', run: () => setSnowing(value => !value) },
       ],
       [
         boardOwner && { label: 'Archiver', icon: <Archive size={16}/>, opensDialog: true, danger: true, run: () => setDialog('archive') },
@@ -20727,7 +20738,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               <p className="panel-empty" role="status">L’activité de cet objet n’est plus disponible.</p></div>)}
         {panel === 'history' && <ActivityLog boardId={board.id} accountId={user.id} revision={revision} objects={objects} covered={coveredSteps.hidden}
           describe={objectLabel} request={request} canRecover={canEdit && status === 'live'}
-          openObject={id => selectAndCenter(id, 'history')} recoverObject={recoverHistoryObject}/>}
+          openObject={id => selectAndCenter(id, 'history')} recoverObject={recoverHistoryObject} report={setNotice}/>}
         {panel === 'workshop' && !loggingOut && (BoardWorkshop ? <BoardWorkshop key={`${board.id}/${user.id}`} section={workshopSection} boardId={board.id}
           role={board.role} facilitator={facilitating} shared={sync.facilitation} accountId={user.id}
           allowActivityAudience={allowActivityAudience && board.role === 'owner'} activityAudienceOrganization={Boolean(board.organizationId)}

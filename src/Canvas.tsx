@@ -1899,6 +1899,9 @@ function drawnPaletteSticky({ id, start, end }: Extract<Interaction, { kind: 'cr
     x: end.x < start.x ? start.x - side : start.x, y: end.y < start.y ? start.y - side : start.y };
 }
 
+/** Sous ce zoom, un objet à peine posé n’est pas lisible : la vue s’en rapproche. */
+const farZoom = .3;
+const readableZoom = .4;
 const contextDragThreshold = 4;
 const keyboardResizeScale = 1.1;
 const memberCreationShortcuts = new Map<string, CanvasCreationShortcut>([
@@ -4205,6 +4208,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function centerObject(target: FrameBounds, animate = true) {
+    const camera = centeredView(target, Math.max(1, viewport.current.zoom));
+    if (camera) setCamera(camera, animate ? 'command' : undefined);
+  }
+
+  /** Un objet posé dans une vue très éloignée se rapproche jusqu’à être lisible. */
+  function approachPlaced(target: FrameBounds) {
+    if (viewport.current.zoom >= farZoom) return;
+    const camera = centeredView(target, readableZoom);
+    if (camera && camera.zoom > viewport.current.zoom) setCamera(camera, 'command');
+  }
+
+  /** Vue centrée sur un cadre, sans dépasser `limit` ni couper ce qui tient dans la surface libre. */
+  function centeredView(target: FrameBounds, limit: number): Viewport | undefined {
     const { width, height } = dimensions.current;
     if (!width || !height) return;
     const frame = dragBox(target, { x: target.x + target.w, y: target.y + target.h });
@@ -4212,12 +4228,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const horizontalSpace = area.framed ? 32 : Math.min(80, width * 0.12);
     const verticalSpace = area.framed ? 32 : Math.min(70, height * 0.12);
     const fitScale = Math.min((area.width - horizontalSpace * 2) / Math.max(1, frame.width), (area.height - verticalSpace * 2) / Math.max(1, frame.height));
-    const zoom = clamp(Math.min(fitScale, Math.max(1, viewport.current.zoom)), MIN_FRAME_ZOOM, MAX_ZOOM);
-    setCamera({
+    const zoom = clamp(Math.min(fitScale, limit), MIN_FRAME_ZOOM, MAX_ZOOM);
+    return {
       x: area.x + area.width / 2 - (frame.x + frame.width / 2) * zoom,
       y: area.y + area.height / 2 - (frame.y + frame.height / 2) * zoom,
       zoom,
-    }, animate ? 'command' : undefined);
+    };
   }
 
   function followView(target: BoardView, animate: boolean) {
@@ -5993,8 +6009,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Un premier objet ne doit pas recentrer la vue sous le pointeur qui vient de le déposer.
     const viewed = initialViewEstablished.current;
     initialViewEstablished.current = true;
-    if (create(corner)) manualNavigation();
-    else initialViewEstablished.current = viewed;
+    if (create(corner)) {
+      manualNavigation();
+      approachPlaced({ ...corner, w, h });
+    } else initialViewEstablished.current = viewed;
   }
 
   function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean, direct = false) {
@@ -6021,7 +6039,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       manualNavigation();
       onPaletteChoice?.({ text: choice });
       // Comme les autres panneaux, celui du texte ne revient pas après la saisie.
-      if (onPlaceText(corner, choice)) onToolPanelClose?.();
+      if (onPlaceText(corner, choice)) {
+        onToolPanelClose?.();
+        approachPlaced({ ...corner, w: size.w, h: size.h });
+      }
       return;
     }
     return { ...toScreen(corner, camera), width: size.w * camera.zoom, height: size.h * camera.zoom };
@@ -6080,6 +6101,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (area) canvas.focus({ preventScroll: true });
         else if (tool !== 'select') onToolChange('select');
         onToolPanelClose?.();
+        approachPlaced({ ...corner, w: choice.w, h: choice.h });
       }
       return;
     }

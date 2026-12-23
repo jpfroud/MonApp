@@ -63,16 +63,15 @@ test('la palette Zones crée au centre au clavier et conserve l’outil Zone', a
   const initial = await scene(page, boardId);
 
   await trigger(page).press('Enter');
-  await expect(choice(page, 'Tableau')).toBeFocused();
+  await expect(choice(page, 'Zone libre')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger(page)).toBeFocused();
   await expect(palette(page)).toHaveCount(0);
   expect((await scene(page, boardId)).revision).toBe(initial.revision);
 
   await trigger(page).press('Enter');
-  await page.keyboard.press('ArrowRight');
   await expect(choice(page, 'Zone libre')).toBeFocused();
-  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
   await expect(choice(page, 'Zone en grille')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(palette(page)).toHaveCount(0);
