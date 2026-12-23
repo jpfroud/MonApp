@@ -1,6 +1,8 @@
 import { nativeGridAreasFromObjects, normalizeNativeGridAreas, type NativeGridArea } from '../server/board-native-grid-areas.mjs';
 import { normalizeNativeRichTextFormats } from '../server/board-native-rich-text.mjs';
 import { normalizeNativeTables, type NativeTable } from '../server/board-native-tables.mjs';
+import { boardChartText, decodeBoardChart } from '../server/board-chart.mjs';
+import { boardDocumentText, decodeBoardDocument } from '../server/board-document.mjs';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
 import { clipboardSelectionCenter } from '../server/shape-rotation.mjs';
@@ -11,6 +13,7 @@ import { validateFrameHierarchyArchive } from '../server/frame-hierarchy.mjs';
 import { validateCardDependencyArchive } from '../server/card-dependencies.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { detachCardMirror, isCardMirror, isPlanningCard } from './card-mirrors.ts';
+import { imageCaptionHidden } from './image-caption.ts';
 import { freedGridArea, staticGridArea } from './grid-area.ts';
 import { parseTableText, requiresCsvFormulaEscape } from './table.ts';
 import type { BoardObject, Point } from './model';
@@ -93,15 +96,31 @@ function spreadsheetSafe(text: string) {
   return requiresCsvFormulaEscape(visible) || visible.startsWith('"') ? "'" + line : line;
 }
 
-/** Texte de chaque objet, dans l’ordre de lecture : une ligne, ou celles d’un tableau. Un objet sans texte possible est omis. */
+/** Les mots de l’objet, sans son encodage. Les libellés tiennent sur une ligne ; un code, un document et un graphique gardent les leurs. */
+function writtenLines(object: BoardObject): string[] {
+  const { type, text = '' } = object;
+  if (type === 'code') return text.split('\n');
+  if (type === 'document' || type === 'chart') {
+    const document = type === 'document' && decodeBoardDocument(text);
+    const chart = type === 'chart' && decodeBoardChart(text);
+    return (document ? boardDocumentText(document) : chart ? boardChartText(chart) : '').split('\n').filter(line => line.trim());
+  }
+  return labelTypes.has(type) || text.trim() && !(type === 'image' && imageCaptionHidden(object)) ? [text] : [];
+}
+
+/** Texte de chaque objet, dans l’ordre de lecture : ses lignes, ou celles d’un tableau. Un objet sans texte possible est omis. */
 export function selectionRows(objects: readonly BoardObject[]): { rows: string[][]; table: boolean }[] {
-  return [...objects].filter(object => labelTypes.has(object.type) && object.opacity !== 0).sort((a, b) => a.y - b.y || a.x - b.x)
+  return [...objects].filter(object => object.opacity !== 0).sort((a, b) => a.y - b.y || a.x - b.x)
     .map(object => object.type === 'table' ? { rows: parseTableText(object.text).map(row => row.map(spreadsheetSafe)), table: true }
-      : { rows: [[spreadsheetSafe(object.text ?? '')]], table: false });
+      : { rows: writtenLines(object).map(line => [spreadsheetSafe(line)]), table: false })
+    .filter(({ rows }) => rows.length);
 }
 
 /** Le texte de ce qui en a un ; vide si rien n’en a. */
 export function readableSelectionText(objects: readonly BoardObject[]): string {
+  // Un bloc de code copié seul se colle tel quel dans un éditeur, retraits et tabulations compris.
+  const [code] = objects;
+  if (objects.length === 1 && code.type === 'code' && code.opacity !== 0 && code.text?.trim() && !code.text.startsWith(prefix)) return code.text;
   const items = selectionRows(objects);
   if (!items.some(({ rows }) => rows.some(row => row.some(cell => cell.trim())))) return '';
   // A pair of labels can otherwise look like the native object clipboard payload.

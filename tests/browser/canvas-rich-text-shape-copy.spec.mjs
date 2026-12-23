@@ -84,9 +84,12 @@ test('duplicate, paste and undo cut preserve the selected shape label and leave 
   await selectShape(canvas, shape);
   await page.evaluate(({ include, exclude }) => {
     window.addEventListener('copy', event => {
-      const payload = event.clipboardData?.getData('text/plain') ?? '';
+      // Le texte simple est lisible par tous ; le lien et la mise en forme voyagent dans le format interne. Rien d’autre ne sort, sous aucun format.
+      const data = event.clipboardData;
+      const inner = data?.getData('application/x-monapp-selection') ?? '';
+      const all = Array.from(data?.types ?? [], type => data.getData(type)).join('\n');
       document.documentElement.dataset.shapeClipboardIsolated = String(
-        include.every(value => payload.includes(value)) && exclude.every(value => !payload.includes(value)),
+        include.every(value => inner.includes(value)) && exclude.every(value => !all.includes(value)),
       );
     }, { once: true });
   }, { include: ['Plan visible', visibleLink], exclude: [unrelated.id, unrelated.text, unrelatedLink] });
