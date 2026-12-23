@@ -66,8 +66,10 @@ await bench({ first: newer, out, names: ['Camille Martin', 'Noa Petit', 'Lou Gir
   note('post-it de grille supprimé à l’écran', !(await find('G3')));
   // L'archive avec ses couleurs est composée par la page.
   await button('Options du tableau').click();
-  await owner.page.locator('#board-options-panel').getByRole('button', { name: 'Exporter', exact: true }).click();
-  const [file] = await Promise.all([owner.page.waitForEvent('download'), button('Exporter le tableau (JSON)').click()]);
+  await owner.page.locator('#board-options-panel').getByRole('button', { name: /^Exporter/u }).click();
+  const dialog = owner.page.getByRole('dialog', { name: 'Exporter', exact: true });
+  await dialog.getByRole('radio', { name: 'JSON', exact: true }).check();
+  const [file] = await Promise.all([owner.page.waitForEvent('download'), dialog.getByRole('button', { name: 'Exporter le tableau (JSON)', exact: true }).click()]);
   const archive = JSON.parse(readFileSync(await file.path(), 'utf8'));
   note('post-it libre supprimé', await erase(owner, loose));
   const before = await read();
