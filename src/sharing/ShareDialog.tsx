@@ -4,6 +4,7 @@ import type { ApiRequest, BoardSummary, Member, Snapshot } from '../model';
 import { OwnerAccessRequests, RequestBoardAccess } from '../AccessRequests';
 import BoardOwnership from '../BoardOwnership';
 import { Avatar, Dialog, Icon } from '../ui';
+import { adminHref } from '../admin/admin-place';
 import { useBoardModule } from '../use-board-module';
 import { roleOf } from './access';
 import { GeneralAccessRow } from './GeneralAccess';
@@ -15,6 +16,7 @@ import { SingleUseInvitation } from './SingleUseInvitation';
 import { linkEffect, useGeneralAccess } from './use-general-access';
 import { useVisitorLink } from './use-visitor-link';
 import { LinkAddress, LostLinkPrompt, VisitorAccessRow, VisitorLinkSettings } from './VisitorAccess';
+import { installationRefusal, opensInAdministration, refusalText, shortRefusal, type VisitorRefusals } from './visitor-refusal';
 import './sharing.css';
 
 const loadBoardGroupGrants = () => import('../BoardGroupGrants');
@@ -56,24 +58,25 @@ export interface ShareDialogProps {
 
 /** Dans une organisation, la politique de liens se relit à chaque ouverture : l’instantané du tableau peut dater. */
 function useVisitorPolicy({ board, accountId, request, canShare, allowVisitorLinks, allowVisitorContribution, visitorAccessRevision }: ShareDialogProps) {
-  const [policy, setPolicy] = useState<{ scope: string; links: boolean; contribution: boolean } | { scope: string; failed: true }>();
+  const [policy, setPolicy] = useState<{ scope: string; links: boolean; contribution: boolean; refusals?: VisitorRefusals } | { scope: string; failed: true }>();
   const organization = canShare && Boolean(board.organizationId);
   const scope = JSON.stringify([board.id, board.organizationId, board.spaceId, board.classification?.id, board.classification?.restrictReplication, accountId, visitorAccessRevision]);
   useEffect(() => {
     if (!organization) return;
     const controller = new AbortController();
-    void request<Pick<Snapshot, 'visitorLinks' | 'visitorContribution'>>(`/boards/${encodeURIComponent(board.id)}?metadata=1&members=0`, 'GET', undefined,
+    void request<Pick<Snapshot, 'visitorLinks' | 'visitorContribution' | 'visitorRefusals'>>(`/boards/${encodeURIComponent(board.id)}?metadata=1&members=0`, 'GET', undefined,
       AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': accountId })
-      .then(data => { if (!controller.signal.aborted) setPolicy({ scope, links: data.visitorLinks === true, contribution: data.visitorContribution === true }); })
+      .then(data => { if (!controller.signal.aborted) setPolicy({ scope, links: data.visitorLinks === true, contribution: data.visitorContribution === true, refusals: data.visitorRefusals }); })
       .catch(() => { if (!controller.signal.aborted) setPolicy({ scope, failed: true }); });
     return () => controller.abort();
   }, [accountId, board.id, organization, request, scope]);
   if (!board.organizationId) return { links: canShare && allowVisitorLinks, contribution: allowVisitorContribution,
-    unavailable: allowVisitorLinks ? undefined : 'Les liens sans compte sont désactivés sur cette instance.' };
+    unavailable: allowVisitorLinks ? undefined : installationRefusal, noContribution: shortRefusal('installation') };
   if (policy?.scope !== scope) return { links: false, contribution: false, checking: true, unavailable: 'Vérification de l’accès sans compte…' };
   if ('failed' in policy) return { links: false, contribution: false, unavailable: 'Impossible de vérifier l’accès sans compte.' };
   return { links: canShare && policy.links, contribution: policy.contribution,
-    unavailable: policy.links ? undefined : 'Les liens sans compte sont indisponibles pour ce tableau d’organisation.' };
+    unavailable: policy.links ? undefined : refusalText(policy.refusals?.links), noContribution: shortRefusal(policy.refusals?.contribution),
+    settings: policy.refusals?.manages && opensInAdministration(policy.refusals.links ?? policy.refusals.contribution) ? `/${adminHref(board.organizationId, 'partage')}` : undefined };
 }
 
 type View = 'share' | 'people' | 'advanced';
@@ -187,7 +190,7 @@ export default function ShareDialog(props: ShareDialogProps) {
         <div className="share-link-card">
           {canShare && generalAccess ? <GeneralAccessRow access={general} classification={board.classification} hintId={peopleHint}/>
             : <p id={peopleHint} className="field-hint">{linkEffect(general)}</p>}
-          {canShare && <VisitorAccessRow visitor={visitor} canContribute={policy.contribution} unavailable={policy.unavailable} openEntry={openEntry} hintId={visitorHint}/>}
+          {canShare && <VisitorAccessRow visitor={visitor} canContribute={policy.contribution} unavailable={policy.unavailable} noContribution={policy.noContribution} settings={policy.settings} openEntry={openEntry} hintId={visitorHint}/>}
         </div>
       </section>
       {choosing && lost && !visitor.replacement && <LostLinkPrompt visitor={visitor} copyBoardLink={() => { void copy(boardUrl); copyButton.current?.focus(); }} cancel={() => { setChoosing(false); copyButton.current?.focus(); }}/>}

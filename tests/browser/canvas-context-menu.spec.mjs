@@ -276,14 +276,14 @@ test('adds free and grid areas at the canvas context point while keeping the rea
     await grantByApi(page, boardId, email, 'viewer');
     const [editorBoard, readerBoard] = await Promise.all([openBoard(page, boardId), openBoard(reader, boardId)]);
     const baseline = await snapshot(page, boardId);
-    const points = [{ x: -380, y: -210 }, { x: 180, y: 170 }];
+    const points = [{ x: -380, y: -210 }, { x: 400, y: 170 }];
     const labels = ['Ajouter une zone', 'Ajouter une zone en grille'];
     async function frameAt(title) {
       return (await snapshot(reader, boardId)).objects.find(object => object.type === 'frame' && object.text === title);
     }
     await rightAt(editorBoard.canvas, editorBoard.view(), points[0]);
     await action(boardActions(page), labels[0]).press('Enter');
-    await expect.poll(() => frameAt('Zone')).toMatchObject({ w: 560, h: 340 });
+    await expect.poll(() => frameAt('Zone')).toMatchObject({ w: 750, h: 635 });
     const free = await frameAt('Zone');
     expect(Math.abs(free.x - points[0].x)).toBeLessThanOrEqual(1);
     expect(Math.abs(free.y - points[0].y)).toBeLessThanOrEqual(1);
@@ -321,7 +321,7 @@ test('background area commands require the entire rectangle inside a fixed canva
   const { canvas, view } = await openBoard(page, boardId);
   const before = await snapshot(page, boardId);
   const options = [
-    { label: 'Ajouter une zone', title: 'Zone', x: -440, y: -260, w: 560, h: 340,
+    { label: 'Ajouter une zone', title: 'Zone', x: -440, y: -260, w: 425, h: 360,
       error: 'Choisissez un point dans la zone visible pour ajouter la zone libre.' },
     { label: 'Ajouter une zone en grille', title: 'Zone en grille', x: 75, y: 140, w: 420, h: 80,
       error: 'Choisissez un emplacement où toute la zone en grille tient dans le canevas.' },

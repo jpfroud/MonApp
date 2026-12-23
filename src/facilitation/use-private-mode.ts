@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isWritable } from './private-object';
+import type { Point } from '../model';
 import { PrivateRequestError, privateNoteLimits, requestPrivateMode, writtenNote, type PrivateAction, type PrivateNote, type PrivateState } from './private-mode-api';
 
 /** Post-it et texte s’ouvrent à la saisie dès leur pose, comme sur le tableau. */
@@ -36,7 +37,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
   /** Textes rendus à leur auteur, et retraits partis trop tard : ils restent affichés jusqu’à ce qu’il les ferme. */
   const [unsaved, setUnsaved] = useState<{ texts: readonly string[]; removals: number; drawings: number }>(nothingUnsaved);
   const work = useRef({ state, drafts: new Map<string, Draft>(), undo: [] as Step[], redo: [] as Step[], pump: () => {}, refresh: () => {}, version: 0,
-    writing: false, stale: false, refused: new Map<string, string>(), removed: new Set<string>(), waiting: [] as PrivateNote[], typing: false, offline: false, abort: new AbortController() });
+    writing: false, stale: false, refused: new Map<string, string>(), removed: new Set<string>(), waiting: [] as PrivateNote[], moves: new Map<string, (note: PrivateNote) => Point>(), typing: false, offline: false, abort: new AbortController() });
 
   const givenBack = useRef(unsaved);
   givenBack.current = unsaved;
@@ -48,6 +49,31 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
     const written = texts.flatMap(text => text.trim() || []);
     if (written.length || removals || drawings) setUnsaved(current => ({ texts: [...current.texts, ...written], removals: current.removals + removals, drawings: current.drawings + drawings }));
   }, []);
+  /** Sans auteurs, un texte repris d’un objet commun quitte sa place avant le premier envoi : une note ne part qu’une fois la manche lue. */
+  const leavePlaces = useCallback(() => {
+    const { current } = work;
+    const round = current.state?.round;
+    if (!round || !current.moves.size) return;
+    let moved = false;
+    for (const [id, move] of current.moves) {
+      const draft = current.drafts.get(id);
+      // Encore en attente de sa manche : sa place se choisira quand elle deviendra une note.
+      if (!draft) continue;
+      current.moves.delete(id);
+      if (!round.anonymous || !draft.note) continue;
+      const place = move(draft.note);
+      const note = { ...draft.note, ...place };
+      // Annuler une couleur ou un texte ne doit pas ramener l’ancienne place.
+      for (const way of ['undo', 'redo'] as const) {
+        current[way] = current[way].map(step => step.id === id && step.note ? { ...step, note: { ...step.note, ...place } } : step);
+      }
+      current.drafts.set(id, { ...draft, note });
+      // Une frappe qui arriverait avant l’affichage repartirait sinon de l’ancienne place.
+      latest.current = latest.current.map(shown => shown.id === id ? note : shown);
+      moved = true;
+    }
+    if (moved) publishDrafts();
+  }, [publishDrafts]);
   const receive = useCallback((next: PrivateState | null) => {
     const { current } = work;
     const previous = current.state?.round?.id;
@@ -70,6 +96,7 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
       current.stale = false;
       current.refused.clear();
       current.removed.clear();
+      current.moves.clear();
       publishDrafts();
       setSelectedId(undefined);
       setEditingId(undefined);
@@ -85,7 +112,8 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
     giveBack(lost, removals, drawings);
     current.state = next;
     setState(next);
-  }, [giveBack, publishDrafts]);
+    leavePlaces();
+  }, [giveBack, leavePlaces, publishDrafts]);
 
   useEffect(() => {
     const { current } = work;
@@ -269,14 +297,18 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
     const { current } = work;
     if (!current.waiting.length || !current.state?.round && !roundOpen.current) return;
     const claimed = current.waiting.splice(0);
-    if (!add(claimed)) giveBack(claimed.map(note => note.text), 0, claimed.filter(withoutText).length);
+    const added = add(claimed);
+    leavePlaces();
+    if (!added) giveBack(claimed.map(note => note.text), 0, claimed.filter(withoutText).length);
     else if (claimed.length === 1) {
       setSelectedId(claimed[0].id);
       setEditingId(isWritable(claimed[0]) && (current.typing || opensEmpty(claimed[0])) ? claimed[0].id : undefined);
     }
-  }, [add, giveBack]);
-  const reclaim = useCallback((created: readonly PrivateNote[], typing = false) => {
+  }, [add, giveBack, leavePlaces]);
+  /** `move` rend une autre place à un texte repris d’un objet que les autres ont vu : elle sert si la manche est sans auteurs. */
+  const reclaim = useCallback((created: readonly PrivateNote[], typing = false, move?: (note: PrivateNote) => Point) => {
     const { current } = work;
+    if (move) for (const { id } of created) current.moves.set(id, move);
     current.waiting.push(...created);
     current.typing = typing;
     claim();
@@ -298,9 +330,10 @@ export function usePrivateMode({ boardId, accountId, enabled, active, revision }
     if (!note) return;
     // Un texte laissé vide ne se verrait plus : il part, comme sur le tableau.
     if (note.object?.type === 'text' && !note.text.trim() && work.current.state?.round) {
-      if (before.text.trim()) remember({ id, note: before });
+      if (before.text.trim()) remember({ id, note: { ...before, x: note.x, y: note.y } });
       write(id, null);
-    } else if (note.text !== before.text) { remember({ id, note: before }); write(id, note); }
+      // La place d’avant la saisie a pu être quittée exprès : annuler un texte n’y ramène pas.
+    } else if (note.text !== before.text) { remember({ id, note: { ...before, x: note.x, y: note.y } }); write(id, note); }
   }, [remember, write]);
   const remove = useCallback((id: string) => {
     const note = find(id);

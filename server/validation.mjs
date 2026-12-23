@@ -1,3 +1,4 @@
+import { oversizedPicture } from './picture-size.mjs';
 import { decodeBoardChart } from './board-chart.mjs';
 import { decodeBoardDocument } from './board-document.mjs';
 import { boardTagsChange } from './board-tag-rules.mjs';
@@ -5,6 +6,7 @@ import { normalizeObjectLink } from './object-link.mjs';
 import { stickyTagKey, stickyTagLabel, stickyTagLength, stickyTagLimit } from './sticky-tags.mjs';
 import { normalizeStickySketch } from './sticky-sketch.mjs';
 import { frameAppearanceProperties, omitDefaultFrameAppearance } from './frame-appearance.mjs';
+import { bendLimit, figureShapes, lineLookFields, lineTips, omitEmptyLooks } from './drawing-looks.mjs';
 import { mindMapBranchStyleFields } from './mind-map-branch-style.mjs';
 import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-layout.mjs';
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
@@ -645,6 +647,7 @@ export function boardObjectInput(input) {
   if (object.rotationActive === false) delete object.rotationActive;
   if (object.turned && !isValidTurn(object)) throw invalid('Cet objet ne peut pas être tourné ainsi.');
   if (object.turned === false) delete object.turned;
+  omitEmptyLooks(object);
   omitDefaultFrameAppearance(object);
   return object;
 }
@@ -748,12 +751,13 @@ export function validateCardDateRange({ cardStartDate, cardDueDate }) {
 export function validateLineStyleTarget(type, fields) {
   if ((fields.fromId === null || fields.toId === null) && !lineTypes.has(type)) throw invalid('Seule une ligne peut détacher ses extrémités.');
   const hasLineGeometry = Object.hasOwn(fields, 'lineRoute') || Object.hasOwn(fields, 'lineStartArrow')
-    || Object.hasOwn(fields, 'lineEndArrow') || Object.hasOwn(fields, 'lineAnchors') || Object.hasOwn(fields, 'labelPosition');
+    || Object.hasOwn(fields, 'lineEndArrow') || Object.hasOwn(fields, 'lineAnchors') || Object.hasOwn(fields, 'labelPosition') || lineLookFields.some(field => Object.hasOwn(fields, field));
   const hasPattern = Object.hasOwn(fields, 'linePattern');
   const hasFrameTitle = Object.hasOwn(fields, 'frameTitleHidden');
   if ((hasLineGeometry || hasPattern && type !== 'frame') && !lineTypes.has(type)) {
     throw invalid('Ces propriétés sont réservées aux lignes, flèches et connecteurs.');
   }
+  if (Object.hasOwn(fields, 'figure') && type !== 'rect' && type !== 'ellipse') throw invalid('Cette silhouette est réservée aux formes.');
   if (hasFrameTitle && type !== 'frame') throw invalid('La visibilité du titre est réservée aux zones.');
   return hasLineGeometry || hasPattern || hasFrameTitle;
 }
@@ -783,7 +787,7 @@ const arrangementFields = new Set([...geometryFields, 'layer', 'groupId']);
 const shapeFormattingFields = new Set(['fill', 'stroke', 'strokeWidth']);
 const formattingFields = new Set(['textColor', 'fontWeight', 'fontStyle', 'textAlign', 'fontSize', 'opacity', ...shapeFormattingFields]);
 const connectionStyleFields = new Set(['fontSize', 'fontWeight', 'fontStyle', 'textColor', 'opacity', 'stroke', 'strokeWidth',
-  'lineRoute', 'linePattern', 'lineStartArrow', 'lineEndArrow']);
+  'lineRoute', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'startTip', 'endTip', 'dashGap']);
 const stickyStyleFields = new Set(['fill', 'stroke', 'strokeWidth', 'opacity', 'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'textColor']);
 export const atomicUpdateMessageLimit = 128 * 1024;
 export const atomicLifecycleMessageLimit = 512 * 1024;
@@ -1077,6 +1081,7 @@ const lineRoutes = new Set(['straight', 'elbow', 'curve']);
 const lineAnchors = new Set(['center', 'outline']);
 const linePatterns = new Set(['solid', 'dashed', 'dotted']);
 const lineArrows = new Set(['none', 'arrow']);
+const knownTips = new Set(lineTips);
 const fontWeights = new Set(['normal', 'bold']);
 const fontStyles = new Set(['normal', 'italic']);
 const textAlignments = new Set(['left', 'center', 'right']);
@@ -1197,7 +1202,10 @@ function cardAssignee(value) {
 function imageUrl(value) {
   const input = boundedString(value, 750_000);
   if (!input) return input;
-  if (/^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/=]+$/i.test(input)) return input;
+  if (/^data:image\/(?:png|jpeg|gif|webp|avif);base64,[a-z0-9+/=]+$/i.test(input)) {
+    if (oversizedPicture(input)) throw invalid('Cette image est trop grande. Réduisez-la avant de l’ajouter.');
+    return input;
+  }
   throw invalid('Importez un fichier image depuis votre appareil.');
 }
 
@@ -1247,6 +1255,13 @@ function labelPosition(value) {
   return value === null ? null : styleNumber(value, 1);
 }
 
+function bend(value) {
+  if (value === null) return null;
+  const { x, y, ...unknown } = requireRecord(value);
+  if (Object.keys(unknown).length) throw invalid('Courbure de liaison invalide.');
+  return { x: coordinate(x, bendLimit), y: coordinate(y, bendLimit) };
+}
+
 export function mindMapBranchLabelInput(input) {
   if (input === null) return null;
   const { text, labelPosition: position, ...unknown } = requireRecord(input);
@@ -1267,6 +1282,11 @@ const fieldValidators = new Map([
   ['lineAnchors', (value) => styleOption(value, lineAnchors)],
   ['linePattern', (value) => styleOption(value, linePatterns)],
   ['labelPosition', labelPosition],
+  ['startTip', (value) => value === null ? null : styleOption(value, knownTips)],
+  ['endTip', (value) => value === null ? null : styleOption(value, knownTips)],
+  ['dashGap', (value) => value === null ? null : styleOption(value, new Set(['wide']))],
+  ['bend', bend],
+  ['figure', (value) => value === null ? null : styleOption(value, new Set(Object.keys(figureShapes)))],
   ['lineStartArrow', (value) => styleOption(value, lineArrows)],
   ['lineEndArrow', (value) => styleOption(value, lineArrows)],
   ['fontWeight', (value) => styleOption(value, fontWeights)],

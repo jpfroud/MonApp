@@ -4,7 +4,7 @@ import BoardToolbar, { type BoardTool } from '../board-shell/BoardToolbar';
 import { emojiImage } from '../board-shell/emojis';
 import IconsPanel, { type PictogramChoice } from '../board-shell/IconsPanel';
 import PhotoMenu, { photoAnchor } from '../board-shell/PhotoMenu';
-import { fitToView, type PhoneView } from '../view-fit';
+import { canvasSize, fitToView, type PhoneView } from '../view-fit';
 import ImagesPanel, { type ImagePanelChoice } from '../board-shell/ImagesPanel';
 import ActionsPanel, { type PanelAction } from '../board-shell/PanelActions';
 import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from '../board-shell/quick-place';
@@ -12,6 +12,7 @@ import ShapesPanel, { isConnectorChoice, type ConnectorChoice, type ShapePanelCh
 import TablesPanel, { type TablesPanelChoice } from '../board-shell/TablesPanel';
 import { creationInk, memberShapeStyle } from '../canvas-object-style';
 import { createMindMapRoot } from '../mind-map';
+import { shapeCreation } from '../figure-shapes';
 import { shapeSections } from '../shape-options';
 import { defaultStickyColor, defaultStickyDimensions } from '../sticky-appearance';
 import type { BoardObject, CanvasPlacementSurface, Point, Tool } from '../model';
@@ -103,7 +104,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
     }
     const { shape, w, h } = choice;
     return placement.current?.place({ w, h, refusal: 'Déposez la forme à l’intérieur du canevas.',
-      create: origin => finish({ id: crypto.randomUUID(), type: shape === 'ellipse' ? 'ellipse' : 'rect', ...origin, w, h, shape, ...memberShapeStyle }) }, position, commit);
+      create: origin => finish({ id: crypto.randomUUID(), type: shape === 'ellipse' ? 'ellipse' : 'rect', ...origin, w, h, ...shapeCreation(shape), ...memberShapeStyle }) }, position, commit);
   };
   function placePicture({ url, label, w, h }: { url: string; label: string; w: number; h: number }, bare: boolean, refusal: string,
     position: PlacementPointer | undefined, commit: boolean) {
@@ -122,7 +123,8 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
   };
   const placeTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => {
     if (commit) remember({ tables: kind });
-    const size = fitToView(module.panelObjectSize(kind === 'table' ? 'table' : 'frame'), view());
+    const size = fitToView(module.panelObjectSize(kind === 'table' ? 'table' : 'frame'), view(),
+      kind === 'table' ? undefined : canvasSize(editing.canvasBounds));
     if (kind === 'table') return placement.current?.place({ ...size, refusal: 'Déposez le tableau à l’intérieur du canevas.',
       create: origin => finish({ ...module.createPanelObject('table', origin), ...size }, 'type') }, position, commit);
     return placement.current?.place({ ...size, contained: true, refusal: 'Déposez toute la zone à l’intérieur du canevas.',
@@ -167,7 +169,7 @@ export default function VisitorTools({ module, editing, enabled, tool, connector
         setPhotoMenu(undefined);
         if (restoreFocus) photoMenu.focus({ preventScroll: true });
       }}/>}
-      {panel === 'shapes' && <ShapesPanel place={placeShape} surface={surface} active={tool === 'connector' ? connector.id : undefined} close={close} connectionPoints={connectionPoints}/>}
+      {panel === 'shapes' && <ShapesPanel figures={editing.looks} place={placeShape} surface={surface} active={tool === 'connector' ? connector.id : undefined} close={close} connectionPoints={connectionPoints}/>}
       {panel === 'icons' && <IconsPanel place={placeIcon} surface={surface} close={close}/>}
       {panel === 'images' && <ImagesPanel objects={objects} choose={() => { dismiss(); pickImage(); }} take={() => { dismiss(); pickImage(true); }} drop={files => { dismiss(); dropImages(files); }}
         place={placeImage} surface={surface} close={close}/>}

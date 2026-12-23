@@ -45,7 +45,7 @@ test('only the workspace owner hands over the boards of someone, to an active me
   const { app, owner, editor, reader, outsider, org, design, call, create, status, sql, path, preview, removeWith } = await fixture(t);
   const board = await create(editor, 'Dossier confidentiel', design.id);
   const announced = await preview(editor);
-  assert.deepEqual([announced.active, announced.archived, announced.prepared, announced.notes], [1, 0, 0, 0]);
+  assert.deepEqual([announced.active, announced.archived, announced.prepared], [1, 0, 0]);
   assert.doesNotMatch(JSON.stringify(announced), /confidentiel/u, 'un nombre, jamais un titre');
   for (const [user, expected] of [[reader, 403], [editor, 403], [outsider, 404]]) {
     assert.equal((await call(user, path(editor))).status, expected);
@@ -178,4 +178,19 @@ test('someone who keeps changing their boards cannot stop their own removal', { 
   assert.deepEqual(sql(roles, editor.id), [{ role: 'member' }]);
   assert.equal((await whole(editor, owner, second.wholeToken)).status, 200);
   for (const board of boards) assert.deepEqual([await status(owner, board), await status(editor, board)], [200, 404]);
+});
+
+test('the preview of a removal never tells how many private notes someone has waiting', { timeout: 30_000 }, async t => {
+  const { editor, reader, design, create, sql, preview, removeWith } = await fixture(t);
+  const board = await create(editor, 'Plan', design.id);
+  sql(`INSERT INTO private_workshop_rounds VALUES ('manche', ?, ?, 1, 0, 1, '2026-01-01T00:00:00.000Z') RETURNING id`, board.id, editor.id);
+  const seen = async user => { const { token, wholeToken, expiresAt, ...counts } = await preview(user, user === editor ? reader : editor); return { token, counts }; };
+  const before = [await seen(editor), await seen(reader)];
+  for (const [user, id] of [[editor, 'a'], [reader, 'b'], [reader, 'c']]) {
+    sql(`INSERT INTO private_workshop_notes (round_id, user_id, id, status, text, x, y) VALUES ('manche', ?, ?, 'pending', 'Brouillon', 0, 0) RETURNING id`, user.id, id);
+  }
+  // Relu à chaque contour qui apparaît, un nombre dirait à qui il est.
+  assert.deepEqual([(await seen(editor)).counts, (await seen(reader)).counts], before.map(({ counts }) => counts));
+  assert.equal((await removeWith(reader, editor, before[1].token)).status, 200, 'un refus du reçu dirait qu’une note est née');
+  assert.equal(sql(`SELECT 1 FROM private_workshop_notes WHERE user_id = ? AND text IS NOT NULL`, reader.id).length, 0, 'le retrait efface toujours ses notes');
 });

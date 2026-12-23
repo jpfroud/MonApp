@@ -7,7 +7,7 @@ const notFound = () => new RequestError(404, 'not_found', 'Ressource introuvable
 export const isContentLibraryPath = path => route.test(path);
 
 /** Bibliothèque du compte connecté : liste, lecture, enregistrement, nouveau nom et retrait. */
-export async function answerContentLibrary({ request, response, url, user, hash, principal, library, withinBudget, json, readJson, segment }) {
+export async function answerContentLibrary({ request, response, url, user, hash, principal, library, withinBudget, heavyReadRate, json, readJson, segment }) {
   const [, encoded] = route.exec(url.pathname) ?? [];
   const { method } = request;
   if (url.search) throw notFound();
@@ -21,6 +21,7 @@ export async function answerContentLibrary({ request, response, url, user, hash,
   }
   const id = segment(encoded);
   if (method === 'GET') {
+    heavyReadRate(user.id);
     const { item, scene } = library.read(user.id, hash, id, principal);
     response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
     response.end(`{"item":${JSON.stringify(item)},"scene":${scene}}`);

@@ -7,6 +7,25 @@ export function organizationInviteId(tokenHash) {
   return digest.slice(0, 32).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/u, '$1-$2-$3-$4-$5');
 }
 
+/**
+ * Retirer quelqu’un ferme les invitations qu’il avait créées : il reviendrait seul par l’une d’elles. L’auteur d’une invitation
+ * de membre n’est connu que du journal, dont les lignes anciennes partent : sans auteur connu, elle se ferme aussi.
+ * À appeler dans la transaction du retrait.
+ */
+export function revokeInvitesFrom(db, { organizationId, authorId, actorId, guests, audit }) {
+  const creation = db.prepare("SELECT actor_id FROM organization_audit WHERE organization_id = ? AND type = 'organization.invite.created' AND subject_id = ? LIMIT 1");
+  const members = db.prepare('SELECT token_hash FROM organization_invites WHERE organization_id = ? AND expires_at > ?').all(organizationId, Date.now());
+  for (const [rows, role, table] of [[members, 'member', 'organization_invites'], [guests, 'guest', 'organization_guest_invites']]) {
+    for (const { token_hash: tokenHash, invited_by: invitedBy } of rows) {
+      const inviteId = organizationInviteId(tokenHash);
+      const author = invitedBy ?? creation.get(organizationId, inviteId)?.actor_id;
+      if (author && author !== authorId) continue;
+      db.prepare(`DELETE FROM ${table} WHERE token_hash = ?`).run(tokenHash);
+      audit.record(organizationId, { type: 'organization.invite.revoked', actorId, subjectId: inviteId, previousRole: role });
+    }
+  }
+}
+
 /** Lire et révoquer les invitations en attente d’un espace de travail. Le lien n’est gardé nulle part : il ne peut plus être montré. */
 export function createOrganizationInvites(db, { transaction, organizations, audit }) {
   const pending = db.prepare('SELECT token_hash, expires_at FROM organization_invites WHERE organization_id = ? AND expires_at > ? ORDER BY expires_at, token_hash');

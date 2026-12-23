@@ -243,3 +243,33 @@ test('a note turned into a shape stays in the plan, and in the plan of the other
     }
   }
 });
+
+test('a sketch joins the plan as one step, framed and selected with all its strokes', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await registerByApi(page, 'Lou Croquis');
+  const groupId = randomUUID();
+  const stroke = (x, y, w, h) => ({ id: randomUUID(), type: 'pen', x, y, w, h, points: [{ x: 0, y: 0 }, { x: w, y: h }], strokeWidth: 8, stroke: '#7048a8', groupId });
+  const strokes = [stroke(-200, -80, 160, 0), stroke(-40, -80, 0, 160), stroke(-200, 80, 160, 0)];
+  const shape = { id: randomUUID(), type: 'rect', text: 'Boîte', x: 700, y: 500, w: 200, h: 120 };
+  const board = await plannedBoard(page, [...strokes, shape], []);
+  await openAtStartView(page, board.id);
+  const canvas = page.getByTestId('board-canvas').first();
+  const box = await canvas.boundingBox();
+  const outline = async () => (await (await page.request.get(`${board.path}/presentation-outline`, { headers: { ...board.headers, 'X-MonApp-Outline-Objects': '1' } })).json()).outline.steps;
+  await canvas.click({ button: 'right', position: { x: box.width / 2 - 120, y: box.height / 2 - 80 } });
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Plan de présentation');
+  await expect.poll(outline).toHaveLength(1);
+  // Le croquis entre tel quel : aucune zone ne l’entoure.
+  const { objects } = await (await page.request.get(board.path)).json();
+  expect(objects.map(({ type, frameParentId }) => [type, frameParentId ?? null])).toEqual([...strokes.map(() => ['pen', null]), ['rect', null]]);
+
+  await button(page, 'Présenter').click();
+  await expect(steps(page).locator('option')).toHaveText(['Dessin']);
+  await button(page, 'Plan de présentation').click();
+  const plan = presentationOutlinePanel(page);
+  await expect(button(plan, 'Présenter Dessin')).toBeVisible();
+  // Masquer ne cacherait qu’un trait : la commande n’est pas proposée.
+  await expect(button(plan, 'Masquer Dessin')).toHaveCount(0);
+  await plan.getByRole('button', { name: 'Tuiles' }).click();
+  await expect(plan.locator('.presentation-outline-sketch polyline')).toHaveCount(3);
+});

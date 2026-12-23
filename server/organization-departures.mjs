@@ -117,14 +117,13 @@ export function createOrganizationDepartures(db, {
       throw refused('departure_heir_unavailable', 'La personne choisie ne peut pas recevoir ces tableaux. Choisissez un autre membre actif de l’espace.');
     }
     const owned = statement.owned.all(organizationId, memberId, now() - archiveRecoveryWindow);
-    const shared = statement.shared.all(memberId, organizationId);
     const prepared = owned.filter(({ id }) => frameStages.hasPreparedBoard(id)).map(({ id }) => id);
-    const notes = privateNotes(memberId, [...owned, ...shared].map(({ id }) => id));
+    // Le nombre de notes privées d’une autre personne ne se dit pas, ni par ce reçu : relu pendant une manche sans auteurs, il désignerait chaque contour.
     const basis = ['organization-handover', actorId, principal?.sessionHash, organizationId, memberId, role, heirId,
-      owned.map(({ id, archived }) => [id, archived]), prepared, notes];
+      owned.map(({ id, archived }) => [id, archived]), prepared];
     // Second reçu, sans la liste des tableaux : sans lui, une personne qui modifie sans cesse les siens empêcherait son retrait.
     const wholeBasis = ['organization-handover-whole', actorId, principal?.sessionHash, organizationId, memberId, heirId];
-    return { role, owned, prepared, notes, basis, wholeBasis };
+    return { role, owned, prepared, basis, wholeBasis };
   }
 
   return {
@@ -218,10 +217,10 @@ export function createOrganizationDepartures(db, {
     },
     previewHandover(organizationId, actorId, memberId, heirId, principal) {
       return transaction(() => {
-        const { owned, prepared, notes, basis, wholeBasis } = inspectHandover(organizationId, actorId, memberId, heirId, principal);
+        const { owned, prepared, basis, wholeBasis } = inspectHandover(organizationId, actorId, memberId, heirId, principal);
         const archived = owned.filter(board => board.archived).length;
         const time = Date.now();
-        return { active: owned.length - archived, archived, prepared: prepared.length, notes, ...receipts.issue(time, basis),
+        return { active: owned.length - archived, archived, prepared: prepared.length, ...receipts.issue(time, basis),
           wholeToken: receipts.issue(time, wholeBasis).token };
       }, 'DEFERRED');
     },
@@ -240,7 +239,7 @@ export function createOrganizationDepartures(db, {
         const createdAt = new Date(time).toISOString();
         for (const id of prepared) frameStages.clearBoard(id);
         for (const { id } of owned) transferBoard(id, memberId, heirId, createdAt, actorId);
-        const change = organizations.dropMember(organizationId, memberId);
+        const change = organizations.expelMember(organizationId, memberId, actorId);
         audit.admitReversible(organizationId, actorId);
         audit.record(organizationId, { type: 'organization.member.removed', actorId, subjectId: memberId, previousRole: role, createdAt });
         const active = owned.filter(board => !board.archived).map(({ id }) => id);

@@ -1,7 +1,7 @@
 // Retour à l'ancienne version avec les contenus arrivés après e45dd7c, puis remise à niveau.
 //   node scripts/agent/preversion-essais/retour-recents.mjs <ancienne image> <nouvelle image> <dossier des captures>
 // Documents en tuiles, étiquette d'une branche, libellé glissé, croquis groupé, objets tournés, texte de 256, couleur translucide, planificateur,
-// tableau de cellules à première ligne et première colonne figées, dont une ligne est masquée.
+// silhouette, bouts et courbe d'une liaison, tableau de cellules à première ligne et première colonne figées, dont une ligne est masquée.
 import { randomUUID } from 'node:crypto';
 import { newPlanner } from '../../../server/planner.mjs';
 import { gridAreaPlan } from '../../../src/grid-area.ts';
@@ -23,6 +23,9 @@ const pale = sticky('Translucide', -200, 40, { color: '#ffd54f80' });
 const tableText = `monapp-table/1\n${JSON.stringify([['Quoi', 'Qui'], ['Salle', 'Luc'], ['Repas', 'Zoé']])}`;
 const tableView = [{ x: 9201 * 256 + 1, y: 1 }, { x: 9202 * 256 + 1, y: 1 }, { x: 9401 * 256 + 1, y: 1 }];
 const table = { id: randomUUID(), type: 'table', x: -340, y: -200, w: 300, h: 160, text: tableText, points: tableView };
+const cylinder = { id: randomUUID(), type: 'rect', shape: 'rectangle', figure: 'cylinder', text: 'Base', x: 480, y: -120, w: 140, h: 120 };
+const curved = { id: randomUUID(), type: 'connector', text: '', x: 480, y: 40, w: 200, h: 60, points: [{ x: 0, y: 0 }, { x: 200, y: 60 }], lineRoute: 'curve', bend: { x: 0.2, y: 0.4 },
+  linePattern: 'dashed', dashGap: 'wide', lineStartArrow: 'arrow', startTip: 'circle', lineEndArrow: 'arrow', endTip: 'diamond' };
 const task = sticky('Tâche', 480, -320);
 const planner = newPlanner({ x: -640, y: 220 }, randomUUID);
 
@@ -51,7 +54,7 @@ function docx() {
   return Buffer.concat([...locals, ...directory, end]);
 }
 
-await bench({ first: newer, out, names: ['Camille Martin', 'Noa Petit'], objects: [root, branch, link, ...strokes, turnedShape, turnedImage, large, pale, table, task], options: { strokeCuts: 1 } }, async bed => {
+await bench({ first: newer, out, names: ['Camille Martin', 'Noa Petit'], objects: [root, branch, link, ...strokes, turnedShape, turnedImage, large, pale, table, cylinder, curved, task], options: { strokeCuts: 1 } }, async bed => {
   const { people: [owner, member], path, serve, call, read, update, create, erase, open } = bed;
   const drop = files => owner.page.getByTestId('board-canvas').evaluate((surface, files) => {
     const data = new DataTransfer();
@@ -74,6 +77,7 @@ await bench({ first: newer, out, names: ['Camille Martin', 'Noa Petit'], objects
   const special = async () => [(await byId(branch))?.mindMapBranchLabel ?? null, (await byId(link))?.labelPosition ?? null, (await read()).objects.filter(object => object.groupId === groupId).length];
 
   const looks = async () => [(await byId(turnedShape))?.turned ?? null, (await byId(turnedImage))?.rotation ?? null, (await byId(large))?.fontSize ?? null, (await byId(pale))?.color ?? null, JSON.stringify((await byId(table))?.points) === JSON.stringify(tableView) ? 'tableau figé' : 'tableau sans réglage'];
+  const drawn = async () => [(await byId(cylinder))?.figure ?? null, ...await byId(curved).then(line => [line?.startTip, line?.endTip, line?.dashGap, JSON.stringify(line?.bend)])];
   const toColumn = async index => {
     const { objects, revision, draftScope } = await read();
     const objectsById = new Map(objects.map(object => [object.id, object]));
@@ -105,6 +109,9 @@ await bench({ first: newer, out, names: ['Camille Martin', 'Noa Petit'], objects
   note('étiquette, libellé, traits du croquis', written);
   const styled = await looks();
   note('tourné, angle de l’image, taille, couleur, tableau', styled);
+  const looked = await drawn();
+  note('silhouette, bouts, tirets, courbe', looked);
+  if (looked.join() !== 'cylinder,circle,diamond,wide,{"x":0.2,"y":0.4}') process.exitCode = 1;
   note('planificateur : colonne et étiquette', await inPlanner());
   if (styled.join() !== 'true,30,256,#ffd54f80,tableau figé' || (await inPlanner()).flat().join() !== 'À faire,À faire') process.exitCode = 1;
   if (written[0]?.text !== 'parce que' || written[1] !== 0.2 || written[2] !== 3 || (await tiles()).length !== 2) process.exitCode = 1;
@@ -115,7 +122,7 @@ await bench({ first: newer, out, names: ['Camille Martin', 'Noa Petit'], objects
   await open(owner, 'recents-2-ancienne');
   await open(member, 'recents-2-ancienne-membre');
   note('ancienne : fichiers', await files());
-  for (const [label, object] of [['branche', branch], ['liaison', link], ['trait du croquis', strokes[0]], ['forme tournée', turnedShape], ['texte de 256', large], ['post-it translucide', pale], ['tuile', (await tiles())[0]]]) {
+  for (const [label, object] of [['branche', branch], ['liaison', link], ['trait du croquis', strokes[0]], ['forme tournée', turnedShape], ['texte de 256', large], ['post-it translucide', pale], ['silhouette', cylinder], ['liaison courbe', curved], ['tuile', (await tiles())[0]]]) {
     note(`ancienne : ${label}, déplacer`, await update(owner, object, { x: object.x + 12 }));
   }
   note('ancienne : étiquette, libellé, traits', await special());
@@ -127,12 +134,15 @@ await bench({ first: newer, out, names: ['Camille Martin', 'Noa Petit'], objects
   note('ancienne : cellule réécrite', await update(owner, table, { text: tableText.replace('Zoé', 'Ana') }, { expectedText: tableText }));
   note('ancienne : tableau figé, copier', await create(owner, { ...table, id: randomUUID() }));
   note('ancienne : tourné, angle de l’image, taille, couleur, tableau', await looks());
+  note('ancienne : silhouette, copier', await create(owner, { ...cylinder, id: randomUUID() }));
+  note('ancienne : liaison courbe, copier', await create(owner, { ...curved, id: randomUUID() }));
+  note('ancienne : silhouette, bouts, tirets, courbe', await drawn());
   note('ancienne : post-it rangé « En cours »', await toColumn(1));
   note('ancienne : planificateur, colonne et étiquette', await inPlanner());
   note('ancienne : tableau dupliqué', answer(await call(owner, 'POST', `${path}/duplicate`, {})));
   const copy = await call(owner, 'POST', `${path}/versions/${saved.body.version.id}`, {});
   note('ancienne : version rouverte', copy.status === 201 ? (await call(owner, 'GET', `/api/boards/${copy.body.board.id}`)).body.objects.length : answer(copy));
-  for (const [label, object] of [['branche', branch], ['liaison', link], ['forme tournée', turnedShape], ['texte de 256', large], ['tableau figé', table], ['tuile Word', (await tiles()).find(({ text }) => text?.includes('Compte')) ?? (await tiles())[1]]]) {
+  for (const [label, object] of [['branche', branch], ['liaison', link], ['forme tournée', turnedShape], ['texte de 256', large], ['tableau figé', table], ['silhouette', cylinder], ['liaison courbe', curved], ['tuile Word', (await tiles()).find(({ text }) => text?.includes('Compte')) ?? (await tiles())[1]]]) {
     note(`ancienne : ${label}, supprimer`, await erase(owner, object));
     note(`ancienne : ${label}, récupérer`, await recover(object.id));
   }
@@ -143,9 +153,10 @@ await bench({ first: newer, out, names: ['Camille Martin', 'Noa Petit'], objects
   expectSame('nouvelle : relu à l’identique', await read(), middle);
   note('nouvelle : étiquette, libellé, traits', await special());
   note('nouvelle : tourné, angle de l’image, taille, couleur, tableau', await looks());
+  note('nouvelle : silhouette, bouts, tirets, courbe', await drawn());
   note('nouvelle : post-it rangé « Fait »', await toColumn(2));
   note('nouvelle : planificateur, colonne et étiquette', await inPlanner());
-  for (const [label, object] of [['branche', branch], ['liaison', link], ['forme tournée', turnedShape], ['texte de 256', large], ['tableau figé', table]]) if (!await byId(object)) note(`nouvelle : ${label}, récupérer`, await recover(object.id));
+  for (const [label, object] of [['branche', branch], ['liaison', link], ['forme tournée', turnedShape], ['texte de 256', large], ['tableau figé', table], ['silhouette', cylinder], ['liaison courbe', curved]]) if (!await byId(object)) note(`nouvelle : ${label}, récupérer`, await recover(object.id));
   note('nouvelle : fichiers', await files());
   await open(owner, 'recents-3-nouvelle');
 });

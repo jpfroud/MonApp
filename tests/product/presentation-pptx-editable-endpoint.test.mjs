@@ -329,3 +329,13 @@ test('editable scene counts UTF-8 format bytes against the existing scene limit'
   assert.equal(rich.data.code, 'editable_presentation_limit');
   assert.equal(Object.hasOwn(rich.data, 'textFormats'), false);
 });
+
+test('a drawn figure reaches the editable export, which refuses it instead of writing a plain rectangle', { timeout: 12_000 }, async t => {
+  const f = await fixture(t);
+  const root = frame('Zone');
+  const cylinder = { ...shape('Stock', root), figure: 'cylinder' };
+  const board = await f.importBoard([root, cylinder]);
+  const { status, data } = await f.exportScene(f.owner, board.id);
+  assert.equal(status, 200);
+  assert.equal(data.objects.find(object => object.id === cylinder.id).figure, 'cylinder');
+});

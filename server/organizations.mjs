@@ -3,7 +3,7 @@ import { archiveRecoveryWindow } from './board-archive.mjs';
 import { RequestError } from './validation.mjs';
 import { selfAdvantage } from './organization-administrators.mjs';
 import { guestForbidden } from './organization-guests.mjs';
-import { organizationInviteId } from './organization-invites.mjs';
+import { organizationInviteId, revokeInvitesFrom } from './organization-invites.mjs';
 import { accessSuspended } from './organization-suspensions.mjs';
 import { organizationSsoOrganizationVisibility } from './organization-sso-gate.mjs';
 
@@ -170,7 +170,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
   function refuseGuest(role) { if (role === 'guest') throw guestForbidden(); }
 
   const guestInvites = organizationId => administrators.installed()
-    ? guestSql('SELECT token_hash, expires_at FROM organization_guest_invites WHERE organization_id = ? AND expires_at > ?').all(organizationId, Date.now()) : [];
+    ? guestSql('SELECT token_hash, expires_at, invited_by FROM organization_guest_invites WHERE organization_id = ? AND expires_at > ?').all(organizationId, Date.now()) : [];
 
   function findInvite(tokenHash) {
     const invite = statement.invite.get(tokenHash, Date.now());
@@ -296,6 +296,13 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     return refreshMember(boards, userId);
   }
 
+  /** Retrait décidé par quelqu’un d’autre : la personne ne garde pas de lien pour revenir. */
+  function expelMember(organizationId, userId, actorId) {
+    const change = removeMembership(organizationId, userId);
+    revokeInvitesFrom(db, { organizationId, authorId: userId, actorId, guests: guestInvites(organizationId), audit });
+    return change;
+  }
+
   return {
     requireAdministeredSpace: requireAdministeredSpaceWithSso,
     requireVisibleSpace(id, userId, principal) {
@@ -328,6 +335,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       return refreshMember(boards, userId);
     },
     dropMember: removeMembership,
+    expelMember,
     requireSso: requireOrganizationSso,
     /** Fin d’une désactivation : membre simple, avec les seuls accès donnés en propre qui existent encore. */
     readmit(organizationId, userId, { rooms, boards }) {
@@ -436,7 +444,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
           throw new RequestError(409, 'organization_board_owner', 'Ce membre possède encore un tableau archivé. Rechargez la page pour choisir qui le reçoit.');
         }
         audit.admitReversible(organizationId, actor);
-        const change = removeMembership(organizationId, userId);
+        const change = expelMember(organizationId, userId, actor);
         audit.record(organizationId, { type: 'organization.member.removed', actorId: actor, subjectId: userId, previousRole: role });
         return { ...change, changed: true };
       });
@@ -617,6 +625,11 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       if (space && space.id === announcedSpaceId && statement.spaceBoardCount.get(space.id).count < spaceBoardLimit) return space;
       statement.detachBoardSpace.run(boardId);
       return null;
+    },
+    /** Retirer d’un tableau une personne désactivée : sa réactivation ne lui rendra pas cet accès. */
+    forgetSuspendedAccess(boardId, userId) {
+      const scope = statement.boardScope.get(boardId);
+      if (scope) suspended.forgetBoard(scope.organization_id, boardId, userId);
     },
     /** Accès donnés par le salon à un tableau qui vient d’y revenir. */
     projectSpaceMembers(boardId, spaceId, ownerId) {

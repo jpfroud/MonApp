@@ -85,6 +85,8 @@ export interface VisitorSnapshot {
     noteTextStyle?: true;
     noteRichText?: true;
     noteComments?: true;
+    /** Bouts variés, tirets espacés, courbure, bulles, cylindre et nuage. */
+    drawingChoices?: true;
     /** Modification générale : objets ouverts à l’invité et tête de sa propre pile. */
     edits?: { writable: boolean; appearance: boolean;
       /** Bords du tableau blanc ; absents, il n’en a pas. */

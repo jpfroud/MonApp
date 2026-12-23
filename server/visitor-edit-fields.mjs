@@ -1,10 +1,12 @@
 /** Types et champs ouverts aux invités. Le serveur les impose ; le navigateur s’en sert pour ne proposer que ce qui passera. */
+import { drawingLookFields, lineLookFields } from './drawing-looks.mjs';
+
 const geometry = ['x', 'y', 'w', 'h'];
 const common = [...geometry, 'layer'];
 const label = ['text', 'fontSize', 'fontWeight', 'fontStyle', 'textColor', 'textAlign'];
-const shape = [...common, ...label, 'shape', 'color', 'fill', 'stroke', 'strokeWidth'];
+const shape = [...common, ...label, 'shape', 'figure', 'color', 'fill', 'stroke', 'strokeWidth'];
 const line = [...common, ...label, 'points', 'fromId', 'toId', 'color', 'stroke', 'strokeWidth',
-  'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition'];
+  'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', ...lineLookFields];
 
 export const visitorGeometryFields = geometry;
 /** La corbeille d’un tableau garde 100 objets : au-delà, une suppression ne s’annulerait plus en entier. */
@@ -39,7 +41,7 @@ export const visitorCreationFields = new Map([...visitorEditableFields].map(([ty
   'frameParentId', 'groupId', 'rotation', 'rotationActive', 'turned', 'opacity', ...(creationExtras[type] ?? [])])]));
 
 export const visitorRemovableFields = new Set(['layer', ...label, 'shape', 'color', 'fill', 'stroke', 'strokeWidth', 'points', 'fromId', 'toId',
-  'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', 'imageAlt', 'frameTitleHidden']);
+  'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', 'imageAlt', 'frameTitleHidden', ...drawingLookFields]);
 
 /** Objets dont le texte peut porter une mise en forme par passage. */
 export const visitorFormattedTypes = new Set(['sticky', 'text', 'rect', 'ellipse']);

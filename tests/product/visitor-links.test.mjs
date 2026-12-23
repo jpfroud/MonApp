@@ -503,7 +503,7 @@ test('an owner can share one projected reader board without exposing a member id
   const { link, token } = issued.data;
   assert.match(token, /^[A-Za-z0-9_-]{43}$/u);
   assert.equal(Date.parse(link.expiresAt) - Date.parse(link.createdAt), 24 * hour);
-  assert.deepEqual((await call(linkPath(id), { cookie: owner.cookie })).data, { link });
+  assert.deepEqual((await call(linkPath(id), { cookie: owner.cookie })).data, { link, token });
   assert.equal((await issue(fixtureData, id, owner)).data.code, 'visitor_link_exists');
   assert.equal((await call('/api/visitors/redeem', { method: 'POST', body: { token }, requestOrigin: null })).status, 403);
   assert.equal((await call('/api/visitors/redeem', { method: 'POST', body: { token }, requestOrigin: 'https://other.example.test' })).status, 403);
@@ -562,7 +562,7 @@ test('an owner can share one projected reader board without exposing a member id
   const replacement = await issue(fixtureData, id, owner);
   assert.equal(replacement.status, 201);
   assert.equal((await call(`${linkPath(id)}/${link.id}`, { method: 'DELETE', cookie: owner.cookie })).status, 200);
-  assert.deepEqual((await call(linkPath(id), { cookie: owner.cookie })).data, { link: replacement.data.link });
+  assert.deepEqual((await call(linkPath(id), { cookie: owner.cookie })).data, replacement.data);
   const next = await redeem(fixtureData, replacement.data.token);
   const leaving = await call('/api/visitors/session', { method: 'DELETE', cookie: `${owner.cookie}; ${next.cookie}` });
   assert.match(leaving.setCookie, /^__Host-monapp_visitor=; .*Max-Age=0$/u);
@@ -635,7 +635,7 @@ test('protected links keep previous access on failed proof and persist only doma
   assert.deepEqual(Object.keys(link).sort(), ['createdAt', 'expiresAt', 'id', 'protected']);
   assert.equal(link.protected, true);
   assert.match(token, /^[A-Za-z0-9_-]{43}$/u);
-  assert.deepEqual((await call(protectedLinkPath, ownerRequest)).data, { link });
+  assert.deepEqual((await call(protectedLinkPath, ownerRequest)).data, { link, token });
 
   const missing = await redeem(fixtureData, token, previousCookies);
   const incorrect = await redeem(fixtureData, token, previousCookies, passphrase.trim());
@@ -691,7 +691,7 @@ test('protected links keep previous access on failed proof and persist only doma
   } finally { db.close(); }
 
   await fixtureData.restart();
-  assert.deepEqual((await call(protectedLinkPath, ownerRequest)).data, { link });
+  assert.deepEqual((await call(protectedLinkPath, ownerRequest)).data, { link, token });
   assert.equal((await call(visitorBoard, authenticated)).data.version, viewed.data.version);
   const independent = await redeem(fixtureData, token, undefined, passphrase);
   assert.equal(independent.status, 200);
@@ -866,8 +866,8 @@ test('visitor workshop capacity is an opt-in setting confirmed to the owner', as
   assert.equal(issued.status, 201);
   const { link, token } = issued.data;
   assert.equal(link.maxSessions, 120);
-  assert.deepEqual((await f.call(path, identity)).data, { link });
-  assert.deepEqual((await f.call(path, { ...identity, linkCapacity: '1' })).data, { link, largeWorkshopAvailable: true });
+  assert.deepEqual((await f.call(path, identity)).data, { link, token });
+  assert.deepEqual((await f.call(path, { ...identity, linkCapacity: '1' })).data, { link, token, largeWorkshopAvailable: true });
   const opened = await redeem(f, token);
   assert.equal(opened.status, 200);
   assert.deepEqual(opened.data, { linkId: link.id, expiresAt: link.expiresAt });
@@ -884,7 +884,7 @@ test('visitor workshop capacity is an opt-in setting confirmed to the owner', as
   const explicitDefault = await f.call(ordinaryPath, { ...identity, method: 'POST', body: { durationHours: 1, maxSessions: 50 } });
   assert.equal(explicitDefault.status, 201);
   assert.equal(Object.hasOwn(explicitDefault.data.link, 'maxSessions'), false);
-  assert.deepEqual((await f.call(ordinaryPath, identity)).data, { link: explicitDefault.data.link });
+  assert.deepEqual((await f.call(ordinaryPath, identity)).data, explicitDefault.data);
 });
 
 test('a protected 120-seat workshop admits only one last visitor and retains existing sessions', { timeout: 15_000 }, async t => {

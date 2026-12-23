@@ -11,6 +11,7 @@ import OutlineTitleEditor, { type OutlineTitleAccess } from './OutlineTitleEdito
 import { projectStickySketch, sketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import { stickyTextLayout } from './sticky-text-layout';
 import { visibleBranches, type OutlineRow } from './outline-branches';
+import { SketchPreview } from './outline/SketchPreview';
 import { useOutlineMove } from './use-outline-move';
 import { sourceLabel as outlineLabel, stepLabel } from './outline/step-label';
 import BoardContextMenu, { type BoardContextAction } from './BoardContextMenu';
@@ -53,6 +54,8 @@ type Props = {
   currentId?: string;
   stepAddress?: (id: string, generation: number) => string | undefined;
   areaObjects?: BoardObject[];
+  /** Traits de chaque étape dessinée ; un croquis en a plusieurs. */
+  drawings?: ReadonlyMap<string, readonly BoardObject[]>;
   rows: OutlineRow[];
   loading: boolean;
   busy: boolean;
@@ -76,7 +79,8 @@ type Props = {
   onPresent?: () => void;
 };
 
-function StepPreview({ note, label, members, widthLimit = 128 }: { note: BoardObject; label: string; members?: BoardObject[]; widthLimit?: number }) {
+function StepPreview({ note, label, members, strokes, widthLimit = 128 }: { note: BoardObject; label: string; members?: BoardObject[]; strokes?: readonly BoardObject[]; widthLimit?: number }) {
+  if (strokes?.length) return <SketchPreview strokes={strokes} widthLimit={widthLimit}/>;
   const paragraph = note.type === 'text';
   const rotation = shapeRotationDegrees(note);
   const angle = rotation * Math.PI / 180;
@@ -137,7 +141,7 @@ function EditorSlot({ host }: { host: HTMLElement }) {
   return <div ref={place} className="outline-editor-slot"/>;
 }
 
-export default function PresentationOutline({ panel, currentId, areaObjects, rows: sources, stepAddress, loading, busy, canEdit, present, presentVeiled, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
+export default function PresentationOutline({ panel, currentId, areaObjects, drawings, rows: sources, stepAddress, loading, busy, canEdit, present, presentVeiled, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
   onRemove, onRetry, covers, onPresent }: Props) {
   const [tiles, setTiles] = useState(false);
   const instructionId = useId();
@@ -419,7 +423,7 @@ export default function PresentationOutline({ panel, currentId, areaObjects, row
               setTitleTarget({ id, generation, trigger: event.currentTarget });
             } : undefined,
           };
-          const eye = covers && (covers.toggle
+          const eye = covers && (covers.toggle && (covered || (drawings?.get(id)?.length ?? 0) < 2)
             ? <button type="button" className="button button-secondary" aria-label={`${covered ? 'Révéler' : 'Masquer'} ${label}`}
               title={covered ? 'Révéler l’étape sur le tableau' : 'Masquer l’étape sur le tableau'} aria-pressed={covered} aria-disabled={busy}
               onClick={() => { if (!busy) covers.toggle?.(id, generation, !covered); }}>
@@ -439,7 +443,7 @@ export default function PresentationOutline({ panel, currentId, areaObjects, row
             {tiles ? <button type="button" className="presentation-outline-tile" aria-label={`${action} ${label}`}
               {...stepButton}>
               {covered ? <span className="outline-tile-cover" aria-hidden="true"><EyeOff size={22}/></span>
-                : <StepPreview note={note} label={outlineLabel(note)} members={areas.get(note.id)} widthLimit={panel ? 88 : undefined}/>}
+                : <StepPreview note={note} label={outlineLabel(note)} members={areas.get(note.id)} strokes={drawings?.get(id)} widthLimit={panel ? 88 : undefined}/>}
               {(title || covered || note.type === 'frame' || (outlineObjectKinds.has(note.type) && !readableText(note))) && <span className="presentation-outline-tile-title" aria-hidden="true">{label}</span>}
             </button>
               : editingTitle || <button type="button" className="presentation-sequence-name outline-focus" aria-label={`${action} ${label}`}
