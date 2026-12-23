@@ -130,7 +130,7 @@ test('200 objets choisis envoient leur liste une seule fois, puis un déplacemen
     await page.mouse.down();
     await page.mouse.move(...f.at(-482, -100), { steps: 10 });
     await page.mouse.move(...f.at(-482, 38), { steps: 10 });
-    await shows(bruno, 278, 398 - 0);
+    await shows(bruno, 278, 398);
     await page.mouse.up();
     await expect.poll(async () => (await f.saved(objects[199].id)).y, { timeout: 15_000 }).toBeGreaterThan(300);
     const frames = bruno.received.filter(raw => raw.includes('"object-motions"')).map(raw => JSON.parse(raw));
@@ -138,6 +138,33 @@ test('200 objets choisis envoient leur liste une seule fois, puis un déplacemen
     for (const frame of frames.filter(({ started }) => !started.length)) expect(JSON.stringify(frame).length).toBeLessThan(200);
     await page.waitForTimeout(400);
     expect(await painted(bruno, 278, 398)).toBe(true);
+    expect(f.errors).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test('une note sortie d’une grille, puis l’annulation, se voient chez les autres', async ({ page, browser }) => {
+  const grid = { id: randomUUID(), type: 'frame', x: -420, y: -260, w: 420, h: 240, text: 'Grille', color: '#e8eefc' };
+  const held = note({ x: -400, y: -220 });
+  const f = await board(page, browser, [{ ...grid, gridArea: { version: 1, noteIds: [held.id] } }, held], [{ name: 'Bruno Regard', role: 'viewer' }]);
+  const [bruno] = f.others;
+  try {
+    const { x, y } = await f.saved(held.id);
+    const from = [x + 80, y + 80];
+    await shows(bruno, ...from);
+    await page.mouse.move(...f.at(...from));
+    await page.mouse.down();
+    await page.mouse.move(...f.at(-200, 200), { steps: 8 });
+    await shows(bruno, -200, 200);
+    expect(await f.saved(held.id)).toMatchObject({ x, y });
+    await page.mouse.up();
+    await expect.poll(async () => (await f.saved(held.id)).y).toBeGreaterThan(50);
+    await shows(bruno, -200, 200);
+    await page.getByTestId('board-canvas').focus();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await f.saved(held.id)).y).toBe(y);
+    await shows(bruno, ...from);
+    await leaves(bruno, -200, 200);
+
     expect(f.errors).toEqual([]);
   } finally { await f.close(); }
 });
