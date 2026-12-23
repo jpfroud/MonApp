@@ -8,6 +8,9 @@ import { Avatar, Dialog, Icon, IconButton, Mark, type IconName } from './ui';
 import AreaControls from './object-bar/AreaControls';
 import ColorControl from './object-bar/ColorControl';
 import { transparentColor } from './object-bar/ColorPanel';
+import BranchLabel from './object-bar/BranchLabel';
+import { LabelPlaceControl } from './object-bar/LineControls';
+import { invertMindMapLink, isMindMapLink, labelMindMapBranch } from './mind-map-tools/link-operations';
 import ConnectorControls, { type ConnectionAppearancePatch } from './object-bar/ConnectorControls';
 import FontSizeControl, { steppedFontSize } from './object-bar/FontSizeControl';
 import { labelStylePatch, labelTextTarget } from './object-bar/label-target';
@@ -306,7 +309,7 @@ import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource, isConnectorDropSource,
   type ConnectedShapeDirection, type ConnectedShapeGuard, type ConnectorDrop } from '../server/connected-shape.mjs';
 import { createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, mindMapNodeSize, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
-import { arrangeMindMap, mindMapBranchIds, mindMapDirection, placeMindMapBranch, resizeMindMapNode, type MindMapDirection, type MindMapMoves, type MindMapSide } from './mind-map-tools/branch-layout';
+import { arrangeMindMap, mindMapBranchIds, mindMapDirection, placeMindMapBranch, pullBackMindMap, resizeMindMapNode, sizedByText, type MindMapDirection, type MindMapMoves, type MindMapPush, type MindMapSide } from './mind-map-tools/branch-layout';
 import { readFoldedBranches, rememberFoldedBranches } from './mind-map-tools/folded-branches';
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
 import PresentationOutline, { type PresentationOutlineState } from './PresentationOutline';
@@ -2588,6 +2591,7 @@ interface SyncState {
   objectShapeParagraphs: boolean;
   frameAppearance: boolean;
   mindMapBranchStyles: boolean;
+  shapeLinkChoices: boolean;
   frameObjectDrops: boolean;
   frameObjectDropBatches: boolean;
   gridAreas: boolean;
@@ -3532,6 +3536,7 @@ function bodyOf(operation: BoardOperation): OperationBody {
       ...(operation.expectedPrototypeBranch !== undefined ? { expectedPrototypeBranch: operation.expectedPrototypeBranch } : {}),
       ...(operation.expectedPrototypeRevision !== undefined ? { expectedPrototypeRevision: operation.expectedPrototypeRevision } : {}),
       ...(operation.prototypeBranchVersion !== undefined ? { prototypeBranchVersion: operation.prototypeBranchVersion } : {}),
+      ...(operation.expectedMindMapLink !== undefined ? { expectedMindMapLink: operation.expectedMindMapLink } : {}),
       ...(operation.expectedTableFields !== undefined ? { expectedTableFields: operation.expectedTableFields } : {}) };
     case 'delete': return { kind: operation.kind, objectId: operation.objectId };
   }
@@ -3556,6 +3561,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     return { kind: 'update', objectId: operation.objectId, patch: guard.fields,
       expectedStickyStyle: { ...guard, fields } };
   }
+  if (isMindMapLink(operation)) return invertMindMapLink(operation);
   if (operation.expectedFrameLayout?.mindMapBranchStyle) {
     const { mindMapBranchStyle: branch, ...geometry } = operation.expectedFrameLayout;
     return { kind: 'update', objectId: operation.objectId, patch: { mindMapBranchStyle: branch.style },
@@ -3658,7 +3664,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
     ...defaultCardFields,
     ...(previous.type === 'table' && { points: [], fill: '#ffffff', stroke: '#d7d9e9', strokeWidth: 1.8 }),
     ...(previous.type === 'frame' && frameAppearance(previous)),
-    ...(isConnectionLine(previous) && { ...connectionStyle(previous), fromId: null, toId: null, lineAnchors: 'center',
+    ...(isConnectionLine(previous) && { ...connectionStyle(previous), fromId: null, toId: null, labelPosition: null, lineAnchors: 'center',
       points: [{ x: 0, y: 0 }, { x: previous.w, y: previous.h }] }),
     ...(copiedStyle?.kind !== 'sticky' ? copiedStyle : null),
   };
@@ -3817,7 +3823,7 @@ function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObje
     || isTextBackgroundEdit(operation)
     || isPictogramColor(operation)
     || isStickySketchEdit(operation)
-    || isFrameAppearance(operation) || isMindMapBranchStyle(operation)
+    || isFrameAppearance(operation) || isMindMapBranchStyle(operation) || isMindMapLink(operation)
     || (previous?.type === 'frame' && Object.keys(operation.patch).some(key => ['x', 'y', 'w', 'h', 'rotation', 'groupId'].includes(key)));
 }
 
@@ -4649,6 +4655,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     objectShapeParagraphs: false,
     frameAppearance: false,
     mindMapBranchStyles: false,
+    shapeLinkChoices: false,
     frameObjectDrops: false, frameObjectDropBatches: false, areaBatches: false, areaRemovals: false, areaGrids: false, areaLayouts: false, pasteChanges: false, gridAreas: false, gridAreaNoteCreation: false, gridAreaRoundNotes: false, gridAreaNoteAppearance: false,
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
@@ -5450,7 +5457,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         continue;
       }
       if ((isStickyAppearance(op) && !state.stickyAppearance) || (isFrameAppearance(op) && !state.frameAppearance)
-        || (isMindMapBranchStyle(op) && !state.mindMapBranchStyles)) {
+        || (isMindMapBranchStyle(op) && !state.mindMapBranchStyles) || (isMindMapLink(op) && !state.shapeLinkChoices)) {
         const message = 'Reconnectez le tableau à un serveur compatible pour modifier cette apparence.';
         finishPending(state, op.id, undefined, message, 'appearance_unavailable');
         setNotice(message);
@@ -6114,6 +6121,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.stickyAppearanceBatches = false;
         state.mindMapStyleBatches = false;
         state.mindMapBranchStyles = false;
+        state.shapeLinkChoices = false;
         state.connectionStyleBatches = false;
         state.stickyAppearance = false;
         state.shapeRotation = false;
@@ -6255,7 +6263,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (authorId !== undefined && authorId !== user.id) state.others.touch(objectId, revision);
           // Confirmed branch style, like a lock, must reach its controls before another write.
           if (operation.kind === 'update' && (operation.patch.locked !== undefined
-            || Object.hasOwn(operation.patch, 'mindMapBranchStyle'))) immediatePublicationPending.current = true;
+            || Object.hasOwn(operation.patch, 'mindMapBranchStyle') || Object.hasOwn(operation.patch, 'mindMapBranchLabel') || Object.hasOwn(operation.patch, 'mindMapParentId'))) immediatePublicationPending.current = true;
           const leavesSticky = operation.kind === 'update' && operation.patch.type !== undefined && operation.patch.type !== 'sticky';
           if (operation.kind !== 'update' || leavesSticky) {
             stickyReactionViewer.current?.retire(objectId, revision);
@@ -6571,6 +6579,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               setRedoHistory(entries => entries.filter(entry => !entry.redo.some(isMindMapBranchStyle)));
             }
             state.mindMapBranchStyles = data.mindMapBranchStyles === true;
+            state.shapeLinkChoices = data.shapeLinkChoices === true;
             state.connectionStyleBatches = data.connectionStyleBatches === true;
             if (!state.connectionStyleBatches) {
               setUndoHistory(entries => entries.filter(entry => !entry.undo.some(isConnectionStyle)));
@@ -7178,6 +7187,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               setNotice(message);
               break;
             }
+            if (data.opId && isMindMapLink(state.pending.get(data.opId))) {
+              const message = data.code === 'frame_layout_changed' || data.code === 'object_replaced'
+                ? 'La liaison de carte mentale a changé. Vérifiez-la avant de réessayer.' : data.message;
+              finishPending(state, data.opId, undefined, message, data.code);
+              setNotice(message);
+              break;
+            }
             const refused = data.opId ? state.pending.get(data.opId) : undefined;
             // Posé juste avant l’annonce du mode privé : personne ne l’a vu, son auteur le garde.
             if (refused?.kind === 'create' && bornInRound(data.code, [refused])) {
@@ -7322,6 +7338,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [reactions]);
 
   const textFits = useRef(new Set<string>());
+  /** Taille que chaque nœud tient de son texte ; une autre a été choisie à la main, et le nœud ne rétrécit pas en dessous. */
+  const mindMapFits = useRef(new Map<string, { w: number; h: number }>());
+  /** Avant un nouveau texte : après un rechargement, seul l’ancien texte dit si la taille du nœud vient de lui. */
+  const observeMindMapSize = useCallback((node: BoardObject | undefined) => {
+    if (!isMindMapNode(node)) return;
+    const known = mindMapFits.current.get(node.id);
+    if (known && known.w === node.w && known.h === node.h) return;
+    if (sizedByText(node, canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(node.id), mindMapNodeSize))) mindMapFits.current.set(node.id, { w: node.w, h: node.h });
+  }, [canvasModule, sync]);
   const fitTextBox = useRef<(id: string) => void>(() => {});
   type TextRefusal = [refused: Extract<BoardOperation, { kind: 'update' }>, message: string, code: string];
   const reviseText = useRef<(...refusal: TextRefusal) => void>(() => {});
@@ -7612,6 +7637,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (branchAppearance && (!sync.mindMapBranchStyles || operations.length !== 1 || atomic || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
       || cursorChatPrivate.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) return false;
+    if (operations.some(isMindMapLink) && (!sync.shapeLinkChoices || atomic || !sync.ready || !sync.draftScope
+      || socket.current?.readyState !== WebSocket.OPEN || operations.some(operation => isMindMapLink(operation) && sync.pendingByObject.has(operation.objectId))
+      || cursorChatPrivate.current || liveBreakoutSession.current || breakoutNavigation.current || presentationOpen || sharedPresentation || presentationOffer)) {
+      setNotice('Rouvrez le tableau en édition pour changer cette liaison.');
+      return false;
+    }
     if (textResize && !sync.textResize) return false;
     if ((shapeRotation || textResize) && (operations.length !== 1 || atomic || !sync.ready || !sync.draftScope
       || socket.current?.readyState !== WebSocket.OPEN || sync.pendingByObject.has(operationObjectId(operations[0]))
@@ -7749,12 +7780,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Keep commands that need a newer decoder out of the outbox shared by historical clients.
     const outbox = operations.some(operation => operation.kind === 'create' && (operation.gridPlace || operation.object.gridArea)) || stickyClear || selectionRichFont || layerStep || connectedShape || diagramOperation || guardedDocument || guardedPrototype || compoundPrototype || stickyResize
       || stickyAppearance || stickySketch || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || stickyStyleCopy || zoneAppearance || richSelection || area || pasteChange || frameDrop || shapeRotation || textResize || textBackgroundEdit || imageSizing || pictogram
-      || operations.some(crowdsNote) ? null : sync.outbox;
+      || operations.some(crowdsNote) || operations.some(isMindMapLink) ? null : sync.outbox;
     let confirmed = Boolean(single);
     for (const operation of operations) {
       const id = operationObjectId(operation);
       const previous = getProjectedObject(sync, id);
       if (operation.kind !== 'update') retireSyncedObject(id);
+      else if (operation.patch.text !== undefined) observeMindMapSize(previous);
       if (operations.length === 1) confirmed ||= confirmsSingleOperation(operation, previous);
       if (track) {
         // Historical servers accept an explicit ink in the inverse, but do not accept resetting an implicit paragraph ink to null.
@@ -7838,7 +7870,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (covering) setNotice(sentUnderCoverNotice);
     return true;
-  }, [addPrivateNotes, selectPrivateNote, background, breakoutSession, canEdit, dispatchPending, keepTextFitted, linkedCopyIds, presentationOffer, presentationOpen, privateRoundActive, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage, workshopCreationAllowed, workshopToolAllowed]);
+  }, [addPrivateNotes, selectPrivateNote, background, breakoutSession, canEdit, dispatchPending, keepTextFitted, linkedCopyIds, observeMindMapSize, presentationOffer, presentationOpen, privateRoundActive, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage, workshopCreationAllowed, workshopToolAllowed]);
 
   const enqueue = useCallback((operation: BoardOperation, track = true) => enqueueOperations([operation], track), [enqueueOperations]);
   /** L’écriture n’est pas encore ouverte, mais va l’être : contenu en cours de lecture, session renouvelée. */
@@ -7914,8 +7946,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (typed && object.text?.trim()) returnTypedText(object.text, unsavedTextNotice('unable'));
     return false;
   };
-  /** Taille que chaque nœud tient de son texte ; une autre a été choisie à la main, et le nœud ne rétrécit pas en dessous. */
-  const mindMapFits = useRef(new Map<string, { w: number; h: number }>());
+  /** Branches que chaque nœud a écartées en grandissant, dans l’ordre, avec sa taille d’avant. */
+  const mindMapPushes = useRef(new Map<string, { w: number; h: number; places: MindMapPush }[]>());
   const mindMapNodeFixed = useCallback((node: MindMapNode) => Boolean(node.locked || node.groupId || linkedCopyIds.has(node.id) || awaitsBatch(sync, node.id)), [linkedCopyIds, sync]);
   const moveMindMapNodes = useCallback((places: ReadonlyMap<string, Point & { w?: number; h?: number }>) =>
     [...places].map(([objectId, patch]) => newOperation({ kind: 'update', objectId, patch })), []);
@@ -7926,8 +7958,29 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const size = canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(id),
       node.w === fitted.w && node.h === fitted.h ? mindMapNodeSize : node);
     if (Math.abs(size.w - node.w) <= 1 && Math.abs(size.h - node.h) <= 1) return;
-    const next = resizeMindMapNode(projectObjects(sync), id, size, mindMapNodeFixed);
-    if (next && enqueueOperations(moveMindMapNodes(new Map([[id, next.box], ...next.moves])), false)) mindMapFits.current.set(id, size);
+    const objects = projectObjects(sync);
+    const next = resizeMindMapNode(objects, id, size, mindMapNodeFixed);
+    if (!next) return;
+    const pushes = [...mindMapPushes.current.get(id) ?? []];
+    // Plusieurs agrandissements se défont ensemble : chaque branche retourne d’où le premier l’a prise.
+    const returns = new Map<string, { from: Point; to: Point }>();
+    for (let last = pushes.at(-1); last && size.w <= last.w + 1 && size.h <= last.h + 1; last = pushes.at(-1)) {
+      for (const [pushed, { from, to }] of last.places) {
+        const later = returns.get(pushed);
+        if (!later) returns.set(pushed, { from, to });
+        else if (later.from.x === to.x && later.from.y === to.y) later.from = from;
+      }
+      pushes.pop();
+    }
+    const moves = returns.size ? pullBackMindMap(objects, id, next.box, next.moves, returns, mindMapNodeFixed) : next.moves;
+    const grows = size.w > node.w || size.h > node.h;
+    if (grows && moves.size) pushes.push({ w: node.w, h: node.h, places: new Map([...moves].flatMap(([moved, to]) => {
+      const from = getProjectedObject(sync, moved);
+      return from ? [[moved, { from: { x: from.x, y: from.y }, to }]] : [];
+    })) });
+    if (!enqueueOperations(moveMindMapNodes(new Map([[id, next.box], ...moves])), false)) return;
+    mindMapFits.current.set(id, size);
+    mindMapPushes.current.set(id, pushes);
   }, [canEdit, canvasModule, enqueueOperations, linkedCopyIds, mindMapNodeFixed, moveMindMapNodes, privateRoundActive, sync]);
   fitTextBox.current = id => {
     const object = sync.objects.get(id);
@@ -8065,8 +8118,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return true;
   }, [replaceSelection, stillThere]);
 
-  const selectMindMapBranch = useCallback((childId: string) => {
+  const selectMindMapBranch = useCallback((childId: string, write?: boolean) => {
     onSelection([childId]);
+    if (write && sync.shapeLinkChoices) setBarRequest({ id: 'branch-label', done: () => setBarRequest(undefined) });
     setPanel(current => current === 'properties' ? null : current);
     setMindMapBranchRequest({ id: childId, sequence: ++mindMapBranchRequestSequence.current });
   }, [onSelection]);
@@ -9664,6 +9718,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (after.text === null && before.text !== null) return Promise.resolve(undefined);
     }
+    observeMindMapSize(object);
     const attempt: RichTextAttempt = retry ? previous : {
       scope, before, after, intent, order: intent === 'undo' ? sync.historyOrder : ++sync.historyOrder,
       op: { id: crypto.randomUUID(), kind: 'update', objectId, observedRevision, expectedText: before.text,
@@ -9684,7 +9739,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       try { connection.send(JSON.stringify({ type: 'op-rich-text', draftScope: currentScope, op: attempt.op })); }
       catch { finishRichTextWrite(sync, undefined, { retainAttempt: retry }); }
     });
-  }, [keepTextFitted, logoutPending, sync]);
+  }, [keepTextFitted, logoutPending, observeMindMapSize, sync]);
 
   const beginRichText = useCallback((draftObjectId: string): NonNullable<CanvasProps['submitRichText']> => {
     const view = richTextView.current;
@@ -17365,7 +17420,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (canToggleLock && wholeSelection) {
       const locked = allLocked;
       const interrupted = reportLockInterruption;
-      const toggle = menuItem('Contenu', locked ? 'Déverrouiller' : 'Verrouiller', locked ? 'unlock' : 'lock', toggleSelectedLock, { captureOnPress: true });
+      const toggle = menuItem('Contenu', locked ? 'Déverrouiller' : 'Verrouiller', locked ? 'unlock' : 'lock', () => toggleSelectedLock(seenLock), { captureOnPress: true });
       if (chooseLockLevel && !locked) locks.push(...menuFolder('Contenu', 'Verrouiller', 'lock', [
         menuItem('Verrou', 'Seuls les animateurs peuvent déverrouiller', 'shield', () => chooseLockLevel('facilitator'), { shortcut: 'Control+Shift+S Meta+Shift+S', captureOnPress: true, interrupted }),
         menuItem('Verrou', 'Tout membre peut déverrouiller', 'lock', () => chooseLockLevel('member'), { shortcut: 'Control+Shift+L Meta+Shift+L', captureOnPress: true, interrupted }),
@@ -17387,7 +17442,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       drawing.push(canvasStickySketchSource(sticky.id) ? menuItem('Contenu', 'Passer au croquis', 'pen', () => openCanvasStickySketch(sticky.id))
         : menuItem('Contenu', 'Croquis du post-it', 'pen', () => openStickySketch(sticky.id)));
     }
-    if (branchNode && mindMapBranchFormatting) drawing.push(menuItem('Contenu', 'Mettre en forme la liaison', 'connector', () => selectMindMapBranch(branchNode.id)));
+    if (branchNode && mindMapBranchFormatting) drawing.push(menuItem('Contenu', sync.mindMapBranchStyles ? 'Mettre en forme la liaison' : 'Étiqueter la liaison', 'connector', () => selectMindMapBranch(branchNode.id, !sync.mindMapBranchStyles)));
 
     const copies: BoardContextAction[] = [];
     if (canReplicateContent) copies.push(menuItem('Copie', 'Copier', 'copy', () => void copyBoardContext(), { shortcut: 'Control+C Meta+C' }));
@@ -17495,7 +17550,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const formattingTarget = selected && canEdit && !selectedSyncedCopy && (selected.type === 'sticky'
     || !selected.locked && (selected.type === 'text' || isShape(selected))) ? selected : undefined;
   const branchNode = isMindMapNode(selected) && selected.mindMapParentId !== null && !selected.locked && !selectedSyncedCopy
-    && sync.mindMapBranchStyles && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer
+    && (sync.mindMapBranchStyles || sync.shapeLinkChoices) && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer
     ? selected : undefined;
   const branchParent = branchNode && getProjectedObject(sync, branchNode.mindMapParentId!);
   const branchScope = sync.draftScope;
@@ -17503,10 +17558,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const mindMapBranchFormatting = branchNode && isMindMapNode(branchParent) && !branchParent.locked && !linkedCopyIds.has(branchParent.id)
     && !mindMapView.hidden.has(branchParent.id) ? {
       line: { id: `mind-map-branch:${branchNode.id}`, type: 'line' as const, x: 0, y: 0, w: 0, h: 0,
-        fromId: branchParent.id, toId: branchNode.id, ...mindMapBranchStyle(branchNode) },
+        fromId: branchParent.id, toId: branchNode.id, ...mindMapBranchStyle(branchNode), ...branchNode.mindMapBranchLabel },
       key: JSON.stringify([board.id, branchScope, branchNode.id, branchParent.id, connectionSelectionEpoch.current]),
       request: mindMapBranchRequest?.id === branchNode.id ? mindMapBranchRequest.sequence : undefined,
       pending: sync.pendingByObject.has(branchNode.id),
+      label: sync.shapeLinkChoices ? (change: Parameters<typeof labelMindMapBranch>[1]) => {
+        const current = sync.objects.get(branchNode.id);
+        if (!branchScope || branchScope !== sync.draftScope || !isMindMapNode(current) || current.locked || current.mindMapParentId !== branchParent.id
+          || current.mindMapBranchLabel?.text !== branchNode.mindMapBranchLabel?.text) {
+          setNotice('La liaison de carte mentale a changé. Vérifiez-la avant de réessayer.'); return;
+        }
+        const body = labelMindMapBranch(current, change, branchRevision);
+        if (body) enqueue(newOperation(body));
+      } : undefined,
       change: (patch: Partial<MindMapBranchStyle> | null) => {
         const current = sync.objects.get(branchNode.id);
         const parent = sync.objects.get(branchParent.id);
@@ -17598,6 +17662,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       else setNotice('Attendez la confirmation du connecteur avant de modifier son libellé.');
     },
   };
+  const branchLabel = mindMapBranchFormatting?.request === undefined ? undefined : mindMapBranchFormatting;
+  const lineLabelDrag = dialog || !sync.shapeLinkChoices ? undefined
+    : branchLabel?.label && !branchLabel.pending ? { id: branchLabel.line.id, place: (labelPosition: number | null) => { branchLabel.label!({ labelPosition }); } }
+    : connectionFormatting ? { id: connectionFormatting.line.id, place: (labelPosition: number | null) => { connectionFormatting.change({ labelPosition }); } } : undefined;
   const propertyConnectionColor = toolbarConnection && connectionFormatting && {
     key: connectionFormatting.key,
     choose: (value: string) => {
@@ -17708,9 +17776,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   // Relevé à l’affichage : si un pair change la sélection pendant l’appui, le serveur refuse le geste et l’explique.
   const observedGroupLock = !lockTarget && groupSelection ? selectionLockAction(groupSelection, !allLocked) : undefined;
   function reportLockInterruption() { setNotice('La sélection a changé. Rouvrez le verrou d’animation.'); }
-  const toggleSelectedLock = useQueued(commands, toggleLockNow, () => untouchedRule());
-  function toggleLockNow() {
+  /** Demandes de verrou parties de cette page. */
+  const lockRequests = useRef(0);
+  const seenLock = { revision: shownRevision(), locked: !allLocked, observed: observedGroupLock, requests: lockRequests.current,
+    settling: commands.size > 0 || lockSettling() || lockSelection.some(object => sync.pendingByObject.has(object.id)) };
+  const latestLockToggle = useRef(toggleLockNow);
+  useLayoutEffect(() => { latestLockToggle.current = toggleLockNow; });
+  // Rien d’observable à l’appui, faute de réponse du serveur : l’état affiché au relâchement décide, sinon le clic se perdrait.
+  const toggleSelectedLock = useQueued(commands, (seen?: typeof seenLock) => (observedGroupLock ? toggleLockNow : latestLockToggle.current)(seen),
+    (_seen?: typeof seenLock) => untouchedRule());
+  function toggleLockNow(seen?: typeof seenLock) {
     if (!lockTarget && !groupSelection) return false;
+    // Le verrou a changé depuis l’appui, par une autre personne ou sans que cette page l’ait demandé : le clic ferait l’inverse de ce que le bouton annonçait.
+    if (seen && seen.locked === allLocked && (sync.others.since(selectedIds, seen.revision) || !seen.settling && seen.requests === lockRequests.current)) {
+      if (seen.observed) seen.observed.run();
+      else setNotice('Un objet ou son verrou a changé. Relisez la sélection.');
+      return;
+    }
+    lockRequests.current++;
     if (lockTarget) {
       if (lockTarget.type === 'sticky' || lockTarget === singleObjectLock) void toggleObjectLock(lockTarget);
       else updateObject({ locked: !lockTarget.locked });
@@ -17950,7 +18033,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function connectorControls({ line, change, editLabel: editText }: NonNullable<typeof connectionFormatting>) {
     const label = connectionLabelStyle(line);
     return <>
-      <ConnectorControls line={line} change={change}/>
+      <ConnectorControls line={line} labels={sync.shapeLinkChoices} change={change}/>
       {line.text && <TextControls size={<FontSizeControl label="Taille du texte" value={label.size} change={fontSize => { if (fontSize !== null) change({ fontSize }); }}/>}
         ink={canonicalFillColor(label.color)} whole={styledTextTarget({ bold: line.fontWeight === 'bold', italic: line.fontStyle === 'italic', color: line.textColor ?? '',
           apply: patch => change(labelStylePatch(patch)) })}/>}
@@ -18157,15 +18240,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Une même barre, dans le même ordre, pour chaque famille d’objets. */
   function selectionControls() {
     if (mindMapBranchFormatting?.request !== undefined) {
-      const { line, change, pending } = mindMapBranchFormatting;
-      return <ConnectorControls line={line} branch={{ reset: () => { change(null); } }} busy={pending} change={patch => change(patch as Partial<MindMapBranchStyle>)}/>;
+      const { line, change, label, pending } = mindMapBranchFormatting;
+      return <>
+        {sync.mindMapBranchStyles && <ConnectorControls line={line} branch={{ reset: () => { change(null); } }} busy={pending} change={patch => change(patch as Partial<MindMapBranchStyle>)}/>}
+        {label && <BarGroup>
+          <BarPanel id="branch-label" label={line.text ? 'Modifier l’étiquette de la liaison' : 'Étiqueter la liaison'} text={line.text ? undefined : 'Étiquette'}
+            icon={<TextCursorInput size={17} aria-hidden="true"/>} className={line.text ? 'object-bar__button--set' : ''}>
+            {close => <BranchLabel text={line.text ?? ''} save={text => label({ text })} close={() => close(true)}/>}
+          </BarPanel>
+          {line.text && <LabelPlaceControl value={line.labelPosition} busy={pending} change={labelPosition => label({ labelPosition })}/>}
+          {line.text && <BarAction label="Retirer l’étiquette" icon={<Trash2 size={17} aria-hidden="true"/>} busy={pending} run={() => label({ text: '' })}/>}
+        </BarGroup>}
+      </>;
     }
-    const lock = lockTarget ? <LockControl locked={Boolean(lockTarget.locked)} toggle={toggleSelectedLock}
+    const lock = lockTarget ? <LockControl locked={Boolean(lockTarget.locked)} seen={seenLock} toggle={toggleSelectedLock}
       busy={sync.pendingByObject.has(lockTarget.id) || lockLevel.pending}
       label={lockTarget.type === 'sticky' ? lockTarget.locked ? 'Déverrouiller la note' : 'Verrouiller la note' : lockTarget === singleObjectLock ? objectLockLabel
         : `${lockTarget.locked ? 'Déverrouiller' : 'Verrouiller'} ${lockTarget.type === 'frame' ? 'la zone' : 'l’objet'}`}
       levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption, read: facilitatorTransport && (signal => facilitatorTransport.read(signal).then(readLockLevel)) }}/>
-      : groupSelection && <LockControl locked={allLocked} toggle={toggleSelectedLock} busy={groupBusy || applyingProtection || Boolean(selectionLevel || pendingSelectionLock)}
+      : groupSelection && <LockControl locked={allLocked} seen={seenLock} toggle={toggleSelectedLock} busy={groupBusy || applyingProtection || Boolean(selectionLevel || pendingSelectionLock)}
         label={`${allLocked ? 'Déverrouiller' : 'Verrouiller'} ${groupSelection.every(object => object.type === 'sticky') ? 'les post-it' : 'la sélection'}`}
         levels={chooseLockLevel && { choose: chooseLockLevel, interrupted: reportLockInterruption }}/>;
     const lead = (toolbarMoveTarget || lock) && <BarGroup key="lead">
@@ -18993,7 +19086,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
           positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} mindMapTools={presenting || !contentReady ? undefined : mindMapTools} onSelection={onSelection}
-          onMindMapBranchSelection={sync.mindMapBranchStyles && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
+          onMindMapBranchSelection={(sync.mindMapBranchStyles || sync.shapeLinkChoices) && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
           onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onSeparateOperations={enqueueSeparately} ownWrites={ownWrites} onEraseStrokes={eraseStrokes} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined} onOpenImage={openImage} onEditCaption={contextMenuEnabled ? editImageCaption : undefined}
           stickyResizeRevision={sync.stickyResizeBatches ? scene.observedRevision : undefined}
@@ -19026,6 +19119,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             && !dialog && !shapeRotationTarget && !presenting && !presentationOffer && !sharedPresentation && !coverPicking
             ? { objectId: selected.id, prepare: prepareShapeRotationDrag } : undefined}
           lineEndDrag={dialog ? undefined : movableLine?.id}
+          lineLabelDrag={lineLabelDrag}
           stickySketchMode={canvasSketchScope ? {
             note: canvasSketchScope.note, saving: stickySketchSaving,
             isCurrent: () => currentCanvasStickySketch(canvasSketchScope),

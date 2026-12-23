@@ -3,17 +3,19 @@ import { canonicalFillColor } from '../canvas-object-style';
 import { connectionStyle } from '../connection-line';
 import type { BoardObject } from '../model';
 import ColorControl from './ColorControl';
-import { EndControl, PatternControl, RouteControl, WidthControl } from './LineControls';
+import { EndControl, LabelPlaceControl, PatternControl, RouteControl, WidthControl } from './LineControls';
 import { BarAction, BarGroup } from './ObjectBar';
 
 export type ConnectionAppearancePatch = Partial<Pick<BoardObject, 'stroke' | 'strokeWidth' | 'lineRoute' | 'linePattern'
-  | 'lineStartArrow' | 'lineEndArrow' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'textColor'>>;
+  | 'lineStartArrow' | 'lineEndArrow' | 'fontSize' | 'fontWeight' | 'fontStyle' | 'textColor'>> & { labelPosition?: number | null };
 
 /** Trajet, trait et extrémités d’un connecteur ; une liaison de carte mentale garde le trajet de sa carte. */
-export default function ConnectorControls({ line, branch, busy, change }: {
+export default function ConnectorControls({ line, branch, labels, busy, change }: {
   line: BoardObject;
   /** Rétablit l’apparence d’une liaison de carte mentale. */
   branch?: { reset?: () => void };
+  /** Le libellé peut quitter le milieu du trait. */
+  labels?: boolean;
   busy?: boolean;
   change: (patch: ConnectionAppearancePatch) => unknown;
 }) {
@@ -29,6 +31,7 @@ export default function ConnectorControls({ line, branch, busy, change }: {
     <BarGroup>
       <EndControl end="start" value={style.lineStartArrow} busy={busy} change={lineStartArrow => change({ lineStartArrow })}/>
       <EndControl end="finish" value={style.lineEndArrow} busy={busy} change={lineEndArrow => change({ lineEndArrow })}/>
+      {labels && line.text && <LabelPlaceControl value={line.labelPosition} busy={busy} change={labelPosition => change({ labelPosition })}/>}
       {branch?.reset && <BarAction label="Réinitialiser la liaison" icon={<RotateCcw size={16} aria-hidden="true"/>} busy={busy} run={branch.reset}/>}
     </BarGroup>
   </>;

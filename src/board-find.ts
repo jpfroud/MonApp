@@ -68,7 +68,7 @@ export function matchesObjectText(object: BoardObject, pattern: RegExp) {
   if (object.type === 'table') return parseTableText(object.text).some(row => row.some(cell => pattern.test(cell)));
   if (object.type === 'image') return pattern.test(object.imageAlt ?? '') || pattern.test(object.text ?? '');
   if (object.type === 'pen') return false;
-  return object.text !== undefined && pattern.test(object.text);
+  return pattern.test(object.text ?? '') || pattern.test(object.mindMapBranchLabel?.text ?? '');
 }
 
 /** Le texte de remplacement est pris à la lettre : « $& » n’y a aucun sens particulier. */
