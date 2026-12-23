@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { grantByApi, presentTogether, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const panel = page => page.getByRole('region', { name: 'Quiz de la présentation', exact: true });
@@ -91,7 +91,7 @@ async function prepareFirstRound(host, readers, openFirst = true) {
   const views = [host, ...readers.map(({ page }) => page)];
   await Promise.all(views.map(view => view.goto(`/?board=${board.id}`)));
   for (const view of views) await expect(view.locator('#connection-status')).toContainText('En direct');
-  await openFacilitation(host, 'Lancer une présentation commune');
+  await presentTogether(host);
   for (const { page } of readers) await button(page, 'Rejoindre la présentation').click();
   await expect(current(host)).toHaveValue(first.id);
 

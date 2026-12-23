@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, openBoardSearch, openWorkshopEntry, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardSearch, registerByApi } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const people = view => view.getByRole('complementary', { name: 'Personnes', exact: true });
@@ -383,7 +383,6 @@ test('qui arrive ou recharge pendant une retenue rejoint la vue guidée, sans po
     await button(emile, 'Présenter').click();
     await expect(status(emile, 'Anne Pilote guide votre vue.')).toHaveCount(1);
     await expect(emile.locator('.board-app.is-presenting')).toHaveCount(0);
-    await openWorkshopEntry(emile, 'Lancer une présentation commune');
     await expect(status(lila, 'Anne Pilote guide votre vue'), 'une personne guidée ne met pas fin à la retenue').toBeVisible();
     await expect(emile.locator('.board-app.is-presenting')).toHaveCount(0);
 

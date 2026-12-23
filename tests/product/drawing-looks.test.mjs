@@ -8,7 +8,7 @@ import { boardObjectInput, operationInput } from '../../server/validation.mjs';
 import { boardSelectionMermaid } from '../../src/board-mermaid-export.ts';
 import { boardSelectionVisio } from '../../src/board-visio-export.ts';
 import { connectionGeometry, connectionStrokeHit } from '../../src/connection-line.ts';
-import { figureDetails, figureTextAreas, figureVertices, shapeCreation, shapeFields, shownShape } from '../../src/figure-shapes.ts';
+import { bareFigure, figureDetails, figureTextAreas, figureVertices, shapeCreation, shapeFields, shownShape } from '../../src/figure-shapes.ts';
 import { applyBoardObjectPatch } from '../../src/model.ts';
 import { accepted, create, visitorWorkshop } from '../support/visitor-guests.mjs';
 import { account, connectBoard, request, startServer } from './support.mjs';
@@ -114,7 +114,7 @@ test('chaque réglage garde une valeur que la version précédente connaît', ()
   assert.deepEqual([spaced.linePattern, dashOf(spaced), dashPatch(spaced, 'dotted')], ['dashed', 'spaced', { linePattern: 'dotted', dashGap: null }]);
   assert.deepEqual(dashPatch(line, 'dashed'), { linePattern: 'dashed' });
   for (const [figure, shape] of Object.entries(figureShapes)) {
-    assert.deepEqual(shapeCreation(figure), { shape, figure });
+    assert.deepEqual(shapeCreation(figure), { shape, figure, ...(bareFigure(figure) && { fill: '#ffffff00' }) });
     const drawn = { ...rect, ...shapeCreation(figure) };
     assert.equal(shownShape(drawn), figure);
     // Une version précédente a changé la forme : elle seule compte.
@@ -226,4 +226,13 @@ test('un invité règle bout, courbure et silhouette, puis annule', async t => {
   assert.deepEqual((await current(link.id)).bend, patch.bend);
   await accepted(guest.history('undo', changed.history.undo));
   assert.deepEqual(await current(link.id), link);
+});
+
+test('crochets et accolades n’ont que leurs traits, sans contour ni fond', async () => {
+  assert.deepEqual(Object.keys(figureShapes).filter(bareFigure), ['brackets', 'braces']);
+  for (const figure of ['brackets', 'braces']) {
+    const svg = await renderBoardSvg([{ ...rect, ...shapeCreation(figure), stroke: '#112233', text: 'Note' }]).text();
+    assert.doesNotMatch(svg.match(/<polygon[^>]*>/u)[0], /stroke="/u);
+    assert.equal(svg.match(/<polyline[^>]*stroke="#112233"/gu).length, figureDetails[figure].length);
+  }
 });
