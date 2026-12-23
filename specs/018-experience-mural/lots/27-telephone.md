@@ -34,4 +34,12 @@
 
 **Vérifier.** 320, 390 et 430 px, puis tablette 820 × 1180, portrait et paysage, Chromium et WebKit. Clavier virtuel ouvert : la note reste visible. Suivre entre 1440 × 900 et 390 × 844, dans les deux sens, puis avec le serveur précédent. Appui long pendant un vote, une manche privée, un dessin, avec un second doigt. Lecteur, commentateur, visiteur. Un vrai téléphone et un stylet restent à essayer par le propriétaire. Relecture par `enterprise-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** Les sept points sont livrés, membres et visiteurs. Code : `src/board-shell/use-tap-selection.ts`, `MultiSelectBar.tsx`, `PhotoMenu.tsx`, `src/view-fit.ts`, `server/followed-view.mjs` ; gestes dans `src/Canvas.tsx` (`startMenuHold`, `stylusInk`, `touchesRotationGrip`). Une manche privée ne propose plus « Ajouter un titre » dans son menu.
+
+Contrôles du 23 décembre : types ; après fusion du lot 24, 15 fichiers de parcours sous Chromium (153 réussis), les quatre plus touchés sous WebKit et Firefox (35 réussis et 2 ignorés chacun : deux doigts et presse-papiers n’existent que sous Chromium), trois avec 250 ms de retard (34 réussis). Relecture par `enterprise-security-reviewer`, car le lot touche les visiteurs : rien de bloquant ; deux points importants et deux mineurs corrigés.
+
+Clavier de l’écran : une note neuve se place dans la moitié haute (lot 20). Pour une note déjà posée plus bas, c’est le navigateur qui la ramène à l’écran ; rien n’a été ajouté.
+
+**Pas essayé ici** : un vrai téléphone, Safari sur iPhone, un vrai stylet et la paume, l’appareil photo, le clavier de l’écran. Le serveur précédent a été relu, et simulé à la réception ; son programme n’a pas été lancé. Il ignore la largeur et la hauteur reçues.
+
+**Écart qui reste.** Si la personne suivie ouvre un appel, son tableau rétrécit sans que la page l’annonce : son nouveau cadre part à son prochain mouvement de vue.
