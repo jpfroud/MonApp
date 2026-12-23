@@ -4,7 +4,8 @@ import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor } from '../server/text-background.mjs';
-import { frameTitleColor, orderObjects, textBackgroundInk, textStyle } from './canvas-object-style.ts';
+import { orderObjects, paintedAreas, paperUnder, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style.ts';
+import type { BoardPaper } from './board-background.ts';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
@@ -18,11 +19,12 @@ import { connectionGeometry, connectionLabelArea, connectionLabelBackground, con
 import { frameTitleLine } from './frame-title-line.ts';
 import { deriveMindMapBranches } from './mind-map';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
+import { figureDetails, isFigure, shownShape } from './figure-shapes.ts';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices } from './shape-geometry';
 import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, tagChipOutline } from './sticky-tag-badge';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout.ts';
 import { roundedSticky, stickyBorderInk } from './sticky-appearance.ts';
-import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch.ts';
+import { projectStickySketch, sketchInk, stickySketchStrokeWidth } from './sticky-sketch.ts';
 import { layoutTable } from './table-style.ts';
 import { cellFontFamily, cellRules, tableFontFormats, type CellLook } from './table-cell-format.ts';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
@@ -37,6 +39,8 @@ type Scene = {
   clip: (box: Box, outline?: number | 'ellipse') => string;
   measure: CanvasRenderingContext2D | null;
   hasShadow: boolean;
+  /** Ce qui se voit derrière l’objet en cours. */
+  paper: BoardPaper;
   tagColors?: ReadonlyMap<string, string>;
 };
 
@@ -87,11 +91,14 @@ function rect(box: Box, radius = 0) {
 }
 
 function shapeElement(object: BoardObject, attrs: string) {
-  const shape = object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+  const shape = shownShape(object) ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
   const { x, y, w, h } = object;
   if (shape === 'ellipse') return `<ellipse cx="${n(x + w / 2)}" cy="${n(y + h / 2)}" rx="${n(w / 2)}" ry="${n(h / 2)}" ${attrs}/>`;
   const points = isBpmnShape(shape) ? undefined : shapeVertices[shape];
-  if (points) return `<polygon points="${points.map(([px, py]) => `${n(x + px * w)},${n(y + py * h)}`).join(' ')}" ${attrs}/>`;
+  const place = (vertices: readonly (readonly [number, number])[]) => vertices.map(([px, py]) => `${n(x + px * w)},${n(y + py * h)}`).join(' ');
+  const details = (isFigure(shape) && figureDetails[shape] || []).map(({ points: drawn, closed }) => closed ? `<polygon points="${place(drawn)}" ${attrs}/>`
+    : `<polyline points="${place(drawn)}" ${attrs.replace(/fill="[^"]*"/u, 'fill="none"')}/>`).join('');
+  if (points) return `<polygon points="${place(points)}" ${attrs}/>${details}`;
   return `<rect ${rect(object, shape === 'rounded-rectangle' ? 10 : 0)} ${attrs}/>`;
 }
 
@@ -130,7 +137,7 @@ function penPath(object: BoardObject) {
   return path;
 }
 
-function connectionMarkup({ path, heads, dash }: ReturnType<typeof connectionGeometry>, stroke: string, width: number) {
+function connectionMarkup({ drawn: path, heads, tips, dash }: ReturnType<typeof connectionGeometry>, stroke: string, width: number) {
   let route: string;
   if (path.kind === 'curve') {
     const [start, ...points] = path.points;
@@ -138,9 +145,10 @@ function connectionMarkup({ path, heads, dash }: ReturnType<typeof connectionGeo
   } else route = pathData([path.points]);
   const arrows = pathData(heads);
   const style = `fill="none" stroke="${stroke}" stroke-width="${width}"`;
-  if (!dash.length) return `<path d="${arrows ? `${route} ${arrows}` : route}" ${style}/>`;
+  const ends = tips.map(({ points, filled }) => `<path d="${pathData([points])} Z" fill="${filled ? stroke : 'none'}" stroke="${stroke}" stroke-width="${width}" stroke-linejoin="round"/>`).join('');
+  if (!dash.length) return `<path d="${arrows ? `${route} ${arrows}` : route}" ${style}/>${ends}`;
   return `<path d="${route}" ${style} stroke-dasharray="${dash.map(n).join(' ')}"/>`
-    + (arrows ? `<path d="${arrows}" ${style}/>` : '');
+    + (arrows ? `<path d="${arrows}" ${style}/>` : '') + ends;
 }
 
 function connectionLabel(scene: Scene, object: BoardObject, start: Point, end: Point, loopRight?: number, labelCenter?: Point) {
@@ -188,7 +196,7 @@ function stickyLabel(scene: Scene, object: BoardObject, text: string) {
   const baseline = box.y + layout.offset + layout.baseline;
   const spans = layout.lines.map((line, index) =>
     `<tspan x="${x}" y="${n(baseline + index * layout.leading)}">${xml(line.replaceAll('\t', '    '))}</tspan>`).join('');
-  return `<text xml:space="preserve" font-family="${xml(stickyTextFont)}" font-size="${n(layout.size)}" font-weight="${layout.weight}" font-style="${layout.italic}" text-anchor="${anchor}" fill="${paint(object.textColor, ink)}" clip-path="${scene.clip(box)}">${spans}</text>`;
+  return `<text xml:space="preserve" font-family="${xml(stickyTextFont)}" font-size="${n(layout.size)}" font-weight="${layout.weight}" font-style="${layout.italic}" text-anchor="${anchor}" fill="${paint(textStyle(object, false, scene.paper.surface).textColor, ink)}" clip-path="${scene.clip(box)}">${spans}</text>`;
 }
 
 function imageCaption(scene: Scene, object: BoardObject) {
@@ -202,14 +210,14 @@ function imageCaption(scene: Scene, object: BoardObject) {
   return `<rect ${rect(band)} fill="${imageCaptionBand}"/>${label(scene, object, text, area, { size, weight, color: paint(object.textColor, ink), leading, align: 'center' })}`;
 }
 
-function richObjectLabel(scene: Scene, object: BoardObject, text: string, format: BoardLabelTextFormat, area: Box, fallbackInk: string) {
+function richObjectLabel(scene: Scene, object: BoardObject, text: string, format: BoardLabelTextFormat, area: Box, baseInk: string, paper?: BoardPaper) {
   const sticky = object.type === 'sticky';
   const stickyBox = sticky ? stickyTextBox(object) : undefined;
   const box = stickyBox ? { x: object.x + stickyBox.padding, y: object.y + stickyBox.paddingTop, width: stickyBox.width, height: stickyBox.height }
     : { x: area.x, y: area.y, width: area.w, height: area.h };
   const { width, height } = box;
-  const baseColor = paint(object.textColor, object.type === 'text' ? paint(object.color, fallbackInk) : fallbackInk);
-  const layout = readRichCanvasTextLayout(object, text, format, box, baseColor);
+  const baseColor = paint(baseInk, ink);
+  const layout = readRichCanvasTextLayout(object, text, format, box, baseColor, paper);
   if (!layout) return undefined;
   if (width <= 0 || height <= 0 || layout.size < (sticky ? 4 : 7) || !layout.lines.length) return '';
   const markup: string[] = [];
@@ -229,8 +237,10 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
   const frame = object.type === 'frame';
   if (frame && object.frameTitleHidden) return '';
   const textOnly = object.type === 'text';
-  const fallbackInk = textBackground ? textBackgroundInk(textBackground) : ink;
-  const { fontSize: size, padding } = textStyle(object);
+  const paper = textBackground ? { surface: textBackground, ink: textBackgroundInk(textBackground) } : scene.paper;
+  const { fontSize: size, padding, textColor } = textStyle(object, false, scene.paper.surface);
+  const onSurface = textOnly || bpmnLabel || frame && !titleOnFill(object);
+  const labelInk = renderedLabelColor(object, textColor, onSurface ? paper.ink : undefined);
   const area = shapeLabelArea(object, bpmnLabel);
   const { box } = area;
   const inset = shapeLabelInset(area, padding);
@@ -240,7 +250,7 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
   const labelBox = title ? { x: title.x, y: title.y, w: title.width, h: title.height }
     : { x: box.x + inset, y: box.y + inset, w: box.w - 2 * inset, h: box.h - 2 * inset };
   if (rich) {
-    const markup = richObjectLabel(scene, object, text, rich, labelBox, fallbackInk);
+    const markup = richObjectLabel(scene, object, text, rich, labelBox, labelInk, paper);
     if (markup !== undefined) return markup;
   }
   if (!text) return '';
@@ -249,7 +259,7 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
   return label(scene, object, text, labelBox, {
     size,
     weight: object.fontWeight === 'bold' ? 700 : frame ? 650 : 550,
-    color: paint(object.textColor, textOnly ? paint(object.color, fallbackInk) : frame ? frameTitleColor(object) : ink),
+    color: paint(labelInk, ink),
     leading: size * 1.35,
     align: bpmnLabel ? 'center' : undefined,
     centered: centersShapeLabel(object),
@@ -257,7 +267,7 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
 }
 
 function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: number) {
-  const layout = layoutTable(object, { x: object.x, y: object.y, width: object.w, height: object.h });
+  const layout = layoutTable(object, { x: object.x, y: object.y, width: object.w, height: object.h }, scene.paper.surface);
   const fills = layout.cells.flatMap(({ x, y, width, height, fill }) => fill
     ? [`<rect x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" fill="${paint(fill, 'none')}"/>`] : []).join('');
   const cells = layout.cells.map(cell => {
@@ -389,8 +399,8 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
     if (sticky && object.stickySketch?.length && object.w > 0 && object.h > 0) {
       const width = stickySketchStrokeWidth(object.w, object.h);
       const strokes = projectStickySketch(object).map(stroke => stroke.length === 1
-        ? `<circle cx="${n(stroke[0].x)}" cy="${n(stroke[0].y)}" r="${n(width / 2)}" fill="${stickySketchInk}"/>`
-        : `<path d="${pathData([stroke])}" fill="none" stroke="${stickySketchInk}" stroke-width="${n(width)}"/>`);
+        ? `<circle cx="${n(stroke[0].x)}" cy="${n(stroke[0].y)}" r="${n(width / 2)}" fill="${sketchInk(object, scene.paper.surface)}"/>`
+        : `<path d="${pathData([stroke])}" fill="none" stroke="${sketchInk(object, scene.paper.surface)}" stroke-width="${n(width)}"/>`);
       content += `<g clip-path="${scene.clip(object, roundedSticky(object) ? 'ellipse' : 7)}">${strokes.join('')}</g>`;
     }
     if (source) {
@@ -503,6 +513,7 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
     },
     measure: typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d'),
     hasShadow: false,
+    paper: { surface: '#ffffff' },
     tagColors,
   };
   const index = new Map(referenceScene.map(object => [object.id, object]));
@@ -510,7 +521,9 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
   const drawn = [...objects, ...branches];
   const ordered = orderObjects(visible ? drawn.filter(visible) : drawn);
   if (fonts) definitions.push(bounded(fonts));
+  const areas = paintedAreas(referenceScene);
   const content = ordered.map(object => {
+    scene.paper = paperUnder(object, areas, { surface: '#ffffff' });
     const angle = shapeRotationDegrees(object);
     const format = formats?.get(object.id);
     const background = object.type === 'text' ? textBackgrounds?.get(object.id) : undefined;

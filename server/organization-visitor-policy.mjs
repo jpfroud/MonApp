@@ -199,24 +199,32 @@ export function createOrganizationVisitorPolicy(db, {
     requireRole(organizationId, principal.accountId, principal);
   }
 
-  function basis(boardId, ownerId, role) {
-    if (!enabled || (role !== 'read' && (role !== 'contribute' || !contributionEnabled))) return null;
+  /** L’empreinte qui autorise un lien, ou ce qui le ferme : la personne qui partage doit savoir à qui s’adresser. */
+  function judge(boardId, ownerId, role) {
+    if (!enabled || (role !== 'read' && (role !== 'contribute' || !contributionEnabled))) return { refusal: 'installation' };
     const location = eligibleBoard.get({ boardId, ownerId });
     // Une image antérieure a pu laisser un invité posséder et partager un tableau de l’espace.
-    if (!location || ownedByGuest(boardId, ownerId)) return null;
+    if (!location) return { refusal: 'unavailable' };
+    if (ownedByGuest(boardId, ownerId)) return { refusal: 'guest' };
     const { organization_id: organizationId, space_id: spaceId } = location;
     const current = policy.get(organizationId);
-    if (!current || (current.mode !== 'contribute' && (current.mode !== 'read' || role !== 'read'))) return null;
     const sso = ssoVersion(organizationId);
-    if (sso === null) return null;
+    if (!current || (current.mode !== 'contribute' && (current.mode !== 'read' || role !== 'read'))) return { refusal: sso === null ? 'sso' : 'policy' };
+    if (sso === null) return { refusal: 'sso' };
     const scope = classification(boardId, organizationId);
-    if (!scope?.labelId || !Number.isSafeInteger(scope.catalogVersion) || scope.catalogVersion < 1
+    if (scope?.restricted === true) return { refusal: 'restricted' };
+    if (!scope?.labelId) return { refusal: 'unclassified' };
+    if (!Number.isSafeInteger(scope.catalogVersion) || scope.catalogVersion < 1
       || !Number.isSafeInteger(scope.version) || scope.version < 0 || scope.restricted !== false
-      || !JSON.parse(current.allowed_label_ids).includes(scope.labelId)) return null;
+      || !JSON.parse(current.allowed_label_ids).includes(scope.labelId)) return { refusal: 'classification' };
     const stamp = JSON.stringify({ boardId, ownerId, spaceId, role, policyVersion: current.version, ssoVersion: sso,
       labelId: scope.labelId, catalogVersion: scope.catalogVersion, classificationVersion: scope.version });
     return { organizationId, stamp };
   }
+  const basis = (boardId, ownerId, role) => {
+    const { refusal, ...guard } = judge(boardId, ownerId, role);
+    return refusal ? null : guard;
+  };
 
   if (readSsoPolicy && registryExists.get()) {
     // The supported SSO operator can change policy on a stopped copy of the database.
@@ -230,6 +238,7 @@ export function createOrganizationVisitorPolicy(db, {
   return {
     organizationOf(boardId) { return placement.get(boardId)?.organization_id ?? null; },
     basis,
+    refusal: (boardId, ownerId, role) => judge(boardId, ownerId, role).refusal,
     bind(linkId, guard) { insertBinding.run(linkId, guard.organizationId, guard.stamp); },
     authorized(linkId, boardId, ownerId, role) {
       const saved = binding.get(linkId);

@@ -16,7 +16,7 @@ export const textFamilies = [
 ] as const;
 
 const inkPalette = [
-  { label: 'Ardoise', dark: canvasInk, light: '#ffffff', fallback: '#000000' },
+  { label: 'Ardoise', dark: '#33404b', light: '#ffffff', fallback: '#000000' },
   { label: 'Bleu', dark: '#174b86', light: '#aad0ff' },
   { label: 'Vert', dark: '#075957', light: '#a5eed4' },
   { label: 'Rouge', dark: '#8b2938', light: '#ffbcc6' },

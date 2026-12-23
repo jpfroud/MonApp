@@ -129,6 +129,9 @@ test('organization visitor policy gates scoped notes and retires links after pol
   let { data: { policy } } = await expectStatus(send(policyPath, owner), 200);
   assert.deepEqual(policy, { mode: 'closed', version: 0, available: true, contributionAvailable: true, allowedLabelIds: [], labels: [] });
   await expectStatus(issue('read'), [403, 404]);
+  /** Ce que la fenêtre « Partager » apprend : la raison, et si cette personne peut ouvrir le réglage. */
+  const refusals = async () => (await expectStatus(send(boardPath, owner), 200)).data.visitorRefusals;
+  assert.deepEqual(await refusals(), { links: 'policy', contribution: 'policy', manages: true });
 
   const labels = [
     { id: 'ouvert', name: 'Ouvert', description: 'Partage permis', color: 'teal', guidelineUrl: null, restrictReplication: false },
@@ -170,7 +173,9 @@ test('organization visitor policy gates scoped notes and retires links after pol
   assert.equal(inheritedSnapshot.visitorContribution, undefined);
   assert.equal((await expectStatus(configure('contribute', 0), 409)).data.code, 'visitor_link_policy_changed');
   await expectStatus(issue('read'), [403, 404]);
+  assert.deepEqual(await refusals(), { links: 'unclassified', contribution: 'policy', manages: true });
   await assign('ouvert');
+  assert.deepEqual(await refusals(), { contribution: 'policy', manages: true });
   await expectStatus(issue('read', { Cookie: owner.Cookie }), 403);
   await expectStatus(issue('read', { ...owner, 'X-MonApp-Account': member['X-MonApp-Account'] }), 403);
   await expectStatus(issue('contribute'), [403, 404]);
@@ -256,8 +261,10 @@ test('organization visitor policy gates scoped notes and retires links after pol
 
   const classified = await admit('contribute', 'oc1');
   assert.deepEqual((await expectStatus(guestRead(classified), 200)).data.objects, [note.object]);
+  assert.equal(await refusals(), undefined);
   await assign('prive');
   await assertRetired(classified);
+  assert.deepEqual(await refusals(), { links: 'restricted', contribution: 'restricted', manages: true });
   await expectStatus(issue('contribute'), [403, 404]);
   await assign('ouvert', 'Retour à la classification de recette');
   await assertRetired(classified);

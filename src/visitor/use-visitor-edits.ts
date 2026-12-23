@@ -434,7 +434,7 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const waiting = runtime.current.entries.some(({ kind, receipt }) => kind === 'edit' && !receipt);
   const blocked = runtime.current.entries.find(({ receipt }) => !receipt);
   return {
-    scope, objects: scene.objects, formats: scene.formats, editable, linkedTexts, tools, hiddenTools, appearance: permission?.appearance === true, canvasBounds: permission?.canvasBounds,
+    scope, objects: scene.objects, formats: scene.formats, editable, linkedTexts, tools, hiddenTools, appearance: permission?.appearance === true, looks: snapshot?.contribution?.drawingChoices === true, canvasBounds: permission?.canvasBounds,
     submit, beginRichText, submitRichText, appendSticky,
     canUndo: scope !== null && (waiting || undo !== null), canRedo: scope !== null && !waiting && redo !== null,
     /** Le tableau affiché ne contient pas encore un geste ou le résultat d’une annulation, même si le serveur les a reçus. */

@@ -1,25 +1,36 @@
 import { maximumTextSize } from '../server/text-size.mjs';
-import type { BoardObject, Point } from './model';
+import type { BoardObject, LineTip, Point } from './model';
 import { shownFrame } from '../server/frame-appearance.mjs';
 import { rotateShapePoint } from '../server/shape-rotation.mjs';
 import { bpmnObjectGeometry, bpmnOutlineAnchor, type BpmnGeometry } from './bpmn-shape.ts';
+import { shownBend, shownFigure, shownTip } from '../server/drawing-looks.mjs';
+import { figureVertices } from './figure-shapes.ts';
+import { tippedLine, type LinePath as ConnectionPath, type TipShape } from './line-tips.ts';
 import { connectorSides, sidedConnectorRoute } from './connector-route.ts';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type LabelArea = Box & { center: Point; size: number; padding: number; text: string };
-type ConnectionStyle = Required<Pick<BoardObject, 'lineRoute' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow'>>;
+type ConnectionStyle = Required<Pick<BoardObject, 'lineRoute' | 'linePattern' | 'lineStartArrow' | 'lineEndArrow'>>
+  & { startTip: LineTip | null; endTip: LineTip | null; dashGap: 'wide' | null };
 type CurvePoints = readonly [Point, Point, Point, Point];
-type ConnectionPath = { kind: 'polyline'; points: readonly Point[] } | { kind: 'curve'; points: CurvePoints };
 type ConnectionGeometry = {
   start: Point;
   end: Point;
+  /** Trait entier, d’un bout à l’autre. */
   path: ConnectionPath;
-  heads: Array<readonly [Point, Point, Point]>;
+  /** Le même avant la courbure choisie. */
+  base: ConnectionPath;
+  /** Ce qui se trace : un bout plein ou creux remplace la fin du trait. */
+  drawn: ConnectionPath;
+  /** Flèches et barres, tracées comme le trait. */
+  heads: Array<readonly Point[]>;
+  tips: readonly TipShape[];
   dash: number[];
   strokeWidth: number;
   bounds: Box;
   loopRight?: number;
   labelCenter?: Point;
+  bend?: Point;
   /** Milieu propre à une route écartée ou à côtés choisis, avant tout déplacement du libellé. */
   routeCenter?: Point;
   horizontal?: boolean;
@@ -86,6 +97,9 @@ export function connectionStyle(object: BoardObject): ConnectionStyle {
     linePattern: object.linePattern ?? 'solid',
     lineStartArrow: object.lineStartArrow ?? 'none',
     lineEndArrow: object.lineEndArrow ?? (object.type === 'arrow' || object.type === 'connector' ? 'arrow' : 'none'),
+    startTip: object.startTip ?? null,
+    endTip: object.endTip ?? null,
+    dashGap: object.dashGap ?? null,
   };
 }
 
@@ -99,12 +113,30 @@ function center(object: Box) {
   return { x: object.x + object.w / 2, y: object.y + object.h / 2 };
 }
 
+/** Bord d’une silhouette dans cette direction depuis son centre ; le plus lointain quand elle a un creux. */
+function figureAnchor(node: Box, vertices: readonly (readonly [number, number])[], { x: dx, y: dy }: Point): Point {
+  const middle = center(node);
+  let reach = 0;
+  vertices.forEach(([ax, ay], index) => {
+    const [bx, by] = vertices[(index + 1) % vertices.length];
+    const from = { x: (ax - 0.5) * node.w, y: (ay - 0.5) * node.h };
+    const side = { x: (bx - ax) * node.w, y: (by - ay) * node.h };
+    const cross = dx * side.y - dy * side.x;
+    if (!cross) return;
+    const along = (from.x * side.y - from.y * side.x) / cross, across = (from.x * dy - from.y * dx) / cross;
+    if (along > reach && across >= 0 && across <= 1) reach = along;
+  });
+  return { x: middle.x + dx * reach, y: middle.y + dy * reach };
+}
+
 function outlineAnchor(node: BoardObject, toward: Point, middle = center(node), symbol?: BpmnGeometry): Point {
   if (symbol) return bpmnOutlineAnchor(symbol, toward);
   toward = rotateShapePoint(node, toward, true);
   const dx = toward.x - middle.x;
   const dy = toward.y - middle.y;
   if ((!dx && !dy) || !node.w || !node.h) return middle;
+  const figure = shownFigure(node);
+  if (figure) return rotateShapePoint(node, figureAnchor(node, figureVertices[figure], { x: dx, y: dy }));
   const xRatio = Math.abs(2 * dx / node.w);
   const yRatio = Math.abs(2 * dy / node.h);
   let extent = Math.max(xRatio, yRatio);
@@ -254,11 +286,23 @@ function arrowHead(endpoint: Point, neighbor: Point, span: number) {
   return [tip(angle - Math.PI / 6), endpoint, tip(angle + Math.PI / 6)] as const;
 }
 
-function strokeDash(pattern: ConnectionStyle['linePattern'], width: number) {
-  if (pattern === 'dashed') return [4 * width, 3 * width];
+function strokeDash({ linePattern: pattern, dashGap }: ConnectionStyle, width: number) {
+  if (pattern === 'dashed') return [4 * width, (dashGap === 'wide' ? 8 : 3) * width];
   // A finite short dash renders a round dot consistently with round caps.
   if (pattern === 'dotted') return [0.01, 3 * width];
   return [];
+}
+
+/** Même courbe, dont le milieu passe par la place choisie. */
+function bentPath(base: ConnectionPath, start: Point, end: Point, bend: Point): { path: ConnectionPath; middle: Point } {
+  const dx = end.x - start.x, dy = end.y - start.y;
+  const chord = connectionMidpoint(start, end);
+  const curve: CurvePoints = base.kind === 'curve' ? base.points : [start, chord, chord, end];
+  const middle = { x: chord.x + bend.x * dx - bend.y * dy, y: chord.y + bend.x * dy + bend.y * dx };
+  const natural = cubicPoint(curve, 0.5);
+  // Au milieu d’une cubique, ses deux points de contrôle comptent ensemble pour les trois quarts.
+  const moved = (point: Point) => ({ x: point.x + (middle.x - natural.x) * 4 / 3, y: point.y + (middle.y - natural.y) * 4 / 3 });
+  return { path: { kind: 'curve', points: [curve[0], moved(curve[1]), moved(curve[2]), curve[3]] }, middle };
 }
 
 export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<string, BoardObject>): ConnectionGeometry {
@@ -276,27 +320,38 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
   const cached = geometryCache.get(object);
   if (cached && cached.loopRight === loopRight && cached.horizontal === horizontal
     && samePoint(cached.start, start) && samePoint(cached.end, end)
-    && (separated ? cached.routeCenter && samePoint(cached.routeCenter, separated.labelCenter) && cached.path.kind === separated.path.kind
-      && cached.path.points.length === separated.path.points.length
-      && separated.path.points.every((point, index) => samePoint(point, cached.path.points[index])) : !cached.routeCenter)) return cached;
+    && (separated ? cached.routeCenter && samePoint(cached.routeCenter, separated.labelCenter) && cached.base.kind === separated.path.kind
+      && cached.base.points.length === separated.path.points.length
+      && separated.path.points.every((point, index) => samePoint(point, cached.base.points[index])) : !cached.routeCenter)) return cached;
   const style = connectionStyle(object);
-  const path: ConnectionPath = separated?.path ?? (loopRight === undefined ? connectionPath(start, end, style.lineRoute, horizontal)
+  const base: ConnectionPath = separated?.path ?? (loopRight === undefined ? connectionPath(start, end, style.lineRoute, horizontal)
     : { kind: 'polyline', points: [start, { x: loopRight, y: start.y }, { x: loopRight, y: end.y }, end] });
   const span = distance(start, end);
+  const bend = loopRight === undefined && span ? shownBend(object) : undefined;
+  const bent = bend && bentPath(base, start, end, bend);
+  const path = bent?.path ?? base;
   const strokeWidth = object.strokeWidth ?? 2.5;
   const heads: ConnectionGeometry['heads'] = [];
+  let tips: ConnectionGeometry['tips'] = [];
+  let drawn = path;
   if (strokeWidth && span > 9) {
-    if (style.lineStartArrow === 'arrow') {
+    const startTip = shownTip(object, 'start'), endTip = shownTip(object, 'end');
+    if (style.lineStartArrow === 'arrow' && !startTip) {
       const neighbor = path.points.find(point => !samePoint(point, start));
       if (neighbor) heads.push(arrowHead(start, neighbor, span));
     }
-    if (style.lineEndArrow === 'arrow') {
+    if (style.lineEndArrow === 'arrow' && !endTip) {
       for (let index = path.points.length - 2; index >= 0; index--) {
         const neighbor = path.points[index];
         if (samePoint(neighbor, end)) continue;
         heads.push(arrowHead(end, neighbor, span));
         break;
       }
+    }
+    if (startTip || endTip) {
+      const tipped = tippedLine(path, startTip, endTip, strokeWidth, span);
+      ({ drawn, tips } = tipped);
+      heads.push(...tipped.bars);
     }
   }
   // The convex hull of a cubic also bounds the drawn stroke.
@@ -305,7 +360,7 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
   let right = Math.max(...path.points.map(point => point.x));
   let top = Math.min(...path.points.map(point => point.y));
   let bottom = Math.max(...path.points.map(point => point.y));
-  for (const head of heads) {
+  for (const head of [...heads, ...tips.map(tip => tip.points)]) {
     for (const point of head) {
       left = Math.min(left, point.x);
       right = Math.max(right, point.x);
@@ -314,8 +369,8 @@ export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<str
     }
   }
   const geometry = {
-    start, end, path, heads, dash: strokeDash(style.linePattern, strokeWidth), strokeWidth, loopRight, horizontal, routeCenter: separated?.labelCenter,
-    labelCenter: object.labelPosition === undefined ? separated?.labelCenter : connectionPointAt({ path }, object.labelPosition),
+    start, end, path, base, drawn, heads, tips, bend, dash: strokeDash(style, strokeWidth), strokeWidth, loopRight, horizontal, routeCenter: separated?.labelCenter,
+    labelCenter: object.labelPosition === undefined ? bent?.middle ?? separated?.labelCenter : connectionPointAt({ path }, object.labelPosition),
     bounds: { x: left - margin, y: top - margin, w: right - left + 2 * margin, h: bottom - top + 2 * margin },
   };
   geometryCache.set(object, geometry);
@@ -353,10 +408,10 @@ function hitsPolyline(point: Point, path: readonly Point[], margin: number) {
 }
 
 export function connectionStrokeHit(point: Point, geometry: ConnectionGeometry, zoom: number) {
-  const { path, heads, strokeWidth } = geometry;
+  const { path, heads, tips, strokeWidth } = geometry;
   const margin = 7 / zoom + strokeWidth / 2;
   return (path.kind === 'curve' ? hitsCurve(point, path.points, margin, 0.75 / zoom) : hitsPolyline(point, path.points, margin))
-    || heads.some(head => hitsPolyline(point, head, margin));
+    || heads.some(head => hitsPolyline(point, head, margin)) || tips.some(tip => hitsPolyline(point, tip.points, margin));
 }
 
 export function connectionLabelStyle(object: BoardObject) {

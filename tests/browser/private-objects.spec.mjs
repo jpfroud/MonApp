@@ -100,6 +100,22 @@ test('texts, shapes, lines and drawings stay with their author, then appear toge
   } finally { await close(); }
 });
 
+test('a private text is typed and kept in a readable ink on a dark board', async ({ browser, baseURL }) => {
+  const { host, member, read, close } = await twoPeople(browser, baseURL);
+  try {
+    const id = new URL(host.url()).searchParams.get('board');
+    const { draftScope } = await read(host);
+    expect((await host.request.patch(`/api/boards/${id}/appearance`, { data: { background: 'night', draftScope } })).status()).toBe(200);
+    await startRound(host);
+    await expect(bar(member)).toBeVisible();
+    await armTool(member, 't');
+    await member.mouse.click(420, 300);
+    const field = member.getByRole('textbox', { name: 'Texte privé', exact: true });
+    await expect(field).toBeFocused();
+    await expect(field).toHaveCSS('color', 'rgb(242, 246, 252)');
+  } finally { await close(); }
+});
+
 test('a private shape and line are moved, recoloured, removed and restored like any object', async ({ browser, baseURL }) => {
   test.setTimeout(60_000);
   const { host, member, read, close } = await twoPeople(browser, baseURL);
@@ -246,6 +262,83 @@ for (const [size, name] of [[undefined, 'desktop'], [phone, 'phone']]) {
     } finally { await close(); }
   });
 }
+
+test('an image refused once the round is over waits again instead of being lost', async ({ browser, baseURL }) => {
+  test.setTimeout(60_000);
+  const { host, member, read, close } = await twoPeople(browser, baseURL);
+  try {
+    let refuse = false;
+    await member.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      const server = socket.connectToServer();
+      socket.onMessage(message => {
+        const { type, op } = JSON.parse(message.toString());
+        if (refuse && type === 'op' && op.object?.type === 'image') socket.send(JSON.stringify({ type: 'error', opId: op.id, code: 'workshop_tool_restricted', message: 'L’animation a retiré cet outil.' }));
+        else server.send(message);
+      });
+    });
+    await member.reload();
+    await expect(member.locator('#connection-status')).toContainText('En direct');
+    await startRound(host);
+    await expect(bar(member)).toBeVisible();
+    await bring(member, 'paste', ['colle.png']);
+    await expect(kept(member)).toBeVisible();
+    await revealAll(host);
+    refuse = true;
+    await button(member, 'Poser mon image').click();
+    await expect(member.getByText('L’animation a retiré cet outil.')).toBeVisible();
+    await expect(button(member, 'Poser mon image')).toBeVisible();
+    refuse = false;
+    await button(member, 'Poser mon image').click();
+    await expect.poll(async () => (await images(read, host)).length).toBe(1);
+    await expect(button(member, 'Poser mon image')).toHaveCount(0);
+  } finally { await close(); }
+});
+
+test('a table copied or placed around the start of a round waits for its end', async ({ browser, baseURL }) => {
+  test.setTimeout(75_000);
+  const { host, member, read, close } = await twoPeople(browser, baseURL);
+  const tables = async () => (await read(host)).objects.filter(({ type }) => type === 'table').length;
+  try {
+    const waiting = [];
+    let slow = false;
+    await member.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      socket.connectToServer().onMessage(message => { if (slow) waiting.push(() => socket.send(message)); else socket.send(message); });
+    });
+    await member.reload();
+    await expect(member.locator('#connection-status')).toContainText('En direct');
+    const place = async () => {
+      await button(member, 'Tableaux et zones').click();
+      await member.getByRole('button', { name: /^Tableau(?! et)/u }).last().click();
+    };
+    slow = true;
+    await startRound(host);
+    const known = waiting.length;
+    await place();
+    await expect.poll(() => waiting.length).toBeGreaterThan(known);
+    slow = false;
+    for (const send of waiting.splice(0)) send();
+    await expect(member.getByText('Les tableaux se posent après le mode privé.', { exact: false })).toContainText('Le vôtre est gardé');
+    await expect(member.getByText('Votre tableau attend la fin du mode privé.')).toBeVisible();
+    expect(await tables()).toBe(0);
+    await revealAll(host);
+    // Deux appuis de suite n’en posent qu’un.
+    await button(member, 'Poser mon tableau').evaluate(element => { element.click(); element.click(); });
+    await expect.poll(tables).toBe(1);
+
+    // Le tableau posé est choisi, copié, puis collé pendant une autre manche.
+    await member.keyboard.press('Escape');
+    await member.keyboard.press('Control+a');
+    await member.keyboard.press('Control+c');
+    await startRound(host);
+    await expect(bar(member)).toBeVisible();
+    await member.keyboard.press('Control+v');
+    await expect(member.getByText('Votre tableau attend la fin du mode privé.')).toBeVisible();
+    expect(await tables()).toBe(1);
+    await revealAll(host);
+    await button(member, 'Poser mon tableau').click();
+    await expect.poll(tables).toBe(2);
+  } finally { await close(); }
+});
 
 for (const [how, names, place] of [['paste', ['colle.png'], 'Poser mon image'], ['drop', ['a.png', 'b.png'], 'Poser mes images']]) test(`${names.length} image(s) sent before the page learns about the round come back to their author`, async ({ browser, baseURL }) => {
   test.setTimeout(60_000);

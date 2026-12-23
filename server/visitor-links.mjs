@@ -374,7 +374,7 @@ function readStickyGeometryReceipt(patch) {
   return patch;
 }
 
-export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
+export function createVisitorLinks(db, { transaction, linkKey, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
   iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, requireCurrentSession,
   visitorComments, requireCommentTarget, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
@@ -383,7 +383,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
   const contributionJoin = 'LEFT JOIN board_visitor_contribution_links c ON c.link_id = l.id';
   const capacityJoin = 'LEFT JOIN board_visitor_link_capacities cap ON cap.link_id = l.id';
   const boardEligible = db.prepare('SELECT owner_id FROM boards WHERE id = ? AND archived = 0');
-  const boardLink = db.prepare(`SELECT l.id, l.created_at, l.expires_at, s.link_id IS NOT NULL AS protected,
+  const boardLink = db.prepare(`SELECT l.id, l.token_hash, l.created_at, l.expires_at, s.link_id IS NOT NULL AS protected,
     c.link_id IS NOT NULL AS contribution, cap.max_sessions
     FROM board_visitor_links l LEFT JOIN board_visitor_link_secrets s ON s.link_id = l.id ${contributionJoin} ${capacityJoin}
     WHERE l.board_id = ? AND l.expires_at > ?`);
@@ -513,6 +513,14 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     return !organizationPolicy.organizationOf(boardId) || Boolean(organizationPolicy.basis(boardId, actorId, role));
   }
 
+  /** Ce qui ferme le lien d’un tableau d’organisation, pour la seule personne qui le possède. */
+  function refusals(boardId, actorId) {
+    if (!organizationPolicy.organizationOf(boardId) || boardEligible.get(boardId)?.owner_id !== actorId) return null;
+    const links = organizationPolicy.refusal(boardId, actorId, 'read');
+    const contribution = organizationPolicy.refusal(boardId, actorId, 'contribute');
+    return links || contribution ? { ...(links && { links }), ...(contribution && { contribution }) } : null;
+  }
+
   function authorizeOwner(boardId, actorId, role, principal) {
     const board = requireOwner(boardId, actorId);
     if (board.owner_id !== actorId || (role === 'contribute' && !contributionEnabled)) throw notAvailable();
@@ -581,15 +589,16 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     return { boardId: session.id, linkId, objectId, createdRevision };
   }
 
+  // Un lien créé sans phrase peut en recevoir une ensuite. L’inverse reste fermé : un lien protégé sans sa phrase n’ouvre rien.
+  const matchesLink = (row, token, isProtected, organization) => row.token_hash === hash(linkDomain(row.contribution, isProtected, organization), token)
+    || Boolean(isProtected) && row.token_hash === hash(linkDomain(row.contribution, false, organization), token);
+
   function linkForToken(token, time) {
     const row = byToken.get(hash('link', token), hash('protected-link', token),
       hash('contribution-link', token), hash('protected-contribution-link', token),
       hash('organization-link', token), hash('organization-protected-link', token),
       hash('organization-contribution-link', token), hash('organization-protected-contribution-link', token), time);
-    if (!row || (row.contribution && !contributionEnabled)
-      // Un lien créé sans phrase peut en recevoir une ensuite. L’inverse reste fermé : un lien protégé sans sa phrase n’ouvre rien.
-      || (row.token_hash !== hash(linkDomain(row.contribution, row.salt, row.organization_id), token)
-        && !(row.salt && row.token_hash === hash(linkDomain(row.contribution, false, row.organization_id), token)))
+    if (!row || (row.contribution && !contributionEnabled) || !matchesLink(row, token, row.salt, row.organization_id)
       || !authorizedLocation(row, row.id, row.board_id)) throw notAvailable();
     return row;
   }
@@ -616,7 +625,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const contribution = history ? { writable, noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
       ...(hidden.length && { hiddenTools: hidden }),
       ...(stickyTags && { stickyTags: true }), ...(stickyStroke && { stickyStroke: true }), ...(stickyStrokeWidth && { stickyStrokeWidth: true }), ...(stickyShape && { stickyShape: true }),
-      ...(supportsRoundNotes && { roundNotes: true }),
+      ...(supportsRoundNotes && { roundNotes: true }), ...(supportsEdits && { drawingChoices: true }),
       ...(writable && session.note_comments && { noteComments: true }),
       history: history.heads } : null;
     const freeText = history?.text ? { objects: [], history: history.text } : null;
@@ -795,11 +804,22 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
 
   return {
     eligible,
+    refusals,
     current(boardId, actorId, principal) {
       return transaction(() => {
         authorizeOwner(boardId, actorId, 'read', principal);
         const row = boardLink.get(boardId, now());
         return row ? linkSummary({ ...row, noteComments: row.contribution && visitorComments.permitted(row.id) }) : null;
+      }, 'DEFERRED');
+    },
+    /** L’adresse du lien en service, pour son propriétaire seul. Rien si elle ne se recalcule plus, ou si le lien ne sert plus. */
+    recall(boardId, actorId, principal) {
+      return transaction(() => {
+        const guard = authorizeOwner(boardId, actorId, 'read', principal);
+        const row = boardLink.get(boardId, now());
+        if (!row || row.contribution && !eligible(boardId, actorId, 'contribute')) return null;
+        const token = linkKey.recall(row.id);
+        return token && matchesLink(row, token, row.protected, guard) ? token : null;
       }, 'DEFERRED');
     },
     prepareIssue(boardId, actorId, role = 'read', principal) {
@@ -814,9 +834,10 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
         const guard = requireVacantLink(boardId, actorId, time, role, principal);
         if (expectedBasis !== undefined && expectedBasis !== (guard?.stamp ?? null)) throw notAvailable();
         deleteExpiredBoardLink.run(boardId, time);
-        const token = freshToken();
+        const id = randomUUID();
+        const token = linkKey.issue(id);
         const contribution = role === 'contribute';
-        const link = { id: randomUUID(), created_at: time, expires_at: time + lifetime,
+        const link = { id, created_at: time, expires_at: time + lifetime,
           protected: Boolean(secret), contribution, noteComments, max_sessions: maxSessions };
         insertLink.run(link.id, boardId, actorId, hash(linkDomain(contribution, secret, Boolean(guard)), token), time, link.expires_at);
         if (secret) insertSecret.run(link.id, secret.salt, secret.digest);

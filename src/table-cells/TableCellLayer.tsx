@@ -16,12 +16,14 @@ const range = ({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) => 
 });
 
 /** Saisie en place dans un tableau : la couche suit le tableau peint, en unités du canevas. */
-export default function TableCellLayer({ layer, object, control, fontFamily, ink, undo, preview, typing, leave }: {
+export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, preview, typing, leave }: {
   layer: Ref<HTMLDivElement>;
   object: BoardObject;
   control: TableCellsControl;
   fontFamily: string;
   ink: string;
+  /** Fond vu à travers un tableau translucide. */
+  backdrop?: string;
   /** Annule le dernier geste sur le tableau ; absent quand rien ne s’annule ici. */
   undo?: () => void;
   /** Peint le tableau agrandi par la saisie en cours ; `held` rend la main au tableau enregistré. */
@@ -42,7 +44,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     try { return previewTable(object, settleTable(object, { rows: next }), writeTableStyle); }
     catch { return object; }
   }, [object, written?.row, written?.column, written?.text]);
-  const table = layoutTable(shown, { x: 0, y: 0, width: shown.w, height: shown.h });
+  const table = layoutTable(shown, { x: 0, y: 0, width: shown.w, height: shown.h }, backdrop);
   const chosen = selection && tableRange(table.style, selection.anchor, selection.focus);
   const cell = selection && (table.cells.find(entry => entry.row === tableRange(table.style, selection.anchor).row
     && entry.column === tableRange(table.style, selection.anchor).column)

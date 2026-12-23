@@ -1,3 +1,4 @@
+import { shownFigure } from '../server/drawing-looks.mjs';
 import { boardDiagramLimit, isMermaidLabelCodePoint, mermaidLabelLimit, mermaidSourceLimit } from './mermaid-flowchart.ts';
 import { mermaidMindmapDepthLimit, mermaidMindmapForms } from './mermaid-mindmap-format.ts';
 import { isMindMapNode, type MindMapNode } from './mind-map.ts';
@@ -95,7 +96,7 @@ export function boardMindmapSelectionMermaid(
     if (depth > mermaidMindmapDepthLimit) {
       throw new Error('La carte mentale dépasse ' + mermaidMindmapDepthLimit + ' niveaux sous la racine.');
     }
-    const shape = node.object.shape === undefined ? 'rounded-rectangle' : node.object.shape;
+    const shape = shownFigure(node.object) ?? node.object.shape ?? 'rounded-rectangle';
     const form = mermaidMindmapForms.find(candidate => candidate.boardShape === shape);
     if (!form) throw new Error('Une silhouette de carte mentale est indisponible dans cet export Mermaid.');
     const text = labelText(node.object.text);

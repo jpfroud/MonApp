@@ -1,3 +1,4 @@
+import { shownFigure, shownTip } from '../server/drawing-looks.mjs';
 import { strToU8, zipSync } from 'fflate';
 import { connectionEndpoints, connectionLabelFontSize, connectionPairKey, connectionStyle } from './connection-line.ts';
 import { canvasInk, objectBodyFill, orderObjects, textStyle } from './canvas-object-style.ts';
@@ -64,7 +65,7 @@ function label(object: BoardObject, connector: boolean) {
 }
 
 function shapeKind(object: BoardObject): NodeKind {
-  const kind = object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+  const kind = shownFigure(object) ?? object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
   if ((object.type === 'rect' || object.type === 'ellipse')
     && (kind === 'rectangle' || kind === 'rounded-rectangle' || kind === 'diamond' || kind === 'ellipse')) return kind;
   throw new Error('Sélectionnez des rectangles, rectangles arrondis, losanges, ellipses et connecteurs compatibles.');
@@ -207,7 +208,7 @@ function pageXml(selection: readonly BoardObject[]) {
     const { lineRoute, linePattern, lineStartArrow, lineEndArrow } = connectionStyle(object);
     const pair = connectionPairKey(from.object.id, to.object.id);
     if (from === to || pairs.has(pair) || lineRoute !== 'straight' || linePattern !== 'solid'
-      || !['none', 'arrow'].includes(lineStartArrow) || !['none', 'arrow'].includes(lineEndArrow)) {
+      || shownTip(object, 'start') || shownTip(object, 'end') || !['none', 'arrow'].includes(lineStartArrow) || !['none', 'arrow'].includes(lineEndArrow)) {
       throw new Error('Cet export Visio accepte un seul connecteur droit et plein par paire de formes, sans boucle.');
     }
     if (object.lineAnchors === 'outline' && [from, to].some(shape => shape.object.type === 'ellipse' && shape.kind !== 'ellipse')) {

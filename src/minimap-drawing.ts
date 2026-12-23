@@ -5,11 +5,12 @@ import { boardBackgrounds, defaultBoardBackground, type BoardBackground } from '
 import { videoTileColors } from './board-video-tile';
 import { fileTileColors, isFileTile } from './files/file-tiles.ts';
 import { bpmnObjectGeometry } from './bpmn-shape';
-import { objectBodyFill, orderObjects, textStyle } from './canvas-object-style';
+import { objectBodyFill, orderObjects, renderedLabelColor, textStyle } from './canvas-object-style';
 import { codeBlockColors } from './code-block';
 import { connectionGeometry, isConnectionLine } from './connection-line';
 import { deriveMindMapBranches } from './mind-map';
 import type { BoardObject, Point } from './model';
+import { shownShape } from './figure-shapes';
 import { shapeVertices } from './shape-geometry';
 
 export type Area = { x: number; y: number; width: number; height: number };
@@ -56,7 +57,8 @@ function trace(context: CanvasRenderingContext2D, points: readonly Point[], orig
 }
 
 function outline(context: CanvasRenderingContext2D, object: BoardObject, box: Limits) {
-  const { type, shape } = object;
+  const { type } = object;
+  const shape = shownShape(object);
   const kind = bpmnObjectGeometry(object)?.outline ?? shape ?? (type === 'ellipse' ? 'ellipse' : undefined);
   const { x, y, w, h } = box;
   context.beginPath();
@@ -79,7 +81,7 @@ function drawWords(context: CanvasRenderingContext2D, object: BoardObject, ink: 
   const lineHeight = fontSize * 1.35;
   const available = Math.max(1, object.w);
   let row = 0;
-  context.fillStyle = ink && !object.textColor && !object.color ? ink : textColor;
+  context.fillStyle = renderedLabelColor(object, textColor, ink);
   context.globalAlpha *= 0.55;
   for (const paragraph of (object.text ?? '').split('\n')) {
     const length = paragraph.length * fontSize * 0.5;
