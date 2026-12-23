@@ -1,0 +1,62 @@
+import { plainWords } from '../plain-words';
+import lines from './emoji-data';
+
+export type Emoji = { emoji: string; label: string; words: string; toned: boolean; version: number };
+export type EmojiFamily = { id: string; label: string; emojis: readonly Emoji[] };
+
+const families = [
+  ['smileys', 'Smileys et émotions'], ['people', 'Personnes et corps'], ['nature', 'Animaux et nature'], ['food', 'Nourriture et boissons'],
+  ['travel', 'Voyages et lieux'], ['activities', 'Activités'], ['objects', 'Objets'], ['symbols', 'Symboles'], ['flags', 'Drapeaux'],
+] as const;
+
+/** Un émoji n’est montré que si ce poste sait le dessiner ; sans cela, on ne verrait qu’un carré vide. */
+function drawing() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return () => true;
+  context.font = '20px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+  context.textBaseline = 'top';
+  const { width } = context.measureText('😀');
+  return (emoji: string) => {
+    context.clearRect(0, 0, 32, 32);
+    context.fillText(emoji, 2, 4);
+    const { data } = context.getImageData(0, 0, 32, 32);
+    // En couleurs et d’un seul tenant : ni lettre, ni carré vide, ni suite de deux dessins.
+    return context.measureText(emoji).width < width * 1.5 && data.some((value, index) => index % 4 === 0 && data[index + 3] > 128
+      && Math.max(value, data[index + 1], data[index + 2]) - Math.min(value, data[index + 1], data[index + 2]) > 24);
+  };
+}
+
+let known: readonly EmojiFamily[] | undefined;
+export const emojiFamilies = () => known ??= readEmojiFamilies(drawing());
+
+/** `draws` : ce poste sait dessiner cet émoji. */
+export function readEmojiFamilies(draws: (emoji: string) => boolean): readonly EmojiFamily[] {
+  // Un essai par version suffit : un poste les reçoit toutes à la fois.
+  const versions = new Map<number, boolean>();
+  const country = draws('🇫🇷');
+  return families.map(([id, label], index) => ({ id, label, emojis: lines[index].split('\n').map(line => {
+    const [emoji, name, words, notes] = line.split('|');
+    return { emoji, label: name.charAt(0).toLocaleUpperCase('fr') + name.slice(1), words: plainWords(`${name} ${words} ${label}`),
+      toned: notes.endsWith('t'), version: Number.parseFloat(notes) || 0 };
+  }).filter(({ emoji, version }) => {
+    if (!country && /^\p{Regional_Indicator}/u.test(emoji)) return false;
+    if (version && !versions.has(version)) versions.set(version, draws(emoji));
+    return !version || versions.get(version);
+  }) }));
+}
+
+/** Un mot tapé commence un des mots de l’émoji. Son nom passe devant, puis un mot entier : « chat » trouve le chat avant le château. */
+export function findEmojis(query: string, among = emojiFamilies()) {
+  const asked = plainWords(query).split(/[\s']+/u).filter(Boolean);
+  const found: { emoji: Emoji; rank: number }[] = [];
+  for (const { emojis } of among) for (const emoji of emojis) {
+    const words = ` ${emoji.words} `.replaceAll('\'', ' ');
+    if (!asked.every(word => words.includes(` ${word}`))) continue;
+    const name = ` ${plainWords(emoji.label)} `.replaceAll('\'', ' ');
+    const rank = name.startsWith(` ${asked[0]} `) ? 0 : asked.every(word => name.includes(` ${word} `)) ? 1 : asked.every(word => words.includes(` ${word} `)) ? 2 : 3;
+    found.push({ emoji, rank });
+  }
+  return found.sort((a, b) => a.rank - b.rank).map(({ emoji }) => emoji);
+}

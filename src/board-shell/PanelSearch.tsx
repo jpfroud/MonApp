@@ -1,5 +1,6 @@
 import { Search, X } from 'lucide-react';
 import { useRef, type KeyboardEvent, type Ref } from 'react';
+import { plainWords } from '../plain-words';
 
 export default function PanelSearch({ label, placeholder, value, change, onKeyDown, ref }: {
   label: string;
@@ -23,10 +24,8 @@ export default function PanelSearch({ label, placeholder, value, change, onKeyDo
   </div>;
 }
 
-/** Sans accents ni casse, pour que « ecran » retrouve « Écran ». */
 export function matchesSearch(text: string, query: string) {
-  const plain = (value: string) => value.toLocaleLowerCase('fr').normalize('NFD').replace(/\p{M}/gu, '');
-  const words = plain(query).split(/\s+/u).filter(Boolean);
-  const target = plain(text);
+  const words = plainWords(query).split(/\s+/u).filter(Boolean);
+  const target = plainWords(text);
   return words.every(word => target.includes(word));
 }
