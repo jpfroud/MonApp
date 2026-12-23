@@ -20,6 +20,7 @@
 - **Pendant une panne** : le tableau reste affiché, en lecture seule aussi. Le dernier geste repart à la reprise, une seule fois ; après plusieurs refus, « Abandonner cette modification » laisse passer les suivants. « Fermer la visite » attend les gestes en cours, et le navigateur demande avant de quitter la page.
 - **Droits** : une commande générale sur le serveur, avec une liste fermée de types et de champs. Refus testés sur le serveur : lecture seule, lien retiré ou arrivé à son terme, session d’un autre tableau, objet verrouillé, copie liée, texte lié, zone ou grille verrouillée, champ réservé, image externe ou trop lourde, point ou bout de ligne hors du canevas, outil retiré par l’animation, tableau plein, geste d’un autre visiteur, mode privé. Annuler et rétablir revérifient l’auteur, le verrou, ce qui a changé depuis et les bords du canevas. Un objet supprimé revient toujours à sa place, et l’outil retiré ne bloque pas une reprise.
 - **Animation** : les outils que l’animateur retire aux participants disparaissent aussi chez les visiteurs, un par un et sans recharger la page, volet ouvert compris.
+- **Étapes masquées** (lot 09) : le visiteur voit le même rideau que les membres. Ce qu’il cache ne se choisit pas, ne se copie pas et ne se découvre pas, même en annulant ; la zone se déplace avec ce qu’elle cache. Un lien en lecture seule ne reçoit pas ce contenu, ni au chargement ni en direct.
 
 @@CONTROLES@@
 
@@ -51,6 +52,8 @@
 | « Relier à un autre objet » au menu, pour le clavier | Le retirer, les membres ne l’ont pas | L’ancien chemin clavier existait déjà | `VisitorLinkDialog` |
 | Ce qu’un visiteur copie reste dans la page ; « Coller ici » lit le presse-papiers de l’appareil, à sa demande | Écrire les objets dans celui du système | Le contenu d’un tableau ne sort pas sans action voulue | `use-visitor-gestures.ts` |
 | Les réglages de grille, de points de liaison et de pinceau, et la dernière taille de post-it, durent le temps de la visite | Les garder dans le navigateur | Poste partagé | `VisitorWorkspace` |
+| Une annulation refusée par une étape masquée reste dans la pile et dit pourquoi | La retirer de la pile, comme un geste devenu impossible | L’étape peut se montrer à nouveau, comme un tableau plein peut se vider | `passingRefusals` dans `visitor-links.mjs` |
+| Tant qu’une étape est masquée, un lecteur relit le tableau à chaque changement au lieu de recevoir la différence | Retirer le contenu masqué de la différence | La différence ne sait pas ce qu’un déplacement couvre ou découvre ; la lecture complète le sait déjà | `projectionDelta` dans `visitor-links.mjs` |
 | Les six anciens fichiers de parcours sont remplacés | Les adapter | Ils pilotaient l’ancien écran | Historique Git |
 
 Même comportement que les membres, vérifié côte à côte : un objet verrouillé apparaît fermé, un connecteur se détache quand son objet disparaît, un nœud supprimé laisse ses branches, un message sans suite s’efface seul, une liaison dont le départ a disparu est abandonnée.
@@ -73,7 +76,7 @@ Les règles d’en-têtes négociés et les pages antérieures restent couvertes
 ## Hors de la zone du lot
 
 - `src/Canvas.tsx` : textes en lecture seule, brouillon rendu quand l’objet se verrouille, focus rendu à la cellule, style d’un passage dans un texte fermé, liaison abandonnée quand son départ a disparu.
-- `src/VisitorLinkControls.tsx` (lot 09) : la phrase qui dit ce que « Peut contribuer » permet, devenue inexacte.
+- Étapes masquées (lot 09) : le flux en direct livrait à un lien en lecture le contenu d’une étape masquée dès qu’il changeait. Corrigé dans `server/visitor-links.mjs`, avec son test dans `visitor-covers.test.mjs`. `tests/browser/planned-board.mjs` prépare aussi le plan d’un tableau qui existe déjà.
 - `src/object-bar/TagPicker.tsx` (lot 13) : la liste du tableau peut se consulter sans se modifier.
 - `src/model.ts`, `src/AccountColorPalette.tsx`, `src/object-bar/ColorPanel.tsx`, `src/board-shell/PresenceBar.tsx`, `src/SelectionColorSwatches.tsx` : options neutres pour les membres.
 - `server/live.mjs`, `server/store.mjs`, `server/index.mjs`, `server/validation.mjs` : le branchement de la commande et sa diffusion.
