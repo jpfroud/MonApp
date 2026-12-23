@@ -1,5 +1,6 @@
 import { Smile } from 'lucide-react';
 import type { CSSProperties, ReactNode } from 'react';
+import { newTexts } from '../canvas-object-style';
 import type { BoardObject, LastPaletteChoices } from '../model';
 import { sharpSource } from '../icon-library/placed-icons';
 import type { PlaceChoice, PlacementBox, PlacementPointer } from '../use-placement-drag';
@@ -25,8 +26,8 @@ export type ToolDrag = {
 const silhouettes: { [Tool in keyof Choices]: (choice: Choices[Tool], box: PlacementBox) => Silhouette } = {
   sticky: ({ color, shape }) => ({ className: 'sticky-palette-preview',
     style: { backgroundColor: color, borderRadius: shape === 'ellipse' ? '50%' : 7 } }),
-  text: (variant, { width }) => ({ className: 'text-palette-preview',
-    style: { fontSize: (variant === 'heading' ? 30 : 23) * width / 260 }, children: variant === 'heading' ? 'Titre' : 'Paragraphe' }),
+  text: (variant, { height }) => ({ className: 'text-palette-preview',
+    style: { fontSize: height * .7 }, children: newTexts[variant].text }),
   shapes: choice => isConnectorChoice(choice) ? { className: 'placement-preview--connector' }
     : { className: 'placement-preview--shape', children: <ShapeIcon shape={choice.shape} w={choice.w} h={choice.h}/> },
   icons: ({ url }) => ({ className: 'placement-preview--icon', children: <img alt="" src={sharpSource(url)}/> }),
