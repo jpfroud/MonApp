@@ -21,7 +21,7 @@ export default function VisitorShortcuts({ tools, close }: { tools: VisitorEditi
       ['Supprimer la sélection', 'Suppr']]] satisfies [string, Shortcut[]]] : []),
     ['Sélectionner', [['Sélectionner les objets déverrouillés', 'Ctrl / ⌘ + A'], ['Ajouter ou retirer un objet', 'Ctrl / ⌘ ou Maj + clic'],
       ['Ouvrir les actions contextuelles du canevas', 'Ctrl / ⌘ + Entrée ou Maj + F10']]],
-    ['Se déplacer et zoomer', [['Ajuster au contenu', '0 ou Alt + 1'], ['Ajuster à la sélection', 'Alt + 2'], ['Revenir à la taille réelle', 'Ctrl / ⌘ + Alt + 0'],
+    ['Se déplacer et zoomer', [['Mode concentration : moins de barres', 'Maj + F'], ['Ajuster au contenu', '0 ou Alt + 1'], ['Ajuster à la sélection', 'Alt + 2'], ['Revenir à la taille réelle', 'Ctrl / ⌘ + Alt + 0'],
       ['Zoomer', '+ ou −'], ['Déplacer la vue sans objet modifiable sélectionné', 'Flèches, plus vite avec Maj'], ['Déplacer la vue pendant l’édition', 'Maintenir Espace et glisser']]],
     ['Parcourir au clavier et avec un lecteur d’écran', [['Revenir au canevas', 'Alt + ='], ['Parcourir les objets du canevas', 'Alt + ← / →'],
       ['Sélectionner le premier ou le dernier objet', 'Alt + Origine / Fin']]],

@@ -776,6 +776,8 @@ export type CanvasPlacementSurface = {
   shownArea: () => NonNullable<CameraCommand['bounds']>;
   /** Garde la vue telle quelle à l’arrivée du premier objet, que l’on vient de poser soi-même. */
   holdView: () => void;
+  /** Tableaux dynamiques que la personne regarde en vue « Colonnes ». */
+  shownLanes: () => ReadonlySet<string>;
   /** Rectangle de l’objet sur le tableau, liaison comprise. */
   bounds: (id: string) => NonNullable<CameraCommand['bounds']> | undefined;
   /** Place où poser un commentaire à l’envoi : un point, là où est sa pastille, si son objet vient de disparaître. */

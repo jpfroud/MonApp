@@ -4572,6 +4572,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (next[field] === null || (target !== 'sticky' && field === 'tags')) delete next[field];
     }
     const approved = boardObjectInput(next);
+    // L’invité ne pourrait plus reprendre son connecteur si l’extrémité devenait un type qu’il ne relie pas.
+    if (!reshaping && isVisitorConnectorAnchor(original) && !isVisitorConnectorAnchor(approved) && visitorConnectorAnchorInUse.get({ boardId, objectId })) {
+      throw new RequestError(409, 'object_conversion_shape_dependencies', 'Cet objet sert d’extrémité à un connecteur créé par un invité.');
+    }
     if (voting.leaves(boardId, original, approved)) {
       throw new RequestError(409, 'object_conversion_voting_open', 'Cet objet fait partie du vote en cours. Terminez le vote avant de changer son type.');
     }
@@ -6299,7 +6303,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (!relinksTo(JSON.parse(row.payload), patch, table?.objectId)) throw invalid('Une liaison ne change de cellule qu’avec le tableau où elle est attachée.');
     }
     let areas = 0, present = 0;
-    for (const { kind, objectId } of operations) {
+    for (const { kind, objectId, expectedText } of operations) {
       if (kind !== 'delete') continue;
       const row = statement.objectById.get(boardId, objectId);
       if (!row || row.deleted) continue;
@@ -6308,6 +6312,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (object.type === 'frame' && !table || whole && (object.type === 'table' || inGrid(boardId, object))) areas += 1;
       else if (table ? object.type === 'frame' || inGrid(boardId, object) : !whole) throw invalid('Une action de zone ne peut supprimer que des zones.');
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+      // Son texte entre dans le tableau : ce qu’une cellule ne garde pas, ajouté pendant le geste ou non, ne se perd pas.
+      if (expectedText !== undefined && (object.type !== 'sticky' || object.stickySketch?.length || object.tags?.length || object.linkUrl
+        || boardRichText.read(boardId, objectId, row.created_revision) || visitorComments.has(boardId, objectId, row.created_revision)
+        || gridCutProtectedMetadata.get({ boardId, targets: JSON.stringify([objectId]), protectReactions: 1 }))) {
+        throw new RequestError(409, 'note_not_plain', 'Un post-it avec une étiquette, un lien, un dessin, une mise en forme ou des réactions reste posé sur le tableau.');
+      }
     }
     if (whole && present && !areas) throw invalid('Une action de zone doit supprimer une zone, un tableau ou un post-it d’une grille.');
     return movedGridAreas(boardId, operations);

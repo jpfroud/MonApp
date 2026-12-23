@@ -66,3 +66,26 @@ test('une liaison part d’une cellule, et son bout se déplace vers une autre o
   await drag({ x: 100, y: -190 }, { x: -200, y: 109 });
   await expect.poll(() => cells(board)).toBe(4);
 });
+
+test('la ligne s’annule même si une autre personne a supprimé la liaison entre-temps, et deux insertions rapides passent', async ({ page, request, baseURL }) => {
+  const board = await areaBoard(page, { objects: scene() }, view);
+  await connector(page, board, { x: 360, y: -20 }, { x: 0, y: -60 });
+  await expect.poll(() => cells(board)).toEqual(['', 'C2']);
+  const lines = async () => JSON.parse((await board.archive()).objects.find(({ type }) => type === 'table').text.split('\n')[1]).length;
+  for (let count = 0; count < 2; count += 1) {
+    await page.mouse.click(...await board.point({ x: -400, y: -190 }), { button: 'right' });
+    await page.getByRole('menuitem', { name: 'Insérer une ligne au-dessous', exact: true }).click();
+  }
+  await expect.poll(lines).toBe(5);
+  await expect.poll(() => cells(board)).toEqual(['', 'C4']);
+  const other = await board.guest(request, baseURL);
+  const { objects } = await board.archive();
+  await other.change({ kind: 'delete', objectId: objects.find(({ type }) => type === 'connector').id });
+  await expect.poll(() => cells(board)).toBeUndefined();
+  await board.undo();
+  await expect.poll(lines).toBe(4);
+  await board.undo();
+  await expect.poll(lines).toBe(3);
+  await board.redo();
+  await expect.poll(lines).toBe(4);
+});

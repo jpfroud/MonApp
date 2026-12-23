@@ -300,7 +300,7 @@
   .board-access-mode { margin-inline: 0; padding: 2px 6px; }
   .board-identity:has(.board-access-mode) .board-bar__divider { display: none; }
   .board-actions .bar-button--share { padding-inline: 10px; }
-  .board-actions .bar-button--share .bar-button__text { display: none; }
+  .board-actions .bar-button--share .bar-button__text, .board-fit .bar-button__text { display: none; }
   .board-tools { inset: auto var(--shell-gap) calc(var(--shell-gap) + env(safe-area-inset-bottom)); flex-direction: column-reverse; align-items: center; gap: 8px; }
   .board-toolbar { max-width: 100%; flex-direction: row; }
   .board-toolbar__block { flex-direction: row; }

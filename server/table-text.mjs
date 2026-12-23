@@ -38,6 +38,17 @@ export function serializeTableText(rows) {
 /** Tableau qu’une version plus ancienne ne sait pas relire : tous ont plus de 8 192 caractères. */
 export const isLargeTableText = text => typeof text === 'string' && text.length > ordinaryTable.text && text.startsWith(tableTextPrefix);
 
+/** Grand tableau écrit sans ses espaces : une version plus ancienne pourrait l’écraser. */
+export function lacksLargeSpaces(text) {
+  if (typeof text !== 'string' || !text.startsWith(tableTextPrefix) || isLargeTableText(text)) return false;
+  try {
+    const rows = JSON.parse(text.slice(tableTextPrefix.length));
+    return isTable(rows) && (rows.length > ordinaryTable.rows || rows[0].length > ordinaryTable.columns);
+  } catch {
+    return false;
+  }
+}
+
 export function isPortableTableText(text) {
   if (typeof text !== 'string' || !text.startsWith(tableTextPrefix)) return true;
   try {

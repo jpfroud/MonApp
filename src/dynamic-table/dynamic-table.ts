@@ -8,6 +8,7 @@ import { choiceLists, type ColumnKind, type DynamicColumn, type DynamicStyle } f
 
 export const kindLabels: Record<ColumnKind, string> = { text: 'Texte', choice: 'Choix', check: 'Case à cocher', date: 'Date', person: 'Personne' };
 export const checkedCell = '☑';
+export const calculatedColumn = 'Cette colonne est calculée : modifiez sa formule dans les propriétés.';
 const words = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
 const columnWidth = 240, narrowColumn = 160, rowHeight = 56, startRows = 5;
 
@@ -124,7 +125,8 @@ export function sortDirection(table: BoardObject, column: number): 1 | -1 | unde
 }
 
 /** Valeur choisie d’un geste, sans saisie ouverte : elle suit sa ligne si le tableau a bougé, et se refuse si quelqu’un l’a déjà changée. `before` : valeur attendue, si la personne vient elle-même de la changer. */
-export function chooseValue(rows: TableRows, base: string | undefined, { row, column }: TableCell, text: string, before?: string): TableContentChange | string {
+export function chooseValue(rows: TableRows, base: string | undefined, { row, column }: TableCell, text: string, before?: string, fields?: readonly { formula?: unknown }[] | null): TableContentChange | string {
+  if (fields?.[column]?.formula) return calculatedColumn;
   const seen = parseTableText(base).map((cells, index) => index === row && before !== undefined ? cells.map((cell, at) => at === column ? before : cell) : cells);
   const place = followCell(seen, rows, { row, column });
   // Des lignes en plus ou en moins : la place déduite ne vaut que si la ligne est restée la même.
