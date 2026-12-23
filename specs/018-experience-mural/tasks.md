@@ -28,9 +28,9 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [47 Icônes nettes à toute taille](lots/47-icones-vectorielles.md) | T62 | 21 | `medium` | livré ; émojis au 51 |
 | [48 Partager simplement, visiteurs et SSO](lots/48-visiteurs-et-sso.md) | T63 | 11, 18, 22 | `medium` | livré, éteint au départ pour le SSO |
 | [49 Menu et réglages du tableau](lots/49-menu-et-reglages-du-tableau.md) | T64 | 02, 09, 28 | `medium` | livré |
-| [51 Contenu des panneaux](lots/51-contenu-des-panneaux.md) | T66 | 34, 40 | `medium` | en cours |
+| [51 Contenu des panneaux](lots/51-contenu-des-panneaux.md) | T66 | 34, 40 | `medium` | livré |
 | [52 Modèles, l’emplacement](lots/52-modeles.md) | T67 | 49 | `medium` | livré |
-| [53 Tableau dynamique](lots/53-tableau-dynamique-canevas.md) | T68 | 38, 39 | `medium` | livré ; grands tableaux avec le 38 |
+| [53 Tableau dynamique](lots/53-tableau-dynamique-canevas.md) | T68 | 38, 39 | `medium` | livré |
 | [54 Une seule façon de présenter](lots/54-une-seule-presentation.md) | T69 | 12 (comparaison) | `medium` | livré |
 | [55 Direct et place libre](lots/55-direct-et-place-libre.md) | T70 | 12 (comparaison) | `medium` | livré |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
@@ -58,7 +58,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | livré |
 | [26 Inviter, être prévenu, compte](lots/26-partage-compte-notifications.md) | T54 | 09, 11, 14, 22 | `medium` | livré, écarts dans la fiche |
 | [37 Documents](lots/37-documents.md) | T55 | 25 | `medium` | livré, écarts dans la fiche |
-| [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | objets dans les cellules livrés ; liaison vers une cellule et limites en cours |
+| [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | livré ; rangs figés avec objets, voir la fiche |
 | [39 Tableau dynamique, planificateur](lots/39-tableau-dynamique-planificateur.md) | T57 | 13, 31, 33 | `medium` | livré, limites dans la fiche |
 | [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `medium` | comparaison d’usage et relecture de sécurité en cours |
 
