@@ -44,7 +44,7 @@ const middle = ({ x, y, w, h }) => ({ x: Math.round(x + w / 2), y: Math.round(y 
 
 for (const [tool, size, type, written] of [
   ['Post-it (N)', [160, 160], 'sticky', editor],
-  ['Texte (T)', [260, 36], 'text', editor],
+  ['Texte (T)', [500, 67], 'text', editor],
   ['Formes et connecteurs', [128, 128], 'ellipse', editor],
   ['Icônes', [72, 72], 'image'],
   ['Carte mentale', [176, 56], 'rect', editor],
@@ -137,7 +137,7 @@ test('Échap, la barre elle-même ou la perte de la fenêtre n’ajoutent rien, 
   await page.mouse.up();
   await expect(panel(page, 'Créer un post-it')).toBeVisible();
   await pull(page, 'Texte (T)', at(0, 0));
-  await drop(page, at(0, 0), [260, 36]);
+  await drop(page, at(0, 0), [500, 67]);
   await expect(panel(page, 'Créer un post-it')).toHaveCount(0);
   await expect.poll(async () => (await objects()).map(({ type }) => type)).toEqual(['text']);
 });

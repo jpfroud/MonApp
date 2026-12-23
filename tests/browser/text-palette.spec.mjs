@@ -36,7 +36,7 @@ test('the text tool creates a centered heading then a paragraph from its keyboar
   await editor(page).fill('Notre programme');
   await editor(page).press('Control+Enter');
   await expect.poll(async () => (await scene()).objects).toMatchObject([
-    { type: 'text', text: 'Notre programme', fontSize: 30, fontWeight: 'bold', x: -10, y: -92.5 },
+    { type: 'text', text: 'Notre programme', fontSize: 57, fontWeight: 'bold', x: -130, y: -110.5 },
   ]);
   await button(page, 'Texte (T)').press('Enter');
   await expect(heading).toBeFocused();
@@ -49,7 +49,7 @@ test('the text tool creates a centered heading then a paragraph from its keyboar
   await expect.poll(async () => (await scene()).objects.map(item => item.text)).toEqual(['Notre programme', 'Choisir la prochaine étape.']);
   const second = (await scene()).objects[1];
   expect(second).toMatchObject({ type: 'text', text: 'Choisir la prochaine étape.' });
-  expect(second.fontSize).toBeUndefined();
+  expect(second.fontSize).toBe(46);
   expect(second.fontWeight).toBeUndefined();
   await expect(palette(page)).toHaveCount(0);
 });
@@ -65,12 +65,12 @@ test('dragging a text choice previews the zoomed box, commits once and supports 
   await expect(preview).toBeVisible();
   await expect(async () => {
     const rect = await preview.boundingBox();
-    expect(rect.width).toBeCloseTo(390, 0);
-    expect(rect.height).toBeCloseTo(67.5, 0);
+    expect(rect.width).toBeCloseTo(750, 0);
+    expect(rect.height).toBeCloseTo(121.5, 0);
     expect(Math.abs(rect.x + rect.width / 2 - drop.x)).toBeLessThan(1);
     expect(Math.abs(rect.y + rect.height / 2 - drop.y)).toBeLessThan(1);
   }).toPass({ timeout: 5000 });
-  await expect(preview).toHaveCSS('font-size', '45px');
+  await expect(preview).toHaveCSS('font-size', /^85\.05/);
   await page.screenshot({ path: test.info().outputPath('texte-depot.png') });
   await page.mouse.up();
   await expect(preview).toHaveCount(0);
@@ -78,11 +78,11 @@ test('dragging a text choice previews the zoomed box, commits once and supports 
   await editor(page).fill('Décisions');
   await editor(page).press('Control+Enter');
   await expect.poll(async () => (await scene()).objects).toMatchObject([
-    { type: 'text', text: 'Décisions', fontSize: 30 },
+    { type: 'text', text: 'Décisions', fontSize: 57 },
   ]);
   const [created] = (await scene()).objects;
-  expect(created.x).toBeCloseTo(view.x + (drop.x - bounds.x - bounds.width / 2) / view.zoom - 130, 0);
-  expect(created.y).toBeCloseTo(view.y + (drop.y - bounds.y - bounds.height / 2) / view.zoom - 22.5, 0);
+  expect(created.x).toBeCloseTo(view.x + (drop.x - bounds.x - bounds.width / 2) / view.zoom - 250, 0);
+  expect(created.y).toBeCloseTo(view.y + (drop.y - bounds.y - bounds.height / 2) / view.zoom - 40.5, 0);
   await armTool(page, 't');
   await canvas.click({ position: { x: 980, y: 480 } });
   await expect(editor(page)).toBeFocused();
@@ -152,8 +152,7 @@ test('Ctrl+Alt+H and Ctrl+Alt+T act from the focused text palette', async ({ pag
   }
   const { objects } = await scene();
   expect(objects).toHaveLength(2);
-  expect(objects[0].fontSize).toBe(30);
-  expect(objects[1].fontSize).toBeUndefined();
+  expect(objects.map(object => object.fontSize)).toEqual([57, 46]);
 });
 
 test('phone tap places a paragraph and a second contact cancels a heading drag', async ({ browser, baseURL, browserName }) => {
@@ -185,7 +184,7 @@ test('phone tap places a paragraph and a second contact cancels a heading drag',
     await editor(page).fill('Essai au doigt');
     await editor(page).press('Control+Enter');
     await expect.poll(async () => (await scene()).objects).toMatchObject([
-      { type: 'text', text: 'Essai au doigt', x: -10, y: -88 },
+      { type: 'text', text: 'Essai au doigt', x: 6, y: -103.5, w: 228 },
     ]);
   } finally { await context.close(); }
 });

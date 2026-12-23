@@ -39,6 +39,7 @@ test('the timeline shows each version read-only, with the slider, the flags and 
   await expect(slider(history)).toBeFocused();
   await expect(slider(history)).toHaveAttribute('aria-valuetext', 'Tableau actuel');
   await expect(button(history, 'Version suivante')).toBeDisabled();
+  await expect(history.locator('[data-past]')).toHaveCount(0);
 
   const read = page.waitForResponse(response => /\/versions\/[^/]+$/u.test(new URL(response.url()).pathname));
   await slider(history).press('ArrowLeft');
@@ -47,6 +48,7 @@ test('the timeline shows each version read-only, with the slider, the flags and 
   await expect(button(history, 'Afficher la version Après le tri')).toHaveAttribute('aria-pressed', 'true');
   await expect(history.getByText(/· Sélection seulement$/u)).toBeVisible();
   await expect(history.locator('.version-timeline-activity')).toBeVisible();
+  await expect(history.locator('[data-past]')).toHaveCount(1);
   await slider(history).press('Home');
   await expect(slider(history)).toHaveAttribute('aria-valuetext', /^Avant le tri, /u);
   await expect(button(history, 'Version précédente')).toBeDisabled();

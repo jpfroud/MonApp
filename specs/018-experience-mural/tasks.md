@@ -27,8 +27,11 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [46 Bouton « Publier une préversion »](lots/46-bouton-preversion.md) | T61 | 04 | `medium` | livré ; à poser une fois par le propriétaire |
 | [47 Icônes nettes à toute taille](lots/47-icones-vectorielles.md) | T62 | 21 | `medium` | en cours |
 | [48 Partager simplement, visiteurs et SSO](lots/48-visiteurs-et-sso.md) | T63 | 11, 18, 22 | `medium` | en cours |
-| [49 Menu et réglages du tableau](lots/49-menu-et-reglages-du-tableau.md) | T64 | 02, 09, 28 | `medium` | en cours |
-| [54 Une seule façon de présenter](lots/54-une-seule-presentation.md) | T69 | 12 (comparaison) | `medium` | à faire |
+| [49 Menu et réglages du tableau](lots/49-menu-et-reglages-du-tableau.md) | T64 | 02, 09, 28 | `medium` | livré |
+| [51 Contenu des panneaux](lots/51-contenu-des-panneaux.md) | T66 | 34, 40 | `medium` | en cours |
+| [52 Modèles, l’emplacement](lots/52-modeles.md) | T67 | 49 | `medium` | à faire |
+| [53 Tableau dynamique](lots/53-tableau-dynamique-canevas.md) | T68 | 38, 39 | `medium` | en cours |
+| [54 Une seule façon de présenter](lots/54-une-seule-presentation.md) | T69 | 12 (comparaison) | `medium` | en cours |
 | [55 Direct et place libre](lots/55-direct-et-place-libre.md) | T70 | 12 (comparaison) | `medium` | en cours |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | à faire, après le 47 |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | après la recette (12) | `medium` | à faire en dernier, demande du propriétaire |
@@ -52,7 +55,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `medium` | livré, écarts dans la fiche |
 | [41 Cartes mentales](lots/41-cartes-mentales.md) | T51 | 20, 29 | `medium` | livré, limites dans la fiche |
 | [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `medium` | livré |
-| [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | deux tranches livrées ; fin en cours |
+| [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | livré, sauf le surlignage |
 | [26 Inviter, être prévenu, compte](lots/26-partage-compte-notifications.md) | T54 | 09, 11, 14, 22 | `medium` | livré, écarts dans la fiche |
 | [37 Documents](lots/37-documents.md) | T55 | 25 | `medium` | livré, écarts dans la fiche |
 | [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | objets dans les cellules livrés ; liaison vers une cellule et essais de retour après le 34 |
@@ -132,7 +135,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T61 Lot 46 : un bouton GitHub que seul le propriétaire actionne publie une préversion complète.
 - [ ] T62 Lot 47 : icônes dessinées depuis leur tracé, nettes à toute taille et dans les exports
 - [ ] T63 Lot 48 : fenêtre « Partager » simplifiée, lien pour une personne sans compte dans une organisation en SSO obligatoire
-- [ ] T64 Lot 49 : menu du tableau court, réglages en une fenêtre, neige, journal illustré
+- [x] T64 Lot 49 : menu du tableau court, réglages en une fenêtre, neige, journal illustré
 - [ ] T65 Lot 50 : personnes du tableau, liste d’invitations, espaces à rejoindre, compte et notifications
 - [ ] T66 Lot 51 : contenu des panneaux (tailles du texte, émojis complets, organigramme, changer de type)
 - [ ] T67 Lot 52 : modèles, emplacement et ajout ultérieur, trois exemples

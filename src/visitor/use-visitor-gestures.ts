@@ -25,6 +25,7 @@ import { visitorCreationFields } from '../../server/visitor-edit-fields.mjs';
 import { visitorEditLimit, type VisitorEdit } from './edits';
 import { branchGesture, copyGesture, creationGesture, removalGesture, type VisitorGesture } from './scene';
 import { isTouchScreen } from '../use-compact-board';
+import { roomForText } from '../canvas-object-style';
 import { canvasSize, fitToView, keepInView, type PhoneView } from '../view-fit';
 import type { VisitorEditing } from './use-visitor-edits';
 
@@ -121,10 +122,11 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   }
 
   function insert(point: Point, kind: PlacementKind, centered = false) {
-    let object = module.createCanvasObjectAt(point, kind);
+    const textWidth = roomForText(view());
+    let object = module.createCanvasObjectAt(point, kind, 0, textWidth);
     // Au clavier, l’objet se centre dans la vue ; depuis un menu, il part du point choisi.
     if (kind === 'connector') Object.assign(object, connectorStyle);
-    if (centered && kind !== 'line') object = module.createCanvasObjectAt({ x: point.x - object.w / 2, y: point.y - object.h / 2 }, kind);
+    if (centered && kind !== 'line') object = module.createCanvasObjectAt({ x: point.x - object.w / 2, y: point.y - object.h / 2 }, kind, 0, textWidth);
     if (kind === 'frame') object = keepInView({ ...object, ...fitToView(object, view(), canvasSize(editing.canvasBounds)) }, view());
     return create([object], object.type === 'text' || object.type === 'frame' ? 'type' : undefined);
   }

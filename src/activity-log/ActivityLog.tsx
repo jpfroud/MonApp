@@ -16,10 +16,12 @@ const enoughRows = 10;
 const automaticPages = 10;
 const unavailable = 'Le journal est momentanément indisponible.';
 
+/** Objets récupérés d’un même clic : ils partagent leur rang dans l’historique d’annulation. */
+export type RecoveryBatch = { order?: number };
 type Log = { entries: ActivityEntry[]; more: boolean; expanded: boolean };
 
 /** Journal d’activité : qui a fait quoi, quand ; un clic mène à l’objet, une suppression récente se récupère. */
-export default function ActivityLog({ boardId, accountId, revision, objects, covered, describe, request, canRecover, openObject, recoverObject }: {
+export default function ActivityLog({ boardId, accountId, revision, objects, covered, describe, request, canRecover, openObject, recoverObject, report }: {
   boardId: string;
   accountId: string;
   revision: number;
@@ -30,7 +32,8 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
   request: ApiRequest;
   canRecover: boolean;
   openObject: (id: string) => boolean;
-  recoverObject: (entry: ActivityEntry, operationId: string) => Promise<void>;
+  recoverObject: (entry: ActivityEntry, operationId: string, together?: RecoveryBatch) => Promise<void>;
+  report: (message: string) => void;
 }) {
   const [log, setLog] = useState<Log>();
   const [error, setError] = useState('');
@@ -46,6 +49,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
   const [updateList, setUpdateList] = useState(0);
   const [recovering, setRecovering] = useState(false);
   const pendingRecovery = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
   const retries = useRef(new Map<number, string>());
   const lookup = useMemo(() => new Map(objects.map(object => [object.id, object])), [objects]);
   const deletedOnly = canRecover && filter === 'deleted';
@@ -117,9 +121,13 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
     void loadMore();
   }, [filtered, last, loadMore, rows]);
 
-  /** Récupère ces objets l’un après l’autre, le dernier supprimé d’abord ; le premier refus arrête la suite et se dit. */
-  async function recover(recoverable: readonly ActivityEntry[]) {
+  /** Récupère ces objets l’un après l’autre, le dernier supprimé d’abord. Un objet déjà récupéré ailleurs n’arrête pas les autres. */
+  async function recover(recoverable: readonly ActivityEntry[], keepFocus: HTMLElement | null | undefined) {
     if (!canRecover || pendingRecovery.current) return;
+    // Le bouton va disparaître : le clavier garde sa place dans le volet.
+    keepFocus?.focus({ preventScroll: true });
+    const together: RecoveryBatch | undefined = recoverable.length > 1 ? {} : undefined;
+    let done = 0;
     pendingRecovery.current = true;
     setRecovering(true);
     setRecoveryError('');
@@ -130,10 +138,15 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
         retries.current.set(entry.revision, id);
         const earliest = retries.current.keys().next().value;
         if (retries.current.size > 100 && earliest !== undefined) retries.current.delete(earliest);
-        await recoverObject(entry, id);
+        try { await recoverObject(entry, id, together); done++; }
+        catch (failure) { if (!together || (failure as { status?: number }).status !== 404) throw failure; }
       }
-    } catch (failure) { setRecoveryError(errorText(failure, unavailable)); }
-    finally { pendingRecovery.current = false; setRecovering(false); setUpdateList(value => value + 1); }
+      if (together && done < recoverable.length) setRecoveryError(`${done} objets récupérés sur ${recoverable.length}. Les autres ne sont plus récupérables.`);
+      else if (together) report(`${done} objets récupérés sur le tableau.`);
+    } catch (failure) {
+      const reason = errorText(failure, unavailable);
+      setRecoveryError(done ? `${done} objets récupérés sur ${recoverable.length}. ${reason}` : reason);
+    } finally { pendingRecovery.current = false; setRecovering(false); setUpdateList(value => value + 1); }
   }
 
   function subject(row: ActivityRow) {
@@ -160,7 +173,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
       {object?.open ? <button type="button" className="activity-row" title="Aller à l’objet" onClick={object.open}>{content}</button> : <div className="activity-row">{content}</div>}
       {row.recovered ? <span className="activity-recovered"><Icon name="check" size={14}/> Récupéré</span>
         : row.restorable && canRecover && <button className="button button-secondary" type="button" disabled={recovering}
-          aria-label={`Récupérer l’objet de la révision ${row.revision}`} onClick={() => void recover([row])}>Récupérer</button>}
+          aria-label={`Récupérer l’objet de la révision ${row.revision}`} onClick={() => void recover([row], heading.current)}>Récupérer</button>}
     </li>;
   }
 
@@ -184,14 +197,16 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
           <ChevronRight className="activity-chevron" size={16} aria-hidden="true"/>
         </button>
         {canRecover && lost.length > 1 && <button className="button button-secondary" type="button" disabled={recovering}
-          aria-label={`Récupérer les ${lost.length} objets`} onClick={() => void recover(lost)}>Récupérer</button>}
+          aria-label={lost.length < rows.length ? `Récupérer ${lost.length} objets sur ${rows.length}` : `Récupérer les ${lost.length} objets`}
+          onClick={event => void recover(lost, event.currentTarget.parentElement?.querySelector('button'))}>
+          {lost.length < rows.length ? `Récupérer ${lost.length} sur ${rows.length}` : 'Récupérer'}</button>}
       </div>
       {open && <ul className="activity-list">{rows.map(line)}</ul>}
     </li>;
   }
 
   return <div className="panel-body activity-log">
-    <h3 className="revision-label">Activité · Révision {revision}</h3>
+    <h3 ref={heading} tabIndex={-1} className="revision-label">Activité · Révision {revision}</h3>
     {canRecover && <label className="activity-filter">Afficher l’activité<select value={filter} onChange={event => {
       setFilter(event.currentTarget.value === 'deleted' ? 'deleted' : 'recent');
       setLog(undefined);

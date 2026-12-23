@@ -204,13 +204,13 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['formes', 'style'],
     },
     {
-      id: 'images', title: 'Images, vidéos et fichiers', icon: 'image', also: 'photo pdf vidéo pièce jointe glisser déposer rogner recadrer emoji gif texte de remplacement',
+      id: 'images', title: 'Images, vidéos et fichiers', icon: 'image', also: 'photo pdf vidéo pièce jointe glisser déposer rogner recadrer emoji émoji smiley gif texte de remplacement',
       summary: 'Illustrez le tableau, ou gardez-y les documents dont l’équipe a besoin.',
       parts: [
         { title: 'Ajouter une image', lines: [
           'Glissez-la depuis votre ordinateur sur le tableau, ou collez-la avec `Mod` + `V`.',
           'Ou ouvrez « Images », puis « Importer une image ». « Déjà sur ce tableau » reprend une image déjà posée.',
-          'L’onglet « Emojis » pose un emoji, qui s’agrandit comme une image.',
+          'L’onglet « Émojis » les propose tous, avec une teinte de peau au choix. Cherchez-les par leur nom, en français ou en anglais. Un émoji posé s’agrandit comme une image.',
           'Une image pèse 12 Mo au plus. Jusqu’à six images ajoutées ensemble se posent côte à côte.',
           'Un dessin SVG devient une image nette, même de près. Un GIF bouge ; le bouton en haut à gauche de l’image l’arrête, pour vous seul. Trop lourd, il devient fixe.',
         ] },
@@ -507,7 +507,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '« Copier le lien » donne un seul lien, valable pour tout le monde. « Accès par le lien » dit qui peut entrer avec un compte : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.',
           'La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager » et dans « Activité », où vous l’acceptez ou la refusez. Dans « Partager », touchez la ligne qui compte les personnes ayant accès pour voir les demandes et changer le droit de chacun.',
           'Revenir à « Restreint » ferme l’entrée sans retirer les personnes déjà entrées. Pour retirer quelqu’un et l’empêcher de revenir, choisissez « Retirer et repasser à Restreint ».',
-          'Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, pendant 7 jours au plus. Une personne qui a déjà accès y entre avec son compte. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés ».',
+          'Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, jusqu’à la date choisie. Une personne qui a déjà accès y entre avec son compte. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés ».',
         ] },
         { title: 'Les droits', lines: [
           'Le propriétaire modifie, anime et gère les accès.',

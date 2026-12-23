@@ -100,6 +100,15 @@ test('Add exposes native object tools alongside the vertical dock, above the com
       const placed = (await snapshot(reader, boardId)).objects.find(object => object.type === type);
       expect(placed).toBeTruthy();
       const view = owner.view();
+      if (type === 'document') {
+        // Créé au centre, donc sur le tableau : il entre dans une cellule, qui s’agrandit autour de lui.
+        await expect.poll(async () => {
+          const { objects } = await snapshot(reader, boardId);
+          const inner = objects.find(object => object.type === 'document'), table = objects.find(object => object.type === 'table');
+          return inner.x > table.x && inner.y > table.y && inner.x + inner.w < table.x + table.w && inner.y + inner.h < table.y + table.h;
+        }).toBe(true);
+        continue;
+      }
       expect(Math.abs(placed.x + placed.w / 2 - view.x)).toBeLessThanOrEqual(1);
       expect(Math.abs(placed.y + placed.h / 2 - view.y)).toBeLessThanOrEqual(1);
       // Posé sur ce grand tableau, le document entrerait dans sa cellule : il laisse d’abord la place.

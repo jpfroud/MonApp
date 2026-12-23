@@ -139,4 +139,4 @@ Le protocole de vidage V1 est conservé. Aucun service de compensation, aucune a
 
 ### Administration avancée d’un espace (sans activation)
 
-Le contrat `sqlite-workspace-administration-v1` suit la même règle : le mode roulant reconnaît la base avec ou sans lui, en combinaison avec les contrats ci-dessus, et le démarrage ne l’installe jamais. Une image antérieure refuse en mode roulant une base qui le porte. Commande, conditions et retour : [Administration avancée](administration-avancee.md).
+Le contrat `sqlite-workspace-administration-v1` suit la même règle : le mode roulant reconnaît la base avec ou sans lui, en combinaison avec les contrats ci-dessus, et le démarrage ne l’installe jamais. Une image antérieure refuse en mode roulant une base qui le porte. La même commande y ajoute `sqlite-organization-visitor-options-v1`, soumis à la même règle : une image qui ne connaît que le premier refuse alors le mode roulant. Commande, conditions et retour : [Administration avancée](administration-avancee.md).

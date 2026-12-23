@@ -193,6 +193,8 @@ import { createLiveBoardEmbeds, liveBoardEmbedSchema } from './live-board-embeds
 import { createVersionReplays, versionReplaySchema } from './version-replays.mjs';
 import { createVersionManagement } from './version-management.mjs';
 import { createWorkshop, workshopSchema } from './workshop.mjs';
+import { createOrganizationVisitorOptions } from './organization-visitor-options.mjs';
+import { inspectVisitorOptionsObjects, visitorOptionsContract, visitorOptionsSchema, visitorOptionsSchemaIncrement } from './organization-visitor-options-schema.mjs';
 import { createVisitorLinkKey } from './visitor-link-key.mjs';
 import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract, workspaceAdministrationSchema,
   workspaceAdministrationSchemaIncrement } from './workspace-administration-schema.mjs';
@@ -585,7 +587,7 @@ function installSchema(db, transaction, audienceQuizRankingEnabled) {
 }
 
 const rollingSchemaIncrements = { hasPalette: 1, hasV3: 2, hasV13: 2, hasReactionCounters: stickyReactionCounterSchemaIncrement, hasReactionCompensation: stickyReactionCompensationSchemaIncrement,
-  hasAdministration: workspaceAdministrationSchemaIncrement };
+  hasAdministration: workspaceAdministrationSchemaIncrement, hasVisitorOptions: visitorOptionsSchemaIncrement };
 const rollingSchemaFeatures = Object.keys(rollingSchemaIncrements);
 
 function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
@@ -595,12 +597,14 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
     if (includeOrganizationSso) reference.exec(organizationSsoPolicySchema);
     const variants = [];
     function record(features) {
-      variants.push({ ...features, hasAdministration: false, definition: schemaDefinition(reference) });
+      variants.push({ ...features, hasAdministration: false, hasVisitorOptions: false, definition: schemaDefinition(reference) });
       if (!features.hasPalette) return;
       reference.exec('SAVEPOINT administration_reference');
       try {
         reference.exec(workspaceAdministrationSchema);
-        variants.push({ ...features, hasAdministration: true, definition: schemaDefinition(reference) });
+        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: false, definition: schemaDefinition(reference) });
+        reference.exec(visitorOptionsSchema);
+        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: true, definition: schemaDefinition(reference) });
       } finally {
         reference.exec('ROLLBACK TO administration_reference; RELEASE administration_reference');
       }
@@ -706,6 +710,14 @@ export function inspectWorkspaceAdministrationMigration(db, { requireWal = true 
   return { hasAdministration: current.hasAdministration, administrationSchema: schemaWithFeature(variants, current, 'hasAdministration') };
 }
 
+/** Les réglages des visiteurs suivent l’administration avancée : la même commande installe les deux. */
+export function inspectVisitorOptionsMigration(db, { requireWal = true } = {}) {
+  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
+  if (!current.hasAdministration) throw rollingSchemaError();
+  requireFacilitatorSchemaContract(db, current);
+  return { hasVisitorOptions: current.hasVisitorOptions, visitorOptionsDefinition: schemaWithFeature(variants, current, 'hasVisitorOptions') };
+}
+
 function requireReactionCompensation(db) {
   if (!stickyReactionCompensationConsistent(db)) {
     throw Object.assign(new Error('Un reçu compensatoire de réactions est incohérent.'), { code: 'sqlite_integrity_failed' });
@@ -806,6 +818,20 @@ export function installWorkspaceAdministrationMigration(db) {
   });
 }
 
+export function installVisitorOptionsMigration(db) {
+  return runTransaction(db, () => {
+    const { hasVisitorOptions, visitorOptionsDefinition } = inspectVisitorOptionsMigration(db);
+    requireMigrationIntegrity(db);
+    if (hasVisitorOptions) return false;
+    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
+    db.exec(visitorOptionsSchema);
+    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + visitorOptionsSchemaIncrement
+      || schemaDefinition(db) !== visitorOptionsDefinition) throw rollingSchemaError();
+    requireMigrationIntegrity(db);
+    return true;
+  });
+}
+
 export function installAccountColorPaletteMigration(db) {
   return runTransaction(db, () => {
     const { hasPalette, paletteSchema } = inspectAccountColorPaletteMigration(db);
@@ -858,6 +884,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let reactionCompensationGeneration;
   // Le contrat facultatif de l’administration avancée est installé : ses tables peuvent être lues.
   let administrationInstalled = false;
+  let visitorOptionsInstalled = false;
 
   try {
     if (rolling) db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}; PRAGMA foreign_keys = ON;
@@ -883,6 +910,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         let expected = schemaVersion.get().schema_version;
         function recognize(variant, generation) {
           administrationInstalled = variant.hasAdministration;
+          visitorOptionsInstalled = variant.hasVisitorOptions;
           if (variant.hasV3 || variant.hasV13 || variant.hasReactionCounters) requireFacilitatorSchemaContract(db, variant);
           if (variant.hasV3) facilitatorV3Generation = generation;
           if (variant.hasV13) visitorV13Generation = generation;
@@ -904,7 +932,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           // require the palette first and cannot be removed or combined in one generation jump.
           const candidates = variants.filter(variant => {
             const changed = rollingSchemaFeatures.filter(feature => accepted[feature] !== variant[feature]);
-            return changed.length === 1 && variant[changed[0]] && current === expected + rollingSchemaIncrements[changed[0]];
+            // Une seule commande installe l’administration puis les réglages des visiteurs : un processus peut ne voir que le résultat.
+            const paired = changed.length === 2 && changed.includes('hasAdministration') && changed.includes('hasVisitorOptions');
+            return (changed.length === 1 || paired) && changed.every(feature => variant[feature])
+              && current === expected + changed.reduce((total, feature) => total + rollingSchemaIncrements[feature], 0);
           });
           const definition = candidates.length && schemaDefinition(db);
           const target = candidates.find(variant => variant.definition === definition);
@@ -924,6 +955,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       // Un verrou manquant rouvrirait l’espace à une personne désactivée : ne pas servir un contrat partiel ou modifié.
       if (administration === 'invalid') throw rollingSchemaError();
       administrationInstalled = administration === workspaceAdministrationContract;
+      const visitorOptions = inspectVisitorOptionsObjects(db);
+      if (visitorOptions === 'invalid' || visitorOptions === visitorOptionsContract && !administrationInstalled) throw rollingSchemaError();
+      visitorOptionsInstalled = visitorOptions === visitorOptionsContract;
       if (facilitatorV3 || visitorV13 || reactionCounters || reactionCompensation) {
         // Do not repair a migrated database or silently replace its guards with older definitions.
         const variants = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
@@ -931,7 +965,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const variant = variants.find(candidate => candidate.definition === installed);
         if (db.prepare('PRAGMA user_version').get().user_version !== 0 || !variant
           || variant.hasV3 !== facilitatorV3 || variant.hasV13 !== visitorV13 || variant.hasReactionCounters !== reactionCounters
-          || variant.hasReactionCompensation !== reactionCompensation || variant.hasAdministration !== administrationInstalled) throw rollingSchemaError();
+          || variant.hasReactionCompensation !== reactionCompensation || variant.hasAdministration !== administrationInstalled
+          || variant.hasVisitorOptions !== visitorOptionsInstalled) throw rollingSchemaError();
         const generation = db.prepare('PRAGMA schema_version').get().schema_version;
         if (facilitatorV3) facilitatorV3Generation = generation;
         if (visitorV13) visitorV13Generation = generation;
@@ -5418,7 +5453,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     deferPublicationCleanup: dbPath !== ':memory:', quizTiming, activityAudience, audienceRanking,
   });
   const limitActivityExports = createActivityExportBudget();
+  const readVisitorSsoPolicy = readGrantSsoPolicies?.read;
+  const memberOf = (principal, organizationId, requireRole) => {
+    requireCurrentSession(principal.accountId, principal.sessionHash, Date.now());
+    requireRole(organizationId, principal.accountId, principal);
+  };
+  const organizationVisitorOptions = createOrganizationVisitorOptions(db, {
+    transaction, installed: () => visitorOptionsInstalled, readSsoPolicy: readVisitorSsoPolicy, ssoGuarded: () => Boolean(ssoRegistry), ownerProblem: readVisitorSsoPolicy && createOrganizationSsoOwnerCheck(db), recordEvent: organizationAudit.record,
+    authorizeOwner: (principal, organizationId) => memberOf(principal, organizationId, requireOrganizationOwnerWithSso),
+    authorizeReader: (principal, organizationId) => memberOf(principal, organizationId, requireOrganizationAdministratorWithSso),
+    retireLinks: organizationId => organizationVisitorPolicy.retireLinks(organizationId),
+  });
   const organizationVisitorPolicy = createOrganizationVisitorPolicy(db, {
+    options: organizationVisitorOptions,
     enabled: visitorLinksEnabled, contributionEnabled: visitorContributionEnabled, ownedByGuest: organizations.guestSpaceOf,
     transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso, requireOrganizationAdministrator: requireOrganizationAdministratorWithSso, requireCurrentSession,
     readSsoPolicy: readGrantSsoPolicies?.read, classification: boardClassification.delegation,
@@ -6572,6 +6619,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
     contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso, recordBoardEvent }),
     scenePlacements,
+    organizationVisitorOptions,
     administrationInstalled: () => administrationInstalled, organizationAdministrators, organizationSuspensions,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {

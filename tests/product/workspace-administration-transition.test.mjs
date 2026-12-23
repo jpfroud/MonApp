@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { after, test } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStore, inspectWorkspaceAdministrationMigration, installFacilitatorV3Migration, installVisitorHistoryV13Migration,
-  installWorkspaceAdministrationMigration } from '../../server/store.mjs';
+  installVisitorOptionsMigration, installWorkspaceAdministrationMigration } from '../../server/store.mjs';
 import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract, workspaceAdministrationObjects } from '../../server/workspace-administration-schema.mjs';
 import { backupMonApp } from '../../scripts/backup.mjs';
 import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
@@ -70,7 +70,7 @@ test('a classic start never installs the contract, and refuses one that is parti
   assert.deepEqual(await migrateWorkspaceAdministration(f.path, f.path + '.encore', consent), { migrated: false });
   assert.equal(inspectWorkspaceAdministrationObjects(f.db), workspaceAdministrationContract);
   const after = schemaOf(f.db);
-  assert.deepEqual(after.filter(({ name }) => !workspaceAdministrationObjects.includes(name)), before, 'aucun objet existant ne change');
+  assert.deepEqual(after.filter(({ name }) => ![...workspaceAdministrationObjects, 'organization_visitor_options'].includes(name)), before, 'aucun objet existant ne change');
   f.close(f.open());
   assert.deepEqual(schemaOf(f.db), after);
   f.db.exec('DROP TRIGGER organization_suspension_bars_membership');
@@ -130,7 +130,7 @@ const beforeGuests = '43a657c5';
 test(`${beforeGuests} takes guests for members while it serves, and gives them back`, { skip: known(beforeGuests) ? false : `Historique Git sans ${beforeGuests}` }, async t => {
   const previous = await previousStore(beforeGuests);
   const f = await fixture(t);
-  await migrateWorkspaceAdministration(f.path, f.path + '.avant', consent);
+  installWorkspaceAdministrationMigration(f.db);
   const { organization, owner, member: person } = f;
   const principal = account => ({ kind: 'member', accountId: account.id, sessionHash: account.id.replaceAll('-', '').padEnd(64, '0') });
   for (const account of [owner, person]) f.db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(principal(account).sessionHash, account.id, Date.now() + 3_600_000);
@@ -156,6 +156,13 @@ test(`${beforeGuests} takes guests for members while it serves, and gives them b
     f.close(old);
   }
   assert.deepEqual(schemaOf(f.db), installed);
+
+  // Les réglages des visiteurs en plus, cette image sert encore après un arrêt, sans le relais entre deux processus.
+  assert.equal(installVisitorOptionsMigration(f.db), true);
+  assert.throws(() => f.open(previous, { rolling: true }), incompatible);
+  const stopped = f.open(previous);
+  assert.equal(stopped.isDatabaseReady(), true);
+  f.close(stopped);
 
   const back = f.open();
   assert.deepEqual(f.roles(back).find(([name]) => name === 'Luc'), ['Luc', 'guest']);
