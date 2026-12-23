@@ -273,3 +273,23 @@ test('« Gras » ne retire pas le gras qu’une autre personne met pendant l’a
     expect(await each('fontWeight')).toEqual(['bold', 'bold']);
   } finally { await peer.close(); }
 });
+
+test('« Verrouiller » retenu ne lève pas le verrou qu’une autre personne pose entre-temps', async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const guest = await peer.newPage();
+    const member = await registerByApi(guest, 'Bruno Collègue');
+    const { apart, canvas, id, noted, pick, receipts } = await openBoard(page, member);
+    await guest.goto('/');
+    await pick(apart);
+    receipts.hold();
+    await canvas.press('Shift+ArrowRight');
+    await expect.poll(async () => (await noted('À part')).x).toBe(apart.x + 10);
+    await button(page, 'Verrouiller la note').click();
+    await writeAs(guest, id, { kind: 'update', objectId: apart.id, patch: { locked: true } });
+    receipts.resume();
+    await expect(page.getByText(/^Un objet ou son verrou a changé|^Commande non appliquée : une autre personne/u)).toBeVisible();
+    await everythingConfirmed(page);
+    expect((await noted('À part')).locked).toBe(true);
+  } finally { await peer.close(); }
+});

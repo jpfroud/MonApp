@@ -182,7 +182,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     schedule();
   }
 
-  /** Retard d’un client, sans compter le contenu complet que le serveur vient de lui remettre : un tableau chargé de photos le dépasse à lui seul. */
+  /**
+   * Retard d’un client, sans compter le contenu complet que le serveur vient de lui remettre : un tableau chargé de photos le dépasse à lui seul.
+   * Un seul est excusé à la fois : un client qui ne lit plus est coupé au lieu d’empiler des tableaux entiers.
+   */
   function lagging(client) {
     return client.socket.bufferedAmount - (client.snapshotBytes ?? 0) > durableBufferLimit;
   }
@@ -281,10 +284,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(copiesTables(client) && { tableLayouts: store.boardTableLayoutsForSnapshot(client.boardId, snapshot.objects) }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
       organizationProofRemainingMs: remaining });
-    const bytes = Buffer.byteLength(content);
-    client.snapshotBytes = (client.snapshotBytes ?? 0) + bytes;
+    if (client.snapshotBytes) return send(client, content);
+    const queued = client.socket.bufferedAmount;
     // Parti du serveur, ce contenu n’excuse plus aucun retard.
-    if (!send(client, content, false, () => { client.snapshotBytes -= bytes; })) client.snapshotBytes -= bytes;
+    if (send(client, content, false, () => { client.snapshotBytes = 0; })) client.snapshotBytes = client.socket.bufferedAmount - queued;
   }
 
   function copiesTables({ richCopy, richTextFeatures }) {

@@ -194,7 +194,9 @@ Relecture indépendante : deux constats importants (vidéo qui prenait la sélec
 ### Deux défauts ajoutés par la session parente
 
 - **Une bascule faisait l'inverse de ce que le bouton annonçait** (`facilitator-lock:231`). L'appui figeait bien l'action, mais si le clic devait attendre, la file relançait celle du dernier affichage. Un verrou posé pendant l'appui était donc levé. Le clic garde maintenant le verrou vu à l'appui, et le serveur explique le refus. Même défaut corrigé sur Gras, les décorations, les listes et les titres : la commande est abandonnée avec un message.
-- **Un tableau de plus de 8 Mo ne s'ouvrait plus, pour personne.** Le serveur coupe un client qui a plus de 8 Mo en attente, et comptait comme retard le contenu complet qu'il venait de lui envoyer. La page se reconnectait sans fin. Ce contenu ne compte plus tant qu'il part ; un client vraiment en retard est toujours coupé (`tests/product/live-heavy-board.test.mjs`).
+- **Un tableau de plus de 8 Mo ne s'ouvrait plus, pour personne.** Le serveur coupe un client qui a plus de 8 Mo en attente, et comptait comme retard le contenu complet qu'il venait de lui envoyer. La page se reconnectait sans fin. Un contenu complet, un seul à la fois, ne compte plus tant qu'il part ; un client qui ne lit plus est toujours coupé (`tests/product/live-heavy-board.test.mjs`).
+
+Une relecture de sécurité indépendante a trouvé trois défauts dans la première version : des contenus complets pouvaient s'empiler sans borne, un verrou posé par une autre personne pendant l'attente était encore levé, et la taille était comptée dans une autre unité que celle du tampon. Les trois sont corrigés, les deux premiers avec un essai ; ces reprises n'ont pas été relues.
 
 Essayé avec 50 images de 300 Ko, 15 Mo : le tableau s'ouvre en deux secondes environ et reste « En direct ». Sur un lien très lent, une autre limite demeure : sans réponse pendant 75 secondes, le serveur coupe. 15 Mo demandent donc au moins 1,6 Mbit/s.
 

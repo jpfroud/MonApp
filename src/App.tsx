@@ -17685,13 +17685,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function reportLockInterruption() { setNotice('La sélection a changé. Rouvrez le verrou d’animation.'); }
   /** Demandes de verrou parties de cette page. */
   const lockRequests = useRef(0);
-  const seenLock = { locked: !allLocked, observed: observedGroupLock, requests: lockRequests.current,
+  const seenLock = { revision: shownRevision(), locked: !allLocked, observed: observedGroupLock, requests: lockRequests.current,
     settling: commands.size > 0 || lockSettling() || lockSelection.some(object => sync.pendingByObject.has(object.id)) };
   const toggleSelectedLock = useQueued(commands, toggleLockNow, (_seen?: typeof seenLock) => untouchedRule());
   function toggleLockNow(seen?: typeof seenLock) {
     if (!lockTarget && !groupSelection) return false;
-    // Le verrou a changé depuis l’appui, sans que cette page l’ait demandé : le clic ferait l’inverse de ce que le bouton annonçait.
-    if (seen && seen.locked === allLocked && !seen.settling && seen.requests === lockRequests.current) {
+    // Le verrou a changé depuis l’appui, par une autre personne ou sans que cette page l’ait demandé : le clic ferait l’inverse de ce que le bouton annonçait.
+    if (seen && seen.locked === allLocked && (sync.others.since(selectedIds, seen.revision) || !seen.settling && seen.requests === lockRequests.current)) {
       if (seen.observed) seen.observed.run();
       else setNotice('Un objet ou son verrou a changé. Relisez la sélection.');
       return;
