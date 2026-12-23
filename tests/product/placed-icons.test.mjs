@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { zlibSync } from 'fflate';
-import { drawingOffset } from '../../server/icons/color.mjs';
+import { drawingOffset, pictogramPalette, pictogramPrefix } from '../../server/icons/color.mjs';
 import { iconRows, iconSize, rowBytes } from '../../server/icons/drawing.mjs';
 import { iconPathsAnswer } from '../../server/icons/http.mjs';
 import { iconPaths } from '../../server/icons/library.mjs';
 import { iconDrawing } from '../../server/icons/png.mjs';
 import { pictogramIdsByMask } from '../../server/pictogram-masks.mjs';
 import { drawingFingerprint, firstIcons } from '../../src/icon-library/first-icons.ts';
-import { loadPlacedIcons, placedIcon, placedIconMarkup, sharpSource } from '../../src/icon-library/placed-icons.ts';
+import { loadPlacedIcons, onPlacedIcons, placedIcon, placedIconMarkup, sharpSource } from '../../src/icon-library/placed-icons.ts';
 import { drawPdfIcons, iconSteps } from '../../src/icon-library/pdf-icons.ts';
 import { recognizeIcon, sameDrawing } from '../../src/icon-library/recognize-icon.ts';
 import { renderBoardPdf } from '../../src/board-pdf.ts';
@@ -137,4 +137,28 @@ test('le PDF exporté trace l’icône devant l’image de la page', async () =>
   const text = Buffer.from(await pdf.arrayBuffer()).toString('latin1');
   assert.match(text, /\bDo\b[^]*\bS\b/u, 'le tracé passe devant l’image de la page');
   assert.equal(text.match(/^S$/gmu)?.length, 1);
+});
+
+test('une image illisible ne prive pas les autres icônes de leur tracé', async () => {
+  const sound = libraryIcon('umbrella', '#243e52');
+  await withServer(serve, async () => {
+    await loadPlacedIcons([image(sound.slice(0, -4) + '=A=A'), image(sound)]);
+    assert.ok(placedIcon(sound));
+  });
+});
+
+test('plus d’icônes différentes que la réserve : le tableau cesse de se redessiner', async () => {
+  const data = libraryIcon('trophy', '#000000').slice(drawingOffset);
+  const urls = Array.from({ length: 5_200 }, (_, index) => pictogramPrefix + pictogramPalette('#' + index.toString(16).padStart(6, '0')) + data);
+  await withServer(serve, async () => {
+    let drawings = 0;
+    const stop = onPlacedIcons(() => { drawings += 1; for (const url of urls) placedIcon(url); });
+    for (const url of urls) placedIcon(url);
+    await new Promise(resolve => { setTimeout(resolve, 400); });
+    const settled = drawings;
+    await new Promise(resolve => { setTimeout(resolve, 300); });
+    stop();
+    assert.equal(drawings, settled);
+    assert.ok(settled <= 3, String(settled));
+  });
 });

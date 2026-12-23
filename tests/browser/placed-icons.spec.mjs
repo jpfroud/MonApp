@@ -117,6 +117,14 @@ test('les exports portent le tracé : SVG et PDF vectoriels, PNG net à sa taill
   expect(png.soft).toBeLessThanOrEqual(8);
 });
 
+test('un PDF par zone écarte l’icône posée juste à côté', async ({ page }) => {
+  const zone = { id: 'zone', type: 'frame', x: -300, y: -200, w: 400, h: 400, text: 'Zone' };
+  await open(page, [zone, { ...icon(libraryIcon('square', ink), 100), id: 'dedans', x: -200 }, { ...icon(libraryIcon('star', ink), 100), id: 'dehors', x: 120 }]);
+  const dialog = await openExport(page, 'Exporter les zones en PDF');
+  const [file] = await Promise.all([page.waitForEvent('download'), dialog.getByRole('button', { name: 'Exporter les zones en PDF', exact: true }).click()]);
+  expect((await readFile(await file.path())).toString('latin1').match(/^S$/gmu)).toHaveLength(1);
+});
+
 test('les tracés se lisent sans compte, un à un, et rien d’autre', async ({ playwright, baseURL }) => {
   const anonymous = await playwright.request.newContext({ baseURL });
   const given = await anonymous.get('/api/icons?ids=square');
