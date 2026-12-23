@@ -25,6 +25,7 @@ test.describe('sur un écran large', () => {
     await page.mouse.up();
     await expect(field(page)).toBeFocused();
     expect(board.camera()).toMatchObject(view);
+    await expect.poll(() => frameNamed(board, 'Zone')).toBeDefined();
     // La zone telle qu’on la voit, sa bande de titre comprise.
     const grid = frameBox(await frameNamed(board, 'Zone'));
     const [x, y] = await board.point(grid);
