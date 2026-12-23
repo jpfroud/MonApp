@@ -179,25 +179,25 @@ test('un changement puis son annulation pendant l’appui sur le menu invalident
     await expect(activity(0)).toBeVisible();
     await canvas.press('Shift+F10');
     await expect(clear(page)).toBeVisible();
-    // Dans « Organiser », « Grouper » n’existe que pour des objets sans groupe : l’entrée suit ce que l’autre personne change.
-    const group = menu(page).getByRole('menuitem', { name: 'Grouper', exact: true });
+    // Dans « Ajouter à », « Plan de présentation » n’existe que pour des objets sans groupe : l’entrée suit ce que l’autre personne change.
+    const outline = menu(page).getByRole('menuitem', { name: 'Plan de présentation', exact: true });
     const pressedButton = await clear(page).elementHandle();
     await clear(page).hover();
     // Le sous-menu s’ouvre avant l’appui : l’ouvrir ensuite prendrait le focus au bouton tenu.
-    await menu(page).getByRole('menuitem', { name: 'Organiser', exact: true }).press('ArrowRight');
-    await expect(group).toBeVisible();
+    await menu(page).getByRole('menuitem', { name: 'Ajouter à', exact: true }).press('ArrowRight');
+    await expect(outline).toBeVisible();
     await page.mouse.down();
     try {
       await remote.canvas.press('Control+a');
       await remote.canvas.press('Control+g');
       await expect(activity(2)).toBeVisible();
       // Le menu a suivi le changement sans remplacer le bouton tenu.
-      await expect(group).toHaveCount(0);
+      await expect(outline).toHaveCount(0);
       await expect(menu(page)).toBeVisible();
       expect(await pressedButton.evaluate(node => node.isConnected)).toBe(true);
       await button(peer, 'Annuler (Ctrl+Z)').click();
       await expect(activity(4)).toBeVisible();
-      await expect(group).toBeVisible();
+      await expect(outline).toBeVisible();
       await expect(clear(page)).toBeVisible();
       expect(await pressedButton.evaluate(node => node.isConnected)).toBe(true);
     } finally { await page.mouse.up(); }

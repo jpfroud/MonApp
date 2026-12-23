@@ -247,7 +247,8 @@ test('une suppression pendant l’appui ne transforme pas le regroupement en ajo
     await canvas(peer).click({ position: await point(peer, note) });
     await peer.keyboard.press('Delete');
     await expect.poll(async () => (await scene()).revision).toBe(before.revision + 1);
-    await expect(await item(page, zone)).toHaveCount(0);
+    // Le menu a suivi : il ne porte plus que sur un objet, dont il propose le lien.
+    await expect(await item(page, 'Copier le lien')).toBeVisible();
     const changed = await plan();
     await page.keyboard.up('Space');
     await page.keyboard.press('Escape');
