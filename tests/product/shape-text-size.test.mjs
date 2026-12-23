@@ -48,10 +48,10 @@ test('une taille réduite pour tenir ne se copie pas avec le style', () => {
   assert.equal(copyBoardObjectStyle(object).fontSize, null);
 });
 
-test('le PowerPoint reprend la taille peinte quand le gras prend plus de place', () => {
+test('le PowerPoint reprend la taille peinte quand une liste prend plus de place', () => {
   const text = 'Le dossier est-il complet et signé par toutes les parties ?\nReprendre chaque pièce';
   const object = shape({ text });
-  const format = { version: 1, label: { basis: text, runs: [], list: [{ start: 0, kind: 'ordered', depth: 3 }, { start: text.indexOf('\n') + 1, kind: 'ordered', depth: 3 }] } };
+  const format = { version: 1, label: { basis: text, list: [{ start: 0, kind: 'ordered', depth: 1 }, { start: text.indexOf('\n') + 1, kind: 'ordered', depth: 2 }] } };
   assert.ok(shapeLabelFontSize(object, format) < textStyle(object).fontSize);
   assert.equal(shapeLabelFontSize(object), textStyle(object).fontSize);
   assert.equal(shapeLabelFontSize({ ...object, fontSize: 24 }, format), 24);

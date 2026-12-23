@@ -6249,7 +6249,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         whenWritable({ ids: [area.id, ...area.gridArea.noteIds], confirmed: true, grid: true }, () => fromReceived(() => {
           const grid = objectsById.current.get(area.id);
           created = Boolean(isGridArea(grid) && current.current.gridAreaControls?.edit({ kind: 'create-note', source: grid, note,
-            index: gridAreaInsertionIndex(gridAreaNotes(grid), point) }));
+            index: gridAreaInsertionIndex(gridAreaNotes(grid), point, grid) }));
           if (created) initialViewEstablished.current = true;
           return created;
         }), () => ({ changes: new Map(), ghosts: [note] }));
@@ -6430,7 +6430,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (area) {
       if (area.locked) return;
       const notes = gridAreaNotes(area);
-      const index = gridAreaInsertionIndex(notes, point);
+      const index = gridAreaInsertionIndex(notes, point, area);
       notes.splice(index, 0, { ...corner, ...choice, type: 'sticky', id: '' });
       preview = layoutGridArea(area, notes).placements[index];
     }
@@ -6694,7 +6694,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (!area) return undefined;
     const notes = gridAreaNotes(area, source.id);
-    const index = gridAreaInsertionIndex(notes, target);
+    const index = gridAreaInsertionIndex(notes, target, area);
     // Un dépôt que la grille refusera n’écarte rien.
     const refused = notes.length >= gridAreaLimit || !notes.every(canOrganizeGridNote);
     notes.splice(index, 0, source);

@@ -15,6 +15,13 @@ export function otherBox(object) {
 
 const edges = objects => objects.map(otherBox);
 
+/** Post-it côte à côte dans une rangée. */
+export function gridColumns(frame, notes) {
+  const cellWidth = Math.max(1, ...notes.map(note => note.w));
+  const w = Math.max(minimumWidth, frame.w, cellWidth + 2 * padding);
+  return Math.max(1, Math.floor((w - 2 * padding + gap) / (cellWidth + gap)));
+}
+
 /**
  * Rangement des post-it. `below` est la ligne sous laquelle se tiennent les autres objets de la zone : elle ne dépend que des post-it.
  * `others`, déjà à leur place, n’étendent la zone que vers le bas.
@@ -22,7 +29,7 @@ const edges = objects => objects.map(otherBox);
 export function layoutGridArea(frame, notes, others = []) {
   const cellWidth = Math.max(1, ...notes.map(note => note.w));
   const w = Math.max(minimumWidth, frame.w, cellWidth + 2 * padding);
-  const columns = Math.max(1, Math.floor((w - 2 * padding + gap) / (cellWidth + gap)));
+  const columns = gridColumns(frame, notes);
   const placements = [];
   let y = frame.y + padding;
   for (let offset = 0; offset < notes.length; offset += columns) {
