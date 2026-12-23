@@ -322,3 +322,38 @@ Restent, dans l’ordre, **6, 7, 9 et 10**. Leurs tables existent déjà : ne pa
 **Contrôles de la session**, sur la branche fusionnée. Suite produit : 2 804 réussis, aucun échec, 64 ignorés car ils demandent un réglage ou une ancienne version fournis à part ; les essais de ce lot n’en font pas partie. L’essai de cession sous connexion obligatoire a été ajouté ensuite et joué avec les essais du journal. `administrators`, `administration`, `my-spaces`, `admin-invitations`, `home`, `workspace`, `organization-retention` et `home-departures` sous trois moteurs ; douze autres parcours d’organisation sous Chromium seul.
 
 **Un échec demeure** : « the administration works on a phone… » (`administration.spec`) plante le Firefox du conteneur pendant l’analyse axe. Il a réussi une fois, puis échoué à chaque reprise, et de même quatre fois sur quatre sur la version d’avant ce travail. Il passe sous Chromium et WebKit. À revoir dans la CI.
+
+## Troisième session, 23 décembre 2026 : démarrage sous SSO et point 6
+
+### Démarrage sous connexion obligatoire
+
+Un propriétaire suspendu par l’annuaire, non lié au fournisseur ou absent n’arrête plus l’installation. Son espace reste fermé à tous, même avec une preuve fraîche, et rouvre sans relance quand la cause disparaît. Une ligne par espace dans le journal du serveur ; voir le [guide](../../../docs/operations/runbook.md#un-espace-fermé-au-démarrage). Une configuration ou une base invalide arrête toujours le démarrage. Essais : `organization-sso-closed`, `organization-sso-runtime`, `prepare-organization-sso`. L’ancien essai qui exigeait le refus de démarrer a été réécrit, puisque la règle change.
+
+Décisions et limites :
+
+- **À valider par le propriétaire.** Une suspension prononcée pendant le service ne ferme l’espace qu’à la relance suivante. Fermer aussitôt couperait toute une équipe sur un simple départ.
+- Si le propriétaire est parti pour de bon, il faut le réactiver le temps de céder l’espace, ce qui demande le contrat d’administration. Aucune commande d’exploitation ne change le propriétaire.
+- L’écran d’un membre lui propose toujours de vérifier son identité, ce qui ne suffit pas à rouvrir l’espace.
+- Refermé après une réouverture, l’espace garde ses connexions en direct jusqu’à la fin de leur preuve ; les écritures sont refusées aussitôt. Ni réouverture ni refermeture ne s’écrivent dans le journal du serveur.
+- Non essayés sur un espace fermé, seulement relus : connexion en direct, liens visiteurs, jetons de lecture, activités externes.
+
+### Matrice des droits du point 6, écrite avant le code
+
+« Oui » suppose le contrat actif, une session valable, le compte affiché en en-tête et, si l’espace l’exige, une preuve d’identité récente. Sans le contrat : 404 pour tous. Sans session : 401. « Désactivé » : personne désactivée dans cet espace.
+
+| Commande | Propriétaire | Administrateur | Membre | Désactivé | Extérieur |
+|---|---|---|---|---|---|
+| Lister les personnes désactivées et leurs demandes | oui | oui | 403 | 404 | 404 |
+| Désactiver un membre ou un administrateur, 50 au plus, tout ou rien | oui | oui | 403 | 404 | 404 |
+| Se désactiver soi-même | 403 | 403 | 403 | 404 | 404 |
+| Désactiver le propriétaire de l’espace | 403 | 403 | 403 | 404 | 404 |
+| Désactiver un compte géré par l’annuaire | 409 | 409 | 403 | 404 | 404 |
+| Voir ce qu’une réactivation rend, réactiver, refuser une demande | oui | oui | 403 | 404 | 404 |
+| Voir l’espace dans son menu, marqué désactivé | sans objet | sans objet | sans objet | oui, son nom seul | non |
+| Demander sa réactivation | 409 | 409 | 409 | oui, une à la fois | 404 |
+| Entrer avec un lien d’invitation | déjà membre | déjà membre | déjà membre | 403, lien gardé | oui |
+| Entrer par l’accès général d’un tableau de l’espace | selon le réglage | selon le réglage | selon le réglage | 404 | 404 |
+| Lire, écrire, exporter, chercher un tableau de l’espace, même le sien | selon ses accès | selon ses accès | selon ses accès | 404 | 404 |
+| Ses tableaux personnels et ses autres espaces | inchangés | inchangés | inchangés | inchangés | inchangés |
+
+Une désactivation ne rend jamais le rôle d’administrateur, et ne transmet aucun tableau : la personne en reste propriétaire, sans pouvoir l’ouvrir.

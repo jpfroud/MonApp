@@ -170,6 +170,35 @@ export function drawLockBadge(context: CanvasRenderingContext2D, object: BoardOb
   context.restore();
 }
 
+/**
+ * Petit cadenas gris, au bas à droite de tout objet verrouillé qui n’est pas choisi. Le contexte est à l’échelle du tableau ;
+ * `lineEnd` est le bout d’une ligne, dont le cadre peut avoir un coin loin du trait.
+ */
+export function drawRestingLock(context: CanvasRenderingContext2D, object: BoardObject, zoom: number, lineEnd?: Point) {
+  const width = Math.abs(object.w) * zoom;
+  const height = Math.abs(object.h) * zoom;
+  // De loin, la marque cacherait l’objet.
+  if (Math.max(width, height) < 44 || !lineEnd && object.type !== 'pen' && Math.min(width, height) < 18) return;
+  const inset = object.type === 'pen' ? 0 : 11 / zoom;
+  // Au bout d’une ligne, la marque se tient à côté de la pointe.
+  const { x, y } = lineEnd ? { x: lineEnd.x + 13 / zoom, y: lineEnd.y + 8 / zoom } : rotateShapePoint(object, { x: object.x + object.w - inset, y: object.y + object.h - inset });
+  context.save();
+  context.translate(x, y);
+  context.scale(1 / zoom, 1 / zoom);
+  context.fillStyle = '#fff';
+  context.beginPath();
+  context.arc(0, 0, 8, 0, Math.PI * 2);
+  context.fill();
+  context.strokeStyle = context.fillStyle = '#6b7785';
+  context.lineWidth = 1.4;
+  context.setLineDash([]);
+  context.beginPath();
+  context.arc(0, -1.6, 2.2, Math.PI, 0);
+  context.stroke();
+  context.fillRect(-3.6, -1.2, 7.2, 5.2);
+  context.restore();
+}
+
 const rotationReach = { from: 11, to: 26 };
 
 /** Bande située juste à l'extérieur d'un coin : y saisir le pointeur fait pivoter l'objet. */

@@ -160,7 +160,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'La modifier', lines: [
           'Tirez un coin pour changer sa taille. Pour tourner un rectangle ou une ellipse à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe.',
           'Sélectionnez-la et tapez pour écrire dedans.',
-          '« Changer de type » la remplace par une autre forme, ou par un post-it, sans perdre le texte.',
+          '« Changer de type » la remplace par une autre forme, ou par un post-it, sans perdre le texte. Un post-it qui devient une forme perd ses étiquettes, que l’annulation rend, et ses réactions, après confirmation.',
         ] },
       ],
       see: ['fleches', 'carte-mentale'],
@@ -425,9 +425,11 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Un objet', lines: [
           'Le cadenas de sa barre le verrouille, un second clic le libère. `Mod` + `Maj` + `L` fait de même.',
           'Dans une zone, il la suit quand elle se déplace. Une zone que vous agrandissez prend aussi les objets verrouillés qu’elle recouvre.',
-          'Sur certains objets, une personne qui anime voit une flèche à côté du cadenas : elle choisit qui pourra déverrouiller, tout membre ou seulement les animateurs.',
+          'Sur certains objets, une personne qui anime voit une flèche à côté du cadenas : elle choisit qui pourra déverrouiller, tout membre ou seulement les animateurs. Le cadenas reprend ensuite ce choix.',
+          'Un petit cadenas gris, au bas à droite, signale un objet verrouillé. Si vous essayez de le déplacer, un message propose « Déverrouiller ».',
         ] },
         { title: 'Tout un tableau', lines: [
+          '« Tout déverrouiller », au clic droit, libère les objets de tous les types. Les verrous réservés aux animateurs restent, sauf pour une personne qui anime.',
           '« Verrouillage », dans « Animer », verrouille ou déverrouille tous les objets, la sélection, ou certains types seulement.',
         ] },
       ],

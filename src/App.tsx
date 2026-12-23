@@ -16,6 +16,7 @@ import FontSizeControl, { steppedFontSize } from './object-bar/FontSizeControl';
 import { labelStylePatch, labelTextTarget } from './object-bar/label-target';
 import { WidthControl } from './object-bar/LineControls';
 import LockControl from './object-bar/LockControl';
+import { lastLockLevel, rememberLockLevel } from './object-bar/last-lock-level';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, typeIcon } from './object-bar/SelectionControls';
 import TableControls from './object-bar/TableControls';
@@ -297,6 +298,7 @@ import { canonicalFillColor, canvasInk, colorInput, creationInk, frameTitleColor
 import { areaAround, areaContents, areaMemberLimit, areaUpdates, createArea, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
 import { AreaRemovalDialog } from './board-shell/AreaRemovalDialog';
+import { ReactionLossDialog } from './board-shell/ReactionLossDialog';
 import PasteOptions from './board-shell/PasteOptions';
 import PasteChange from './board-shell/PasteChange';
 import { areaLayoutPlaces, areaLayoutPlan, type AreaLayoutPlan } from './area-layout';
@@ -2295,7 +2297,12 @@ interface HistoryEntry {
   richCell?: { draftScope: string; op: BoardRichCellOperation; originalRevision: number; previousRevision?: number };
   richSelection?: { kind: 'create' | 'delete'; scene: ClipboardScene; scope: string; cutGrid?: true; cutSketch?: true; localRecovery?: true };
 }
-type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionObject['type'] };
+type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionObject['type'];
+  /** La personne accepte de perdre les réactions du post-it. */
+  dropReactions?: boolean };
+/** Refus qui retirent une conversion de l’historique : une étape refusée bloquerait les précédentes. */
+const obsoleteConversionCodes = new Set(['object_conversion_changed', 'object_conversion_unavailable', 'workshop_tool_restricted',
+  'object_conversion_note_dependencies', 'object_conversion_note_reactions', 'object_conversion_voting_open']);
 /** Refus définitifs d’une étape de verrou : l’objet ou son verrou n’est plus celui de l’étape. */
 const obsoleteLockCodes = new Set(['facilitator_lock_changed', 'facilitator_lock_target_unavailable', 'facilitator_lock_v3_target_unavailable',
   'sticky_lock_changed', 'object_locked']);
@@ -2598,6 +2605,7 @@ interface SyncState {
   objectShapeConversions: boolean;
   objectShapeConversionTargets: boolean;
   objectShapeParagraphs: boolean;
+  noteConversionReleases: boolean;
   frameAppearance: boolean;
   mindMapBranchStyles: boolean;
   shapeLinkChoices: boolean;
@@ -4481,6 +4489,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const handoffIntent = useRef(false);
   const handoffOrigin = useRef<HTMLButtonElement | null>(null);
   const [notice, setNotice] = useState('');
+  const [lockedGesture, setLockedGesture] = useState<{ ids: string[]; message: string }>();
   const [canvasObjectAnnouncement, setCanvasObjectAnnouncement] = useState<{ attempt: number; text: string }>();
   const [walkedKind, setWalkedKind] = useState<WalkedKind>();
   const [undoHistory, setUndoHistory, undoHistoryShown] = useShownState<HistoryEntry[]>([]);
@@ -4660,7 +4669,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     objectTypeConversions: false,
     objectShapeConversions: false,
     objectShapeConversionTargets: false,
-    objectShapeParagraphs: false,
+    objectShapeParagraphs: false, noteConversionReleases: false,
     frameAppearance: false,
     mindMapBranchStyles: false,
     shapeLinkChoices: false,
@@ -5798,6 +5807,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.objectShapeConversions = false;
       state.objectShapeConversionTargets = false;
       state.objectShapeParagraphs = false;
+      state.noteConversionReleases = false;
       state.shapeRotation = false;
       state.labelRotation = false;
       state.textResize = false;
@@ -5899,7 +5909,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         richCopy: '1', objectDragCopies: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
         noteStyleResets: '1', noteTextStyleResets: '1', mindMapStyleBatches: '1', mindMapBranchStyles: '1',
         mindMapRichFontBatches: '1', stickyRichFontBatches: '1', objectRichFontBatches: '1', connectionStyleBatches: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
-        objectShapeConversionTargets: '1', objectShapeParagraphs: '1',
+        objectShapeConversionTargets: '1', objectShapeParagraphs: '1', noteConversionReleases: '1',
         presentationOutline: '1',
         presentationOutlineOrder: '1',
         outlineCovers: '1',
@@ -6182,6 +6192,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.objectShapeConversions = false;
         state.objectShapeConversionTargets = false;
         state.objectShapeParagraphs = false;
+        state.noteConversionReleases = false;
         state.frameObjectDrops = false;
         state.frameObjectDropBatches = false;
         state.areaBatches = false;
@@ -6547,6 +6558,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.objectShapeConversions = data.objectShapeConversions === true;
             state.objectShapeConversionTargets = data.objectShapeConversionTargets === true;
             state.objectShapeParagraphs = data.objectShapeParagraphs === true && state.objectShapeConversionTargets;
+            state.noteConversionReleases = data.noteConversionReleases === true;
             state.tableFieldEdits = data.tableFieldEdits === true;
             state.tableLookEdits = data.tableLookEdits === true;
             if (!state.tableLookEdits) {
@@ -7335,9 +7347,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(() => setNotice(''), 4600);
+    // Un message qui porte un bouton laisse le temps de l’atteindre.
+    const timer = window.setTimeout(() => setNotice(''), notice === lockedGesture?.message ? 9000 : 4600);
     return () => window.clearTimeout(timer);
-  }, [notice]);
+  }, [lockedGesture, notice]);
 
   useEffect(() => {
     if (!librarySaved) return;
@@ -10295,6 +10308,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return sendWorkshopCopy({ order: ++sync.historyOrder, origin: commands.origin, sourceIds, input, redo });
   }, [commands, sendWorkshopCopy, sync]);
 
+  const [reactionLoss, setReactionLoss] = useState<{ note: ConversionObject; destination: ConversionObject['type'] }>();
   const convertSelectedObject = useCallback(async (objectId: string, expectedType: ConversionObject['type'], options: ConversionOptions) => {
     const { direction, history, destination } = options;
     const saved = history?.objectConversion;
@@ -10342,7 +10356,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       attempt = { order: ++sync.historyOrder, options, input: { requestId: crypto.randomUUID(), draftScope: scope,
         observedRevision: sync.revision, currentObject, currentFormat: sync.richTextFormats.get(objectId) ?? null,
-        target, ...(saved && { previousId: saved.requestId }) } };
+        target, ...(saved && { previousId: saved.requestId }),
+        ...(sync.noteConversionReleases && currentObject.type === 'sticky' && direction !== 'undo'
+          && { releases: options.dropReactions ? ['tags', 'reactions'] : ['tags'] }) } };
     }
     const { input, order } = attempt;
     const flight = new AbortController();
@@ -10373,6 +10389,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           } else {
             setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
             if (!direction && sync.historyOrder === order) setRedoHistory([]);
+            const tags = input.currentObject.type === 'sticky' ? input.currentObject.tags?.length ?? 0 : 0;
+            if (tags) setNotice(`${tags === 1 ? 'L’étiquette est retirée' : 'Les étiquettes sont retirées'}. Annuler ${tags === 1 ? 'la rend' : 'les rend'}${options.dropReactions ? ', mais pas les réactions' : ''}.`);
           }
           return;
         } catch (error) {
@@ -10386,8 +10404,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               return;
             }
             conversionAttempt.current = undefined;
+            if (code === 'object_conversion_note_reactions' && !history && destination) {
+              setReactionLoss({ note: input.currentObject, destination });
+              return;
+            }
             // Sans cela, une étape refusée resterait en haut de la pile et bloquerait les précédentes.
-            if (history && (code === 'object_conversion_changed' || code === 'object_conversion_unavailable' || code === 'workshop_tool_restricted')) {
+            if (history && typeof code === 'string' && obsoleteConversionCodes.has(code)) {
               moveFrom(entries => entries.filter(item => item !== history));
             }
             setNotice(errorText(error));
@@ -12664,8 +12686,22 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return [...mindMapBranchIds([...whole.values()], selection.map(({ id }) => id))].flatMap(id => whole.get(id) ?? []);
   }, [sync]);
 
+  /** Un verrou empêche ce geste : le dire une fois, avec de quoi le lever. */
+  const refuseLocked = useCallback((locked: readonly BoardObject[], message: string) => {
+    setLockedGesture({ ids: locked.map(object => object.id), message });
+    setNotice(message);
+  }, []);
+
   const removeNow = useCallback((content?: 'keep' | 'remove') => {
     if (!canEdit) return;
+    const kept = getSelection().filter(object => object.locked);
+    if (kept.length && kept.length === getSelection().length) {
+      refuseLocked(kept, kept.length === 1 ? 'Cet objet est verrouillé : il n’a pas été supprimé.' : 'Ces objets sont verrouillés : ils n’ont pas été supprimés.');
+      return;
+    }
+    const tellKept = () => {
+      if (kept.length) refuseLocked(kept, kept.length === 1 ? 'Un objet verrouillé est resté.' : `${kept.length} objets verrouillés sont restés.`);
+    };
     const { origin } = commands;
     let removed = withMindMapBranches(getSelection().filter(object => !object.locked));
     if (removed.some(object => object.locked)) {
@@ -12756,7 +12792,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const scene = selectionWithTextFormats(ordered, sync);
         enqueueOperations(richSelectionDeleteOperations(richSelectionDeletionOrder(ordered, !cutsAreas)), true, {
           richSelection: { kind: 'delete', scene, observedRevision: sync.revision, requireRecovery: true, ...(!cutsAreas && { localRecovery: true }) },
-          accept: () => leaveSelection(new Set(removed.map(object => object.id)), origin),
+          accept: () => { leaveSelection(new Set(removed.map(object => object.id)), origin); tellKept(); },
         });
       } catch (error) { setNotice(errorText(error)); }
       return;
@@ -12769,7 +12805,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     removed.sort((left, right) => rank(left) - rank(right));
     // La zone et son contenu partent ensemble ou restent ensemble ; les post-it d’une grille la resserrent en une fois.
     if ((withContent || grids.length > 0 && removed.length > 1) && sync.areaRemovals && areaGestures.current) {
-      if (enqueueAtomic(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })), true)) replaceSelection([]);
+      if (enqueueAtomic(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })), true)) { replaceSelection([]); tellKept(); }
       return;
     }
     // Séparées, les suppressions partent du dernier rang : chaque départ ne déplace alors aucun post-it encore promis au retrait.
@@ -12777,8 +12813,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const places = gridPlaces(removed.map(object => object.id), id => getProjectedObject(sync, id));
       removed.sort((left, right) => rank(left) - rank(right) || (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
     }
-    if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) replaceSelection([]);
-  }, [canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, sync, withMindMapBranches]);
+    if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) {
+      replaceSelection([]);
+      tellKept();
+    }
+  }, [refuseLocked, canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, sync, withMindMapBranches]);
   const removeSelected = useQueued(commands, removeNow, (content?: 'keep' | 'remove') => {
     // Supprimer une zone peut ouvrir une fenêtre : elle ne remplace pas celle que la personne a ouverte entre-temps.
     const opened = shownDialog.current;
@@ -16170,6 +16209,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** « Verrouiller des objets » et « Déverrouiller des objets » du menu « Animer ». */
   async function changeBoardLocks(objects: BoardObject[], locked: boolean, level: BoardLockLevel) {
     if (applyingProtection || !objects.length) return;
+    if (level === 'facilitator' && !locked) setLockedGesture(undefined);
     const protectable = protectionScope && (!locked || level === 'facilitator') ? objects.filter(hasLockLevels) : [];
     let ordinary = locked && level === 'facilitator' ? [] : objects.filter(object => !protectable.includes(object));
     let expected = objects;
@@ -16190,7 +16230,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!locked) ordinary = [...ordinary, ...others];
       }
       if (ordinary.length) action.write(() => changeOrdinaryBoardLocks(ordinary, locked));
-      setLockReport({ ids: expected.map(object => object.id), locked, note });
+      setLockReport({ ids: expected.map(object => object.id), locked, note, separate: !facilitating });
     } catch (failure) {
       const changed = objects.filter(object => Boolean(sync.objects.get(object.id)?.locked) === locked).length;
       setNotice(`${errorText(failure)} ${changed ? `${changed} sur ${lockQuantity(objects.length)} ${locked ? 'verrouillés' : 'déverrouillés'}` : 'Aucun objet n’a changé'} : relancez la commande pour le reste.`);
@@ -16198,9 +16238,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   // Le résultat s’annonce une fois reçu du serveur, avec le nombre réel d’objets changés.
-  const [lockReport, setLockReport] = useState<{ ids: string[]; locked: boolean; note: string }>();
+  // `separate` : sans animer le tableau, on ne lève que les verrous ouverts à tout membre ; le serveur refuse les autres un par un.
+  const [lockReport, setLockReport] = useState<{ ids: string[]; locked: boolean; note: string; separate: boolean }>();
   const lockReportDone = lockReport ? lockReport.ids.filter(id => Boolean(sync.objects.get(id)?.locked) === lockReport.locked).length : 0;
   const lockReportComplete = Boolean(lockReport && lockReportDone === lockReport.ids.length);
+  const lockReportSettled = Boolean(lockReport?.separate && lockReport.ids.every(id => !sync.pendingByObject.has(id)));
   const lockReportCount = useRef(0);
   lockReportCount.current = lockReportDone;
   useEffect(() => {
@@ -16212,15 +16254,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(`${ids.length ? `${lockQuantity(ids.length)} ${state}${ids.length > 1 ? 's' : ''}.` : ''}${note}`.trim());
       return;
     }
+    if (lockReportSettled) {
+      const done = lockReportCount.current;
+      const left = ids.filter(id => sync.objects.get(id)?.locked).length;
+      setLockReport(undefined);
+      setNotice(`${done ? `${lockQuantity(done)} déverrouillé${done > 1 ? 's' : ''}. ` : ''}${!left ? '' : left === 1 ? 'Un verrou reste. S’il est réservé aux animateurs, eux seuls peuvent le lever.' : `${left} verrous restent. S’ils sont réservés aux animateurs, eux seuls peuvent les lever.`}`.trim());
+      return;
+    }
     const expiry = window.setTimeout(() => {
       setLockReport(undefined);
       setNotice(`${lockReportCount.current} sur ${lockQuantity(ids.length)} ${state}s : relancez la commande pour le reste.`);
     }, 8_000);
     return () => window.clearTimeout(expiry);
-  }, [lockReport, lockReportComplete]);
+  }, [lockReport, lockReportComplete, lockReportSettled]);
 
   function changeOrdinaryBoardLocks(objects: BoardObject[], locked: boolean) {
-    if (sync.selectionLockBatches && objects.length > 1 && objects.length <= stickyLockBatchLimit
+    // Un lot est refusé en entier pour un seul verrou d’animation : qui n’anime pas envoie chaque objet à part.
+    if (facilitating && sync.selectionLockBatches && objects.length > 1 && objects.length <= stickyLockBatchLimit
       && objects.every(object => isSelectionLockTarget(object, canvasBounds?.bounds) && !inGridArea(object))) {
       void changeSelectionLocks({ observedRevision: sync.revision, selection: true,
         items: objects.map(object => ({ objectId: object.id, locked, expectedLocked: Boolean(object.locked) })) });
@@ -16229,6 +16279,32 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     for (let index = 0; index < objects.length; index += 200) {
       enqueueOperations(objects.slice(index, index + 200)
         .map(object => newOperation({ kind: 'update', objectId: object.id, patch: { locked } })));
+    }
+  }
+  const canUnlockBoard = canEdit && status === 'live' && sync.ready && sync.writeAllowed && !presenting && !presentationOpen && !sharedPresentation
+    && !presentationOffer && !breakoutSession && !privateRoundActive && !navigationFrame;
+  function unlockObjects(ids: readonly string[]) {
+    if (!canUnlockBoard) return;
+    void changeBoardLocks(ids.flatMap(id => {
+      const object = sync.objects.get(id);
+      return object?.locked && !linkedCopyIds.has(id) ? [object] : [];
+    }), false, 'facilitator');
+  }
+  /** « Tout déverrouiller », tous types confondus ; proposé s’il reste un verrou en dehors de `beyond`. */
+  function unlockAllActions(beyond?: readonly BoardObject[]): BoardContextAction[] {
+    if (!canUnlockBoard) return [];
+    const locked = objects.filter(object => object.locked && !linkedCopyIds.has(object.id));
+    const chosen = new Set(beyond?.map(({ id }) => id));
+    return locked.some(object => !chosen.has(object.id))
+      ? [menuItem('Verrou', 'Tout déverrouiller', 'unlock', () => unlockObjects([...sync.objects.keys()]))] : [];
+  }
+  function explainLockedGesture(objectId: string) {
+    const object = sync.objects.get(objectId);
+    if (!canUnlockBoard || !object) return;
+    if (object.locked) refuseLocked([object], 'Cet objet est verrouillé.');
+    else {
+      const holding = [...sync.objects.values()].filter(other => other.locked && other.groupId && other.groupId === object.groupId);
+      if (holding.length) refuseLocked(holding, 'Un objet verrouillé retient ce groupe.');
     }
   }
   const [selectionLevel, setSelectionLevel] = useState<{ ids: string[]; level: 'member' | 'facilitator'; seen?: BoardObject[]; change: LockLevelChange }>();
@@ -17488,6 +17564,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ]));
       else locks.push(toggle);
     }
+    if (selection.some(object => object.locked)) locks.push(...unlockAllActions(selection));
 
     const drawing: BoardContextAction[] = [];
     const linkCard = readLinkCard(single);
@@ -17602,6 +17679,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       { group: 'Affichage', label: 'Aligner sur la grille', checked: grid.snap, checkType: 'checkbox',
         icon: <Icon name={grid.snap ? 'check' : 'move'} size={16}/>, run: () => changeGrid({ ...grid, snap: !grid.snap }) });
     if (canReplicateContent) actions.push(menuItem('Export', 'Télécharger', 'download', () => openExport(), { shortcut: 'Control+E Meta+E' }));
+    actions.push(...unlockAllActions());
     if (resumeUnlockAll || unlockAllScope && objects.some(object => object.type === 'sticky' && object.locked)) {
       actions.push(menuItem('Verrou', resumeUnlockAll ? 'Reprendre le déverrouillage global' : 'Déverrouiller tous les post-it', 'unlock', openStickyUnlockAll));
     }
@@ -17779,7 +17857,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     enqueueOperations(operations, true, {});
   }
 
-  const toggleStickyLock = canPlaceNote && !boardContext && !breakoutSession ? () => toggleSelectedLock() : undefined;
+  const toggleStickyLock = canPlaceNote && !boardContext && !breakoutSession ? () => toggleSelectedLock(undefined, 'member') : undefined;
   const toolbarSizeTarget = toolbarNote && toolbarNoteSize !== undefined ? toolbarNote
     : formattingTarget && (formattingTarget.type === 'text' || isShape(formattingTarget)) ? formattingTarget : undefined;
   // La première taille d’un texte se compare à ses dimensions confirmées : toute écriture en cours la fait attendre.
@@ -17827,7 +17905,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       else setSelectionLevel({ ids: selectedIds, level,
         change: { ids: lockSelection.map(object => object.id), order: sync.historyOrder, action: commands.begin() } });
     } : undefined;
-  const requestLockLevel = useQueued(commands, (level: 'member' | 'facilitator') => chooseLockLevelNow ? chooseLockLevelNow(level) : false,
+  const requestLockLevel = useQueued(commands, (level: 'member' | 'facilitator') => {
+    if (!chooseLockLevelNow) return false;
+    rememberLockLevel(user.id, level);
+    return chooseLockLevelNow(level);
+  },
     level => untouchedRule(`verrou ${level}`));
   const chooseLockLevel = chooseLockLevelNow && requestLockLevel;
   const lockLevelBusy = applyingProtection || Boolean(selectionLevel) || lockLevel.pending;
@@ -17844,9 +17926,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const latestLockToggle = useRef(toggleLockNow);
   useLayoutEffect(() => { latestLockToggle.current = toggleLockNow; });
   // Rien d’observable à l’appui, faute de réponse du serveur : l’état affiché au relâchement décide, sinon le clic se perdrait.
-  const toggleSelectedLock = useQueued(commands, (seen?: typeof seenLock) => (observedGroupLock ? toggleLockNow : latestLockToggle.current)(seen),
-    (_seen?: typeof seenLock) => untouchedRule());
-  function toggleLockNow(seen?: typeof seenLock) {
+  // Un objet seul, sans changement en attente, garde l’état de l’appui : modifié entre-temps par une autre personne, il n’est pas verrouillé.
+  const toggleSelectedLock = useQueued(commands, (seen?: typeof seenLock, level?: 'member') => (observedGroupLock || lockTarget && seen && !seen.settling ? toggleLockNow : latestLockToggle.current)(seen, level),
+    (_seen?: typeof seenLock, _level?: 'member') => untouchedRule());
+  /** Le cadenas reprend le dernier niveau employé ; Ctrl+Maj+L, annoncé « Tout membre », garde le sien. */
+  function toggleLockNow(seen?: typeof seenLock, level?: 'member') {
     if (!lockTarget && !groupSelection) return false;
     // Le verrou a changé depuis l’appui, par une autre personne ou sans que cette page l’ait demandé : le clic ferait l’inverse de ce que le bouton annonçait.
     if (seen && seen.locked === allLocked && (sync.others.since(selectedIds, seen.revision) || !seen.settling && seen.requests === lockRequests.current)) {
@@ -17855,6 +17939,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     lockRequests.current++;
+    if (!allLocked && level) rememberLockLevel(user.id, level);
+    else if (!allLocked && chooseLockLevelNow && lastLockLevel(user.id) === 'facilitator') return chooseLockLevelNow('facilitator');
     if (lockTarget) {
       if (lockTarget.type === 'sticky' || lockTarget === singleObjectLock) void toggleObjectLock(lockTarget);
       else updateObject({ locked: !lockTarget.locked });
@@ -19104,7 +19190,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setToolPanel(null);
         }}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
-          searchMatchIds={voteFocus ?? searchMatchIds} animators={animators}
+          searchMatchIds={voteFocus ?? searchMatchIds} hideLocks={presenting || sharedCanvas} onLockedGesture={explainLockedGesture} animators={animators}
           tableCells={tableCells}
           selectAllIncludesLocked
           onIdleEscape={canvasOnlyActive ? leaveCanvasOnly : viewIsHeld && tool === 'select' ? leaveHeldView : undefined}
@@ -19750,6 +19836,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       <span role="status">{notice || `${exportProgress.label}…`}</span>
       {exportProgress.percent !== undefined && <span aria-hidden="true">{exportProgress.percent} %</span>}
       <button type="button" className="button button-secondary" onClick={cancelExport}>Annuler l’export</button>
+    </div> : lockedGesture && notice === lockedGesture.message && canUnlockBoard ? <div className="toast">
+      <span role="status">{notice}</span>
+      <button type="button" className="button button-secondary" onClick={() => { setNotice(''); unlockObjects(lockedGesture.ids); }}>Déverrouiller</button>
     </div> : (notice || linkedFormatsOmitted) && <div className="toast" role="status">{notice || 'Certaines copies liées s’affichent sans toute leur mise en forme.'}</div>}
     {dialog === 'share' && <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={initialSnapshot.memberRoleChanges === true} generalAccess={initialSnapshot.generalAccess === true} memberInvitations={initialSnapshot.memberInvitations === true}
       embed={canEmbedLive ? () => setDialog('live-embed') : undefined} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} canDesignate={boardOwner && sync.facilitation} allowVisitorLinks={allowVisitorLinks}
@@ -19965,6 +20054,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         </button>
       </div>
     </Dialog>}
+    {reactionLoss && canEdit && !accessLost && !loggingOut && <ReactionLossDialog tags={reactionLoss.note.tags?.length ?? 0} close={() => closeToBoard(() => setReactionLoss(undefined))} convert={() => {
+      const { note, destination } = reactionLoss;
+      setReactionLoss(undefined);
+      focusBoardSurface();
+      void convertSelectedObject(note.id, note.type, { destination, dropReactions: true });
+    }}/>}
     {sketchSession && <Dialog title="Croquis du post-it" icon="edit" onClose={closeStickySketch} dismissible={!stickySketchSaving}>
       <StickySketchEditor note={sketchSession.note} save={strokes => saveStickySketch(sketchSession, strokes)} close={closeStickySketch}/>
     </Dialog>}

@@ -68,9 +68,14 @@ export function formatAsShape(object, target) {
     ...(object.tags !== undefined && { tags: [] }) };
 }
 
+/** Ce qu’un post-it accepte de perdre en changeant de type ; sans cette liste, la conversion est refusée comme avant. */
+const noteReleases = ['tags', 'reactions'];
+
 export function objectConversionInput(value) {
-  const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId } = requireRecord(value);
-  if (Object.keys(value).length !== (previousId === undefined ? 6 : 7)
+  const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases } = requireRecord(value);
+  if (Object.keys(value).length !== 6 + (previousId !== undefined) + (releases !== undefined)
+    || releases !== undefined && (!Array.isArray(releases) || !releases.length || new Set(releases).size !== releases.length
+      || !releases.every(release => noteReleases.includes(release)))
     || !Number.isSafeInteger(observedRevision) || observedRevision < 0 || previousId === requestId) {
     throw invalid('La commande de conversion est invalide.');
   }
@@ -81,5 +86,5 @@ export function objectConversionInput(value) {
   if (!permitted) throw invalid('Ce changement de type est invalide.');
   const format = normalizeEditableLabelFormat(currentFormat, object.text ?? null, { lists: true, links: true });
   return { requestId: identifier(requestId), draftScope: identifier(draftScope), observedRevision, currentObject: object, currentFormat: format, target,
-    ...(previousId !== undefined && { previousId: identifier(previousId) }) };
+    ...(previousId !== undefined && { previousId: identifier(previousId) }), ...(releases !== undefined && { releases }) };
 }
