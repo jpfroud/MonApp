@@ -310,7 +310,7 @@ test('with shapes withdrawn an address stays a text, and an invitation keeps its
     await grantByApi(page, id, email, 'editor');
     await openFacilitation(page, 'Outils des participants');
     await page.getByRole('switch', { name: 'Limiter les outils', exact: true }).check();
-    await page.getByRole('checkbox', { name: 'Formes et cartes mentales', exact: true }).uncheck();
+    await page.getByRole('checkbox', { name: 'Formes et connecteurs', exact: true }).uncheck();
     await member.goto(`/?board=${id}`);
     await expect(member.locator('#connection-status')).toContainText('En direct');
     await expect(member.getByRole('button', { name: 'Formes', exact: true })).toHaveCount(0);
