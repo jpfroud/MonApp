@@ -191,6 +191,7 @@ import { createLiveBoardEmbeds, liveBoardEmbedSchema } from './live-board-embeds
 import { createVersionReplays, versionReplaySchema } from './version-replays.mjs';
 import { createVersionManagement } from './version-management.mjs';
 import { createWorkshop, workshopSchema } from './workshop.mjs';
+import { createVisitorLinkKey } from './visitor-link-key.mjs';
 import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract, workspaceAdministrationSchema,
   workspaceAdministrationSchemaIncrement } from './workspace-administration-schema.mjs';
 
@@ -5402,7 +5403,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireCovered: (boardId, saved, object, cutoff) => presentationOutline.requireRecoverable(boardId, null, saved, object, beforeRemoval(boardId, cutoff)),
   });
   const visitorLinks = createVisitorLinks(db, {
-    transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
+    transaction, linkKey: createVisitorLinkKey(dbPath), requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
     readOutlineCovers: presentationOutline.covers, readCanvasBounds: boardId => boardCanvasBounds.read(boardId).bounds,
     historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
@@ -6411,10 +6412,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
     const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId, userId);
+    const visitorRefusals = board.role === 'owner' && board.organization_id ? visitorLinks.refusals(boardId, userId) : null;
     return {
       board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }), ...(organizationColorPalette.offered(boardId) && { spaceColors: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
+      ...(visitorRefusals && { visitorRefusals: { ...visitorRefusals, ...(organizations.roleOf(board.organization_id, userId) === 'owner' && { manages: true }) } }),
       visitorNoteComments: true,
       ...(!metadataOnly && { boardTags: boardTags.read(boardId) }),
       stickyResizeBatches: true,
