@@ -220,7 +220,7 @@ Le retour n’efface rien : les tableaux et leur contenu restent. Trois précaut
 
 1. **Terminer le vote en cours et le mode privé**, dans chaque tableau.
 2. **Enregistrer une version** des tableaux importants, dans **Options du tableau › Historique**. L’ancienne image sait la rouvrir en entier, comme un nouveau tableau.
-3. **Récupérer les post-it de grille supprimés par erreur** dans les 30 dernières minutes, dans **Historique**, liste **Suppressions récupérables** : l’ancienne image ne sait pas les rendre.
+3. **Récupérer les zones en grille et leurs post-it supprimés par erreur** dans les 30 dernières minutes, dans **Historique**, liste **Suppressions récupérables** : l’ancienne image les propose encore, mais ne sait pas les rendre.
 
 Ensuite :
 

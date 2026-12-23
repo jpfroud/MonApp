@@ -119,6 +119,11 @@ test('small objects become plain blocks, invisible ones leave, and what holds th
   assert.doesNotMatch(JSON.stringify(preview), /Illisible|secret|Confidentiel|trop petite/u);
 });
 
+test('a zone title saved on several lines keeps one line in the preview', () => {
+  const [preview] = boardPreviewObjects([object('frame', 'zone', { x: 0, y: 0, w: 400, h: 200, fontSize: 24, text: '\nPhase 1\nDécouvrir' })]);
+  assert.equal(preview.text, 'Phase 1 Découvrir');
+});
+
 test('a loop and a pen dot shrink like the rest of the board', () => {
   const scene = size => boardPreviewObjects([...corners(size, size / 2), object('rect', 'step', { x: 500, y: 500, w: 200, h: 100 }),
     object('connector', 'loop', { fromId: 'step', toId: 'step' }), object('pen', 'dot', { x: 900, y: 500, w: 0, h: 0, points: [{ x: 0, y: 0 }], strokeWidth: 4 })]);

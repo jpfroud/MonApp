@@ -2108,6 +2108,17 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       && Object.keys(patch).every(field => field === 'frameParentId' || field === 'x' || field === 'y' || field === 'w' || field === 'h' || field === 'fontSize');
   }
 
+  // Recréé sous le même identifiant avec le même texte, un objet reprend son style tant que le serveur le garde ; sinon, `null`.
+  function returningTextFormat(boardId, { kind, object }) {
+    if (kind !== 'create' || !boardRichText.awaitsReturn(boardId, object.id)) return undefined;
+    const cutoff = deletedObjects.now();
+    const deletion = deletedObjects.latestRevision(boardId, object.id, cutoff);
+    const saved = deletion === undefined ? undefined : deletedObjects.find(boardId, deletion, cutoff);
+    if (!saved) return null;
+    const { type, text } = JSON.parse(saved.payload);
+    return type === object.type && text === object.text ? boardRichText.readDeleted(boardId, deletion, cutoff) : null;
+  }
+
   function writeOperation(boardId, userId, operation, payload, revision, time, options) {
     const beyondLimits = workshopTools.requireOperation(boardId, userId, operation, options);
     try {
@@ -2128,7 +2139,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           permit = true;
         }
       }
-      const changes = permit ? boardRichText.withPermit(boardId, operation.objectId, write) : write();
+      const textFormat = returningTextFormat(boardId, operation);
+      const changes = textFormat !== undefined ? boardRichText.withPermit(boardId, operation.object.id, () => {
+        const written = write();
+        boardRichText.write(boardId, operation.object.id, revision, textFormat);
+        return textFormat ? { ...written, textFormat } : written;
+      }) : permit ? boardRichText.withPermit(boardId, operation.objectId, write) : write();
       const record = () => statement.insertOperation.run(boardId, revision, userId, operation.id, payload, time);
       if (beyondLimits) workshopTools.withoutGuard(boardId, record);
       else record();
@@ -5175,7 +5191,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     statement.updateRevision.run(changes?.settled?.at(-1)?.revision ?? revision, time, boardId);
     return { duplicate: false, revision, ...(changes?.settled?.length && { settled: changes.settled }), ...(tags && { boardTags: tags }), ...(changes?.tableFields && { tableFields: changes.tableFields }),
-      ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
+      ...(changes?.textFormat && { textFormat: changes.textFormat }), ...(changes?.notificationRecipients && { notificationRecipients: changes.notificationRecipients }) };
   }
 
   function applyCurrentSessionOperation(boardId, userId, operation, scope, sessionHash, principal) {
@@ -5434,7 +5450,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || (expectedCreatedRevision !== undefined && current.created_revision !== expectedCreatedRevision)) throw objectReplaced();
       if (boardSyncedCopies.isLinked(board.id, objectId, current.created_revision)) throw syncedCopyReadOnly();
       const raw = JSON.parse(current.payload);
-      const object = boardObjectInput(gridIds ? withoutGridArea(raw) : raw);
+      const wholeArea = expected.requireRecovery && !localRemoval && raw.gridArea !== undefined;
+      const object = boardObjectInput(gridIds || wholeArea ? withoutGridArea(raw) : raw);
       if (gridIds && raw.gridArea !== undefined) object.gridArea = raw.gridArea;
       if (object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
       if ((gridCut || localRemoval) && object.type === 'video' && object.attachmentId) {
@@ -5453,7 +5470,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const format = formats.get(objectId) ?? null;
       const seen = expected.objects[index];
       // Une grille a pu se ranger depuis : la place d’un post-it lui revient, son contenu seul est celui que l’auteur voyait.
-      const placed = !gridIds && managedByGrid(board.id, object) ? { ...seen, x: object.x, y: object.y } : seen;
+      const placed = wholeArea ? { ...seen, w: object.w, h: object.h }
+        : !gridIds && managedByGrid(board.id, object) ? { ...seen, x: object.x, y: object.y } : seen;
       if (signature(object) !== signature(placed) || signature(currentFormat) !== signature(format)) throw richTextChanged();
       if (workshopBatch) {
         requireWorkshopCopyBackground(board.id, object, current.created_revision);
@@ -5579,9 +5597,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (deletionBatch !== proof.id) throw objectReplaced();
       }
       const savedFormat = boardRichText.readDeleted(boardId, revision, cutoff);
-      const { x, y } = object;
-      const removed = boardObjectInput({ ...JSON.parse(saved.payload), ...(gridPlace && { x, y }) });
-      if (signature(removed) !== signature(object)
+      const { x, y, w, h } = object;
+      const removed = boardObjectInput({ ...withoutGridArea(JSON.parse(saved.payload)), ...(gridPlace && { x, y }), ...(object.gridArea && { w, h }) });
+      if (signature(removed) !== signature(withoutGridArea(object))
         || signature(savedFormat) !== signature(formats.get(object.id) ?? null)) throw richTextChanged();
     });
     return cutFrames?.size ? { cutFrames, cutoff } : undefined;
@@ -5720,6 +5738,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (Math.abs(x - dx) > 1e-6 || Math.abs(y - dy) > 1e-6) throw gridAreaManaged();
         permitted.add(id);
       }
+      // Même borne que pour un déplacement direct ; une grille qui la dépasse déjà peut revenir.
+      if (dx > 0) coordinate(grid.x + dx + grid.w);
+      if (dy > 0) coordinate(grid.y + dy + grid.h);
     }
     return permitted;
   }
@@ -5879,7 +5900,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const validatedStickyStyle = stickyStyleFormat && checkStickyStyleBatch(board, operations, stickyStyleFormat);
       const time = revisionTime();
       let fieldChanges;
-      const cellFormats = [];
+      const [cellFormats, returnedFormats] = [[], []];
       let notificationRecipients;
       const restoredFrameParents = richCopy?.deletions || areaBatch ? new Set() : undefined;
       const cutExpiry = cutScopeHash ? Date.parse(time) + deletedObjectRecoveryWindowMs : undefined;
@@ -5897,7 +5918,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           usedTools,
           ...(target && { richTextEdit: true, noteFormatChanged: target.formatChanged }),
           requireUnlocked: true, validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
-          restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds?.has(operation.objectId),
+          // Une copie annulée revient par son reçu : elle ne chasse pas ce que d’autres peuvent encore récupérer.
+          restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds || Boolean(cutScopeHash) && !gridIds.has(operation.objectId),
           verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers, coverGuard,
           verifiedTableCopyRemoval: tables.has(operation.objectId), ...(richCopy?.deletions && { restoresCells: true }),
         });
@@ -5908,6 +5930,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           return written;
         }) : tables.has(objectId) ? writeCopiedTable(boardId, operation, tables.get(objectId), revision, Boolean(richCopy.deletions), write) : write();
         if (changes?.tableTextFormat) cellFormats.push({ objectId, format: changes.tableTextFormat });
+        if (changes?.textFormat) returnedFormats.push({ objectId, format: changes.textFormat });
         if (operation.object?.type === 'frame') {
           restoredFrameParents?.add(operation.object.id);
           const cutRevision = cutRecovery?.cutFrames.get(operation.object.id);
@@ -5941,7 +5964,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       db.exec('RELEASE arrangement');
       return { duplicate: false, revisions, ...(tags && { boardTags: tags }), ...(settled.length && { settled }),
         ...(reactionCompensation && { reactionCompensation: compensationReceipt }), ...(fieldChanges && { tableFields: fieldChanges }),
-        ...(cellFormats.length && { tableTextFormats: cellFormats }),
+        ...(cellFormats.length && { tableTextFormats: cellFormats }), ...(returnedFormats.length && { textFormats: returnedFormats }),
         ...(notificationRecipients && { notificationRecipients }) };
     } catch (error) {
       const failure = richCopy && error?.code === 'ERR_SQLITE_ERROR' && error.message === richTextPermitRequired
@@ -6025,7 +6048,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
     privateRound: boardId => privateWorkshop.isActive(boardId), coverGuard: presentationOutline.coverGuard,
     requireTool: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'library'),
-    withGridPermits: (boardId, ids, write) => gridAreas.withPermits(boardId, ids, write),
+    withGridPermits(boardId, ids, write) {
+      if (ids.some(id => gridAreas.heldByUndo(boardId, id))) throw gridAreaManaged();
+      return gridAreas.withPermits(boardId, ids, write);
+    },
     requireBoard: (boardId, userId, principal) => requireBoardWithSso(boardId, userId, canEdit, principal),
     requireWriteBoard(boardId, userId, scope, principal) {
       requireCurrentSession(userId, principal.sessionHash, Date.now());
@@ -8254,12 +8280,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new RequestError(409, 'grid_area_managed', 'Rétablissez le post-it depuis l’historique de la zone en grille.');
         }
         const recovered = detachUnavailablePrototypeBranch(JSON.parse(saved.payload), id => prototypeTarget(boardId, id));
-        const object = stripCardAssignee(boardObjectInput(recovered));
+        const object = stripCardAssignee(boardObjectInput(withoutGridArea(recovered)));
+        // Une grille revient en grille ; le rangement retire de son ordre les post-it qu’elle n’a plus.
+        if (recovered.gridArea) object.gridArea = recovered.gridArea;
         if (object.id !== saved.object_id) throw new Error('Deleted object preimage has an inconsistent id');
         if (object.frameParentId) {
           const parent = statement.objectById.get(boardId, object.frameParentId);
           const { gridArea, w } = parent ? JSON.parse(parent.payload) : {};
-          const remains = parent && !parent.deleted && parent.created_revision < deletionRevision;
+          // Même identifiant : une zone revenue après ce retrait reprend son contenu, en grille ou là où elle l’entoure encore.
+          const remains = parent && !parent.deleted && (parent.created_revision < deletionRevision || gridArea
+            || areaHolds(boardId, object.frameParentId, object));
           let returns = remains && !(gridArea && (object.type !== 'sticky' || gridArea.noteIds.length >= gridAreaLimit));
           if (returns) {
             try { frameHierarchy.assign(boardId, object, object.frameParentId); }
