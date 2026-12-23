@@ -166,7 +166,9 @@ test('signing out on purpose never says the session was lost, even when the live
   await expect(page.getByText('Votre session est terminée.', { exact: false })).toHaveCount(0);
 });
 
-test('losing the network while the session renews waits for it instead of signing out', async ({ page }) => {
+for (const revoked of [false, true]) test(revoked
+  ? 'a session revoked while the network was away during its renewal is refused on return'
+  : 'losing the network while the session renews waits for it instead of signing out', async ({ page }) => {
   await registerByApi(page, 'Camille Martin');
   const board = await createBoardByApi(page, 'Session renouvelée');
   let current;
@@ -192,6 +194,10 @@ test('losing the network while the session renews waits for it instead of signin
   await expect.poll(() => failed, { timeout: 20_000 }).toBeGreaterThan(6);
   await expect(button(page, 'Se connecter')).toHaveCount(0);
   held = false;
+  if (revoked) await page.context().clearCookies();
   await page.context().setOffline(false);
-  await expect(live(page)).toBeAttached({ timeout: 15_000 });
+  if (revoked) {
+    await expect(button(page, 'Se connecter')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Votre session est terminée.', { exact: false })).toBeVisible();
+  } else await expect(live(page)).toBeAttached({ timeout: 15_000 });
 });

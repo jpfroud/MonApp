@@ -6562,20 +6562,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         void recover();
       }
 
-      function resumeRenewedSession() {
-        // Sans réseau, aucun essai ne compte : la session est peut-être toujours valable.
-        const offline = !navigator.onLine;
-        if (offline) renewalAttempt = 0;
-        const attempt = offline ? -1 : renewalAttempt++;
+      function resumeRenewedSession(wait?: number) {
+        const attempt = renewalAttempt++;
         const finalCheck = attempt === renewalDelays.length - 1;
         retryTimer = window.setTimeout(async () => {
           if (!alive || socket.current !== connection) return;
           const controller = new AbortController();
           renewalRequest = controller;
           let accountId: string | undefined;
+          let answered = false;
           try {
             const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(1200)]);
             const response = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store', signal });
+            answered = true;
             if (response.ok) {
               const { user: current } = await response.json() as { user: User | null };
               accountId = typeof current?.id === 'string' ? current.id : undefined;
@@ -6583,13 +6582,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           } catch { /* The renewed cookie or the connection may still be in transit. */ }
           finally { if (renewalRequest === controller) renewalRequest = undefined; }
           if (!alive || socket.current !== connection || controller.signal.aborted) return;
-          if (accountId === user.id && !finalCheck) {
+          if (!answered && !navigator.onLine) {
+            // Sans réseau, un essai resté sans réponse ne compte pas : la session est peut-être toujours valable.
+            renewalAttempt = 0;
+            resumeRenewedSession(1000);
+          } else if (accountId === user.id && !finalCheck) {
             connect(true);
-          } else if (accountId || finalCheck && navigator.onLine) {
+          } else if (accountId || finalCheck) {
             loseAccess(false);
             if (accountId !== user.id) onSessionEnded();
           } else resumeRenewedSession();
-        }, offline ? 1000 : renewalDelays[attempt]);
+        }, wait ?? renewalDelays[attempt]);
       }
 
       async function leave(event: CloseEvent) {

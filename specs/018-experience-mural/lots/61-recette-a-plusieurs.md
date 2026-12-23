@@ -19,12 +19,13 @@
 | Une personne qui vient d’accepter l’invitation manquait dans **Membres**, et le journal montrait son identifiant technique | La liste se relit en revenant à **Membres** ou au **Journal d’audit** | `administration` |
 | Deux personnes présentes pouvaient porter la même couleur (44 % des ateliers à trois) | Couleur choisie hors de celles déjà présentes, douze teintes | `presence-colors.test` |
 | Session finie ailleurs : page de connexion sans un mot | « Votre session est terminée. Reconnectez-vous pour continuer. » | `together-accidents` |
+| Réseau coupé pendant le renouvellement d’une session : la page déconnectait à tort | Elle attend le réseau ; une session vraiment retirée reste refusée au retour | `together-accidents` |
 | Visiteur : texte tapé avant une coupure, à recopier à la main | **Remettre dans l’objet**, proposé seulement si personne n’a changé cet objet | `together-accidents` |
 | « Vote terminé » couvrait le titre de l’étape chez qui suit une présentation | Le bandeau attend la fin de la présentation | `together-accidents` |
 | Une invitation employée restait « en attente » dans **Partager** ouvert | La liste se relit quand une personne entre | `together-accidents` |
 | L’espace choisi portait deux coches dans son menu | Une seule | Regardé à l’écran |
 
-**Joué et regardé.** Parties 3, 4, 6 et 7 à trois navigateurs ; atelier entier, puis rejoué avec 250 ms sans l’export ; accidents du point 3 ; accueil, compte, espace et administration sous connexion d’entreprise imitée ; administration générale installée sur une base d’essai ; 390 et 820 px au doigt : rejoindre, écrire, commenter, voter, suivre une présentation, la mener depuis le téléphone.
+**Joué et regardé.** Parties 3, 4, 6 et 7 à trois navigateurs ; atelier entier, puis rejoué avec 250 ms, sans l’export ; accidents du point 3 ; accueil, compte, espace et administration sous connexion d’entreprise imitée ; administration générale installée sur une base d’essai ; 390 et 820 px au doigt : rejoindre, écrire, commenter, voter, suivre une présentation, la mener depuis le téléphone.
 
 **Limites**
 
