@@ -1,3 +1,4 @@
+import { Building2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { OwnershipOffer } from '../admin/Administrators';
 import { accountRequest } from '../admin/shared';
@@ -30,7 +31,8 @@ function useNumbers(ids: string, accountId: string) {
 }
 
 /** Tous ses espaces de travail : ce que l’on y est, et de quoi y entrer, les administrer ou les quitter. */
-export default function SpacesView({ organizations, suspended, accountId, open, manage, leave, changed, verifyIdentity }: {
+export default function SpacesView({ organizations, suspended, accountId, open, create, manage, leave, changed, verifyIdentity }: {
+  create: (trigger: HTMLButtonElement) => void;
   organizations: readonly Organization[]; suspended: readonly SuspendedSpace[]; accountId: string; open: (organization: Organization) => void; manage: (organization: Organization) => void;
   leave: (organization: Organization, trigger: HTMLButtonElement) => void; changed: () => void; verifyIdentity?: (trigger: HTMLButtonElement) => void;
 }) {
@@ -38,6 +40,9 @@ export default function SpacesView({ organizations, suspended, accountId, open, 
   const proof = [...readings.values()].some(reading => 'proof' in reading && reading.proof);
   return <>
     {proof && verifyIdentity && <button type="button" className="button button-secondary spaces-verify" onClick={event => verifyIdentity(event.currentTarget)}>Vérifier mon identité</button>}
+    {!organizations.length && !suspended.length && <div className="library-empty"><span className="empty-icon" aria-hidden="true"><Building2 size={30}/></span><h2>Aucun espace pour l’instant</h2>
+      <p>Un espace de travail réunit une équipe, ses salons et ses tableaux.</p>
+      <button type="button" className="button button-primary" onClick={event => create(event.currentTarget)}>Créer un espace</button></div>}
     {organizations.length > 0 && <ul className="spaces-list" aria-label="Mes espaces">{organizations.map(organization => {
       const { id, name, role } = organization;
       const reading = readings.get(id);

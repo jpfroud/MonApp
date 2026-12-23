@@ -41,6 +41,6 @@ export async function openPlan(page, id) {
     await page.getByRole('menuitem', { name: 'Plan de présentation', exact: true }).click();
   } else await page.getByRole('button', { name: 'Plan de présentation', exact: true }).click();
   const plan = presentationOutlinePanel(page);
-  await expect(plan.getByRole('list', { name: 'Repères du plan de présentation' })).toBeVisible();
+  await expect(plan.getByRole('list', { name: 'Étapes du plan de présentation' })).toBeVisible();
   return plan;
 }

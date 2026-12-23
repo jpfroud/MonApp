@@ -4,7 +4,7 @@ import { chooseOutlineAction, grantByApi, openOutlineActions, outlineActionsTrig
 import { connectBoard } from '../product/support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
-const list = plan => plan.getByRole('list', { name: 'Repères du plan de présentation' });
+const list = plan => plan.getByRole('list', { name: 'Étapes du plan de présentation' });
 const instruction = 'Recueillir les avis avant de décider.';
 const title = 'Décision collective';
 
@@ -205,7 +205,7 @@ test('une réorganisation du plan plat puis le retrait et le réépinglage du pa
   await expand(plan, 'Idées');
   await addInstruction(plan);
   await chooseOutlineAction(plan, 'Vote', 'Renommer', 'keyboard');
-  const input = plan.getByRole('textbox', { name: 'Titre du repère' });
+  const input = plan.getByRole('textbox', { name: 'Titre de l’étape' });
   await input.fill(title);
   await input.press('Enter');
   await order(plan, 'Atelier', 'Idées', title, 'Bilan', 'Note intégrée', 'Suite');

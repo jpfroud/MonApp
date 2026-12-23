@@ -58,6 +58,7 @@ import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-al
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
 import { createAccountProfile } from './account-profile.mjs';
 import { createBoardInvitees } from './board-invitees.mjs';
+import { createBoardPeople } from './board-people.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
 import { createVoting } from './voting.mjs';
 import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema }
@@ -6991,6 +6992,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       requireBoard: requireBoardWithSso, boardScope: boardId => organizations.boardScope(boardId),
       canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), accountActive, access, members, updateMembership, transaction,
     }),
+    boardPeople: createBoardPeople(db, {
+      requireBoard: requireBoardWithSso, members, isGuest: (boardId, memberId) => organizations.isBoardGuest(boardId, memberId),
+      accountActive: memberId => Boolean(accountActive(memberId)), transaction,
+    }),
     boardSharing: createBoardSharing(db, {
       requireBoard: requireBoardWithSso, members, canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), updateMembership, transaction, recordEvent: recordBoardEvent,
       restrictGeneralAccess: generalAccess.restrict,
@@ -7249,8 +7254,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return favorite;
       });
     },
-    createBoard: (userId, name, spaceId, principal) => transaction(() => {
-      const placement = authorizeBoardPlacement(spaceId, userId, principal);
+    /** Dans un salon, dans un espace sans salon (`organizationId`), ou personnel. Hors d’un salon, seule la personne qui crée y a accès. */
+    createBoard: (userId, name, spaceId, principal, organizationId) => transaction(() => {
+      if (spaceId && organizationId) throw invalid('Choisissez un salon ou un espace de travail.');
+      const placement = organizationId ? organizations.boardPlacementWithoutSpace(organizationId, userId, principal) : authorizeBoardPlacement(spaceId, userId, principal);
       const board = createBoardRows(userId, name, { placement });
       if (placement) recordBoardEvent(board.id, 'board.created', userId, { role: 'owner' });
       return boardSummary(board);
@@ -8109,6 +8116,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new RequestError(404, 'board_member_not_found', 'Membre du tableau introuvable.');
         }
         organizations.refuseGuestTransfer(boardId, targetId);
+        organizations.requireLooseTransfer(boardId, targetId);
         if (frameStages.hasPreparedBoard(boardId)) {
           throw new RequestError(409, 'frame_stage_transfer_blocked', 'Révélez ou effacez les préparations privées avant de transmettre ce tableau.');
         }

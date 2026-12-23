@@ -2,14 +2,15 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { errorText } from '../error-text';
 import type { ApiRequest, User } from '../model';
 import { Avatar, Dialog } from '../ui';
+import { accountHref } from './account-place';
 import './account.css';
 
 interface Profile { name: string; email: string; canRename: boolean; canChangePassword: boolean }
 
-/** Le compte de la personne : son nom, visible de tous ses collègues, et son mot de passe. */
-export default function AccountProfile({ user, request, restoreFocus, onUser, close }: {
-  user: User; request: ApiRequest; restoreFocus?: HTMLElement | null; onUser: (user: User) => void; close: () => void;
-}) {
+type ProfileProps = { user: User; request: ApiRequest; onUser: (user: User) => void };
+
+/** Le compte de la personne : son nom, visible de tous ses collègues, son adresse et son mot de passe. */
+export function ProfileSettings({ user, request, onUser }: ProfileProps) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [name, setName] = useState(user.name);
   const [busy, setBusy] = useState<'name' | 'password' | null>(null);
@@ -57,7 +58,7 @@ export default function AccountProfile({ user, request, restoreFocus, onUser, cl
   }
 
   const alert = (about: string) => error?.about === about && <p className="form-error" role="alert">{error.text}</p>;
-  return <Dialog title="Mon profil" icon="settings" restoreFocus={restoreFocus} onClose={close}><div className="account-profile">
+  return <div className="account-profile">
     <div className="account-profile-card"><Avatar name={user.name} decorative/><div><strong>{user.name}</strong><span>{user.email}</span></div></div>
     {alert('load')}
     {!profile && !error && <p className="muted" role="status">Chargement du profil…</p>}
@@ -79,5 +80,13 @@ export default function AccountProfile({ user, request, restoreFocus, onUser, cl
       <button className="button button-secondary" disabled={busy !== null}>{busy === 'password' ? 'Vérification…' : 'Changer le mot de passe'}</button>
     </form> : profile?.canRename && <p className="field-hint">Ce compte se connecte par votre organisation : il n’a pas de mot de passe Canevif.</p>}
     <p className={status ? 'field-hint' : 'sr-only'} role="status">{status}</p>
-  </div></Dialog>;
+  </div>;
+}
+
+/** Le profil sans quitter le tableau ouvert ; les autres réglages ont leur page, dans un autre onglet. */
+export default function AccountProfile({ restoreFocus, close, ...profile }: ProfileProps & { restoreFocus?: HTMLElement | null; close: () => void }) {
+  return <Dialog title="Mon profil" icon="settings" restoreFocus={restoreFocus} onClose={close}>
+    <ProfileSettings {...profile}/>
+    <p className="account-more"><a href={`/${accountHref()}`} target="_blank" rel="noopener">Tous les réglages du compte</a></p>
+  </Dialog>;
 }

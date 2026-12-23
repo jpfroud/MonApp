@@ -137,3 +137,15 @@ test('deactivating, asking to come back and reactivating each need a fresh ident
   suspensions.reactivate(f.open.id, owner, f.member.id, token);
   assert.equal(store.organizations.roleOf(f.open.id, f.member.id), 'member');
 });
+
+test('a board is not born in a workspace without the identity proof it requires', async t => {
+  const f = await installation(t);
+  const store = f.restart();
+  const proved = f.verified(f.member);
+  const unproved = { ...proved, sessionHash: 'f'.repeat(64) };
+  const count = () => f.db.prepare('SELECT count(*) AS n FROM boards').get().n, before = count();
+  assert.throws(() => store.createBoard(f.member.id, 'Sans preuve', undefined, unproved, f.open.id), { code: 'organization_sso_required' });
+  assert.throws(() => store.createBoard(f.member.id, 'Sans personne', undefined, undefined, f.open.id), { code: 'organization_sso_required' });
+  assert.equal(count(), before);
+  assert.equal(store.createBoard(f.member.id, 'Avec preuve', undefined, proved, f.open.id).organizationId, f.open.id);
+});

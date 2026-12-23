@@ -65,7 +65,7 @@ export function useOutlineMove(steps: Step[], tiles: boolean, scope: string | un
       if (!gesture.pointer && document.activeElement === gesture.handle) {
         gesture.handle.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       }
-      setMessage(commit && position === source ? 'Le repère reste à sa place.' : 'Déplacement annulé.');
+      setMessage(commit && position === source ? 'L’étape reste à sa place.' : 'Déplacement annulé.');
       return;
     }
     setMessage('');
