@@ -13,7 +13,7 @@ Cette préversion sert à essayer la nouvelle interface, proche de celle de Mura
 
 **Les autres voient maintenant votre texte pendant que vous l’écrivez**, avec un contour et votre nom. Rien ne se voit pendant un mode privé, ni dans une étape masquée du plan. Pour écrire sans être vu : **Options du tableau › Affichage**, décocher **Partager mon curseur**.
 
-**Le mode privé couvre plus de choses.** Textes, formes, lignes et dessins y sont privés, comme les post-it, jusqu’à 200 objets par personne. Une fenêtre l’explique à chacun : il faut appuyer sur **J’ai compris** avant de continuer. Images, tableaux, cartes, zones et gomme attendent la fin.
+**Le mode privé couvre plus de choses.** Textes, formes, lignes et dessins y sont privés, comme les post-it, jusqu’à 200 objets par personne. Une fenêtre l’explique à chacun : il faut appuyer sur **J’ai compris** avant de continuer. Tableaux, cartes, zones, documents et gomme attendent la fin. Une image collée pendant la manche attend aussi : à la fin, un bandeau propose **Poser mes images** ou **Abandonner**. Elle se perd si l’on ferme l’onglet avant.
 
 **Un vote s’annonce par une fenêtre chez chacun.** **Commencer à voter** y fait entrer ; **Plus tard** laisse travailler. La barre dit combien de personnes votent encore, sans les nommer.
 
@@ -161,7 +161,7 @@ Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre 
 5. **Tableaux de cellules.** En créer un, tirer une ligne pour changer une largeur, ajouter une colonne avec **+**, mettre une cellule en gras avec un fond, y coller une plage venue d’un tableur. Au clic droit dans une cellule, figer la première ligne, puis masquer une ligne et la rendre.
 6. **Zones et grilles.** Choisir des post-it, clic droit, **Ajouter à › Zone**. La passer en grille, y poser un texte, supprimer un post-it, annuler. Supprimer la zone : choisir de garder ou non son contenu. Dans **Tableaux et zones**, poser un **Planificateur** et glisser un post-it d’une colonne à l’autre : son étiquette suit.
 7. **Visiteur.** Sur un tableau personnel, hors d’un salon, lancer un vote (**Animer › Vote**). Dans **Partager**, choisir **Peut modifier** pour **Toute autre personne avec le lien**. Ouvrir le lien dans la fenêtre privée, choisir un nom et un animal, écrire, voter, réagir avec le bouton du bas. Terminer le vote. Refaire avec **Peut voir**.
-8. **Partage.** Inviter un collègue par son nom. Canevif n’envoie pas de courriel : il faut lui transmettre le lien. Sur le tableau du salon, essayer **Accès général** : **Restreint**, puis **Membres de** votre espace de travail. Un lien pour visiteur y demande d’abord un réglage de l’administration de l’espace et la connexion d’entreprise.
+8. **Partage.** La fenêtre **Partager** est plus courte : inviter, qui a accès, accès par le lien, **Copier le lien**. Inviter un collègue par son nom. Canevif n’envoie pas de courriel : il faut lui transmettre le lien. Sur le tableau du salon, essayer **Accès par le lien** : **Restreint**, puis **Membres de** votre espace de travail. Un lien pour visiteur y demande d’abord un réglage de l’administration de l’espace et la connexion d’entreprise.
 9. **À deux.** Écrire chacun dans un post-it : le texte de l’autre paraît pendant qu’il tape. Écrire en même temps dans le même : les deux textes sont réunis, et un message le dit. Cliquer sur l’avatar de l’autre pour suivre sa vue.
 10. **Commenter.** Sans rien de choisi, outil **Commentaire** (`C`) : en poser un sur un objet, un autre dans le vide, puis répondre.
 11. **Plan et présentation.** Ajouter des étapes au plan, en masquer une, la révéler, puis **Présenter**.
@@ -193,6 +193,7 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 - **Fenêtre des actions** : elle comprend « ajouter 10 post-it », « ranger en ligne » ou « minuteur 5 minutes ».
 - **Recherche** de formes en français, et recherche plus rapide dans les grandes installations.
 - **Administration** : retirer un membre en choisissant qui reçoit ses tableaux, annuler les invitations en attente, **Voir mes espaces**.
+- **Partager** : une petite fenêtre. **Copier le lien** donne un seul lien : une personne qui a accès entre avec son compte, une autre en visiteur si vous l’avez permis. Liste des personnes et **Réglages avancés** s’ouvrent à part.
 - **Venir de Mural** : un outil à part lit vos tableaux Mural, puis Canevif les importe, pour vous ou pour un espace entier. **Il n’a jamais été essayé contre le vrai Mural.** Les dessins à main levée et les grilles ne sont pas repris. Lire d’abord les conditions de Mural, puis commencer par deux ou trois tableaux sans enjeu. Marche à suivre : [guide](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/migration-mural.md).
 
 **Déjà dans `e45dd7c`, nouveau si vous venez de `21e63d8`**
@@ -242,7 +243,7 @@ Il n’est pas utile de les signaler. Ceux qui portent une étoile ont été rej
 - **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
 - **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
 
-**Corrigé depuis `e45dd7c`** : les textes qui disparaissaient en dézoomant, `Ctrl+Z` qui ne retirait pas les pages d’un PDF, le verrou posé au même instant par deux personnes, le tableau « Hors ligne » après beaucoup d’images lourdes, le clavier absent du premier champ des fenêtres, et le texte fini hors ligne qui se perdait quand le droit avait changé.
+**Corrigé depuis `e45dd7c`** : une image envoyée pendant un mode privé par une page en retard, ou modifiée exprès, qui se montrait à tous (`21e63d8` est touchée aussi), les textes qui disparaissaient en dézoomant, `Ctrl+Z` qui ne retirait pas les pages d’un PDF, le verrou posé au même instant par deux personnes, le tableau « Hors ligne » après beaucoup d’images lourdes, le clavier absent du premier champ des fenêtres, et le texte fini hors ligne qui se perdait quand le droit avait changé.
 
 ## Pendant la mise à jour
 
@@ -254,16 +255,17 @@ Il n’y a rien à réparer : recharger la page une fois la mise à jour finie. 
 
 Revenir n’efface rien par soi-même. Certains gestes faits ensuite sous l’ancienne version perdent un réglage. À faire avant, dans chaque tableau concerné :
 
-1. **Terminer le vote en cours et le mode privé.** Sinon, l’ancienne version montre les textes, formes et dessins privés comme des post-it, et les publie ainsi pour de bon si la manche s’y termine.
-2. **Enregistrer une version** des tableaux importants, dans **Options du tableau › Historique des versions**.
-3. **Récupérer ce qui a été supprimé par erreur** dans les 30 dernières minutes, dans **Options du tableau › Journal d’activité**, liste **Suppressions récupérables** : l’ancienne version ne sait pas toujours le rendre.
+1. **Ne plus lancer de mode privé sensible après le retour.** Dans `e45dd7c` et `21e63d8`, une image envoyée pendant la manche par une page en retard, ou modifiée exprès, se montre à tous. C’est corrigé dans cette version seulement. `856a63a` n’a pas été essayée : faire comme si elle était touchée.
+2. **Terminer le vote en cours et le mode privé.** Sinon, l’ancienne version montre les textes, formes et dessins privés comme des post-it, et les publie ainsi pour de bon si la manche s’y termine.
+3. **Enregistrer une version** des tableaux importants, dans **Options du tableau › Historique des versions**.
+4. **Récupérer ce qui a été supprimé par erreur** dans les 30 dernières minutes, dans **Options du tableau › Journal d’activité**, liste **Suppressions récupérables** : l’ancienne version ne sait pas toujours le rendre.
 
 Pour revenir à `21e63d8` ou à `856a63a`, faire aussi ceci :
 
-4. **Étapes masquées du plan : l’ancienne version en montre le contenu à tout le monde**, même à un visiteur en lecture seule. Le plus simple est de couper tous les liens visiteurs pendant le retour, comme indiqué plus bas. Les membres du tableau, eux, verront ce contenu.
-5. **Accès général « Membres de » : le remettre sur « Restreint »** s’il doit rester fermé. L’ancienne version n’ouvre plus par ce lien, mais il se rouvre tout seul quand la nouvelle revient.
-6. **Grilles qui contiennent autre chose que des post-it : sortir ces objets de la grille**, surtout pour revenir à `856a63a`.
-7. **Annuler les invitations en attente** dont vous ne voulez plus, dans **Partager** : `856a63a` ne sait pas le faire.
+5. **Étapes masquées du plan : l’ancienne version en montre le contenu à tout le monde**, même à un visiteur en lecture seule. Le plus simple est de couper tous les liens visiteurs pendant le retour, comme indiqué plus bas. Les membres du tableau, eux, verront ce contenu.
+6. **Accès par le lien, « Membres de » : le remettre sur « Restreint »** s’il doit rester fermé. L’ancienne version n’ouvre plus par ce lien, mais il se rouvre tout seul quand la nouvelle revient.
+7. **Grilles qui contiennent autre chose que des post-it : sortir ces objets de la grille**, surtout pour revenir à `856a63a`.
+8. **Annuler les invitations en attente** dont vous ne voulez plus, dans **Partager** : `856a63a` ne sait pas le faire.
 
 Ensuite :
 
@@ -313,7 +315,7 @@ L’effet du changement de fond a été vérifié avec le code de `21e63d8`, pas
 | Lien en carte | Affiché, sans bouton **Ouvrir** | Le bouton revient |
 | Étape masquée | **Visible de tous** | Masquée, si le plan n’a pas changé |
 | Commentaire posé dans le vide | Gardé | Gardé, à sa place |
-| Accès général « Membres de » | Le lien ne fait plus entrer personne ; ceux qui sont déjà entrés restent | Le lien refait entrer |
+| Accès par le lien, « Membres de » | Le lien ne fait plus entrer personne ; ceux qui sont déjà entrés restent | Le lien refait entrer |
 | Visiteur en lecture seule | Il lit toujours, étapes masquées comprises, sauf si les liens sont coupés | Il lit, sans les étapes masquées |
 | Canevas borné | Le cadre peut paraître à un autre endroit (lu dans le code, non essayé) | Il reprend sa place, si ses dimensions n’ont pas changé |
 
@@ -339,7 +341,7 @@ Ces points sont prévus ou attendent une décision. Il n’est pas utile de les 
 - **Visiteur** : pas de recherche, pas d’import ni de lecture de fichier autre qu’une image, pas de réaction sur un post-it, pas de **Plus d’outils**.
 - **Liens en carte** : ni image ni titre lus sur le site, pas de vidéo jouée sur place.
 - **Frappe** : le texte d’un collègue paraît sans sa mise en forme ; elle arrive quand il a fini.
-- **Mode privé** : ni image ni tableau pendant la manche.
+- **Mode privé** : pas de tableau pendant la manche ; les images attendent la fin.
 - **Documents** : pas d’aperçu pour Word, Excel et PowerPoint.
 - **Invitations** : aucun courriel n’est envoyé.
 - **Versions** : vingt au plus sous un nom. Canevif en garde aussi tout seul, 90 par tableau et 90 jours au plus : un contenu supprimé peut donc y rester.
