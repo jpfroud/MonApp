@@ -5238,7 +5238,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (error instanceof RequestError && error.code === 'organization_not_found') {
           throw new ScimError(404, undefined, 'Organisation d’annuaire introuvable.');
         }
-        if (error instanceof RequestError && error.code === 'organization_limit') throw new ScimError(409, undefined, error.message);
+        if (error instanceof RequestError && error.code === 'organization_limit') return;
         throw error;
       }
     },

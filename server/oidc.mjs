@@ -292,7 +292,7 @@ export function createOidc(config, auth, store) {
     },
     async start(request, response, mode, password, challenge) {
       if (!ownOrigin(request)) throw new RequestError(403, 'invalid_origin', 'Origine de requête refusée.');
-      auth.throttleOidc(request);
+      auth.throttleOidc(request, { local: mode === 'link' || mode === 'assure' });
       let session = null;
       let subject = null;
       if (mode === 'link') {

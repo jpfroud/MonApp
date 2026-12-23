@@ -50,15 +50,18 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
     JOIN users u ON u.id = s.user_id
     WHERE d.id = $directoryId AND d.organization_id = $organizationId AND d.oidc_issuer IS $issuer`;
   const projection = 's.user_id, u.email, u.name, s.external_id, s.active, s.created_at, s.last_modified';
-  const filter = `AND ($attribute IS NULL OR ($attribute = 'userName' AND u.email = $value)
-    OR ($attribute = 'externalId' AND s.external_id = $value))`;
   const statement = Object.fromEntries(Object.entries({
     organization: 'SELECT 1 FROM organizations WHERE id = ?',
     directory: `SELECT 1 FROM scim_directories WHERE id = $directoryId AND organization_id = $organizationId AND oidc_issuer IS $issuer`,
     addDirectory: 'INSERT INTO scim_directories (id, organization_id, oidc_issuer) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING',
     read: `SELECT ${projection} ${scoped} AND s.user_id = $id`,
-    total: `SELECT count(*) AS totalResults ${scoped} ${filter}`,
-    page: `SELECT ${projection} ${scoped} ${filter} ORDER BY u.email, s.user_id LIMIT $count OFFSET $offset`,
+    total: 'SELECT count(*) AS totalResults FROM scim_directory_users WHERE directory_id = ?',
+    // Pages follow the directory index: a sort on the address would read every account for each page.
+    page: `SELECT ${projection} FROM (
+        SELECT user_id FROM scim_directory_users WHERE directory_id = ? ORDER BY user_id LIMIT ? OFFSET ?
+      ) page JOIN scim_directory_users s ON s.user_id = page.user_id JOIN users u ON u.id = s.user_id ORDER BY s.user_id`,
+    userName: `SELECT ${projection} FROM users u JOIN scim_directory_users s ON s.user_id = u.id WHERE s.directory_id = ? AND u.email = ?`,
+    externalId: `SELECT ${projection} FROM scim_directory_users s JOIN users u ON u.id = s.user_id WHERE s.directory_id = ? AND s.external_id = ?`,
     managed: 'SELECT active FROM scim_directory_users WHERE user_id = ?',
     addUser: 'INSERT INTO users (id, name, email, password_hash) VALUES (?, ?, ?, ?) ON CONFLICT (email) DO NOTHING',
     addManaged: `INSERT INTO scim_directory_users (user_id, directory_id, external_id, active, created_at, last_modified)
@@ -103,10 +106,14 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
     read: user,
     list(directory, { startIndex, count, filter }) {
       return transaction(() => {
-        const params = { ...scope(directory), attribute: filter?.attribute ?? null, value: filter?.value ?? null };
-        const { totalResults } = statement.total.get(params);
-        const rows = count === 0 ? [] : statement.page.all({ ...params, count, offset: startIndex - 1 }).map(summary);
-        return { totalResults, rows };
+        if (!statement.directory.get(scope(directory))) return { totalResults: 0, rows: [] };
+        if (filter) {
+          // Both attributes are unique in the directory.
+          const found = statement[filter.attribute].all(directory.id, filter.value);
+          return { totalResults: found.length, rows: found.slice(startIndex - 1, startIndex - 1 + count).map(summary) };
+        }
+        const { totalResults } = statement.total.get(directory.id);
+        return { totalResults, rows: count === 0 ? [] : statement.page.all(directory.id, count, startIndex - 1).map(summary) };
       }, 'DEFERRED');
     },
     create(directory, { userName, displayName, externalId, active }) {
@@ -123,7 +130,8 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
           || (directory.oidcIssuer !== null && !statement.addIdentity.run(directory.oidcIssuer, externalId, id, time).changes)) {
           throw duplicateIdentity();
         }
-        enrollOrganizationMember(directory.organizationId, id);
+        // A full space, or a directory set not to fill it, leaves an account without any space: fewer rights, never more.
+        if (directory.enrollMembers !== false) enrollOrganizationMember(directory.organizationId, id);
         record(directory.id, id, 'scim.user.created', time);
         return user(directory, id);
       });

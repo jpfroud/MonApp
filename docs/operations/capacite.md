@@ -31,6 +31,33 @@ Durée médiane, puis pire attente d’une autre personne au même moment. Le se
 
 Démarrage : 0,2 s et 0,7 s. Base : 283 Mio et 2,1 Gio.
 
+### Après correction, même machine, même base
+
+| Lecture | 5 000 comptes | 45 000 comptes |
+|---|---|---|
+| Recherche, mot courant | 5 à 6 ms · 7 ms | 20 à 32 ms · 32 ms |
+| Recherche, deux mots courants | 5 à 6 ms · 6 ms | 24 à 34 ms · 36 ms |
+| Annuaire, première et dernière page | 3 ms · 4 ms | 6 à 8 ms · 9 ms |
+| Annuaire, retrouver une adresse | 1 ms · 2 ms | 1 ms · 1 ms |
+
+La recherche filtre d’abord sur les documents de la personne. Un compte qui aurait accès à 180 000 textes, cas extrême, attend 0,12 s au lieu de 0,04 s.
+
+## Annuaire et connexions du matin
+
+Base de 45 000 comptes, limites de trafic actives. « Autres » : attente p95, puis maximale, d’une autre personne pendant l’étape.
+
+| Étape | Rythme | Autres |
+|---|---|---|
+| Import de 2 000 comptes, huit demandes à la fois | 1 000 comptes/s | 12 ms · 36 ms |
+| Relance complète des mêmes comptes | 4 600/s | 5 ms · 12 ms |
+| 100 groupes de 60 personnes, huit demandes à la fois | 280/s | **135 ms · 191 ms** |
+| Groupe de 2 000 personnes, une demande à la fois | 18/s | 57 ms · 62 ms |
+| 500 connexions SSO avec l’accueil, vingt à la fois | 114/s | 62 ms · 85 ms |
+
+Les 500 connexions prévues en cinq minutes tiennent donc largement. Le fournisseur d’essai signe dans le processus du serveur : un vrai fournisseur le décharge, mais ajoute son propre délai.
+
+**Limite de trafic.** Une adresse réseau peut commencer 510 connexions SSO en cinq minutes (60 auparavant). Le mot de passe local garde ses limites : 500 essais par adresse réseau et 12 par compte. L’association d’un compte local au SSO reste à 60. Derrière le routeur OpenShift, sans `TRUSTED_PROXY_IPS`, toute l’organisation compte pour une seule adresse : régler ce paramètre. Au plus 1 024 connexions peuvent attendre le fournisseur en même temps, pour toute l’installation : une adresse seule ne peut pas remplir ces places, deux adresses hostiles le peuvent en deux fenêtres.
+
 ## Personnes connectées en même temps
 
 Tableaux différents, cinq personnes par tableau, base de 45 000 comptes, 12 s par palier. « Confirmation » : délai entre l’envoi d’un geste et sa confirmation durable (p95).
@@ -49,3 +76,5 @@ Tableaux différents, cinq personnes par tableau, base de 45 000 comptes, 12 s p
 - **Soutenu** : deux écritures et dix positions par seconde sans pause, le rythme de `scripts/load.mjs`.
 
 Une instance sature vers **1 000 écritures par seconde**, toutes personnes confondues. Au profil ordinaire, elle est à l’aise à 1 000 personnes connectées ; les autres lectures attendent déjà 0,4 s à 2 000 ; elle s’effondre entre 4 000 et 6 000. Un seul fil est occupé : un deuxième processeur n’y change presque rien. Un disque plus lent abaisse ce plafond.
+
+**Au-delà de 1 000 à 2 000 personnes connectées en même temps, une seule instance ne suffit plus**, selon l’usage ordinaire supposé ici. Ce qu’il faut alors relève du [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md). Avant de retenir un chiffre pour l’OpenShift, rejouer ces mesures sur son stockage : le temps d’écriture du disque compte autant que le processeur.
