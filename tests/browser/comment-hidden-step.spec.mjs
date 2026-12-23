@@ -222,3 +222,115 @@ test('la bulle, l’aperçu et le lien d’un fil caché ne reviennent pas d’e
     await expect(field(panel(other))).toBeFocused();
   } finally { await context.close(); }
 });
+
+/** Une étape masquée rangée dans une zone : un post-it, avec un fil posé près de son bord gauche. */
+async function nested(page, view) {
+  await registerByApi(page, 'Camille Martin');
+  const email = await registerByApi(view, 'Alex Bernard');
+  const outer = { id: randomUUID(), type: 'frame', text: 'Atelier', x: -300, y: -200, w: 600, h: 400 };
+  const step = { id: randomUUID(), type: 'sticky', text: 'La réponse', x: -100, y: -80, w: 160, h: 160, frameParentId: outer.id };
+  const board = await plannedBoard(page, [outer, step], [step]);
+  await grantByApi(page, board.id, email, 'editor');
+  const post = async (text, position) => {
+    const response = await page.request.post(`${board.path}/comments`, { data: { text, position } });
+    expect(response.status()).toBe(201);
+    return (await response.json()).comment;
+  };
+  return { ...board, step, post, thread: await post('Trop cher', { x: -90, y: 0 }) };
+}
+
+/** Retient les messages du serveur que l’on désigne, puis les rend dans l’ordre. */
+async function heldMessages(page) {
+  let held;
+  const waiting = [];
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    socket.connectToServer().onMessage(wire => {
+      if (held?.(JSON.parse(String(wire)))) waiting.push(() => socket.send(wire));
+      else socket.send(wire);
+    });
+  });
+  return { hold: test => { held = test; }, count: () => waiting.length, release() { held = undefined; for (const send of waiting.splice(0)) send(); } };
+}
+
+test('une étape masquée que l’on déplace ne montre ses commentaires à aucun moment', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const other = await context.newPage();
+    const { id, path, step, post, cover, thread } = await nested(page, other);
+    await cover('hide', step);
+    const [mover, watcher] = [await heldMessages(page), await heldMessages(other)];
+    await openAtStartView(page, id);
+    await openAtStartView(other, id, undefined, page);
+    const places = {};
+    for (const view of [page, other]) {
+      await button(view, 'Commentaires').click();
+      await expect(panel(view).getByRole('tab', { name: 'Ouverts 0', exact: true })).toBeVisible();
+      await expect(curtains(view)).toHaveCount(1);
+      places[view === page ? 'page' : 'other'] = (await curtains(view).boundingBox()).x;
+    }
+    const secret = view => view.getByText('Trop cher');
+    const title = await screenPoint(page, { x: -200, y: 150 });
+
+    // Camille déplace la zone ; sa page montre le rideau à sa nouvelle place avant la réponse du serveur.
+    mover.hold(() => true);
+    watcher.hold(({ type }) => type !== 'comment');
+    await page.mouse.click(title.x, title.y);
+    await page.mouse.down();
+    await page.mouse.move(title.x + 200, title.y, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => (await curtains(page).boundingBox()).x).toBeGreaterThan(places.page + 100);
+    await expect(secret(page)).toHaveCount(0);
+    await expect(pins(page)).toHaveCount(0);
+
+    // Chez Alex, la nouvelle place du fil arrive avant celle du rideau. Le repère suivant prouve qu’elle est lue.
+    await expect.poll(async () => (await (await page.request.get(path)).json()).comments[0].position.x).toBeGreaterThan(thread.position.x + 100);
+    await post('Repère', { x: 0, y: 260 });
+    await expect(pins(other)).toHaveCount(1);
+    await expect(secret(other)).toHaveCount(0);
+    expect((await curtains(other).boundingBox()).x).toBeCloseTo(places.other, 0);
+
+    // Les messages retenus arrivent : le rideau et son fil se retrouvent, puis l’étape révélée le rend à sa nouvelle place.
+    mover.release();
+    watcher.release();
+    await expect.poll(async () => (await curtains(other).boundingBox()).x).toBeGreaterThan(places.other + 100);
+    for (const view of [page, other]) {
+      await expect(pins(view)).toHaveCount(1);
+      await expect(secret(view)).toHaveCount(0);
+    }
+    await cover('reveal', step);
+    for (const view of [page, other]) await expect(message(panel(view), 'Trop cher')).toBeVisible();
+  } finally { await context.close(); }
+});
+
+test('supprimer une zone qui contient une étape masquée prévient que ses commentaires reparaîtront', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  try {
+    const other = await context.newPage();
+    const { id, step, cover, thread } = await nested(page, other);
+    await openAtStartView(page, id);
+    await openAtStartView(other, id, undefined, page);
+    await expect(pin(page, thread)).toBeVisible();
+    const dialog = page.getByRole('dialog', { name: 'Supprimer la zone « Atelier » ?' });
+    const warning = dialog.getByText('Son contenu comprend une étape masquée : la supprimer rendra visibles par tout le monde les commentaires qu’elle cache.', { exact: true });
+    const inside = await screenPoint(page, { x: -200, y: 150 });
+    const ask = async () => {
+      await page.mouse.click(inside.x, inside.y);
+      await page.keyboard.press('Delete');
+      await expect(dialog).toBeVisible();
+    };
+
+    // Rien n’est caché : la question reste celle d’avant.
+    await ask();
+    await expect(warning).toHaveCount(0);
+    await button(dialog, 'Annuler').click();
+    await cover('hide', step);
+    for (const view of [page, other]) await expect(pins(view)).toHaveCount(0);
+    await ask();
+    await expect(warning).toBeVisible();
+    await button(dialog, 'Zone et son contenu').click();
+    for (const view of [page, other]) {
+      await expect(curtains(view)).toHaveCount(0);
+      await expect(pin(view, thread)).toBeVisible();
+    }
+  } finally { await context.close(); }
+});
