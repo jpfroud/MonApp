@@ -1,6 +1,8 @@
 import { identifier, invalid, isRecord, mindMapBranchLabelInput, requireRecord, RequestError } from './validation.mjs';
 
 const linkFields = ['mindMapParentId', 'mindMapBranchLabel'];
+/** Niveaux remontés pour refuser une boucle : chaque rattachement les relit. */
+export const mindMapDepthLimit = 200;
 const isNode = object => object?.type === 'rect' && object.mindMapParentId !== undefined;
 const sameLabel = (first, second) => (first?.text ?? null) === (second?.text ?? null) && first?.labelPosition === second?.labelPosition;
 
@@ -28,11 +30,13 @@ export function mindMapLinkOperationInput(input) {
 /**
  * Contrôles à l’écriture. `read` rend un objet présent avec sa révision de création ; `refuse` porte les refus communs du tableau.
  */
-export function requireMindMapLink(operation, { object, createdRevision, boardRevision, read, requireMutable, isLinked, privateRound, refuse }) {
+export function requireMindMapLink(operation, { object, createdRevision, boardRevision, read, parentOf, requireMutable, isLinked, privateRound, refuse }) {
   const { observedRevision, parentId, label } = operation.expectedMindMapLink;
   if (createdRevision > observedRevision || observedRevision > boardRevision) throw refuse.replaced();
   if (!isNode(object) || (object.mindMapParentId ?? null) !== parentId) throw refuse.changed();
   if (label !== undefined && !sameLabel(object.mindMapBranchLabel, label)) throw refuse.changed();
+  // Détacher ôte l’étiquette et le style de la liaison : ceux qu’une autre personne vient d’écrire ne partent pas sans être vus.
+  if (operation.patch.mindMapParentId === null && (object.mindMapBranchLabel || object.mindMapBranchStyle)) throw refuse.changed();
   // Une étiquette se lit : elle attend la fin du mode privé, comme tout texte.
   if (privateRound) throw refuse.privateRound();
   const nextId = operation.patch.mindMapParentId ?? null;
@@ -50,12 +54,11 @@ export function requireMindMapLink(operation, { object, createdRevision, boardRe
     requireMutable(end.object.id);
     if (isLinked(end.object.id, end.createdRevision)) throw refuse.linkedCopy();
   }
-  const seen = new Set([object.id]);
-  for (let id = nextId; id !== null;) {
-    if (seen.has(id)) throw new RequestError(409, 'mind_map_cycle', 'Une branche ne peut pas se rattacher à elle-même.');
-    seen.add(id);
-    const above = read(id)?.object;
-    id = isNode(above) ? above.mindMapParentId : null;
+  if (label !== undefined) return;
+  let depth = 0;
+  for (let id = nextId; id !== null; id = parentOf(id)) {
+    if (id === object.id) throw new RequestError(409, 'mind_map_cycle', 'Une branche ne peut pas se rattacher à elle-même.');
+    if (++depth > mindMapDepthLimit) throw new RequestError(409, 'mind_map_depth', `Une branche se rattache à ${mindMapDepthLimit} niveaux au plus.`);
   }
 }
 

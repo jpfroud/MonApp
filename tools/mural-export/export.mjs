@@ -73,6 +73,7 @@ const muralFields = { id: 1, title: 1, workspaceId: 1, roomId: 1, folderId: 1, s
   backgroundColor: 1, width: 1, height: 1, infinite: 1 };
 const userFields = { type: 1, id: 1, email: 1, firstName: 1, lastName: 1, permissions: { owner: 1, facilitator: 1 } };
 const tagFields = { id: 1, text: 1, backgroundColor: 1, borderColor: 1, color: 1 };
+const briefFields = { id: 1, title: 1, workspaceId: 1, roomId: 1, status: 1, updatedOn: 1 };
 const resultFields = { widgetId: 1, totalVotes: 1, uniqueVoters: 1 };
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 
@@ -170,15 +171,16 @@ export async function exportMurals({ client, enterprise, folder, workspaceIds, l
   const save = () => writeAtomic(indexPath, JSON.stringify({ ...index, savedAt: now(), murals: [...murals.values()] }, null, 1));
 
   const workspaces = (await collect(client.pages(`${api}/workspaces`))).filter(({ id }) => !workspaceIds?.length || workspaceIds.includes(id));
-  index.workspaces = workspaces.map(({ id, name }) => ({ id, name }));
+  index.workspaces = workspaces.map(workspace => pick(workspace, { id: 1, name: 1 }));
   const listed = new Map();
   for (const { id } of workspaces) {
-    for await (const { id: roomId, name, type, confidential } of client.pages(`${api}/workspaces/${segment(id)}/rooms`)) {
-      index.rooms.push({ id: String(roomId), workspaceId: id, name, type, confidential });
+    for await (const raw of client.pages(`${api}/workspaces/${segment(id)}/rooms`)) {
+      const room = pick(raw, { id: 1, name: 1, type: 1, confidential: 1 });
+      if (room) index.rooms.push({ ...room, id: String(room.id), workspaceId: id });
     }
     for (const status of ['active', 'archived']) {
       for await (const brief of client.pages(`${api}/workspaces/${segment(id)}/murals`, { query: { status } })) {
-        if (typeof brief?.id === 'string') listed.set(brief.id, brief);
+        if (typeof brief?.id === 'string') listed.set(brief.id, pick(brief, briefFields));
       }
     }
   }
@@ -195,7 +197,8 @@ export async function exportMurals({ client, enterprise, folder, workspaceIds, l
     const chosen = new Set(workspaceIds ?? []);
     for await (const row of enterprise.pages('/enterprise/v1/reports/murals', { items: 'data', token: 'nextToken', parameter: 'nextToken', most: 1_000_000 })) {
       if (listed.has(row.muralId) || String(row.deleted) === 'true' || chosen.size && !chosen.has(row.workspaceId)) continue;
-      index.unreachable.push({ id: row.muralId, name: row.muralName, workspaceName: row.workspaceName, roomName: row.roomName, ownerEmail: row.ownerIdEmail });
+      index.unreachable.push(pick({ id: row.muralId, name: row.muralName, workspaceName: row.workspaceName, roomName: row.roomName, ownerEmail: row.ownerIdEmail },
+        { id: 1, name: 1, workspaceName: 1, roomName: 1, ownerEmail: 1 }));
     }
     total.unreachable = index.unreachable.length;
   }

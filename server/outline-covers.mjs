@@ -113,7 +113,9 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
      */
     guard(boardId, userId, patch) {
       const guest = userId === null;
-      if (!guest && patch && ![...placeFields, ...titleFields].some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
+      // Un lecteur sans compte ne lit l’étiquette d’une branche que si les deux bouts sont visibles : changer de parent peut la découvrir ou la cacher.
+      const attaches = patch && Object.hasOwn(patch, 'mindMapParentId');
+      if (!guest && patch && !attaches && ![...placeFields, ...titleFields].some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
       const read = reader(boardId);
       // Objets touchés, tels qu’ils étaient avant toute l’écriture : une étape intermédiaire ne compte jamais. Rien pour un objet né depuis.
       const former = new Map();
@@ -122,6 +124,11 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
       const formerly = readNow => drawCurtains(steps, id => former.has(id) ? former.get(id) : readNow(id));
       return {
         watch(object, next, formatted = false) {
+          if (attaches && object?.mindMapBranchLabel && next && !same(object, next, 'mindMapParentId')) {
+            const curtains = drawCurtains(readSteps(boardId), read);
+            const [then, now] = [object, next].map(({ mindMapParentId: id }) => { const parent = id && read(id); return Boolean(parent && curtains.hides(parent)); });
+            if (then !== now) throw revealFirst(then ? 'Ce geste découvrirait un contenu que le plan masque.' : 'Ce geste cacherait un contenu sous une étape masquée.');
+          }
           const stays = object && next && placeFields.every(field => same(object, next, field));
           if (stays && !guest && gridTitleBand(object) === gridTitleBand(next)) return;
           const { id } = object ?? next;
