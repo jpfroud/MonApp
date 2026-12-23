@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { presentInWindow, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
+import { presentInWindow, openExport, expectedDownloadFilename } from './support.mjs';
 import { showHome } from './home-support.mjs';
 
 async function register(page, name) {
@@ -132,7 +132,7 @@ test('the board menu downloads the example on one PDF page, or one page per fram
   const boardName = await page.getByRole('heading', { level: 1 }).innerText();
   for (const [command, suffix, pages] of [['Exporter en PDF', '', 1], ['Exporter les zones en PDF', '-zones', 3]]) {
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-    await showBoardOptionsGroup(page, 'Exporter');
+    await openExport(page, command);
     const [download] = await Promise.all([
       page.waitForEvent('download'),
       page.getByRole('button', { name: command, exact: true }).click(),

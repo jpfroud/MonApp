@@ -403,7 +403,9 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
 }
 
 type BoardSvgOptions = { area?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>; referenceScene?: readonly BoardObject[];
-  textBackgrounds?: ReadonlyMap<string, string>; tagColors?: ReadonlyMap<string, string> };
+  textBackgrounds?: ReadonlyMap<string, string>; tagColors?: ReadonlyMap<string, string>;
+  /** Objets à écrire ; les autres n’entrent pas dans le fichier, même hors du cadre. */
+  visible?: (object: BoardObject) => boolean };
 
 const svgFontFiles = {
   sans: { normal: 'NotoSans-VF.woff2', italic: 'NotoSans-Italic-VF.woff2' },
@@ -432,11 +434,11 @@ async function inlineSvgFonts(formats: ReadonlyMap<string, BoardLabelTextFormat>
 }
 
 export async function renderRichBoardSvg(objects: BoardObject[], options: BoardSvgOptions = {}, formats?: ReadonlyMap<string, BoardLabelTextFormat>) {
-  const cells = tableFontFormats(objects);
+  const cells = tableFontFormats(options.visible ? objects.filter(options.visible) : objects);
   if (!formats?.size && !cells.size) return renderBoardSvg(objects, options);
   const available = new Map<string, BoardLabelTextFormat>();
   for (const object of objects) {
-    if (object.type !== 'sticky' && object.type !== 'text') continue;
+    if (object.type !== 'sticky' && object.type !== 'text' || options.visible?.(object) === false) continue;
     const format = formats?.get(object.id);
     if (format && format.label.basis === normalizeBoardRichTextLines(object.text ?? '')) available.set(object.id, format);
   }
@@ -451,7 +453,7 @@ export function renderBoardSvg(objects: BoardObject[], options: BoardSvgOptions 
   return serializeBoardSvg(objects, options);
 }
 
-function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = objects, textBackgrounds, tagColors }: BoardSvgOptions,
+function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = objects, textBackgrounds, tagColors, visible }: BoardSvgOptions,
   formats?: ReadonlyMap<string, BoardLabelTextFormat>, fonts = ''): Blob {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone à exporter en SVG est invalide.');
@@ -489,7 +491,8 @@ function serializeBoardSvg(objects: BoardObject[], { area, referenceScene = obje
   };
   const index = new Map(referenceScene.map(object => [object.id, object]));
   const branches = deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }));
-  const ordered = orderObjects([...objects, ...branches]);
+  const drawn = [...objects, ...branches];
+  const ordered = orderObjects(visible ? drawn.filter(visible) : drawn);
   if (fonts) definitions.push(bounded(fonts));
   const content = ordered.map(object => {
     const angle = shapeRotationDegrees(object);

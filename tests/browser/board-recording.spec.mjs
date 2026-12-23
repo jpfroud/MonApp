@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { chromium, expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, openBoardSearch, openFacilitation, openWorkshopEntry, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { createBoardByApi, grantByApi, openBoardSearch, openFacilitation, openWorkshopEntry, registerByApi, openExport, showBoardOptionsGroup } from './support.mjs';
 
 const recording = { name: 'Enregistrer l’écran', exact: true };
 const refusal = 'La capture n’a pas pu démarrer. Vérifiez les autorisations et réessayez.';
@@ -339,7 +339,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       await expect(editor.locator('#connection-status')).toContainText('En direct');
       await expect(editor.getByTestId('board-canvas')).toBeVisible();
       await options.click();
-      await showBoardOptionsGroup(editor, 'Exporter');
+      await openExport(editor, 'Exporter en PNG');
       await expect(button(editor, 'Exporter en PNG')).toBeVisible();
       await editor.keyboard.press('Escape');
       await editor.keyboard.press('Escape');
@@ -541,7 +541,7 @@ test.describe('native Chromium recording with synthetic local sources', () => {
       const [tile] = placed.objects;
 
       await button(owner, 'Options du tableau').click();
-      await showBoardOptionsGroup(owner, 'Exporter');
+      await openExport(owner, 'Exporter le tableau (JSON)');
       const [exported] = await Promise.all([
         owner.waitForEvent('download', { timeout: 10_000 }), button(owner, 'Exporter le tableau (JSON)').click(),
       ]);

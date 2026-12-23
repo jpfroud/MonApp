@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseLibraryImport, createBoardByApi, grantByApi, registerByApi, selectFromSearch, showBoardOptionsGroup } from './support.mjs';
+import { chooseLibraryImport, createBoardByApi, grantByApi, registerByApi, selectFromSearch, openExport, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const diagram = 'mindmap\n  root((Atelier))\n    Hypothèses & besoins\n      Risques\n    décision[Décision]';
@@ -75,7 +75,7 @@ test('a Mermaid mindmap file previews locally and creates a private native tree 
     expect((await outside.request.get(`/api/boards/${board.id}`)).status()).toBe(404);
     expect(writes).toBe(1);
     await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Exporter');
+    await openExport(page, 'Exporter en SVG');
     const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
     const svg = await readFile(await download.path(), 'utf8');
     expect(svg.match(/<path d="[^"]+" fill="none" stroke="#438b87" stroke-width="2\.5"/gu)).toHaveLength(3);

@@ -656,10 +656,10 @@ test('a late lock inspection cannot replace a newer export dialog', async ({ pag
   await page.waitForFunction(() => typeof window.releaseLockReading === 'function');
   const exporting = page.getByRole('dialog', { name: 'Exporter', exact: true });
   await canvas.press('Control+KeyE');
-  await expect(exporting.getByRole('searchbox')).toBeFocused();
+  await expect(exporting.getByRole('radio', { name: 'PNG', exact: true })).toBeFocused();
   expect(await page.evaluate(() => window.releaseLockReading())).toBe(true);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await expect(exporting.getByRole('searchbox')).toBeFocused();
+  await expect(exporting.getByRole('radio', { name: 'PNG', exact: true })).toBeFocused();
   await expect(page.getByRole('dialog')).toHaveCount(1);
   // La lecture arrivée trop tard ne lève pas le verrou : son niveau, relu sur le serveur, n’a pas changé.
   await page.keyboard.press('Escape');

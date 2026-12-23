@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, grantByApi, redoReady, registerByApi, showBoardOptionsGroup, undoReady } from './support.mjs';
+import { chooseContextCommand, grantByApi, redoReady, registerByApi, openExport, undoReady } from './support.mjs';
 
 const cropTitle = 'Recadrer l’image';
 
 async function boardExport(page, label) {
   await page.getByRole('button', { name: 'Options du tableau' }).click();
-  const group = await showBoardOptionsGroup(page, 'Exporter');
+  const group = await openExport(page, label);
   const [file] = await Promise.all([page.waitForEvent('download'), group.getByRole('button', { name: label, exact: true }).click()]);
   return readFile(await file.path());
 }

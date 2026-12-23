@@ -289,3 +289,26 @@ test('an editor has no version command, and a phone keeps every command of the h
   await expect.poll(async () => (await scene()).objects.length).toBe(1);
   await expect(historyOf(page)).toHaveCount(0);
 });
+
+test('the name of a version is typed straight away, and twenty named versions do not block the next one', async ({ page }) => {
+  const { save, path } = await fixture(page, [sticky('Clients', 0, 0)]);
+  for (let index = 2; index < 20; index++) await save(`Étape ${index}`);
+  const history = await openVersionHistory(page);
+  await button(history, 'Enregistrer une version').click();
+  const saving = page.getByRole('dialog', { name: 'Enregistrer une version', exact: true });
+  await expect(saving.getByRole('textbox', { name: 'Nom de la version', exact: true })).toBeFocused();
+  // Sans viser le champ : une espace fermait la fenêtre quand le focus restait sur « Fermer ».
+  await page.keyboard.type('Avant atelier');
+  await page.keyboard.press('Enter');
+  await expect(saving).toHaveCount(0);
+  await expect(history.getByText('Version enregistrée.', { exact: true })).toBeVisible();
+
+  await expect(button(history, 'Enregistrer une version')).toBeDisabled();
+  await expect(history.getByText('20 versions nommées sur 20. Supprimez-en une pour en enregistrer une autre.', { exact: true })).toBeVisible();
+  expect((await page.request.post(`${path}/versions`, { data: { name: 'De trop' } })).status()).toBe(409);
+  await chooseVersionAction(page, 'Étape 2', 'Supprimer cette version');
+  await button(page.getByRole('dialog', { name: 'Supprimer cette version', exact: true }), 'Supprimer la version').click();
+  await expect(button(history, 'Enregistrer une version')).toBeEnabled();
+  await expect(history.getByText(/versions nommées sur 20/u)).toHaveCount(0);
+  await save('Après atelier');
+});

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { parseTableCsv } from '../../src/table.ts';
-import { expectedDownloadFilename, grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { expectedDownloadFilename, grantByApi, openBoardSearch, registerByApi, openExport } from './support.mjs';
 
 const headers = ['Identifiant', 'Type', 'Texte', 'Description', 'Lien', 'Étiquettes'];
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -45,7 +45,7 @@ test('board and selection CSV exports preserve text and neutralize spreadsheet f
     const formulaRow = [formula.id, 'Note', `'${formula.text}`, '', '', 'Bilan, À vérifier'];
     const decisionRow = [decision.id, 'Note', decision.text, '', decision.linkUrl, ''];
     await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Exporter');
+    await openExport(page, 'Exporter en CSV');
     await expect(button(page, 'Exporter la sélection en CSV')).toHaveCount(0);
     const all = await readExport(page, 'Exporter en CSV', `${name}.csv`, browserName);
     expect(all).toHaveLength(2);
@@ -55,7 +55,7 @@ test('board and selection CSV exports preserve text and neutralize spreadsheet f
     const outline = reader.getByRole('complementary', { name: 'Rechercher', exact: true });
     await outline.getByRole('button').filter({ hasText: formula.text }).click();
     await button(reader, 'Options du tableau').click();
-    await showBoardOptionsGroup(reader, 'Exporter');
+    await openExport(reader, 'Exporter la sélection en CSV');
     const selection = await readExport(reader, 'Exporter la sélection en CSV', `${name}-selection.csv`, browserName);
     expect(selection).toEqual([formulaRow]);
   } finally {
@@ -79,7 +79,7 @@ test('CSV preserves the literal rich label and announces the text-only format', 
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, 'Exporter en CSV');
   expect(await readExport(page, 'Exporter en CSV', `${name}.csv`, browserName)).toEqual([[note.id, 'Note', note.text, '', '', '']]);
   await expect(page.getByText('Le CSV contient le texte brut. L’archive JSON Canevif conserve la mise en forme et les liens enrichis.',
     { exact: true })).toBeVisible();
