@@ -664,6 +664,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'reactions'; reactions: BoardReaction[] }
   | { type: 'private-workshop-changed'; active: boolean }
   | { type: 'workshop-timer'; timer: WorkshopTimerState }
+  | { type: 'voting-changed' }
   | { type: 'workshop-tools'; workshopTools: WorkshopToolsState }
   | { type: 'notifications-changed' }
   | { type: 'account-renamed'; userId: string; name: string }
@@ -1100,7 +1101,7 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
   if (updated.turned === false) delete updated.turned;
   if (gridArea === null) delete updated.gridArea;
   const mindMapNode = object.type === 'rect' && object.mindMapParentId !== undefined;
-  if (fontSize === null && (object.type === 'sticky' || object.type === 'text' || patch.type !== undefined || mindMapNode)) delete updated.fontSize;
+  if (fontSize === null && (object.type === 'sticky' || object.type === 'text' || object.type === 'rect' || object.type === 'ellipse' || patch.type !== undefined || mindMapNode)) delete updated.fontSize;
   if (object.type === 'sticky' || patch.type !== undefined) {
     if (textAlign === null) delete updated.textAlign;
     if (fontWeight === null) delete updated.fontWeight;

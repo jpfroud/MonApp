@@ -40,7 +40,7 @@ export function deriveMindMapBranches(objects: readonly BoardObject[]): BoardObj
     styles ??= mindMapBranchStyles(objects);
     branches.push({ id: `mind-map-branch:${child.id}`, type: 'line', x: 0, y: 0, w: 0, h: 0,
       // La liaison s’arrête au bord des nœuds : sa pointe ne passe pas dessous.
-      fromId: parent.id, toId: child.id, lineAnchors: 'outline', ...styles.get(child.id), ...child.mindMapBranchLabel });
+      fromId: parent.id, toId: child.id, lineAnchors: 'outline', lineRoute: 'curve', ...styles.get(child.id), ...child.mindMapBranchLabel });
   }
   return branches;
 }

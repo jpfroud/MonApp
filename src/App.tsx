@@ -109,7 +109,7 @@ import RefusedText from './facilitation/RefusedText';
 import TimerCard from './facilitation/TimerCard';
 import ToolsCard, { type ParticipantTool } from './facilitation/ToolsCard';
 import { useVoting } from './facilitation/use-voting';
-import { memberVoting, type VotingResults as VotingSessionResults } from './facilitation/voting-api';
+import { memberVoting, requestVoting, VotingRequestError, type VotingResults as VotingSessionResults } from './facilitation/voting-api';
 import VotingBar from './facilitation/VotingBar';
 import { objectsInArea, votingFocus } from './facilitation/voting-focus';
 import VotingSteps from './facilitation/VotingSteps';
@@ -273,6 +273,7 @@ import type { BoardClassification, ClassificationLabel } from './board-classific
 import type { BoardCoverRegion } from './board-cover-region';
 import { isBpmnShape } from './bpmn-shape';
 import { withOutsideLabel } from './shape-geometry';
+import { fitsShapeText } from './shape-text-size.ts';
 import { buildBreakoutFrameCopies } from './breakout-frame-copies';
 import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
 import { accountSections, type AccountSection } from './account/account-place';
@@ -3914,7 +3915,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   };
   const patch = {} as Extract<BoardOperation, { kind: 'update' }>['patch'];
   for (const key of Object.keys(operation.patch) as Array<keyof BoardObject & keyof typeof patch>) {
-    if (key === 'fontSize' && previous.type === 'sticky') {
+    if (key === 'fontSize' && (previous.type === 'sticky' || fitsShapeText({ ...previous, fontSize: undefined }))) {
       patch.fontSize = previous.fontSize ?? null;
       continue;
     }
@@ -4940,6 +4941,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, []);
   const cursorChatLayer = useRef<CursorChatLayerHandle>(null);
   const cursorChatPrivate = useRef(Boolean(initialSnapshot.privateRoundActive));
+  const votingChanged = useRef<() => void>(undefined);
   const { allowed: cursorChatAllowed, draft: cursorChatDraft, messages: cursorChatMessages, open: openCursorChat,
     close: closeCursorChat, update: updateCursorChat, submit: submitCursorChat, applyPolicy: applyCursorChatPolicy, clearMessages: clearCursorChatMessages,
     reset: resetCursorChat, movePointer: moveCursorChatPointer, receive: receiveCursorChat } = useCursorChat(socket, viewCenter);
@@ -5254,6 +5256,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [shownVotes, setShownVotes] = useState<{ id: string; name: string; voters: number; counts: ReadonlyMap<string, number> }>();
   const showVotes = ({ id, name, voters, entries }: Pick<VotingSessionResults, 'id' | 'name' | 'voters' | 'entries'>) =>
     setShownVotes({ id, name, voters: voters ?? 0, counts: new Map(entries?.map(entry => [entry.objectId, entry.count])) });
+  useEffect(() => {
+    const controller = new AbortController();
+    votingChanged.current = () => {
+      voting.changed();
+      // Les totaux affichés, parfois ceux d’un vote plus ancien, partent avec le vote que l’animation efface.
+      const id = shownVotes?.id;
+      if (id) requestVoting<unknown>({ ...votingAccess, path: `${votingAccess.path}/${id}` }, controller.signal).catch(failure => {
+        if (failure instanceof VotingRequestError && failure.status === 404) setShownVotes(shown => shown?.id === id ? undefined : shown);
+      });
+    };
+    return () => controller.abort();
+  }, [voting.changed, votingAccess, shownVotes?.id]);
   // Un nouveau vote remplace les totaux affichés du précédent.
   useEffect(() => { if (voting.round?.id) setShownVotes(undefined); }, [voting.round?.id]);
   const voteMarks = useMemo(() => {
@@ -7431,6 +7445,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setPrivateRoundActive(data.active);
             setPrivateWorkshopRevision(value => value + 1);
             break;
+          case 'voting-changed': votingChanged.current?.(); return;
           case 'workshop-timer':
             if (receivedSnapshot && !state.terminal) setWorkshopTimer(workshopLiveDeadline(data.timer));
             return;
@@ -19109,7 +19124,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const mindMapBranchFormatting = branchNode && isMindMapNode(branchParent) && !branchParent.locked && !linkedCopyIds.has(branchParent.id)
     && !mindMapView.hidden.has(branchParent.id) ? {
       line: { id: `mind-map-branch:${branchNode.id}`, type: 'line' as const, x: 0, y: 0, w: 0, h: 0,
-        fromId: branchParent.id, toId: branchNode.id, lineAnchors: 'outline' as const, ...branchStyle, ...branchNode.mindMapBranchLabel },
+        fromId: branchParent.id, toId: branchNode.id, lineAnchors: 'outline' as const, lineRoute: 'curve' as const, ...branchStyle, ...branchNode.mindMapBranchLabel },
       key: JSON.stringify([board.id, branchScope, branchNode.id, branchParent.id, connectionSelectionEpoch.current]),
       request: mindMapBranchRequest?.id === branchNode.id ? mindMapBranchRequest.sequence : undefined,
       pending: sync.pendingByObject.has(branchNode.id),
