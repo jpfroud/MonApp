@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
+import { planSteps } from './planned-board.mjs';
 import { chooseContextCommand, expectBoardFocused, registerByApi, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -496,6 +497,14 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
     await expect(writer.getByRole('heading', { name: 'Visite indisponible' })).toBeVisible();
     await expect(reader.getByRole('heading', { name: 'Visite indisponible' })).toBeVisible();
     await expect(ownerThread.getByText(late, { exact: true })).toHaveCount(1);
+
+    // Masquer l’étape du post-it ferme ses commentaires, pour les membres aussi.
+    const planned = { ...account, 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' };
+    const { cover } = await planSteps(owner.request, path, planned, [note]);
+    await expect(ownerThread).toBeVisible();
+    await cover('hide', note);
+    await expect(ownerThread).toHaveCount(0);
+    await expectBoardFocused(owner);
   } finally {
     releaseRead?.();
     releaseLimitedRead?.();

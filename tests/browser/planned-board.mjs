@@ -8,20 +8,24 @@ export async function plannedBoard(page, objects, steps) {
   const imported = await page.request.post('/api/boards/import', { data: { name: 'Révélations', objects } });
   expect(imported.status()).toBe(201);
   const { id } = (await imported.json()).board;
-  const path = `/api/boards/${id}`;
-  const { revision, draftScope } = await (await page.request.get(path)).json();
+  return { id, ...await planSteps(page.request, `/api/boards/${id}`, headers, steps) };
+}
+
+/** Met `steps` au plan d’un tableau existant. */
+export async function planSteps(request, path, headers, steps) {
+  const { revision, draftScope } = await (await request.get(path, { headers })).json();
   const patch = async (address, data) => {
-    const response = await page.request.patch(path + address, { headers, data });
+    const response = await request.patch(path + address, { headers, data });
     expect(response.status()).toBe(200);
     return response.json();
   };
-  let { outline } = await (await page.request.get(`${path}/presentation-outline`, { headers })).json();
+  let { outline } = await (await request.get(`${path}/presentation-outline`, { headers })).json();
   for (const step of steps) {
     ({ outline } = await patch('/presentation-outline', { action: 'add', kind: step.type, objectId: step.id,
       observedRevision: revision, expectedVersion: outline.version, draftScope }));
   }
   const generation = step => outline.steps.find(item => item.id === step.id).generation;
-  return { id, path, headers, draftScope,
+  return { path, headers, draftScope,
     cover: (action, step) => patch('/presentation-outline/covers', { action, objectId: step.id, generation: generation(step), draftScope }),
     instruct: (step, text) => patch('/presentation-outline/instructions', { objectId: step.id, generation: generation(step), text,
       expectedVersion: null, expectedOutlineVersion: outline.version, observedRevision: revision, draftScope }) };

@@ -116,10 +116,12 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
   const canvasCard = useMemo(() => cardId ? { id: cardId, place: cardPlace, element: cardElement }
     : active ? { id: active.id, element: null } : undefined, [active, cardElement, cardId, cardPlace]);
 
-  const keepDraft = useCallback(() => {
-    if (!cardId || !drafts.get(cardId)?.text.trim()) return;
-    notify(cardId === newComment ? 'Brouillon gardé : il revient au prochain commentaire.' : 'Réponse gardée en brouillon dans ce fil.');
-  }, [cardId, drafts, notify]);
+  const keepDraft = useCallback((id = cardId) => {
+    if (!id || !drafts.get(id)?.text.trim()) return;
+    notify(id === newComment ? 'Brouillon gardé : il revient au prochain commentaire.'
+      : comments.some(comment => comment.id === id && comment.deletedAt) ? 'Ce fil a été supprimé. Votre réponse n’est pas partie.'
+        : 'Réponse gardée en brouillon dans ce fil.');
+  }, [cardId, comments, drafts, notify]);
 
   const focusPin = useCallback((id: string) => {
     const pin = shownPin(id);
@@ -148,6 +150,9 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
   }, [cardElement, focusCanvas, keepDraft, lost]);
   // Une carte perdue ne se dessine plus : privée de son fil, elle montrerait un champ neuf qui prendrait le clavier.
   const shown = lost ? null : card;
+
+  // Le fil ouvert dans le volet peut disparaître aussi : à son retour, il ne reprend pas le clavier.
+  useLayoutEffect(() => setActive(current => current && threads.some(({ root }) => root.id === current.id) ? current : undefined), [threads]);
 
   function openCard(subject: CardSubject) {
     setActive(undefined);
@@ -292,7 +297,7 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
     setMoving(undefined);
   }
 
-  return { threads, openThread, card: shown, pins, canvasCard, pinFocus, setCardElement, active, activate, deactivate, drafts, follows, user, canComment, canEdit, places, privateRound, selectedId,
+  return { threads, openThread, card: shown, pins, canvasCard, pinFocus, setCardElement, active, activate, deactivate, drafts, keepDraft, follows, user, canComment, canEdit, places, privateRound, selectedId,
     canPlace, canResolve, canMove, open, neighbours, step, compose, closeCard, send, sendFromPanel, sendNew, resolve, move, accept, notify, request, link, viewCenter };
 }
 
