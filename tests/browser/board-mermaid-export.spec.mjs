@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { mindMapBranchStyles } from '../../server/mind-map-branch-style.mjs';
 import { parseMermaidFlowchart } from '../../src/mermaid-flowchart.ts';
 import {
   chooseLibraryImport, createBoardByApi, grantByApi, openBoardSearch, openCommandPalette,
@@ -131,8 +132,8 @@ function expectNativeTree(objects, labels, silhouettes, parents) {
   ])).toEqual(labels.map((label, index) => [label, silhouettes[index], parents[index]]));
 }
 
-async function branchCrossings(canvas, boardX) {
-  return canvas.evaluate((surface, x) => {
+async function branchCrossings(canvas, boardX, strokes) {
+  return canvas.evaluate((surface, { x, inks }) => {
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const column = Math.round((surface.clientWidth / 2 + x) * ratio);
     const rgba = surface.getContext('2d').getImageData(column, 0, 1, surface.height).data;
@@ -140,12 +141,12 @@ async function branchCrossings(canvas, boardX) {
     let colored = false;
     for (let index = 0; index < rgba.length; index += 4) {
       const [red, green, blue, alpha] = rgba.subarray(index, index + 4);
-      const branchColor = alpha > 0 && red < 145 && green - red > 28 && blue - red > 24 && Math.abs(blue - green) < 14;
+      const branchColor = alpha > 0 && inks.some(ink => Math.abs(red - ink[0]) + Math.abs(green - ink[1]) + Math.abs(blue - ink[2]) < 60);
       if (branchColor && !colored) count++;
       colored = branchColor;
     }
     return count;
-  }, boardX);
+  }, { x: boardX, inks: strokes.map(stroke => [1, 3, 5].map(at => parseInt(stroke.slice(at, at + 2), 16))) });
 }
 
 test('mindmap selection exports complete branches, rejects hidden or mixed nodes, and reimports as visible native branches', async ({ page, browser, baseURL }, testInfo) => {
@@ -260,8 +261,10 @@ test('mindmap selection exports complete branches, rejects hidden or mixed nodes
     const [resolvedRoot, first, detail, last] = restored.objects;
     const beforeChildren = (resolvedRoot.x + resolvedRoot.w + Math.min(first.x, last.x)) / 2;
     const beforeDetail = (first.x + first.w + detail.x) / 2;
-    await expect.poll(() => branchCrossings(surface, beforeChildren)).toBe(2);
-    await expect.poll(() => branchCrossings(surface, beforeDetail)).toBe(1);
+    const styles = mindMapBranchStyles(restored.objects);
+    const strokes = [first, detail, last].map(({ id }) => styles.get(id).stroke);
+    await expect.poll(() => branchCrossings(surface, beforeChildren, strokes)).toBe(2);
+    await expect.poll(() => branchCrossings(surface, beforeDetail, strokes)).toBe(1);
     await testInfo.attach('branches de la carte réimportée', { body: await surface.screenshot(), contentType: 'image/png' });
 
     await page.goto('/');

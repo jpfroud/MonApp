@@ -541,6 +541,8 @@ export async function showVersion(page, name) {
   const history = await openVersionHistory(page);
   const flag = history.getByRole('button', { name: `Afficher la version ${name}`, exact: true });
   const slider = history.getByRole('slider', { name: 'Version affichée' });
+  // Les repères arrivent avec la frise : les compter plus tôt faisait remonter le temps pour rien.
+  await expect(slider).toBeVisible();
   if (await flag.count()) await flag.click();
   else while (await slider.getAttribute('aria-valuetext') !== name) await history.getByRole('button', { name: 'Version précédente', exact: true }).click();
   await expect(slider).toHaveAttribute('aria-valuetext', new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(,|$)`));

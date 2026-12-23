@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Joue les commandes du guide d'une préversion, dans l'ordre, puis celles du retour, sur un vrai conteneur de l'ancienne version.
 #   scripts/agent/preversion-essais/guide.sh <dossier des quatre fichiers> <ancien commit> <ancienne image>
+# Seuls les blocs « bash » sont joués : écrire en « sh » une boucle sans fin ou une commande qui attend une valeur.
 # oc, skopeo et curl sont imités : ni cluster ni registre. Seul « oc exec » agit pour de vrai, dans le conteneur.
 set -euo pipefail
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)

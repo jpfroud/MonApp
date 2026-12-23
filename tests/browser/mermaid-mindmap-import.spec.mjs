@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
+import { mindMapBranchStyles } from '../../server/mind-map-branch-style.mjs';
 import { chooseLibraryImport, createBoardByApi, grantByApi, registerByApi, selectFromSearch, openExport, showBoardOptionsGroup } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -78,7 +79,11 @@ test('a Mermaid mindmap file previews locally and creates a private native tree 
     await openExport(page, 'Exporter en SVG');
     const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
     const svg = await readFile(await download.path(), 'utf8');
-    expect(svg.match(/<path d="[^"]+" fill="none" stroke="#438b87" stroke-width="2\.5"/gu)).toHaveLength(3);
+    // Chaque branche a sa couleur, la même dans l’export que sur le tableau.
+    const strokes = [...svg.matchAll(/<path d="[^"]+" fill="none" stroke="(#[0-9a-f]{6})" stroke-width="2\.5"/gu)].map(([, stroke]) => stroke);
+    const styles = mindMapBranchStyles(saved.objects);
+    expect(strokes.sort()).toEqual(saved.objects.filter(object => object.mindMapParentId).map(({ id }) => styles.get(id).stroke).sort());
+    expect(strokes).toHaveLength(3);
   } finally { await outsideContext.close(); }
 });
 
