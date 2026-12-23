@@ -9,6 +9,7 @@ import { scimGroupSchema } from '../../server/scim-groups-protocol.mjs';
 import { scimSchemas } from '../../server/scim-protocol.mjs';
 import { request, startServer, temporaryDatabase } from '../product/support.mjs';
 import { chooseOrganization, openRoomSettings } from './home-support.mjs';
+import { sharingView } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 test.use({ trace: 'off', screenshot: 'off' });
@@ -164,8 +165,8 @@ test('board and space group sharing use the real HTTPS origin and project the co
     }
 
     await page.locator('#share-board').click();
-    const share = page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
-    await share.getByText('Réglages avancés', { exact: true }).click();
+    const share = page.getByRole('dialog', { name: /^Partager « /u });
+    await sharingView(share, 'advanced');
     await share.locator('details > summary').filter({ hasText: /^Accès par groupe$/u }).click();
     const panel = share.getByRole('region', { name: 'Accès par groupe', exact: true });
     const list = await addEditor(panel, grantPath);
@@ -185,7 +186,7 @@ test('board and space group sharing use the real HTTPS origin and project the co
     expect(await boardMember(boardPath)).toBeUndefined();
     expect(await read(groupsPath, { headers })).toEqual(unassigned);
 
-    await share.getByRole('button', { name: 'Terminé', exact: true }).click();
+    await share.getByRole('button', { name: 'Fermer', exact: true }).click();
     await page.locator('.home-mark').click();
     await chooseOrganization(page, organization.id);
     await openRoomSettings(page, space.name);

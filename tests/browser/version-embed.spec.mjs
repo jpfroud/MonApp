@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { registerByApi, showBoardOptionsGroup, showObjectProperties, openVersionDetails } from './support.mjs';
+import { registerByApi, showBoardOptionsGroup, showObjectProperties, openVersionDetails, sharingView } from './support.mjs';
 
 const certificates = process.env.MONAPP_EMBED_BROWSER_CERTS ?? process.env.MONAPP_OIDC_BROWSER_CERTS;
 const address = '127.0.0.1';
@@ -363,8 +363,8 @@ test('a live board embed refreshes through its authorized HTTPS parent and remov
     }
     // Le même réglage s’ouvre depuis Partager.
     await owner.locator('#share-board').click();
-    const sharing = owner.getByRole('dialog', { name: 'Partager le tableau' });
-    await sharing.getByText('Réglages avancés', { exact: true }).click();
+    const sharing = owner.getByRole('dialog', { name: /^Partager « /u });
+    await sharingView(sharing, 'advanced');
     await button(sharing, 'Intégrer le tableau').click();
     const dialog = owner.getByRole('dialog', { name: 'Intégrer le tableau en direct', exact: true });
     const publication = await issue(dialog, owner, allowedOrigin, appOrigin, true);

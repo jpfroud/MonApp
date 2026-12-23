@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { openBoardSearch, registerByApi } from './support.mjs';
+import { openBoardSearch, registerByApi, visitorAddress } from './support.mjs';
 import { chooseOrganization, manageOrganization } from './home-support.mjs';
 import { visitorTool } from './visitor-board.mjs';
 
@@ -126,16 +126,16 @@ test('opening an organization visitor policy enables contribution on an already-
 
     await member.bringToFront();
     await member.locator('#share-board').click();
-    const share = member.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+    const share = member.getByRole('dialog', { name: /^Partager « /u });
     const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
     const access = links.getByRole('combobox');
     await access.selectOption({ label: 'Peut modifier' });
-    const link = links.getByRole('textbox', { name: 'Lien de contribution', exact: true });
-    await expect(link).toBeVisible();
+    const link = visitorAddress(share, 'Lien de contribution');
+    await expect(link).toHaveValue(/#visiteur=/u);
     const destination = new URL(await link.inputValue());
     expect(destination.origin).toBe(origin);
     expect(destination.pathname).toBe('/visiteur');
-    expect(/^#visiteur=[\w-]{43}&contribution=1$/u.test(destination.hash)).toBe(true);
+    expect(/^#visiteur=[\w-]{43}&contribution=1&tableau=[\da-f-]{36}$/u.test(destination.hash)).toBe(true);
     await member.keyboard.press('Escape');
     await expect(share).toHaveCount(0);
 
@@ -173,7 +173,7 @@ test('opening an organization visitor policy enables contribution on an already-
     await expect(canvas).toHaveCount(0);
     await expect(savedNotice).toBeVisible();
     await expect(share).toBeVisible();
-    await expect(share.getByText('Les liens sans compte sont indisponibles pour ce tableau d’organisation.', { exact: true })).toBeVisible();
+    await expect(links.getByText('Les liens sans compte sont indisponibles pour ce tableau d’organisation.', { exact: true })).toBeVisible();
     await expect(access).toHaveCount(0);
     const after = await json(await member.request.get(boardPath, { headers }));
     expect({ objects: after.objects, revision: after.revision }).toEqual({ objects: committed.objects, revision: committed.revision });
@@ -184,7 +184,7 @@ test('opening an organization visitor policy enables contribution on an already-
     await member.route(url => url.pathname === boardPath && url.searchParams.get('metadata') === '1',
       route => route.fulfill({ status: 503 }), { times: 1 });
     await member.locator('#share-board').click();
-    await expect(share.getByText('Impossible de vérifier l’accès sans compte.', { exact: true })).toBeVisible();
+    await expect(links.getByText('Impossible de vérifier l’accès sans compte.', { exact: true })).toBeVisible();
     await expect(access).toHaveCount(0);
 
     await settings.bringToFront();
@@ -200,7 +200,7 @@ test('opening an organization visitor policy enables contribution on an already-
     await ownerSocket.close({ code: 1012 });
     await expect.poll(() => recoveredSnapshot).toBe(true);
     await expect(member.locator('#connection-status')).toContainText('En direct');
-    await expect(share.getByText('Les liens sans compte sont indisponibles pour ce tableau d’organisation.', { exact: true })).toBeVisible();
+    await expect(links.getByText('Les liens sans compte sont indisponibles pour ce tableau d’organisation.', { exact: true })).toBeVisible();
     await expect(access).toHaveCount(0);
   } finally {
     try { await Promise.all([memberContext?.close(), guestContext?.close()]); }
