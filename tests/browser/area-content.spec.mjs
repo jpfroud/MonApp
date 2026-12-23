@@ -185,6 +185,34 @@ test('la zone de destination et les objets pris bleuissent pendant le geste, et 
   await expect(bar).toHaveCSS('opacity', '1');
 });
 
+test('un retrait annulé que le mode privé refuse en bloc revient objet par objet, sans rien garder en double', async ({ page }) => {
+  let refused = 0;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(message => {
+      const { type, id, operations } = JSON.parse(message.toString());
+      if (!refused && operations?.some(({ kind, object }) => kind === 'create' && object.type === 'image')) {
+        refused++;
+        socket.send(JSON.stringify({ type: 'batch-error', id, code: 'text_private_workshop', message: 'Les images se posent après le mode privé.' }));
+      } else if (type) server.send(message);
+    });
+  });
+  const zone = area('Idées', -500, -300, 600, 400);
+  const image = { id: crypto.randomUUID(), type: 'image', x: -400, y: -200, w: 100, h: 100, frameParentId: zone.id,
+    url: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQWlb/HwAEnAJP5k9yaQAAAABJRU5ErkJggg==' };
+  const { board, canvas } = await start(page, [zone, image, note('B', -100, -200, { frameParentId: zone.id })]);
+  const mouse = await pointer(page, canvas);
+  const kinds = async () => (await (await page.request.get(`/api/boards/${board}`)).json()).objects.map(({ type }) => type).sort();
+  await mouse.click({ x: 0, y: 60 });
+  await page.keyboard.press('Delete');
+  await page.getByRole('dialog', { name: 'Supprimer la zone « Idées » ?' }).getByRole('button', { name: 'Zone et son contenu', exact: true }).click();
+  await expect.poll(kinds).toEqual([]);
+  await undo(page);
+  await expect.poll(kinds).toEqual(['frame', 'image', 'sticky']);
+  expect(refused).toBe(1);
+  await expect(page.getByRole('button', { name: 'Poser mon image', exact: true })).toHaveCount(0);
+});
+
 test('supprimer une zone pleine demande quoi faire de son contenu', async ({ page }) => {
   const zone = area('Idées', -500, -300, 600, 400);
   const inner = area('Tri', -450, -250, 300, 300, { frameParentId: zone.id });

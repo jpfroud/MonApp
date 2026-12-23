@@ -247,6 +247,37 @@ for (const [size, name] of [[undefined, 'desktop'], [phone, 'phone']]) {
   });
 }
 
+test('an image refused once the round is over waits again instead of being lost', async ({ browser, baseURL }) => {
+  test.setTimeout(60_000);
+  const { host, member, read, close } = await twoPeople(browser, baseURL);
+  try {
+    let refuse = false;
+    await member.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      const server = socket.connectToServer();
+      socket.onMessage(message => {
+        const { type, op } = JSON.parse(message.toString());
+        if (refuse && type === 'op' && op.object?.type === 'image') socket.send(JSON.stringify({ type: 'error', opId: op.id, code: 'workshop_tool_restricted', message: 'L’animation a retiré cet outil.' }));
+        else server.send(message);
+      });
+    });
+    await member.reload();
+    await expect(member.locator('#connection-status')).toContainText('En direct');
+    await startRound(host);
+    await expect(bar(member)).toBeVisible();
+    await bring(member, 'paste', ['colle.png']);
+    await expect(kept(member)).toBeVisible();
+    await revealAll(host);
+    refuse = true;
+    await button(member, 'Poser mon image').click();
+    await expect(member.getByText('L’animation a retiré cet outil.')).toBeVisible();
+    await expect(button(member, 'Poser mon image')).toBeVisible();
+    refuse = false;
+    await button(member, 'Poser mon image').click();
+    await expect.poll(async () => (await images(read, host)).length).toBe(1);
+    await expect(button(member, 'Poser mon image')).toHaveCount(0);
+  } finally { await close(); }
+});
+
 test('a table copied or placed around the start of a round waits for its end', async ({ browser, baseURL }) => {
   test.setTimeout(75_000);
   const { host, member, read, close } = await twoPeople(browser, baseURL);
@@ -274,7 +305,8 @@ test('a table copied or placed around the start of a round waits for its end', a
     await expect(member.getByText('Votre tableau attend la fin du mode privé.')).toBeVisible();
     expect(await tables()).toBe(0);
     await revealAll(host);
-    await button(member, 'Poser mon tableau').click();
+    // Deux appuis de suite n’en posent qu’un.
+    await button(member, 'Poser mon tableau').evaluate(element => { element.click(); element.click(); });
     await expect.poll(tables).toBe(1);
 
     // Le tableau posé est choisi, copié, puis collé pendant une autre manche.
