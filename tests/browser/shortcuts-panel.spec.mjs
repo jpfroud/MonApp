@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, expectBoardFocused, freeAreaCenter, grantByApi, openBoardSearch, openFacilitation, pastedText, presentInWindow, registerByApi } from './support.mjs';
+import { createBoardByApi, expectBoardFocused, freeAreaCenter, grantByApi, openBoardSearch, openFacilitation, pastedText, presentInWindow, presentTogether, registerByApi } from './support.mjs';
 import { announcedKeys, shortcutSearch, shortcutsPanel } from './shortcuts-support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -588,7 +588,7 @@ test('the canvas opened during a shared presentation keeps the keys the list ann
   const areas = ['Ouverture', 'Suite'].map((text, index) => ({ id: randomUUID(), type: 'frame', text, x: index * 500 - 200, y: -200, w: 400, h: 400 }));
   await workshop(host, { browser, baseURL }, [...areas, ...pair()], async ({ guest, canvas, read }) => {
     const fills = async () => (await read()).filter(({ type }) => type === 'rect').map(({ fill }) => fill);
-    await openFacilitation(host, 'Lancer une présentation commune');
+    await presentTogether(host);
     await expect(button(guest, 'Rejoindre la présentation')).toBeVisible();
     // Sans la suivre, on garde le style mais pas la copie tirée, qui attend la fin de la présentation.
     await openList(guest);

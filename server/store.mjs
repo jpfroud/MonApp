@@ -39,7 +39,7 @@ import { gridMembers } from './grid-area-settle.mjs';
 import { columnTag, isPlanner, isPlannerColumn } from './planner.mjs';
 import { createPlannerWrites } from './planner-writes.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
-import { createVisitorEdits } from './visitor-board-edits.mjs';
+import { createVisitorEdits, isVisitorEditable } from './visitor-board-edits.mjs';
 import { createGridAreaStore, gridAreaLimit, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, gridSettledField, withoutGridArea } from './grid-area-store.mjs';
 import { coordinateLimit, createGridAreaWrites, fitsGrid, gridAreaFull, gridAreaManaged, gridAreaTooLarge } from './grid-area-writes.mjs';
 import { frameAppearance, newFrameStyle, omitDefaultFrameAppearance, shownFrame } from './frame-appearance.mjs';
@@ -104,7 +104,8 @@ import { parseTableText, serializeTableText, validateTableEditText } from './tab
 import { applyTableFormulas } from './table-formula.mjs';
 import { boardClassificationSchema, classificationWithFloor, createBoardClassification } from './board-classification.mjs';
 import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
-import { createTypingTargets } from './typing-targets.mjs';
+import { createMotionTargets } from './motion-targets.mjs';
+import { createCurtainReader, createTypingTargets } from './typing-targets.mjs';
 import { createBoardPreviews } from './board-preview.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
 import { createBoardSharing } from './board-sharing.mjs';
@@ -5419,8 +5420,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     readableElsewhere: boardId => boardReadGrants.hasActive(boardId) || versionEmbeds.isPublished(boardId),
     recordEvent: recordBoardEvent, coverChanged: (boardId, stepId) => objectThreads.restart(boardId, stepId),
   });
-  const typingTargets = createTypingTargets(db, { privateRoundActive: privateWorkshop.isActive, curtain: presentationOutline.curtain,
-    linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation) });
+  const liveTargets = { privateRoundActive: privateWorkshop.isActive, curtain: createCurtainReader(db, presentationOutline.curtain),
+    linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation) };
+  const typingTargets = createTypingTargets(db, liveTargets);
+  const motionTargets = createMotionTargets(db, { ...liveTargets, 
+    // Un post-it de grille ne se déplace pas depuis un lien : son enregistrement serait refusé.
+    visitorMoves: (boardId, object) => isVisitorEditable(object) && !object.gridArea && !managedByGrid(boardId, object) });
   const versionReplays = createVersionReplays(db, {
     requireBoard: requireBoardWithSso, requireOrganizationSso, transaction, recordEvent: recordBoardEvent,
   });
@@ -6686,7 +6691,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     organizations, organizationDepartures, organizationInvites, muralBulkImport,
     presentationSequences,
     presentationOutline,
-    typingTargets,
+    /** Ordre du plan pour une présentation commune. Hors du canevas, une étape n’est pas montrée. */
+    sharedPresentationPlan(boardId) {
+      const steps = presentationOutline.sharedDeck(boardId);
+      const { bounds } = boardCanvasBounds.read(boardId);
+      return bounds ? steps.filter(({ id }) => centeredOnCanvas(bounds, JSON.parse(statement.objectById.get(boardId, id).payload))) : steps;
+    },
+    typingTargets, motionTargets,
     resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {
       return transaction(() => {
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal);

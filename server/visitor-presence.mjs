@@ -12,16 +12,17 @@ const cursorSilence = 30_000;
 const guestPrefix = 'visiteur-';
 /** Les membres voient les 120 visiteurs qu’admet un lien. La liste d’un visiteur tient dans la mémoire d’envoi de sa liaison. */
 export const visitorPresenceLimits = { guests: 120, cursors: 60, followers: 20, reactions: 60, rosterBytes: 12 * 1024 };
-const messageTypes = new Set(['visitor-identity', 'visitor-cursor', 'visitor-view', 'visitor-follow', 'visitor-release', 'visitor-reaction', 'visitor-typing-watch']);
+const messageTypes = new Set(['visitor-identity', 'visitor-cursor', 'visitor-view', 'visitor-follow', 'visitor-release', 'visitor-reaction', 'visitor-typing-watch', 'visitor-motion-watch', 'visitor-motion']);
 /** Un aperçu de frappe tient dans la mémoire d’envoi d’un visiteur ; au-delà, il attend le texte enregistré. */
 const typingBytes = 12 * 1024;
+const motionBytes = 12 * 1024;
 
 export const isVisitorPresence = message => messageTypes.has(message?.type);
 
 const rounded = value => Math.round(value * 10) / 10;
 /** Ce que la salle des membres dit d’elle et ce dont elle est prévenue ; sans elle, les visiteurs sont seuls. */
 const none = { view: () => undefined, following: () => [], followersOf: () => [], holding: () => undefined, cursorsHidden: () => false,
-  presentation: () => undefined, refresh() {}, changed() {}, moved() {}, followed() {}, left() {}, reacted() {} };
+  presentation: () => undefined, refresh() {}, changed() {}, moved() {}, followed() {}, left() {}, reacted() {}, moving() {}, stilled() {} };
 
 /**
  * Présence des visiteurs : la seule passerelle entre leur salle et celle des membres.
@@ -147,7 +148,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     board.clients.add(client);
     // Un second onglet, ou une liaison revenue avant que l’ancienne soit oubliée, apprend aussi qui le suit déjà.
     presence.late = { roster: true, cursors: true, followers: true, timer: true, presentation: true };
-    presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true, viewSize: true, typing: 1 });
+    presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true, viewSize: true, typing: 1, motions: 1 });
     // Une personne qui guide le groupe accueille aussi qui arrive.
     const guide = board.people.get(board.byUser.get(members.holding(boardId)));
     if (guide) invitation(presence, guide, 'gather');
@@ -234,8 +235,8 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
   function presentationMessage(boardId, board) {
     const shown = members.presentation(boardId);
     if (!shown) return { type: 'visitor-presentation', presentation: null };
-    const { id, step, index, count, frameId, canvas, veiled, outlineTarget, host } = shown;
-    return { type: 'visitor-presentation', presentation: { id, step, index, count, frameId, ...(canvas && { canvas }), ...(veiled && { veiled }),
+    const { id, step, index, count, frameId, canvas, veiled, outlineTarget, host, plan } = shown;
+    return { type: 'visitor-presentation', presentation: { id, step, index, count, frameId, ...(plan && { plan }), ...(canvas && { canvas }), ...(veiled && { veiled }),
       ...(outlineTarget && { target: outlineTarget.id }), host: { id: board.byUser.get(host.id) ?? null, name: withoutAddress(host.name) } } };
   }
 
@@ -346,6 +347,16 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
         presence.typing ??= new Map();
         return;
       }
+      if (type === 'visitor-motion-watch' && fields === 1) {
+        presence.motions ??= new Map();
+        presence.moves = () => Boolean(client.presence?.writes());
+        return;
+      }
+      if (type === 'visitor-motion' && fields <= 6) {
+        // Une lecture seule n’annonce rien. Une demande mal formée s’ignore, comme celle d’un membre.
+        if (presence.moves?.()) members.moving(presence.boardId, presence.guest.id, presence, message);
+        return;
+      }
       if (type === 'visitor-cursor' && (fields === 1 || fields === 3)) return move(client, message, fields === 3);
       if (type === 'visitor-view' && (fields === 4 || fields === 6 && message.width !== undefined && message.height !== undefined)) return look(client, message);
       if (type === 'visitor-follow' && fields === 2) return follow(client, message.id);
@@ -359,6 +370,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
       if (!presence?.guest) return;
       const { boardId, guest } = presence;
       const board = boards.get(boardId);
+      members.stilled(boardId, guest.id, presence);
       if (presence.following) unfollow(board, { presence });
       board.clients.delete(client);
       guest.clients.delete(client);
@@ -454,6 +466,38 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     presentationChanged(boardId) {
       const board = boards.get(boardId);
       if (board) board.presentation = true;
+    },
+    /**
+     * Gestes que la salle des membres vient d’autoriser. Chacun reçoit ce qui lui manque ; faux si l’un d’eux attend encore la suite.
+     */
+    motions(boardId, shown) {
+      const board = boards.get(boardId);
+      let settled = true;
+      if (!board) return settled;
+      const streams = new Map((suspended(boardId) ? [] : shown).map(stream => [stream.id, stream]));
+      for (const { presence: { motions, offer } } of board.clients) {
+        if (!motions) continue;
+        const ended = [...motions.keys()].filter(id => !streams.has(id));
+        const started = [];
+        const moved = [];
+        let bytes = 0;
+        for (const [id, { key, ids, from, kind, values }] of streams) {
+          if (motions.get(id) === values) continue;
+          const entry = motions.has(id) ? [id, values] : { id, key, ids, from, kind, values };
+          const weight = Buffer.byteLength(JSON.stringify(entry));
+          // Un trop grand choix ne tiendrait dans aucun envoi : ce visiteur le voit bouger à l’enregistrement.
+          if (weight > motionBytes) continue;
+          if (bytes + weight > motionBytes) { settled = false; break; }
+          bytes += weight;
+          (motions.has(id) ? moved : started).push(entry);
+        }
+        if (!ended.length && !started.length && !moved.length) continue;
+        if (!offer(JSON.stringify({ type: 'visitor-motions', started, moved, ended }))) { settled = false; continue; }
+        for (const id of ended) motions.delete(id);
+        for (const { id, values } of started) motions.set(id, values);
+        for (const [id, values] of moved) motions.set(id, values);
+      }
+      return settled;
     },
     /**
      * Textes en cours de frappe que la salle des membres vient d’autoriser. Un visiteur qui contribue voit le même tableau qu’un membre.

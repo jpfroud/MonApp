@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { answer, button, card, drag, expectTip, message, pin, pins, screenPoint, viewport, workshop } from './comment-support.mjs';
-import { openFacilitation } from './support.mjs';
+import { presentTogether } from './support.mjs';
 
 test.use({ viewport, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -42,7 +42,7 @@ test('une présentation commune retire les pastilles de chacun, puis les rend av
     await pin(other, free).click();
     await answer(card(other)).fill('Réponse commencée');
 
-    await openFacilitation(page, 'Lancer une présentation commune');
+    await presentTogether(page);
     const join = button(other, 'Rejoindre la présentation');
     await expect(join).toBeVisible();
     for (const view of [page, other]) {
@@ -53,7 +53,7 @@ test('une présentation commune retire les pastilles de chacun, puis les rend av
     await expect(button(other, 'Quitter la présentation')).toBeVisible();
     await expect(pins(other)).toHaveCount(0);
 
-    await button(page, 'Arrêter la présentation commune').click();
+    await button(page, 'Terminer la présentation').click();
     for (const view of [page, other]) await expect(pins(view)).toHaveCount(2);
     await pin(other, free).click();
     await expect(answer(card(other))).toHaveValue('Réponse commencée');

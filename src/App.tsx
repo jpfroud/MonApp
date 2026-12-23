@@ -174,6 +174,7 @@ import MemberVisitorNoteComments from './MemberVisitorNoteComments';
 import FacilitatorSelection, { applyProtection, type PendingProtection, type ProtectionIntent, type ProtectionReceipt } from './FacilitatorSelection';
 import FacilitatorLock, { EditorOrdinaryUnlock, parseLockState, type EditorUnlockTransport, type FacilitatorLockTransport } from './FacilitatorLock';
 import type { V3ReleaseTransport } from './FacilitatorV3ReleasePanel';
+import { useObjectMotions } from './motions/use-object-motions';
 import { useTyping } from './typing/use-typing';
 import { CursorChatComposer, CursorChatLayer, useCursorChat, type CursorChatLayerHandle } from './CursorChat';
 import { type Association, AutomaticIdentitySignIn, canStartAutomaticLogin, completeIdentityLogin, forgetIdentityInvitation, forgetIdentityVerification,
@@ -2640,6 +2641,7 @@ interface SyncState {
   presentationOutlineParagraphFocus: boolean;
   presentationOutlineFrameFocus: boolean;
   presentationOutlineFrameVeil: boolean;
+  presentationPlan: boolean;
   stickySketches: boolean;
   stickySketchClipboard: boolean;
   contentLibrary: boolean;
@@ -4680,6 +4682,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const joinedSharedPresentation = useRef<string | null>(null);
   const sharedCanvas = Boolean(sharedMode && sharedPresentation?.id === sharedMode && sharedPresentation.canvas);
   const presenting = presentationOpen && !sharedCanvas;
+  // Présenter à plusieurs suit le même plan que présenter seul.
+  const sharedPlan = Boolean(presenting && sharedMode && sharedPresentation?.id === sharedMode && sharedPresentation.plan);
   const canvasMode = useRef(false);
   const [dismissedPresentation, setDismissedPresentation] = useState<string | null>(null);
   const [presentationOffer, setPresentationOffer] = useState<SharedPresentationOffer | null>(null);
@@ -4840,6 +4844,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const typing = useTyping(socket, () => ownCursorHiddenRef.current || votingPrivately.current || cursorChatPrivate.current || Boolean(activeDiagram.current),
     id => !settledObjects([id], false));
   const typingSupported = useRef(false);
+  const motions = useObjectMotions(socket, ids => !settledObjects(ids, false));
   const lastViewSent = useRef<{ view: BoardView; time: number; connection: WebSocket } | null>(null);
   const viewTimer = useRef(0);
   const followingRef = useRef<BoardParticipant | null>(null);
@@ -4866,7 +4871,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     connectionStyleBatches: false, stickyAppearance: false,
     shapeRotation: false, labelRotation: false, textResize: false, presentationOutline: false, presentationOutlineOrder: false,
     presentationOutlineParagraphs: false, presentationOutlineFrames: false, presentationOutlineObjects: false, presentationOutlineSketches: false, presentationOutlineFocus: false,
-    presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false, presentationOutlineFrameVeil: false,
+    presentationOutlineParagraphFocus: false, presentationOutlineFrameFocus: false, presentationOutlineFrameVeil: false, presentationPlan: false,
     stickySketches: false, stickySketchClipboard: false, contentLibrary: false, workshopShapeCopy: false, workshopShapeBatch: false, workshopShapeBatchMixed: false, workshopShapePaste: false,
     stickyLockBatches: false, selectionLockBatches: false, facilitatorLockBatches: false, parentAreas: false, parentAreaObjects: false, parentAreaOutline: false,
     pictogramColors: false, iconLibrary: false, fileTiles: false, pictogramSeries: new Map(),
@@ -5270,9 +5275,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const remoteOutline = sharedCanvas && sync.presentationOutlineFocus && sharedPresentation?.canControl === true
     && !sharedPresentation.veiled && !presentationOffer && canEdit && canReplicateContent && sync.writeAllowed && !!sync.draftScope;
   const outlineAvailable = contentReady && status === 'live' && sync.presentationOutline && !accessLost && !loggingOut && !renewingSession
-    && !privateRoundActive && !breakoutSession && !navigationFrame && (remoteOutline || !sharedMode);
-  // Présenter pour soi suit le plan : il reste lu, et ouvrable, pendant toute la présentation.
-  const planPresentation = outlineAvailable && presentationOpen && !sharedMode;
+    && !privateRoundActive && !breakoutSession && !navigationFrame && (remoteOutline || !sharedMode || sharedPlan);
+  // Présenter suit le plan : il reste lu, et ouvrable, pendant toute la présentation.
+  const planPresentation = outlineAvailable && presentationOpen && (!sharedMode || sharedPlan);
   // La barre de présentation et sa consigne prennent la place des barres du bas.
   const [presentationDock, setPresentationDock] = useState<HTMLDivElement | null>(null);
   const presentationBoundary = useMemo(() => presentationDock && { current: presentationDock }, [presentationDock]);
@@ -5282,7 +5287,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const outlineOpen = desktopOutlineOpen || dialogOutlineOpen || planPresentation;
   const outlineParagraphs = sync.presentationOutlineParagraphs && (!remoteOutline || sync.presentationOutlineParagraphFocus);
   const outlineFrames = outlineParagraphs && sync.presentationOutlineFrames && (!remoteOutline || sync.presentationOutlineFrameFocus);
-  // La présentation commune ne sait pas encore cadrer les autres objets : ils n’y figurent pas.
+  // Depuis le canevas ouvert à tous, une présentation commune ne sait pas cadrer les autres objets : ils n’y figurent pas.
   const outlineSingleObjects = outlineFrames && !remoteOutline && sync.presentationOutlineObjects;
   const activeOutlineScope = outlineAvailable
     ? JSON.stringify([initialBoard.id, user.id, board.role, sync.draftScope, canReplicateContent, declaredCanvasBounds, showOutsideCanvas, outlineParagraphs, outlineFrames, outlineSingleObjects,
@@ -6098,6 +6103,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.presentationOutlineParagraphFocus = false;
       state.presentationOutlineFrameFocus = false;
       state.presentationOutlineFrameVeil = false;
+      state.presentationPlan = false;
       clearSharedOutlineCue();
       state.richTextFormats = emptyRichTextFormats;
       state.publishedRichTextFormats = emptyRichTextFormats;
@@ -6193,9 +6199,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         presentationOutlineOrder: '1',
         outlineCovers: '1',
         typingPreviews: '1',
+        objectMotions: '1',
         presentationOutlineParagraphs: '1', presentationOutlineFrames: '1',
         presentationOutlineFocus: '1',
-        presentationOutlineParagraphFocus: '1', presentationOutlineFrameFocus: '1', presentationOutlineFrameVeil: '1',
+        presentationOutlineParagraphFocus: '1', presentationOutlineFrameFocus: '1', presentationOutlineFrameVeil: '1', presentationPlan: '1',
         stickyReactions: '1', stickyReactionNames: '1', stickyReactionCounts: '1', noteEditors: '1', nativeObjectEditors: '1', nativeObjectInformation: '1', objectActivity: '1',
       });
       const handshakeStarted = { monotonic: performance.now(), wall: Date.now() };
@@ -6446,6 +6453,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.presentationOutlineParagraphFocus = false;
         state.presentationOutlineFrameFocus = false;
         state.presentationOutlineFrameVeil = false;
+        state.presentationPlan = false;
         state.stickySketches = false;
         state.stickySketchClipboard = false;
         state.contentLibrary = false;
@@ -6518,6 +6526,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         resetCursorChat();
         typing.applyPolicy(null);
         typing.clear();
+        motions.setSupported(false);
+        motions.clear();
         laserOverlay.current.trails = [];
         laserOverlay.current.repaint?.();
         setStatus('offline');
@@ -6946,6 +6956,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.presentationOutlineFrameFocus = state.presentationOutlineParagraphFocus && state.presentationOutlineFrames
               && data.presentationOutlineFrameFocus === true;
             state.presentationOutlineFrameVeil = state.presentationOutlineFrameFocus && data.presentationOutlineFrameVeil === true;
+            state.presentationPlan = state.presentationOutlineFrames && data.presentationPlan === true;
             state.textResize = data.textResize === true;
             if (!state.labelRotation || !state.textResize) {
               const compatible = (entry: HistoryEntry) => [...entry.undo, ...entry.redo].every(op =>
@@ -7139,6 +7150,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             typingSupported.current = data.typingPreviews === true;
             typing.setPrivate(cursorChatPrivate.current);
             typing.clear();
+            motions.setPrivate(cursorChatPrivate.current);
+            motions.setSupported(data.objectMotions === true);
+            motions.clear();
             setPrivateWorkshopRevision(value => value + 1);
             setAccessRequestRevision(value => value + 1);
             applyRole(data.board.role, data.draftScope);
@@ -7281,6 +7295,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             clearCursorChatMessages();
             typing.setPrivate(data.active);
             typing.clear();
+            motions.setPrivate(data.active);
+            motions.clear();
             setPrivateRoundActive(data.active);
             setPrivateWorkshopRevision(value => value + 1);
             break;
@@ -7293,6 +7309,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           case 'cursor-chat-policy':
             applyCursorChatPolicy(data.epoch);
             typing.applyPolicy(typingSupported.current ? data.epoch : null);
+            return;
+          case 'object-motions':
+            if (!cursorChatPrivate.current && receivedSnapshot) motions.receive(data);
             return;
           case 'typing':
             if (!cursorChatPrivate.current && receivedSnapshot) typing.receive(data, user.id);
@@ -7700,7 +7719,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     };
   }, [initialBoard.id, user.id, refresh, publishScene, dispatchPending, publishView, changeFollowing, sync, warnDraftStorage, inbox.refresh, onSessionEnded, confirmRecovery, discardConnectorStep,
     discardConversion, discardPresentationCommentAttempt, discardPresentationCommentContext, closeDiagram,
-    applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, typing, dismissBoardCall, sendBoardCall, updateReplicationAccess,
+    applyCursorChatPolicy, clearCursorChatMessages, receiveCursorChat, resetCursorChat, typing, motions, dismissBoardCall, sendBoardCall, updateReplicationAccess,
     clearSyncedCopies, closeSyncedAction, refreshSyncedCopies, retireSyncedObject, onOrganizationVerificationRequired, resetRichTextDraft, receiveWorkshopTools,
     publishComments, acceptComment, keepImages, keepRefusedStickies, returnRefusedText, returnTypedText]);
 
@@ -9018,7 +9037,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (unplanned) setNotice(`${unplanned}, la présentation ${hasFrames ? 'suit les zones du tableau' : 'montre le tableau entier'}, pas son plan.`);
   }
 
-  function sendSharedPresentation(action: { type: 'shared-presentation-start' }
+  function sendSharedPresentation(action: { type: 'shared-presentation-start'; frameId?: string }
     | { type: 'shared-presentation-frame'; id: string; step: number; frameId: string }
     | { type: 'shared-presentation-outline-focus' | 'shared-presentation-outline-paragraph-focus' | 'shared-presentation-outline-frame-focus'
         | 'shared-presentation-frame-under-veil';
@@ -9035,11 +9054,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return true;
   }
 
-  function startSharedPresentation() {
-    setMenu(false);
-    if (viewIsHeld) { setNotice(followPaused!); return; }
-    sharingIntent.current = sendSharedPresentation({ type: 'shared-presentation-start' });
-    if (!sharingIntent.current) setNotice('Reconnectez le tableau pour lancer la présentation.');
+  /** Propose aux personnes présentes de suivre la présentation déjà ouverte, à partir de l’étape affichée. */
+  function shareOwnPresentation() {
+    sharingIntent.current = sendSharedPresentation({ type: 'shared-presentation-start', ...(sync.presentationPlan && presentedId && { frameId: presentedId }) });
+    if (!sharingIntent.current) setNotice('Reconnectez le tableau pour faire suivre la présentation.');
+  }
+
+  /** Les autres reprennent leur vue ; la présentation continue sur cet écran, à la même étape. */
+  function keepPresentationForSelf() {
+    if (!activeShared || !canDriveShared || !sendSharedPresentation({ type: 'shared-presentation-stop', id: activeShared.id })) {
+      setNotice('Reconnectez le tableau pour ne plus faire suivre la présentation.');
+      return;
+    }
+    setPresentedId(activeShared.frameId);
+    setSharedMode(null);
   }
 
   function openBreakoutFrames(trigger: HTMLButtonElement) {
@@ -9079,7 +9107,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const outlineRows = outlineOpen
     ? outlineSources(scopedOutline, outlineGenerations.current, outlineFrames && !remoteOutline, presentationOutlineSource) : undefined;
   // Une coupure de connexion ne change pas ce qui est présenté : les dernières étapes connues restent.
-  if (!presentationOpen || sharedMode) presentedPlan.current = undefined;
+  if (!presentationOpen || (sharedMode && !sharedPlan)) presentedPlan.current = undefined;
   else if (scopedOutline && outlineRows) presentedPlan.current = outlineRows.size ? [...outlineRows.values()] : undefined;
   const planSteps = presentedPlan.current?.flatMap(step => {
     const note = sync.objects.get(step.id);
@@ -9359,7 +9387,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const note = outlineRows?.get(id)?.note;
     if (!note || outlineRows?.get(id)?.generation !== generation) return;
     if (planPresentation) {
-      setPresentedId(id);
+      if (!activeShared) setPresentedId(id);
+      else if (canDriveShared) presentSharedStep(id);
       if (!desktopOutlineOpen) setDialog(null);
       return;
     }
@@ -9582,12 +9611,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [canvasObjects, coveredSteps.panels, selectedIds, voting.joined]);
   const visibleSlides = useMemo(() => {
     if (!activeShared) return slideFrames;
+    if (activeShared.plan) {
+      const byId = new Map(objects.map(object => [object.id, object]));
+      return (activeShared.frameIds ?? [activeShared.frameId]).flatMap(id => byId.get(id) ?? []);
+    }
     const visible = new Map(presentationFrames.map(frame => [frame.id, frame]));
     return (activeShared.frameIds ?? [activeShared.frameId]).flatMap(id => {
       const frame = visible.get(id);
       return frame ? [frame] : [];
     });
-  }, [activeShared, presentationFrames, slideFrames]);
+  }, [activeShared, activeShared?.plan && objects, presentationFrames, slideFrames]);
+  const presentedTitles = activeShared
+    ? activeShared.plan && new Map(visibleSlides.map(note => [note.id, planTitles?.get(note.id) ?? stepLabel({ note }, coveredSteps.hidden.has(note.id))]))
+    : planTitles;
 
   useEffect(() => {
     if (sharedMode && !activeShared) { leavePresentation(); return; }
@@ -9647,6 +9683,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function switchPresentationMode(mode: 'frames' | 'canvas') {
     if (mode === 'canvas' && projectionVeiled) return;
     if (activeShared && canDriveShared) sendSharedPresentation({ type: 'shared-presentation-mode', id: activeShared.id, step: activeShared.step, mode });
+  }
+
+  function presentSharedStep(frameId: string) {
+    if (activeShared && activeShared.frameId !== frameId) sendSharedPresentation({ type: 'shared-presentation-frame', id: activeShared.id, step: activeShared.step, frameId });
   }
 
   function setSharedProjectionVeil(veiled: boolean) {
@@ -19441,7 +19481,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const shownSketch = outlineDrawings && selectedSketch(selectedIds.flatMap(id => sync.objects.get(id) ?? []), sync.objects);
   const shownSketchStep = shownSketch?.find(stroke => outlineRows?.has(stroke.id))?.id;
   const presentationOutlineContent = outlineOpen && <PresentationOutline key={activeOutlineScope}
-    panel={desktopOutlineOpen ? { closeButton: presentationOutlineClose } : undefined} currentId={planPresentation ? presentedId : selected?.id ?? shownSketchStep ?? (coveredStepShown && coveredSteps.hidden.has(coveredStepShown) ? coveredStepShown : undefined)}
+    panel={desktopOutlineOpen ? { closeButton: presentationOutlineClose } : undefined} currentId={planPresentation ? activeShared?.frameId ?? presentedId : selected?.id ?? shownSketchStep ?? (coveredStepShown && coveredSteps.hidden.has(coveredStepShown) ? coveredStepShown : undefined)}
     areaObjects={outlineFrames ? mindMapView.objects.filter(object => object.frameParentId && object.opacity !== 0 && !linkedCopyIds.has(object.id)
       && (!declaredCanvasBounds || showOutsideCanvas || canvasBoundsContainTarget(declaredCanvasBounds, rotatedShapeBounds(object)))) : undefined}
     drawings={outlineDrawings}
@@ -19673,7 +19713,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const versionDialog = (version: BoardVersion | undefined, close: () => void, saved: () => void = close) => <VersionDialog boardId={board.id} version={version}
     ready={boardOwner && status === 'live' && pendingCount === 0 && processingFiles === 0} canSubmit={() => boardOwner && sync.ready && canLeave()}
     close={close} onSaved={saved} openBoard={openBoard}/>;
-  const canPresentTogether = hasFrames && canEdit && status === 'live' && !privateRoundActive && !sharedPresentation && !breakoutSession;
+  const canPresentTogether = canEdit && status === 'live' && !privateRoundActive && !breakoutSession
+    && (canDriveShared || (!sharedMode && Boolean(planSteps?.length || slideFrames.length)));
 
   async function toggleFavorite() {
     try {
@@ -19838,7 +19879,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         ],
         [
           editorRole && breakoutSession && origin && { label: 'Groupes d’atelier', opensDialog: true, run: () => openBreakoutFrames(origin) },
-          canPresentTogether && { label: 'Lancer une présentation commune', run: startSharedPresentation },
           canRecord && { label: 'Enregistrer l’écran', run: () => setRecordingOpen(true) },
         ],
       ] },
@@ -19882,8 +19922,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       { label: 'Groupes d’atelier', icon: <Boxes size={16}/>, run: () => openBreakoutFrames(trigger) },
       ...(canGather && peers.length ? [{ label: 'Rassembler les participants ici', icon: <Megaphone size={16}/>,
         disabled: Boolean(followBlocked), run: () => requestFocus('gather') }] : []),
-      ...(canPresentTogether
-        ? [{ label: 'Lancer une présentation commune', icon: <Radio size={16}/>, run: startSharedPresentation }] : []),
       ...(canRecord ? [{ label: 'Enregistrer l’écran', icon: <Video size={16}/>, run: () => setRecordingOpen(true) }] : []),
     ];
   }
@@ -20259,7 +20297,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} typing={typing.control} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={inkTools.canvasBrushes} eraser={workshopDrawingAllowed ? inkTools.eraser : { ...inkTools.eraser, mode: 'stroke' }} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} mindMapTools={presenting || !contentReady ? undefined : mindMapTools} onSelection={onSelection}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} typing={typing.control} motions={motions.control} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={inkTools.canvasBrushes} eraser={workshopDrawingAllowed ? inkTools.eraser : { ...inkTools.eraser, mode: 'stroke' }} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} mindMapTools={presenting || !contentReady ? undefined : mindMapTools} onSelection={onSelection}
           onMindMapAttach={mindMapLinksOpen ? attachMindMapBranch : undefined}
           onMindMapBranchSelection={(sync.mindMapBranchStyles || sync.shapeLinkChoices) && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
@@ -20461,7 +20499,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               ? active => sendFollowControl({ type: 'follow-hold', active }) : undefined}
             release={() => { sendFollowControl({ type: 'follow-release' }); focusBoardSurface(); }} showPeople={openPeople}/>}
           {!presenting && !sharedMode && sharedPresentation && !presentationOffer && dismissedPresentation !== sharedPresentation.id && <div className="board-attention">
-            <Icon name="play" size={16}/><span role="status">{sharedPresentation.host.name} présente les zones.</span>
+            <Icon name="play" size={16}/><span role="status">{sharedPresentation.host.name} présente ce tableau.</span>
             <button type="button" className="button button-primary" onClick={() => enterPresentation(sharedPresentation.id, sharedPresentation.canvas)}>Rejoindre la présentation</button>
             <IconButton icon="close" label="Masquer l’invitation à présenter" onClick={() => setDismissedPresentation(sharedPresentation.id)}/>
           </div>}
@@ -20473,12 +20511,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           {sharedCanvas && activeShared && !presentationOffer && <div className="board-attention presentation-canvas-status">
             <Icon name="boards" size={16}/><span role="status">{activeShared.host.name} a ouvert le canevas.</span>
             {canDriveShared && <>
-              <button type="button" className="button button-primary" onClick={() => switchPresentationMode('frames')}>Revenir aux zones</button>
+              <button type="button" className="button button-primary" onClick={() => switchPresentationMode('frames')}>{activeShared.plan ? 'Revenir aux étapes' : 'Revenir aux zones'}</button>
               {outlineAvailable && remoteOutline && <button ref={outlineTrigger} type="button" className="button button-secondary"
                 onClick={() => openPresentationOutline()}>Plan de présentation</button>}
               <button type="button" className="button button-secondary" onClick={event => openPresentationHandOff(event.currentTarget)}>Passer la main</button>
             </>}
-            <button type="button" className="button button-secondary" onClick={closePresentation}>{canDriveShared ? 'Arrêter la présentation commune' : 'Quitter la présentation'}</button>
+            <button type="button" className="button button-secondary" onClick={closePresentation}>{canDriveShared ? 'Terminer la présentation' : 'Quitter la présentation'}</button>
           </div>}
           {armedTool && !presenting && <div className="board-lens" role="status" data-held={temporaryConnector || undefined}>{tool === 'rect' ? shapeOptions[shape] : armedTool.label}
             <span>{touchScreen ? touchHint(tool) : tool === 'laser' ? 'Bougez la souris pour tracer · Échap pour arrêter' : tool === 'connector' ? 'Tracez d’un objet à l’autre · Échap pour annuler'
@@ -20492,8 +20530,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {!privateRoundActive && !presenting && showCursors && !!cursorChatMessages.length && <CursorChatLayer messages={cursorChatMessages} view={viewCenter} jump={jumpToCursor} ref={cursorChatLayer}/>}
         {!contentReady && <div className="canvas-empty"><p role="status">Chargement des objets du tableau…</p></div>}
         {contentReady && objects.length === 0 && !privateRoundShown && <div className="canvas-empty"><span className="canvas-empty-icon"><Icon name="note" size={28}/></span><h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>{compactBoard ? 'Touchez le post-it, en bas, pour écrire votre première idée.' : touchScreen ? 'Touchez deux fois où vous voulez pour ajouter un post-it.' : 'Double-cliquez où vous voulez pour ajouter un post-it.'}</p>}</div>}
-        {presentationBar && <Presentation frames={planSteps?.map(step => step.note) ?? visibleSlides} titles={planTitles} currentId={presentedId} onCurrent={setPresentedId}
-          plan={planPresentation ? { open: desktopOutlineOpen || dialogOutlineOpen,
+        {presentationBar && <Presentation frames={(!activeShared && planSteps?.map(step => step.note)) || visibleSlides} titles={presentedTitles} currentId={presentedId} onCurrent={setPresentedId}
+          plan={planPresentation && (!activeShared || canDriveShared) ? { open: desktopOutlineOpen || dialogOutlineOpen,
             toggle: origin => desktopOutlineOpen ? closeDesktopOutline() : openPresentationOutline(origin) } : undefined}
           renderTimer={liveTimer} onTimer={facilitating ? origin => openFacilitationTool('timer', origin) : undefined} busy={Boolean(facilitation)}
           onCelebrate={canComment && status === 'live' ? () => void sendReaction('confetti') : undefined}
@@ -20506,9 +20544,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           onFocus={focusPresentationFrame} onWhole={frameWholeBoard} onExit={closePresentation}
           onEscape={() => { if (tool === 'laser') setTool('select'); else closePresentation(); }}
           shared={activeShared ? { frameId: activeShared.frameId, index: activeShared.index, count: activeShared.count, hostName: activeShared.host.name, veiled: projectionVeiled,
-            select: canDriveShared ? frameId => {
-              if (activeShared.frameId !== frameId) sendSharedPresentation({ type: 'shared-presentation-frame', id: activeShared.id, step: activeShared.step, frameId });
-            } : undefined } : undefined}
+            select: canDriveShared ? presentSharedStep : undefined } : undefined}
+          follow={canPresentTogether ? { active: canDriveShared, unavailable: !canDriveShared && sharedPresentation ? `${sharedPresentation.host.name} présente déjà` : undefined,
+            toggle: canDriveShared ? keepPresentationForSelf : shareOwnPresentation } : undefined}
           onReact={canComment && status === 'live' ? openReactions : undefined} renderNotes={!activeShared || canDriveShared ? renderPresenterNotes : undefined}
           onHandOff={canDriveShared ? openPresentationHandOff : undefined} onCanvas={canDriveShared ? () => switchPresentationMode('canvas') : undefined}
           onVeil={canDriveShared && activeShared?.veilSupported === true ? setSharedProjectionVeil : undefined}
@@ -20952,7 +20990,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     {dialog === 'rename' && <RenameDialog board={board} close={() => setDialog(null)} onBoard={setBoard}/>}
     {noteFrame && <Dialog title="Notes du présentateur" icon="note" restoreFocus={presenterNotesTrigger.current} onClose={() => setDialog(null)}>{renderPresenterNotes(noteFrame)}</Dialog>}
     {dialog === 'presentation-sequence' && <Dialog title="Ordre de présentation" icon="layers" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
-      <p className="field-hint">Cet ordre sert à la présentation commune, au PDF, à PowerPoint et aux versions présentées. « Présenter » suit d’abord le plan.</p>
+      <p className="field-hint">Cet ordre sert à la présentation, au PDF, à PowerPoint et aux versions présentées. Un plan qui a des étapes passe avant lui quand on présente.</p>
       {sequenceError && <p className="form-error" role="alert">{sequenceError} <button type="button" className="text-button" onClick={() => setSequenceRefresh(value => value + 1)}>Réessayer</button></p>}
       {presentationSequence && PresentationSequenceEditor ? <PresentationSequenceEditor frames={presentationFrames} sequence={presentationSequence} canEdit={canEdit && facilitating && status === 'live'} save={savePresentationSequence}/>
         : sequenceEditorLoadError ? <p className="form-error" role="alert">L’éditeur de présentation n’a pas pu être chargé.</p>
@@ -21507,7 +21545,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ...actionGroup('Ouvrir', [
       ...(hasFrames ? [{ icon: 'layers' as const, label: 'Ordre de présentation', action: () => { setSequenceRefresh(value => value + 1); setDialog('presentation-sequence'); } }] : []),
       ...(outlineAvailable && !remoteOutline ? [{ icon: 'layers' as const, label: 'Plan de présentation', action: openPresentationOutline }] : []),
-      ...(!sharedMode && !navigationFrame ? [{ icon: 'play' as const, label: 'Présenter', words: 'lancer presentation diaporama', action: () => void startPresentation() }] : []),
+      ...(!sharedMode && !navigationFrame ? [{ icon: 'play' as const, label: 'Présenter', words: 'lancer presentation commune diaporama faire suivre plusieurs', action: () => void startPresentation() }] : []),
       ]),
       ...actionGroup('Exporter', exportCommands),
       ...actionGroup('Apprendre', [

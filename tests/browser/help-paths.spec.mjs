@@ -78,20 +78,19 @@ test('the commands named by the help are where it says, for each role', async ({
       ...inside('Mon compte', ['Activité', 'Se déconnecter']),
     ];
     const facilitation = [
-      ...inside('Animer', ['Minuteur', 'Mode privé', 'Activités', 'Pointeur laser', 'Outils des participants', 'Groupes d’atelier', 'Rassembler les participants ici', 'Lancer une présentation commune']),
+      ...inside('Animer', ['Minuteur', 'Mode privé', 'Activités', 'Pointeur laser', 'Outils des participants', 'Groupes d’atelier', 'Rassembler les participants ici']),
       ...inside('Animer › Vote', ['Lancer un vote', 'Résultats des votes', 'Question à choix']),
       ...inside('Animer › Verrouillage', ['Verrouiller des objets', 'Déverrouiller des objets']),
     ];
     const participation = inside('Réglages du tableau › Atelier', ['Activités', 'Résultats des votes', 'Question à choix']);
-    const together = 'Réglages du tableau › Atelier › Lancer une présentation commune';
     const owned = [...inside('Réglages du tableau › Affichage', ['Couverture du tableau', 'Vue de départ']), ...inside('Options du tableau', ['Historique des versions', 'Dupliquer', 'Archiver'])];
     const [guide, leave, undo] = ['Aide › Guide de démarrage', 'Options du tableau › Quitter le tableau', 'Annuler (Ctrl+Z)'];
     expect({
       owner: await mismatches(page, { offers: [...everyone, ...facilitation, ...owned, guide, undo], hides: ['Réglages du tableau › Atelier', leave] }),
       facilitator: await mismatches(facilitator, { offers: [...everyone, ...facilitation, guide, leave, undo], hides: ['Réglages du tableau › Atelier', ...owned] }),
-      editor: await mismatches(editor, { offers: [...everyone, ...participation, together, guide, leave, undo], hides: ['Animer', ...owned] }),
-      commenter: await mismatches(commenter, { offers: [...everyone, ...participation, leave], hides: ['Animer', together, guide, undo, ...owned] }),
-      reader: await mismatches(reader, { offers: [...everyone, ...participation, leave], hides: ['Animer', together, guide, undo, ...owned] }),
+      editor: await mismatches(editor, { offers: [...everyone, ...participation, guide, leave, undo], hides: ['Animer', ...owned] }),
+      commenter: await mismatches(commenter, { offers: [...everyone, ...participation, leave], hides: ['Animer', guide, undo, ...owned] }),
+      reader: await mismatches(reader, { offers: [...everyone, ...participation, leave], hides: ['Animer', guide, undo, ...owned] }),
     }).toEqual({ owner: [], facilitator: [], editor: [], commenter: [], reader: [] });
   } finally { await Promise.all(guests.map(view => view.close())); }
 });
