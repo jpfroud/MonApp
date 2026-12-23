@@ -3,8 +3,9 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import {
   grantByApi, makeBoard, openBoardSearch, openCommandPalette, register,
-  registerByApi, registerByApi as registerFresh, selectFromSearch, share, showBoardOptionsGroup, showObjectProperties,
-} from './support.mjs';
+  registerByApi, registerByApi as registerFresh, selectFromSearch, share, showBoardOptionsGroup, showObjectProperties, withoutGuides } from './support.mjs';
+
+test.beforeEach(({ page }) => withoutGuides(page));
 
 test('keyboard-built mind-map branches stay attached when a node moves and through export', async ({ page, browser, baseURL }, testInfo) => {
   const readerContext = await browser.newContext({ baseURL });

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { contextCommand, expectBoardFocused, grantByApi, openBoardSearch, registerByApi, undoReady } from './support.mjs';
+import { contextCommand, expectBoardFocused, grantByApi, openBoardSearch, registerByApi, undoReady, withoutGuides } from './support.mjs';
+
+test.beforeEach(({ page }) => withoutGuides(page));
 
 const initialNote = { type: 'sticky', text: 'Préparer l’atelier', x: -118, y: -56, w: 192, h: 140, fill: '#f9e1a9' };
 const formatting = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
