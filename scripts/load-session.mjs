@@ -264,7 +264,7 @@ async function visit(visitor, link) {
     measured.bytes += raw.length;
     const message = JSON.parse(raw.toString()), now = Date.now();
     if (message.type === 'ready') {
-      visitor.headers = { 'X-MonApp-Visit': link.id, 'X-MonApp-Visit-Scope': message.scope, 'X-MonApp-Visitor-Edits': '1' };
+      visitor.headers = { 'X-MonApp-Visit': link.id, 'X-MonApp-Visit-Scope': message.scope, 'X-MonApp-Visitor-Edits': '1', 'X-MonApp-Visitor-Wide-Projection': '1' };
       visitor.channel = message.projectionChannel;
       for (const greeting of [{ type: 'visitor-identity', name: '', animal: 'cat' }, { type: 'visitor-typing-watch', writes: true }, { type: 'visitor-motion-watch' }]) socket.send(JSON.stringify(greeting));
       void read();
