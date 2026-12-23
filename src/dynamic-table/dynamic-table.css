@@ -6,7 +6,7 @@
 .dynamic-table svg { width: 16px; height: 16px; flex: none; }
 
 /* Le nom et les onglets gardent la même taille à tous les zooms. */
-.dynamic-table__bar { position: absolute; left: 0; bottom: calc(100% + 26 * var(--px)); transform: var(--flat); transform-origin: 0 100%; display: flex; align-items: center; gap: 2px; padding: 2px; width: max-content; background: #fff; border: 1px solid #d9dbe6; border-radius: 8px; white-space: nowrap; pointer-events: auto; }
+.dynamic-table__bar { position: absolute; left: var(--bar-x, 0px); bottom: calc(100% + 26 * var(--px)); transform: var(--flat); transform-origin: 0 100%; display: flex; align-items: center; gap: 2px; padding: 2px; width: max-content; background: #fff; border: 1px solid #d9dbe6; border-radius: 8px; white-space: nowrap; pointer-events: auto; }
 .dynamic-table__name { max-width: 220px; min-height: 28px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; font-weight: 650 !important; border-radius: 6px; }
 input.dynamic-table__name { width: 200px; border: 1px solid var(--selection, #2f66e8); background: #fff; }
 .dynamic-table__tabs { display: flex; gap: 2px; padding: 0 4px; border-inline: 1px solid #e4e6ee; }

@@ -57,6 +57,7 @@ test('la tuile pose un tableau dynamique, dont le départ guidé donne les colon
   await page.getByRole('textbox', { name: 'Nom du tableau' }).fill('Salon de juin');
   await page.keyboard.press('Enter');
   await expect(button(page, 'Renommer le tableau Salon de juin')).toBeVisible();
+  await expect.poll(async () => (await objects(page, id))[0].points).toEqual(expect.arrayContaining(letters('Salon de juin')));
   await page.reload();
   await expect(button(page, 'Renommer le tableau Salon de juin')).toBeVisible();
   await expect(question).toHaveCount(0);
@@ -144,6 +145,7 @@ test('agrandir ouvre la grille entière, et le téléphone garde tout à portée
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoardAgain(page);
+  await button(page, 'Plus d’outils').click();
   await button(page, 'Tableaux et zones').click();
   await button(page, 'Tableau dynamique').click();
   const question = page.getByRole('group', { name: 'Commencer le tableau' });
@@ -154,5 +156,6 @@ test('agrandir ouvre la grille entière, et le téléphone garde tout à portée
   await shot(page, 'telephone-depart');
   await question.getByRole('button', { name: /Noter des décisions/u }).click();
   await expect(button(page, 'Renommer le tableau Décisions')).toBeVisible();
+  await expect.poll(async () => (await button(page, 'Renommer le tableau Décisions').boundingBox()).x).toBeGreaterThanOrEqual(0);
   await shot(page, 'telephone');
 });

@@ -3397,6 +3397,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (layer.parentElement === dynamicLayer.current) {
         style.visibility = action?.kind === 'resize' ? 'hidden' : '';
         layer.toggleAttribute('data-small', table.w * camera.zoom < 160);
+        // Le nom et les onglets restent à l’écran quand le tableau en déborde à gauche.
+        style.setProperty('--bar-x', angle ? '0px' : `${clamp((8 - x) / camera.zoom, 0, Math.max(0, table.w - 160 / camera.zoom))}px`);
       }
       if (layer === tableToolsLayer.current) style.visibility = action?.kind === 'resize' ? 'hidden' : '';
       style.transform = `translate(${x}px, ${y}px) scale(${camera.zoom})${angle
