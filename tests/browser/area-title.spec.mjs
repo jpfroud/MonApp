@@ -45,15 +45,18 @@ for (const { name, viewport, width } of [
       await expect.poll(board.titles).toEqual(['Atelier du matin', 'Idées']);
       await board.undo();
       await expect.poll(board.titles).toEqual(['Atelier', 'Idées']);
-      await board.redo();
-      await expect.poll(board.titles).toEqual(['Atelier du matin', 'Idées']);
+      // Sur un écran étroit, la barre du haut garde « Annuler » seul.
+      if (viewport.width > 390) {
+        await board.redo();
+        await expect.poll(board.titles).toEqual(['Atelier du matin', 'Idées']);
+      }
 
       await board.select(board.grid);
       await page.keyboard.press('Enter');
       await field(page).fill('Idées gardées');
       await page.keyboard.press('Enter');
       await expect(field(page)).toHaveCount(0);
-      await expect.poll(board.titles).toEqual(['Atelier du matin', 'Idées gardées']);
+      await expect.poll(board.titles).toEqual([viewport.width > 390 ? 'Atelier du matin' : 'Atelier', 'Idées gardées']);
     });
 
     test('Échap, un clic à côté et un texte collé sur deux lignes gardent un titre d’une ligne', async ({ page }) => {
