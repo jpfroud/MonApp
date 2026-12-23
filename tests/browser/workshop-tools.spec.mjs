@@ -375,6 +375,7 @@ async function workshopPasteFixture({ browser, baseURL, page, browserName, servi
     const prepareMenuClipboard = async () => {
       if (browserName !== 'chromium') await editor.evaluate(() => {
         let text;
+        Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: undefined });
         Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async value => { text = value; } });
         Object.defineProperty(navigator.clipboard, 'read', { configurable: true, value: async () => [{
           types: ['text/plain'], getType: () => new Blob([text], { type: 'text/plain' }),

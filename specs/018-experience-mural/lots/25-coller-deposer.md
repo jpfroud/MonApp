@@ -22,7 +22,34 @@
 - SVG converti en grande image. Écarté : garder le tracé, qui demande un nettoyage strict et une donnée nouvelle.
 - Bouton pause sur un GIF. Écarté : aucun, comme chez Mural. Tout mouvement de plus de cinq secondes doit pouvoir s’arrêter.
 - Image tirée d’un autre onglet sans fichier joint : une carte de lien (lot 23). Écarté : aller la chercher, ce qui est une sortie réseau.
+- Étiquette collée : le tableau d’arrivée garde sa couleur s’il connaît déjà ce nom, même sans couleur ; sinon, celle d’origine arrive avec le post-it. Annuler le collage retire les post-it, pas l’étiquette de la liste. Écarté : récrire les couleurs du tableau d’arrivée.
+- Six images à la fois, 12 Mo chacune. L’ancien total de 12 Mo est retiré : quatre photos de téléphone le dépassaient. Pour revenir : `acceptsLocalImages`, `src/board-files.ts`.
+- La vue tient aussi pour le premier texte, tableau ou graphique que l’on pose soi-même. Le premier objet d’une autre personne la recadre encore, comme avant.
+- Objets sans texte copiés seuls : « Sélection Canevif : 1 objet » pour les autres logiciels.
+- SVG refusé au-delà de 2 Mo ou de 100 000 éléments une fois ses renvois dépliés. Le HTML qu’il contient est retiré.
+- Le HTML copié garde, sans les montrer, toutes les données des objets, liens compris. Elles étaient avant lisibles dans le texte. Écarté : retirer les invitations, ce qui casserait les cartes recollées.
 
 **Vérifier.** Copier vers un éditeur de texte, un tableur, un traitement de texte, entre deux onglets et trois navigateurs ; texte qui commence par `=`. Première image lâchée, collée ou choisie, à trois zooms. GIF : 1, 20 et 50 visibles, fluidité mesurée. SVG piégé : script, image extérieure, taille énorme. Recadrer une image tournée ou verrouillée ; retrouver l’image entière. Clavier, 390 px. Relecture par `enterprise-reviewer`, et `enterprise-security-reviewer` pour les points 2, 7 et 9.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** Partiel, 23 décembre 2026 : points 1, 2, 3 et 7, et couleurs des étiquettes. T50 reste ouverte.
+
+- Première image lâchée, collée ou choisie : elle reste où on la pose, la vue ne bouge pas. Même règle pour un visiteur, sans essai navigateur.
+- Jusqu’à six images ensemble, côte à côte, une seule annulation. Deux collages de suite se décalent de 28 px.
+- Ctrl+C, « Copier » et « Couper » donnent du texte lisible aux autres logiciels. Les objets se retrouvent dans un autre tableau, avec la couleur de leurs étiquettes. « Copier le texte » vaut aussi pour un tableau, une zone et une carte.
+- SVG, en fichier ou en code, converti en image de 1 400 px. ICO accepté. HEIC si le navigateur le lit, sinon un message propose le JPEG.
+- Code : `src/clipboard-exchange.ts`, `src/image-formats.ts`. Serveur et schéma inchangés.
+
+**Contrôles.** Parcours nouveau `paste-and-drop` : trois moteurs, sauf le menu « Coller ici », joué sous Chromium seul. Parcours voisins du presse-papiers verts sous Chromium, en partie sous Firefox et WebKit. Écrans regardés à 1440 et 390 px. Relecture par `enterprise-security-reviewer` : aucun bloquant ; un point important (espace insécable altérée au collage) et deux mineurs sur les SVG corrigés, sans seconde relecture. `enterprise-reviewer` n’a pas été lancé.
+
+Essais existants modifiés :
+- Neuf fichiers attendaient le code des objets dans le texte copié ; ils le lisent maintenant dans le format interne, ou jouent la copie de secours.
+- `board-image-drop` ne refuse plus un total de plus de 12 Mo.
+- `board-image-drop` et `board-synced-copy-navigation` échouaient déjà avant ce lot : une adresse y devient une carte depuis le lot 23.
+- `prototype` (ligne 602) échoue aussi sans ce lot, cause non cherchée.
+
+**Écarts et limites.**
+- Dans un lot, les images se partagent 512 Ko : six photos sont nettement moins fines qu’une photo seule.
+- Non essayé : collage dans Word, Excel ou Google Docs réels, passage d’un navigateur à un autre, fichier ICO, HEIC lisible, téléphone réel.
+- Les images en lot sont refusées en sous-groupe et en mode privé, avec un message.
+
+**Reprise.** Restent les points 4 (recadrer sur place), 5 (crayon de légende, double-clic pour agrandir), 6 (GIF animé), 8 (coller comme image, 256 Ko) et 9 (texte mis en forme). Commencer par 5 puis 8, courts. Le point 9 se branche dans `pasteBoardContent` (`src/App.tsx`), après `readClipboardScene`. Dans un essai, retirer `navigator.clipboard.write` pour lire le code par `writeText`.

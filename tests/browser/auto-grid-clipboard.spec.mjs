@@ -284,7 +284,8 @@ test('cut waits for the clipboard, then undo and redo only affect the original g
     await showSelectionProperties(page);
     await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
     await page.evaluate(() => {
-      Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => window.holdGridCutClipboard(text) });
+      Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: undefined });
+    Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => window.holdGridCutClipboard(text) });
     });
     await canvas(page).press('ControlOrMeta+x');
     await expect.poll(() => writes.length).toBe(1);
@@ -368,6 +369,7 @@ test('undo cut restores the original grid and its prototype target before its ho
   await showSelectionProperties(page);
   await expect(page.getByText('2 objets', { exact: true })).toBeVisible();
   await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: undefined });
     Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async () => {} });
   });
 
@@ -395,6 +397,7 @@ test('contextual cut leaves a complete grid untouched if clipboard permission is
   const before = await archive(page, f.source, f.owner);
   await open(page, f.source, f.frame.id);
   await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: undefined });
     Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async () => {
       throw new DOMException('Permission refusée en recette', 'NotAllowedError');
     } });
