@@ -6,6 +6,11 @@ const scrypt = promisify(derivePassword);
 const cookieName = 'monapp_session';
 const sessionDuration = 7 * 24 * 60 * 60 * 1000;
 const attemptWindow = 5 * 60 * 1000;
+// A whole organization can share one address. A sign-in waits as long as this window, so two windows can overlap:
+// twice this ceiling stays under the 1024 pending sign-ins of oidc.mjs, and one address cannot fill them.
+const oidcStartsPerAddress = 510;
+// Flows tied to a local password keep the former ceiling.
+const localOidcStartsPerAddress = 60;
 const tokenDigest = (token) => createHash('sha256').update(token).digest('hex');
 const publicSessionPattern = /^[a-f0-9]{32}$/;
 
@@ -138,8 +143,10 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress 
       return issueSession(request, response, (previous, hash, createdAt, expiresAt) => previous === session.hash
         ? store.replaceVerifiedOidcSession(previous, hash, session.user.id, createdAt, expiresAt, proof) : null);
     },
-    throttleOidc(request) {
-      if (authRateLimit) increment(`oidc:${clientAddress(request)}`, 60);
+    throttleOidc(request, { local = false } = {}) {
+      if (!authRateLimit) return;
+      if (local) increment(`oidc-local:${clientAddress(request)}`, localOidcStartsPerAddress);
+      else increment(`oidc:${clientAddress(request)}`, oidcStartsPerAddress);
     },
     requireSession(request) {
       const session = readSession(request);
