@@ -218,20 +218,23 @@ export class CommandQueue {
     if (action) action.failedAt ??= ++this.#rank;
   }
 
-  /** L’action de ce numéro vient d’être refusée et recommence aussitôt : elle garde son rang, et une annulation déjà demandée la vise encore. */
-  retry<Result>(order: number, write: () => Result): Result {
+  /**
+   * L’action de ce numéro vient d’être refusée et recommence : elle garde son rang, et une annulation déjà demandée la vise encore.
+   * Si rien n’est écrit d’ici `done`, elle est refusée pour de bon.
+   */
+  again(order: number): OpenAction {
     this.#observe();
     const action = this.#actions.find(({ orders }) => orders.includes(order));
-    if (!action || this.#running || this.#writing) return write();
-    const taken = action.orders.length;
-    this.#writing = action;
-    try { return write(); }
-    finally {
-      this.#writing = undefined;
-      this.#number(action);
-      if (action.orders.length > taken) action.failedAt = undefined;
-      this.#changed();
-    }
+    if (!action) return this.begin();
+    action.orders = action.orders.filter(taken => taken !== order);
+    action.failedAt = undefined;
+    return this.#follow(action);
+  }
+
+  /** Pareil, quand elle recommence aussitôt. */
+  retry<Result>(order: number, write: () => Result): Result {
+    const action = this.again(order);
+    try { return action.write(write); } finally { action.done(); }
   }
 
   /**
@@ -240,7 +243,10 @@ export class CommandQueue {
    */
   begin(): OpenAction {
     this.#observe();
-    const action = this.#writing ?? this.#running ?? this.#add();
+    return this.#follow(this.#writing ?? this.#running ?? this.#add());
+  }
+
+  #follow(action: Action): OpenAction {
     this.#open.set(action, (this.#open.get(action) ?? 0) + 1);
     this.#changed();
     let open = true;

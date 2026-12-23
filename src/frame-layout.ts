@@ -708,14 +708,18 @@ export function resizeArea(scene: AreaScene, frame: BoardObject, geometry: Place
   return drop;
 }
 
-/** Zone nouvelle : elle entre dans la plus petite zone qui la contient et prend les objets qu’elle entoure. */
-export function createArea(scene: AreaScene, frame: BoardObject): AreaDrop & { parentId: string | null } {
+/**
+ * Zone nouvelle : elle entre dans la plus petite zone qui la contient et prend les objets qu’elle entoure. Ceux de `moving` ne sont pas
+ * là où le tableau les croit.
+ */
+export function createArea(scene: AreaScene, frame: BoardObject, moving?: ReadonlySet<string>): AreaDrop & { parentId: string | null } {
   const drop: AreaDrop = { parents: new Map(), targetIds: new Set(), takenIds: new Set(), crowded: false };
   const unit: AreaUnit = { objects: [frame], members: [frame], frames: [frame], box: frame, parentId: null, locked: false, eligible: true };
   const layout = areaLayout(scene, frame);
-  const parent = scene.frames.find(area => holdsUnit(area, unit, frame) && layout.accepts(unit, area));
+  const parent = scene.frames.find(area => !moving?.has(area.id) && holdsUnit(area, unit, frame) && layout.accepts(unit, area));
   if (parent) layout.attach(unit, parent.id);
-  const { taken, full } = takeCovered(scene, layout, new Map([[frame.id, frame]]), () => true, scene.limit - 1);
+  const { taken, full } = takeCovered(scene, layout, new Map([[frame.id, frame]]),
+    ({ members }) => !members.some(member => moving?.has(member.id)), scene.limit - 1);
   for (const id of taken.keys()) drop.takenIds.add(id);
   collectParents(scene, layout, drop.parents);
   drop.parents.delete(frame.id);

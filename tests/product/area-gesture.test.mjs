@@ -174,6 +174,9 @@ test('a new area takes what it surrounds and joins the area around it', () => {
   const nested = [...objects, area('near', 0, 0, 500, 500, { frameParentId: 'host' })];
   assert.deepEqual([undefined, new Set(['near']), new Set(['near', 'host'])]
     .map(moving => joinAreas(areaScene([...nested, fresh[0]]), [fresh[0]], moving)[0].frameParentId), ['near', 'host', undefined]);
+  // Une zone dessinée à cette place n’y entre pas non plus, et ne prend pas les objets dont le déplacement attend.
+  const drawn = createArea(areaScene(nested), area('new', 50, 50, 420, 400), new Set(['near', 'member']));
+  assert.deepEqual([drawn.parentId, parents(drawn)], ['host', { loose: 'new' }]);
 });
 
 test('an area stops at 600 objects and says so', () => {

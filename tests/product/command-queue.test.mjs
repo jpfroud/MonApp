@@ -228,6 +228,26 @@ test('un envoi refusé qui recommence reste la même action, pour une annulation
   assert.deepEqual(after.state.reports, []);
 });
 
+test('un nouvel essai qui commence par une lecture reste la même action ; sans nouvel envoi, rien d’autre n’est annulé', () => {
+  for (const [written, left, reports] of [[true, 1, []], [false, 1, ['refused']]]) {
+    const { move, queue, state, undo } = board();
+    move('a', 1);
+    pass(300);
+    move('a', 10, { refused: true, known() {
+      const action = queue.again(state.order);
+      setTimeout(() => {
+        if (written) action.write(() => move('a', 10));
+        action.done();
+      }, 100);
+    } });
+    undo();
+    pass(300);
+    assert.deepEqual([state.places.a, state.reports], [1, []], 'l’annulation attend le nouvel essai');
+    pass(2000);
+    assert.deepEqual([state.places.a, state.reports], [left, reports]);
+  }
+});
+
 test('la seconde annulation vise l’étape précédente même si la première visait une action refusée', () => {
   const { move, state, undo } = board();
   for (const step of [1, 10]) { move('a', step); pass(300); }

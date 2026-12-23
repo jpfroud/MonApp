@@ -3842,7 +3842,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!active || !draft || props.richTextScope === active.session.scope) return;
     // Le mode privé suspend la mise en forme, pas la frappe : un texte simple continue dans le même champ, un texte mis en forme reste à copier.
     if (!props.placePrivateNote || !props.canEdit || active.saving) {
-      if (!active.saving && draft.value !== (draft.object.text ?? '')) props.onDraftKept?.(draft.value);
+      if (!active.saving) keepDraft(draft);
       stopEditing(false);
     } else if (!active.format && !active.session.expectedFormat && !props.richTextFormats?.has(draft.object.id)) updateEdit({ ...draft, rich: undefined });
     else if (!richDraftChanged(draft, active)) stopEditing(false);
@@ -3940,7 +3940,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       interaction.current = null;
       requestDraw();
     }
-    if (!props.canEdit && editing.current && !editing.current.rich) stopEditing(Boolean(props.notePermissions || props.onDraftKept));
+    if (!props.canEdit && editing.current && !editing.current.rich) {
+      const kept = Boolean(props.notePermissions || props.onDraftKept);
+      if (!kept) keepDraft(editing.current);
+      stopEditing(kept);
+    }
   }, [props.tool, props.canEdit]);
 
   useLayoutEffect(() => {
@@ -5172,7 +5176,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (action?.kind === 'create' && action.type === 'frame' && areaGesturesActive() && !isCreationClick(action, viewport.current.zoom)) {
       action.areas ??= currentAreas();
       const box = dragBox(action.start, action.end);
-      return createArea(action.areas, { id: action.id, type: 'frame', x: box.x, y: box.y, w: box.width, h: box.height });
+      return createArea(action.areas, { id: action.id, type: 'frame', x: box.x, y: box.y, w: box.width, h: box.height }, movedObjects(waiting.current.held));
     }
   }
 
@@ -6039,6 +6043,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Contribution en pause : le champ se ferme sans pouvoir enregistrer, son texte reste à copier.
     if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) onDraftKept?.(active.value);
     stopEditing(canEdit || !active?.rich, { explicit: true });
+  }
+
+  /** Le champ va se fermer sans pouvoir s’enregistrer : la personne retrouve ce qu’elle a tapé. */
+  function keepDraft({ object, value }: { object: BoardObject; value: string }) {
+    if (value === (object.text ?? '')) return;
+    if (props.onDraftKept) props.onDraftKept(value);
+    else props.ownWrites?.returnText(value, 'context');
   }
 
   function stopEditing(save: boolean, { explicit = false, afterSave }: { explicit?: boolean; afterSave?: () => void } = {}) {

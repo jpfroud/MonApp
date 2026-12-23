@@ -2803,7 +2803,11 @@ const noBoardTags: readonly BoardTag[] = [];
 /** Une écriture qui attend sa confirmation pour changer les post-it n’avance pas non plus les couleurs. */
 function projectedBoardTags(state: SyncState) {
   const shown = Array.from(state.pending.values()).filter(operation => !state.awaitingCommit.has(operation.id));
-  return projectBoardTags(state.boardTags, shown, () => projectObjects(state));
+  const tags = projectBoardTags(state.boardTags, shown, () => projectObjects(state));
+  // Recalculée à chaque lecture, la même liste reste celle qui est affichée : sinon l’écran paraîtrait en retard jusqu’à la réponse.
+  const published = state.publishedBoardTags;
+  return published?.length === tags.length && tags.every(({ label, color }, index) => label === published[index].label && color === published[index].color)
+    ? published : tags;
 }
 
 function publishProjection(state: SyncState): BoardScene {
@@ -3956,7 +3960,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const gridCutWriting = useRef(false);
   const [gridAreaBusy, setGridAreaBusy] = useState(false);
   const [gridAreaPreview, setGridAreaPreview] = useState<{ draftScope: string; changes: GridAreaPreview; revision?: number }>();
-  const [createdGridArea, setCreatedGridArea] = useState<{ id: string; revision: number }>();
+  const [createdGridArea, setCreatedGridArea] = useState<{ id: string; revision: number; origin: Origin }>();
   const [recoveredObject, setRecoveredObject] = useState<{ id: string; revision: number; attempt: RecoveryAttempt }>();
   const [createdGridNote, setCreatedGridNote] = useState<{
     id: string; areaId: string; revision: number; draftScope: string; origin: Origin;
@@ -8696,7 +8700,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       void applyGridArea(plan, draftScope, crypto.randomUUID()).then(receipt => {
         if (sync.draftScope !== draftScope || !sync.writeAllowed || sync.terminal) return;
         recordGridAreaHistory(receipt, draftScope, order);
-        if (edit.kind === 'create') setCreatedGridArea({ id: edit.id, revision: receipt.lastRevision });
+        if (edit.kind === 'create') setCreatedGridArea({ id: edit.id, revision: receipt.lastRevision, origin });
         if (edit.kind === 'create-note' && receipt.noteChange?.kind === 'create' && receipt.noteChange.id === edit.note.id) {
           setCreatedGridNote({ id: edit.note.id, areaId: edit.source.id, revision: receipt.lastRevision, draftScope, origin });
         }
@@ -8803,10 +8807,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     if (!createdGridArea || revision < createdGridArea.revision) return;
     setCreatedGridArea(undefined);
+    if (!commands.still(createdGridArea.origin)) return;
     selectAndCenter(createdGridArea.id);
     // Le serveur confirme la zone : son titre ne s’ouvre que si la personne est restée sur le tableau.
     if (document.activeElement === document.body || isBoardCanvasSurface(document.activeElement)) setNodeToEdit(createdGridArea.id);
-  }, [createdGridArea, revision, selectAndCenter]);
+  }, [commands, createdGridArea, revision, selectAndCenter]);
 
   useEffect(() => {
     if (!createdGridNote) return;
@@ -10654,8 +10659,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function historyReady(entry: HistoryEntry | undefined, [body, ...others]: OperationBody[]) {
     if (requestInFlight() || sync.pendingBatches.size || sync.pendingCompletions.size) return false;
     if (!entry || !canSendNow()) return true;
-    // Le retrait d’un contenu attend lui-même les derniers changements de ses objets, le dit et se relance.
-    if (entry.scenePlacement) return (entry.afterRevision ?? 0) <= sync.revision;
+    // Le retrait d’un contenu attend lui-même les derniers changements de ses objets, le dit et se relance ; les autres passent d’abord.
+    if (entry.scenePlacement) {
+      const own = new Set(entry.scenePlacement.scene.objects.map(({ id }) => id));
+      return [...sync.pendingByObject.keys()].every(id => own.has(id)) && (entry.afterRevision ?? 0) <= sync.revision;
+    }
     if (entry.atomic || entry.afterRevision !== undefined || !body) return !sync.pending.size && (entry.afterRevision ?? 0) <= sync.revision;
     const operation = newOperation(body);
     const id = operationObjectId(operation);
@@ -11192,7 +11200,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return true;
     }
     if (operation.kind === 'create' && operation.object.type === 'frame' && !operation.object.gridArea && areaGestures.current) {
-      const { parentId, parents, crowded } = createArea(currentAreaScene(), operation.object);
+      const { parentId, parents, crowded } = createArea(currentAreaScene(), operation.object, canvasPlacement.current?.moving());
       const content = areaUpdates(new Map(projectObjects(sync).map(object => [object.id, object])), parents);
       if (!content.ok) { setNotice(content.error.message); return false; }
       if (crowded) setNotice(areaFullNotice);
@@ -11466,7 +11474,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Écrit le contenu d’un tableau depuis le canevas ; `next` est recalculé si quelqu’un a modifié le tableau entre-temps. */
   async function changeTable(id: string, next: (table: BoardObject, rows: TableRows, fields?: TableFieldState['fields']) => TableContentChange | string,
-    refused: (message: string) => void = setNotice, attempts = 3): Promise<void> {
+    refused: (message: string) => void = setNotice, attempts = 3, action = commands.begin()): Promise<void> {
     const refuse = (message?: string) => refused(message || 'Le tableau n’a pas pu être modifié. Réessayez.');
     setTableWrites(count => count + 1);
     try {
@@ -11491,15 +11499,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         // Avec des colonnes typées, le serveur veut le contenu seul : le style ne part qu’une fois le contenu accepté.
         if (fields) after = restyle || undefined;
       }
-      if (!operation) return;
-      const started = enqueueOperations([operation], true, undefined, { accept: () => { if (after) enqueueOperations([after]); }, reject: message => {
-        if (attempts > 1 && text !== undefined) void changeTable(id, next, refused, attempts - 1);
+      if (!operation) return action.done(true);
+      const written = operation;
+      const started = action.write(() => enqueueOperations([written], true, undefined, { accept: () => { if (after) enqueueOperations([after]); }, reject: message => {
+        if (attempts > 1 && text !== undefined) void changeTable(id, next, refused, attempts - 1, commands.again(taken));
         else refuse(message);
-      } });
+      } }));
+      const taken = sync.historyOrder;
       if (!started) refuse('Attendez la synchronisation du tableau, puis réessayez.');
     } catch (cause) {
       refuse(cause instanceof Error ? cause.message : undefined);
     } finally {
+      action.done();
       setTableWrites(count => count - 1);
     }
   }
@@ -14081,7 +14092,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!editGridArea({ kind: 'create', id: crypto.randomUUID(),
       placement: { x, y, w: width, text: 'Zone en grille', noteIds: notes.map(note => note.id) } })) return false;
     // Son titre s’ouvre à la réponse du serveur : d’ici là, la frappe ne doit pas aller à l’objet choisi avant.
-    if (notes.length < 2) onSelection([]);
+    if (notes.length < 2) replaceSelection([]);
     setTool('select');
     focusBoardSurface();
     return true;
