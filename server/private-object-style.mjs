@@ -142,7 +142,16 @@ export function coarseObject(object, step) {
 export function drawnAgain(before, after) {
   if (before?.type !== 'pen' || after.type !== 'pen') return false;
   if (before.points.length !== after.points.length) return true;
-  const moved = (value, size, previous, previousSize) => size > 0 && previousSize > 0
-    && Math.abs(value / size - previous / previousSize) > 0.001 + 0.02 / Math.min(size, previousSize);
-  return after.points.some(({ x, y }, index) => moved(x, after.w, before.points[index].x, before.w) || moved(y, after.h, before.points[index].y, before.h));
+  // Chaque tracé se mesure sur ses propres points : la taille déclarée de l’objet ne prouve rien.
+  return ['x', 'y'].some(axis => {
+    const [old, next] = [before.points, after.points].map(points => {
+      const values = points.map(point => point[axis]);
+      const least = values.reduce((a, b) => Math.min(a, b)), size = values.reduce((a, b) => Math.max(a, b)) - least;
+      return { size, at: values.map(value => size ? (value - least) / size : 0) };
+    });
+    // Écrasé puis agrandi, un tracé deviendrait n’importe quel autre : sous une unité, il reste sous une unité.
+    if (old.size < 1 || next.size < 1) return old.size >= 1 || next.size >= 1;
+    const tolerance = 0.001 + 0.02 / Math.min(old.size, next.size);
+    return old.at.some((value, index) => Math.abs(value - next.at[index]) > tolerance);
+  });
 }

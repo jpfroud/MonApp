@@ -100,6 +100,9 @@ test('une ligne change avec les objets posés dessus, en un seul lot', async t =
   assert.deepEqual([grown.scene.get('t').h, grown.scene.get('fixe').y, grown.scene.get('bas').y], [400, 210, 310]);
   const now = id => grown.scene.get(id);
   assert.equal((await send([write(now('t'), { text: now('t').text, h: 300 }), place(loin, { x: 1600, y: 0 })])).code, 'object_locked');
+  // Réécrire la même taille n’ouvre pas la porte à un objet verrouillé.
+  assert.equal((await send([write(now('t'), { h: 400 }), place(now('fixe'), { x: 9000, y: 210 })])).code, 'object_locked');
+  assert.equal((await send([write(now('t'), { h: 420 }), place(now('fixe'), { x: 9000, y: 210 })])).code, 'object_locked');
   const removal = [write(now('t'), { text: text(grid(3, 3)), h: 300 }), { id: randomUUID(), kind: 'delete', objectId: 'bas' }];
   assert.equal((await send([removal[0], { id: randomUUID(), kind: 'delete', objectId: 'fixe' }])).code, 'object_locked');
   const removed = await send(removal.map(operation => ({ ...operation, id: randomUUID() })));

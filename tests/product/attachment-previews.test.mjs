@@ -48,6 +48,13 @@ test('the first page of a PDF follows the rights of its file, and leaves with it
   for (const body of [Buffer.from('<svg onload="alert(1)"/>'), Buffer.concat([jpeg, Buffer.from('<script>')]), pdf]) assert.equal(await draw(file, { body }), 400);
   assert.ok([400, 413].includes(await draw(file, { body: Buffer.alloc(96 * 1024 + 1) })));
 
+  // Pendant une manche privée, une vignette pourrait montrer autre chose que son fichier : elle attend la fin.
+  assert.equal((await call(`${path}/private-workshop`, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false })).status, 200);
+  assert.equal(await draw(file, { actor: editor }), 409);
+  assert.equal((await look(file)).status, 404);
+  const { round } = (await call(`${path}/private-workshop`)).data;
+  assert.equal((await call(`${path}/private-workshop`, 'POST', { action: 'close', roundId: round.id })).status, 200);
+
   assert.equal(await draw(file, { actor: editor }), 201);
   assert.equal(await draw(file), 200);
   const seen = await look(file, reader);

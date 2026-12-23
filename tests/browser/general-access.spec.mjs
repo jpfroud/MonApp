@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { certificates, secureApp } from './secure-app.mjs';
-import { createBoardByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, registerByApi, sharingView } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const region = (scope, name) => scope.getByRole('region', { name, exact: true });
 const level = dialog => dialog.getByRole('combobox', { name: 'Accès général', exact: true });
+const closedLink = 'Seules les personnes ajoutées au tableau peuvent l’ouvrir.';
 const live = page => expect(page.locator('#connection-status')).toContainText('En direct');
 const accountOf = async page => (await (await page.request.get('/api/auth/me')).json()).user.id;
 
@@ -15,7 +16,7 @@ async function openSharing(page, boardId) {
   await page.goto(`/?board=${boardId}`);
   await live(page);
   await page.locator('#share-board').click();
-  return page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+  return page.getByRole('dialog', { name: /^Partager « /u });
 }
 
 /** Aucun débordement : la fenêtre tient dans la largeur, réglages et boutons compris. */
@@ -30,7 +31,7 @@ test('a person without an account opens the link, signs up and enters, until the
     const dialog = await openSharing(owner, boardId);
     const copy = button(dialog, 'Copier le lien');
     await expect(level(dialog)).toHaveValue('restricted');
-    await expect(copy).toHaveAccessibleDescription('Le lien est réservé aux personnes qui ont déjà accès.');
+    await expect(copy).toHaveAccessibleDescription(closedLink);
     await level(dialog).selectOption({ label: 'Toute personne ayant un compte' });
     const right = dialog.getByRole('combobox', { name: 'Droit donné par le lien', exact: true });
     await expect(right).toHaveValue('viewer');
@@ -56,6 +57,7 @@ test('a person without an account opens the link, signs up and enters, until the
     await live(guest);
     await expect(arrival).toHaveCount(0);
 
+    await sharingView(dialog, 'people');
     await expect(dialog.getByRole('combobox', { name: 'Droit de Inès Terrain', exact: true })).toHaveValue('editor');
     // Un droit moindre ne tiendrait pas : la fenêtre le dit avant d’agir.
     await dialog.getByRole('combobox', { name: 'Droit de Inès Terrain', exact: true }).selectOption({ label: 'Peut voir' });
@@ -70,8 +72,9 @@ test('a person without an account opens the link, signs up and enters, until the
     await expect(confirm.getByText('cette personne pourra revenir en rouvrant le lien', { exact: false })).toBeVisible();
     expect(await fits(dialog)).toBe(true);
     await button(confirm, 'Retirer et repasser à Restreint').click();
+    await sharingView(dialog, 'share');
     await expect(level(dialog)).toHaveValue('restricted');
-    await expect(copy).toHaveAccessibleDescription('Le lien est réservé aux personnes qui ont déjà accès.');
+    await expect(copy).toHaveAccessibleDescription(closedLink);
     await expect(button(guest, 'Post-it (N)')).toHaveCount(0);
     await guest.goto(`/?board=${boardId}`);
     await expect(guest.getByRole('heading', { name: 'Demander un accès', exact: true })).toBeVisible();
@@ -99,7 +102,7 @@ test('a board in a workspace opens to its members beyond the room, warns on a re
 
     const dialog = await openSharing(owner, board.id);
     const general = region(dialog, 'Accès général');
-    await expect(general.getByText('« Toute personne ayant un compte » est indisponible : seuls les membres de Studio Nord peuvent entrer dans ses tableaux.', { exact: true })).toBeVisible();
+    await expect(level(dialog).locator('option[value="accounts"]')).toHaveText('Toute personne ayant un compte · impossible : ce tableau est réservé à Studio Nord');
     await expect(level(dialog).locator('option[value="accounts"]')).toBeDisabled();
     await expect(general.getByRole('note')).toHaveCount(0);
     await level(dialog).selectOption({ label: 'Membres de Studio Nord' });
@@ -114,13 +117,14 @@ test('a board in a workspace opens to its members beyond the room, warns on a re
 
     // Un membre voit ce que fait le lien, sans pouvoir le régler.
     await member.locator('#share-board').click();
-    const memberDialog = member.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+    const memberDialog = member.getByRole('dialog', { name: /^Partager « /u });
     await expect(button(memberDialog, 'Copier le lien')).toHaveAccessibleDescription(/^Tous les membres de Studio Nord/u);
     await expect(level(memberDialog)).toHaveCount(0);
 
     // Refermer l’entrée garde la personne déjà entrée.
     await level(dialog).selectOption({ label: 'Restreint' });
     await expect(general.getByText('L’entrée par le lien est fermée.', { exact: false })).toBeVisible();
+    await sharingView(dialog, 'people');
     await expect(dialog.getByRole('combobox', { name: 'Droit de Noa Atelier', exact: true })).toHaveValue('viewer');
     await expect(member.locator('#connection-status')).toContainText('En direct');
   });
@@ -130,8 +134,7 @@ test('by default the account level is off and says why', async ({ browser }) => 
   await secureApp(browser, 1, async ([owner]) => {
     await registerByApi(owner, 'Gaël Propriété');
     const dialog = await openSharing(owner, await createBoardByApi(owner, 'Atelier personnel'));
-    await expect(level(dialog).locator('option')).toHaveText(['Restreint', 'Toute personne ayant un compte']);
+    await expect(level(dialog).locator('option')).toHaveText(['Restreint', 'Toute personne ayant un compte · désactivé sur cette installation']);
     await expect(level(dialog).locator('option[value="accounts"]')).toBeDisabled();
-    await expect(region(dialog, 'Accès général').getByText('« Toute personne ayant un compte » est désactivé sur cette installation.', { exact: true })).toBeVisible();
   });
 });

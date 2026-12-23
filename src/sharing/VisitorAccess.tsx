@@ -27,20 +27,18 @@ function ReplacementPrompt({ visitor }: { visitor: VisitorLinkState }) {
 }
 
 /** « Toute autre personne avec le lien » : le choix s’applique aussitôt. `unavailable` dit pourquoi le réglage manque. */
-export function VisitorAccessRow({ visitor, canContribute, unavailable, openEntry }: { visitor: VisitorLinkState; canContribute: boolean; unavailable?: string; openEntry?: Audience }) {
+export function VisitorAccessRow({ visitor, canContribute, unavailable, openEntry, hintId: description }: { visitor: VisitorLinkState; canContribute: boolean; unavailable?: string; openEntry?: Audience; hintId: string }) {
   const heading = useId();
-  const description = useId();
   const { access, link } = visitor;
   const hint = unavailable ?? (visitor.loading ? 'Lecture du lien visiteur…'
     : link === undefined ? 'L’accès par lien n’a pas pu être vérifié.'
-      : link === null ? `${openEntry ? 'Sans compte, personne ne peut ouvrir ce tableau.' : 'Seules les personnes ci-dessus peuvent ouvrir ce tableau.'}${visitor.settings.protect ? ' Le prochain lien demandera une phrase secrète.' : ''}`
-        : `Sans compte, jusqu’au ${dateFormat.format(new Date(link.expiresAt))}.${access === 'contribute'
-          ? ' Les visiteurs ajoutent et modifient des objets. Les personnes présentes et eux se voient, par leur nom affiché.' : ''}${link.protected ? ' Phrase secrète demandée.' : ''}`);
+      : link === null ? `Sans compte, personne n’entre.${visitor.settings.protect ? ' Le prochain lien demandera une phrase secrète.' : ''}`
+        : `Entre sans compte, jusqu’au ${dateFormat.format(new Date(link.expiresAt))}.${access === 'contribute' ? ' Visiteurs et personnes présentes voient leurs noms.' : ''}${link.protected ? ' Phrase secrète demandée.' : ''}`);
   return <section className="share-anyone" aria-labelledby={heading}>
     <div className="share-anyone-row">
       <span className="share-anyone-icon" aria-hidden="true"><Globe size={17}/></span>
       <div>
-        <h3 id={heading}>Toute autre personne avec le lien</h3>
+        <h4 id={heading}>Toute autre personne avec le lien</h4>
         <p id={description} className="field-hint" role={unavailable ? 'status' : undefined}>{hint}</p>
       </div>
       {unavailable ? <span className="access-role">Aucun accès</span> : <AccessSelect<VisitorAccess> aria-labelledby={heading} aria-describedby={description}
@@ -55,11 +53,26 @@ export function VisitorAccessRow({ visitor, canContribute, unavailable, openEntr
     {visitor.replacement?.from === 'access' && <ReplacementPrompt visitor={visitor}/>}
     {visitor.failure && <p className="form-error" role="alert">{visitor.failure}</p>}
     {!unavailable && !visitor.loading && link === undefined && <button type="button" className="text-button" onClick={visitor.reload}>Actualiser le lien visiteur</button>}
-    {visitor.address && <label className="share-anyone-address"><span className="sr-only">{access === 'contribute' ? 'Lien de contribution' : 'Lien de lecture seule'}</span>
-      <input readOnly value={visitor.address} onFocus={event => event.currentTarget.select()}/></label>}
-    {link && !visitor.address && !visitor.failure && (access !== 'contribute' || canContribute) && <p className="field-hint">L’adresse de ce lien n’est affichée qu’à sa création. Pour la partager de nouveau, créez un nouveau lien dans les réglages avancés.</p>}
-    {visitor.notice && <p className="field-hint" role="status">{visitor.notice}</p>}
+    {visitor.notice && <p className="sr-only" role="status">{visitor.notice}</p>}
   </section>;
+}
+
+/** L’adresse à sélectionner soi-même : dans les réglages, ou quand le navigateur refuse la copie. */
+export function LinkAddress({ label, address }: { label: string; address: string }) {
+  return <label className="share-anyone-address">{label}<input readOnly value={address} onFocus={event => event.currentTarget.select()}/></label>;
+}
+
+/** Le serveur ne garde qu’une empreinte du lien visiteur : ailleurs que dans l’onglet qui l’a créé, il faut choisir, jamais copier l’autre lien en silence. */
+export function LostLinkPrompt({ visitor, copyBoardLink, cancel }: { visitor: VisitorLinkState; copyBoardLink: () => void; cancel: () => void }) {
+  return <div className="share-confirm" role="group" aria-label="Quel lien copier ?">
+    <p>Canevif ne garde pas l’adresse du lien visiteur déjà en service : elle ne peut plus être copiée. Un nouveau lien la remplacera, et l’ancienne cessera de fonctionner.</p>
+    {visitor.settings.protect && <PassphraseField visitor={visitor} disabled={visitor.busy}/>}
+    <div className="button-row">
+      <button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>
+      <button type="button" className="button button-secondary" onClick={copyBoardLink}>Copier le lien des membres</button>
+      <button type="button" className="button button-primary" disabled={visitor.busy} onClick={visitor.recreate}>Créer un nouveau lien</button>
+    </div>
+  </div>;
 }
 
 /** Ce qui se change sans donner de nouvelle adresse. */
@@ -97,10 +110,15 @@ export function VisitorLinkSettings({ visitor }: { visitor: VisitorLinkState }) 
   const renewing = visitor.replacement?.from === 'settings';
   return <section className="share-link-settings" aria-labelledby={heading}>
     <h3 id={heading}>Réglages du lien visiteur</h3>
+    {visitor.address && <LinkAddress label={visitor.access === 'contribute' ? 'Lien de contribution' : 'Lien de lecture seule'} address={visitor.address}/>}
+    {visitor.access === 'contribute' && <p className="field-hint">Les visiteurs ajoutent et modifient des objets. Les personnes présentes et eux se voient, par leur nom affiché.</p>}
     {link && !renewing && <>
       <CurrentLinkSettings key={link.id} visitor={visitor} link={link} disabled={disabled}/>
       {(visitor.largeWorkshopAvailable || link.noteComments) && <p className="field-hint">{link.maxSessions ?? 50} invités au plus.{link.noteComments ? ' Commentaires visiteurs autorisés.' : ''} Un nouveau lien permet de le changer.</p>}
-      <button type="button" className="text-button" disabled={disabled} onClick={visitor.renew}>Créer un nouveau lien</button>
+      <div className="share-link-options">
+        <button type="button" className="text-button" disabled={disabled} onClick={visitor.renew}>Créer un nouveau lien</button>
+        <button type="button" className="text-button" disabled={disabled} onClick={() => visitor.choose('none')}>Retirer le lien</button>
+      </div>
       <p className="field-hint">L’adresse actuelle cessera alors de fonctionner.{link.protected ? ' Il faut un nouveau lien pour retirer la phrase secrète.' : ''}</p>
     </>}
     {(!link || renewing) && <>
@@ -122,5 +140,7 @@ export function VisitorLinkSettings({ visitor }: { visitor: VisitorLinkState }) 
       {visitor.commentsAvailable && <p id={commentsHint} className="field-hint">Avec « Peut modifier » seulement.</p>}
       {link ? <ReplacementPrompt visitor={visitor}/> : <p className="field-hint">Ces réglages s’appliquent au prochain lien.</p>}
     </>}
+    {visitor.failure && <p className="form-error" role="alert">{visitor.failure}</p>}
+    {visitor.notice && <p className="field-hint" role="status">{visitor.notice}</p>}
   </section>;
 }
