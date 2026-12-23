@@ -164,8 +164,10 @@ test('a node takes its descendants when it moves or goes, in one undo', async ({
   await page.keyboard.press('Control+z');
   await expect.poll(now).toEqual(before);
 
-  // Repliée, la branche suit de la même façon.
-  await page.mouse.click(...await spot('Milieu'));
+  // Repliée, la branche suit de la même façon. La barre suit l’annulation à l’image d’après : avant, elle couvre encore ce nœud.
+  const [left, top] = await spot('Milieu');
+  await expect.poll(async () => { const { y, height } = await page.locator('.object-bar').boundingBox(); return y + height; }).toBeLessThan(top);
+  await page.mouse.click(left, top);
   await button(page, 'Replier cette branche').click();
   await expect(button(page, 'Afficher 2 nœuds cachés')).toBeVisible();
   await drag('Milieu', 20, 30);
