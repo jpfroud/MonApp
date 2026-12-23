@@ -11,6 +11,12 @@ export const checkedCell = '☑';
 const words = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
 const columnWidth = 240, rowHeight = 56, startRows = 5;
 
+/** Nom choisi pour ce tableau. Celui qu’il porte en naissant ne distingue rien : il ne compte pas. */
+export function chosenTableName(table: Pick<BoardObject, 'type' | 'points'>) {
+  const name = dynamicStyleOf(table)?.name;
+  return name === templates.skip.name ? undefined : name;
+}
+
 export const dynamicStyleOf = (table: Pick<BoardObject, 'type' | 'points'> | undefined): DynamicStyle | undefined =>
   table?.type === 'table' && table.points?.length ? readTableStyle(table.points).dynamic : undefined;
 

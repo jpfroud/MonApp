@@ -153,7 +153,8 @@ test('a historical connection and an incomplete selection retain only permitted 
   await page.mouse.move(x - 60, y + 90, { steps: 6 });
   await page.mouse.up();
   const place = async id => { const { x, y } = (await snapshot()).objects.find(object => object.id === id); return { x, y }; };
-  await expect.poll(() => place(first.id)).not.toEqual({ x: first.x, y: first.y });
+  await expect.poll(async () => (await place(first.id)).x).toBeLessThan(first.x - 30);
+  expect((await place(first.id)).y).toBeGreaterThan(first.y + 45);
   await expect(page.getByText('Un objet verrouillé est resté en place.')).toBeVisible();
   expect(await place(locked.id)).toEqual({ x: locked.x, y: locked.y });
   expect(await place(second.id)).toEqual({ x: second.x, y: second.y });

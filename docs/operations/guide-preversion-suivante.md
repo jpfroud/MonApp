@@ -1,0 +1,425 @@
+<!-- BROUILLON de la quatrième préversion, commit pas encore choisi. Le bouton lit guide-preversion.md, pas ce fichier. « [à confirmer] » : à rejouer sur l’image avant publication. -->
+# Essayer la nouvelle interface de Canevif sur OpenShift
+
+Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle remplace [63cd282](https://github.com/jpfroud/MonApp/commit/63cd2828e66f19837ff7677bcd6917651cb704ad) et s’installe aussi bien par-dessus [e45dd7c](https://github.com/jpfroud/MonApp/commit/e45dd7c3e8224572fea8ce839939f68b66d2d37d), [21e63d8](https://github.com/jpfroud/MonApp/commit/21e63d8ad7b00ed14f2b970b1d739d987cff4315) ou [856a63a](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). [à confirmer pour `21e63d8`]
+
+Cette préversion sert à essayer la nouvelle interface, proche de celle de Mural, et à dire ce qui ne va pas. **Elle n’est pas prête pour la production.** Utiliser un projet OpenShift de recette, avec des données d’essai ou une copie restaurée, et ouvrir Canevif avec Chrome, Edge ou Firefox. Safari n’a été essayé qu’à travers son moteur, WebKit.
+
+- Avant un atelier : [ce qui change pour les participants](#ce-qui-change-pour-les-participants).
+- Pour l’installer : [mettre à jour](#mettre-à-jour).
+- Pour la juger : [quoi essayer, dans l’ordre](#quoi-essayer-dans-lordre), et les [défauts connus](#défauts-connus).
+- Pour la quitter : [revenir à la version d’avant](#revenir-à-la-version-davant). **Terminer d’abord les votes et le mode privé.**
+
+## Ce qui change pour les participants
+
+Par rapport à `63cd282`, cinq points à dire au début d’un atelier :
+
+- **On voit bouger les objets des autres** pendant qu’ils les déplacent, et plus seulement quand ils les lâchent. Rien ne s’enregistre avant le lâcher. Un visiteur dont le lien dit **Peut voir** ne voit pas ces gestes, ni personne pendant un mode privé.
+- **Un post-it de texte simple glissé sur un tableau dynamique devient une ligne de ce tableau.** Un seul `Ctrl+Z` le rend. Un post-it vide, verrouillé, relié, étiqueté ou mis en forme reste un post-it.
+- **Présenter suit le plan, seul ou à plusieurs.** Quand quelqu’un choisit **Faire suivre**, chacun reçoit **Rejoindre la présentation** et peut quitter à tout moment.
+- **Le lien visiteur reste le même** quand le propriétaire change son droit. Un visiteur qui passe à **Peut voir** garde le tableau ouvert et perd ses outils.
+- **Un lien visiteur peut durer plus longtemps.** Sur un tableau personnel : un mois si l’on ne choisit rien, un an au plus. Dans une organisation : sept jours au plus, tant que son propriétaire n’a pas relevé ce maximum. Vérifier la date dans **Partager**.
+
+## Si vos participants viennent d’une version plus ancienne
+
+Ce qui suit était déjà dans `63cd282`.
+
+**Les autres voient maintenant votre texte pendant que vous l’écrivez**, avec un contour et votre nom. Rien ne se voit pendant un mode privé, ni dans une étape masquée du plan. Pour écrire sans être vu : **Options du tableau › Affichage**, décocher **Partager mon curseur**.
+
+**Le mode privé couvre plus de choses.** Textes, formes, lignes et dessins y sont privés, comme les post-it, jusqu’à 200 objets par personne. Une fenêtre l’explique à chacun : il faut appuyer sur **J’ai compris** avant de continuer. Cartes, zones, documents et gomme attendent la fin. Une image ou un tableau de cellules ajouté pendant la manche est gardé : à la fin, un bandeau propose de le poser ou de l’abandonner. Il se perd si l’on ferme l’onglet avant.
+
+**Un vote s’annonce par une fenêtre chez chacun.** **Commencer à voter** y fait entrer ; **Plus tard** laisse travailler. La barre dit combien de personnes votent encore, sans les nommer.
+
+**L’animateur peut retenir les vues sur la sienne.** Chacun peut en sortir par **Quitter**, ou en appuyant deux fois sur `Échap`.
+
+**Un objet verrouillé porte un petit cadenas, et tout éditeur peut le déverrouiller**, ou choisir **Tout déverrouiller** au clic droit. Seuls les verrous réservés aux animateurs résistent. Avant un atelier, les poser dans **Animer › Verrouillage**.
+
+**Déposer un document le partage.** PDF, Word, Excel, PowerPoint et sons deviennent des tuiles que les membres du tableau peuvent ouvrir ou télécharger. Canevif ne cherche pas les virus. Les documents à macros sont refusés. Un visiteur sans compte n’ouvre aucun fichier.
+
+**Un visiteur sans compte dont le lien dit « Peut modifier » a presque les mêmes outils qu’un membre.** Il déplace, modifie et supprime tout objet qui n’est pas verrouillé, y compris ceux des autres. Un lien « Peut voir » ne permet que de lire. C’est nouveau si vous venez de `21e63d8` ou de `856a63a`.
+
+**Une étape masquée du plan est un rideau, pas une protection.** Les membres et les visiteurs qui peuvent modifier en reçoivent le contenu. Ne rien y mettre de confidentiel.
+
+**Une aide au placement est allumée pour tous.** Des repères paraissent quand on déplace un objet, et il s’y aligne. Tenir `Ctrl` pendant le geste la suspend.
+
+**Si vous venez de `856a63a`** : le menu « Animer » est réservé au propriétaire du tableau et aux animateurs qu’il désigne (**Personnes**, son nom, **Peut animer**), pour ce tableau seulement. Les réactions posées sur les post-it deviennent signées, y compris celles d’avant ; le réglage qui retire ces noms est dans les [consignes d’exploitation](runbook.md).
+
+## Pourquoi mettre à jour
+
+**`63cd282` laisse voir trois textes pendant un mode privé** : celui d’une grille liée, les sous-titres d’une vidéo, et une zone préparée que l’on révèle. Corrigé ici [à confirmer]. D’ici là, ne rien y écrire de sensible pendant une manche.
+
+**Les préversions `e45dd7c`, `21e63d8` et `856a63a` ont des défauts de sécurité corrigés ici.** Mettre à jour dès que possible, surtout si des visiteurs ou des personnes que vous connaissez peu y ont accès.
+
+| Défaut | `e45dd7c` | `21e63d8` | `856a63a` |
+|---|---|---|---|
+| Une personne connectée peut ralentir le serveur pour tout le monde | Oui | Oui | Oui |
+| Une image piégée peut ralentir la page de ceux qui ouvrent le tableau | Oui | Oui | Oui |
+| Pendant un mode privé, une image envoyée par une page en retard ou modifiée se montre à tous | Oui | Oui | Oui |
+| Pendant un mode privé sans auteurs, un texte commencé avant la manche garde sa place, qui peut désigner son auteur | Oui, lu dans le code | Non vérifié | Non vérifié |
+
+Les trois premières lignes ont été essayées sur le code de chaque version. Un quatrième défaut corrigé, le retour d’un administrateur retiré, ne les touche pas : elles n’ont pas plusieurs administrateurs. Tant que la mise à jour n’est pas faite : **pas de mode privé sensible, et pas de lien visiteur qui permet d’écrire.**
+
+## Mettre à jour
+
+La base garde son format : aucune migration n’est demandée. Conserver le volume (le disque des données), le nœud (la machine qui le porte), l’adresse, les cookies et les réglages SSO.
+
+Il faut un terminal Bash avec `sha256sum`, `unzip`, `jq`, `skopeo`, `oc` et Node.js 24. Garder le même terminal du début à la fin, et copier les blocs un par un. **Passer au suivant seulement si la dernière ligne affiche `Vérifié`.**
+
+### 1. Avant de commencer
+
+Dans la version en place, **terminer les votes, les questions et les modes privés en cours**, dans chaque tableau. La mise à jour n’a pas été essayée pendant l’un d’eux.
+
+**Si vous venez de `21e63d8` ou de `856a63a`, retirer aussi les liens visiteurs qui permettent d’écrire**, dans **Partager**. Sinon, ceux qui les ont reçus pourront modifier et supprimer les objets des autres. Créer un nouveau lien après la mise à jour si c’est ce que vous voulez.
+
+Chaque propriétaire règle ses propres tableaux : prévenir les autres et fixer une heure.
+
+```bash
+verifier() { if [ "$1" = "$2" ]; then echo 'Vérifié'; else echo "ARRÊTER : $3"; fi; }
+oc whoami --show-server
+verifier "$(oc project -q)" "${PROJET_ESSAI:?Nom du projet OpenShift de recette}" 'un autre projet est ouvert'
+```
+
+Relever l’image en place, qui sert au retour, et les adresses de confiance du routeur, si elles sont réglées. Pour une première installation, passer ce bloc.
+
+```bash
+EN_PLACE="$(oc -n "$PROJET_ESSAI" get deployment monapp -o json)"
+ANCIENNE="$(jq -r '.spec.template.spec.containers[0].image' <<< "$EN_PLACE")"
+TRUSTED_PROXY_IPS="$(jq -r '[.spec.template.spec.containers[].env[]? | select(.name == "MONAPP_TRUSTED_PROXY_IPS") | .value // empty] | first // empty' <<< "$EN_PLACE")"
+echo "Image du retour, à noter : $ANCIENNE"
+echo "Adresses de confiance : ${TRUSTED_PROXY_IPS:-aucune}"
+```
+
+L’image du retour doit finir par `@sha256:` et 64 caractères. La garder dans le registre.
+
+### 2. Vérifier et envoyer l’image
+
+Télécharger les quatre fichiers de la préversion dans un même dossier vide, puis s’y placer.
+
+```bash
+sha256sum --strict -c SHA256-TELECHARGEMENTS.txt && unzip -q canevif-essai-@COURT@.zip -d canevif-@COURT@ && cd canevif-@COURT@ \
+  && sha256sum --strict --quiet -c SHA256SUMS && echo 'Vérifié' || echo 'ARRÊTER : un fichier manque ou a changé'
+```
+
+```bash
+SOURCE="docker-archive:$PWD/canevif-linux-amd64.tar:canevif:recette-@COURT@"
+CONFIG='@CONFIG@'
+PLATEFORME=(--override-os linux --override-arch amd64)
+verifier "$(skopeo "${PLATEFORME[@]}" inspect --raw "$SOURCE" | jq -er .config.digest)" "$CONFIG" 'l’image du paquet n’est pas celle attendue'
+```
+
+```bash
+: "${IMAGE_REPOSITORY:?Chemin du dépôt tel que vu par les pods}"
+DEST="docker://${REGISTRY_REPOSITORY:-$IMAGE_REPOSITORY}"
+skopeo "${PLATEFORME[@]}" copy --digestfile digest-registre.txt "$SOURCE" "$DEST:recette-@COURT@"
+DIGEST="$(cat digest-registre.txt)"
+verifier "$(skopeo "${PLATEFORME[@]}" inspect --raw "$DEST@$DIGEST" | jq -er .config.digest)" "$CONFIG" 'l’image du registre n’est pas celle du paquet'
+```
+
+`REGISTRY_REPOSITORY` sert si votre poste atteint le registre par une autre adresse que les pods.
+
+### 3. Préparer le manifeste
+
+Reprendre les mêmes valeurs que pour la version en place. `NODE`, à l’étape 5, est le nœud qui porte le volume.
+
+```bash
+oc process --local -f monapp-template.json \
+  -p "IMAGE_REPOSITORY=$IMAGE_REPOSITORY" -p "IMAGE_SHA256=${DIGEST#sha256:}" \
+  -p "ROUTE_HOST=${ROUTE_HOST:?}" -p "STORAGE_CLASS=${STORAGE_CLASS:?}" -p "DATA_SIZE=${DATA_SIZE:?}" \
+  -p "TRUSTED_PROXY_IPS=${TRUSTED_PROXY_IPS:-}" \
+  -p MONAPP_VISITOR_LINKS=1 -p MONAPP_VISITOR_CONTRIBUTION=1 \
+  -p MONAPP_MIND_MAP_BRANCH_STYLES=0 -p MONAPP_VISITOR_HISTORY_V13_STYLES=0 -o json > canevif-base.json \
+  && BASE=canevif-base.json && echo 'Vérifié' || echo 'ARRÊTER : le manifeste n’est pas complet'
+```
+
+Avec le SSO, ajouter le rendu OIDC. Le secret est fourni à part par l’exploitation ([guide SSO](sso-installation.md)).
+
+```bash
+node openshift/render-oidc.mjs --issuer "$OIDC_ISSUER" --client-id "$OIDC_CLIENT_ID" \
+  --secret-name canevif-oidc --auto-login < "$BASE" > canevif-sso.json \
+  && BASE=canevif-sso.json && echo 'Vérifié' || echo 'ARRÊTER : le rendu SSO a échoué'
+```
+
+### 4. Sauvegarder
+
+Une copie est créée dans le volume, puis rapatriée et comparée. Elle contient les comptes et les tableaux : la garder dans un endroit protégé, hors du volume.
+
+**Ne pas copier `monapp.sqlite` seul à la main.** Les dernières modifications peuvent se trouver dans le fichier voisin `monapp.sqlite-wal` : sans lui, des tableaux récents manquent. Ne pas supprimer ce fichier non plus. La commande ci-dessous reprend tout.
+
+```bash
+NOM="monapp-avant-@COURT@-$(date -u +%Y%m%dT%H%M%SZ).sqlite"
+DANS_LE_POD=(oc -n "$PROJET_ESSAI" exec deployment/monapp -- node)
+"${DANS_LE_POD[@]}" scripts/backup.mjs --db /var/lib/monapp/monapp.sqlite --out "/var/lib/monapp/$NOM"
+EMPREINTE="$("${DANS_LE_POD[@]}" --input-type=module -e '
+  import { createReadStream } from "node:fs";
+  import { createHash } from "node:crypto";
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(process.argv[1])) hash.update(chunk);
+  console.log(hash.digest("hex"));' "/var/lib/monapp/$NOM")"
+(umask 077; "${DANS_LE_POD[@]}" --input-type=module -e '
+  import { createReadStream } from "node:fs";
+  import { pipeline } from "node:stream/promises";
+  await pipeline(createReadStream(process.argv[1]), process.stdout);' "/var/lib/monapp/$NOM" > "$NOM")
+verifier "$(sha256sum "$NOM" | cut -d' ' -f1)" "${EMPREINTE:-absente}" 'la copie rapatriée est incomplète'
+```
+
+### 5. Remplacer l’image
+
+Pour une installation déjà en mode roulant, ce qui est le cas de `856a63a`, de `f71e6d6`, de `21e63d8`, de `e45dd7c` et de `63cd282` installées avec leur guide :
+
+```bash
+node openshift/render-rolling.mjs --phase update --node "${NODE:?}" < "$BASE" > canevif-roulant.json
+oc -n "$PROJET_ESSAI" apply --dry-run=server -f canevif-roulant.json
+oc -n "$PROJET_ESSAI" apply -f canevif-roulant.json
+oc -n "$PROJET_ESSAI" rollout status deployment/monapp --timeout=5m
+curl --fail --silent --show-error "https://$ROUTE_HOST/api/ready"
+```
+
+Pour un volume neuf, appliquer `"$BASE"` à la place de `canevif-roulant.json`. Pour une installation classique, ou plus ancienne que `2c14539`, suivre [les étapes de passage au mode roulant](rolling.md) : elles demandent une courte maintenance.
+
+**Demander ensuite à tout le monde de recharger la page.** Un onglet déjà ouvert garde l’ancienne interface : il montre droit un objet tourné, et peut défaire un réglage qu’il ne connaît pas, comme une ligne figée.
+
+## Quoi essayer, dans l’ordre
+
+Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes.
+
+1. **Accueil et salons.** Créer un tableau sans lui donner de nom, puis le renommer. Créer un salon, y déplacer le tableau, le dupliquer : la copie reste dans le salon. Chercher un tableau par un mot de son nom.
+2. **Déplacer et lire de loin.** Sans rien de choisi, poser trois post-it (`N`) et en glisser un près des autres : des repères paraissent. Glisser avec `Alt` pour en faire une copie. Aller jusqu’au bord de l’écran : la vue suit. Dézoomer jusqu’au bout, 5 % : le texte reste écrit, puis chaque ligne devient un trait. Aucun post-it ne doit paraître vide. Donner à un post-it un papier bleu nuit : son texte passe en blanc.
+3. **Coller et déposer.** Glisser plusieurs images ensemble, puis un PDF et un fichier Word, depuis votre ordinateur. Double-cliquer sur le PDF pour le lire, puis essayer **Extraire les pages** et `Ctrl+Z`. Copier une liste mise en forme depuis Word ou une page web, puis `Ctrl+V`.
+4. **Lien en carte.** Coller une adresse web : elle devient une carte, avec un bouton **Ouvrir**.
+5. **Tableaux de cellules.** En créer un, tirer une ligne pour changer une largeur, ajouter une colonne avec **+**, mettre une cellule en gras avec un fond, y coller une plage venue d’un tableur. Au clic droit dans une cellule, figer la première ligne, puis masquer une ligne et la rendre. Poser ensuite un **Tableau dynamique**, choisir **Suivre des tâches**, donner un état à deux lignes, ajouter la vue **Colonnes** et glisser une carte. Tirer une liaison d’un post-it vers une cellule.
+6. **Zones et grilles.** Choisir des post-it, clic droit, **Ajouter à › Zone**. La passer en grille, y poser un texte, supprimer un post-it, annuler. Supprimer la zone : choisir de garder ou non son contenu. Dans **Tableaux et zones**, poser un **Planificateur** et glisser un post-it d’une colonne à l’autre : son étiquette suit.
+7. **Visiteur.** Sur un tableau personnel, hors d’un salon, lancer un vote (**Animer › Vote**). Dans **Partager**, choisir **Peut modifier** pour **Toute autre personne avec le lien**. Ouvrir le lien dans la fenêtre privée, choisir un nom et un animal, écrire, voter, réagir avec le bouton du bas. Terminer le vote. Sans fermer la fenêtre du visiteur, passer le lien à **Peut voir** : ses outils disparaissent, l’adresse reste la même.
+8. **Partage.** La fenêtre **Partager** est plus courte : inviter, qui a accès, accès par le lien, **Copier le lien**. Inviter un collègue par son nom. Canevif n’envoie pas de courriel : il faut lui transmettre le lien. Sur le tableau du salon, essayer **Accès par le lien** : **Restreint**, puis **Membres de** votre espace de travail. Un lien pour visiteur y demande d’abord un réglage de l’administration de l’espace et la connexion d’entreprise.
+9. **À deux.** Déplacer un post-it lentement : l’autre personne le voit avancer. Écrire chacun dans un post-it : le texte de l’autre paraît pendant qu’il tape. Écrire en même temps dans le même : les deux textes sont réunis, et un message le dit. Cliquer sur l’avatar de l’autre pour suivre sa vue.
+10. **Commenter.** Sans rien de choisi, outil **Commentaire** (`C`) : en poser un sur un objet, un autre dans le vide, puis répondre.
+11. **Plan et présentation.** Ouvrir le plan, choisir un objet, **Ajouter la sélection**, puis recommencer avec un autre objet. Masquer une étape, la révéler, puis **Présenter**. Appuyer sur **Faire suivre** : l’autre personne rejoint. Essayer **Passer la main**.
+12. **Mode privé.** Le lancer pendant que l’autre personne écrit : la suite de son texte ne doit pas paraître chez vous. Poser un texte, une forme et un dessin. Révéler à la fin. Restent visibles de tous : étiquettes, commentaires, titre du tableau, consignes du plan et jalons.
+13. **Vote.** **Animer › Vote › Lancer un vote**, essayer **Une partie du tableau**, voter, terminer, lire les résultats. Avec un ou deux votants, le résultat peut révéler le choix de chacun ; un message le dit.
+14. **Exporter et retrouver.** `Ctrl+E` ouvre toutes les formes d’export. Dans **Options du tableau › Historique des versions**, enregistrer une version, supprimer un objet, puis le récupérer depuis cette version.
+15. **Dessiner et tourner.** Dessiner (`D`), effacer une partie d’un trait à la gomme, terminer. Tourner le croquis, puis une forme, en tirant juste à l’extérieur d’un coin.
+16. **Carte mentale.** Écrire l’idée centrale, `Tab` pour une sous-idée, `Entrée` pour une idée voisine. Glisser une branche sur une autre idée. La supprimer, puis annuler.
+17. **Actions, aide et clavier.** Ouvrir la fenêtre des actions (l’éclair, en haut à gauche) et écrire « ajouter 10 post-it ». Ouvrir l’aide, puis la liste des raccourcis. Parcourir les objets avec `Alt+→`.
+18. **Téléphone.** Refaire les étapes 2, 7 et 13 sur un vrai téléphone : aucun n’a servi pendant nos essais. Laisser le doigt appuyé sur un objet, puis choisir **Choisir plusieurs**. Ajouter une photo.
+
+Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce qui s’est passé. Une capture suffit souvent.
+
+## Ce qui change à l’écran
+
+**Nouveau depuis `63cd282`**
+
+- **À plusieurs** : les objets bougent en direct chez tout le monde. Ce qu’on ajoute sans viser se pose à côté de l’existant, plus dessus.
+- **Tableau dynamique** : départ guidé (tâches, décisions, idées, ou vide), colonnes de type texte, choix, case, date ou personne, tri, vue **Colonnes** où l’on glisse les cartes d’un état à l’autre.
+- **Tableau simple** : plus grand à la pose, comme dans Mural ; jusqu’à 100 lignes et 26 colonnes.
+- **Liaison vers une cellule** : elle suit la cellule quand les lignes ou les colonnes changent.
+- **Présenter** : un seul bouton, une barre courte, **Faire suivre**, **Passer la main**. Le plan se compose depuis son volet : choisir un objet, puis **Ajouter la sélection**.
+- **Panneaux** : tous les émojis avec recherche en français, 26 formes d’organigramme, 19 bulles, flèches et bannières, 28 symboles d’infrastructure. Titre et paragraphe neufs sont plus grands.
+- **Icônes et émojis** nets à toute taille, aussi dans les exports SVG et PDF. Les émojis posés avant restent des images : les poser de nouveau pour les avoir nets.
+- **Changer de type** propose toutes les formes. **Surligner** : une partie d’un texte, cinq couleurs, menu **Format du texte**.
+- **Menu du tableau** plus court, une seule fenêtre **Réglages du tableau**, neige, vignettes dans le journal et récupération d’un lot en un geste.
+- **Mode concentration** : les barres se retirent, `Échap` les rend.
+- **Personnes** : une page entière pour le propriétaire, avec recherche, droits et retraits en lot, export CSV. **Partager › Réglages avancés** lit une liste d’adresses en CSV.
+- **Mon compte** : une page avec profil, navigation, notifications, espaces et sessions. Un nouveau tableau naît dans l’espace choisi.
+- **Zones** : posées ou agrandies sur des post-it, elles les prennent, grilles comprises.
+
+**Déjà dans `63cd282`, nouveau si vous venez de `e45dd7c`**
+
+- **À plusieurs** : texte des autres pendant la frappe, réactions en direct avec neuf émojis, confettis, pointeur laser, minuteur que l’on prolonge.
+- **Documents** : tuiles pour PDF, Word, Excel, PowerPoint et sons, avec la première page des PDF. 8 Mo par fichier, 50 fichiers et 40 Mo par tableau.
+- **Dessin** : un croquis entier est un seul objet, la gomme efface ce qu’elle touche, un marqueur s’ajoute.
+- **Tourner** toute forme, image, icône, croquis ou groupe, à la souris ou par **Rotation…** au clavier. Zones, tableaux, documents et cartes mentales ne tournent pas.
+- **Cartes mentales** : boutons autour des idées, touches `Tab` et `Entrée`, branches repliées, étiquettes sur les branches, branche rattachée ailleurs d’un glissé.
+- **Planificateur** : trois colonnes qui rangent les post-it et tiennent leur étiquette.
+- **Lire de loin** : le texte reste écrit jusque vers 14 %, puis chaque ligne devient un trait. On peut dézoomer jusqu’à 5 %.
+- **Tableaux de cellules** : ils emportent les objets posés dessus quand on les déplace, copie ou supprime. Lignes et colonnes figées ou masquées, adresses web à ouvrir d’un clic.
+- **Encre lisible** : le texte s’écrit en foncé sur un papier clair, en blanc ou en noir sur un papier foncé, y compris sur les objets déjà créés. Une couleur choisie à la main reste ; **Automatique** revient à ce réglage.
+- **Post-it** : bouton de réaction au coin, au survol. **Vider le contenu** efface aussi la taille et le style choisis ; la couleur reste. **Passer au croquis** remplace le texte, **Revenir au texte** remplace le croquis.
+- **Lecture** : texte jusqu’à la taille 256, opacité dans chaque couleur, texte trop long estompé, zoom sur un post-it, dernier éditeur.
+- **Verrous** : cadenas visible, message quand un objet refuse de bouger, **Tout déverrouiller**.
+- **Fenêtre des actions** : elle comprend « ajouter 10 post-it », « ranger en ligne » ou « minuteur 5 minutes ».
+- **Recherche** de formes en français, et recherche plus rapide dans les grandes installations.
+- **Administration** : retirer un membre en choisissant qui reçoit ses tableaux, annuler les invitations en attente, **Voir mes espaces**.
+- **Liaisons et formes** : six bouts au choix, tirets espacés, courbe à tirer par son milieu ; cylindre, nuage et bulles. Un croquis peut devenir une étape du plan.
+- **Partager** : une petite fenêtre. Le propriétaire y recopie le lien visiteur à tout moment. **Copier le lien** donne un seul lien : une personne qui a accès entre avec son compte, une autre en visiteur si vous l’avez permis. Liste des personnes et **Réglages avancés** s’ouvrent à part.
+- **Venir de Mural** : un outil à part lit vos tableaux Mural, puis Canevif les importe, pour vous ou pour un espace entier. **Il n’a jamais été essayé contre le vrai Mural.** Les dessins à main levée et les grilles ne sont pas repris. Lire d’abord les conditions de Mural, puis commencer par deux ou trois tableaux sans enjeu. Marche à suivre : [guide](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/migration-mural.md).
+
+**Déjà dans `e45dd7c`, nouveau si vous venez de `21e63d8`**
+
+- **Visiteurs** : ils ont le même écran que les membres. Ils choisissent un nom et un animal, voient les autres en direct, écrivent, dessinent, votent, réagissent et suivent le minuteur et la présentation. Un lien « Peut voir » ne montre pas qui est là.
+- **Liens en carte** : une adresse collée devient une carte avec son nom et **Ouvrir**. À la première visite d’un site, un message demande confirmation. La carte ne montre pas d’image du site.
+- **Accueil et salons** : créer un tableau sans nom, le déplacer d’un salon à l’autre, renommer ou supprimer un salon, quitter un espace, chercher par mots, lire un tableau archivé. Une copie reste dans le salon de l’original.
+- **Zones** : une zone neuve est blanche, avec son titre à l’intérieur. **Ajouter à › Zone** entoure la sélection sans ouvrir de fenêtre. Supprimer une zone demande s’il faut garder son contenu.
+- **Grilles** : supprimer et dupliquer un post-it y marche ; textes, formes et images peuvent se ranger sous les post-it.
+- **Tableaux de cellules** : largeurs et hauteurs à la souris, **+** pour ajouter, mise en forme cellule par cellule, collage d’une plage.
+- **Déplacer** : repères d’alignement, copie avec `Alt`, zoom sur la sélection, vue qui suit au bord de l’écran.
+- **Coller et déposer** : jusqu’à six images ensemble, SVG et ICO, GIF animés que chacun peut arrêter, recadrage sur l’image même, texte de Word ou d’une page web avec sa mise en forme. Ce qu’on copie se lit aussi dans les autres logiciels.
+- **Partage et invitations** : accès général pour les membres de l’espace, invitation par nom ou par adresse, liste des invitations en attente, demandes d’accès dans la cloche. **Mon compte** permet de changer son nom et son mot de passe.
+- **Plan, présentation et commentaires** : étapes numérotées, étapes masquées, présentation en plein écran ; commentaires posés sur un objet ou à un endroit du tableau.
+- **Exports** : une seule fenêtre (`Ctrl+E`), images jusqu’à 8 192 pixels, une page par zone, annulation possible.
+- **Versions et journal** : chronologie des versions, à renommer ou supprimer, récupération d’objets choisis, journal d’activité avec des filtres.
+- **Aide et clavier** : une page d’aide avec recherche, les raccourcis dans un volet, une vue d’ensemble qui dessine vraiment le tableau, et un parcours des objets annoncé au lecteur d’écran.
+- **Téléphone et tablette** : un appui long ouvre le menu et permet de choisir plusieurs objets, la corbeille reste visible, le stylet dessine. Suivre quelqu’un montre tout ce que cette personne voit.
+- **Réseau lent** : une commande donnée trop tôt attend son tour au lieu d’être refusée.
+- **Écrire à deux au même endroit** : les mots de chacun restent. Si les deux ont changé le même mot, le second texte revient à son auteur dans une fenêtre, à copier.
+
+**Déjà dans `21e63d8`, nouveau si vous venez de `856a63a`**
+
+- **Tableau** : outils dans une barre à part, commandes de l’objet au-dessus de lui, menu du tableau sous son titre, zoom et vue d’ensemble en bas.
+- **Écrire directement** sur un objet choisi. **Coller du texte** en post-it, en tableau ou en paragraphes.
+- **Étiquettes** en couleur, **icônes** avec recherche en français, **bibliothèque** de contenu, **légende** d’image.
+- **Animer** réunit minuteur, mode privé, vote sur les objets, verrouillage, outils à masquer et pointeur laser, avec plusieurs animateurs.
+- **Administration** en six rubriques, et guide de démarrage au premier tableau.
+
+Sur les tableaux venus de `856a63a`, les textes courts des post-it en taille automatique s’affichent plus petits. Rien n’est changé dans le contenu.
+
+## Défauts connus
+
+Il n’est pas utile de les signaler. Ceux qui portent une étoile ont été rejoués sur la version de ce paquet [à confirmer].
+
+**Un contenu se perd**
+
+- **Page rechargée pendant une saisie** ★ : le navigateur demande de confirmer. Si l’on confirme, le texte en cours de frappe est perdu, comme un commentaire pas encore envoyé. *En attendant* : cliquer à côté de l’objet avant de recharger.
+
+**Une commande surprend**
+
+- **Post-it glissé sur la vue Colonnes d’un tableau dynamique** : il passe derrière et ne se voit plus pendant le geste, puis il arrive dans **Sans choix**, même lâché sur une autre colonne. *En attendant* : le lâcher, puis glisser la carte dans sa colonne.
+- **Paragraphe neuf** : sur un poste sans la police Inter, il peut paraître aussi gras qu’un titre, et **Gras** n’y change alors rien de visible.
+- **Tableau dynamique au téléphone** : avec deux vues, **Agrandir** et le menu du tableau peuvent sortir de l’écran. *En attendant* : zoomer ou déplacer la vue.
+- **Mode privé lancé pendant qu’une personne écrit** : son texte passe dans un objet privé. Dans un mode privé sans auteurs, il est posé ailleurs, et la vue le suit : sa place aurait dit qui l’a écrit. C’est voulu. Raccourcir un texte commun ou trier un tableau de cellules est refusé jusqu’à la fin de la manche.
+- **Tableau créé depuis une version enregistrée** : il naît hors du salon. Le déplacer ensuite.
+- **Planificateur** : une note verrouillée empêche ses voisines de quitter leur colonne. Renommer une étiquette ne renomme pas la colonne.
+- **Ligne figée** : quand on a fait défiler un tableau de cellules, les poignées du bord disparaissent jusqu’au retour en haut.
+- **Mot de passe oublié** : personne ne peut revenir seul dans son compte. L’exploitation donne un mot de passe provisoire avec une [commande du serveur](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/sso-installation.md).
+- **Objet créé ou feuille importée au-dessus d’un tableau** : il entre dans une cellule, et le tableau grandit autour de lui. C’est voulu, mais une feuille importée peut doubler la taille du tableau. *En attendant* : se placer sur un endroit vide avant d’importer, ou annuler.
+- **Image de plus de 20 millions de pixels** : elle est refusée. Si le tableau en contenait déjà une, elle garde sa place mais ne s’affiche plus. *En attendant* : la réduire, puis la poser de nouveau.
+- **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
+- **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
+
+**Corrigé depuis `63cd282`** : pendant un mode privé, le texte d’une grille liée, des sous-titres d’une vidéo et d’une zone préparée que l’on révèle ne se voit plus avant la fin de la manche [à confirmer].
+
+**Corrigé depuis `e45dd7c`** : les textes qui disparaissaient en dézoomant, le texte illisible sur un papier foncé, `Ctrl+Z` qui ne retirait pas les pages d’un PDF, le verrou posé au même instant par deux personnes, le tableau « Hors ligne » après beaucoup d’images lourdes, le clavier absent du premier champ des fenêtres, et le texte fini hors ligne qui se perdait quand le droit avait changé.
+
+## Pendant la mise à jour
+
+Pendant quelques instants, les deux images servent le même tableau. Une personne encore reliée à l’ancienne peut se voir refuser une modification, par exemple sur une grille qui contient autre chose que des post-it. Elle peut aussi voir une étape masquée du plan.
+
+Il n’y a rien à réparer : recharger la page une fois la mise à jour finie. Pendant ce temps, éviter de lancer un vote ou un mode privé, et de changer les fonds d’un tableau de cellules ou le plan de présentation.
+
+## Revenir à la version d’avant
+
+Revenir n’efface rien par soi-même. Certains gestes faits ensuite sous l’ancienne version perdent un réglage. À faire avant, dans chaque tableau concerné :
+
+1. **Ne plus lancer de mode privé sensible après le retour.** Les quatre versions d’avant ont des [défauts de sécurité](#pourquoi-mettre-à-jour) corrigés dans celle-ci seulement.
+2. **Terminer le vote en cours et le mode privé.** Sinon, l’ancienne version montre les textes, formes et dessins privés comme des post-it, et les publie ainsi pour de bon si la manche s’y termine.
+3. **Enregistrer une version** des tableaux importants, dans **Options du tableau › Historique des versions**.
+4. **Récupérer ce qui a été supprimé par erreur** dans les 30 dernières minutes, dans **Options du tableau › Journal d’activité**, liste **Suppressions récupérables** : l’ancienne version ne sait pas toujours le rendre.
+
+Pour revenir à `21e63d8` ou à `856a63a`, faire aussi ceci :
+
+5. **Étapes masquées du plan : l’ancienne version en montre le contenu à tout le monde**, même à un visiteur en lecture seule. Le plus simple est de couper tous les liens visiteurs pendant le retour, comme indiqué plus bas. Les membres du tableau, eux, verront ce contenu.
+6. **Accès par le lien, « Membres de » : le remettre sur « Restreint »** s’il doit rester fermé. L’ancienne version n’ouvre plus par ce lien, mais il se rouvre tout seul quand la nouvelle revient.
+7. **Grilles qui contiennent autre chose que des post-it : sortir ces objets de la grille**, surtout pour revenir à `856a63a`.
+8. **Annuler les invitations en attente** dont vous ne voulez plus, dans **Partager** : `856a63a` ne sait pas le faire.
+
+Ensuite :
+
+1. Faire une sauvegarde, comme à l’étape 4 de la mise à jour.
+2. Se placer dans le dossier du paquet de l’ancienne version, qui contient son propre modèle, et reprendre l’image relevée à l’étape 1 :
+
+   ```bash
+   cd "${PAQUET_ANCIEN:?Dossier du paquet de la version d’avant}"
+   DIGEST="${ANCIENNE##*@}"
+   [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] && echo 'Vérifié' || echo 'ARRÊTER : écrire DIGEST=sha256:… avec la valeur notée'
+   ```
+
+3. Refaire les étapes 3 et 5 dans ce dossier. **Vers `21e63d8` ou `856a63a`, écrire à l’étape 3 `MONAPP_VISITOR_LINKS=0` et `MONAPP_VISITOR_CONTRIBUTION=0`** pour couper tous les liens visiteurs : essayé, un visiteur ne reçoit alors plus rien. Les liens encore valables remarchent quand ces réglages repassent à 1.
+
+Le retour a été essayé avec les vraies images, dans les deux sens, vers `63cd282`, `e45dd7c` et `856a63a`. [à confirmer, et dire ce qui vaut pour `21e63d8`]
+
+**Vers les quatre versions, `63cd282` comprise** [à confirmer sur l’image : essayé jusqu’ici avec le code de `63cd282` et de `e45dd7c`]
+
+| Ce que vous aviez fait | Sous l’ancienne version | Quand la nouvelle revient |
+|---|---|---|
+| Tableau de plus de 24 lignes ou 10 colonnes | Contenu brut dans une seule cellule. Impossible d’y écrire. **Ne pas le supprimer** : rien ne le rendrait sur place | Tout se relit |
+| Tableau dynamique | Tableau ordinaire, sans types ni vue **Colonnes** | Nom, types et vues reviennent, sauf si un fond ou l’aspect du tableau y a été changé [à confirmer] |
+| Liaison vers une cellule | Reliée au bord du tableau. Y déplacer un bout perd la cellule | Elle vise de nouveau sa cellule, ou celle qui a pris sa place si des lignes ont changé |
+| Texte surligné | Sans surlignage | Il revient là où le texte n’a pas changé |
+| Lien visiteur de plus de sept jours, ou droit changé | [à confirmer] | [à confirmer] |
+
+**Vers `e45dd7c`, `21e63d8` ou `856a63a`**
+
+| Ce que vous aviez fait | Sous l’ancienne version | Quand la nouvelle revient |
+|---|---|---|
+| Forme, image ou croquis tourné | Affiché droit. Une forme tournée ne se copie pas | L’angle revient |
+| Étiquette d’une branche, libellé glissé le long d’une liaison | Étiquette invisible, libellé au milieu. L’objet ne se copie pas | Tout revient |
+| Cylindre, nuage, bulle ; bout, tirets espacés ou courbe tirée d’une liaison | Montré comme un rectangle, une ellipse, une flèche ou une courbe simple. Ne se copie pas | Tout revient |
+| L’un de ces objets, supprimé | L’ancienne version ne sait pas le récupérer | Récupérable, dans les 30 minutes de la suppression |
+| Document en tuile | Montré comme une vidéo, avec son nom. Le fichier reste lisible | La tuile revient |
+| Planificateur | Colonnes gardées, mais une étiquette ne suit plus son post-it | L’étiquette se corrige au prochain déplacement |
+| Ligne figée ou masquée | Rien n’est figé, tout est montré | Le réglage revient, sauf si l’aspect du tableau a été changé |
+| Texte de taille 256, couleur translucide | Gardés | Gardés |
+| Texte blanc sur un papier foncé, en couleur automatique | Encre foncée, difficile à lire. Rien n’est changé | Le blanc revient |
+| Inscription refermée (réglage SSO) | **Elle se rouvre** | Elle se referme |
+
+Avec `856a63a`, un tableau qui contient un planificateur ne se duplique pas et ses versions ne se rouvrent pas.
+
+**Vers `21e63d8` ou `856a63a`**
+
+Sous ces versions, **ne pas faire ces trois gestes** :
+
+- **changer le fond d’une cellule** : cela efface les largeurs, les hauteurs et la mise en forme de tout le tableau de cellules ;
+- **modifier le plan de présentation** : ses étapes masquées cessent de l’être, même quand la nouvelle version revient ;
+- **supprimer un post-it d’une grille qui contient autre chose** : la grille peut rester bloquée au retour de la nouvelle version. Y supprimer un autre post-it la débloque.
+
+L’effet du changement de fond a été vérifié avec le code de `21e63d8`, pas à l’écran.
+
+| Ce que vous aviez fait | Sous l’ancienne version | Quand la nouvelle revient |
+|---|---|---|
+| Tableau de cellules mis en forme | Lignes de même hauteur, texte ordinaire | Tout revient, sauf si un fond a été changé |
+| Grille avec autre chose que des post-it | Impossible à déplacer. Avec `856a63a`, le tableau entier ne se duplique pas et ses versions ne se rouvrent pas | Elle se déplace de nouveau |
+| Zone neuve | Titre au-dessus | Titre à l’intérieur |
+| Lien en carte | Affiché, sans bouton **Ouvrir** | Le bouton revient |
+| Étape masquée | **Visible de tous** | Masquée, si le plan n’a pas changé |
+| Commentaire posé dans le vide | Gardé | Gardé, à sa place |
+| Accès par le lien, « Membres de » | Le lien ne fait plus entrer personne ; ceux qui sont déjà entrés restent | Le lien refait entrer |
+| Visiteur en lecture seule | Il lit toujours, étapes masquées comprises, sauf si les liens sont coupés | Il lit, sans les étapes masquées |
+| Canevas borné | Le cadre peut paraître à un autre endroit (lu dans le code, non essayé) | Il reprend sa place, si ses dimensions n’ont pas changé |
+
+**Vers `856a63a` seulement**
+
+| Situation au moment du retour | Dans `856a63a` |
+|---|---|
+| Vote encore ouvert | Il apparaît comme une question à réponse libre. Le terminer là fait perdre son résultat. À éviter. |
+| Vote terminé | Résultats gardés, montrés comme une activité. |
+| Mode privé encore ouvert | Si on termine la manche là, les post-it paraissent en jaune, sans leur mise en forme. À éviter. |
+| Animateurs désignés | Seul le propriétaire anime. Ils retrouvent leur rôle ensuite. |
+| Couleurs d’étiquettes, bibliothèque de contenu | Absentes. Elles reviennent ensuite, sauf la couleur d’une étiquette renommée entre-temps. |
+| Post-it de plus de 8 étiquettes | Ses étiquettes ne changent pas et il ne se duplique pas. **Ne pas le supprimer** : rien ne le rendrait. [Les trouver dans la base](runbook.md#retour-avec-des-post-it-de-plus-de-8-étiquettes). |
+| Tableau exporté en JSON avec des étiquettes en couleur | Son import est refusé. |
+| Objet pivoté dans une zone | Visible, mais impossible à modifier. Le sortir de la zone avant de revenir. |
+| Zone de plus de 200 objets | Visible, mais impossible à déplacer ou à remplir. |
+| Invitation non utilisée | Impossible à annuler. Elle reste valable jusqu’à son échéance, 7 jours au plus. Lu dans le code, non essayé. |
+
+## Pas encore comme Mural
+
+Ces points sont prévus ou attendent une décision. Il n’est pas utile de les signaler. [Relevé complet](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/project/ecarts-mural.md).
+
+- **Visiteur** : pas de recherche, pas d’import ni de lecture de fichier autre qu’une image, pas de réaction sur un post-it, pas de **Plus d’outils**.
+- **Liens en carte** : ni image ni titre lus sur le site, pas de vidéo jouée sur place.
+- **Frappe** : le texte d’un collègue paraît sans sa mise en forme ; elle arrive quand il a fini.
+- **Mode privé** : les images et les tableaux de cellules attendent la fin de la manche.
+- **Documents** : pas d’aperçu pour Word, Excel et PowerPoint.
+- **Invitations** : aucun courriel n’est envoyé.
+- **Versions** : vingt au plus sous un nom. Canevif en garde aussi tout seul, 90 par tableau et 90 jours au plus : un contenu supprimé peut donc y rester.
+- **PDF** : le texte y est une image ; il ne se cherche pas et ne se copie pas.
+
+## Taille d’une installation
+
+Un espace de travail accepte 200 membres, 200 tableaux actifs et 20 salons ; l’annuaire, 2 000 groupes de 2 000 membres. Une base inventée de 45 000 comptes et 200 000 tableaux a été mesurée : la recherche répond en moins de 40 millisecondes, et une instance est à l’aise jusqu’à 1 000 personnes connectées ensemble. Ces mesures viennent d’une machine d’essai, pas de votre OpenShift : commencer par un groupe pilote. [Détail des mesures](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/capacite.md).
+
+## Laissé désactivé
+
+Cette préversion n’active rien de nouveau dans la base. Restent désactivés jusqu’à votre décision : l’entrée d’une personne extérieure à l’espace par l’accès général (« Toute personne ayant un compte »), et quatre réglages techniques, à laisser tels quels : l’historique visiteur V13, le verrou d’animation V3, le nouveau compteur des réactions et le style des liaisons de carte mentale. Conditions et commandes : [mises à jour](rolling.md).
+
+Reste aussi éteinte l’**administration à plusieurs** : administrateurs, invités, désactivation d’un membre, fichiers fermés aux invités, couleurs de l’espace. **Ne pas l’activer pour un essai** : ensuite, une installation en mode roulant ne peut plus revenir à une version d’avant, qui refuse de démarrer. À lire avant de décider : [administration à plusieurs](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-avancee.md).
+
+@CONTROLES@
