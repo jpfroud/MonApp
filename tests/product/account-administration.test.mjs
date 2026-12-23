@@ -117,6 +117,11 @@ test('un compte SSO né avant l’import est rattaché par son identité, puis l
   assert.throws(() => attachDirectoryAccounts(database.path, { ...directory, organizationId: fixtureId('espace', 1) }, { apply: true }), /identifiant/u);
   assert.equal(db.prepare('SELECT count(*) AS n FROM scim_directory_users WHERE user_id IN (?, ?)').get(early.id, rescue.id).n, 0);
 
+  // Un propriétaire d’espace ne part pas avec les autres : suspendu, il laisserait l’espace sans personne pour l’administrer.
+  db.prepare("INSERT INTO organizations (id, name) VALUES ('espace-tardif', 'Espace tardif')").run();
+  db.prepare("INSERT INTO organization_members (organization_id, user_id, role) VALUES ('espace-tardif', ?, 'owner')").run(early.id);
+  assert.deepEqual(attachDirectoryAccounts(database.path, directory, { apply: true }), { attached: [], kept: 2 });
+  db.prepare("DELETE FROM organization_members WHERE organization_id = 'espace-tardif'").run();
   assert.deepEqual(attachDirectoryAccounts(database.path, directory, { apply: true }), { attached: [early.id], kept: 1 });
   assert.deepEqual(attachDirectoryAccounts(database.path, directory, { apply: true }), { attached: [], kept: 1 });
   assert.equal(db.prepare('SELECT count(*) AS n FROM organization_members WHERE user_id = ?').get(early.id).n, 0, 'aucun droit donné');

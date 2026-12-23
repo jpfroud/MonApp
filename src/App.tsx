@@ -252,6 +252,8 @@ import HomeShell from './home/HomeShell';
 import HomeSidebar, { CreateButtons } from './home/HomeSidebar';
 import { RoomGrid } from './home/RoomsView';
 import { useWorkspaces } from './home/workspace-api';
+import SpaceMenu from './home/SpaceMenu';
+import SpacesView from './home/SpacesView';
 import { LeaveOrganizationDialog, LeaveRoomDialog, RemoveRoomDialog, RenameRoomDialog } from './home/DepartureDialogs';
 import ArchivedBoardView, { type ArchivedScene } from './ArchivedBoard';
 import { readHomePlace, readHomePreferences, rememberHome } from './home/home-place';
@@ -1799,12 +1801,13 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   }
 
   const administration = adminSections.find(({ id }) => id === place.section) ?? adminSections[0];
-  const titles: Record<HomeView, string> = { home: 'Accueil', recent: 'Récents', favorites: 'Favoris', boards: 'Tableaux', rooms: 'Salons',
+  const titles: Record<HomeView, string> = { home: 'Accueil', recent: 'Récents', favorites: 'Favoris', boards: 'Tableaux', rooms: 'Salons', spaces: 'Mes espaces',
     room: selectedSpace?.name ?? 'Salon', search: `Résultats pour « ${query} »`, organization: administration.label };
   const hints: Partial<Record<HomeView, string>> = {
     recent: 'Tableaux ouverts depuis ce navigateur.',
     boards: organization ? `Tableaux accessibles dans ${organization.name}.` : 'Tous vos tableaux et ceux partagés avec vous.',
     favorites: 'Les tableaux marqués d’une étoile.',
+    spaces: 'Les espaces de travail dont vous êtes membre.',
     room: selectedSpace && `${selectedSpace.organizationName} · ${countBoards(inSpace.length)}`,
     organization: administration.hint,
   };
@@ -1815,7 +1818,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     : <p className="muted" role="status">Chargement des réglages…</p>;
   const verifyIdentity = identity?.enabled && identity.linked && !nativeImporting ? setIdentityVerificationTrigger : undefined;
   const welcoming = welcome && place.view === 'home' && organizations.items?.length === 0 && boards?.length === 0;
-  const nothing = boards && !inSpace.length && place.view !== 'rooms' && place.view !== 'organization';
+  const nothing = boards && !inSpace.length && place.view !== 'rooms' && place.view !== 'spaces' && place.view !== 'organization';
 
   return <HomeShell place={[place.view, place.roomId, place.section].join()} goHome={() => go('home')} compactCreate={compact && place.view !== 'organization' && createButtons}
     onKeyDown={event => {
@@ -1842,11 +1845,15 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         <Avatar name={user.name} decorative/></button>
     </>}
     navigation={place.view === 'organization' ? 'Navigation de l’administration' : undefined}
-    sidebar={close => place.view === 'organization' && (organization || !organizations.items) ? <AdminSidebar organizationId={place.organizationId} name={organization?.name} section={administration.id}
+    sidebar={close => place.view === 'organization' && (organization || !organizations.items) ? <AdminSidebar organizationId={place.organizationId} section={administration.id}
+      menu={organization && <SpaceMenu organizations={organizations.items ?? []} organization={organization} showAll={() => { close(); go('spaces'); }}
+        choose={id => { close(); if (organizations.items?.find(item => item.id === id)?.role === 'owner') go('organization', { organizationId: id, section: administration.id }); else go('rooms', { organizationId: id }); }}
+        create={trigger => { close(); setCreation({ kind: 'organization', trigger }); }} invite={(target, trigger) => { close(); setInvitation({ organization: target, trigger }); }}
+        leave={(target, trigger) => { close(); setDeparture({ kind: 'leave-space', organization: target, trigger }); }}/>}
       leave={() => { close(); go('home'); }} close={close}/> : <HomeSidebar create={!compact && createButtons} view={place.view} room={selectedSpace} rooms={rooms}
       counts={{ boards: inOrganization.length, favorites: inOrganization.filter(board => board.favorite).length }}
       organizations={organizations.items} organizationId={place.organizationId}
-      chooseOrganization={id => go(place.view === 'room' || place.view === 'search' || (place.view === 'organization' && !id) ? 'rooms' : place.view, { organizationId: id })}
+      chooseOrganization={id => go(place.view === 'room' || place.view === 'search' || place.view === 'spaces' || (place.view === 'organization' && !id) ? 'rooms' : place.view, { organizationId: id })}
       createOrganization={trigger => { close(); setCreation({ kind: 'organization', trigger }); }}
       invite={(target, trigger) => { close(); setInvitation({ organization: target, trigger }); }}
       leave={(target, trigger) => { close(); setDeparture({ kind: 'leave-space', organization: target, trigger }); }}
@@ -1932,6 +1939,10 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       {filtered && inSpace.length > 0 && !results.length && <p className="muted" role="status">Aucun tableau ne correspond aux filtres.</p>}
       {place.view === 'search' && nothing && <p className="muted" role="status">Aucun tableau ne porte ce nom.</p>}
       {place.view === 'search' && <ContentResults accountId={user.id} query={query} request={request} open={openSearchResult}/>}
+      {place.view === 'spaces' && (organizations.items ? <SpacesView organizations={organizations.items} accountId={user.id} verifyIdentity={verifyIdentity}
+        open={target => go('rooms', { organizationId: target.id })} manage={target => go('organization', { organizationId: target.id })}
+        leave={(target, trigger) => setDeparture({ kind: 'leave-space', organization: target, trigger })}/>
+        : !organizations.error && <p className="muted" role="status">Chargement de vos espaces…</p>)}
       {place.view === 'rooms' && (rooms === null ? !organizations.error && <p className="muted" role="status">Chargement des salons…</p>
         : !rooms.length ? <HomeEmpty icon={<DoorOpen size={30}/>} title="Aucun salon pour l’instant"
           text="Un salon réunit les tableaux d’une équipe et les accès de ses membres."

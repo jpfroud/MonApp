@@ -31,7 +31,7 @@ export async function openRoomSettings(page, name) {
 /** Ouvre le menu de l’espace de travail, depuis l’accueil ou depuis l’administration d’un espace. */
 export async function openSpaceMenu(page) {
   const back = administration(page).getByRole('button', { name: 'Retour à l’accueil', exact: true });
-  await expect(back.or(spaceButton(page))).toBeVisible();
+  await expect(back.or(spaceButton(page)).first()).toBeVisible();
   if (await back.isVisible()) await back.click();
   await spaceButton(page).click();
   return page.getByRole('menu', { name: 'Espace de travail', exact: true });
