@@ -431,7 +431,7 @@ test('in a workshop group held to its area the list drops what stays without eff
     await expect(titles(guest)).toHaveText(['Général', 'Outils', 'Ajouter', 'Écrire', 'Sélectionner', 'Modifier', 'Se déplacer et zoomer', 'Au clavier et avec un lecteur d’écran']);
     for (const action of ['Post-it carré', 'Dupliquer', 'Objet suivant ou précédent']) await expect(await announcedKeys(guest, action), action).toBeVisible();
     await expectAbsent(guest, ['Verrouiller ou déverrouiller', 'Verrou d’animateur', 'Vider les post-it sélectionnés', 'Gras, italique, souligné', 'Commencer une liste',
-      'Post-it suivant, à la fin du texte', 'Tirer une copie', 'Copier le style', 'Étape suivante ou précédente']);
+      'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste', 'Tirer une copie', 'Copier le style', 'Étape suivante ou précédente']);
     await expect(button(guest, 'Présenter')).toHaveCount(0);
 
     await canvas.click();

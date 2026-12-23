@@ -100,6 +100,12 @@ function indentList(value: string, format: BoardLabelTextFormat | null, selectio
   return writeList(value, format, adjusted, selection);
 }
 
+/** La sélection touche une ligne de liste, même là où Tab ne peut pas en changer le niveau. */
+export function touchesBoardRichTextList(text: string, format: BoardLabelTextFormat | null, selection: Selection) {
+  const starts = selectionLines(normalizeBoardRichTextLines(text), selection);
+  return format?.label.list?.some(line => starts.includes(line.start)) ?? false;
+}
+
 export function changeBoardRichTextListWithKey(text: string, format: BoardLabelTextFormat | null, selection: Selection,
   key: 'Enter' | 'Tab' | ' ', shift = false): ListResult | undefined {
   const value = normalizeBoardRichTextLines(text);
