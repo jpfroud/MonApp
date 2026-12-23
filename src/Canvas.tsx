@@ -82,6 +82,7 @@ import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { fadeLongText } from './note-overflow';
 import { hidesText } from './plain-text-lines.ts';
+import { forwardWheel } from './wheel-over-canvas.ts';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
 import { isPinch, noteWheelDevice, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
@@ -3148,7 +3149,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     context.save();
     context.translate(camera.x, camera.y);
     context.scale(camera.zoom, camera.zoom);
-    const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape' || action?.kind === 'turn'
+    const previewingPosition = action?.kind === 'erase' && Boolean(action.cuts?.size) || action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape' || action?.kind === 'turn'
       || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'line-bend' || action?.kind === 'line-shape' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
     const editingId = editing.current?.object.id;
     const typingPreviews = current.current.typing?.overlay.byObject;
@@ -4874,6 +4875,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     });
     observer.observe(canvas);
     canvas.addEventListener('wheel', wheel, { passive: false });
+    const stopForwarding = forwardWheel(canvas);
     const cancelConnector = () => endConnectorKey(canvas);
     const onWindowBlur = () => {
       cancelConnector();
@@ -4889,6 +4891,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return () => {
       observer.disconnect();
       canvas.removeEventListener('wheel', wheel);
+      stopForwarding();
       window.removeEventListener('blur', onWindowBlur);
       document.removeEventListener('visibilitychange', cancelConnector);
       cancelConnector();
