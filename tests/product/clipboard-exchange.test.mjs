@@ -48,3 +48,20 @@ test('invalid colors are ignored, and a paste only adds the colored tags the boa
   assert.deepEqual(changes.map(({ note, change }) => [note.id, change.expected.length, change.next.map(({ label }) => label).join('')]), [['note-1', 0, 'ACDE']]);
   assert.deepEqual(pastedTagChanges([], five, notes).map(({ change }) => change.next.length), [4, 1]);
 });
+
+test('every object that carries words gives them, without its encoding', async () => {
+  const { readableSelectionText } = await import('../../src/clipboard.ts');
+  const { encodeBoardDocument } = await import('../../server/board-document.mjs');
+  const { encodeBoardChart, blankBoardChart } = await import('../../server/board-chart.mjs');
+  const { serializeTableText } = await import('../../src/table.ts');
+  const at = (type, text, extra) => ({ id: type, type, text, x: 0, y: 0, w: 100, h: 100, ...extra });
+  const code = at('code', 'let somme = 0;\n\t- somme;');
+  assert.equal(readableSelectionText([code]), code.text);
+  assert.equal(readableSelectionText([code, at('text', 'Suite', { y: 200 })]), "let somme = 0;\n'  - somme;\nSuite".replace("'  -", "' -"));
+  assert.match(readableSelectionText([at('document', encodeBoardDocument({ title: 'Bilan', blocks: [{ id: 'a', kind: 'paragraph', text: 'Tout va bien' }] }))]), /^Bilan\nTout va bien$/u);
+  assert.match(readableSelectionText([at('chart', encodeBoardChart({ ...blankBoardChart(), title: 'Ventes' }))]), /^Ventes/u);
+  assert.equal(readableSelectionText([at('image', 'Légende')]), 'Légende');
+  assert.equal(readableSelectionText([at('image', 'Cachée', { textColor: '#00000000' })]), '');
+  assert.equal(readableSelectionText([at('connector', 'mène à'), at('pen', undefined)]), 'mène à');
+  assert.equal(readableSelectionText([at('frame', 'Zone A', { y: -5 }), at('table', serializeTableText([['A', 'B'], ['1', '2']]))]).startsWith('Zone A\nA\tB'), true);
+});
