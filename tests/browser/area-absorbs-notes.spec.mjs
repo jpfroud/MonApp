@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { areaBoard, canvas, gridOf, item } from './area-board-support.mjs';
+import { areaBoard, canvas, gridOf, item, joinBoard } from './area-board-support.mjs';
 import { plannedBoard } from './planned-board.mjs';
 import { choosePaletteCommand, openAtStartView, redoReady, registerByApi, undoReady, withoutGuides } from './support.mjs';
 
@@ -219,4 +219,50 @@ test('un post-it tenu au-dessus d’une grille écarte les autres, montre sa pla
   await expect.poll(async () => (await named(page, 'Grille')).gridArea.noteIds.length).toBe(3);
   const [a, b, c] = await Promise.all(['A', 'B', 'C'].map(text => named(page, text)));
   expect([c.x, a.x, b.x, b.y - a.y]).toEqual([a.x - 184, c.x + 184, c.x, 184]);
+});
+
+test('la place montrée sous une rangée pleine se vise et se lâche, et tient ce que l’aperçu annonçait', async ({ page }, info) => {
+  const { area, objects } = gridOf('Grille', -400, -200, 420, ['A', 'B']);
+  await areaBoard(page, { objects: [...objects, note('C', 200, -180)], gridAreas: [area] }, { x: 0, y: 0, zoom: 1 });
+  const grid = await named(page, 'Grille');
+  const outline = { x: grid.x + 210, y: grid.y + grid.h };
+  // Sur la moitié droite de « B » : la grille s’agrandit pour une deuxième rangée.
+  await press(page, { x: 280, y: -100 }, { x: -60, y: -100 }, 1);
+  await expect.poll(async () => bluish(await tone(page, outline, 1))).toBe(false);
+  // Puis dans cette rangée, sous l’ancien bord de la grille.
+  await page.mouse.move(...await at(page, { x: -300, y: grid.y + grid.h + 80 }, 1), { steps: 10 });
+  await info.attach('deuxième rangée visée', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.mouse.up();
+  await expect.poll(async () => (await homes(page)).C).toBe('Grille');
+  const [a, c] = await Promise.all(['A', 'C'].map(text => named(page, text)));
+  expect([c.x, c.y - a.y]).toEqual([a.x, 184]);
+});
+
+test('l’aperçu suit une grille que quelqu’un d’autre change, pointeur immobile', async ({ page, request, baseURL }) => {
+  const { area, objects } = gridOf('Grille', -400, -200, 420, ['A', 'B']);
+  await areaBoard(page, { objects: [...objects, note('C', 200, -180)], gridAreas: [area] }, { x: 0, y: 0, zoom: 1 });
+  const other = await joinBoard(page, new URL(page.url()).searchParams.get('board'), request, baseURL);
+  const { id } = await named(page, 'A');
+  const grid = await named(page, 'Grille');
+  const yellow = ([red, , blue]) => red > blue + 40;
+  const second = { x: -372, y: grid.y + 20 + 184 + 8 };
+  await press(page, { x: 280, y: -100 }, { x: -340, y: -100 }, 1);
+  await expect.poll(async () => yellow(await tone(page, second, 1))).toBe(true);
+  // Sans « A », « B » remonte à côté de « C » : la deuxième rangée disparaît sans que la souris bouge.
+  await other.operate({ kind: 'delete', objectId: id });
+  await expect.poll(async () => yellow(await tone(page, second, 1))).toBe(false);
+  other.close();
+  await page.mouse.up();
+  await expect.poll(async () => (await homes(page)).C).toBe('Grille');
+});
+
+test('un post-it tenu au-dessus d’une grille qui le refusera n’écarte rien', async ({ page }) => {
+  const { area, objects } = gridOf('Grille', -400, -200, 420, ['A', 'B']);
+  await areaBoard(page, { objects: [...objects.map(object => object.text === 'B' ? { ...object, locked: true } : object), note('C', 200, -180)], gridAreas: [area] }, { x: 0, y: 0, zoom: 1 });
+  const grid = await named(page, 'Grille');
+  await press(page, { x: 280, y: -100 }, { x: -340, y: -100 }, 1);
+  await expect.poll(async () => bluish(await tone(page, { x: grid.x + 210, y: grid.y + grid.h }, 1))).toBe(true);
+  await page.mouse.up();
+  await expect(page.getByText('Un post-it de la zone est indisponible ou verrouillé.')).toBeVisible();
+  expect((await homes(page)).C).toBe(null);
 });

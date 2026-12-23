@@ -335,6 +335,10 @@ function foreignBitmap(archive: Archive, pagePath: string, element: Element) {
   return type === 'image/png' || type === 'image/jpeg' ? { path, type } as const : undefined;
 }
 
+type VisibleGeometry = { section: Element; rows: Element[]; noFill: boolean; noLine: boolean };
+/** Des milliers de formes d’un même maître ne relisent pas toutes ses sections. */
+const masterVisibleGeometry = new WeakMap<Element, VisibleGeometry[]>();
+
 function parseShape(element: Element, id: number, layer: number, page: Page, layers: ReadonlyMap<number, boolean>,
   masterShape: ReturnType<typeof masters>, styles: ReturnType<typeof documentStyles>): Box | Line | undefined {
   if (!isSimpleShape(element)) return undefined;
@@ -355,7 +359,7 @@ function parseShape(element: Element, id: number, layer: number, page: Page, lay
   const masterGeometry = geometrySections(master);
   // Even a deleted local section overrides the master's default geometry.
   const geometry = localGeometry.length ? localGeometry : masterGeometry;
-  const visibleGeometry = geometry.flatMap(section => {
+  const visibleGeometry = !localGeometry.length && master && masterVisibleGeometry.get(master) || geometry.flatMap(section => {
     const values = sheetCells(section);
     const index = section.getAttribute('IX') ?? '0';
     const inheritedGeometry = localGeometry.length
@@ -366,6 +370,7 @@ function parseShape(element: Element, id: number, layer: number, page: Page, lay
       || rows.length && !rows.some(row => !flag(row.getAttribute('Del')))) return [];
     return [{ section, rows, noFill: flag(raw(where('NoFill'), 'NoFill')), noLine: flag(raw(where('NoLine'), 'NoLine')) }];
   });
+  if (!localGeometry.length && master) masterVisibleGeometry.set(master, visibleGeometry);
   const geometryVisible = geometry.length === 0 || visibleGeometry.length > 0;
   const hex = (name: string) => {
     const color = value(name);

@@ -210,6 +210,8 @@ export function gridAreaInsertionIndex(notes: readonly BoardObject[], point: Poi
   }
   const row = rows.find((row, index) => !rows[index + 1] || point.y < (row.bottom + rows[index + 1].top) / 2);
   if (!row) return 0;
+  // Sous la dernière rangée, la place qui s’ouvre est celle d’après.
+  if (row === rows.at(-1) && point.y > row.bottom + 12) return notes.length;
   const before = row.notes.findIndex(note => point.x < note.x + note.w / 2);
   return row.first + (before === -1 ? row.notes.length : before);
 }

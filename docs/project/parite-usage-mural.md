@@ -2,6 +2,29 @@
 
 La recette de création et de manipulation sur le canevas est prioritaire. Les références Mural servent à identifier les choix disponibles et le nombre d’étapes pour les utiliser. L’interface de Canevif garde sa propre identité. Les critères de charge et d’installation du projet restent des conditions de livraison.
 
+## État au 23 décembre 2026
+
+Les gestes courants de Mural ont leur équivalent dans Canevif. Le [relevé des écarts](ecarts-mural.md) en donne l’origine, et les [fiches des lots](../../specs/018-experience-mural/tasks.md) le détail livré. La comparaison repose sur la documentation publique de Mural : personne n’a comparé les deux produits côte à côte.
+
+| Usage | État |
+|---|---|
+| Écrire, coller, déplacer, copier, relier, dessiner, tourner | Couvert |
+| Zones, grilles, planificateur, tableaux de cellules, cartes mentales | Couvert |
+| Plan, présentation, minuteur, mode privé, vote, outils des participants | Couvert |
+| Bibliothèque, modèles livrés, personnels et d’espace | Couvert, hors galerie publique |
+| Visiteur sans compte, en lecture ou en modification | Couvert, option allumée par l’exploitant ; reste une liste d’écarts plus bas |
+| Téléphone | Couvert à l’écran réduit, jamais essayé sur un vrai appareil |
+| Fichiers | 8 Mo chacun contre 45 Mo dans Mural ; pas d’aperçu de Word, Excel et PowerPoint |
+
+**Différé.**
+
+- **Intégrations** (messageries, suivi de tâches, fichiers en ligne) : non prioritaires, décision du propriétaire.
+- **PostgreSQL et plusieurs pods** ([lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md)) : après la recette du propriétaire.
+- **Services extérieurs** : recherche d’images et de GIF, IA, courriels, titre et image d’un lien collé. Chacun attend un fournisseur et un accord.
+- **Compensation des réactions et verrou `sqlite-v3`** : livrés éteints, à la décision du propriétaire.
+
+Ce qui reste à décider et le parcours d’essai : [recette du propriétaire](../quality/recette-proprietaire.md).
+
 Dans **Options du tableau → Affichage**, **Masquer mon curseur** suspend la publication du pointeur depuis le tableau ouvert et ferme le chat du curseur. La personne reste présente dans les participants et voit les autres curseurs. Le choix reste actif lors d’une reconnexion du tableau et **Afficher mon curseur** reprend la publication au prochain mouvement. Le mode **Masquer les curseurs** règle toujours l’affichage personnel des autres participants. [Curseurs dans Mural](https://learning.mural.co/lessons/hide-and-show-cursors) · [Recette](../../tests/browser/canvas-remote-presence.spec.mjs)
 
 Le canevas s’ouvre avec les outils de création à gauche et le volet droit fermé sur ordinateur pour les membres sans préférence enregistrée. Dans **Navigation du canevas**, chacun peut régler ces deux choix indépendamment. Les préférences précédemment enregistrées restent valables sur le même appareil. La recherche, les commentaires et les propriétés s’ouvrent à la demande. [Guide de démarrage Mural](https://support.mural.co/s/article/how-to-use-mural-your-quickstart-guide) [Recette](../../tests/browser/canvas-startup-panel.spec.mjs)
@@ -148,7 +171,9 @@ Il reste des écarts avec Mural et avec les membres : poser un lien, réagir à 
 
 La qualification d’atelier mesure les droits, la fluidité et la convergence sous une adresse d’ingress partagée. Les invitations aux activités gardent leur portée sur l’activité. [Spécification de contribution](../../specs/015-contribution-visiteur/spec.md) · [Tâches](../../specs/015-contribution-visiteur/tasks.md)
 
-## Écarts à traiter avant de proposer la version fonctionnelle
+## Écarts relevés avant la version fonctionnelle
+
+Liste tenue pendant le développement. En cas de différence, l’état du 23 décembre, en haut de cette page, fait foi.
 
 Le croquis suit son post-it lors d’un déplacement ou d’un changement de taille. Le membre peut le modifier à la souris, au clavier ou au toucher. La duplication du tableau et l’archive JSON le conservent. Le SVG l’affiche. Le Plan permet de filtrer par dernier éditeur et un réglage partagé permet d’afficher cette attribution sur les post-it. Les noms restent soumis aux règles d’anonymat et un historique incomplet laisse l’attribution inconnue. [Dessin sur un post-it](https://support.mural.co/s/article/draw-on-a-sticky-note) · [Recherche](https://support.mural.co/s/article/find-content-in-a-mural) · [Affichage du dernier éditeur](https://support.mural.co/s/article/show-or-hide-the-last-editor-on-sticky-notes)
 

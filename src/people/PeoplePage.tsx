@@ -88,7 +88,7 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
 
   async function apply(person: BoardPerson, right: Change['right'], close: boolean) {
     const send = (address: string, method: string, body?: unknown) => request(address, method, body, AbortSignal.timeout(8000), headers);
-    if (right === 'remove') return void await send(`${path}/share?email=${encodeURIComponent(person.email)}${close ? '&restrict=1' : ''}`, 'DELETE');
+    if (right === 'remove') return void await send(`${path}/share?member=${encodeURIComponent(person.userId)}${close ? '&restrict=1' : ''}`, 'DELETE');
     const facilitators = `${path}/facilitators/${encodeURIComponent(person.userId)}`;
     const granted = directRole(person as Member) as GrantedRole;
     const setRole = (role: GrantedRole) => send(`${path}/share`, 'PATCH', { userId: person.userId, role, expectedRole: granted, ...(close && { restrict: true }) });

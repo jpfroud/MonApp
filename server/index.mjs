@@ -2226,7 +2226,11 @@ export function createMonAppServer({
           if (restrict !== null && restrict !== '1') throw invalid('Retrait invalide.');
           // Une page qui dit pour quel compte elle agit ne retire rien sous un autre ; les appels anciens, sans cet en-tête, restent admis.
           if (principal.accountPins !== undefined) requireBoardAccount(principal, user.id);
-          const { members, notificationRecipients } = store.revoke(boardId, user.id, emailAddress(url.searchParams.get('email')), principal, { restrict: restrict === '1' });
+          const [memberId, email] = ['member', 'email'].map(key => url.searchParams.get(key));
+          if ((memberId === null) === (email === null)) throw invalid('Retrait invalide.');
+          if (email?.includes('…')) throw invalid('Actualisez la page, puis recommencez le retrait.');
+          const target = memberId === null ? emailAddress(email) : { userId: identifier(memberId) };
+          const { members, notificationRecipients } = store.revoke(boardId, user.id, target, principal, { restrict: restrict === '1' });
           live.refreshMembers(boardId);
           live.publishNotifications(notificationRecipients, boardId);
           return json(response, 200, { members });

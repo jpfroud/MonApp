@@ -147,5 +147,5 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 
 - [x] T27 Parcours navigateur adaptés à la nouvelle interface
 - [ ] T22 Suites produit et navigateurs, accessibilité, trois moteurs
-- [ ] T23 Revue indépendante et revue de sécurité
-- [ ] T24 Documentation, préversion et guide OpenShift
+- [x] T23 Revue indépendante et revue de sécurité
+- [x] T24 Documentation et guide de recette (préversion et guide OpenShift : voir le lot 04)

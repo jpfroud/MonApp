@@ -4583,6 +4583,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       needsDraw = true;
     }
     previousObjects.current = next;
+    // Pointeur immobile, la grille visée peut changer sous le post-it tenu.
+    const held = interaction.current;
+    if (held?.kind === 'move' && held.gridDrag?.preview) updateGridMovePreview(held, held.keepParent ?? false);
     const activeEdit = editing.current;
     if (activeEdit && !activeEdit.connectorLabel && (lineObject(activeEdit.object) || activeEdit.object.type === 'card')
       && !hasEditableTextTarget(activeEdit.object)) {
@@ -6513,12 +6516,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const original = gridAreaParent(source);
     for (const id of keepParent ? original ? [original.id] : [] : drag.candidates) {
       const candidate = objectsById.current.get(id);
-      if (!isGridArea(candidate) || candidate.locked || !contains(bounds(frameBox(candidate)), target)) continue;
+      if (!isGridArea(candidate) || candidate.locked) continue;
+      // Agrandie par l’aperçu, la grille se vise à la taille montrée.
+      const shown = id === drag.preview?.areaId ? { ...candidate, ...drag.preview.size } : candidate;
+      if (!contains(bounds(frameBox(shown)), target)) continue;
       if (!area || candidate.w * candidate.h < area.w * area.h) area = candidate;
     }
     if (!area) return undefined;
     const notes = gridAreaNotes(area, source.id);
     const index = gridAreaInsertionIndex(notes, target);
+    // Un dépôt que la grille refusera n’écarte rien.
+    const refused = notes.length >= gridAreaLimit || !notes.every(canOrganizeGridNote);
     notes.splice(index, 0, source);
     const others = othersOf(objectsById.current.values(), area.id);
     const carried = carriedOthers(others, { x: area.x, below: layoutGridArea(area, gridAreaNotes(area)).below },
@@ -6526,7 +6534,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { w, h, placements } = layoutGridArea(area, notes, carried);
     const position = placements[index];
     return { areaId: area.id, index, expectedArea: gridAreaSnapshot(area), box: { x: position.x, y: position.y, width: source.w, height: source.h },
-      size: { w, h }, places: [...placements.filter(({ id }) => id !== source.id), ...carried.map(({ id, x, y }) => ({ id, x, y }))] };
+      ...(refused ? { size: { w: area.w, h: area.h }, places: [] } : { size: { w, h }, places: [...placements.filter(({ id }) => id !== source.id), ...carried.map(({ id, x, y }) => ({ id, x, y }))] }) };
   }
 
   function finishGridDrag(drag: GridDrag, dx: number, dy: number, keepParent: boolean, since?: number) {

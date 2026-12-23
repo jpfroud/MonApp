@@ -109,6 +109,11 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
     for (const email of emails) {
       try {
         const answer = await inviter.invite(email, { role, hours, message: message ?? '' });
+        if ('entered' in answer && answer.already) {
+          refused.push(email);
+          reason = `${answer.entered} a déjà accès. Changez son droit dans la liste.`;
+          continue;
+        }
         if ('entered' in answer) entered = answer.entered;
         else {
           if (answer.replaced) used.push(email);

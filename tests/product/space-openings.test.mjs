@@ -179,7 +179,7 @@ test('free entry keeps places for invitations, and toggling it is counted', asyn
   await f.invited(f.lea);
   assert.equal(await f.belongs(f.lea), true);
 
-  // Le quota du jour épuisé et douze comptes au bout de leur débit n’empêchent jamais de refermer.
+  // Le quota du jour épuisé et trois comptes au bout de leur propre débit n’empêchent jamais de refermer.
   const event = f.db.prepare("INSERT INTO organization_audit (id, organization_id, type, actor_id, created_at) VALUES (?, ?, 'organization.entry.opened', ?, ?)");
   for (let index = 0; index < 500; index += 1) event.run(`bascule-${index}`, f.organization.id, f.owner.id, new Date().toISOString());
   let refused = 0;
@@ -266,4 +266,21 @@ test('a space with mandatory sign-in is offered only to a verified identity', as
     profileFingerprint: profile.fingerprint, subjectFingerprint: organizationSsoSubjectFingerprint(issuer, `sujet-${lea.id}`) }));
   assert.deepEqual(store.spaceOpenings.list(principal(proved)).spaces.map(({ id }) => id), [organization.id]);
   assert.equal(store.spaceOpenings.enter(organization.id, principal(proved), 'ask').entered, false);
+});
+
+test('closing never uses up the right to remove someone, whatever the queue holds', async t => {
+  const f = await workspace(t);
+  await f.setting(f.owner, true, false);
+  const event = f.db.prepare("INSERT INTO organization_audit (id, organization_id, type, actor_id, created_at) VALUES (?, ?, 'organization.opening.hidden', ?, ?)");
+  for (let index = 0; index < 500; index += 1) event.run(`fermeture-${index}`, f.organization.id, f.owner.id, new Date().toISOString());
+  const person = f.db.prepare('INSERT INTO users (id, name, email, password_hash) VALUES (?, ?, ?, ?)');
+  const request = f.db.prepare('INSERT INTO organization_join_requests (organization_id, user_id, pending, barred, requested_at) VALUES (?, ?, 1, 0, ?)');
+  for (let index = 0; index < 100; index += 1) {
+    person.run(`file-${index}`, `Personne ${index}`, `file-${index}@example.test`, 'fixture-unused');
+    request.run(f.organization.id, `file-${index}`, Date.now());
+  }
+  assert.equal((await f.setting(f.owner, false, false)).status, 200);
+  assert.deepEqual(await f.requests(), []);
+  await f.ok(f.owner, `${f.path}/members/${f.admin.id}`, 'DELETE');
+  assert.equal(await f.belongs(f.admin), false);
 });

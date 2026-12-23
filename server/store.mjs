@@ -58,7 +58,7 @@ import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
 import { createAccountProfile } from './account-profile.mjs';
-import { createBoardInvitees } from './board-invitees.mjs';
+import { createBoardInvitees, maskedAddress } from './board-invitees.mjs';
 import { createBoardPeople } from './board-people.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
 import { createVoting } from './voting.mjs';
@@ -1093,6 +1093,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       WHERE m.user_id = ? AND b.archived = 0${predicate} ORDER BY b.updated_at DESC, b.id`;
   const statement = Object.fromEntries(Object.entries({
     userByEmail: 'SELECT * FROM users WHERE email = ?',
+    userById: 'SELECT * FROM users WHERE id = ?',
     passwordHash: 'SELECT password_hash FROM users WHERE id = ?',
     oidcUser: `SELECT u.id, u.name, u.email FROM oidc_identities i JOIN users u ON u.id = i.user_id
       WHERE i.issuer = ? AND i.subject = ?`,
@@ -3373,13 +3374,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
   }
 
+  /** L’adresse d’une autre personne, telle que ce compte peut la lire : entière sur un tableau personnel ou pour qui administre l’espace. */
+  const addressReader = (organizationId, userId) => organizationId && !organizations.administers(organizationId, userId) ? maskedAddress : email => email;
+
   function members(boardId, userId, role) {
     const rows = statement.boardMembers.all(boardId);
     const spaceId = role === 'owner' ? rows[0]?.space_id : null;
     const spaceRoles = spaceId ? new Map(spaceGroupGrants.roster(spaceId).map(({ userId, role }) => [userId, role])) : null;
     const facilitators = facilitation.facilitators(boardId);
+    // Ajouter quelqu’un à son tableau ne donne pas son adresse : seuls ceux qui administrent l’espace la lisent en entier.
+    const address = role === 'owner' ? addressReader(rows[0]?.organization_id, userId) : () => '';
     return rows.map(({ user_id, name, email, role: memberRole, organization_id, direct_role }) => {
-      const member = { userId: user_id, name, role: memberRole, email: role === 'owner' || user_id === userId ? email : '',
+      const member = { userId: user_id, name, role: memberRole, email: user_id === userId ? email : address(email),
         ...(memberRole === 'editor' && facilitators.has(user_id) && { facilitator: true }) };
       if (!organization_id || role !== 'owner') return member;
       const groupRole = memberRole === 'owner' ? null : boardGroupGrants.role(boardId, user_id);
@@ -3863,6 +3869,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const accessRequests = createAccessRequests(db, {
     requireBoard: requireBoardWithSso, transaction, updateMembership, roleLevels,
     canRequestBoard: (boardId, userId) => organizations.canJoinBoard(boardId, userId),
+    addressFor: (boardId, userId, email) => addressReader(organizations.boardScope(boardId)?.organization_id, userId)(email),
     ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined,
     canSubmit(boardId, userId, principal) {
       if (!organizationSsoGate) return true;
@@ -8435,10 +8442,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return boardSummary(updated);
       });
     },
-    revoke(boardId, userId, email, principal, { restrict = false } = {}) {
+    /** `target` : l’adresse d’un compte, ou `{ userId }` quand la page ne la connaît pas en entier. */
+    revoke(boardId, userId, target, principal, { restrict = false } = {}) {
       return transaction(() => {
         requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
-        const member = statement.userByEmail.get(email);
+        const member = typeof target === 'string' ? statement.userByEmail.get(target) : statement.userById.get(target.userId);
         if (member?.id === userId) throw forbidden();
         if (restrict) generalAccess.restrict(boardId, userId);
         if (member) organizations.forgetSuspendedAccess(boardId, member.id);

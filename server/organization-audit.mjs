@@ -66,7 +66,8 @@ const openingEvents = ['organization.opening.listed', 'organization.opening.hidd
 /** Seuls le propriétaire, la personne qu’il choisit et l’exploitant écrivent ici. */
 const ownershipEvents = [...eventTypes].filter(type => type.startsWith('organization.ownership.'));
 const responsibilityEvents = [...ownershipEvents, ...removalEvents, ...reversibleEvents, ...arrivalEvents, ...openingEvents];
-const countedEvents = [...removalEvents, ...reversibleEvents, ...openingEvents];
+/** Refermer l’espace ne se refuse jamais : le compter prendrait sur le droit d’écarter quelqu’un. Chaque fermeture suppose une ouverture, comptée. */
+const countedEvents = [...removalEvents, ...reversibleEvents, 'organization.opening.listed', 'organization.entry.opened'];
 /** Par personne, puis pour tous sauf le propriétaire : un espace compte 200 membres au plus. */
 const countedPerDay = 500;
 const countedPerDayTogether = 2_000;
@@ -79,7 +80,9 @@ const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invit
 /** Un lien se crée et se coupe en boucle : à part, il ne chasse pas les autres partages. */
 const visitorLinkEvents = [...eventTypes].filter(type => type.startsWith('board.visitor_link.'));
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
-const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, administrationEvents, sharingEvents, visitorLinkEvents, classificationEvents];
+/** Modifier un modèle en boucle ne chasse pas la trace d’un modèle retiré. */
+const templateEvents = [['board.template_updated'], ['board.template_removed']];
+const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, administrationEvents, sharingEvents, visitorLinkEvents, classificationEvents, ...templateEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);

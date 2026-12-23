@@ -76,6 +76,14 @@ test('a workspace member is proposed by name and enters at once, with the keyboa
     await expect(pending.getByRole('listitem')).toHaveCount(1);
     await expect(pending).toContainText(nearly);
 
+    // Une personne déjà présente se dit, même quand la page ne connaît pas son adresse ; aucun second lien n’est préparé.
+    await field.fill(lucEmail);
+    await expect(choices.getByRole('option')).toHaveCount(1);
+    await field.press('Escape');
+    await button(dialog, 'Inviter').click();
+    await expect(dialog.getByRole('alert')).toHaveText('Luc Petit a déjà accès. Changez son droit dans la liste.');
+    await expect(pending.getByRole('listitem')).toHaveCount(1);
+
     await field.fill(ownEmail);
     await button(dialog, 'Inviter').click();
     await expect(dialog.getByRole('alert')).toHaveText('Cette adresse est la vôtre.');

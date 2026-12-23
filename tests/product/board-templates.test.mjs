@@ -349,7 +349,10 @@ test('une longue chaîne de liaisons part d’un seul passage, et un tableau tro
   assert.equal(omitted, 10_001);
   assert.deepEqual(scene.objects.map(({ text, groupId }) => [text, groupId]), [['Seul', undefined]]);
   const f = await workspace(t);
-  refused(await f.publish(f.owner, await f.personal(f.owner, Array.from({ length: 2_001 }, () => note()))), 413, 'template_too_large');
+  // Refusé après lecture, le message donnerait le nombre d’objets.
+  const large = await f.publish(f.owner, await f.personal(f.owner, Array.from({ length: 2_001 }, () => note())));
+  refused(large, 413, 'template_too_large');
+  assert.match(large.data.message, /réunit trop d’objets/u);
 });
 
 test('favoris : gardés par compte, oubliés avec le modèle', async t => {
@@ -385,4 +388,34 @@ test('les plafonds annoncés tiennent', async t => {
   fill(`template:space:${f.organization.id}`, templateLimits.spaceEach);
   refused(await f.publish(f.owner, boardId, { organizationId: f.organization.id }), 409, 'templates_full');
   assert.equal((await f.publish(f.member, await f.shared(f.member), { organizationId: f.organization.id })).status, 201);
+});
+
+test('un tableau d’images trop lourd est refusé sur son poids, sans être relevé', async t => {
+  const f = await workspace(t);
+  const boardId = await f.personal(f.owner, [note()]);
+  f.sql(db => {
+    const { payload } = db.prepare('SELECT payload FROM board_objects WHERE board_id = ?').get(boardId);
+    const columns = db.prepare("SELECT name FROM pragma_table_info('board_objects')").all().map(({ name }) => name);
+    const copy = db.prepare(`INSERT INTO board_objects (${columns.join(', ')}) SELECT ${columns.map(name => name === 'id' || name === 'payload' ? '?' : name).join(', ')} FROM board_objects WHERE board_id = ? LIMIT 1`);
+    for (let index = 0; index < 36; index += 1) {
+      const id = randomUUID();
+      copy.run(...columns.filter(name => name === 'id' || name === 'payload').map(name => name === 'id' ? id : JSON.stringify({ ...JSON.parse(payload), id, text: 'x'.repeat(700_000) })), boardId);
+    }
+  });
+  const { status, data } = await f.publish(f.owner, boardId);
+  assert.deepEqual([status, data.message], [413, 'Le contenu de ce tableau est trop lourd. Un modèle ne peut pas dépasser 6 Mo.']);
+});
+
+test('modifier un modèle en boucle ne chasse pas du journal un modèle retiré', async t => {
+  const f = await workspace(t);
+  const to = { organizationId: f.organization.id };
+  const { id } = (await f.publish(f.member, await f.personal(f.member, [note()]), to)).data.template;
+  await f.ok(f.admin, `/api/templates/${id}`, 'DELETE');
+  f.sql(db => db.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10050)
+    INSERT INTO organization_audit (id, organization_id, type, actor_id, created_at) SELECT 'boucle-' || i, ?, 'board.template_updated', ?, ? FROM n`)
+    .run(f.organization.id, f.admin.id, new Date().toISOString()));
+  const other = (await f.publish(f.member, await f.personal(f.member, [note()]), to)).data.template.id;
+  await f.ok(f.admin, `/api/templates/${other}`, 'PATCH', { name: 'Renommé', category: 'ideas' });
+  const { events } = await f.ok(f.owner, `/api/organizations/${f.organization.id}/audit?type=board.template_removed`);
+  assert.deepEqual(events.map(({ actorId }) => actorId), [f.admin.id]);
 });
