@@ -25,6 +25,7 @@ const allowed = new Map([
   ['general-access', read],
   ['replays', read],
   ['share', read],
+  ['space-colors', read],
   ['synced-copies', [...read, 'PATCH']],
   ['versions', read],
 ]);

@@ -3,6 +3,7 @@ import { useCallback, useId, useImperativeHandle, useLayoutEffect, useRef, useSt
 import { createPortal } from 'react-dom';
 import { boardColorSwatches, extendedBoardColorSwatches } from './SelectionColorSwatches';
 import { useAccountColorPalette } from './AccountColorPalette';
+import { useSpaceColors } from './SpaceColors';
 import { defaultStickyDimensions, stickySize, type StickyFormat } from './sticky-appearance';
 import type { StickyGeometry } from './model';
 import ToolPanel from './board-shell/ToolPanel';
@@ -59,6 +60,7 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
     epoch: visitorEpoch, suspended, allowed: choice => roundNotes || choice.shape !== 'ellipse',
   });
   const { palette } = useAccountColorPalette(!visitorEpoch && !suspended);
+  const spaceColors = useSpaceColors(!suspended);
 
   useLayoutEffect(() => {
     if (controls.contains(document.activeElement) || document.activeElement instanceof HTMLCanvasElement) {
@@ -104,6 +106,12 @@ export default function StickyPalette({ controls, initialSize, geometry, place, 
         <div className="sticky-palette-colors" data-format={format} onKeyDown={navigateChoiceGrid}>
           {mainSwatches.map(({ value, label }, index) => colorButton(value, label, index === 0 ? firstColor : undefined))}
         </div>
+        {spaceColors.length > 0 && <div className="sticky-palette-personal" role="group" aria-label="Couleurs de l’espace">
+          <strong>Couleurs de l’espace</strong>
+          <div className="sticky-palette-colors sticky-palette-colors--small" data-format={format} onKeyDown={navigateChoiceGrid}>
+            {spaceColors.map(value => colorButton(value, value))}
+          </div>
+        </div>}
         {palette && palette.colors.length > 0 && <div className="sticky-palette-personal" role="group" aria-label="Mes couleurs">
           <strong>Mes couleurs</strong>
           <div className="sticky-palette-colors sticky-palette-colors--small" data-format={format} onKeyDown={navigateChoiceGrid}>

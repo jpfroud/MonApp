@@ -1,5 +1,7 @@
 .pictogram-colors { display: flex; align-items: center; justify-content: space-between; gap: 1px; }
 .icons-panel > .pictogram-colors { flex: none; margin: 0 14px 10px; }
+.pictogram-colors--space { flex-wrap: wrap; justify-content: flex-start; font-size: 12.5px; }
+.pictogram-colors--space strong { flex-basis: 100%; }
 .pictogram-colors :is(label, button) {
   position: relative;
   display: grid;

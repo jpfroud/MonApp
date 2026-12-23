@@ -20,6 +20,7 @@ export const auditLabels: Record<string, string> = {
   'organization.activity_audience.disabled': 'Invitations aux activités désactivées',
   'organization.visitor_links.changed': 'Réglage des liens visiteurs modifié',
   'organization.file_policy.changed': 'Fichiers ouverts aux invités modifiés',
+  'organization.color_palette.changed': 'Couleurs de l’espace modifiées',
   'board.activity_audience.issued': 'Invitation à une activité ouverte',
   'board.activity_audience.advanced': 'Invitation passée à l’activité suivante',
   'board.activity_audience.revoked': 'Invitation à une activité retirée',

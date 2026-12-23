@@ -53,9 +53,9 @@ function isMp4(data, brands) {
   return false;
 }
 
-/** Une piste déclarée « vide » : une vidéo ne se range pas parmi les sons. */
-function hasVideoTrack(data) {
-  for (let at = data.indexOf('hdlr'); at >= 0; at = data.indexOf('hdlr', at + 4)) if (latin(data, at + 12, at + 16) === 'vide') return true;
+/** Une piste déclarée « vide » (image) ou « soun » (son) : ni une vidéo ne se range parmi les sons, ni un son parmi les vidéos. */
+function hasTrack(data, kind) {
+  for (let at = data.indexOf('hdlr'); at >= 0; at = data.indexOf('hdlr', at + 4)) if (latin(data, at + 12, at + 16) === kind) return true;
   return false;
 }
 
@@ -143,9 +143,9 @@ export function inspectAttachment(data, type) {
     'image/webp': () => startsWith(data, riff) && latin(data, 8, 12) === 'WEBP',
     'audio/wav': () => startsWith(data, riff) && latin(data, 8, 12) === 'WAVE',
     'audio/mpeg': () => isMp3(data),
-    'audio/mp4': () => isMp4(data, audioBrands) && !hasVideoTrack(data),
+    'audio/mp4': () => isMp4(data, audioBrands) && !hasTrack(data, 'vide'),
     'video/webm': () => isWebm(data),
-    'video/mp4': () => isMp4(data, videoBrands),
+    'video/mp4': () => isMp4(data, videoBrands) && (hasTrack(data, 'vide') || !hasTrack(data, 'soun')),
   }[type] ?? (() => isText(data));
   return valid() ? 'valid' : 'mismatch';
 }
