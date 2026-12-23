@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { openBoardHistory, register, openBoardSearch, showObjectProperties } from './support.mjs';
+import { register, openBoardSearch, showObjectProperties, openVersionDetails, versionActions } from './support.mjs';
 
 test('opening a saved version shows its frozen objects in a read-only canvas before restore', async ({ page }) => {
   await page.addInitScript(() => {
@@ -35,10 +35,7 @@ test('opening a saved version shows its frozen objects in a read-only canvas bef
     return (await response.json()).objects.find(object => object.id === memo.id).text;
   }).toBe('Compte rendu corrigé');
 
-  await openBoardHistory(page);
-  const opener = page.getByRole('button', { name: 'Aperçu de la version Avant la relecture' });
-  await opener.click();
-  const dialog = page.getByRole('dialog', { name: 'Avant la relecture' });
+  const dialog = await openVersionDetails(page, 'Avant la relecture');
   await expect(dialog.getByText(/Révision 0.*2 objets.*Lecture seule/)).toBeVisible();
   const canvas = dialog.getByRole('region', { name: 'Canevas de la version' }).getByTestId('board-canvas');
   expect((await canvas.boundingBox())?.height ?? 0).toBeGreaterThan(100);
@@ -54,9 +51,9 @@ test('opening a saved version shows its frozen objects in a read-only canvas bef
   await canvas.dblclick();
   await expect(dialog.getByTestId('canvas-text-editor')).toHaveCount(0);
   await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
-  await expect(opener).toBeFocused();
+  await expect(versionActions(page, 'Avant la relecture')).toBeFocused();
 
-  await opener.click();
+  await openVersionDetails(page, 'Avant la relecture');
   await dialog.getByRole('button', { name: 'Restaurer en copie privée', exact: true }).click();
   const restore = page.getByRole('dialog', { name: 'Restaurer en copie privée' });
   await expect(restore.getByLabel('Nom de la copie')).toHaveValue('Avant la relecture (copie)');
@@ -115,14 +112,12 @@ test('the private version preview paints the saved range formatting', async ({ p
       }
     };
   }), { boardId: board.id, account: user.id, note, saved: format, updated });
-  await openBoardHistory(page);
-  const [preview] = await Promise.all([
+  const [preview, dialog] = await Promise.all([
     page.waitForResponse(response => new URL(response.url()).pathname === `${path}/${version.id}`),
-    page.getByRole('button', { name: 'Aperçu de la version Palette de l’atelier' }).click(),
+    openVersionDetails(page, 'Palette de l’atelier'),
   ]);
   expect((await preview.request().allHeaders())['x-monapp-version-text-formats']).toBe('1');
   expect((await preview.json()).textFormats).toEqual([{ objectId: note.id, format }]);
-  const dialog = page.getByRole('dialog', { name: 'Palette de l’atelier' });
   await expect(dialog.getByTestId('board-canvas')).toBeVisible();
   await expect.poll(() => page.evaluate(() => window.versionLabels)).toContain('#6238a6');
   await dialog.getByRole('button', { name: 'Comparer au tableau actuel' }).click();
@@ -171,10 +166,7 @@ test('a private version paints a saved ellipse label and reports when shape styl
   expect(saved.status()).toBe(201);
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await openBoardHistory(page);
-  const open = page.getByRole('button', { name: `Aperçu de la version ${name}`, exact: true });
-  await open.click();
-  const dialog = page.getByRole('dialog', { name, exact: true });
+  const dialog = await openVersionDetails(page, name);
   await expect.poll(() => page.evaluate(() => window.versionShapeColors)).toContain('#6238a6');
   const compare = dialog.getByRole('button', { name: 'Comparer au tableau actuel', exact: true });
   await compare.click();
@@ -182,7 +174,7 @@ test('a private version paints a saved ellipse label and reports when shape styl
   await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
 
   await page.evaluate(() => { window.readLegacyVersion = true; });
-  await open.click();
+  await openVersionDetails(page, name);
   await compare.click();
   await expect(dialog.getByText('La comparaison des styles des libellés de forme est indisponible sur ce serveur.', { exact: true })).toBeVisible();
   await expect(dialog.getByText('Aucun changement d’objet.', { exact: true })).toBeVisible();

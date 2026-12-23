@@ -92,7 +92,8 @@ test('two notes that have just moved grow together, in a single change', async (
   await drag({ x: corner.x + 5, y: corner.y + 5 }, { x: corner.x + 101, y: corner.y + 49 });
   await expect.poll(async () => (await scene()).every(({ w, h }) => w > 185 && h > 115)).toBe(true);
   expect((await scene())[0]).toMatchObject({ x: first.x, y: first.y });
-  expect(batches).toHaveLength(1);
+  // Firefox annonce parfois l’envoi après que le serveur l’a déjà enregistré.
+  await expect.poll(() => batches.length).toBe(1);
 });
 
 test('a change without effect does not hold back the next command', async ({ page }) => {

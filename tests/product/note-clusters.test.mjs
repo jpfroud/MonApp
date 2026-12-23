@@ -538,11 +538,12 @@ test('a selection taken from an area joins the new one, and undo gives each obje
 });
 
 test('parent area preview checks unsupported roots, locked descendants, private preparations and grids', async t => {
-  const bad = [sticky('invisible', 30, { opacity: 0 }), sticky('groupe', 60, { groupId: 'objets' }),
+  const [grouped, mate] = ['groupe', 'voisin'].map(id => sticky(id, 60, { groupId: 'objets' }));
+  const bad = [sticky('invisible', 30, { opacity: 0 }),
     sticky('carte', 90, { type: 'rect', mindMapParentId: null }), sticky('trait', 120, { type: 'line' })];
   const rotated = sticky('rotation', 90, { rotationActive: true, rotation: 15 });
   const prepared = { ...freeFrame, id: 'atelier' };
-  const f = await fixture(t, [...bad, rotated, freeFrame, nestedFrame, { ...child, locked: true }, first, second, prepared]);
+  const f = await fixture(t, [...bad, grouped, mate, rotated, freeFrame, nestedFrame, { ...child, locked: true }, first, second, prepared]);
   const { draftScope } = await f.open(f.editor);
   const owner = await f.call(f.owner, '');
   const headers = { 'X-MonApp-Account': f.owner.id };
@@ -561,6 +562,7 @@ test('parent area preview checks unsupported roots, locked descendants, private 
   const before = await f.snapshot();
   const tryRoot = object => f.cluster(f.editor, areaIntent(draftScope, [second, object]), { action: 'preview' });
   for (const object of bad) assertError(await tryRoot(object), 400, 'invalid_request');
+  assertError(await tryRoot(grouped), 409, 'frame_layout_changed');
   assertError(await tryRoot(first), 409, 'grid_area_managed');
   assertError(await tryRoot(rotated), 409, 'note_cluster_changed');
   assertError(await tryRoot(freeFrame), 409, 'object_locked');

@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { choosePaletteCommand, createBoardByApi, grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { choosePaletteCommand, createBoardByApi, grantByApi, openFacilitation, presentInWindow, registerByApi } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -193,15 +193,22 @@ test('after « Suivant » the keyboard is back on the board: Space and a drag mo
   await page.keyboard.press('Escape');
   await page.mouse.up();
   await expect(step(page, 'Déplacez-vous, zoomez')).toBeVisible();
+  // L’étape va changer seule : un clic parti à cet instant visait la précédente, il ne saute pas la nouvelle.
+  await guide(page).evaluate(bubble => {
+    new MutationObserver((_, observer) => {
+      if (!bubble.querySelector('h2')?.textContent.includes('Invitez les autres')) return;
+      observer.disconnect();
+      [...bubble.querySelectorAll('button')].find(({ textContent }) => textContent === 'Suivant').click();
+      requestAnimationFrame(() => requestAnimationFrame(() => { window.lateClick = bubble.querySelector('h2').textContent; }));
+    }).observe(bubble, { childList: true, characterData: true, subtree: true });
+  });
   await page.keyboard.down('Space');
   await page.mouse.move(760, 420);
   await page.mouse.down();
   await page.mouse.move(600, 340, { steps: 5 });
   await page.mouse.up();
   await page.keyboard.up('Space');
-  await expect(step(page, 'Invitez les autres')).toBeVisible();
-  // L’étape vient de changer seule : un clic parti trop tard ne la saute pas.
-  await button(guide(page), 'Suivant').click({ delay: 0 });
+  await expect.poll(() => page.evaluate(() => window.lateClick)).toBe('Invitez les autres');
   await expect(step(page, 'Invitez les autres')).toBeVisible();
 });
 
@@ -434,7 +441,7 @@ test('the guide is not offered during a vote or a presentation, and starting it 
 
   await page.goto(page.url());
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await button(page, 'Présenter').click();
+  await presentInWindow(page);
   await expect(page.getByRole('main', { name: 'Présentation de Atelier produit' })).toBeVisible();
   await expect(page.locator('.first-steps')).toHaveCount(0);
   await page.keyboard.press('Escape');

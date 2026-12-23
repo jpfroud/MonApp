@@ -295,6 +295,25 @@ test('private workshops suppress the outline and classification reserves changes
   await status(f.patch(id, f.owner, command(accepted, ownerScene, note, 'remove')), 409, 'presentation_outline_workshop');
   await status(f.call(f.owner, workshopPath, 'POST', { action: 'close', roundId: round.id }), 200);
   assert.deepEqual(await status(f.read(id), 200), { outline: accepted });
+
+  // Un rideau suit la même règle : même désigné, l’éditeur n’en retire rien, par aucun geste.
+  const [{ generation }] = accepted.steps;
+  const cover = (actor, { draftScope }, action) => f.call(actor, `${outlinePath(id)}/covers`, 'PATCH', { action, objectId: note.id, generation, draftScope });
+  for (let time = 0; time < 2; time += 1) await status(cover(f.owner, ownerScene, 'hide'), 200);
+  await status(cover(f.editor, editorScene, 'reveal'), 403, 'presentation_outline_replication_restricted');
+  const editing = await f.open(id, f.editor);
+  for (const change of [{ kind: 'delete' }, { kind: 'update', patch: { x: note.x + 2_000 }, expectedFrameLayout: { x: note.x, y: note.y, parentId: null } }]) {
+    const op = { id: randomUUID(), objectId: note.id, ...change };
+    const answered = editing.socket.next(message => message.opId === op.id || message.op?.id === op.id);
+    editing.socket.send({ type: 'op', draftScope: editing.snapshot.draftScope, op });
+    assert.equal((await answered).code, 'presentation_outline_step_hidden');
+  }
+  await status(cover(f.owner, ownerScene, 'reveal'), 200);
+
+  // Masquer puis révéler laisse deux traces dans l’audit de l’organisation ; masquer une étape déjà masquée n’en ajoute pas.
+  const { events } = await status(f.call(f.owner, `${path}/audit`), 200);
+  assert.deepEqual(events.filter(({ type }) => type.startsWith('board.outline_step.')).map(({ type }) => type),
+    ['board.outline_step.revealed', 'board.outline_step.hidden']);
 });
 
 const flat = { ...frames, 'X-MonApp-Outline-Titles': '1', 'X-MonApp-Outline-Instructions': '1' };
@@ -465,6 +484,74 @@ test('a restored nested area must be detached and pinned again under its new gen
   await status(f.patch(after, 'add', chapter.id, { kind: 'frame' }), 409, 'presentation_outline_object_changed');
   const { outline } = await status(add(), 200);
   assert.ok(outline.steps.at(-1).generation > chapter.generation);
+});
+
+test('one shape, card, grid or drawing makes a step for pages that know it, and keeps its place for the others', async t => {
+  const f = await fixture(t);
+  const objects = { ...frames, 'X-MonApp-Outline-Objects': '1' };
+  const [shape, disc, card, table, pen, code, note, line, flat, grouped] = [object('rect', 'Boîte'), object('ellipse', ''), object('card', 'Budget'),
+    object('table', `monapp-table/1\n${JSON.stringify([['Idée', 'Coût']])}`), object('pen', '', { points: [{ x: 20, y: 30 }, { x: 90, y: 80 }] }), object('code', 'const oui = 1;'),
+    object('sticky', 'Note'), object('line', ''), object('rect', 'Trait plat', { h: 0 }), object('rect', 'En groupe', { groupId: randomUUID() })];
+  const id = await f.importBoard([shape, disc, card, table, pen, code, note, line, flat, grouped]);
+  await f.share(id, f.editor, 'editor');
+  const board = await f.scene(id, f.editor);
+  const { snapshot } = await f.open(id, f.editor);
+  assert.equal(snapshot.presentationOutlineObjects, undefined);
+  const list = async headers => (await status(f.call(f.editor, outlinePath(id), 'GET', undefined, f.editor.id, headers), 200)).outline;
+  const add = (outline, source, headers = objects, kind = source.type) => f.patch(id, f.editor, { ...command(outline, board, source), kind }, headers);
+
+  let outline = await list(objects);
+  assert.equal(outline.objectsSupported, true);
+  assert.equal((await list(frames)).objectsSupported, undefined);
+  for (const headers of [{ 'X-MonApp-Outline-Objects': '1' }, { ...frames, 'X-MonApp-Outline-Objects': '0' }]) {
+    await status(f.call(f.editor, outlinePath(id), 'GET', undefined, f.editor.id, headers), 400);
+  }
+  await status(add(outline, shape, frames), 400);
+  await status(add(outline, line), 400);
+  await status(add(outline, shape, objects, 'card'), 409, 'presentation_outline_object_changed');
+  for (const refused of [flat, grouped]) await status(add(outline, refused), 409, 'presentation_outline_object_changed');
+  for (const source of [shape, disc, card, table, pen, code]) ({ outline } = await status(add(outline, source), 200));
+  const kinds = value => value.steps.map(({ id, kind }) => [id, kind]);
+  const saved = [shape, disc, card, table, pen, code].map(({ id, type }) => [id, type]);
+  assert.deepEqual(kinds(outline), saved);
+
+  // Une page d’avant ne les voit pas ; ce qu’elle écrit les laisse à leur place.
+  const previous = await list(frames);
+  assert.deepEqual(previous.steps, []);
+  await status(add(previous, note, frames), 200);
+  assert.deepEqual(kinds(await list(objects)), [...saved, [note.id, undefined]]);
+
+  const writer = await f.open(id);
+  await f.write(writer, { kind: 'delete', objectId: card.id });
+  await f.write(writer, { kind: 'update', objectId: table.id, patch: { opacity: 0 } });
+  assert.deepEqual((await list(objects)).steps.map(step => step.id), [shape.id, disc.id, pen.id, code.id, note.id]);
+});
+
+test('a converted note keeps its step, cover included, for pages that know every type', async t => {
+  const f = await fixture(t);
+  const objects = { ...frames, 'X-MonApp-Outline-Objects': '1' };
+  const note = object('sticky', 'Idée');
+  const id = await f.importBoard([note]);
+  const list = async headers => (await status(f.call(f.owner, outlinePath(id), 'GET', undefined, f.owner.id, headers), 200)).outline;
+  const board = await f.scene(id);
+  const { outline } = await status(f.patch(id, f.owner, { ...command(await list(objects), board, note), kind: 'sticky' }, objects), 200);
+  const [{ generation }] = outline.steps;
+  await status(f.call(f.owner, `${outlinePath(id)}/covers`, 'PATCH', { action: 'hide', objectId: note.id, generation, draftScope: board.draftScope }), 200);
+  const convert = async target => {
+    const { objects: [currentObject], revision, draftScope } = await f.scene(id);
+    await status(f.call(f.owner, `${boardPath(id)}/object-conversion/${note.id}`, 'POST',
+      { requestId: randomUUID(), draftScope, observedRevision: revision, currentObject, currentFormat: null, target }), 201);
+  };
+  await convert('rect');
+  const converted = await list(objects);
+  assert.deepEqual(converted.steps.map(({ id, generation, kind }) => ({ id, generation, kind })), [{ id: note.id, generation, kind: 'rect' }]);
+  assert.notEqual(converted.version, outline.version);
+  assert.deepEqual((await list(frames)).steps, []);
+  assert.deepEqual((await f.scene(id)).outlineCovers, [{ id: note.id, generation }]);
+  await convert('sticky');
+  assert.deepEqual((await list(frames)).steps.map(step => step.id), [note.id]);
+  const { outline: emptied } = await status(f.patch(id, f.owner, command(await list(objects), await f.scene(id), note, 'remove'), objects), 200);
+  assert.deepEqual(emptied.steps, []);
 });
 
 test('malformed frame chains never promote a descendant or expose an invalid parent', async t => {

@@ -36,7 +36,7 @@ test('history restores one deleted object on the active board with other content
     expect(before.objects.map(object => object.id)).toEqual([neighbor.id]);
     const filter = view => view.getByRole('combobox', { name: 'Afficher l’activité', exact: true });
     await openBoardHistory(reader);
-    await expect(reader.getByText('Objet supprimé', { exact: true })).toBeVisible();
+    await expect(reader.getByText('a supprimé un objet', { exact: true })).toBeVisible();
     await expect(filter(reader)).toHaveCount(0);
     await expect(reader.getByRole('button', { name: /^Récupérer l’objet/ })).toHaveCount(0);
     expect((await reader.request.get(`${boardApi}/history?kind=deleted`)).status()).toBe(403);
@@ -64,8 +64,10 @@ test('history restores one deleted object on the active board with other content
     expect(restored.objects.find(object => object.id === memo.id)).toMatchObject(memo);
     expect(restored.objects.find(object => object.id === neighbor.id)).toMatchObject(neighbor);
     await filter(page).selectOption('recent');
-    await expect(page.getByText('Objet récupéré', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: `Voir l’objet de la révision ${restored.revision}`, exact: true }).click();
+    await expect(page.getByText('a récupéré un objet', { exact: true })).toBeVisible();
+    const activity = revision => page.locator(`.activity-list li[data-revision="${revision}"]`);
+    await expect(activity(before.revision).getByText('Récupéré', { exact: true })).toBeVisible();
+    await activity(restored.revision).getByRole('button').click();
     await showObjectProperties(page);
     await expect(page.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(memo.text);
 

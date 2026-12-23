@@ -91,6 +91,7 @@ import { boardClassificationSchema, classificationWithFloor, createBoardClassifi
 import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
 import { createBoardPreviews } from './board-preview.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
+import { createBoardSharing } from './board-sharing.mjs';
 import { boardSpaceMoveChanged, boardSpaceMoveImpact, boardSpaceMoveSchema, createBoardSpaceMoveReceipts } from './board-space-move.mjs';
 import { createSyncedTablePresentations, syncedTablePresentationSchema } from './board-synced-table-presentations.mjs';
 import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, attachSyncedScalarSketches, attachSyncedScalarTableFormats, createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
@@ -160,6 +161,7 @@ import { initializeVersionShapeFormats } from './version-shape-formats.mjs';
 import { createVersionEmbeds, versionEmbedSchema } from './version-embeds.mjs';
 import { createLiveBoardEmbeds, liveBoardEmbedSchema } from './live-board-embeds.mjs';
 import { createVersionReplays, versionReplaySchema } from './version-replays.mjs';
+import { createVersionManagement } from './version-management.mjs';
 import { createWorkshop, workshopSchema } from './workshop.mjs';
 
 export const canEdit = (role) => role === 'owner' || role === 'editor';
@@ -1665,7 +1667,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     validatedStickyStyle = false,
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
-    verifiedTableCopyRemoval = false, areaMembers, revealed = false, settledGrids, restoresCells = verifiedRecovery,
+    verifiedTableCopyRemoval = false, areaMembers, revealed = false, settledGrids, coverGuard, restoresCells = verifiedRecovery,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1726,6 +1728,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           cardMirrors.recordRecovery(boardId, object, previous, revision);
         }
         statement.restoreObject.run(JSON.stringify(stored), revision, boardId, object.id);
+        presentationOutline.restoreCover(boardId, object.id, previous.created_revision, revision);
         // Les colonnes tiennent à la création retirée et à l’empreinte de son texte : elles reviennent même sans la sauvegarde de l’objet.
         if (stored.type === 'table') {
           const prior = tableFields.read(boardId, object.id, previous.created_revision, stored.text);
@@ -1844,6 +1847,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (object.type === 'frame' && (operation.kind === 'delete' || frameGeometryFields.some(key => Object.hasOwn(operation.patch, key)))
         && frameStages.hasPreparedFrame(boardId, object.id)) throw frameStageProtected();
       if (operation.kind === 'delete') {
+        const curtain = coverGuard === undefined ? presentationOutline.coverGuard(boardId, userId) : coverGuard;
+        curtain?.watch(object);
         if (object.type === 'table' && !verifiedTableCopyRemoval
           && boardRichCells.read(boardId, object.id, current.created_revision)) throw richCellEditRequired();
         if (requireUnlocked && operation.expectedCreatedRevision !== undefined && object.locked) {
@@ -2027,7 +2032,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (hasCardDates(storedPatch)) validateCardDateRange(next);
           if (editsPrototypeControl || linksPrototype) validatePrototypeControl(next);
           if (changesPrototypeBranch && next.prototypeBranch === null) delete next.prototypeBranch;
+          const curtain = coverGuard === undefined ? presentationOutline.coverGuard(boardId, userId, storedPatch) : coverGuard;
+          curtain?.watch(object, next);
           statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
+          if (coverGuard === undefined) curtain?.check();
           if (objectTypeConversion || (object.type === 'sticky' && (noteFormatChanged !== undefined || isNoteEditorPatch(storedPatch)))) {
             noteLastEditor.remember(boardId, object.id, current.created_revision, revision, noteEditorChanged(object, next, noteFormatChanged));
           } else if (['text', 'rect', 'ellipse'].includes(object.type) && (noteFormatChanged !== undefined || isNativeEditorPatch(storedPatch))) {
@@ -2321,6 +2329,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const firstRevision = board.revision + 1;
       const lastRevision = board.revision + operations.length;
       const deleted = new Map();
+      const coverGuard = presentationOutline.coverGuard(boardId, userId);
       const commits = gridAreas.withPermits(boardId, operations.map(op => op.object?.id ?? op.objectId), () =>
         operations.map((op, index) => {
           const revision = firstRevision + index;
@@ -2329,11 +2338,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const compensatesCreation = op.kind === 'delete' && noteChange?.remove && op.objectId === noteChange.id;
           const payload = operationSignature(compensatesCreation ? { ...op, [gridAreaNoteUndoField]: true } : op);
           writeOperation(boardId, userId, op, payload, revision, time, {
-            requireUnlocked: true, validatedFrameBatch: true, validatedFrameDrop, previousBoardRevision: board.revision,
+            requireUnlocked: true, validatedFrameBatch: true, validatedFrameDrop, previousBoardRevision: board.revision, coverGuard,
           });
           if (op.kind === 'delete') deleted.set(op.objectId, revision);
           return { op, revision, userId };
         }));
+      coverGuard?.check();
       const changedNote = noteChange && {
         id: noteChange.id, kind: noteChange.remove ? 'delete' : 'create',
         createdRevision: noteChange.remove?.createdRevision ?? commits.find(({ op }) => op.object?.id === noteChange.id).revision,
@@ -2447,13 +2457,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const time = revisionTime();
       const firstRevision = board.revision + 1;
       const lastRevision = board.revision + operations.length;
+      const coverGuard = presentationOutline.coverGuard(boardId, userId);
       const commits = gridAreas.withPermits(boardId, operations.map(op => op.objectId), () => operations.map((op, index) => {
         const revision = firstRevision + index;
         writeOperation(boardId, userId, op, operationSignature(op), revision, time, {
-          requireUnlocked: true, validatedFrameBatch: true, validatedFrameDrop: true, previousBoardRevision: board.revision,
+          requireUnlocked: true, validatedFrameBatch: true, validatedFrameDrop: true, previousBoardRevision: board.revision, coverGuard,
         });
         return { op, revision, userId };
       }));
+      coverGuard?.check();
       statement.updateRevision.run(lastRevision, time, boardId);
       const receipt = { id: command.id, firstRevision, lastRevision,
         inverse: { observedRevision: lastRevision, areaId, expected: result, next: expected } };
@@ -2927,6 +2939,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   const facilitation = createFacilitation(db);
+  const facilitates = (boardId, userId) => {
+    const board = access(boardId, userId);
+    return Boolean(board) && facilitation.canFacilitate(board, userId);
+  };
   const privateWorkshop = createPrivateWorkshop(db, { canEdit, requireBoard: requireBoardWithSso, transaction, publish: publishPrivateNotes,
     votingOpen: boardId => voting.isOpen(boardId), canFacilitate: facilitation.canFacilitate,
     canWriteNotes: (boardId, userId) => !workshopTools.isHidden(boardId, userId, 'sticky') });
@@ -3010,7 +3026,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     facilitation, now: deletedObjects.now });
   const timelineMilestones = createTimelineMilestones(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardCovers = createBoardCovers(db);
-  const boardPreviews = createBoardPreviews(db, { readTags: boardId => boardTags.read(boardId).tags });
+  const boardPreviews = createBoardPreviews(db, { readTags: boardId => boardTags.read(boardId).tags, readCovers: boardId => presentationOutline.covers(boardId) });
   const organizationDiscovery = createOrganizationDiscovery(db);
   const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences });
   const boardReadGrants = createBoardReadGrants(db, {
@@ -3681,6 +3697,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       throw new RequestError(409, 'parent_area_workshop', 'Terminez la présentation ou les sous-groupes pour modifier cette zone.');
     }
     const selection = clusterSelection(boardId, noteIds);
+    frameHierarchy.requireWholeGroups(boardId, selection.map(({ object }) => object));
     const selected = new Set(noteIds);
     let members = selection.length;
     for (const { object, anchor } of selection) {
@@ -4928,8 +4945,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const presentationOutline = createPresentationOutline(db, {
     transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, replicationRestricted,
     canFacilitate: facilitation.canFacilitate,
+    // Quand la classification réserve le plan au propriétaire, une personne désignée n’ouvre pas non plus un rideau par un autre geste.
+    mayReveal: (boardId, userId) => facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId)),
     privateRoundActive: boardId => privateWorkshop.isActive(boardId),
     linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
+    readableElsewhere: boardId => boardReadGrants.hasActive(boardId) || versionEmbeds.isPublished(boardId),
+    recordEvent: recordBoardEvent,
   });
   const versionReplays = createVersionReplays(db, {
     requireBoard: requireBoardWithSso, requireOrganizationSso, transaction, recordEvent: recordBoardEvent,
@@ -4941,6 +4962,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const liveBoardEmbeds = createLiveBoardEmbeds(db, { transaction, requireCurrentSession, appOrigin: liveBoardEmbedsOrigin, now: versionOptions.now,
     requireOwner: (boardId, userId) => requireBoard(boardId, userId, role => role === 'owner'), readBackground: boardAppearance.read,
+    readOutlineCovers: presentationOutline.covers,
   });
   const roomChat = createRoomChat(db, { requireBoard: requireBoardWithSso, canComment, transaction });
   const quizTiming = createPresentationQuizTiming(db);
@@ -4971,6 +4993,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const visitorLinks = createVisitorLinks(db, {
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
+    readOutlineCovers: presentationOutline.covers,
     historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
     accountActive, privateRound: privateWorkshop.isActive,
     breakoutActive: visitorBreakoutActive,
@@ -5062,12 +5085,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   // Range les grilles touchées par une écriture, à la suite de ses révisions et dans la même transaction.
   function settleGridAreas(boardId, userId, changes, lastRevision, time, previousBoardRevision) {
     let revision = lastRevision;
-    return gridAreaWrites.settle(boardId, changes, ({ objectId, patch }) => {
+    // Toute une grille bouge : le rideau d’une étape masquée se vérifie une fois, quand elle est rangée.
+    const coverGuard = presentationOutline.coverGuard(boardId, userId);
+    const settled = gridAreaWrites.settle(boardId, changes, ({ objectId, patch }) => {
       const op = { id: randomUUID(), kind: 'update', objectId, patch };
       revision += 1;
-      writeOperation(boardId, userId, op, signature({ ...op, [gridSettledField]: true }), revision, time, { validatedFrameBatch: true, previousBoardRevision });
+      writeOperation(boardId, userId, op, signature({ ...op, [gridSettledField]: true }), revision, time, { validatedFrameBatch: true, previousBoardRevision, coverGuard });
       return { op, revision, userId };
     });
+    coverGuard?.check();
+    return settled;
   }
 
   // Une création ou une suppression dans une grille : l’opération et le rangement passent ensemble ou pas du tout.
@@ -5822,6 +5849,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const restoredFrameParents = richCopy?.deletions || areaBatch ? new Set() : undefined;
       const cutExpiry = cutScopeHash ? Date.parse(time) + deletedObjectRecoveryWindowMs : undefined;
       const areaMembers = areaBatch ? new Map() : undefined;
+      const coverGuard = operations.some(({ kind }) => kind !== 'create') ? presentationOutline.coverGuard(boardId, userId) : null;
       const writeBatch = () => operations.map((operation, index) => {
         const revision = board.revision + index + 1;
         const target = formatTargets?.[index];
@@ -5836,7 +5864,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           requireUnlocked: true, validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
           // Une copie annulée revient par son reçu : elle ne chasse pas ce que d’autres peuvent encore récupérer.
           restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds || Boolean(cutScopeHash) && !gridIds.has(operation.objectId),
-          verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers,
+          verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers, coverGuard,
           verifiedTableCopyRemoval: tables.has(operation.objectId), ...(richCopy?.deletions && { restoresCells: true }),
         });
         const objectId = operation.object?.id ?? operation.objectId;
@@ -5863,6 +5891,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const permittedIds = gridIds && (richCopy.deletions ? operations.map(({ object }) => object.id) : gridIds)
         || gridChanges && new Set([...movedGrids || [], ...gridChanges.permits]) || movedGrids;
       const revisions = permittedIds ? gridAreas.withPermits(boardId, permittedIds, writeBatch) : writeBatch();
+      coverGuard?.check();
       const tags = operations[0].boardTags && boardTags.apply(boardId, operations[0].boardTags);
       if (richCopy?.expected && (richCopy.expected.requireRecovery || richCopy.gridCut)) {
         const cutoff = deletedObjects.now();
@@ -5960,7 +5989,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const scenePlacements = createScenePlacements({
     db, sceneLimit: sceneExpansionLimit, boardBytes: id => nativeArchiveBatchSourceSize.get({ id }).bytes,
     transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
-    privateRound: boardId => privateWorkshop.isActive(boardId),
+    privateRound: boardId => privateWorkshop.isActive(boardId), coverGuard: presentationOutline.coverGuard,
     requireTool: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'library'),
     withGridPermits(boardId, ids, write) {
       if (ids.some(id => gridAreas.heldByUndo(boardId, id))) throw gridAreaManaged();
@@ -6364,6 +6393,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     versionEmbeds,
     liveBoardEmbeds,
     versionReplays,
+    boardSharing: createBoardSharing(db, {
+      requireBoard: requireBoardWithSso, members, canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), updateMembership, transaction, recordEvent: recordBoardEvent,
+    }),
+    versionManagement: createVersionManagement(db, {
+      requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction, recordEvent: recordBoardEvent, versionReplays,
+    }),
     versions: createVersions(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction,
       iterateObjects: (boardId) => statement.boardObjects.iterate(boardId), copyBoard: boardWithObjects,
@@ -6657,10 +6692,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       return importStaging.hasExpired() && transaction(() => importStaging.prune());
     },
     access,
-    canFacilitate(boardId, userId) {
-      const board = access(boardId, userId);
-      return Boolean(board) && facilitation.canFacilitate(board, userId);
-    },
+    canFacilitate: facilitates,
     members,
     previewStickyUnlockAll(boardId, userId, draftScope, principal, breakoutActive) {
       return transaction(() => {
@@ -8215,6 +8247,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (remains && gridArea) object.x = Math.min(object.x + w + 24, coordinateLimit - object.w);
           }
         }
+        presentationOutline.requireRecoverable(boardId, userId, recovered, object, id => {
+          const row = statement.objectById.get(boardId, id);
+          const lost = row?.deleted ? deletedObjects.find(boardId, deletedObjects.latestRevision(boardId, id) ?? 0, cutoff) : row;
+          return lost && JSON.parse(lost.payload);
+        });
         if (object.prototypeTargetId && prototypeTarget(boardId, object.prototypeTargetId)?.type !== 'frame') delete object.prototypeTargetId;
         const op = { id: operationId, kind: 'create', object };
         const revision = board.revision + 1;

@@ -174,6 +174,7 @@ export function createBoardReadGrants(db, {
   const byDigest = db.prepare('SELECT * FROM board_read_grants WHERE digest = ? AND expires_at > ?');
   const byBoard = db.prepare(`SELECT id, label, created_at, expires_at FROM board_read_grants
     WHERE board_id = ? AND owner_id = ? AND policy_guard = ? AND expires_at > ? ORDER BY created_at DESC, id DESC`);
+  const anyActive = db.prepare('SELECT 1 FROM board_read_grants WHERE board_id = ? AND expires_at > ? LIMIT 1');
   const removeInactive = db.prepare('DELETE FROM board_read_grants WHERE board_id = ? AND (expires_at <= ? OR policy_guard <> ?)');
   const insert = db.prepare(`INSERT INTO board_read_grants
     (id, board_id, owner_id, label, digest, cursor_key, policy_guard, created_at, expires_at)
@@ -211,6 +212,8 @@ export function createBoardReadGrants(db, {
   }
 
   return {
+    /** Vrai tant qu’un jeton déjà remis court encore : il lit aussi les étapes masquées du plan. */
+    hasActive: boardId => Boolean(anyActive.get(boardId, now())),
     list(boardId, userId, principal) {
       return transaction(() => {
         const board = requireBoard(boardId, userId, role => role === 'owner', principal);

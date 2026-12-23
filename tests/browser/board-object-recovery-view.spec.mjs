@@ -65,7 +65,7 @@ for (const navigateWhileWaiting of [false, true]) {
         await recover.click();
         await expect.poll(objectOnBoard).toMatchObject(target);
         await expect.poll(() => distanceFrom(target)).toBeLessThan(12);
-        await expect(page.getByRole('complementary', { name: 'Historique', exact: true })).toBeVisible();
+        await expect(page.getByRole('complementary', { name: 'Journal d’activité', exact: true })).toBeVisible();
         return;
       }
 
