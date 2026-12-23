@@ -2,6 +2,7 @@ import { boardBackgrounds, defaultBoardBackground, type BoardBackground } from '
 import { bpmnObjectGeometry } from './bpmn-shape.ts';
 import { canvasInk, hasAutomaticInk, objectBodyFill, renderedLabelColor, textStyle } from './canvas-object-style.ts';
 import { connectionLabelStyle, connectionStyle, isConnectionLine } from './connection-line.ts';
+import { shapeTextSize } from './shape-text-size.ts';
 import { connectionStyleFields, stickyStyleFields, type BoardObject, type StickyStyleWitness } from './model.ts';
 
 const labelFields = ['fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'textColor', 'opacity'] as const;
@@ -38,9 +39,10 @@ export function copyBoardObjectStyle(source: BoardObject, background: BoardBackg
   const appearance = boardBackgrounds[background];
   const onBoardSurface = source.type === 'text' || (bpmn !== undefined && bpmn.outline !== 'rounded-rectangle');
   const surfaceInk = onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
-  const { fontSize, fontWeight, fontStyle, textAlign, textColor } = textStyle(source, bpmn !== undefined);
+  const { fontWeight, fontStyle, textAlign, textColor } = textStyle(source, bpmn !== undefined);
   const label: LabelStyle = {
-    fontSize, fontWeight: fontWeight === 700 ? 'bold' : 'normal', fontStyle, textAlign,
+    // Une taille réduite pour tenir dans sa forme n’est pas un choix : elle ne se copie pas.
+    fontSize: source.fontSize ?? (shape ? shapeTextSize : textStyle(source).fontSize), fontWeight: fontWeight === 700 ? 'bold' : 'normal', fontStyle, textAlign,
     textColor: !onBoardSurface ? copiedInk(source, textColor) : renderedLabelColor(source, textColor, surfaceInk), opacity: source.opacity ?? 1,
   };
   return shape ? {

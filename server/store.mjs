@@ -2242,7 +2242,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const resetsFontSize = operation.patch.fontSize === null;
         const restoresShapeSize = objectTypeConversion && object.type === 'text' && isConversionShapeType(operation.patch.type);
         const restoresVisitorTextSize = object.type === 'text' && visitorStyleField === 'fontSize';
-        if (resetsFontSize && object.type !== 'sticky' && !restoresShapeSize && !textResize && !restoresVisitorTextSize && !mindMapStyle && !connectionStyleGuard && !visitorEdit) throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
+        if (resetsFontSize && !['sticky', 'rect', 'ellipse'].includes(object.type) && !restoresShapeSize && !textResize && !restoresVisitorTextSize && !mindMapStyle && !connectionStyleGuard && !visitorEdit) throw invalid('La taille de texte automatique est réservée aux notes autocollantes et aux formes.');
         const changesNoteFontSize = object.type === 'sticky' && operation.patch.fontSize !== undefined;
         const updatesTableFields = Object.hasOwn(operation.patch, 'tableFields');
         if (updatesTableFields && (object.type !== 'table' || operation.expectedText === undefined || !operation.expectedTableFields ||

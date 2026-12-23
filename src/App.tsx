@@ -273,6 +273,7 @@ import type { BoardClassification, ClassificationLabel } from './board-classific
 import type { BoardCoverRegion } from './board-cover-region';
 import { isBpmnShape } from './bpmn-shape';
 import { withOutsideLabel } from './shape-geometry';
+import { fitsShapeText } from './shape-text-size.ts';
 import { buildBreakoutFrameCopies } from './breakout-frame-copies';
 import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status';
 import { accountSections, type AccountSection } from './account/account-place';
@@ -3915,7 +3916,7 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   };
   const patch = {} as Extract<BoardOperation, { kind: 'update' }>['patch'];
   for (const key of Object.keys(operation.patch) as Array<keyof BoardObject & keyof typeof patch>) {
-    if (key === 'fontSize' && previous.type === 'sticky') {
+    if (key === 'fontSize' && (previous.type === 'sticky' || fitsShapeText({ ...previous, fontSize: undefined }))) {
       patch.fontSize = previous.fontSize ?? null;
       continue;
     }
@@ -19135,7 +19136,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const mindMapBranchFormatting = branchNode && isMindMapNode(branchParent) && !branchParent.locked && !linkedCopyIds.has(branchParent.id)
     && !mindMapView.hidden.has(branchParent.id) ? {
       line: { id: `mind-map-branch:${branchNode.id}`, type: 'line' as const, x: 0, y: 0, w: 0, h: 0,
-        fromId: branchParent.id, toId: branchNode.id, lineAnchors: 'outline' as const, ...branchStyle, ...branchNode.mindMapBranchLabel },
+        fromId: branchParent.id, toId: branchNode.id, lineAnchors: 'outline' as const, lineRoute: 'curve' as const, ...branchStyle, ...branchNode.mindMapBranchLabel },
       key: JSON.stringify([board.id, branchScope, branchNode.id, branchParent.id, connectionSelectionEpoch.current]),
       request: mindMapBranchRequest?.id === branchNode.id ? mindMapBranchRequest.sequence : undefined,
       pending: sync.pendingByObject.has(branchNode.id),
