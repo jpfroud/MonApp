@@ -21,7 +21,7 @@ type Drag = ({ kind: 'size'; pull: Pull } | { kind: 'move'; axis: TableAxis; ind
 };
 
 /** Traits à tirer, « + » et poignées d’un tableau, posés sur le tableau peint au survol ou quand il est choisi. */
-export default function TableTools({ handle, layer, objects, selectedIds, control, zoom, writable, preview, select, placed }: {
+export default function TableTools({ handle, layer, objects, selectedIds, control, zoom, writable, preview, select, menu, placed }: {
   handle: Ref<TableToolsHandle>;
   layer: Ref<HTMLDivElement>;
   objects: readonly BoardObject[];
@@ -31,6 +31,8 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   writable: (table: BoardObject) => boolean;
   preview: (table: BoardObject | null, held?: BoardObject | null) => void;
   select: (id: string) => void;
+  /** Ouvre le menu du tableau sous une poignée, sa ligne ou sa colonne déjà choisie. */
+  menu?: (id: string, button: HTMLElement) => void;
   /** Le calque vient de changer de tableau ou de taille : le canevas le replace. */
   placed: () => void;
 }) {
@@ -135,11 +137,10 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
     if (event.type !== 'pointerup') return release();
     if (drag.kind === 'move') {
       const { axis, index, to } = drag;
-      const line = axis === 'row' ? { anchor: { row: index, column: 0 }, focus: { row: index, column: columns - 1 } }
-        : { anchor: { row: 0, column: index }, focus: { row: rows.length - 1, column: index } };
       if (!drag.moved) {
-        select(tableId);
-        control.change({ id: tableId, axis, ...line });
+        const again = selection?.id === tableId && selection.axis === axis && (axis === 'row' ? selection.anchor.row : selection.anchor.column) === index;
+        choose(axis, index);
+        if (again) menu?.(tableId, event.currentTarget);
       } else if (to !== undefined && moveTableLine(table!, axis, index, to)) {
         control.change(null);
         const count = [rows.length, columns];
@@ -159,6 +160,14 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
     painted.current = null;
     void Promise.resolve(control.edit(tableId, (_, now) => now.length === change.sizes!.rows.length && now[0].length === change.sizes!.columns.length
       ? change : 'Le tableau vient de changer. Réessayez.')).finally(() => preview(null, held));
+  }
+
+  /** Un clic choisit la ligne ou la colonne ; un second, ou le clic droit, ouvre ses commandes. */
+  function choose(axis: TableAxis, index: number) {
+    const line = axis === 'row' ? { anchor: { row: index, column: 0 }, focus: { row: index, column: columns - 1 } }
+      : { anchor: { row: 0, column: index }, focus: { row: rows.length - 1, column: index } };
+    select(table!.id);
+    control.change({ id: table!.id, axis, ...line });
   }
 
   const gestures = { onPointerMove: move, onPointerUp: finish, onPointerCancel: finish, onLostPointerCapture: finish };
@@ -232,7 +241,8 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
     const Icon = axis === 'column' ? GripHorizontal : GripVertical;
     return <button type="button" key={axis} className="table-tools__grip" data-axis={axis} tabIndex={-1} style={place({ '--at': beside((at[index] + at[index + 1]) / 2, axis) })}
       aria-pressed={selection?.id === table.id && selection.axis === axis && (axis === 'column' ? selection.anchor.column : selection.anchor.row) === index}
-      aria-label={axis === 'column' ? `Colonne ${letter(index)}` : `Ligne ${index + 1}`} onPointerDown={event => start(event, { kind: 'move', axis, index })} {...gestures}><Icon aria-hidden="true"/></button>;
+      aria-label={axis === 'column' ? `Colonne ${letter(index)}` : `Ligne ${index + 1}`} onPointerDown={event => start(event, { kind: 'move', axis, index })} {...gestures}
+      onContextMenu={event => { event.preventDefault(); event.stopPropagation(); if (!drag) { choose(axis, index); menu?.(table.id, event.currentTarget); } }}><Icon aria-hidden="true"/></button>;
   });
   const pulled = drag?.kind === 'size' && drag.change ? drag.pull : undefined;
   const value = pulled && Math.round('line' in pulled ? (pulled.axis === 'column' ? xs : ys)[pulled.line + 1] - (pulled.axis === 'column' ? xs : ys)[pulled.line]

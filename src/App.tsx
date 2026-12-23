@@ -22,6 +22,7 @@ import { lastLockLevel, rememberLockLevel } from './object-bar/last-lock-level';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, noteIcon, typeIcon, writtenTypes } from './object-bar/SelectionControls';
 import TableControls from './object-bar/TableControls';
+import { pasteInCell } from './table-cells/cell-clipboard';
 import { tableCellActions } from './table-cells/table-cell-actions';
 import { tableCellLinks } from './table-cells/table-cell-links';
 import { scaledTable, type SettledTable } from './table-size';
@@ -424,7 +425,7 @@ import { defaultStickyColor, defaultStickyDimensions, nextStickyX, stickyBorderE
 import { StickySketchEditor } from './StickySketchEditor';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
 import { frameAppearance, frameAppearanceProperties, frameBox, newFrameTitleRoom, shownFrame, type FrameAppearance as FrameStyle } from '../server/frame-appearance.mjs';
-import { mindMapBranchStyle, sameMindMapBranchStyle, type MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
+import { defaultMindMapBranchStyle, mindMapBranchStyles, sameMindMapBranchStyle, type MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
@@ -8653,6 +8654,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setDialog('attachments');
   }, [canReadBoardFiles, status]);
 
+  const [mindMapArmed, setMindMapArmed] = useState(false);
   const [mindMapBranchRequest, setMindMapBranchRequest] = useState<{ id: string; sequence: number }>();
   const mindMapBranchRequestSequence = useRef(0);
   const showSelection = useCallback((ids: string[]) => {
@@ -18127,7 +18129,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const cutBoardContext = useQueued(commands, commands.track(copyBoardContext), () => selectionRule(true, 'couper'));
 
-  async function pasteBoardContext({ point }: CanvasContextRequest, asImage = false) {
+  async function pasteBoardContext({ point }: CanvasContextRequest, asImage = false, cell?: (text: string, html: string) => void) {
     const activeSession = contextWriteSession.current;
     const scope = sync.draftScope;
     if (!activeSession || !sync.writeAllowed) return;
@@ -18157,6 +18159,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (!stillCurrent()) return;
+    // Dans une cellule, le texte s’y écrit ; une image s’y pose comme n’importe quel objet.
+    const text = data.getData('text/plain');
+    if (cell && text) { cell(text, data.getData('text/html')); return; }
     if (!pasteBoardContent(data, point, stillCurrent, asImage)) setNotice('Le presse-papiers est vide.');
   }
 
@@ -18767,10 +18772,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setDialog('expanded-grid');
   } };
 
+  async function copyCells(text: string) {
+    workshopClipboard.current = undefined;
+    try { await navigator.clipboard.writeText(text); }
+    catch { setNotice('Copie impossible. Ouvrez la cellule, puis utilisez Ctrl+C ou ⌘C.'); }
+  }
+
   function contextActions(context: BoardContext): BoardContextAction[] {
     if (!context.objectId) return canvasContextActions(context);
-    const cells = context.anchor ? [] : tableCellActions(getSelection().find(object => object.id === context.objectId), tableCells, canReplicateContent ? exportTableCsv : undefined);
-    return [...cells, ...selectionContextActions(context)];
+    const whole = selectionContextActions(context);
+    const table = context.anchor ? undefined : getSelection().find(object => object.id === context.objectId);
+    if (table?.type !== 'table') return whole;
+    return tableCellActions(table, tableCells, { whole, exportCsv: canReplicateContent ? exportTableCsv : undefined,
+      copy: canReplicateContent ? text => void copyCells(text) : undefined,
+      paste: ({ id, text: seen, points }, cell) => void pasteBoardContext(context, false, (text, html) => {
+        setOpenedCells({ id, anchor: cell, focus: cell, chosen: true });
+        void changeTable(id, (current, _, fields) => current.text === seen && JSON.stringify(current.points) === JSON.stringify(points)
+          ? pasteInCell(current, cell, text, html, fields) : 'Le tableau vient de changer. Réessayez.');
+      }) });
   }
 
   function selectionContextActions(context: BoardContext): BoardContextAction[] {
@@ -19029,12 +19048,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && (sync.mindMapBranchStyles || sync.shapeLinkChoices) && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer
     ? selected : undefined;
   const branchParent = branchNode && getProjectedObject(sync, branchNode.mindMapParentId!);
+  const branchStyle = useMemo(() => branchNode && mindMapBranchStyles(objects).get(branchNode.id), [branchNode, objects]) ?? defaultMindMapBranchStyle;
   const branchScope = sync.draftScope;
   const branchRevision = scene.observedRevision ?? sync.revision;
   const mindMapBranchFormatting = branchNode && isMindMapNode(branchParent) && !branchParent.locked && !linkedCopyIds.has(branchParent.id)
     && !mindMapView.hidden.has(branchParent.id) ? {
       line: { id: `mind-map-branch:${branchNode.id}`, type: 'line' as const, x: 0, y: 0, w: 0, h: 0,
-        fromId: branchParent.id, toId: branchNode.id, ...mindMapBranchStyle(branchNode), ...branchNode.mindMapBranchLabel },
+        fromId: branchParent.id, toId: branchNode.id, lineAnchors: 'outline' as const, ...branchStyle, ...branchNode.mindMapBranchLabel },
       key: JSON.stringify([board.id, branchScope, branchNode.id, branchParent.id, connectionSelectionEpoch.current]),
       request: mindMapBranchRequest?.id === branchNode.id ? mindMapBranchRequest.sequence : undefined,
       pending: sync.pendingByObject.has(branchNode.id),
@@ -19056,9 +19076,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           || !sameMindMapBranchStyle(current.mindMapBranchStyle, branchNode.mindMapBranchStyle)) {
           setNotice('La liaison de carte mentale a changé. Vérifiez le réglage avant de réessayer.'); return false;
         }
-        const next = patch === null ? null : { ...mindMapBranchStyle(branchNode), ...patch };
+        const next = patch === null ? null : { ...branchStyle, ...patch };
         const previous = branchNode.mindMapBranchStyle ?? null;
-        if (sameMindMapBranchStyle(next, previous) || next !== null && previous === null && sameMindMapBranchStyle(next, mindMapBranchStyle(branchNode))) return true;
+        if (sameMindMapBranchStyle(next, previous) || next !== null && previous === null && sameMindMapBranchStyle(next, branchStyle)) return true;
         return enqueue(newOperation({ kind: 'update', objectId: branchNode.id, patch: { mindMapBranchStyle: next },
           expectedFrameLayout: { ...frameLayoutGuard(branchNode), mindMapBranchStyle: { observedRevision: branchRevision,
             mindMapParentId: branchParent.id, style: previous } } }));
@@ -20491,6 +20511,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     { id: 'hand', label: 'Déplacer la vue', shortcut: 'H', icon: <Hand size={20}/>, active: tool === 'hand' && !temporaryLaser,
       run: () => pickTool(tool === 'hand' ? 'select' : 'hand') },
   ];
+  // L’outil ne reste pas armé derrière un autre outil, un panneau ou un dialogue.
+  if (mindMapArmed && (tool !== 'select' || toolPanel || dialog || boardContext || compactBoard || !toolPanelsAvailable || !offered('mindMaps'))) setMindMapArmed(false);
   const drawTools: BoardTool[] = workshopDrawingAllowed ? [{ id: 'draw', label: 'Dessiner', shortcut: 'D', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
     disabled: !toolPanelsAvailable, run: () => { pickTool('pen'); inkTools.resume(); } }] : [];
   const photoTools: BoardTool[] = workshopImagesAllowed ? [{ id: 'photo', label: 'Photo', icon: <Camera size={20}/>, disabled: !toolPanelsAvailable, expanded: Boolean(photoMenu), run: trigger => {
@@ -20517,9 +20539,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ...(workshopShapesAllowed ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && (temporaryConnector || !toolPanel) || undefined })] : []),
     ...(offered('icons') ? [panelTool('icons', 'Icônes', <Smile size={20}/>)] : []),
     ...(workshopImagesAllowed ? [panelTool('images', 'Images', <ImageIcon size={20}/>)] : []),
-    ...(offered('mindMaps') ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !toolPanelsAvailable, drag: toolDrags['mind-map'], run: () => {
+    ...(offered('mindMaps') ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !toolPanelsAvailable, drag: toolDrags['mind-map'],
+      active: mindMapArmed || undefined, disarm: mindMapArmed ? () => setMindMapArmed(false) : undefined, run: (_trigger: HTMLButtonElement, keyboard: boolean) => {
       setToolPanel(null);
-      addMindMap(getViewCenter());
+      // Au clavier et au téléphone, aucun pointeur ne suit : le nœud se pose au milieu.
+      if (keyboard || compactBoard) { addMindMap(getViewCenter()); return; }
+      if (!mindMapArmed) pickTool('select');
+      setMindMapArmed(!mindMapArmed);
     } }] : []),
     ...(offered('tables') ? [panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: (tool === 'frame' || tool === 'table') && !toolPanel || undefined })] : []),
     ...(compactBoard ? [] : drawTools),

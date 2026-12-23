@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, openAtStartView, registerByApiWithLegacyCanvasLayout as registerByApi, undoReady } from './support.mjs';
+import { chooseCellCommand, createBoardByApi, openAtStartView, registerByApiWithLegacyCanvasLayout as registerByApi, undoReady } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -153,7 +153,7 @@ test('le clic droit dans une cellule insère, double, vide et retire', async ({ 
   const table = await start(page);
   const command = async (x, y, name) => {
     await page.mouse.click(...await table.at(x, y), { button: 'right' });
-    await page.getByRole('menuitem', { name, exact: true }).click();
+    await chooseCellCommand(page, name);
   };
   await command(0, 0, 'Dupliquer la colonne');
   await expect.poll(async () => (await table.rows())[1]).toEqual(['Accueil', 'En cours', 'En cours', '']);

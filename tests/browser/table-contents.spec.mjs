@@ -1,3 +1,4 @@
+import { chooseCellCommand } from './support.mjs';
 import { expect, test } from '@playwright/test';
 import { areaBoard, item } from './area-board-support.mjs';
 
@@ -97,7 +98,7 @@ test('200 post-it suivent un grand tableau en un seul envoi', async ({ page }) =
 const menuItem = (page, name) => page.getByRole('menuitem', { name, exact: true });
 async function cellCommand(page, board, at, name) {
   await page.mouse.click(...await board.point(at), { button: 'right' });
-  await menuItem(page, name).click();
+  await chooseCellCommand(page, name);
   await expect(menuItem(page, name)).toHaveCount(0);
 }
 const filled = () => [tableOf(-500, -250, grid(3, 3)), item('sticky', 'Haut', -480, -240, 80, 80), item('sticky', 'Milieu', -280, -110, 80, 80),

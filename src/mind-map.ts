@@ -1,6 +1,6 @@
 import { isConnectionLine } from './connection-line.ts';
 import type { BoardObject, Point } from './model';
-import { defaultMindMapBranchStyle, mindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
+import { defaultMindMapBranchStyle, mindMapBranchStyles, type MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 
 export type MindMapNode = BoardObject & { type: 'rect'; mindMapParentId: string | null };
 export type MindMapRelation = 'child' | 'sibling';
@@ -31,13 +31,16 @@ export function createMindMapRoot(id: string, point: Point): MindMapNode {
 export function deriveMindMapBranches(objects: readonly BoardObject[]): BoardObject[] {
   const branches: BoardObject[] = [];
   let indexed: Map<string, BoardObject> | undefined;
+  let styles: Map<string, MindMapBranchStyle> | undefined;
   for (const child of objects) {
     if (!isMindMapNode(child) || child.mindMapParentId === null) continue;
     indexed ??= new Map(objects.map(object => [object.id, object]));
     const parent = indexed.get(child.mindMapParentId);
     if (!isMindMapNode(parent)) continue;
+    styles ??= mindMapBranchStyles(objects);
     branches.push({ id: `mind-map-branch:${child.id}`, type: 'line', x: 0, y: 0, w: 0, h: 0,
-      fromId: parent.id, toId: child.id, ...mindMapBranchStyle(child), ...child.mindMapBranchLabel });
+      // La liaison s’arrête au bord des nœuds : sa pointe ne passe pas dessous.
+      fromId: parent.id, toId: child.id, lineAnchors: 'outline', ...styles.get(child.id), ...child.mindMapBranchLabel });
   }
   return branches;
 }

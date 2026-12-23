@@ -4,10 +4,29 @@ import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { boardObjectInput, operationInput } from '../../server/validation.mjs';
-import { defaultMindMapBranchStyle } from '../../server/mind-map-branch-style.mjs';
+import { defaultMindMapBranchStyle, mindMapBranchColors, mindMapBranchStyles } from '../../server/mind-map-branch-style.mjs';
 import { deriveMindMapBranches } from '../../src/mind-map.ts';
 import { copyObjects } from '../../src/clipboard.ts';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+
+test('each main branch has its own colour and an arrow, kept when a sibling arrives and shared by its descendants', () => {
+  const node = (id, mindMapParentId, more) => ({ id, type: 'rect', mindMapParentId, x: 0, y: 0, w: 176, h: 56, ...more });
+  const heads = mindMapBranchColors.map((_, index) => node(`head-${index}`, 'root'));
+  const map = [node('root', null), ...heads, node('leaf', 'middle'), node('middle', 'head-3')];
+  const styles = mindMapBranchStyles(map);
+  assert.deepEqual(new Set(heads.map(({ id }) => styles.get(id).stroke)), new Set(mindMapBranchColors));
+  assert.ok([...styles.values()].every(({ lineEndArrow }) => lineEndArrow === 'arrow'));
+  assert.equal(styles.get('leaf'), styles.get('head-3'));
+  assert.equal(styles.has('root'), false);
+  for (let count = 1; count < heads.length; count++) {
+    const fewer = mindMapBranchStyles([map[0], ...heads.slice(0, count)]);
+    for (const [id, { stroke }] of fewer) assert.equal(stroke, styles.get(id).stroke);
+  }
+  const chosen = { ...defaultMindMapBranchStyle, stroke: '#123456' };
+  assert.equal(mindMapBranchStyles([map[0], node('head-0', 'root', { mindMapBranchStyle: chosen })]).get('head-0'), chosen);
+  // Une boucle ou un parent absent ne bloque rien.
+  assert.equal(mindMapBranchStyles([node('a', 'b'), node('b', 'a'), node('c', 'gone')]).size, 3);
+});
 
 const root = { id: 'root', type: 'rect', mindMapParentId: null, x: -180, y: 0, w: 176, h: 56 };
 const child = { ...root, id: 'child', mindMapParentId: root.id, x: 70, fill: '#fff', stroke: '#123456' };
@@ -23,7 +42,8 @@ function command(scene, next, expected = scene.objects.find(object => object.id 
 
 test('derived branch style keeps the node appearance and clipboard relations independent', () => {
   const original = deriveMindMapBranches([root, child])[0];
-  assert.equal(original.stroke, defaultMindMapBranchStyle.stroke);
+  assert.ok(mindMapBranchColors.includes(original.stroke));
+  assert.deepEqual([original.lineEndArrow, original.lineAnchors], ['arrow', 'outline']);
   const styled = boardObjectInput({ ...child, mindMapBranchStyle: style });
   const branch = deriveMindMapBranches([root, styled])[0];
   assert.deepEqual(branch, { ...original, ...style });

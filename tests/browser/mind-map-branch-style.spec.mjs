@@ -60,16 +60,22 @@ test('a mind-map branch can be selected and styled without changing its nodes', 
     const readStyle = async () => (await read()).find(object => object.id === child.id).mindMapBranchStyle;
     await canvas.press('Delete');
     expect(await read()).toEqual([root, child]);
+    // Sans réglage, la branche porte déjà sa couleur et sa flèche ; le premier choix les garde.
+    let automatic;
     await owner.evaluate(() => window.holdBranchFrames());
     try {
       await choose('Style du trait', 'Tirets');
-      await expect.poll(readStyle).toMatchObject({ linePattern: 'dashed' });
+      await expect.poll(readStyle).toMatchObject({ linePattern: 'dashed', lineEndArrow: 'arrow' });
+      automatic = (await readStyle()).stroke;
+      expect(automatic).not.toBe('#334455');
       // A confirmed branch style must reach the controls before the next change,
       // even when a pending canvas paint is delayed.
       await shows('Style du trait', 'Tirets');
-      await choose('Arrivée du trait', 'Flèche');
-      await expect.poll(readStyle).toMatchObject({ linePattern: 'dashed', lineEndArrow: 'arrow' });
-      await shows('Arrivée du trait', 'Flèche');
+      for (const [name, value] of [['Sans flèche', 'none'], ['Flèche', 'arrow']]) {
+        await choose('Arrivée du trait', name);
+        await expect.poll(readStyle).toMatchObject({ linePattern: 'dashed', lineEndArrow: value });
+        await shows('Arrivée du trait', name);
+      }
     } finally { await owner.evaluate(() => window.releaseBranchFrames()); }
     await choose('Épaisseur du trait', '4 px');
     await expect.poll(readStyle).toMatchObject({ strokeWidth: 4 });
@@ -92,7 +98,7 @@ test('a mind-map branch can be selected and styled without changing its nodes', 
     expect(svg).toContain('#334455');
     await owner.bringToFront();
     await button(owner, 'Annuler (Ctrl+Z)').click();
-    await expect.poll(readStyle).toMatchObject({ stroke: '#438b87' });
+    await expect.poll(readStyle).toMatchObject({ stroke: automatic });
     await button(owner, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(readStyle).toMatchObject({ stroke: '#334455' });
     await button(toolbar, 'Réinitialiser la liaison').click();

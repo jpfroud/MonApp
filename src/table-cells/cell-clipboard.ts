@@ -1,0 +1,44 @@
+import type { BoardObject } from '../model';
+import { csvFileByteLimit, readDelimitedRows, tableCellLimit, type TableRows } from '../table.ts';
+import { pasteTableRange, pastedRanks, type TableContentChange } from '../table-structure.ts';
+import { layoutTable, type TableCell } from '../table-style.ts';
+import { selectedRanges, type TableCellSelection } from './table-cells-model.ts';
+
+const tooLarge = 'La plage à coller est trop grande ou mal formée.';
+
+/** Une plage de tableur donne ses lignes ; un simple texte, même sur plusieurs lignes, ne donne rien et reste entier. */
+export function pastedRows(text: string, html: string): { rows: TableRows } | { refused: string } | undefined {
+  if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(html))) return;
+  const block = text.length > csvFileByteLimit ? null : readDelimitedRows(text.replace(/^\uFEFF/u, ''), '\t');
+  if (block?.length === 1 && block[0].length === 1) return;
+  return block?.length && block.every(cells => cells.length === block[0].length) ? { rows: block } : { refused: tooLarge };
+}
+
+/** Écrit une plage à partir d’une cellule, sauf sur une colonne calculée. */
+export function pasteRows(table: BoardObject, { row, column }: TableCell, rows: TableRows, fields?: readonly { formula?: unknown }[] | null): TableContentChange | string {
+  if (row + rows.length > 1 && pastedRanks(table, row, column, rows).columns.some(rank => fields?.[rank]?.formula)) {
+    return 'La plage recouvre une colonne calculée. Collez-la dans des colonnes à saisir.';
+  }
+  return pasteTableRange(table, row, column, rows);
+}
+
+/** « Coller » au menu : une plage se répartit, un texte remplace celui de la cellule. */
+export function pasteInCell(table: BoardObject, cell: TableCell, text: string, html: string, fields?: readonly { formula?: unknown }[] | null): TableContentChange | string {
+  const found = pastedRows(text, html);
+  if (found) return 'refused' in found ? found.refused : pasteRows(table, cell, found.rows, fields);
+  const plain = text.replace(/\r\n?/gu, '\n');
+  if (plain.length > tableCellLimit) return `Une cellule contient ${tableCellLimit} caractères au plus.`;
+  return pasteRows(table, cell, [[plain]], fields);
+}
+
+const quoted = (text: string) => /[\t\n\r"]/u.test(text) ? `"${text.replace(/"/gu, '""')}"` : text;
+
+/** Texte des cellules choisies, prêt pour un tableur ou un autre tableau. Un rang masqué ne part pas sans se voir. */
+export function copiedCells(table: BoardObject, selection: Pick<TableCellSelection, 'anchor' | 'focus' | 'more'>): string {
+  const { rows, style, hidden } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
+  const [{ row, column, rows: height, columns: width }] = selectedRanges(style, selection);
+  const picked = rows.slice(row, row + height).filter((_, index) => !hidden.rows.has(row + index))
+    .map(cells => cells.slice(column, column + width).filter((_, index) => !hidden.columns.has(column + index)));
+  const single = style.merges.some(merge => merge.row === row && merge.column === column && merge.rows === height && merge.columns === width) || picked.length === 1 && picked[0].length === 1;
+  return single ? rows[row][column] : picked.map(cells => cells.map(quoted).join('\t')).join('\n');
+}

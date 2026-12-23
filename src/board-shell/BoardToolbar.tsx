@@ -3,6 +3,7 @@ import { useLayoutEffect, useState, type ComponentProps, type KeyboardEvent, typ
 import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
 import PlacementPreview from './PlacementPreview';
 import type { ToolDrag } from './quick-place';
+import ArmedPlacement from './ArmedPlacement';
 import './board-shell.css';
 
 export type BoardTool = {
@@ -20,6 +21,8 @@ export type BoardTool = {
   hold?: (trigger: HTMLButtonElement) => void;
   /** Glisser le bouton vers le tableau y pose le dernier objet choisi avec cet outil. */
   drag?: () => ToolDrag;
+  /** L’objet attend sous le pointeur que l’on clique le tableau ; à appeler quand il est posé ou abandonné. */
+  disarm?: () => void;
 };
 
 const toolName = ({ label, shortcut }: BoardTool) => shortcut ? `${label} (${shortcut})` : label;
@@ -84,6 +87,7 @@ export default function BoardToolbar({ navigation, tools, more, focused, horizon
   const dragOf = (id: string) => tools.find(tool => tool.id === id && !tool.disabled)?.drag?.();
   const place: PlaceChoice<string> = (id, position, commit) => position && dragOf(id)?.place(position, commit);
   const { preview, handlers, cancel } = usePlacementDrag(place, { allowed: id => Boolean(dragOf(id)) });
+  const armed = tools.find(tool => tool.disarm && tool.drag && !tool.disabled);
   const silhouette = preview && dragOf(preview.choice)?.silhouette(preview);
   useLayoutEffect(() => {
     const escape = (event: globalThis.KeyboardEvent) => {
@@ -119,6 +123,7 @@ export default function BoardToolbar({ navigation, tools, more, focused, horizon
         aria-expanded={more.expanded} data-open={more.expanded || undefined}
         onClick={event => more.toggle(event.currentTarget, event.detail === 0)}><Ellipsis size={20} aria-hidden="true"/></button>}
     </div>}
+    {armed && surface && !preview && <ArmedPlacement key={armed.id} toolId={armed.id} label={armed.label} drag={armed.drag!()} surface={surface} cancel={armed.disarm!}/>}
     {silhouette && <PlacementPreview surface={surface} box={preview} {...silhouette}/>}
   </div>;
 }

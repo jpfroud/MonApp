@@ -182,6 +182,20 @@ export async function chooseContextCommand(menu, name, folder) {
   await (await contextCommand(menu, name, folder)).click();
 }
 
+/** Commande du menu ouvert sur une cellule : directe, ou rangée dans « Ligne », « Colonne » ou « Tableau ». */
+export async function chooseCellCommand(page, name) {
+  const folder = /ligne/iu.test(name) ? 'Ligne' : /colonne/iu.test(name) ? 'Colonne' : 'Tableau';
+  const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+  await expect(menu).toBeVisible();
+  const direct = menu.getByRole('menuitem', { name, exact: true });
+  if (!await direct.count()) {
+    // Un pointeur resté sur une autre entrée ouvrirait son sous-menu à la place.
+    await page.mouse.move(0, 0);
+    await menu.getByRole('menuitem', { name: folder, exact: true }).press('ArrowRight');
+  }
+  await direct.click();
+}
+
 /** Commande du menu ⋮ du premier message de cette portée : une carte, un fil du volet ou un message. */
 export async function commentOption(scope, name) {
   const menu = scope.page().getByRole('menu', { name: 'Options du commentaire', exact: true });

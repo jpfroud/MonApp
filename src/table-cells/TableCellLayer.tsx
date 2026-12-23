@@ -1,13 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react';
 import { dynamicStyleOf } from '../dynamic-table/dynamic-table';
 import type { BoardObject } from '../model';
-import { csvFileByteLimit, parseTableText, readDelimitedRows, tableCellLimit, type TableRows } from '../table';
+import { parseTableText, tableCellLimit, type TableRows } from '../table';
 import { previewTable, settleTable } from '../table-size';
 import { duplicateTableLine, pastedRanks, pasteTableRange, removeTableLines, tableAxisFull } from '../table-structure';
 import { followCell, layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
 import { frozenPlace } from '../table-view';
 import { cellFontFamily } from '../table-cell-format';
-import { toggleCellMark } from './table-text-format';
+import { pastedRows, pasteRows } from './cell-clipboard';
+import CellTextBar, { type CellMark } from './CellTextBar';
+import { toggleCellCode, toggleCellMark, withCellFont } from './table-text-format';
 import { searchesFromBoardText } from '../typing/typed-keys';
 import { selectedRanges, type TableCellSelection, type TableCellsControl } from './table-cells-model';
 import './table-cells.css';
@@ -17,7 +19,7 @@ const range = ({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) => 
 });
 
 /** Saisie en place dans un tableau : la couche suit le tableau peint, en unités du canevas. */
-export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, preview, typing, keys, leave }: {
+export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, preview, typing, keys, menu, leave }: {
   layer: Ref<HTMLDivElement>;
   object: BoardObject;
   control: TableCellsControl;
@@ -33,6 +35,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   typing?: (cell: TableCell | null, text?: string) => void;
   /** Touche déjà prise par une colonne typée. */
   keys?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  /** Ouvre le menu de la cellule choisie, sous elle. */
+  menu?: (field: HTMLElement) => void;
   leave: () => void;
 }) {
   const { selection, change, write } = control;
@@ -54,6 +58,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     // Une ligne entière se choisit même quand sa première colonne est masquée.
     ?? (selection.axis && chosen ? table.cells.find(entry => rangesMeet(entry, chosen)) : undefined));
   const field = useRef<HTMLTextAreaElement>(null);
+  const textBar = useRef<HTMLDivElement>(null);
+  const caret = useRef(0);
   const painted = useRef<BoardObject | null>(null);
   const [, repaint] = useState(0);
   const ranges = selection ? selectedRanges(table.style, selection) : [];
@@ -139,7 +145,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   useLayoutEffect(() => () => { void save(); }, []);
   // La barre garde le curseur dans le champ : le texte part avant la commande qu’elle lance.
   useEffect(() => {
-    const press = (event: PointerEvent) => { if (event.target !== field.current) void save(); };
+    const press = (event: PointerEvent) => { if (event.target !== field.current && !textBar.current?.contains(event.target as Node)) void save(); };
     document.addEventListener('pointerdown', press, true);
     return () => document.removeEventListener('pointerdown', press, true);
   }, []);
@@ -194,27 +200,41 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   /** Une plage copiée d’un tableur se répartit à partir de la cellule ; un simple texte se colle dans la cellule. */
   function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
     if (!cell) return;
-    const text = event.clipboardData.getData('text/plain');
-    if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(event.clipboardData.getData('text/html')))) return;
-    const block = text.length > csvFileByteLimit ? null : readDelimitedRows(text.replace(/^\uFEFF/u, ''), '\t');
-    if (block?.length === 1 && block[0].length === 1) return;
+    const found = pastedRows(event.clipboardData.getData('text/plain'), event.clipboardData.getData('text/html'));
+    if (!found) return;
     event.preventDefault();
     const { row, column } = cell;
-    const usable = block?.length && block.every(cells => cells.length === block[0].length) ? block : undefined;
+    const usable = 'rows' in found ? found.rows : undefined;
     // Un refus prévisible laisse la saisie en cours dans sa cellule.
-    const planned = usable ? pasteTableRange(object, row, column, usable) : 'La plage à coller est trop grande ou mal formée.';
-    if (typeof planned === 'string') { void control.edit(object.id, () => planned); return; }
+    const planned = usable ? pasteTableRange(object, row, column, usable) : 'refused' in found && found.refused;
+    if (typeof planned === 'string' || !planned) { void control.edit(object.id, () => planned || 'Réessayez.'); return; }
     // Ce qui était déjà tapé s’enregistre d’abord : rien ne se perd si le collage est refusé.
     const ranks = pastedRanks(object, row, column, usable!);
-    editSame((current, _, fields) => {
-      if (row + usable!.length > 1 && ranks.columns.some(rank => fields?.[rank]?.formula)) {
-        return 'La plage recouvre une colonne calculée. Collez-la dans des colonnes à saisir.';
-      }
-      return pasteTableRange(current, row, column, usable!);
-    }, save());
+    editSame((current, _, fields) => pasteRows(current, { row, column }, usable!, fields), save());
     const pasted: TableCellSelection = { id: object.id, chosen: true, anchor: { row, column }, focus: { row, column } };
     awaited.current = { selection: pasted, arrived: rows => usable!.every((cells, down) => cells.every((text, right) => rows[ranks.rows[down]]?.[ranks.columns[right]] === text)) };
     change(pasted);
+  }
+
+  /** Ce qui est tapé s’enregistre d’abord, puis la mise en forme : un seul endroit pour la barre et les raccourcis. */
+  function format(mark: CellMark | 'underline') {
+    if (!selection) return;
+    if (mark === 'code') withCellFont({ family: 'mono' }, () => editSame(current => toggleCellCode(current, selection), save()));
+    else editSame(current => toggleCellMark(current, selection, mark), save());
+  }
+
+  /** Une adresse écrite dans une cellule est un lien : elle s’ajoute au curseur, détachée des mots voisins. */
+  function addLink(href: string) {
+    if (!cell) return;
+    const { row, column } = cell, at = caret.current;
+    editSame((_, rows, fields) => {
+      if (row && fields?.[column]?.formula) return 'Cette colonne est calculée. Ajoutez le lien dans une colonne à saisir.';
+      const text = rows[row][column], before = text.slice(0, at), after = text.slice(at);
+      const next = `${before}${before && !/\s$/u.test(before) ? ' ' : ''}${href}${after && !/^\s/u.test(after) ? ' ' : ''}${after}`;
+      return next.length > tableCellLimit ? 'Cette cellule est trop longue pour y ajouter un lien.'
+        : { rows: rows.map((cells, index) => index === row ? cells.map((value, rank) => rank === column ? next : value) : cells) };
+    }, save());
+    change({ id: object.id, anchor: cell, focus: cell });
   }
 
   function press(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -223,6 +243,17 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     // Safari finit une composition par une touche 229, sans la signaler.
     if (event.nativeEvent.isComposing || event.keyCode === 229 || !selection || !chosen || !cell || keys?.(event)) return;
     const { key, shiftKey } = event;
+    if (key === 'F10' && event.altKey && textBar.current) {
+      event.preventDefault();
+      textBar.current.querySelector('button')?.focus({ preventScroll: true });
+      return;
+    }
+    // En cours de saisie, le menu du navigateur garde la correction et le collage du texte.
+    if (menu && resting && (key === 'ContextMenu' || key === 'F10' && shiftKey)) {
+      event.preventDefault();
+      menu(event.currentTarget);
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'd') {
       event.preventDefault();
       if (event.repeat) return;
@@ -243,7 +274,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     const mark = (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey ? ({ b: 'bold', i: 'italic', u: 'underline' } as const)[key.toLowerCase()] : undefined;
     if (mark) {
       event.preventDefault();
-      if (!event.repeat) editSame(current => toggleCellMark(current, selection, mark), save());
+      if (!event.repeat) format(mark);
       return;
     }
     if (selection.chosen && !several && (key === 'Enter' || key === 'F2') && !event.ctrlKey && !event.metaKey) {
@@ -337,6 +368,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       onBlur={() => { if (draft.current?.refused === undefined || draft.current.text !== draft.current.refused) void save(); }}
       onKeyDown={press}
       onPaste={paste}
+      onSelect={event => { caret.current = event.currentTarget.selectionEnd; }}
+      onContextMenu={event => { if (menu && resting) event.preventDefault(); }}
       onKeyUp={event => event.stopPropagation()}
       onPointerDown={event => {
         event.stopPropagation();
@@ -349,5 +382,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
         textDecoration: [cell.look.underline && 'underline', cell.look.strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined }}/>
     {ranges.map(({ row, column, rows, columns }) => <div key={`${row}:${column}`} className="table-cells__outline" aria-hidden="true" data-several={several || undefined} {...frozenPlace({ row, column, rows, columns }, table.frozen)}
       style={{ ...({ '--left': `${table.xs[column]}px`, '--top': `${table.ys[row]}px` } as CSSProperties), left: table.xs[column], top: table.ys[row], width: table.xs[column + columns] - table.xs[column], height: table.ys[row + rows] - table.ys[row] }}/>)}
+    {table.style.dynamic && !resting && !selection.axis && <CellTextBar key={address} ref={textBar} table={object} selection={selection} below={cell.row === 0}
+      left={table.xs[cell.column]} top={table.ys[cell.row === 0 ? cell.row + cell.rows : cell.row]} mark={format} link={addLink} back={() => field.current?.focus({ preventScroll: true })}/>}
   </div>;
 }

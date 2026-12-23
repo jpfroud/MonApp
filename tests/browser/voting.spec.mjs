@@ -194,11 +194,16 @@ for (const size of Object.keys(sizes)) {
       await expect(closing).toContainText('2 votants jusqu’ici');
       await expect(closing).toContainText(warning);
       await button(closing, 'Annuler').click();
-      for (const view of [owner, member, visitor]) await expect(bar(view)).toContainText(warning);
+      // La consigne s’efface chez qui a voté ; l’avertissement reste aux moments où l’on décide.
+      await expect(bar(owner)).toContainText('un objet pour voter');
+      for (const view of [member, visitor]) await expect(bar(view)).not.toContainText('un objet pour voter');
+      for (const view of [owner, member, visitor]) await expect(bar(view)).not.toContainText(warning);
       await press(owner, home);
       for (const view of [owner, member, visitor]) {
         await expect(bar(view)).toContainText('3 votants');
-        await expect(bar(view)).not.toContainText(warning);
+        await expect(bar(view)).not.toContainText('un objet pour voter');
+        // Une seule rangée : les commandes sont en face du texte.
+        if (size === '1440') expect((await bar(view).boundingBox()).height).toBeLessThan(64);
       }
       await button(bar(owner), 'Terminer').click();
       await expect(closing).toContainText('3 votants jusqu’ici');
