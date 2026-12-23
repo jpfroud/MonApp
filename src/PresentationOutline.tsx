@@ -197,7 +197,7 @@ export default function PresentationOutline({ panel, currentId, areaObjects, row
   const [titleTarget, setTitleTarget] = useState<(OutlineInstructionTarget & { trigger: HTMLButtonElement })>();
   const [titleStatus, setTitleStatus] = useState('');
   const listButton = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState<{ key: string; trigger: HTMLButtonElement }>();
+  const [menu, setMenu] = useState<{ key: string; trigger: HTMLButtonElement; scrolled: number | undefined }>();
   useLayoutEffect(() => {
     if (!menu || (!loading && !error && !busy && menu.trigger.isConnected && rows.some(row => row.key === menu.key))) return;
     if (document.activeElement === document.body) {
@@ -355,7 +355,10 @@ export default function PresentationOutline({ panel, currentId, areaObjects, row
           onClick={() => setTiles(true)}><LayoutGrid size={16} aria-hidden="true"/></button>
       </div>
       <ol ref={order.list} className={tiles ? 'presentation-sequence-list presentation-outline-tiles' : 'presentation-sequence-list'} role="list"
-        aria-label="Repères du plan de présentation" aria-busy={busy} onScroll={() => { if (menu) closeMenu(true); }}>
+        aria-label="Repères du plan de présentation" aria-busy={busy} onScroll={event => {
+          // Le navigateur annonce un défilement après coup : celui d’avant l’ouverture du menu ne le ferme pas.
+          if (menu && event.currentTarget.scrollTop !== menu.scrolled) closeMenu(true);
+        }}>
         {rows.map(({ id, generation, note, instructionPreview: written, title, level, rank, number, siblings, key, expandable, expanded }, index) => {
           const covered = covers?.hidden.has(id);
           const instructionPreview = concealed(id) ? undefined : written;
@@ -461,7 +464,7 @@ export default function PresentationOutline({ panel, currentId, areaObjects, row
                 }} onClick={event => {
                   if (busy) return;
                   if (activeMenu) closeMenu(true);
-                  else setMenu({ key, trigger: event.currentTarget });
+                  else setMenu({ key, trigger: event.currentTarget, scrolled: order.list.current?.scrollTop });
                 }}>
                 <OutlineIcon name="more"/>
               </button>}
