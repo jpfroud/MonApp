@@ -169,6 +169,14 @@ test('browsing the rights with the keyboard opens nothing, and a removed link le
   });
 });
 
+/** Un lien créé avec une autre clé : le serveur ne sait plus en recalculer l’adresse. */
+const forgetAddresses = page => page.route(url => url.pathname.endsWith('/visitor-link'), async route => {
+  if (route.request().method() !== 'GET') return route.fallback();
+  const response = await route.fetch();
+  const { token, ...body } = await response.json();
+  return route.fulfill({ response, json: body });
+});
+
 test('anyone with the link gets nothing by default, then the chosen right until the link is replaced or closed', async ({ browser }) => {
   await secureApp(browser, 2, async ([owner, guest], origin) => {
     await registerByApi(owner, 'Kim Propriété');
@@ -200,14 +208,18 @@ test('anyone with the link gets nothing by default, then the chosen right until 
     await opens(first);
     await expect(guest.getByText('Lecture seule', { exact: true })).toBeVisible();
 
-    // L’adresse se retrouve en rouvrant la fenêtre ; après un rechargement, elle n’est plus connue de personne.
+    // L’adresse se retrouve en rouvrant la fenêtre, et après un rechargement.
     await button(dialog, 'Fermer').click();
     await owner.locator('#share-board').click();
     await expect(address('Lien de lecture seule')).toHaveValue(first);
     dialog = await openSharing(owner, boardId);
+    await expect(address('Lien de lecture seule')).toHaveValue(first);
+    expect(await copied()).toBe(first);
+    await forgetAddresses(owner);
+    dialog = await openSharing(owner, boardId);
     await expect(access()).toHaveValue('read');
     await expect(address('Lien de lecture seule')).toHaveCount(0);
-    // Copier demande alors lequel donner, et ne donne jamais l’autre en silence.
+    // Sans adresse connue, copier demande alors lequel donner, et ne donne jamais l’autre en silence.
     const lost = dialog.getByRole('group', { name: 'Quel lien copier ?', exact: true });
     await owner.evaluate(() => { window.copiedLink = undefined; });
     await button(dialog, 'Copier le lien').click();
@@ -333,6 +345,11 @@ test('one link for everyone: someone who has access enters with their account, a
     await expect(button(dialog, 'Lien copié')).toBeVisible();
     expect(await whole()).toBe(true);
     const link = await owner.evaluate(() => window.copiedLink);
+    // Après un rechargement, le même lien se copie encore, sans question.
+    await openSharing(owner, boardId);
+    await button(dialog, 'Copier le lien').click();
+    await expect(button(dialog, 'Lien copié')).toBeVisible();
+    expect(await owner.evaluate(() => window.copiedLink)).toBe(link);
 
     await member.goto(link);
     await expect(member.locator('#connection-status')).toContainText('En direct');
@@ -362,6 +379,7 @@ test('a visitor link no longer known here is replaced from the copy button, pass
     const boardId = await createBoardByApi(owner, 'Atelier repris');
     const { user } = await (await owner.request.get('/api/auth/me')).json();
     await recordCopies(owner);
+    await forgetAddresses(owner);
     let dialog = await openSharing(owner, boardId);
     const created = await owner.request.post(`/api/boards/${boardId}/visitor-link`, { headers: { 'X-MonApp-Account': user.id, Origin: new URL(owner.url()).origin },
       data: { durationHours: 24, role: 'read', passphrase: 'Une première phrase' } });

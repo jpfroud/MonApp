@@ -20,8 +20,9 @@ test('during a private round, no new picture, drawing or file reaches the others
   const removed = image({ imageAlt: 'Affiche', x: 200 });
   const pen = { id: randomUUID(), type: 'pen', x: 0, y: 200, w: 100, h: 50, color: '#33404b', points: [{ x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 20 }] };
   const plain = { id: randomUUID(), type: 'rect', x: 300, y: 0, w: 80, h: 80 };
+  const table = { id: randomUUID(), type: 'table', x: 800, y: 0, w: 300, h: 150, text: 'monapp-table/1\n[["Tâche","Qui"]]' };
   const frame = { id: randomUUID(), type: 'frame', x: 500, y: 0, w: 200, h: 200, text: 'Zone' };
-  const { board } = (await send(owner, '/api/boards/import', 'POST', { name: 'Atelier', objects: [shared, removed, pen, plain, frame] })).data;
+  const { board } = (await send(owner, '/api/boards/import', 'POST', { name: 'Atelier', objects: [shared, removed, pen, plain, frame, table] })).data;
   const path = `/api/boards/${board.id}`;
   for (const [user, role] of [[author, 'editor'], [viewer, 'viewer']]) assert.equal((await send(owner, `${path}/share`, 'POST', { email: user.email, role })).status, 200);
   const listen = async user => {
@@ -46,6 +47,7 @@ test('during a private round, no new picture, drawing or file reaches the others
   // Hors manche, tout passe : les refus qui suivent viennent bien du mode privé.
   assert.equal((await write({ kind: 'delete', objectId: removed.id })).type, 'op');
   assert.equal((await write({ kind: 'delete', objectId: plain.id })).type, 'op');
+  assert.equal((await write({ kind: 'delete', objectId: table.id })).type, 'op');
   assert.equal((await write({ kind: 'update', objectId: shared.id, patch: { url: other } })).type, 'op');
   assert.equal((await write({ kind: 'update', objectId: shared.id, patch: { url: picture } })).type, 'op');
   assert.equal((await upload()).status, 201);
@@ -66,6 +68,9 @@ test('during a private round, no new picture, drawing or file reaches the others
   for (const type of ['frame', 'rect', 'table']) await refused({ kind: 'create', object: { id: randomUUID(), type, x: 0, y: 0, w: 80, h: 80, url: picture } }, `image cachée dans ${type}`);
   await refused({ kind: 'create', object: { ...plain, url: picture } }, 'image cachée sous une forme retirée');
   await refused({ kind: 'update', objectId: frame.id, patch: { url: picture } }, 'image cachée dans une zone');
+  await refused({ kind: 'create', object: { ...table, id: randomUUID(), text: 'monapp-table/1\n[["Budget caché"]]' } }, 'tableau rempli');
+  await refused({ kind: 'create', object: { ...table, id: randomUUID(), text: '' } }, 'tableau vide');
+  await refused({ kind: 'create', object: { ...table, id: randomUUID() } }, 'copie d’un tableau commun');
   await refused({ kind: 'update', objectId: shared.id, patch: { url: other } }, 'image remplacée');
   await refused({ kind: 'update', objectId: shared.id, patch: { imageAlt: secret }, expectedImageAlt: 'Logo commun' }, 'texte alternatif');
   await refused({ kind: 'update', objectId: pen.id, patch: { points: [{ x: 0, y: 50 }, { x: 50, y: 0 }, { x: 100, y: 50 }] } }, 'dessin refait');
@@ -82,6 +87,7 @@ test('during a private round, no new picture, drawing or file reaches the others
   // Changer d’échelle et rétablir une image déjà vue restent permis.
   assert.equal((await write({ kind: 'update', objectId: pen.id, patch: { w: 200, h: 100, points: pen.points.map(({ x, y }) => ({ x: x * 2, y: y * 2 })) } })).type, 'op');
   assert.equal((await write({ kind: 'create', object: removed })).type, 'op');
+  assert.equal((await write({ kind: 'create', object: table })).type, 'op');
   // Une taille déclarée énorme ou nulle n’excuse pas un dessin refait.
   for (const size of [1e6, 0.001]) {
     assert.equal((await write({ kind: 'update', objectId: pen.id, patch: { w: size, h: size } })).type, 'op');
