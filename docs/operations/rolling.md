@@ -100,7 +100,7 @@ Un tableau compte jusqu’à 100 lignes, 26 colonnes et 64 000 caractères, cont
 
 Après un retour à cette image : le service démarre, le tableau s’ouvre et rien n’est effacé. Le grand tableau y montre son contenu brut dans une seule cellule. On peut le déplacer, le dupliquer avec le tableau entier et enregistrer une version. Écrire dedans, le mettre en couleur ou le copier est refusé. **Le supprimer ne s’y annule pas**, et la corbeille de cette image le refuse : le reprendre depuis « Versions », qui ouvre une copie, ou depuis la corbeille d’une version récente dans les 30 minutes. Un visiteur qui y colore une cellule en retire les couleurs et les tailles, pas le texte. Au retour de la version récente, tout se relit.
 
-Pendant la bascule, une page ouverte avant la mise à jour montre le même texte brut et ne peut ni l’écrire ni le mettre en couleur : elle demande de recharger. Essai : `MONAPP_LARGE_TABLE_PREVIOUS=<dépôt extrait> node --test tests/product/large-tables.test.mjs`.
+Pendant la bascule, une page ouverte avant la mise à jour montre le même texte brut et ne peut ni l’écrire ni le mettre en couleur : elle demande de recharger. Essai : `node --test tests/product/large-tables.test.mjs`, qui relance les deux préversions publiées depuis l’historique Git.
 
 ### Étapes masquées du plan de présentation
 

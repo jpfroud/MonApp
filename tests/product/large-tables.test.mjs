@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
 import { boardPreviewObjects } from '../../server/board-preview.mjs';
 import { isLargeTableText, ordinaryTable, parseTableText, serializeTableText, tableColumnLimit, tableRowLimit } from '../../server/table-text.mjs';
 import { validateTableFieldCells } from '../../server/table-field-data.mjs';
 import { setTableCapacity } from '../../src/table-capacity.ts';
 import { insertTableLine, tableAxisFull } from '../../src/table-structure.ts';
 import { cellKey, emptyTableStyle, readTableStyle, writeTableStyle } from '../../src/table-style.ts';
+import { missingRelease, publishedReleases, startRelease } from './previous-release.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const grid = (rows, columns, text = '') => Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, column) => text || `${row}.${column}`));
@@ -111,10 +110,7 @@ test('le serveur écrit un grand tableau, refuse un grand texte ailleurs et une 
   page.close(); earlier.close();
 });
 
-// Code d’une version précédente : MONAPP_LARGE_TABLE_PREVIOUS désigne le dossier de son dépôt extrait.
-const previous = process.env.MONAPP_LARGE_TABLE_PREVIOUS;
-
-test('un grand tableau traverse un retour à la version précédente sans être abîmé', { skip: !previous && 'MONAPP_LARGE_TABLE_PREVIOUS absent', timeout: 60_000 }, async t => {
+for (const release of publishedReleases) test(`un grand tableau traverse un retour à ${release} sans être abîmé`, { skip: missingRelease(release), timeout: 60_000 }, async t => {
   const { state, call, live, board, objects } = await session(t);
   const points = writeTableStyle({ ...emptyTableStyle, fills: new Map([[cellKey(99, 25), '#ff0000']]), sizes: { columns: [], rows: Array.from({ length: 100 }, () => 30) },
     dynamic: { name: 'Grand', columns: [] } });
@@ -123,10 +119,7 @@ test('un grand tableau traverse un retour à la version précédente sans être 
   assert.equal((await call(`/api/boards/${id}/versions`, 'POST', { name: 'Avant' })).status, 201);
   await state.app.close();
 
-  const { createMonAppServer } = await import(pathToFileURL(join(previous, 'server/index.mjs')));
-  const app = createMonAppServer({ dbPath: state.database.path, authRateLimit: false });
-  await new Promise(resolve => app.server.listen(0, '127.0.0.1', resolve));
-  state.app = { url: `http://127.0.0.1:${app.server.address().port}`, close: app.close };
+  state.app = await startRelease(release, state.database.path);
   const same = async () => {
     const kept = new Map((await objects(id)).map(object => [object.id, object]));
     for (const { id, text, points } of tables) assert.deepEqual([kept.get(id)?.text, kept.get(id)?.points], [text, points]);
