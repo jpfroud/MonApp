@@ -213,7 +213,9 @@ test.describe('compact touch controls', () => {
       await button(page, label).tap();
       const controls = page.getByRole('menu', { name: label, exact: true });
       await expect(controls).toBeVisible();
+      // La grille des types défile : chaque commande doit pouvoir venir entière dans la vue.
       await expect.poll(() => controls.evaluate(panel => Array.from(panel.querySelectorAll('button')).every(control => {
+        control.scrollIntoView({ block: 'nearest' });
         const { left, right, top, bottom } = control.getBoundingClientRect();
         return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
       }))).toBe(true);

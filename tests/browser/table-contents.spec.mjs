@@ -85,7 +85,8 @@ test('200 post-it suivent un grand tableau en un seul envoi', async ({ page }) =
     requestAnimationFrame(tick);
     return seen;
   });
-  await drag(page, board, { x: 1000, y: 500 }, { x: 1100, y: 540 });
+  // Au milieu d’une cellule : un trait de colonne se tirerait à la place du tableau.
+  await drag(page, board, { x: 1050, y: 540 }, { x: 1150, y: 580 });
   await expect.poll(async () => (await places(board)).N199).toEqual([810, 350]);
   await expect.poll(() => sent.map(({ type, operations }) => [type, operations?.length])).toEqual([['op-batch-area', 201]]);
   test.info().annotations.push({ type: 'image la plus lente (ms)', description: String(await slowest.evaluate(({ worst }) => Math.round(worst))) });

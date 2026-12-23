@@ -1,4 +1,4 @@
-import { parseTableText, serializeTableText, tableColumnLimit } from './table-text.mjs';
+import { parseTableText, serializeTableText, isLargeTableText, ordinaryTable } from './table-text.mjs';
 import { normalizeTableRowLayout, sameTableRowLayout } from './table-row-layout.mjs';
 import { applyTableFormulas, normalizeTableFormulas } from './table-formula.mjs';
 
@@ -15,8 +15,8 @@ function hasFields(value, names) {
 
 export function normalizeTableFieldLayout(value) {
   if (value === null) return null;
-  if (!Array.isArray(value) || value.length === 0 || value.length > tableColumnLimit) {
-    throw new Error(`Définissez entre 1 et ${tableColumnLimit} colonnes.`);
+  if (!Array.isArray(value) || value.length === 0 || value.length > ordinaryTable.columns) {
+    throw new Error(`Définissez entre 1 et ${ordinaryTable.columns} colonnes.`);
   }
   const identifiers = new Set();
   const fields = Array.from(value, field => {
@@ -149,6 +149,8 @@ export function isCalendarDate(value) {
 export function validateTableFieldCells(text, fields) {
   if (fields === null) return;
   if (typeof text !== 'string') throw new Error('Enregistrez les cellules au format de grille Canevif avant de choisir leurs types.');
+  // Une version plus ancienne relit ces colonnes à l’ouverture du tableau : une grille qu’elle ne sait pas lire l’en empêcherait.
+  if (isLargeTableText(text)) throw new Error(`Les colonnes typées de la fenêtre de données s’arrêtent à ${ordinaryTable.rows} lignes, ${ordinaryTable.columns} colonnes et 8 192 caractères.`);
   const rows = parseTableText(text);
   if (serializeTableText(rows) !== text) throw new Error('Enregistrez les cellules au format de grille Canevif avant de choisir leurs types.');
   if (rows[0].length !== fields.length) throw new Error('Le nombre de types doit correspondre au nombre de colonnes de la grille.');

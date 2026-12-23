@@ -428,10 +428,18 @@ test('workshop paste keeps the keyboard copy through a dialog and places a singl
     await editor.keyboard.press('Escape');
     await expect(shortcutsPanel(editor)).toHaveCount(0);
     await canvas.press('Control+v');
-    const first = await expectPaste(2, -190, -130);
+    // Sans viser, les copies se posent à côté des originaux, dans la vue ; « Rétablir » les remet à la même place.
+    const isCopy = item => item.id !== shape.id && item.id !== note.id;
+    await expect.poll(async () => (await scene()).objects.filter(isCopy).length).toBe(2);
+    const { objects: laid } = await scene();
+    const place = laid.find(item => isCopy(item) && item.type === 'rect');
+    for (const copy of laid.filter(isCopy)) for (const original of before.objects) {
+      expect(copy.x >= original.x + original.w || original.x >= copy.x + copy.w || copy.y >= original.y + original.h || original.y >= copy.y + copy.h).toBe(true);
+    }
+    const first = await expectPaste(2, place.x, place.y);
     await undo();
     await button(editor, 'Rétablir (Ctrl+Maj+Z)').click();
-    expect(await expectPaste(2, -190, -130)).not.toBe(first);
+    expect(await expectPaste(2, place.x, place.y)).not.toBe(first);
     await undo();
 
     await prepareMenuClipboard();

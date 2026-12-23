@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStore, inspectWorkspaceAdministrationMigration, installFacilitatorV3Migration, installVisitorHistoryV13Migration,
   installVisitorOptionsMigration, installWorkspaceAdministrationMigration } from '../../server/store.mjs';
 import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract, workspaceAdministrationObjects } from '../../server/workspace-administration-schema.mjs';
+import { spaceOpeningsObjects } from '../../server/space-openings-schema.mjs';
 import { backupMonApp } from '../../scripts/backup.mjs';
 import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
 import { account, request, temporaryDatabase } from './support.mjs';
@@ -70,7 +71,7 @@ test('a classic start never installs the contract, and refuses one that is parti
   assert.deepEqual(await migrateWorkspaceAdministration(f.path, f.path + '.encore', consent), { migrated: false });
   assert.equal(inspectWorkspaceAdministrationObjects(f.db), workspaceAdministrationContract);
   const after = schemaOf(f.db);
-  assert.deepEqual(after.filter(({ name }) => ![...workspaceAdministrationObjects, 'organization_visitor_options'].includes(name)), before, 'aucun objet existant ne change');
+  assert.deepEqual(after.filter(({ name }) => ![...workspaceAdministrationObjects, 'organization_visitor_options', ...spaceOpeningsObjects].includes(name)), before, 'aucun objet existant ne change');
   f.close(f.open());
   assert.deepEqual(schemaOf(f.db), after);
   f.db.exec('DROP TRIGGER organization_suspension_bars_membership');

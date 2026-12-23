@@ -41,6 +41,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Plusieurs espaces de travail', lines: [
           'Le nom de l’espace, à gauche, ouvre un menu pour en changer. « Voir mes espaces » les liste tous, avec votre rôle, et de quoi les ouvrir, les gérer ou les quitter.',
+          'Si des espaces sont ouverts aux autres comptes, « Espaces à rejoindre » les montre au même endroit : entrez, ou demandez à entrer. Pour ouvrir le vôtre, allez dans « Administration », « Membres », « Rejoindre l’espace ».',
         ] },
         { title: 'Archiver ou quitter', lines: [
           'Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.',
@@ -67,7 +68,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Sur un objet', lines: [
           'Un objet sélectionné montre une barre au-dessus de lui : couleur, texte, verrou et ce qui lui est propre.',
-          'Un clic droit donne le reste : copier, organiser, télécharger, supprimer. Dans le vide, il ajoute un post-it, un titre ou une zone.',
+          'Un clic droit donne le reste : copier, organiser, télécharger, supprimer. Dans le vide, il ajoute du contenu, importe un fichier, annule le dernier geste ou verrouille des objets.',
         ] },
         { title: 'Une commande introuvable', lines: [
           '`Mod` + `/` ouvre « Actions » : tapez ce que vous voulez faire, par exemple ajouter 10 post-it, ranger en ligne ou minuteur 5 minutes, puis `Entrée`. De 1 à 100 objets à la fois.',
@@ -78,7 +79,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '« Guide de démarrage », dans « Aide », les montre un par un sur votre tableau, si vous pouvez le modifier.',
         ] },
         { title: 'Plus de place', lines: [
-          '« Mode concentration » ne laisse que les outils. `Échap` ramène le reste.',
+          '« Mode concentration », ou `Maj` + `F`, ne laisse que les outils les plus courants ; les autres passent dans « Plus d’outils ». `Échap` ramène le reste.',
         ] },
       ],
       see: ['vue', 'clavier', 'telephone'],
@@ -162,7 +163,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'La modifier', lines: [
           'Tirez un coin pour changer sa taille. Pour tourner une forme, une image, un croquis ou un groupe à la souris, placez le pointeur juste au-dehors d’un coin : il devient une flèche courbe. Maj arrête l’objet tous les 15 degrés.',
           'Sélectionnez-la et tapez pour écrire dedans.',
-          '« Changer de type » la remplace par une autre forme, ou par un post-it, sans perdre le texte. Un post-it qui devient une forme perd ses étiquettes, que l’annulation rend, et ses réactions, après confirmation.',
+          '« Changer de type » la remplace par une autre forme, un paragraphe ou un post-it, sans perdre le texte ; plusieurs objets choisis changent ensemble. Un post-it qui devient une forme perd ses étiquettes, que l’annulation rend, et ses réactions, après confirmation.',
         ] },
       ],
       see: ['fleches', 'carte-mentale'],
@@ -175,6 +176,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Sélectionnez un objet, puis tirez un des quatre points qui l’entourent jusqu’à un autre objet.',
           'Lâché dans le vide, le trait propose de créer l’objet qui manque.',
           'Maintenez `C` et glissez d’un objet à l’autre pour en relier plusieurs à la suite.',
+          'Sur un tableau, lâchez le trait dans une cellule : il la suit quand les lignes et les colonnes changent. Sur un point du bord, il tient le tableau entier.',
           'Une zone, un objet verrouillé ou une idée de carte mentale n’ont pas ces points. Ailleurs, vérifiez « Points de connexion », en bas de « Formes et connecteurs ».',
         ] },
         { title: 'Tracer librement', lines: [
@@ -283,7 +285,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'En créer un', lines: [
           'Dans « Tableaux et zones », cliquez « Tableau » ou glissez-le à l’endroit voulu.',
           'Copiez des cellules dans un tableur et collez-les ici : « Coller en tableau », dans « Options de collage », garde leur disposition.',
-          '« Classeur Excel » et « Fichier CSV », dans « Importer », en font un à partir d’un fichier : 24 lignes et 10 colonnes au plus.',
+          '« Classeur Excel » et « Fichier CSV », dans « Importer », en font un à partir d’un fichier : 100 lignes et 26 colonnes au plus.',
         ] },
         { title: 'Le remplir', lines: [
           'La première cellule attend déjà votre texte. `Tab` et les flèches passent à une autre.',

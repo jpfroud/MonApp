@@ -6,7 +6,7 @@ import { accountColorPaletteSchema, installAccountColorPaletteTable } from './ac
 import { createAccountColorPalette } from './account-color-palette.mjs';
 import { setImmediate as yieldImportTurn } from 'node:timers/promises';
 import { atomicLifecycleMessageLimit, boardObjectInput, connectionStyleBatch, coordinate, detachVideoAttachment, hasCardDates, hasCardFields, identifier, invalid, isFormattingUpdate, mindMapStyleBatch, operationInput, requireRecord, RequestError, signature, stickyFormattingBatch, stickyStyleBatch, stickyResizeBatchRevision, stripCardAssignee, validatePrototypeBranchMode, validatePrototypeControl,
-  validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLineStyleTarget } from './validation.mjs';
+  validateCardDateRange, validateChartText, validateDocumentText, validateGroupedFormattingTarget, validateLargeText, validateLineStyleTarget } from './validation.mjs';
 import { createVisitorLinks, visitorSchema } from './visitor-links.mjs';
 import { prepareCompetingWrites, visitorHistoryV13Table, visitorHistoryV13Trigger, visitorNoteHistoryV13Schema } from './visitor-note-history.mjs';
 import { stickyReactionCounterObjects, stickyReactionCounterSchema, stickyReactionCounterSchemaIncrement,
@@ -87,7 +87,7 @@ import { createObjectActivityReader } from './object-activity.mjs';
 import { checkLayerStepOrder, layerStepChanged } from './layer-step.mjs';
 import { outlinedObjectQuery, pasteChangePrivateWorkshop, pasteFormChanged, requirePastedType } from './paste-change.mjs';
 import { strokeCutChanged } from './stroke-cut.mjs';
-import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
+import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isPlainShape, isReshapableBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
 import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
@@ -137,8 +137,8 @@ import { createDocumentSuggestions, documentSuggestionsSchema } from './document
 import { decodeBoardDocument } from './board-document.mjs';
 import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
 import { createFrameHierarchy, frameHierarchyRejection, frameHierarchySchema, frameRootFrames, isFrameHierarchyRejection, validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
-import { tableWriteOf } from './area-batch.mjs';
-import { followsTable } from './table-followers.mjs';
+import { relinksOf, tableWriteOf } from './area-batch.mjs';
+import { followsTable, relinksTo } from './table-followers.mjs';
 import { createLibrarySearch, librarySearchSchema } from './library-search.mjs';
 import { normalizeMindMapArchive, validateMindMapCreation } from './mind-map.mjs';
 import { changesMindMapLink, requireMindMapLink, settleMindMapLink } from './mind-map-link.mjs';
@@ -201,6 +201,8 @@ import { createVersionManagement } from './version-management.mjs';
 import { createWorkshop, workshopSchema } from './workshop.mjs';
 import { createOrganizationVisitorOptions } from './organization-visitor-options.mjs';
 import { inspectVisitorOptionsObjects, visitorOptionsContract, visitorOptionsSchema, visitorOptionsSchemaIncrement } from './organization-visitor-options-schema.mjs';
+import { createJoinRegister, createSpaceOpenings } from './space-openings.mjs';
+import { inspectSpaceOpeningsObjects, spaceOpeningsContract, spaceOpeningsSchema, spaceOpeningsSchemaIncrement } from './space-openings-schema.mjs';
 import { createVisitorLinkKey } from './visitor-link-key.mjs';
 import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract, workspaceAdministrationSchema,
   workspaceAdministrationSchemaIncrement } from './workspace-administration-schema.mjs';
@@ -593,8 +595,10 @@ function installSchema(db, transaction, audienceQuizRankingEnabled) {
 }
 
 const rollingSchemaIncrements = { hasPalette: 1, hasV3: 2, hasV13: 2, hasReactionCounters: stickyReactionCounterSchemaIncrement, hasReactionCompensation: stickyReactionCompensationSchemaIncrement,
-  hasAdministration: workspaceAdministrationSchemaIncrement, hasVisitorOptions: visitorOptionsSchemaIncrement };
+  hasAdministration: workspaceAdministrationSchemaIncrement, hasVisitorOptions: visitorOptionsSchemaIncrement, hasSpaceOpenings: spaceOpeningsSchemaIncrement };
 const rollingSchemaFeatures = Object.keys(rollingSchemaIncrements);
+/** Installés dans cet ordre par une seule commande : un processus peut n’en voir que le résultat. */
+const administrationFeatures = ['hasAdministration', 'hasVisitorOptions', 'hasSpaceOpenings'];
 
 function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
   const reference = new DatabaseSync(':memory:');
@@ -603,14 +607,16 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
     if (includeOrganizationSso) reference.exec(organizationSsoPolicySchema);
     const variants = [];
     function record(features) {
-      variants.push({ ...features, hasAdministration: false, hasVisitorOptions: false, definition: schemaDefinition(reference) });
+      variants.push({ ...features, hasAdministration: false, hasVisitorOptions: false, hasSpaceOpenings: false, definition: schemaDefinition(reference) });
       if (!features.hasPalette) return;
       reference.exec('SAVEPOINT administration_reference');
       try {
         reference.exec(workspaceAdministrationSchema);
-        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: false, definition: schemaDefinition(reference) });
+        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: false, hasSpaceOpenings: false, definition: schemaDefinition(reference) });
         reference.exec(visitorOptionsSchema);
-        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: true, definition: schemaDefinition(reference) });
+        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: true, hasSpaceOpenings: false, definition: schemaDefinition(reference) });
+        reference.exec(spaceOpeningsSchema);
+        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: true, hasSpaceOpenings: true, definition: schemaDefinition(reference) });
       } finally {
         reference.exec('ROLLBACK TO administration_reference; RELEASE administration_reference');
       }
@@ -722,6 +728,14 @@ export function inspectVisitorOptionsMigration(db, { requireWal = true } = {}) {
   if (!current.hasAdministration) throw rollingSchemaError();
   requireFacilitatorSchemaContract(db, current);
   return { hasVisitorOptions: current.hasVisitorOptions, visitorOptionsDefinition: schemaWithFeature(variants, current, 'hasVisitorOptions') };
+}
+
+/** Les espaces à rejoindre suivent les réglages des visiteurs, par la même commande. */
+export function inspectSpaceOpeningsMigration(db, { requireWal = true } = {}) {
+  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
+  if (!current.hasVisitorOptions) throw rollingSchemaError();
+  requireFacilitatorSchemaContract(db, current);
+  return { hasSpaceOpenings: current.hasSpaceOpenings, spaceOpeningsDefinition: schemaWithFeature(variants, current, 'hasSpaceOpenings') };
 }
 
 function requireReactionCompensation(db) {
@@ -838,6 +852,20 @@ export function installVisitorOptionsMigration(db) {
   });
 }
 
+export function installSpaceOpeningsMigration(db) {
+  return runTransaction(db, () => {
+    const { hasSpaceOpenings, spaceOpeningsDefinition } = inspectSpaceOpeningsMigration(db);
+    requireMigrationIntegrity(db);
+    if (hasSpaceOpenings) return false;
+    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
+    db.exec(spaceOpeningsSchema);
+    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + spaceOpeningsSchemaIncrement
+      || schemaDefinition(db) !== spaceOpeningsDefinition) throw rollingSchemaError();
+    requireMigrationIntegrity(db);
+    return true;
+  });
+}
+
 export function installAccountColorPaletteMigration(db) {
   return runTransaction(db, () => {
     const { hasPalette, paletteSchema } = inspectAccountColorPaletteMigration(db);
@@ -891,6 +919,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   // Le contrat facultatif de l’administration avancée est installé : ses tables peuvent être lues.
   let administrationInstalled = false;
   let visitorOptionsInstalled = false;
+  let spaceOpeningsInstalled = false;
 
   try {
     if (rolling) db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}; PRAGMA foreign_keys = ON;
@@ -917,6 +946,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         function recognize(variant, generation) {
           administrationInstalled = variant.hasAdministration;
           visitorOptionsInstalled = variant.hasVisitorOptions;
+          spaceOpeningsInstalled = variant.hasSpaceOpenings;
           if (variant.hasV3 || variant.hasV13 || variant.hasReactionCounters) requireFacilitatorSchemaContract(db, variant);
           if (variant.hasV3) facilitatorV3Generation = generation;
           if (variant.hasV13) visitorV13Generation = generation;
@@ -938,9 +968,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           // require the palette first and cannot be removed or combined in one generation jump.
           const candidates = variants.filter(variant => {
             const changed = rollingSchemaFeatures.filter(feature => accepted[feature] !== variant[feature]);
-            // Une seule commande installe l’administration puis les réglages des visiteurs : un processus peut ne voir que le résultat.
-            const paired = changed.length === 2 && changed.includes('hasAdministration') && changed.includes('hasVisitorOptions');
-            return (changed.length === 1 || paired) && changed.every(feature => variant[feature])
+            return (changed.length === 1 || changed.every(feature => administrationFeatures.includes(feature))) && changed.every(feature => variant[feature])
               && current === expected + changed.reduce((total, feature) => total + rollingSchemaIncrements[feature], 0);
           });
           const definition = candidates.length && schemaDefinition(db);
@@ -964,6 +992,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const visitorOptions = inspectVisitorOptionsObjects(db);
       if (visitorOptions === 'invalid' || visitorOptions === visitorOptionsContract && !administrationInstalled) throw rollingSchemaError();
       visitorOptionsInstalled = visitorOptions === visitorOptionsContract;
+      const spaceOpenings = inspectSpaceOpeningsObjects(db);
+      if (spaceOpenings === 'invalid' || spaceOpenings === spaceOpeningsContract && !visitorOptionsInstalled) throw rollingSchemaError();
+      spaceOpeningsInstalled = spaceOpenings === spaceOpeningsContract;
       if (facilitatorV3 || visitorV13 || reactionCounters || reactionCompensation) {
         // Do not repair a migrated database or silently replace its guards with older definitions.
         const variants = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
@@ -972,7 +1003,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (db.prepare('PRAGMA user_version').get().user_version !== 0 || !variant
           || variant.hasV3 !== facilitatorV3 || variant.hasV13 !== visitorV13 || variant.hasReactionCounters !== reactionCounters
           || variant.hasReactionCompensation !== reactionCompensation || variant.hasAdministration !== administrationInstalled
-          || variant.hasVisitorOptions !== visitorOptionsInstalled) throw rollingSchemaError();
+          || variant.hasVisitorOptions !== visitorOptionsInstalled || variant.hasSpaceOpenings !== spaceOpeningsInstalled) throw rollingSchemaError();
         const generation = db.prepare('PRAGMA schema_version').get().schema_version;
         if (facilitatorV3) facilitatorV3Generation = generation;
         if (visitorV13) visitorV13Generation = generation;
@@ -1188,6 +1219,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       WHERE board_id = ? AND json_extract(payload, '$.objectId') = ? AND revision > ?
         AND (json_type(payload, '$.patch.locked') IS NOT NULL OR json_type(payload, '$.patch.type') IS NOT NULL) LIMIT 1`,
     operationAtRevision: 'SELECT payload, user_id, created_at FROM board_operations WHERE board_id = ? AND revision = ?',
+    boardOwner: 'SELECT owner_id FROM boards WHERE id = ?',
     authorName: 'SELECT name FROM users WHERE id = ?',
     insertObject: 'INSERT INTO board_objects (board_id, id, payload, created_revision) VALUES (?, ?, ?, ?)',
     restoreObject: 'UPDATE board_objects SET payload = ?, created_revision = ?, deleted = 0 WHERE board_id = ? AND id = ?',
@@ -1430,6 +1462,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return board;
   }
 
+  /** Le rôle et l’avis qui l’annonçait partent ensemble. */
+  function forgetFacilitator(boardId, userId) {
+    facilitation.forget(boardId, userId);
+    notifications.discardNotice(boardId, 'facilitator', userId);
+  }
+
   function projectMember(boardId, userId, role) {
     if (!role) {
       const notificationsChanged = notifications.discardRecipient(boardId, userId);
@@ -1444,7 +1482,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     else {
       statement.deleteDraftScope.run(boardId, userId);
       privateWorkshop.discardMember(boardId, userId);
-      facilitation.forget(boardId, userId);
+      forgetFacilitator(boardId, userId);
     }
     accessRequests.discardFulfilled(boardId, userId, role);
     return { notificationsChanged: false };
@@ -1470,10 +1508,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
+  /** Une seule fois par personne et par tableau, pour le propriétaire. Une personne ajoutée par lui, ou par un salon, n’en crée pas. */
+  function noticeArrival(boardId, kind, userId) {
+    const { owner_id: ownerId } = access(boardId, userId);
+    if (ownerId !== userId && access(boardId, ownerId)) notifications.deliverNotice({ boardId, kind, authorId: userId, recipientId: ownerId, time: now() });
+  }
+
   function updateMembership(boardId, userId, role, { auditActorId, preserveStronger } = {}) {
     const change = organizations.setDirectGrant(boardId, userId, role, { preserveStronger });
     // Un groupe peut maintenir le droit de modifier : le rôle, lui, part avec l’accès donné en propre.
-    if (change.previousDirectRole !== change.directRole && change.directRole !== 'editor') facilitation.forget(boardId, userId);
+    if (change.previousDirectRole !== change.directRole && change.directRole !== 'editor') forgetFacilitator(boardId, userId);
     if (auditActorId && change.previousDirectRole !== change.directRole) {
       recordBoardEvent(boardId, 'board.member.role_changed', auditActorId, {
         subjectId: userId, previousRole: change.previousDirectRole, role: change.directRole,
@@ -2172,13 +2216,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (tagPatch && object.type !== 'sticky' && !restoresTags) throw invalid('Les étiquettes sont réservées aux notes autocollantes.');
         const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
         if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
-        const lineStylePatch = validateLineStyleTarget(object.type, operation.patch);
+        const lineStylePatch = validateLineStyleTarget(objectTypeConversion && isConversionShapeType(operation.patch.type) ? operation.patch.type : object.type, operation.patch);
         if (requireUnlocked && !visitorEdit && visitorStyleField === null && !stickyFill && !stickyTextSize && !stickyTypography && !appearance && !connectionStyleGuard && !stickyStyleGuard) validateGroupedFormattingTarget(object, operation.patch);
         const comparesText = operation.expectedText !== undefined;
         const textPatch = Object.hasOwn(operation.patch, 'text');
         if (!richTextEdit && textPatch && operation.patch.text !== object.text
           && boardRichText.read(boardId, object.id, current.created_revision)) throw richTextEditRequired();
         const editsPrototypeControl = object.prototypeControl !== undefined && (textPatch || Object.hasOwn(operation.patch, 'shape'));
+        if (textPatch) validateLargeText(object.type, operation.patch.text);
         const documentTextPatch = object.type === 'document' && textPatch;
         const chartTextPatch = object.type === 'chart' && textPatch;
         const tableTextPatch = object.type === 'table' && textPatch;
@@ -3291,7 +3336,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const cardAssignees = createCardAssignees(db);
   const deletedObjects = createDeletedObjectRecovery(db, transaction, deletedObjectOptions);
   const notifications = createNotifications(db, {
-    canEdit, transaction, ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined,
+    canEdit, transaction, ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, choices: () => spaceOpeningsInstalled,
   });
   const commentFollows = createCommentFollows(db, { requireBoard: requireBoardWithSso, transaction });
   objectThreads = createObjectThreads(db, {
@@ -3812,13 +3857,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const spaceGroupGrants = createSpaceGroupGrants(db, { roleLevels });
   const organizations = createOrganizations(db, {
     transaction, roleLevels, projectMember, projectGroupRevocations,
-    audit: organizationAudit, boardGroupGrants, spaceGroupGrants, administrators, suspended,
+    audit: organizationAudit, boardGroupGrants, spaceGroupGrants, administrators, suspended, joinRegister: createJoinRegister(db, () => spaceOpeningsInstalled),
     ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso, now: archiveNow,
   });
   const generalAccess = createGeneralAccess(db, {
     accountsEnabled: generalAccessAccounts, transaction, requireBoard: requireBoardWithSso, access, requireOrganizationSso, accountActive,
     boardScope: boardId => organizations.boardScope(boardId), canJoinBoard: (boardId, userId) => organizations.canJoinFreely(boardId, userId),
     updateMembership, roleLevels, recordEvent: recordBoardEvent, missingBoard,
+    entered: (boardId, userId) => noticeArrival(boardId, 'board-entered', userId),
   });
   const spaceMoveReceipts = createBoardSpaceMoveReceipts(db);
   const noteClusterReceipts = createNoteClusterReceipts(db);
@@ -3857,11 +3903,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   const connectorStepReceipts = createConnectorStepReceipts(db);
-  const externalObjectLinks = db.prepare(`WITH targets AS (SELECT value FROM json_each(@targets))
+  /** `lines` : les liaisons comptent aussi ; un objet relié qui change de type les garde. */
+  const objectLinks = lines => db.prepare(`WITH targets AS (SELECT value FROM json_each(@targets))
     SELECT 1 FROM board_objects WHERE board_id = @boardId AND deleted = 0
       AND id NOT IN (SELECT value FROM json_each(@excluded)) AND (
-      json_extract(payload, '$.fromId') IN (SELECT value FROM targets) OR
-      json_extract(payload, '$.toId') IN (SELECT value FROM targets) OR
+      ${lines ? `json_extract(payload, '$.fromId') IN (SELECT value FROM targets) OR
+      json_extract(payload, '$.toId') IN (SELECT value FROM targets) OR` : ''}
       json_extract(payload, '$.mindMapParentId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeTargetId') IN (SELECT value FROM targets) OR
       json_extract(payload, '$.prototypeBranch.checkboxId') IN (SELECT value FROM targets) OR
@@ -3873,6 +3920,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         json_extract(payload, '$.cardMirrorOf') IN (SELECT value FROM targets)
       ))
     ) LIMIT 1`);
+  const externalObjectLinks = objectLinks(true);
+  const conversionLinks = objectLinks(false);
   const externalGroupMember = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND id NOT IN (SELECT value FROM json_each(?))
     AND json_extract(payload, '$.groupId') IN (SELECT value FROM json_each(?)) LIMIT 1`);
@@ -4264,6 +4313,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const organizationColorPalette = createOrganizationColorPalette(db, {
     transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, requireBoard: requireBoardWithSso, canEdit, recordEvent: organizationAudit.record,
   });
+  const spaceOpenings = createSpaceOpenings(db, {
+    transaction, installed: () => spaceOpeningsInstalled, organizations, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
+    organizationVisible: (organizationId, principal) => organizationSsoDecision(organizationId, principal.accountId, principal)?.allowed !== false,
+  });
   const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const expirePersonalInvites = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
   const organizationSuspensions = createOrganizationSuspensions(db, {
@@ -4293,6 +4346,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       statement.demoteOwner.run(boardId, fromId);
       projectMember(boardId, fromId, null);
       projectMember(boardId, toId, 'owner');
+      notifications.discardNotice(boardId, 'facilitator', toId);
       facilitation.transfer(boardId, [fromId, toId], () => {
         statement.changeOwner.run(toId, boardId);
         statement.recordOwnershipTransfer.run(boardId, fromId, toId, time);
@@ -4414,95 +4468,109 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function convertBoardObject(boardId, userId, objectId, input, principal) {
     return transaction(() => {
       requireCurrentSession(userId, principal.sessionHash, Date.now());
-      const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases } = input;
-      const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
-      if (privateWorkshop.isActive(boardId)) {
-        throw new RequestError(409, 'object_conversion_private_workshop', 'Terminez l’atelier privé avant de convertir l’objet.');
-      }
-      if (objectId !== currentObject.id) throw invalid('La cible de la conversion est invalide.');
-      const requestDigest = createHash('sha256').update(signature(input)).digest('hex');
-      const recorded = statement.operationById.get(boardId, userId, requestId, draftScope, requestId);
-      if (recorded) {
-        const proof = recorded.payload && JSON.parse(recorded.payload).objectTypeConversion;
-        if (proof?.requestDigest !== requestDigest) throw conversionChanged();
-        return { receipt: { requestId, objectId, revision: recorded.revision, type: target } };
-      }
-
-      const row = statement.objectById.get(boardId, objectId);
-      if (!row || row.deleted || row.created_revision > observedRevision || observedRevision > board.revision
-        || board.revision - observedRevision > 2048) throw conversionChanged();
-      const original = JSON.parse(row.payload);
-      facilitatorLocks.requireMutable(boardId, objectId);
-      if (original.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez l’objet avant de le convertir.');
-      if (!isConvertibleBoardObject(original) || inGrid(boardId, original)
-        || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
-        || boardSyncedCopies.isActiveOrigin(boardId, objectId, row.created_revision)) {
-        throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe, un post-it ou une forme simple autonome.');
-      }
-      const format = boardRichText.read(boardId, objectId, row.created_revision);
-      if (signature(original) !== signature(currentObject) || !seesFormat(format, currentFormat)
-        || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw conversionChanged();
-      if (original.type === 'sticky') requirePortableNoteForConversion(boardId, userId, original, row.created_revision, releases);
-
-      const shapeConversion = isConversionShapeType(original.type) || isConversionShapeType(target);
-      if (shapeConversion) {
-        if (isConversionShapeType(target) && !isShapeConversionSource(original)) {
-          throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe ou un post-it sans rotation pour le convertir.');
-        }
-        if (!previousId && workshopTools.isHidden(boardId, userId, 'shapes')) throw workshopToolRestriction();
-        const ids = JSON.stringify([objectId]);
-        if (externalObjectLinks.get({ targets: ids, boardId, excluded: ids, structures: 0 })) {
-          throw new RequestError(409, 'object_conversion_shape_dependencies', 'Détachez les connecteurs ou interactions de cet objet avant de le convertir.');
-        }
-      }
-
-      const scopeHash = createHash('sha256').update(draftScope).digest('hex');
-      const stateDigest = object => createHash('sha256').update(signature([object, format])).digest('hex');
-      let shapeTargetConversion = isConversionShapeType(target);
-      let shapeParagraphConversion = isConversionShapeType(original.type) && target === 'text';
-      let style;
-      if (previousId) {
-        const previous = statement.operationById.get(boardId, userId, previousId, draftScope, previousId);
-        const preceding = previous?.payload && JSON.parse(previous.payload);
-        const proof = preceding?.objectTypeConversion;
-        const priorType = proof?.sourceType ?? (preceding?.patch?.type === 'sticky' ? 'text' : 'sticky');
-        shapeParagraphConversion = proof?.shapeParagraphDigest !== undefined;
-        if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || proof.generation !== row.created_revision
-          || preceding.patch.type !== original.type || (proof.shapeParagraphDigest ?? proof.afterDigest) !== stateDigest(original)
-          || (shapeParagraphConversion && original.type === 'text' && visibleTextBackground(boardId, objectId, row.created_revision))
-          || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
-        style = proof.inverseStyle;
-        shapeTargetConversion = proof.shapeTargetConversion === true;
-      } else if (shapeTargetConversion) style = formatAsShape(original, target);
-      else if (shapeParagraphConversion) style = shapeParagraphStyle(original);
-      else if (original.type === 'sticky') style = noteParagraphStyle(original);
-      else if (shapeConversion) style = shapeNoteStyle(original);
-      else style = paragraphNoteStyle(original);
-      const patch = { type: target, ...style };
-      const next = { ...original, ...patch };
-      const inverseStyle = {};
-      for (const field of Object.keys(style)) {
-        inverseStyle[field] = original[field] ?? (field === 'tags' ? [] : null);
-        if (next[field] === null || (target !== 'sticky' && field === 'tags')) delete next[field];
-      }
-      const approved = boardObjectInput(next);
-      if (voting.leaves(boardId, original, approved)) {
-        throw new RequestError(409, 'object_conversion_voting_open', 'Cet objet fait partie du vote en cours. Terminez le vote avant de changer son type.');
-      }
-      const op = { id: requestId, kind: 'update', objectId, patch };
-      // Older binaries check afterDigest. They must reject inverses with the new style reset rules.
-      const digestField = shapeParagraphConversion ? 'shapeParagraphDigest' : 'afterDigest';
-      const payload = signature({ ...op, objectTypeConversion: { requestDigest, scopeHash, sourceType: original.type, inverseStyle,
-        generation: row.created_revision, [digestField]: stateDigest(approved), ...(previousId && { previousId }),
-        ...(shapeTargetConversion && { shapeTargetConversion: true }) } });
-      const time = revisionTime();
-      const revision = board.revision + 1;
-      boardRichText.withPermit(boardId, objectId, () =>
-        writeOperation(boardId, userId, op, payload, revision, time, { requireUnlocked: true, objectTypeConversion: true, verifiedRepeat: Boolean(previousId) }));
-      statement.updateRevision.run(revision, time, boardId);
-      return { receipt: { requestId, objectId, revision, type: target }, commit: { op, revision, userId },
-        shapeConversion, shapeTargetConversion, shapeParagraphConversion };
+      return convertObject(boardId, userId, objectId, input, principal);
     });
+  }
+
+  function convertBoardObjects(boardId, userId, inputs, principal) {
+    return transaction(() => {
+      requireCurrentSession(userId, principal.sessionHash, Date.now());
+      return inputs.map(input => convertObject(boardId, userId, input.currentObject.id, input, principal));
+    });
+  }
+
+  function convertObject(boardId, userId, objectId, input, principal) {
+    const { requestId, draftScope, observedRevision, currentObject, currentFormat, target, previousId, releases, look } = input;
+    const board = requireWriteBoardWithSso(boardId, userId, draftScope, principal);
+    if (privateWorkshop.isActive(boardId)) {
+      throw new RequestError(409, 'object_conversion_private_workshop', 'Terminez l’atelier privé avant de convertir l’objet.');
+    }
+    if (objectId !== currentObject.id) throw invalid('La cible de la conversion est invalide.');
+    const requestDigest = createHash('sha256').update(signature(input)).digest('hex');
+    const recorded = statement.operationById.get(boardId, userId, requestId, draftScope, requestId);
+    if (recorded) {
+      const proof = recorded.payload && JSON.parse(recorded.payload).objectTypeConversion;
+      if (proof?.requestDigest !== requestDigest) throw conversionChanged();
+      return { receipt: { requestId, objectId, revision: recorded.revision, type: target } };
+    }
+
+    const row = statement.objectById.get(boardId, objectId);
+    if (!row || row.deleted || row.created_revision > observedRevision || observedRevision > board.revision
+      || board.revision - observedRevision > 2048) throw conversionChanged();
+    const original = JSON.parse(row.payload);
+    facilitatorLocks.requireMutable(boardId, objectId);
+    if (original.locked) throw new RequestError(409, 'object_locked', 'Déverrouillez l’objet avant de le convertir.');
+    const looks = look !== undefined;
+    const reshaping = looks && target === original.type;
+    if (!(reshaping ? isReshapableBoardObject(original) : isConvertibleBoardObject(original, looks) && !inGrid(boardId, original))
+      || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
+      || boardSyncedCopies.isActiveOrigin(boardId, objectId, row.created_revision)) {
+      throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe, un post-it ou une forme simple autonome.');
+    }
+    const format = boardRichText.read(boardId, objectId, row.created_revision);
+    if (signature(original) !== signature(currentObject) || !seesFormat(format, currentFormat)
+      || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw conversionChanged();
+    if (original.type === 'sticky') requirePortableNoteForConversion(boardId, userId, original, row.created_revision, releases);
+
+    const shapeConversion = isConversionShapeType(original.type) || isConversionShapeType(target);
+    if (shapeConversion) {
+      if (!reshaping && isConversionShapeType(target) && !isShapeConversionSource(original)) {
+        throw new RequestError(409, 'object_conversion_unavailable', 'Sélectionnez un paragraphe ou un post-it sans rotation pour le convertir.');
+      }
+      if (!previousId && workshopTools.isHidden(boardId, userId, 'shapes')) throw workshopToolRestriction();
+      const ids = JSON.stringify([objectId]);
+      if (!reshaping && (looks ? conversionLinks : externalObjectLinks).get({ targets: ids, boardId, excluded: ids, structures: 0 })) {
+        throw new RequestError(409, 'object_conversion_shape_dependencies', 'Détachez les connecteurs ou interactions de cet objet avant de le convertir.');
+      }
+    }
+
+    const scopeHash = createHash('sha256').update(draftScope).digest('hex');
+    const stateDigest = object => createHash('sha256').update(signature([object, format])).digest('hex');
+    let shapeTargetConversion = isConversionShapeType(target);
+    let shapeParagraphConversion = isConversionShapeType(original.type) && target === 'text';
+    let style;
+    if (previousId) {
+      const previous = statement.operationById.get(boardId, userId, previousId, draftScope, previousId);
+      const preceding = previous?.payload && JSON.parse(previous.payload);
+      const proof = preceding?.objectTypeConversion;
+      const priorType = proof?.sourceType ?? (preceding?.patch?.type === 'sticky' ? 'text' : 'sticky');
+      shapeParagraphConversion = proof?.shapeParagraphDigest !== undefined || proof?.shapeParagraph === true;
+      if (!proof || target !== priorType || preceding.objectId !== objectId || proof.scopeHash !== scopeHash || proof.generation !== row.created_revision
+        || preceding.patch.type !== original.type || (proof.lookDigest ?? proof.shapeParagraphDigest ?? proof.afterDigest) !== stateDigest(original)
+        || (shapeParagraphConversion && original.type === 'text' && visibleTextBackground(boardId, objectId, row.created_revision))
+        || statement.conversionContinued.get(boardId, userId, previousId)) throw conversionChanged();
+      style = proof.inverseStyle;
+      shapeTargetConversion = proof.shapeTargetConversion === true;
+    } else if (shapeTargetConversion) style = formatAsShape(original, target, look);
+    else if (shapeParagraphConversion) style = shapeParagraphStyle(original);
+    else if (original.type === 'sticky') style = noteParagraphStyle(original);
+    else if (shapeConversion) style = shapeNoteStyle(original);
+    else style = paragraphNoteStyle(original);
+    const patch = { type: target, ...style };
+    const next = { ...original, ...patch };
+    const inverseStyle = {};
+    for (const field of Object.keys(style)) {
+      inverseStyle[field] = original[field] ?? (field === 'tags' ? [] : null);
+      if (next[field] === null || (target !== 'sticky' && field === 'tags')) delete next[field];
+    }
+    const approved = boardObjectInput(next);
+    if (voting.leaves(boardId, original, approved)) {
+      throw new RequestError(409, 'object_conversion_voting_open', 'Cet objet fait partie du vote en cours. Terminez le vote avant de changer son type.');
+    }
+    const op = { id: requestId, kind: 'update', objectId, patch };
+    // Older binaries check afterDigest. They must reject inverses with the new style reset rules.
+    const drawn = reshaping || [original, approved].some(object => isConversionShapeType(object.type) && !isPlainShape(object));
+    const digestField = drawn ? 'lookDigest' : shapeParagraphConversion ? 'shapeParagraphDigest' : 'afterDigest';
+    const payload = signature({ ...op, objectTypeConversion: { requestDigest, scopeHash, sourceType: original.type, inverseStyle,
+      generation: row.created_revision, [digestField]: stateDigest(approved), ...(drawn && shapeParagraphConversion && { shapeParagraph: true }), ...(previousId && { previousId }),
+      ...(shapeTargetConversion && { shapeTargetConversion: true }) } });
+    const time = revisionTime();
+    const revision = board.revision + 1;
+    boardRichText.withPermit(boardId, objectId, () =>
+      writeOperation(boardId, userId, op, payload, revision, time, { requireUnlocked: true, objectTypeConversion: true, verifiedRepeat: Boolean(previousId) }));
+    statement.updateRevision.run(revision, time, boardId);
+    return { receipt: { requestId, objectId, revision, type: target }, commit: { op, revision, userId },
+      shapeConversion, shapeTargetConversion, shapeParagraphConversion };
   }
 
   const workshopCopyConflict = () => new RequestError(409, 'workshop_shape_copy_changed', 'La sélection a changé ou la duplication a déjà été reprise.');
@@ -6205,6 +6273,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (!row || row.deleted) throw missingObject();
       if (JSON.parse(row.payload).type !== 'table') throw invalid('Une action de zone modifie seulement la position, la taille et le rattachement.');
     }
+    for (const { objectId, patch } of relinksOf(operations)) {
+      const row = statement.objectById.get(boardId, objectId);
+      if (!row || row.deleted) throw missingObject();
+      if (!relinksTo(JSON.parse(row.payload), patch, table?.objectId)) throw invalid('Une liaison ne change de cellule qu’avec le tableau où elle est attachée.');
+    }
     let areas = 0, present = 0;
     for (const { kind, objectId } of operations) {
       if (kind !== 'delete') continue;
@@ -6707,7 +6780,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso, recordBoardEvent }),
     scenePlacements,
     boardTemplates,
-    organizationVisitorOptions,
+    organizationVisitorOptions, spaceOpenings,
     administrationInstalled: () => administrationInstalled, organizationAdministrators, organizationSuspensions,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
@@ -6768,6 +6841,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     getImageCropAction,
     changeImageCropAction,
     convertBoardObject,
+    convertBoardObjects,
     boardReadGrants, boardNoteGrants,
     timelineMilestones,
     frameStages,
@@ -7100,10 +7174,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       now: versionOptions.now, limits: versionOptions.limits,
     }),
     userByEmail: (email) => statement.userByEmail.get(email),
+    /** Pour prévenir sa page : n’accorde rien. */
+    boardOwner: boardId => statement.boardOwner.get(boardId)?.owner_id,
     setNotificationPreferences(userId, sessionHash, cardAssignments) {
       return transaction(() => {
         requireCurrentSession(userId, sessionHash, Date.now());
         return notifications.setPreferences(userId, cardAssignments);
+      });
+    },
+    setNotificationChoice(userId, sessionHash, choice) {
+      return transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        return notifications.setChoice(userId, choice);
       });
     },
     createUser(name, email, passwordHash) {
@@ -8165,7 +8247,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw new RequestError(409, 'facilitator_editor_required', 'Donnez d’abord le droit de modification à cette personne.');
         }
         const changed = target.role === 'editor' && facilitation.designate(boardId, targetId, target.draft_scope, facilitator);
-        if (changed) recordBoardEvent(boardId, facilitator ? 'board.facilitator.added' : 'board.facilitator.removed', actorId, { subjectId: targetId });
+        if (changed) {
+          recordBoardEvent(boardId, facilitator ? 'board.facilitator.added' : 'board.facilitator.removed', actorId, { subjectId: targetId });
+          notifications.discardNotice(boardId, 'facilitator', targetId);
+          if (facilitator) notifications.deliverNotice({ boardId, kind: 'facilitator', authorId: actorId, recipientId: targetId, time: now() });
+        }
         return { members: members(boardId, actorId, board.role), changed };
       });
     },
@@ -8207,6 +8293,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         statement.demoteOwner.run(boardId, actorId);
         updateMembership(boardId, actorId, 'editor');
         projectMember(boardId, targetId, 'owner');
+        for (const kind of ['board-entered', 'invitation-used']) notifications.discardNotice(boardId, kind, actorId);
+        notifications.discardNotice(boardId, 'facilitator', targetId);
         facilitation.transfer(boardId, [actorId, targetId], () => {
           statement.updateOwner.run(targetId, time, boardId);
           statement.recordOwnershipTransfer.run(boardId, actorId, targetId, time);
@@ -8328,6 +8416,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           updateMembership(invite.board_id, userId, invite.role);
         }
         useInvite.run(tokenHash);
+        if (!member) noticeArrival(invite.board_id, 'invitation-used', userId);
         const updated = access(invite.board_id, userId);
         recordBoardEvent(invite.board_id, 'board.invite.redeemed', userId, {
           subjectId: userId, previousRole: member?.role, role: updated.role,
@@ -9078,13 +9167,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           objectId = parent.object_id;
         } else requireCommentPlace(boardId, objectId);
-        const recipients = notifications.recipientsFor(board, userId, { mentions, mentionBoard });
+        // Une mention refusée laisse sa place à l’avis de réponse, s’il est accepté.
+        const recipients = notifications.withoutRefused(notifications.recipientsFor(board, userId, { mentions, mentionBoard }));
         if (parent) commentFollows.notifyReply(boardId, parent, userId, recipients);
         else commentFollows.notifyRoot(boardId, userId, recipients);
         id ??= randomUUID();
         statement.insertComment.run(id, boardId, objectId, parentId, userId, text, now());
         librarySearch.setComment(boardId, id, text);
-        notifications.deliver(boardId, id, recipients);
+        notifications.deliver(boardId, id, notifications.withoutRefused(recipients));
         return { comment: commentSummary(statement.commentById.get(id, boardId)), notificationRecipients: [...recipients.keys()] };
       });
     },

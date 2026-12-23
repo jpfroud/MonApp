@@ -1,4 +1,4 @@
-import { keepDynamicTable, keepTableView } from './table-view-keep.mjs';
+import { keepDynamicTable, keepTableView, refuseLargeTable } from './table-view-keep.mjs';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createBoardCalls } from './board-calls.mjs';
@@ -218,7 +218,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.boardSettings && { boardSettings: store.boardSettings.read(client.boardId) }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, planners: true, tableViews: true, dynamicTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, turnBatches: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, connectorCells: true, planners: true, tableViews: true, dynamicTables: true, largeTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, turnBatches: true,
       stickyTagBatches: true,
       commentPlaces: true,
       stickyAppearanceBatches: true,
@@ -270,6 +270,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.objectShapeConversionTargets && { objectShapeConversionTargets: true }),
       ...(client.objectShapeParagraphs && { objectShapeParagraphs: true }),
       ...(client.noteConversionReleases && { noteConversionReleases: true }),
+      ...(client.objectConversionLooks && { objectConversionLooks: true }),
       ...(client.gridAreaCopy && { gridAreaCopyBatches: true }),
       ...(client.gridAreaCut && { gridAreaCutBatches: true }),
       ...(client.workshopTools && { workshopTools: workshopToolsProjection(store.workshopTools.read(client.boardId), client.workshopShapeTools, client.participantTools) }),
@@ -1888,6 +1889,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   /** Une page plus ancienne ne connaît pas les lignes figées ou masquées d’un tableau : ce qu’elle récrit les garde. */
   const knownView = (client, operation) => {
     const read = id => store.liveObject(client.boardId, id);
+    if (!client.largeTables) refuseLargeTable(operation, read);
     const viewed = client.tableViews ? operation : keepTableView(operation, read);
     return client.dynamicTables ? viewed : keepDynamicTable(viewed, read);
   };
@@ -1935,6 +1937,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const { user } = session;
       const tableViews = url.searchParams.getAll('tableViews');
       const dynamicTables = url.searchParams.getAll('dynamicTables');
+      const largeTables = url.searchParams.getAll('largeTables');
       const canvasBounds = url.searchParams.getAll('canvasBounds');
       const canvasCenter = url.searchParams.getAll('canvasCenter');
       const boardSettings = url.searchParams.getAll('boardSettings');
@@ -1994,6 +1997,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const objectShapeConversionTargets = url.searchParams.getAll('objectShapeConversionTargets');
       const objectShapeParagraphs = url.searchParams.getAll('objectShapeParagraphs');
       const noteConversionReleases = url.searchParams.getAll('noteConversionReleases');
+      const objectConversionLooks = url.searchParams.getAll('objectConversionLooks');
       const presentationOutline = url.searchParams.getAll('presentationOutline');
       const presentationOutlineOrder = url.searchParams.getAll('presentationOutlineOrder');
       const outlineCovers = url.searchParams.getAll('outlineCovers');
@@ -2066,6 +2070,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         stickyStyleBatches: accounts.length === 1 && stickyStyleBatches.length === 1 && stickyStyleBatches[0] === '1',
         tableViews: tableViews.length === 1 && tableViews[0] === '1',
         dynamicTables: dynamicTables.length === 1 && dynamicTables[0] === '1',
+        largeTables: largeTables.length === 1 && largeTables[0] === '1',
         layerStepBatches: accounts.length === 1 && layerStepBatches.length === 1 && layerStepBatches[0] === '1',
         reactionBursts: reactionBursts.length === 1 && reactionBursts[0] === '1',
         followControls: accounts.length === 1 && followControls.length === 1 && followControls[0] === '1',
@@ -2103,6 +2108,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         objectShapeParagraphs: canConvertShapes && canConvertToShapes && lists && links
           && objectShapeParagraphs.length === 1 && objectShapeParagraphs[0] === '1',
         noteConversionReleases: noteConversionReleases.length === 1 && noteConversionReleases[0] === '1',
+        objectConversionLooks: canConvertShapes && canConvertToShapes && lists && links && objectConversionLooks.length === 1 && objectConversionLooks[0] === '1',
         stickyReactions: accounts.length === 1 && stickyReactions.length === 1 && stickyReactions[0] === '1',
         stickyReactionNames: accounts.length === 1 && stickyReactionNames.length === 1 && stickyReactionNames[0] === '1',
         stickyReactionCountsPrincipal: accounts.length === 1 && stickyReactionCounts.length === 1 && stickyReactionCounts[0] === '1'
@@ -2290,6 +2296,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         return broadcastOperationBatch(room, [commit], (target, message) => broadcastNoteStyleReset(target, message, 'objectConversionTagReset'));
       }
       commitOperation(room, commit);
+    },
+    /** Des objets convertis ensemble : une page qui sait les montrer reçoit tout d’un bloc, les autres relisent le tableau. */
+    publishObjectConversions(boardId, results) {
+      if (results.length) broadcastOperationBatch(rooms.get(boardId), results.map(({ commit }) => commit),
+        (target, message) => broadcastNoteStyleReset(target, message, 'objectConversionLooks'));
     },
     publishWorkshopShapeBatch(boardId, operations, formats) {
       broadcastRichBatch(rooms.get(boardId), operations, formats);

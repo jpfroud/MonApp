@@ -1,8 +1,10 @@
 const tableTextPrefix = 'monapp-table/1\n';
 
-export const tableTextLimit = 8192;
-export const tableRowLimit = 24;
-export const tableColumnLimit = 10;
+/** Ce qu’accepte aussi une version plus ancienne. Les colonnes typées, les lignes reliées et les vues enregistrées s’y tiennent : leurs tables SQLite et leur relecture l’exigent. */
+export const ordinaryTable = Object.freeze({ rows: 24, columns: 10, text: 8192 });
+export const tableTextLimit = 64_000;
+export const tableRowLimit = 100;
+export const tableColumnLimit = 26;
 export const tableCellLimit = 1024;
 
 export function parseTableText(text) {
@@ -26,10 +28,15 @@ export function serializeTableText(rows) {
   if (rows.some(row => row.some(cell => cell.length > tableCellLimit))) {
     throw new Error(`Une cellule dépasse la limite de ${tableCellLimit} caractères.`);
   }
-  const text = `${tableTextPrefix}${JSON.stringify(rows)}`;
+  const written = `${tableTextPrefix}${JSON.stringify(rows)}`;
+  // Une version plus ancienne ne sait pas lire un grand tableau, et refuse d’écrire au-delà de 8 192 caractères : des espaces l’y amènent toujours, pour qu’elle ne l’abîme jamais.
+  const text = rows.length > ordinaryTable.rows || rows[0].length > ordinaryTable.columns ? written.padEnd(ordinaryTable.text + 1) : written;
   if (text.length > tableTextLimit) throw new Error('Le texte total du tableau dépasse la capacité disponible. Raccourcissez quelques cellules.');
   return text;
 }
+
+/** Tableau qu’une version plus ancienne ne sait pas relire : tous ont plus de 8 192 caractères. */
+export const isLargeTableText = text => typeof text === 'string' && text.length > ordinaryTable.text && text.startsWith(tableTextPrefix);
 
 export function isPortableTableText(text) {
   if (typeof text !== 'string' || !text.startsWith(tableTextPrefix)) return true;
@@ -48,7 +55,7 @@ export function validateTableEditText(text) {
   } catch {
     throw new Error('Le contenu structuré de la grille est invalide.');
   }
-  serializeTableText(rows);
+  if (serializeTableText(rows).length > ordinaryTable.text && !isLargeTableText(text)) throw new Error('Ce grand tableau vient d’une page à recharger.');
 }
 
 function isTable(rows) {

@@ -85,8 +85,8 @@ test('Excel rejette les éléments ambigus, actifs et hors capacité', async ({ 
   const cases = [
     [ordinary('<row><c r="A1"><v>1</v></c><c r="A1"><v>2</v></c></row>'), /adresses.*répétées/u],
     [ordinary('<row r="2"><c r="A1"><v>1</v></c></row>'), /adresses.*incohérentes/u],
-    [ordinary(tiny + '<row r="25"><c r="A25"><v>2</v></c></row>'), /24 lignes/u],
-    [ordinary('<row><c r="A1"><v>1</v></c><c r="K1"><v>2</v></c></row>'), /10 colonnes/u],
+    [ordinary(tiny + '<row r="101"><c r="A101"><v>2</v></c></row>'), /100 lignes/u],
+    [ordinary('<row><c r="A1"><v>1</v></c><c r="AA1"><v>2</v></c></row>'), /26 colonnes/u],
     [ordinary('<row><c r="XFE1"><v>1</v></c></row>'), /invalide/u],
     [ordinary('<row><c t="b"><v>2</v></c></row>'), /booléenne/u],
     [ordinary('<row><c t="d"><v>2023-02-29</v></c></row>'), /date Excel/u],
