@@ -205,7 +205,8 @@ test('la page d’un PDF confirmée après coup laisse à la personne ce qu’el
   await expect.poll(() => receipts.waiting('ops')).toBe(1);
   await pick(apart);
   receipts.resume();
-  await expect(page.getByText('Page placée sur le tableau.', { exact: true })).toBeVisible();
+  await expect.poll(async () => (await read()).filter(({ type }) => type === 'image').length).toBe(1);
+  await undoReady(page);
   await everythingConfirmed(page);
   await canvas.press('Delete');
   await expect.poll(async () => await noted('À part') === undefined).toBe(true);

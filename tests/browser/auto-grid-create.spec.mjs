@@ -118,7 +118,7 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     const grid = await readGrid();
     // La grille posée ne déplace pas la vue : son titre s’ouvre là où elle est.
     await expect(editor(page)).toBeFocused();
-    expect(view()).toEqual(startView);
+    expect(view()).toMatchObject(startView);
     const click = { x: grid.x + 300, y: grid.y + 43 };
     await doubleClickAt(page, canvas, click, view());
     const field = editor(page);

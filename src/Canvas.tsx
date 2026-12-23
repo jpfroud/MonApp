@@ -8,6 +8,9 @@ import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
+import { drawFileTile } from './files/draw-file-tile';
+import { isFileTile } from './files/file-tiles';
+import FileUploads, { type FileUploadsHandle } from './files/FileUploads';
 import Minimap from './Minimap';
 import type { MinimapHandle } from './Minimap';
 import { rasterSize } from './board-export/export-choice';
@@ -47,7 +50,9 @@ import { localImageDropBatchLimit } from './board-files';
 import { isLocalImageType } from './image-formats';
 import { edgeScrollDelay, edgeScrollSpeed, leaveEdges, type LeftEdges } from './edge-scroll';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
-import { deriveMindMapBranches, isMindMapNode } from './mind-map';
+import { deriveMindMapBranches, isMindMapNode, type MindMapRelation } from './mind-map';
+import { mindMapBranchIds, mindMapNeighbour, resizedMindMapBox, type MindMapSide } from './mind-map-tools/branch-layout';
+import MindMapTools, { type MindMapToolsHandle } from './mind-map-tools/MindMapTools';
 import { readsTagNames, showsTagColors, stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, tagChipOutline } from './sticky-tag-badge';
 import { stickyTagKey } from './sticky-tags';
 import CanvasHint, { type CanvasHintHandle, type Hint } from './CanvasHint';
@@ -69,7 +74,7 @@ import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, 
   stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import type { SketchPoint, StickySketch } from '../server/sticky-sketch.mjs';
 import { clearRichCanvasLayouts, drawRichCanvasText, moveRichCanvasCaret, preloadRichCanvasFonts, readRichCanvasTextLayout,
-  fittedTextHeight, plainCanvasBaseline, plainCanvasLines, plainLabelFormat, readRichCanvasTextLinkRegions, richCanvasCaret, richCanvasOffsetAt, richCanvasSelectionBoxes,
+  fittedMindMapNode, fittedTextHeight, plainCanvasBaseline, plainCanvasLines, plainLabelFormat, readRichCanvasTextLinkRegions, richCanvasCaret, richCanvasOffsetAt, richCanvasSelectionBoxes,
   textBoxHeight } from './board-rich-text-canvas';
 import { frameTitleLine } from './frame-title-line';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
@@ -173,6 +178,7 @@ const objectNavigationShortcuts = new Map<string, ObjectNavigationStep>([
   ['Home', { direction: 'first' }], ['End', { direction: 'last' }],
   ['ArrowUp', { direction: 'previous', byType: true }], ['ArrowDown', { direction: 'next', byType: true }],
 ]);
+const mindMapArrows = new Map<string, MindMapSide>([['ArrowLeft', 'left'], ['ArrowRight', 'right'], ['ArrowUp', 'top'], ['ArrowDown', 'bottom']]);
 const ARROW_DIRECTIONS = new Map<string, Vector>([
   ['ArrowLeft', { x: -1, y: 0 }], ['ArrowRight', { x: 1, y: 0 }],
   ['ArrowUp', { x: 0, y: -1 }], ['ArrowDown', { x: 0, y: 1 }],
@@ -1020,7 +1026,9 @@ function drawObject(
   context.lineJoin = 'round';
   context.lineWidth = strokeWidth || 1;
   context.strokeStyle = object.stroke ?? object.color ?? '#8065e9';
-  if (object.type === 'video') {
+  if (isFileTile(object)) {
+    drawFileTile(context, object, zoom, BOARD_FONT, strokeWidth);
+  } else if (object.type === 'video') {
     const { radius, fontSize, disc, center, play, label, labelBaseline, labelWidth } = videoTileLayout(object);
     if (box.width > 0 && box.height > 0) {
       roundedRect(context, box, radius);
@@ -1514,7 +1522,7 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   return object;
 }
 
-export { fittedTextHeight, stickyLabelFontSize } from './board-rich-text-canvas';
+export { fittedMindMapNode, fittedTextHeight, stickyLabelFontSize } from './board-rich-text-canvas';
 
 export function createCanvasSticky(point: Point, color?: string, spacing = 0): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
@@ -2240,6 +2248,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const voteMarkLayer = useRef<HTMLDivElement>(null);
   const hint = useRef<CanvasHintHandle>(null);
   const captionPencil = useRef<CaptionPencilHandle>(null);
+  const fileUploads = useRef<FileUploadsHandle>(null);
+  const placeUpload = useCallback((point: Point) => toScreen(point, viewport.current), []);
   const movingLayer = useRef<HTMLDivElement>(null);
   const movingControls = useRef<HTMLDivElement>(null);
   const movingImages = useRef<MovingImages>(undefined);
@@ -2282,6 +2292,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const tableLayer = useRef<HTMLDivElement>(null);
   const tableToolsLayer = useRef<HTMLDivElement>(null);
   const tableTools = useRef<TableToolsHandle>(null);
+  const mindMapToolsLayer = useRef<HTMLDivElement>(null);
+  const mindMapTools = useRef<MindMapToolsHandle>(null);
+  const hoveredMindMapNode = useRef<string | null>(null);
+  /** Dernière taille calculée pendant la saisie d’un nœud : le canevas se redessine plus souvent que son texte ne change. */
+  const grownSize = useRef<{ node?: BoardObject; text?: string; format?: BoardLabelTextFormat | null; objects?: readonly BoardObject[]; box?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'> }>({});
+  /** Nœud en cours de saisie, à la taille que son texte lui donne. */
+  const grownMindMapNode = useRef<BoardObject | undefined>(undefined);
   const tablePreview = useRef<BoardObject | null>(null);
   /** Tableau déjà choisi seul avant l’appui : le clic y choisit une cellule. */
   const wasChosenTable = useRef<string>(undefined);
@@ -2572,6 +2589,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     const tiles = useOverview ? overview.current : null;
     const paintedDraft = draftLabel(camera.zoom);
+    grownMindMapNode.current = isMindMapNode(paintedDraft?.object) ? paintedDraft.object : undefined;
     const reactionCandidates = reportStickyReactionViewport && camera.zoom >= reactionCountMinimumZoom ? [] as string[] : undefined;
     const reactionReader = stickyReactionAction ?? current.current.stickyReactionNames;
     const reactionTargets = reactionCandidates && reactionReader ? [] as PaintedReaction[] : undefined;
@@ -2981,7 +2999,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }
       }
     }
-    positionSelectionToolbar(toolbarAnchor ?? undefined, parentTop);
+    positionSelectionToolbar(toolbarAnchor ?? undefined, parentTop, mindMapObstacles(selected, objects, camera));
     const cornerShown = (!action || action.kind === 'move' || action.kind === 'spacing') && !editing.current && !touchGesture.current.navigating;
     // Un collage qui change de forme n’est dessiné qu’à l’image suivante. Masqué d’ici là, le bouton perdrait le focus : il garde sa place.
     if (!cornerShown || whole) positionSelectionCorner(cornerShown ? whole : null, camera);
@@ -3158,8 +3176,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     positionVoteMarks(camera);
     positionObjectLinks(camera);
+    positionMindMapTools(camera);
     hint.current?.refresh();
     captionPencil.current?.refresh();
+    fileUploads.current?.refresh();
     placeMovingImages(camera);
     placeWorld(camera);
     if (repaintScene || commentPinsNeedPosition.current) {
@@ -3349,12 +3369,92 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return { ...toScreen({ x, y }, camera), width: width * camera.zoom, height: height * camera.zoom };
   }
 
+  function positionMindMapTools(camera: Viewport) {
+    const layer = mindMapToolsLayer.current;
+    if (!layer) return;
+    const { width, height } = dimensions.current;
+    const view = sceneView(camera, width, height, 0);
+    const index = mappedObjects(interaction.current);
+    // Pendant un geste, les « + » ne suivent pas le pointeur : seuls les nombres de nœuds cachés restent.
+    layer.toggleAttribute('data-moving', Boolean(interaction.current) || touchGesture.current.navigating);
+    for (const element of layer.children) {
+      if (!(element instanceof HTMLElement)) continue;
+      const id = element.dataset.nodeId ?? '';
+      const node = grownMindMapNode.current?.id === id ? grownMindMapNode.current : index.get(id);
+      const visible = Boolean(node && canvasObjectNavigable(node, index) && objectIsVisible(node, view, index, camera.zoom));
+      element.hidden = !visible;
+      if (!node || !visible) continue;
+      const { x, y } = toScreen(node, camera);
+      element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+      element.style.width = `${node.w * camera.zoom}px`;
+      element.style.height = `${node.h * camera.zoom}px`;
+      element.toggleAttribute('data-far', node.h * camera.zoom < 28);
+    }
+  }
+
+  /** Les « + » restent le temps de les atteindre, sans gêner le nœud voisin. */
+  function hoverMindMap(screen: Vector) {
+    if (!current.current.mindMapTools?.writable) return;
+    const point = toWorld(screen, viewport.current);
+    const hit = mindMapBranches.current.length || hoveredMindMapNode.current || current.current.objects.some(isMindMapNode) ? hitTest(point) : undefined;
+    const held = objectsById.current.get(hoveredMindMapNode.current ?? '');
+    const margin = 34 / viewport.current.zoom;
+    const next = isMindMapNode(hit) ? hit.id : held && contains({ x: held.x - margin, y: held.y - margin, width: held.w + margin * 2, height: held.h + margin * 2 }, point)
+      ? held.id : null;
+    showMindMapHover(next);
+  }
+
+  function showMindMapHover(id: string | null) {
+    hoveredMindMapNode.current = id;
+    mindMapTools.current?.hover(id);
+  }
+
+  /** Ajoute une branche ; un texte en cours s’enregistre d’abord. */
+  function growMindMap(id: string, relation: MindMapRelation, side?: MindMapSide) {
+    const run = () => {
+      if (!current.current.canEdit || !current.current.onMindMapBranch?.(id, relation, side)) surface.current?.focus({ preventScroll: true });
+    };
+    if (!editing.current) return run();
+    if (editing.current.rich) return stopEditing(true, { explicit: true, afterSave: run });
+    stopEditing(true);
+    run();
+  }
+
+  /** Tab, Entrée et les flèches seules, sur un nœud choisi. */
+  function mindMapKey(event: ReactKeyboardEvent<HTMLCanvasElement>) {
+    const { selectedIds, canEdit, tool, voting, prototypeLink, notePlacement, stickySketchMode, onMindMapBranch, selectedMindMapBranchId } = current.current;
+    const direction = mindMapArrows.get(event.key);
+    if (!direction && event.key !== 'Tab' && event.key !== 'Enter' || !onMindMapBranch || !canEdit || tool !== 'select' || selectedIds.length !== 1
+      || selectedMindMapBranchId || voting || prototypeLink || notePlacement || stickySketchMode || editing.current || interaction.current
+      || activePointer.current !== null || touchGesture.current.navigating || space.current || zoomKey.current || event.nativeEvent.isComposing
+      || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false;
+    const node = objectsById.current.get(selectedIds[0]);
+    if (!isMindMapNode(node) || !direction && (node.locked || current.current.linkedCopyIds?.has(node.id))) return false;
+    event.preventDefault();
+    if (direction) {
+      const next = mindMapNeighbour(previousObjects.current, node.id, direction);
+      if (next) {
+        current.current.onSelection([next.id]);
+        revealMindMapNode(next);
+        speakObject(next);
+      }
+    } else if (!event.repeat) growMindMap(node.id, event.key === 'Tab' || node.mindMapParentId === null ? 'child' : 'sibling');
+    return true;
+  }
+
+  function revealMindMapNode(node: BoardObject) {
+    const { x, y, width, height } = freeArea();
+    const { zoom } = viewport.current;
+    const corner = toScreen(node, viewport.current);
+    if (zoom < 0.6 || corner.x < x + 16 || corner.y < y + 16 || corner.x + node.w * zoom > x + width - 16 || corner.y + node.h * zoom > y + height - 16) centerObject(node);
+  }
+
   /** Objet ou point libre sous une pastille glissée. */
   function aimComment(pointer: PlacementPointer): CommentAim | undefined {
     const canvas = surface.current;
     if (!canvas) return;
     const [target] = canvas.ownerDocument.elementsFromPoint(pointer.clientX, pointer.clientY)
-      .filter(element => !element.closest('.canvas-comment-pins, .comment-card, .canvas-object-links'));
+      .filter(element => !element.closest('.canvas-comment-pins, .comment-card, .canvas-object-links, .mind-map-tools'));
     const camera = viewport.current;
     const point = toWorld(localPoint(pointer, canvas), camera);
     if (target !== canvas || !pointInCanvas(point)) return;
@@ -3363,7 +3463,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return { place: { position: commentPoint(point) } };
   }
 
-  function positionSelectionToolbar(anchor: Box | undefined, parentTop?: number) {
+  /** Nœuds visibles que la barre d’un nœud choisi ne doit pas couvrir. */
+  function mindMapObstacles(selected: ReadonlySet<string>, objects: Map<string, BoardObject>, camera: Viewport) {
+    if (!selectionToolbar.current || !mindMapBranches.current.length || ![...selected].some(id => isMindMapNode(objects.get(id)))) return;
+    const { width, height } = dimensions.current;
+    return [...objects.values()].flatMap(node => {
+      if (!isMindMapNode(node) || selected.has(node.id) || node.opacity === 0) return [];
+      const box = { ...toScreen(node, camera), width: node.w * camera.zoom, height: node.h * camera.zoom };
+      return intersects(box, { x: 0, y: 0, width, height }) ? [box] : [];
+    });
+  }
+
+  function positionSelectionToolbar(anchor: Box | undefined, parentTop?: number, obstacles?: readonly Box[]) {
     const toolbar = selectionToolbar.current;
     if (!toolbar) return;
     const { width, height } = dimensions.current;
@@ -3423,7 +3534,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const overlap = (top: number) => Math.max(0, Math.min(anchorBottom, top + size.height) - Math.max(anchor.y, top));
       preferBelow = overlap(maxTop) < overlap(minTop);
     }
-    const y = clamp(preferBelow ? below : above, minTop, maxTop);
+    let y = clamp(preferBelow ? below : above, minTop, maxTop);
+    if (obstacles?.length) {
+      const blocking = obstacles.filter(box => box.x < x + size.width && x < box.x + box.width).sort((a, b) => a.y - b.y);
+      const met = (box: Box, top: number) => box.y < top + size.height && top < box.y + box.height;
+      if (blocking.some(box => met(box, y))) {
+        // Au-dessus, au-dessous, sinon la place libre la plus proche ; faute de place, la barre reste où elle serait sans la carte.
+        let up = Math.min(above, maxTop), down = Math.max(below, minTop);
+        for (const box of blocking) if (met(box, down)) down = box.y + box.height + edge;
+        for (const box of blocking.sort((a, b) => b.y + b.height - a.y - a.height)) if (met(box, up)) up = box.y - size.height - edge;
+        if (up >= minTop && (down > maxTop || above - up <= down - below)) y = up;
+        else if (down <= maxTop) y = down;
+      }
+    }
     selectionToolbarBounds.current = { x: Math.round(x), y: Math.round(y), width: size.width, height: size.height };
     const transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     for (const [name, value] of [['--object-top', anchor.y], ['--object-bottom', anchorBottom]] as const) {
@@ -3976,7 +4099,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.shape,
-    props.richTextFormats, props.textBackgrounds, props.tagColors, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
+    props.richTextFormats, props.textBackgrounds, props.tagColors, props.filesVersion, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy, held]);
 
@@ -4423,13 +4546,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (object.type === 'text' && editing.current?.rich && editing.current.object.id !== id) return;
     editedRequest.current = id;
     if (isMindMapNode(object) || gridAreaParent(object) || object.type === 'text') {
-      if (isMindMapNode(object)) manualNavigation();
+      if (isMindMapNode(object)) {
+        manualNavigation();
+        revealMindMapNode(object);
+      }
       const { width, height } = dimensions.current;
       const camera = viewport.current;
       const topLeft = toScreen(object, camera);
       const bottomRight = toScreen({ x: object.x + object.w, y: object.y + object.h }, camera);
-      if (isMindMapNode(object) && camera.zoom < 0.6 || topLeft.x < 16 || topLeft.y < 16
-        || bottomRight.x > width - 16 || bottomRight.y > height - 16) centerObject(object);
+      if (!isMindMapNode(object) && (topLeft.x < 16 || topLeft.y < 16
+        || bottomRight.x > width - 16 || bottomRight.y > height - 16)) centerObject(object);
     }
     openAtOnce(() => object.type === 'table' ? openNewTable(object) : beginEditing(object));
   }, [props.nodeToEdit, props.objects, props.canEdit, edit?.rich?.session]);
@@ -4564,13 +4690,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const data = event.dataTransfer;
     // The browser hides the File objects until the drop. Hover checks only the advertised items.
     const files = Array.from(data.items).filter(item => item.kind === 'file');
-    const { onDropLocalImage, onDropLocalImageBatch, onDropLocalPdf } = current.current;
+    const { onDropLocalImage, onDropLocalImageBatch, onDropLocalFiles } = current.current;
     const type = files[0]?.type;
     const singleFile = files.length === 1 || (files.length === 0 && data.types.includes('Files'));
-    const acceptsType = type ? type === 'application/pdf' ? onDropLocalPdf : isLocalImageType(type) && onDropLocalImage
-      : onDropLocalImage || onDropLocalPdf;
-    const acceptsBatch = files.length > 1 && files.length <= localImageDropBatchLimit && onDropLocalImageBatch
-      && files.every(item => !item.type || isLocalImageType(item.type));
+    const acceptsType = onDropLocalFiles || (!type || isLocalImageType(type)) && onDropLocalImage;
+    const acceptsBatch = files.length > 1 && (onDropLocalFiles || files.length <= localImageDropBatchLimit && onDropLocalImageBatch
+      && files.every(item => !item.type || isLocalImageType(item.type)));
     const acceptsAddress = !files.length && !data.types.includes('Files') && data.types.includes('text/uri-list') && current.current.onDropAddress;
     const accepted = ((singleFile && acceptsType) || acceptsBatch || acceptsAddress) && localFileDropPoint(event);
     // Certains sites n’autorisent que le geste « lien ».
@@ -4584,15 +4709,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const address = files.length ? undefined : event.dataTransfer.getData('text/uri-list').split(/\r?\n/u).find(line => line && !line.startsWith('#'));
     if (!files.length && !address) return;
     const point = localFileDropPoint(event);
-    if (!point) return;
+    if (!point) { if (files.length) current.current.onDropLocalFiles?.(Array.from(files)); return; }
     if (address) { current.current.onDropAddress?.(address, point); return; }
-    if (files.length > 1) {
-      current.current.onDropLocalImageBatch?.(Array.from(files), point);
-      return;
-    }
-    const file = files[0];
-    if (file.type === 'application/pdf') current.current.onDropLocalPdf?.(file, point);
-    else current.current.onDropLocalImage?.(file, point);
+    const { onDropLocalFiles, onDropLocalImage, onDropLocalImageBatch } = current.current;
+    if (onDropLocalFiles) onDropLocalFiles(Array.from(files), point);
+    else if (files.length > 1) onDropLocalImageBatch?.(Array.from(files), point);
+    else onDropLocalImage?.(files[0], point);
   }
 
   function hitTest(point: Vector, omitLines = false, omitStrokes = false, paintedOnly = false,
@@ -5147,6 +5269,23 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return [...selection];
   }
 
+  /** Un nœud de carte mentale part avec tous ses descendants, repliés compris. */
+  function withMindMapBranches(ids: string[]) {
+    if (current.current.notePermissions || !ids.some(id => isMindMapNode(objectsById.current.get(id)))) return ids;
+    const branch = mindMapBranchIds(current.current.layoutObjects ?? previousObjects.current, ids);
+    return branch.size === ids.length ? ids : [...branch];
+  }
+
+  const wholeBoard = useRef<{ objects?: readonly BoardObject[]; byId: Map<string, BoardObject> }>({ byId: new Map() });
+  /** Objet du tableau, même replié avec sa branche. */
+  function boardObject(id: string) {
+    const shown = objectsById.current.get(id);
+    const { layoutObjects } = current.current;
+    if (shown || !layoutObjects) return shown;
+    if (wholeBoard.current.objects !== layoutObjects) wholeBoard.current = { objects: layoutObjects, byId: new Map(layoutObjects.map(object => [object.id, object])) };
+    return wholeBoard.current.byId.get(id);
+  }
+
   function prepareFrameMove(ids: string[], nestingFrame?: BoardObject) {
     if (!nestingFrame && !ids.some(id => objectsById.current.get(id)?.type === 'frame')) return undefined;
     const layoutObjects = current.current.layoutObjects ?? previousObjects.current;
@@ -5408,7 +5547,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Relève tout ce que le geste emporte. Les zones en grille et leurs notes ont leur propre commande. */
   function observeAreaDrag(ids: readonly string[], known?: ReadonlySet<string>) {
     if (!areaGesturesActive() || !ids.length || ids.some(id => {
-      const object = objectsById.current.get(id);
+      const object = boardObject(id);
       return !object || isGridArea(object) || gridAreaParent(object);
     })) return undefined;
     return prepareAreaDrag(currentAreas(), ids, known);
@@ -5771,7 +5910,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const changes: { operation: BoardOperation; groupId?: string | null }[] = [];
     const batches = new Map<string, BoardOperation[]>();
     const visible = ids.flatMap(id => {
-      const object = objectsById.current.get(id);
+      const object = boardObject(id);
       return object ? [object] : [];
     });
     const hidden = layoutObjects ? hiddenMembersOfSelectedGroups(layoutObjects, previousObjects.current, ids) : [];
@@ -6017,6 +6156,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     format ??= plainLabelFormat(text);
     let object: BoardObject = { ...(objectsById.current.get(active.object.id) ?? active.object), text };
     if (object.type === 'text') object = { ...object, ...growText(object, fittedTextHeight(object, format)) };
+    else if (isMindMapNode(object)) {
+      const node = objectsById.current.get(active.object.id);
+      const last = grownSize.current;
+      if (!node || last.node !== node || last.text !== text || last.objects !== previousObjects.current || last.format !== rich.format) {
+        grownSize.current = { node, text, format: rich.format, objects: previousObjects.current,
+          box: resizedMindMapBox(previousObjects.current, object, fittedMindMapNode(object, format, object)) };
+      }
+      object = { ...object, ...grownSize.current.box };
+    }
     return paintedLabel(object, text, format, zoom);
   }
 
@@ -7346,8 +7494,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function prepareMove(target: BoardObject, ids: string[], start: Vector, spacing: number,
     options: Pick<Extract<Interaction, { kind: 'move' }>, 'lockMoveAxis' | 'clickSelection' | 'dragSelection' | 'toolbar' | 'background'>) {
     const { notePermissions, alignObjects } = current.current;
+    ids = withMindMapBranches(ids);
     const nestingFrame = target.type === 'frame' && ids.length === 1 ? target : undefined;
-    const area = observeAreaDrag(ids);
+    let area = observeAreaDrag(ids);
+    // Une carte mentale plus grande qu’une zone permise se déplace quand même, nœud par nœud, comme au clavier.
+    if (area && !area.ok && area.error.code === 'frame_layout_limit' && ids.length > areaMemberLimit
+      && !ids.some(id => boardObject(id)?.type === 'frame')) area = undefined;
     const frameLayout = notePermissions || area ? undefined : prepareFrameMove(ids, nestingFrame);
     // Un lien attaché aux deux bouts suit ses objets : le glisser seul ne le déplace pas.
     const held = ids.length === 1 && lineObject(target) && target.fromId && target.toId;
@@ -8028,6 +8180,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         refreshResizeCursor(canvas);
         if (inspectKey.current !== null) requestObjectPreview();
         hoverTable(screen);
+        hoverMindMap(screen);
       }
     }
     const point = toWorld(screen, viewport.current);
@@ -8922,6 +9075,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       event.stopPropagation();
       return;
     }
+    if (mindMapKey(event)) return;
     const keyboardContext = event.key === 'Enter' && event.ctrlKey !== event.metaKey && !event.altKey && !event.shiftKey
       && !event.nativeEvent.isComposing && !editing.current;
     if (current.current.onContextMenu && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10') || keyboardContext)) {
@@ -9064,6 +9218,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function moveWithKeyboard(ids: string[], dx: number, dy: number, repeated: boolean) {
+    ids = withMindMapBranches(ids);
     const nudge: NonNullable<typeof lastNudge.current> = { key: ids.join(), dx, dy };
     const known = new Set(carriedIds(ids));
     const run = () => {
@@ -9262,6 +9417,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           }
           hoverResize.current = null;
           if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.table-tools'))) tableTools.current?.hover(null);
+          if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.mind-map-tools'))) showMindMapHover(null);
           if (laserKey.current?.stroke) {
             laserKey.current.stroke = undefined;
             clearLocalLaser();
@@ -9319,6 +9475,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           const point = toWorld(localPoint(event, event.currentTarget), viewport.current);
           if (!pointReachable(point)) return;
           const object = hitTest(point);
+          if (!object || object.type === 'frame') {
+            const branch = mindMapBranches.current.find(line => hitObject(line, point, viewport.current.zoom, objectsById.current));
+            // Une liaison n’est pas le fond du tableau : deux clics ouvrent ses réglages, sans poser de post-it.
+            if (branch?.toId) {
+              if (tool === 'select' && !objectsById.current.get(branch.toId)?.locked) current.current.onMindMapBranchSelection?.(branch.toId);
+              return;
+            }
+          }
           if (object) {
             if (object.groupId) onSelection([object.id]);
             if (current.current.onOpenObjectLink?.(object)) return;
@@ -9421,6 +9585,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }}/>}
       {props.objectLinks && <div className="canvas-object-links" ref={objectLinkLayer} data-inert={props.tool !== 'select' && props.tool !== 'hand' || undefined}>{props.objectLinks}</div>}
       <CanvasHint surface={surface} read={hintAt} handle={hint}/>
+      {!!props.fileUploads?.length && props.onRetryUpload && props.onDismissUpload && <FileUploads uploads={props.fileUploads} place={placeUpload}
+        retry={props.onRetryUpload} dismiss={props.onDismissUpload} handle={fileUploads}/>}
       {props.onEditCaption && <CaptionPencil surface={surface} read={captionAt} edit={props.onEditCaption} handle={captionPencil}/>}
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
@@ -9469,6 +9635,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }}/>}
       {props.showMinimap && <Minimap ref={minimap} objects={props.objects} layers={props.worldObjects} copies={props.syncedCopies} shown={miniatureObjects} background={props.background}
         limits={props.navigationFrame ?? props.canvasBounds} closed={Boolean(props.navigationFrame) || !props.showOutsideCanvas} onNavigate={navigateMinimap}/>}
+      {props.mindMapTools && props.tool === 'select' && !props.voting && !props.stickySketchMode && !props.prototypeLink && !props.notePlacement
+        && <MindMapTools handle={mindMapTools} layer={mindMapToolsLayer} control={props.mindMapTools} nodes={props.objects} selectedIds={props.selectedIds}
+          add={growMindMap} placed={requestDraw}/>}
       {props.tableCells && props.canEdit && props.tool === 'select' && !props.voting && !props.stickySketchMode && !props.prototypeLink && !props.notePlacement
         && <TableTools handle={tableTools} layer={tableToolsLayer} objects={props.objects} selectedIds={props.selectedIds} control={props.tableCells}
           zoom={() => viewport.current.zoom} writable={canWriteCells} preview={previewTableObject} placed={requestDraw}
@@ -9476,7 +9645,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK} undo={props.onUndo} preview={previewTableObject}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>
-        {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un nœud frère ou valide le nœud racine. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
+        {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un voisin, ou un enfant au nœud principal. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
         {stickySequence && <span className="sr-only" id="sticky-editor-keys">Dans une note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.</span>}
         {listKeys && <span className="sr-only" id="list-editor-keys">Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.</span>}
         <textarea
@@ -9639,12 +9808,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             if (isMindMapNode(field.object) && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey
               && (event.key === 'Tab' || event.key === 'Enter') && current.current.onMindMapBranch) {
               event.preventDefault();
-              const relation = event.key === 'Tab' ? 'child' : 'sibling';
+              const relation = event.key === 'Tab' || field.object.mindMapParentId === null ? 'child' : 'sibling';
               const addBranch = () => {
                 // Parti ailleurs pendant l’enregistrement : la branche ne prend ni le curseur ni la sélection.
                 if (document.activeElement !== editor.current) return;
                 const created = current.current.canEdit && hasEditableTextTarget(field.object)
-                  && (relation === 'child' || field.object.mindMapParentId !== null) && current.current.onMindMapBranch?.(field.object.id, relation);
+                  && current.current.onMindMapBranch?.(field.object.id, relation);
                 if (!created) surface.current?.focus({ preventScroll: true });
               };
               if (active?.rich) stopEditing(true, { explicit: true, afterSave: addBranch });

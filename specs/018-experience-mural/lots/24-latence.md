@@ -228,7 +228,7 @@ Retour en arrière commun : `git revert` des commits « Lot 24 ». La dernière 
 | Un collage choisi puis abandonné après une attente revient dans sa fenêtre, avec le motif, sauf si l'accès ou le mode du tableau a changé | Un simple message | Le contenu collé serait à recopier | `applyExternalPaste` |
 | Le bouton de disposition demande « grille » ou « libre », et ne fait rien si c'est déjà le cas | Inverser l'état du moment | Deux demandes, ou celle d'une autre personne, se défaisaient | `changeAreaLayout` |
 | « Tout remplacer » retenu est abandonné si la recherche ou le texte de remplacement change entre-temps | L'appliquer avec les nouvelles valeurs | La personne n'a pas demandé ce remplacement-là | `replaceSettled` |
-| La fenêtre des fichiers se ferme dès « Placer », même si la vidéo attend | La fermer à la pose | Un second clic posait une seconde vidéo | `onPlaceVideo` |
+| La fenêtre des fichiers se ferme dès « Placer », même si la vidéo attend | La fermer à la pose | Un second clic posait une seconde vidéo | `onPlaceFile` |
 
 ## Reprise
 

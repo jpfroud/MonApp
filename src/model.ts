@@ -1,3 +1,4 @@
+import type { FileUpload } from './files/use-board-files';
 import type { TableCellsControl } from './table-cells/table-cells-model';
 import type { OwnWrites } from './command-queue';
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
@@ -11,6 +12,8 @@ import type { WalkedKind } from './keyboard/kind-walk';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
 import type { TimerSound } from './facilitation/timer-sound';
 import type { MindMapRelation } from './mind-map';
+import type { MindMapSide } from './mind-map-tools/branch-layout';
+import type { MindMapToolsControl } from './mind-map-tools/MindMapTools';
 import type { BoardBackground } from './board-background';
 import type { BoardTag, BoardTagRegistry, BoardTagsChange } from './board-tags';
 import type { BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
@@ -409,6 +412,7 @@ export interface Snapshot {
   imageCropActions?: true;
   pictogramColors?: true;
   iconLibrary?: true;
+  fileTiles?: true;
   connectorAttachmentActions?: true;
   activityAudience?: boolean;
   audienceQuizRanking?: boolean;
@@ -857,7 +861,9 @@ export interface CanvasProps {
   laserOverlay?: LaserOverlay;
   onLaser?: (points: Point[] | null) => void;
   nodeToEdit?: string | null;
-  onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean;
+  onMindMapBranch?: (nodeId: string, relation: MindMapRelation, side?: MindMapSide) => boolean;
+  /** Boutons autour des nœuds de carte mentale. Absent : aucun. */
+  mindMapTools?: MindMapToolsControl;
   onDeleteSelection?: () => void;
   onClearStickyContent?: () => void;
   onImageRequest?: (object: BoardObject) => void;
@@ -867,7 +873,14 @@ export interface CanvasProps {
   onEditCaption?: (id: string) => void;
   onDropLocalImage?: (file: File, point: Point) => void;
   onDropLocalImageBatch?: (files: readonly File[], point: Point) => void;
-  onDropLocalPdf?: (file: File, point: Point) => void;
+  /** Tout ce qui n’est pas une image seule ; chaque refus s’explique. */
+  /** Sans `point`, ce n’est pas le moment ou l’endroit : il reste à le dire. */
+  onDropLocalFiles?: (files: readonly File[], point?: Point) => void;
+  fileUploads?: readonly FileUpload[];
+  onRetryUpload?: (id: string) => void;
+  onDismissUpload?: (id: string) => void;
+  /** Change quand un fichier du tableau est mieux connu : nom, taille ou première page. */
+  filesVersion?: number;
   /** Adresse glissée depuis un autre onglet, avec ou sans image. */
   onDropAddress?: (address: string, point: Point) => void;
   /** Boutons « Ouvrir », placés par le canevas sur l’objet que nomme leur `data-object-id`. */

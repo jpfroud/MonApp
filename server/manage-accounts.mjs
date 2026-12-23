@@ -1,0 +1,124 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { passwordDigest } from './auth.mjs';
+import { oidcOptions } from './oidc.mjs';
+import { createScimDirectory } from './scim-directory.mjs';
+import { scimOptions } from './scim-http.mjs';
+import { emailAddress, personName } from './validation.mjs';
+
+/** Un nom enregistré avant la règle des noms peut contenir des commandes de terminal ou inverser l’ordre de lecture. */
+const printable = text => text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, '\uFFFD');
+
+function openDatabase(path) {
+  if (!path || !statSync(path).isFile()) throw new Error('Base Canevif introuvable.');
+  const db = new DatabaseSync(path);
+  db.exec('PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON;');
+  return db;
+}
+
+function inTransaction(db) {
+  return (work, mode = 'IMMEDIATE') => {
+    db.exec(`BEGIN ${mode}`);
+    try {
+      const result = work();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      if (db.isTransaction) db.exec('ROLLBACK');
+      throw error;
+    }
+  };
+}
+
+/** L’annuaire de cette installation, tel que le serveur le lit au démarrage. */
+export function configuredDirectory(env) {
+  const secureCookies = env.MONAPP_SECURE_COOKIES === '1';
+  const directory = scimOptions(env, secureCookies, oidcOptions(env, secureCookies));
+  if (!directory?.oidcIssuer) {
+    throw new Error('Le rattachement demande un annuaire SCIM configuré avec MONAPP_SCIM_BIND_OIDC_SUBJECT=1.');
+  }
+  return directory;
+}
+
+/** Comptes nés avant l’import, reconnus par leur identité SSO enregistrée. `accountIds` absent : tous ceux qui n’ont pas de mot de passe local. */
+export function attachDirectoryAccounts(path, directory, { accountIds, apply = false } = {}) {
+  const db = openDatabase(path);
+  try {
+    const scim = createScimDirectory(db, { transaction: inTransaction(db) });
+    return apply ? scim.attach(directory, accountIds) : scim.attachable(directory);
+  } finally { db.close(); }
+}
+
+/** Mot de passe provisoire d’un compte local, ou création de ce compte quand l’inscription est fermée. Toutes ses sessions se ferment. */
+export async function issuePassword(path, address, { create } = {}) {
+  const email = emailAddress(address);
+  const name = create === undefined ? undefined : personName(create);
+  const password = randomBytes(18).toString('base64url');
+  const digest = await passwordDigest(password);
+  const db = openDatabase(path);
+  try {
+    return inTransaction(db)(() => {
+      const account = db.prepare('SELECT id, password_hash FROM users WHERE email = ?').get(email);
+      if (name !== undefined) {
+        if (account) throw new Error('Un compte utilise déjà cette adresse.');
+        db.prepare('INSERT INTO users (id, name, email, password_hash) VALUES (?, ?, ?, ?)').run(randomUUID(), name, email, digest);
+        return { password, created: true, endedSessions: 0 };
+      }
+      if (!account) throw new Error('Aucun compte n’utilise cette adresse.');
+      if (db.prepare('SELECT 1 FROM scim_directory_users WHERE user_id = ?').get(account.id)) {
+        throw new Error('Ce compte est géré par l’annuaire : son mot de passe ne sert pas dans Canevif.');
+      }
+      if (account.password_hash.startsWith('!')) throw new Error('Ce compte se connecte par l’organisation : il n’a pas de mot de passe Canevif.');
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(digest, account.id);
+      return { password, created: false, endedSessions: Number(db.prepare('DELETE FROM sessions WHERE user_id = ?').run(account.id).changes) };
+    });
+  } finally { db.close(); }
+}
+
+const usage = `Usage, sur le serveur, avec la configuration de l’installation :
+  node server/manage-accounts.mjs password --email <adresse>                  mot de passe provisoire, sessions fermées
+  node server/manage-accounts.mjs password --email <adresse> --create <nom>   nouveau compte local, par exemple de secours
+  node server/manage-accounts.mjs directory                                   comptes nés avant l’import de l’annuaire
+  node server/manage-accounts.mjs directory --attach-all                      rattacher ceux qui n’ont pas de mot de passe local
+  node server/manage-accounts.mjs directory --attach <identifiant> …          rattacher les comptes désignés
+Option commune : --db <base SQLite>, MONAPP_DB par défaut.`;
+
+async function main() {
+  const { values, positionals: [command, ...rest] } = parseArgs({ allowPositionals: true, options: {
+    db: { type: 'string' }, email: { type: 'string' }, create: { type: 'string' },
+    attach: { type: 'string', multiple: true }, 'attach-all': { type: 'boolean' },
+  } });
+  const path = values.db ?? process.env.MONAPP_DB;
+  if (command === 'password' && values.email && !rest.length && !values.attach && !values['attach-all']) {
+    const { password, created, endedSessions } = await issuePassword(path, values.email, { create: values.create });
+    console.log(created ? 'Compte créé.' : `Mot de passe remplacé. Sessions fermées : ${endedSessions}.`);
+    console.log(`Mot de passe provisoire, affiché une seule fois : ${password}`);
+    console.log('À remettre par un canal sûr, puis à changer dans « Mon compte ».');
+    return;
+  }
+  if (command === 'directory' && !rest.length && values.email === undefined && values.create === undefined && !(values.attach && values['attach-all'])) {
+    const directory = configuredDirectory(process.env);
+    if (values.attach || values['attach-all']) {
+      const { attached, kept } = attachDirectoryAccounts(path, directory, { apply: true, accountIds: values.attach });
+      console.log(`Comptes rattachés à l’annuaire : ${attached.length}.`);
+      if (kept) console.log(`Laissés de côté, car ils gardent un mot de passe local : ${kept}. Les désigner un par un avec --attach pour les rattacher.`);
+      return;
+    }
+    const accounts = attachDirectoryAccounts(path, directory);
+    for (const { id, name, email, localPassword, ownsOrganization } of accounts) {
+      console.log([id, printable(name), printable(email), localPassword && 'mot de passe local', ownsOrganization && 'propriétaire d’un espace'].filter(Boolean).join('\t'));
+    }
+    console.log(`Comptes à rattacher : ${accounts.length}. L’annuaire pourra ensuite les suspendre ; leur mot de passe local ne servira plus.`);
+    return;
+  }
+  console.error(usage);
+  process.exitCode = 2;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main().catch(error => { console.error(error.message); process.exitCode = 1; });
+}

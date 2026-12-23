@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { boardObjectInput, operationInput } from '../../server/validation.mjs';
 import { copyObjects, detachExternalLinks } from '../../src/clipboard.ts';
-import { createMindMapBranch, createMindMapRoot, deriveMindMapBranches, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView } from '../../src/mind-map.ts';
+import { createMindMapBranch } from '../../src/mind-map-tools/branch-layout.ts';
+import { createMindMapRoot, deriveMindMapBranches, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView } from '../../src/mind-map.ts';
 import { account, connectBoard, request, startServer } from './support.mjs';
 
 const rootNode = (id, point = { x: 200, y: 120 }) => createMindMapRoot(id, point);

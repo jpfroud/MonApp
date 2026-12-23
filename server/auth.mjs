@@ -6,8 +6,25 @@ const scrypt = promisify(derivePassword);
 const cookieName = 'monapp_session';
 const sessionDuration = 7 * 24 * 60 * 60 * 1000;
 const attemptWindow = 5 * 60 * 1000;
+// A whole organization can share one address. A sign-in waits as long as this window, so two windows can overlap:
+// twice this ceiling stays under the 1024 pending sign-ins of oidc.mjs, and one address cannot fill them.
+const oidcStartsPerAddress = 510;
+// Flows tied to a local password keep the former ceiling.
+const localOidcStartsPerAddress = 60;
 const tokenDigest = (token) => createHash('sha256').update(token).digest('hex');
 const publicSessionPattern = /^[a-f0-9]{32}$/;
+
+export async function passwordDigest(password) {
+  const salt = randomBytes(16).toString('hex');
+  return `${salt}:${(await scrypt(password, salt, 64)).toString('hex')}`;
+}
+
+/** Inscription par mot de passe : ouverte par défaut. La fermer laisse entrer les comptes qui existent. */
+export function passwordRegistrationOpen(env) {
+  const value = env.MONAPP_PASSWORD_REGISTRATION;
+  if (value !== undefined && value !== '0' && value !== '1') throw new Error('MONAPP_PASSWORD_REGISTRATION requires 0 or 1');
+  return value !== '0';
+}
 
 export function publicSessionId(value) {
   if (typeof value !== 'string' || !publicSessionPattern.test(value)) throw invalid('Identifiant de session invalide.');
@@ -37,7 +54,7 @@ function sessionHash(request) {
   return token && /^[a-z0-9_\-]{43}$/i.test(token) ? tokenDigest(token) : null;
 }
 
-export function createAuth(store, { secureCookies, authRateLimit, clientAddress }) {
+export function createAuth(store, { secureCookies, authRateLimit, clientAddress, passwordRegistration = true }) {
   const attempts = new Map();
 
   function increment(key, limit) {
@@ -138,8 +155,10 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress 
       return issueSession(request, response, (previous, hash, createdAt, expiresAt) => previous === session.hash
         ? store.replaceVerifiedOidcSession(previous, hash, session.user.id, createdAt, expiresAt, proof) : null);
     },
-    throttleOidc(request) {
-      if (authRateLimit) increment(`oidc:${clientAddress(request)}`, 60);
+    throttleOidc(request, { local = false } = {}) {
+      if (!authRateLimit) return;
+      if (local) increment(`oidc-local:${clientAddress(request)}`, localOidcStartsPerAddress);
+      else increment(`oidc:${clientAddress(request)}`, oidcStartsPerAddress);
     },
     requireSession(request) {
       const session = readSession(request);
@@ -147,13 +166,15 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress 
       return session;
     },
     async register(request, response, input) {
+      // Avant toute lecture : la réponse ne dit rien de l’adresse envoyée.
+      if (!passwordRegistration) {
+        throw new RequestError(403, 'registration_closed', 'Les comptes se créent par la connexion de votre organisation.');
+      }
       const name = requiredText(input.name, 'Le nom', 100);
       const email = emailAddress(input.email);
       const password = passwordInput(input.password, true);
       attempt(request, email);
-      const salt = randomBytes(16).toString('hex');
-      const derived = await scrypt(password, salt, 64);
-      return startSession(request, response, store.createUser(name, email, `${salt}:${derived.toString('hex')}`), 'password');
+      return startSession(request, response, store.createUser(name, email, await passwordDigest(password)), 'password');
     },
     async login(request, response, input) {
       const email = emailAddress(input.email);
@@ -174,9 +195,7 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress 
         throw new RequestError(403, 'wrong_password', 'Le mot de passe actuel est incorrect.');
       }
       if (next === currentPassword) throw invalid('Choisissez un mot de passe différent de l’actuel.');
-      const salt = randomBytes(16).toString('hex');
-      const derived = await scrypt(next, salt, 64);
-      return store.accountProfile.changePassword(session.user.id, session.hash, verified, `${salt}:${derived.toString('hex')}`);
+      return store.accountProfile.changePassword(session.user.id, session.hash, verified, await passwordDigest(next));
     },
     async confirmPassword(request, password) {
       const session = readSession(request);

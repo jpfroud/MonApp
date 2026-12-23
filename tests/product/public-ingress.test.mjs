@@ -122,7 +122,8 @@ test('the canonical Host and raw Origin policy is shared by the API and WebSocke
   assert.equal(await upgrade(app, id, { ...same, Cookie, 'Sec-Fetch-Site': 'same-site' }), 403);
 });
 
-test('trusted peer resolution accepts one literal forwarded address and preserves both auth rate buckets', async () => {
+test('trusted peer resolution accepts one literal forwarded address and preserves both auth rate buckets', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
   const ingress = createPublicIngress({ MONAPP_TRUSTED_PROXY_IPS: '127.0.0.1, 2001:0db8::2' });
   const forwarded = value => ({ 'x-forwarded-for': [value] });
   const proxy = (value, peer = '127.0.0.1') => nativeRequest(peer, forwarded(value));
@@ -140,10 +141,22 @@ test('trusted peer resolution accepts one literal forwarded address and preserve
   const auth = createAuth({ userByEmail() { throw lookup; } }, {
     authRateLimit: true, secureCookies: true, clientAddress: ingress.clientAddress,
   });
-  for (let i = 0; i < 60; i++) auth.throttleOidc(proxy('2001:db8::4'));
+  for (let i = 0; i < 60; i++) auth.throttleOidc(proxy('2001:db8::4'), { local: true });
+  assert.throws(() => auth.throttleOidc(proxy('2001:0db8:0::4'), { local: true }), { status: 429 });
+  for (let i = 0; i < 510; i++) auth.throttleOidc(proxy('2001:db8::4'));
   assert.throws(() => auth.throttleOidc(proxy('2001:0db8:0::4')), { status: 429 });
   assert.doesNotThrow(() => auth.throttleOidc(proxy('2001:db8::5')));
   assert.doesNotThrow(() => auth.throttleOidc(proxy('2001:db8::4, 192.0.2.27')));
+  // A sign-in waits five minutes: what one address starts across two windows must stay under the 1024 pending ones.
+  const greedy = proxy('2001:db8::6');
+  auth.throttleOidc(greedy);
+  t.mock.timers.tick(5 * 60 * 1000 - 1000);
+  let waiting = 0;
+  const insist = () => { for (let i = 0; i < 1100; i++) try { auth.throttleOidc(greedy); waiting++; } catch (error) { assert.equal(error.status, 429); } };
+  insist();
+  t.mock.timers.tick(1000);
+  insist();
+  assert.ok(waiting > 1000 && waiting < 1024, `${waiting} connexions en attente`);
 
   const attempt = (request, index) => auth.login(request, null, { email: `test-${index}@ingress.example.test`, password: 'fixture' });
   for (let i = 0; i < 500; i++) await assert.rejects(attempt(proxy('192.0.2.25'), i), error => error === lookup);
