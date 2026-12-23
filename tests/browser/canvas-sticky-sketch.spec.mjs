@@ -7,10 +7,10 @@ const widget = page => page.getByRole('dialog', { name: 'Croquis du post-it', ex
 const surface = dialog => dialog.getByRole('group', { name: 'Surface du croquis', exact: true });
 const ready = page => expect(page.locator('#connection-status')).toHaveText('En direct');
 
-async function findNote(page, board, text) {
+async function findNote(page, board) {
   const response = await page.request.get(`/api/boards/${board}`);
   expect(response.status()).toBe(200);
-  return (await response.json()).objects.find(item => item.type === 'sticky' && item.text === text);
+  return (await response.json()).objects.find(item => item.type === 'sticky');
 }
 
 async function paintAt(canvas, position) {
@@ -31,10 +31,10 @@ async function paintAt(canvas, position) {
  * Le croquis se fait sur le canevas ; la fenêtre reste le recours d’une note qui dépasse les limites du tableau.
  * Les limites passent au milieu de la note le temps d’ouvrir la fenêtre, puis sont retirées.
  */
-async function openSketch(page, board, text, open = async () => { await page.getByTestId('board-canvas').press('Shift+F10'); }) {
+async function openSketch(page, board, open = async () => { await page.getByTestId('board-canvas').press('Shift+F10'); }, { replacesText = false } = {}) {
   const { user } = await (await page.request.get('/api/auth/me')).json();
   const path = `/api/boards/${board}`;
-  const note = await findNote(page, board, text);
+  const note = await findNote(page, board);
   const { draftScope } = await (await page.request.get(path)).json();
   const { canvasBounds } = await (await page.request.get(`${path}/appearance/canvas-bounds`, { headers: { 'X-MonApp-Account': user.id } })).json();
   const limit = async (expectedVersion, bounds) => {
@@ -50,6 +50,8 @@ async function openSketch(page, board, text, open = async () => { await page.get
   await open();
   const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
   await chooseContextCommand(menu, 'Croquis du post-it');
+  // La première fois, on prévient que le croquis remplacera le texte.
+  if (replacesText) await button(page.getByRole('dialog', { name: 'Remplacer le texte par un croquis ?' }), 'Passer au croquis').click();
   const dialog = widget(page);
   await expect(dialog).toBeVisible();
   await limit(version, null);
@@ -69,10 +71,10 @@ test('sketch, resize and move preserve one native note, and the eraser is undoab
   await expect(label).toBeFocused();
   await label.fill(text);
   await label.press('Control+Enter');
-  await expect.poll(() => findNote(page, board, text)).toMatchObject({ w: 160, h: 160 });
-  const original = await findNote(page, board, text);
+  await expect.poll(() => findNote(page, board)).toMatchObject({ w: 160, h: 160, text });
+  const original = await findNote(page, board);
 
-  let dialog = await openSketch(page, board, text, () => canvas.click({ button: 'right', position: { x: origin.x + 40, y: origin.y + 45 } }));
+  let dialog = await openSketch(page, board, () => canvas.click({ button: 'right', position: { x: origin.x + 40, y: origin.y + 45 } }), { replacesText: true });
   const bounds = await surface(dialog).boundingBox();
   expect(bounds).toBeTruthy();
   await page.mouse.move(bounds.x + bounds.width * 0.2, bounds.y + bounds.height * 0.2);
@@ -80,11 +82,12 @@ test('sketch, resize and move preserve one native note, and the eraser is undoab
   await page.mouse.move(bounds.x + bounds.width * 0.75, bounds.y + bounds.height * 0.2, { steps: 12 });
   await page.mouse.up();
   await expect(surface(dialog).locator('polyline')).toHaveCount(1);
-  expect(await findNote(page, board, text)).not.toHaveProperty('stickySketch');
+  expect(await findNote(page, board)).not.toHaveProperty('stickySketch');
   await button(dialog, 'Enregistrer le croquis').click();
   await expect(dialog).toHaveCount(0);
   await expectBoardFocused(page);
-  const { stickySketch } = await findNote(page, board, text);
+  const { stickySketch, text: replaced } = await findNote(page, board);
+  expect(replaced).toBe('');
   expect(stickySketch).toHaveLength(1);
   expect(stickySketch[0].length).toBeGreaterThan(2);
   const at = { x: origin.x - 80, y: origin.y - 80, w: 160, h: 160 };
@@ -99,7 +102,7 @@ test('sketch, resize and move preserve one native note, and the eraser is undoab
   await page.mouse.up();
   at.x += 37;
   at.y += 25;
-  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, x: original.x + 37, y: original.y + 25, stickySketch });
+  await expect.poll(() => findNote(page, board)).toMatchObject({ id: original.id, x: original.x + 37, y: original.y + 25, stickySketch });
   await expect.poll(() => paintAt(canvas, drawn())).toBe(true);
   const grip = { x: screen.x + at.x + at.w + 5, y: screen.y + at.y + at.h + 5 };
   await page.mouse.move(grip.x, grip.y);
@@ -107,14 +110,14 @@ test('sketch, resize and move preserve one native note, and the eraser is undoab
   await page.mouse.down();
   await page.mouse.move(grip.x + 30, grip.y + 25, { steps: 4 });
   await page.mouse.up();
-  await expect.poll(async () => (await findNote(page, board, text))?.w).toBeGreaterThan(at.w);
-  const resized = await findNote(page, board, text);
+  await expect.poll(async () => (await findNote(page, board))?.w).toBeGreaterThan(at.w);
+  const resized = await findNote(page, board);
   expect(resized).toMatchObject({ id: original.id, stickySketch });
   at.w = resized.w;
   at.h = resized.h;
   await expect.poll(() => paintAt(canvas, drawn())).toBe(true);
 
-  dialog = await openSketch(page, board, text);
+  dialog = await openSketch(page, board);
   const pad = surface(dialog);
   await pad.focus();
   await pad.press('Space');
@@ -124,21 +127,21 @@ test('sketch, resize and move preserve one native note, and the eraser is undoab
   await expect(pad.locator('polyline')).toHaveCount(2);
   await button(dialog, 'Annuler').click();
   await expect(dialog).toHaveCount(0);
-  expect((await findNote(page, board, text)).stickySketch).toEqual(stickySketch);
+  expect((await findNote(page, board)).stickySketch).toEqual(stickySketch);
 
-  dialog = await openSketch(page, board, text);
+  dialog = await openSketch(page, board);
   await surface(dialog).focus();
   await surface(dialog).press('Space');
   await surface(dialog).press('Shift+ArrowLeft');
   await surface(dialog).press('Space');
   await button(dialog, 'Enregistrer le croquis').press('Enter');
   await expect(dialog).toHaveCount(0);
-  expect((await findNote(page, board, text)).stickySketch).toEqual([...stickySketch, [[500, 500], [400, 500]]]);
+  expect((await findNote(page, board)).stickySketch).toEqual([...stickySketch, [[500, 500], [400, 500]]]);
   await button(page, 'Annuler (Ctrl+Z)').click();
-  await expect.poll(async () => (await findNote(page, board, text)).stickySketch).toEqual(stickySketch);
+  await expect.poll(async () => (await findNote(page, board)).stickySketch).toEqual(stickySketch);
   await expect(button(page, 'Rétablir (Ctrl+Maj+Z)')).toBeEnabled();
 
-  dialog = await openSketch(page, board, text);
+  dialog = await openSketch(page, board);
   await button(dialog, 'Gomme').click();
   const eraserBounds = await surface(dialog).boundingBox();
   expect(eraserBounds).toBeTruthy();
@@ -146,12 +149,12 @@ test('sketch, resize and move preserve one native note, and the eraser is undoab
   await expect(surface(dialog).locator('polyline')).toHaveCount(0);
   await button(dialog, 'Enregistrer le croquis').click();
   await expect(dialog).toHaveCount(0);
-  expect(await findNote(page, board, text)).not.toHaveProperty('stickySketch');
+  expect(await findNote(page, board)).not.toHaveProperty('stickySketch');
   await button(page, 'Annuler (Ctrl+Z)').click();
-  await expect.poll(() => findNote(page, board, text)).toMatchObject({ id: original.id, stickySketch });
+  await expect.poll(() => findNote(page, board)).toMatchObject({ id: original.id, stickySketch });
   await page.reload();
   await ready(page);
-  expect(await findNote(page, board, text)).toMatchObject({ id: original.id, stickySketch, text });
+  expect(await findNote(page, board)).toMatchObject({ id: original.id, stickySketch, text: '' });
 });
 
 test('clipboard, duplication and cut recovery retain the same native sketch', async ({ page, context }) => {
@@ -254,11 +257,11 @@ test.describe('touch input', () => {
     const area = await canvas.boundingBox();
     expect(area).toBeTruthy();
     await canvas.tap({ position: { x: area.width / 2, y: area.height / 2 } });
-    const dialog = await openSketch(page, board.id, text, () => button(page, 'Plus d’actions pour la note').tap());
+    const dialog = await openSketch(page, board.id, () => button(page, 'Plus d’actions pour la note').tap(), { replacesText: true });
     await surface(dialog).tap({ position: { x: 54, y: 44 } });
     await button(dialog, 'Enregistrer le croquis').tap();
     await expect(dialog).toHaveCount(0);
-    const stored = await findNote(page, board.id, text);
+    const stored = await findNote(page, board.id);
     expect(stored.stickySketch).toHaveLength(1);
     expect(stored.stickySketch[0]).toHaveLength(1);
   });

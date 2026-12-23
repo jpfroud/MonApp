@@ -127,7 +127,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Le modifier', lines: [
           'Sélectionnez-le et tapez : le texte s’ajoute à la fin. Un clic de plus dans le texte y place le curseur, un double-clic prend un mot.',
           'La taille du texte s’adapte au papier tant que vous ne la réglez pas. Si le texte choisi plus grand déborde, il s’estompe en bas et « Taille automatique » le remet entier.',
-          '« Passer au croquis », au clic droit, permet de dessiner sur le papier.',
+          '« Passer au croquis », au clic droit, permet de dessiner sur le papier. Le croquis remplace le texte ; « Revenir au texte » fait l’inverse.',
+          '« Vider le contenu », au clic droit, efface aussi la taille et le style choisis. La couleur du papier reste.',
         ] },
       ],
       see: ['style', 'etiquettes', 'reactions'],
@@ -571,6 +572,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         '« Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes. Cliquez plusieurs fois pour en envoyer davantage.',
         'Les personnes qui animent lancent des confettis depuis leur avatar, en bas.',
         '« Réactions du post-it », dans la barre d’un post-it, en laisse une dessus, avec un compteur. Cliquez le compteur pour ajouter ou retirer la vôtre.',
+        'À la souris, passez sur un post-it : le bouton posé à son coin ouvre les mêmes réactions sans le choisir.',
       ] }],
       who: 'Le lecteur voit les réactions sans pouvoir en ajouter.',
       see: ['commentaires', 'vote'],

@@ -11,7 +11,7 @@ import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
 import { originCanvasBounds } from './board-canvas-bounds.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
 import { withoutBoardTags } from './board-tags.mjs';
-import { stickyClearBatchInput, stickyClearBatchType } from './sticky-clear.mjs';
+import { stickyClearBatchInput, stickyClearBatchType, stickyClearFormats } from './sticky-clear.mjs';
 import { mindMapRichFontInput, mindMapRichFontBatchType, stickyRichFontInput, stickyRichFontBatchType,
   objectRichFontInput, objectRichFontBatchType } from './mind-map-rich-font.mjs';
 import { mindMapLinkOperationInput } from './mind-map-link.mjs';
@@ -231,7 +231,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.stickyUnlockAll && { stickyUnlockAll: true }),
       ...(client.imageSizeBatches && { imageSizeBatches: true }),
       ...(client.textResize && { textResize: true }),
-      ...(client.stickyClearBatches && { stickyClearBatches: true }),
+      ...(client.stickyClearBatches && { stickyClearBatches: true, stickyClearLook: true, stickyContentSwap: true }),
       ...(client.stickyStyleBatches && { stickyStyleBatches: true }),
       ...(client.mindMapStyleBatches && { mindMapStyleBatches: true }),
       ...(client.mindMapBranchStyles && { mindMapBranchStyles: true }),
@@ -1404,8 +1404,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       if (richCopyKind === 'create' && (richCopy.textFormats.length || tableTextFormats)) {
         broadcastRichBatch(client.room, commits, richCopy.textFormats, false, false, undefined, tableTextFormats);
       } else if (stickyClearBatch) {
-        broadcastRichBatch(client.room, commits, stickyClearBatch.items.map(({ objectId, textFormat }) =>
-          ({ objectId, format: stickyClearBatch.direction === 'clear' ? null : textFormat })));
+        broadcastRichBatch(client.room, commits, stickyClearFormats(stickyClearBatch));
       } else if (mindMapRichFontBatch) {
         broadcastRichBatch(client.room, commits, mindMapRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format })), true);
       } else if (stickyRichFontBatch) {
