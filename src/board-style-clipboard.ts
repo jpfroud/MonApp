@@ -1,6 +1,6 @@
 import { boardBackgrounds, defaultBoardBackground, type BoardBackground } from './board-background.ts';
 import { bpmnObjectGeometry } from './bpmn-shape.ts';
-import { objectBodyFill, renderedLabelColor, textStyle } from './canvas-object-style.ts';
+import { canvasInk, hasAutomaticInk, objectBodyFill, renderedLabelColor, textStyle } from './canvas-object-style.ts';
 import { connectionLabelStyle, connectionStyle, isConnectionLine } from './connection-line.ts';
 import { connectionStyleFields, stickyStyleFields, type BoardObject, type StickyStyleWitness } from './model.ts';
 
@@ -8,12 +8,16 @@ const labelFields = ['fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'textCo
 const shapeFields = ['fill', 'stroke', 'strokeWidth'] as const;
 type LabelStyle = Required<Pick<BoardObject, typeof labelFields[number]>>;
 type ShapeStyle = Required<Pick<BoardObject, typeof shapeFields[number]>>;
-type LineStyle = Required<Pick<BoardObject, typeof connectionStyleFields[number]>>;
+type LineLook = 'startTip' | 'endTip' | 'dashGap';
+type LineStyle = Required<Pick<BoardObject, Exclude<typeof connectionStyleFields[number], LineLook>>> & ReturnType<typeof connectionStyle>;
 type StyleValues = LabelStyle & ShapeStyle & LineStyle;
 
 type StickyStyle = Required<StickyStyleWitness>;
 export type BoardObjectStyle = Readonly<(LabelStyle & ({ kind: 'text' } | { kind: 'shape' } & ShapeStyle)) | (LineStyle & { kind: 'connection' }) | (StickyStyle & { kind: 'sticky' })>;
 export type BoardStylePatch = Partial<StyleValues> | StickyStyleWitness;
+
+/** Copiée, l’encre automatique le reste : elle suivra le papier de l’objet qui reçoit le style. */
+const copiedInk = (source: BoardObject, ink: string) => hasAutomaticInk(source) ? canvasInk : ink;
 
 export function copyBoardObjectStyle(source: BoardObject, background: BoardBackground = defaultBoardBackground): BoardObjectStyle | null {
   if (isConnectionLine(source) && !source.cardDependency) {
@@ -26,7 +30,7 @@ export function copyBoardObjectStyle(source: BoardObject, background: BoardBackg
     const text = textStyle(source);
     return { kind: 'sticky', fill: objectBodyFill(source), stroke: source.stroke ?? null, strokeWidth: source.strokeWidth ?? 1,
       opacity: source.opacity ?? 1, fontSize: source.fontSize ?? null, fontWeight: text.fontWeight === 700 ? 'bold' : 'normal',
-      fontStyle: text.fontStyle, textAlign: text.textAlign, textColor: text.textColor };
+      fontStyle: text.fontStyle, textAlign: text.textAlign, textColor: copiedInk(source, text.textColor) };
   }
   const shape = source.type === 'rect' || source.type === 'ellipse';
   if (!shape && source.type !== 'text') return null;
@@ -37,7 +41,7 @@ export function copyBoardObjectStyle(source: BoardObject, background: BoardBackg
   const { fontSize, fontWeight, fontStyle, textAlign, textColor } = textStyle(source, bpmn !== undefined);
   const label: LabelStyle = {
     fontSize, fontWeight: fontWeight === 700 ? 'bold' : 'normal', fontStyle, textAlign,
-    textColor: renderedLabelColor(source, textColor, surfaceInk), opacity: source.opacity ?? 1,
+    textColor: !onBoardSurface ? copiedInk(source, textColor) : renderedLabelColor(source, textColor, surfaceInk), opacity: source.opacity ?? 1,
   };
   return shape ? {
     kind: 'shape', ...label, fill: objectBodyFill(source),

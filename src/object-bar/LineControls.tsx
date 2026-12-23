@@ -1,11 +1,12 @@
-import { ArrowLeft, ArrowRight, Minus } from 'lucide-react';
-import type { LineArrow, LinePattern, LineRoute } from '../model';
+import type { LineRoute, Point } from '../model';
+import { bendChoices } from '../line-bend';
+import { dashLabels, endLabels, plainDashes, plainEnds, type DashChoice, type LineEndChoice } from './line-choices';
 import { BarMenu } from './ObjectBar';
 
 export const strokeWidths = [1, 2, 4, 8, 16];
-const dashes: Record<LinePattern, string | undefined> = { solid: undefined, dashed: '6 4', dotted: '0.1 5' };
+const dashes: Record<DashChoice, string | undefined> = { solid: undefined, dashed: '6 4', spaced: '6 9', dotted: '0.1 5' };
 
-function StrokeIcon({ width = 2, pattern = 'solid', size = 20 }: { width?: number; pattern?: LinePattern; size?: number }) {
+function StrokeIcon({ width = 2, pattern = 'solid', size = 20 }: { width?: number; pattern?: DashChoice; size?: number }) {
   return <svg width={size} height={20} viewBox={`0 0 ${size} 20`} fill="none" stroke="currentColor" strokeWidth={width} strokeDasharray={dashes[pattern]}
     strokeLinecap={pattern === 'dotted' ? 'round' : 'butt'} aria-hidden="true"><path d={`M2 10h${size - 4}`}/></svg>;
 }
@@ -33,13 +34,11 @@ export function WidthControl({ id = 'stroke-width', label, value, none = false, 
       icon: width ? <StrokeIcon width={Math.min(width, 12)} size={64}/> : undefined, run: () => { if (width !== value) change(width); } }))}/>;
 }
 
-const patternLabels: ReadonlyArray<[LinePattern, string]> = [['solid', 'Continu'], ['dashed', 'Tirets'], ['dotted', 'Pointillé']];
-
-export function PatternControl({ id = 'line-pattern', label, value, busy, disabled, change }: {
-  id?: string; label: string; value: LinePattern; busy?: boolean; disabled?: boolean; change: (pattern: LinePattern) => void;
+export function PatternControl<Choice extends DashChoice>({ id = 'line-pattern', label, value, choices, busy, disabled, change }: {
+  id?: string; label: string; value: Choice; choices?: readonly Choice[]; busy?: boolean; disabled?: boolean; change: (pattern: Choice) => void;
 }) {
   return <BarMenu id={id} label={label} icon={<StrokeIcon pattern={value} width={2.4}/>} busy={busy} disabled={disabled}
-    choices={patternLabels.map(([pattern, name]) => ({ label: name, checked: pattern === value, icon: <StrokeIcon pattern={pattern} size={64}/>,
+    choices={(choices ?? plainDashes as readonly Choice[]).map(pattern => ({ label: dashLabels[pattern], checked: pattern === value, icon: <StrokeIcon pattern={pattern} size={64}/>,
       run: () => { if (pattern !== value) change(pattern); } }))}/>;
 }
 
@@ -72,13 +71,34 @@ export function LabelPlaceControl({ value, busy, change }: { value: number | und
       run: () => { if (position !== current) change(position); } }))}/>;
 }
 
-export function EndControl({ end, value, busy, disabled, change }: {
-  end: 'start' | 'finish'; value: LineArrow; busy?: boolean; disabled?: boolean; change: (arrow: LineArrow) => void;
+const endPaths: Partial<Record<LineEndChoice, { path: string; filled?: boolean; stop: number }>> = {
+  arrow: { path: 'm10.5 5 4.5 4-4.5 4', stop: 15 }, triangle: { path: 'M9 5.2 16 9l-7 3.8z', filled: true, stop: 9 },
+  'open-triangle': { path: 'M9 5.2 16 9l-7 3.8z', stop: 9 }, circle: { path: 'M10 9a3 3 0 1 0 6 0 3 3 0 1 0-6 0', filled: true, stop: 10 },
+  diamond: { path: 'm8 9 4-3.2L16 9l-4 3.2z', filled: true, stop: 8 }, bar: { path: 'M15.5 4.5v9', stop: 15.5 },
+};
+
+function EndIcon({ end, choice }: { end: 'start' | 'finish'; choice: LineEndChoice }) {
+  const tip = endPaths[choice];
+  return <svg width={18} height={18} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <g transform={end === 'start' ? 'matrix(-1 0 0 1 18 0)' : undefined}><path d={`M2 9H${tip?.stop ?? 16}`}/>{tip && <path d={tip.path} fill={tip.filled ? 'currentColor' : undefined}/>}</g>
+  </svg>;
+}
+
+export function EndControl({ end, value, choices = plainEnds, busy, disabled, change }: {
+  end: 'start' | 'finish'; value: LineEndChoice; choices?: readonly LineEndChoice[]; busy?: boolean; disabled?: boolean; change: (choice: LineEndChoice) => void;
 }) {
-  const start = end === 'start';
-  const Arrow = start ? ArrowLeft : ArrowRight;
-  const icon = (arrow: LineArrow) => arrow === 'arrow' ? <Arrow size={18} aria-hidden="true"/> : <Minus size={18} aria-hidden="true"/>;
-  return <BarMenu id={`line-${end}`} label={start ? 'Départ du trait' : 'Arrivée du trait'} inline icon={icon(value)} busy={busy} disabled={disabled}
-    choices={([['none', 'Sans flèche'], ['arrow', 'Flèche']] as const).map(([arrow, label]) => ({ label, checked: arrow === value, icon: icon(arrow),
-      run: () => { if (arrow !== value) change(arrow); } }))}/>;
+  return <BarMenu id={`line-${end}`} label={end === 'start' ? 'Départ du trait' : 'Arrivée du trait'} inline={choices.length < 4} icon={<EndIcon end={end} choice={value}/>}
+    busy={busy} disabled={disabled} choices={choices.map(choice => ({ label: endLabels[choice], checked: choice === value, icon: <EndIcon end={end} choice={choice}/>,
+      run: () => { if (choice !== value) change(choice); } }))}/>;
+}
+
+const BendIcon = ({ side }: { side: number }) => <svg width={18} height={18} viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth={1.8}
+  strokeLinecap="round" aria-hidden="true"><path d={side ? `M2 9Q9 ${9 + side * 14} 16 9` : 'M2 14c9 0 5-10 14-10'}/></svg>;
+
+/** Courbure d’une liaison courbe, sans glisser sa poignée ; aucune case n’est cochée après un glissement. */
+export function BendControl({ value, busy, change }: { value: Point | null; busy?: boolean; change: (bend: Point | null) => void }) {
+  const chosen = (bend: Point | null) => bend === value || bend?.x === value?.x && bend?.y === value?.y;
+  return <BarMenu id="line-bend" label="Courbure" inline icon={<BendIcon side={Math.sign(value?.y ?? 0)}/>} busy={busy}
+    choices={bendChoices.map(({ label, bend }) => ({ label, checked: chosen(bend), icon: <BendIcon side={Math.sign(bend?.y ?? 0)}/>,
+      run: () => { if (!chosen(bend)) change(bend); } }))}/>;
 }

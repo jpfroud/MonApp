@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { packPreview } from './board-preview-format.mjs';
 import { carriedTagColors } from './board-tag-rules.mjs';
+import { lineLookFields } from './drawing-looks.mjs';
 import { frameAppearance, frameTitleText, shownFrame } from './frame-appearance.mjs';
 import { mindMapBranchStyle } from './mind-map-branch-style.mjs';
 import { concealCovered } from './outline-covered-view.mjs';
@@ -33,9 +34,9 @@ const textOnly = new Set(['code', 'video', 'document', 'chart']);
 const paragraphs = new Set(['sticky', 'text', 'rect', 'ellipse', 'card']);
 
 // Seuls ces champs partent. Un champ nouveau qui change le dessin s’ajoute ici ; jamais une personne, un lien ou un auteur.
-const boxFields = ['color', 'fill', 'stroke', 'strokeWidth', 'shape', 'opacity'];
+const boxFields = ['color', 'fill', 'stroke', 'strokeWidth', 'shape', 'figure', 'opacity'];
 const labelFields = ['textColor', 'fontSize', 'fontWeight', 'fontStyle', 'textAlign'];
-const lineFields = ['lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', 'cardDependency'];
+const lineFields = ['lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', 'cardDependency', ...lineLookFields];
 
 function pick(object, fields) {
   return Object.fromEntries(fields.filter(field => object[field] != null).map(field => [field, object[field]]));

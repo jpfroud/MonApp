@@ -2,7 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { flushSync } from 'react-dom';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent } from 'react';
-import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, CommentPlace, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
+import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, CommentPlace, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, DrawnShape, ShapeKind,
   ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview, Tool, BoardView } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
@@ -15,7 +15,7 @@ import FileUploads, { type FileUploadsHandle } from './files/FileUploads';
 import Minimap from './Minimap';
 import type { MinimapHandle } from './Minimap';
 import { rasterSize } from './board-export/export-choice';
-import { boardBackgrounds, defaultBoardBackground } from './board-background';
+import { boardBackgrounds, type BoardPaper, defaultBoardBackground } from './board-background';
 import { bpmnContains, bpmnObjectGeometry, isBpmnShape, type BpmnGeometry } from './bpmn-shape';
 import { chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
@@ -25,12 +25,13 @@ import { defaultEraser } from './drawing/eraser-settings';
 import { cutStroke, pieceGeometry, sameTrace } from './drawing/stroke-cut';
 import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption';
-import { canvasInk as INK, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, objectBodyFill, orderObjects, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
+import { canvasInk as INK, hasAutomaticInk, inkOnFill, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, objectBodyFill, orderObjects, overlaidColor, ownInk, paintedAreas, paperUnder, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
   connectionLineBounds, connectionMidpoint, connectionStrokeHit, invalidateConnectionLanes, isConnectionLine as lineObject,
   layoutConnectionLabel, reuseConnectionLanes } from './connection-line';
+import { bendGrip, draggedBend } from './line-bend';
 import { draggedLabelPosition, lineLabelArea } from './line-label-drag';
 import { framePreviewDrawing, linkedCellLinks, syncedCellFormatMap } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
@@ -80,7 +81,7 @@ import { pointPinSpot } from './board-panels/comment-pin-layout';
 import { commentAnchor, commentPoint, placeLeftBy, type CommentAnchor } from './board-panels/comment-threads';
 import type { PlacementPointer } from './use-placement-drag';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
-  stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
+  sketchInk, stickySketchStrokeWidth } from './sticky-sketch';
 import type { SketchPoint, StickySketch } from '../server/sticky-sketch.mjs';
 import { clearRichCanvasLayouts, drawRichCanvasText, moveRichCanvasCaret, preloadRichCanvasFonts, readRichCanvasTextLayout,
   fittedMindMapNode, fittedTextHeight, plainCanvasBaseline, plainCanvasLines, plainLabelFormat, readRichCanvasTextLinkRegions, richCanvasCaret, richCanvasOffsetAt, richCanvasSelectionBoxes,
@@ -98,6 +99,7 @@ import { readStyledEditorPaste, styledPiece } from './styled-paste';
 import { readRichTextFragment, writeRichTextFragment } from './board-rich-text-fragment-clipboard';
 import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
 import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList, touchesBoardRichTextList } from './board-rich-text-list-edit';
+import { figureDetails, isFigure, shownShape } from './figure-shapes';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices, withOutsideLabel } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
@@ -430,20 +432,20 @@ function insetShapeLabelBox(object: BoardObject, padding: number, bpmn?: FrameBo
 }
 
 /** Zone et encre du libellé d’un post-it, d’un texte ou d’une forme, telles que le canevas les peint. */
-function richLabelArea(object: BoardObject, background: CanvasProps['background'], textBackground?: string) {
+function richLabelArea(object: BoardObject, appearance: BoardPaper, textBackground?: string) {
   const bpmn = bpmnObjectGeometry(object);
-  const style = textStyle(object, Boolean(bpmn));
+  const style = textStyle(object, Boolean(bpmn), appearance.surface);
   if (object.type === 'sticky') return { box: stickyLabelBox(object), ink: style.textColor, fontSize: undefined };
-  const appearance = boardBackgrounds[background ?? defaultBoardBackground];
   const onBoardSurface = object.type === 'text' || (bpmn && bpmn.outline !== 'rounded-rectangle');
-  const surfaceInk = textBackground ? textBackgroundInk(textBackground) : onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
+  const surfaceInk = textBackground ? textBackgroundInk(textBackground) : onBoardSurface ? appearance.ink : undefined;
   return { box: insetShapeLabelBox(object, style.padding, bpmn?.label), ink: renderedLabelColor(object, style.textColor, surfaceInk), fontSize: style.fontSize };
 }
 
-function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject, text: string, zoom: number, format?: BoardLabelTextFormat) {
+function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject, text: string, zoom: number, format?: BoardLabelTextFormat, paper?: BoardPaper) {
+  const { textColor } = textStyle(object, false, paper?.surface);
   if (format) {
     if (drawRichCanvasText(context, object, text, format, stickyLabelBox(object),
-      textStyle(object).textColor, zoom)) return;
+      textColor, zoom, paper)) return;
   }
   const layout = stickyTextLayout(object, text);
   if (!layout.lines.length) return;
@@ -452,7 +454,7 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
   const x = left + (layout.align === 'center' ? layout.width / 2 : layout.align === 'right' ? layout.width : 0);
   const baseline = top + layout.offset + layout.baseline;
   if (!writesText(layout.size, zoom)) {
-    context.fillStyle = textStyle(object).textColor;
+    context.fillStyle = textColor;
     drawLineMarks(context, layout.widths, width => alignedLeft(x, width, layout.align), baseline, layout.leading, layout.size);
     if (layout.overflows) fadeLongText(context, stickyLabelBox(object), layout.lines.length, layout.leading, objectBodyFill(object));
     return;
@@ -464,7 +466,7 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
   context.font = `${layout.italic} ${layout.weight} ${layout.size}px ${stickyTextFont}`;
   context.textAlign = layout.align;
   context.textBaseline = 'alphabetic';
-  context.fillStyle = textStyle(object).textColor;
+  context.fillStyle = textColor;
   for (const [index, line] of layout.lines.entries()) {
     context.fillText(line.replaceAll('\t', '    '), x, baseline + index * layout.leading);
   }
@@ -548,8 +550,8 @@ function hasAnchors(object: BoardObject) {
   return lineObject(object) && Boolean(object.fromId || object.toId);
 }
 
-function effectiveShape(object: BoardObject): ShapeKind {
-  return object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+function effectiveShape(object: BoardObject): DrawnShape {
+  return shownShape(object) ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
 }
 
 function shapePath(context: CanvasRenderingContext2D, object: BoardObject, box: Box) {
@@ -571,6 +573,17 @@ function shapePath(context: CanvasRenderingContext2D, object: BoardObject, box: 
       else context.lineTo(px, py);
     });
     context.closePath();
+  }
+}
+
+/** Bord du cylindre, points d’une bulle de pensée. */
+function drawFigureDetails(context: CanvasRenderingContext2D, object: BoardObject, box: Box, strokeWidth: number) {
+  const shape = effectiveShape(object);
+  for (const { points, closed } of (isFigure(shape) && figureDetails[shape]) || []) {
+    context.beginPath();
+    tracePolyline(context, points.map(([x, y]) => ({ x: box.x + x * box.width, y: box.y + y * box.height })));
+    if (closed) { context.closePath(); context.fill(); }
+    if (strokeWidth) context.stroke();
   }
 }
 
@@ -625,7 +638,7 @@ function hitPolygon(vertices: readonly (readonly [number, number])[], box: Box, 
 function distantFill(object: BoardObject, zoom: number) {
   if (zoom >= flatZoom || object.type !== 'sticky' && object.type !== 'card' && object.type !== 'rect' && object.type !== 'ellipse') return null;
   if (shapeRotationDegrees(object) || object.tags?.length || object.stickySketch?.length || bpmnObjectGeometry(object)) return null;
-  const rectangular = object.type !== 'ellipse' && !roundedSticky(object) && (!object.shape || object.shape === 'rectangle' || object.shape === 'rounded-rectangle');
+  const rectangular = object.type !== 'ellipse' && !roundedSticky(object) && !isFigure(shownShape(object)) && (!object.shape || object.shape === 'rectangle' || object.shape === 'rounded-rectangle');
   if (!rectangular && Math.max(object.w, object.h) * zoom >= 5) return null;
   // Sans fond, ce rectangle ne montrerait rien : une icône, un simple contour ou une forme importée gardent leur dessin.
   if (object.fill === 'transparent' || object.fill?.length === 9 && object.fill.endsWith('00')) return null;
@@ -811,7 +824,7 @@ function tracePolyline(context: CanvasRenderingContext2D, points: readonly Vecto
   for (let index = 1; index < points.length; index++) context.lineTo(points[index].x, points[index].y);
 }
 
-function strokeConnection(context: CanvasRenderingContext2D, { path, heads, dash }: ReturnType<typeof connectionGeometry>) {
+function strokeConnection(context: CanvasRenderingContext2D, { drawn: path, heads, tips, dash }: ReturnType<typeof connectionGeometry>) {
   context.beginPath();
   if (path.kind === 'curve') {
     const [start, first, second, end] = path.points;
@@ -825,6 +838,17 @@ function strokeConnection(context: CanvasRenderingContext2D, { path, heads, dash
     context.setLineDash([]);
     context.beginPath();
     for (const head of heads) tracePolyline(context, head);
+    context.stroke();
+  }
+  if (tips.length) {
+    context.setLineDash([]);
+    context.fillStyle = context.strokeStyle;
+  }
+  for (const { points, filled } of tips) {
+    context.beginPath();
+    tracePolyline(context, points);
+    context.closePath();
+    if (filled) context.fill();
     context.stroke();
   }
 }
@@ -878,8 +902,8 @@ function richCellBase(look: CellLook): Pick<BoardObject, 'fontWeight' | 'fontSty
   return { fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
 }
 
-function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats) {
-  const { cells, lines, inner } = layoutTable(object, box);
+function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats, surface?: string) {
+  const { cells, lines, inner } = layoutTable(object, box, surface);
   if (cells.some(cell => cell.fill)) {
     context.save();
     roundedRect(context, box, 10);
@@ -912,7 +936,7 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
       const format = richCells.formats.get(address);
       if (format && drawRichCanvasText(context, {
         ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: font, ...richCellBase(look),
-      }, text, format, labelBox, look.color ?? INK, zoom)) continue;
+      }, text, format, labelBox, look.color ?? INK, zoom, { surface: cell.paper, ink: inkOnFill(cell.paper) })) continue;
     }
     const links = cellLinks(text);
     if (links.length) drawLinkedText(context, cell, links, labelBox, zoom);
@@ -950,7 +974,7 @@ function drawLinkedText(context: CanvasRenderingContext2D, cell: TableCellBox, l
   context.clip();
   for (const { text, link, x, width, baseline } of parts) {
     // Une couleur de texte choisie reste celle du lien, qui garde son soulignement.
-    context.fillStyle = look.color ?? (link ? cellLinkInk : INK);
+    context.fillStyle = look.color ?? (link ? inkOnFill(cell.paper, undefined, cellLinkInk) : INK);
     if (!written) {
       drawLineMark(context, x, baseline, width, font);
       continue;
@@ -1182,20 +1206,21 @@ function drawChart(context: CanvasRenderingContext2D, object: BoardObject, box: 
 /** L’ombre s’efface peu à peu en dézoomant, au lieu de disparaître d’un coup. */
 const shadowStrength = (width: number, zoom: number) => clamp((zoom - 0.4) / 0.25, 0, 1) * clamp((width * zoom - 40) / 15, 0, 1);
 
-type LabelLook = { bpmn?: ReturnType<typeof bpmnObjectGeometry>; surfaceInk?: string; background?: string; format?: BoardLabelTextFormat };
+type LabelLook = { bpmn?: ReturnType<typeof bpmnObjectGeometry>; paper?: BoardPaper; background?: string; format?: BoardLabelTextFormat };
 
 /** Le texte d’un post-it, d’une forme, d’une carte, d’un texte ou d’une zone, à toutes les distances. */
-function drawObjectLabel(context: CanvasRenderingContext2D, object: BoardObject, text: string, zoom: number, { bpmn, surfaceInk, background, format }: LabelLook) {
+function drawObjectLabel(context: CanvasRenderingContext2D, object: BoardObject, text: string, zoom: number, { bpmn, paper, background, format }: LabelLook) {
   if (!text && !format?.label.list?.length) return;
-  if (object.type === 'sticky') { drawStickyLabel(context, object, text, zoom, format); return; }
+  if (object.type === 'sticky') { drawStickyLabel(context, object, text, zoom, format, paper); return; }
   const isFrame = object.type === 'frame';
-  const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
+  const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn, paper?.surface);
   const onBoardSurface = object.type === 'text' || isFrame && !titleOnFill(object) || (bpmn && bpmn.outline !== 'rounded-rectangle');
-  const ink = renderedLabelColor(object, textColor, background ? textBackgroundInk(background) : onBoardSurface ? surfaceInk : undefined);
+  const ink = renderedLabelColor(object, textColor, background ? textBackgroundInk(background) : onBoardSurface ? paper?.ink : undefined);
   const font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
   context.fillStyle = ink;
   const labelBox = isFrame ? frameTitleBox(object, fontSize) : insetShapeLabelBox(object, padding, bpmn?.label);
-  if (format && drawRichCanvasText(context, object, text, format, labelBox, ink, zoom)) return;
+  if (format && drawRichCanvasText(context, object, text, format, labelBox, ink, zoom,
+    background ? { surface: background, ink: textBackgroundInk(background) } : paper)) return;
   const label = isFrame ? frameTitleLine(text, labelBox.width, fontSize, value => lineWidth(context, font, value)) : text;
   drawWrappedText(context, font, label, labelBox, fontSize, fontSize * 1.35, zoom, textAlign, centersShapeLabel(object));
 }
@@ -1223,7 +1248,7 @@ function drawObject(
   editing: boolean,
   loadImage: (url: string) => HTMLImageElement | undefined,
   zoom = 1,
-  surfaceInk?: string,
+  paper?: BoardPaper,
   richTextFormat?: BoardLabelTextFormat,
   noteEditor?: string,
   tableCellFormats?: TableCellTextFormats,
@@ -1337,7 +1362,8 @@ function drawObject(
           if (isFrame) context.setLineDash([]);
         }
       }
-      if (object.type === 'table') drawTable(context, object, box, zoom, tableCellFormats);
+      if (isShape) drawFigureDetails(context, object, box, strokeWidth);
+      if (object.type === 'table') drawTable(context, object, box, zoom, tableCellFormats, paper?.surface);
       if (picture && pictureReady) {
         const scale = Math.min(box.width / picture.naturalWidth, box.height / picture.naturalHeight);
         const width = picture.naturalWidth * scale;
@@ -1351,7 +1377,7 @@ function drawObject(
       if (roundedSticky(object)) shapePath(context, object, box);
       else roundedRect(context, box, 7);
       context.clip();
-      context.fillStyle = context.strokeStyle = stickySketchInk;
+      context.fillStyle = context.strokeStyle = sketchInk(object, paper?.surface);
       context.lineWidth = stickySketchStrokeWidth(object.w, object.h);
       for (const stroke of projectStickySketch(object)) {
         context.beginPath();
@@ -1368,7 +1394,7 @@ function drawObject(
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
     const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.type === 'image' ? imageLabel : fieldText(object) || imageLabel;
     const tag = !editing && isSticky ? stickyTagBadge(object) : null;
-    if (!editing) drawObjectLabel(context, object, text, zoom, { bpmn, surfaceInk, background: explicitBackground, format: richTextFormat });
+    if (!editing) drawObjectLabel(context, object, text, zoom, { bpmn, paper, background: explicitBackground, format: richTextFormat });
     const chips = !editing && isSticky ? stickyTagChips(object, tagColors) : undefined;
     const writeTag = (label: string, x: number, middle: number, limit: number) => {
       const { size } = stickyTagBadgeStyle;
@@ -1724,8 +1750,11 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
 
 /** Dessin et champ de saisie d’un objet posé hors de la scène commune : ce qu’une personne écrit pendant le mode privé. */
 export const privateDrawing: PrivateDrawing = {
-  paint: (context, object, { zoom, ink, editing }) => drawObject(context, object, new Map(), editing, () => undefined, zoom, ink),
-  editorStyle: (object, text) => ({ ...editorStyle(object, { x: 0, y: 0, zoom: 1 }, new Map(), { width: object.w, height: object.h }, text), backgroundColor: 'transparent' }),
+  paint: (context, object, { zoom, paper, editing }) => drawObject(context, object, new Map(), editing, () => undefined, zoom, paper),
+  editorStyle: (object, text, paper) => {
+    const style = editorStyle(object, { x: 0, y: 0, zoom: 1 }, new Map(), { width: object.w, height: object.h }, text, false, undefined, paper?.surface);
+    return { ...style, backgroundColor: 'transparent', color: object.type === 'text' ? renderedLabelColor(object, String(style.color), paper?.ink) : style.color };
+  },
   textHeight: object => fittedTextHeight(object),
 };
 
@@ -1815,6 +1844,7 @@ type Interaction =
   | { kind: 'line-end'; object: BoardObject; edge: LineEdge; start: Vector; end: Vector; fixed: Vector; spacing: number;
       targetId?: string; targetSide?: ConnectionSide }
   | { kind: 'line-label'; id: string; start: Vector; end: Vector; offset: Vector }
+  | { kind: 'line-bend'; id: string; start: Vector; end: Vector; share: number }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; background?: true; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       lockMoveAxis?: true; axis?: 'x' | 'y'; pointer?: Vector; clickSelection?: string[]; dragSelection?: string[];
@@ -2093,7 +2123,7 @@ function selectionDamageBox(object: BoardObject, zoom: number, hasHandles: boole
 }
 
 function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<string, BoardObject>, area: { width: number; height: number },
-  draft = object.text ?? '', richShape = false, textBackground?: string): CSSProperties {
+  draft = object.text ?? '', richShape = false, textBackground?: string, surface?: string): CSSProperties {
   if (object.type === 'sticky') {
     const { zoom } = viewport;
     const point = toScreen(object, viewport);
@@ -2106,10 +2136,10 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
       width: Math.max(1, object.w * zoom), height: Math.max(1, object.h * zoom),
       minWidth: 0, minHeight: 0, padding: `${top}px ${horizontal}px ${Math.max(0, bottom)}px`,
       fontFamily: stickyTextFont, fontSize: Math.max(1, layout.size * zoom), fontWeight: layout.weight, fontStyle: layout.italic,
-      color: textStyle(object).textColor, textAlign: layout.align, lineHeight: `${Math.max(1, layout.leading * zoom)}px`,
+      color: textStyle(object, false, surface).textColor, textAlign: layout.align, lineHeight: `${Math.max(1, layout.leading * zoom)}px`,
       overflowWrap: 'anywhere', scrollbarWidth: 'none', tabSize: 4,
       ...(shapeRotationDegrees(object) && { transform: `rotate(${shapeRotationDegrees(object)}deg)`, transformOrigin: 'center' }),
-      backgroundColor: objectBodyFill(object), outlineColor: SELECTED, ...(roundedSticky(object) && { borderRadius: '50%' }),
+      backgroundColor: overlaidColor(objectBodyFill(object), surface) ?? objectBodyFill(object), outlineColor: SELECTED, ...(roundedSticky(object) && { borderRadius: '50%' }),
     };
   }
   if (lineObject(object)) {
@@ -2129,7 +2159,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
   }
   const bpmn = bpmnObjectGeometry(object);
   const labelArea = richShape || bpmn ? shapeLabelArea(object, bpmn?.label) : { box: object, bounded: false };
-  const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
+  const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn, surface);
   // Sous un symbole BPMN, le champ suit les lignes saisies, avec une de plus : ce qui est posé dessous reste à portée.
   const written = bpmn && outsideLabelBounds({ ...object, text: draft || ' ' });
   const box = bounds(written ? { ...labelArea.box, h: Math.min(labelArea.box.h, written.h + fontSize * 1.35) } : labelArea.box);
@@ -2153,7 +2183,8 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     color: renderedLabelColor(object, textColor, textBackground ? textBackgroundInk(textBackground) : undefined),
     ...(shapeRotationDegrees(object) && { transform: `rotate(${shapeRotationDegrees(object)}deg)`,
       transformOrigin: `${(object.x + object.w / 2 - box.x) * viewport.zoom}px ${(object.y + object.h / 2 - box.y) * viewport.zoom}px` }),
-    backgroundColor: textBackground ?? (titleOnFill(object) ? objectBodyFill(object) : '#fff'),
+    backgroundColor: textBackground ?? (titleOnFill(object) || !bpmn && (object.type === 'rect' || object.type === 'ellipse' || object.type === 'card')
+      || bpmn?.outline === 'rounded-rectangle' ? overlaidColor(objectBodyFill(object), surface) ?? objectBodyFill(object) : '#fff'),
     outlineColor: SELECTED,
   };
 }
@@ -2328,8 +2359,9 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     context.rect(bounds.x, bounds.y, bounds.width, bounds.height);
     context.clip();
   }
+  const areas = paintedAreas(referenceScene);
   for (const object of orderObjects(visible)) {
-    drawObject(context, object, indexed, false, (url) => images.get(url), 1, ink, formats?.get(object.id),
+    drawObject(context, object, indexed, false, (url) => images.get(url), 1, paperUnder(object, areas, { surface: fill ?? '#ffffff', ink }), formats?.get(object.id),
       undefined, undefined, textBackgrounds?.get(object.id), tagColors);
   }
   const image = await encodeCanvas(canvas, type, type === 'image/jpeg' ? 0.9 : undefined);
@@ -2684,7 +2716,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return remaining;
     }
     if (action?.kind !== 'move' && action?.kind !== 'resize' && action?.kind !== 'rotate-shape' && action?.kind !== 'turn'
-      && action?.kind !== 'line-end' && action?.kind !== 'line-label' && action?.kind !== 'spacing' && !tablePreview.current) return objectsById.current;
+      && action?.kind !== 'line-end' && action?.kind !== 'line-label' && action?.kind !== 'line-bend' && action?.kind !== 'spacing' && !tablePreview.current) return objectsById.current;
     if (action?.kind === 'resize' && action.selection && !selectionScaleCurrent(action.selection)) return objectsById.current;
     const positions = new Map(objectsById.current);
     reuseConnectionLanes(objectsById.current, positions);
@@ -2737,6 +2769,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     } else if (action?.kind === 'line-label') {
       const line = positions.get(action.id);
       if (line) positions.set(line.id, heldLabel(line, action));
+    } else if (action?.kind === 'line-bend') {
+      const line = positions.get(action.id);
+      if (line) positions.set(line.id, applyBoardObjectPatch(line, { bend: heldBend(line, action) }));
     }
     return positions;
   }
@@ -2750,6 +2785,25 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (distance(start, end) * viewport.current.zoom <= contextDragThreshold) return line;
     const position = draggedLabelPosition(line, objectsById.current, { x: end.x - offset.x, y: end.y - offset.y }, viewport.current.zoom);
     return { ...line, labelPosition: position ?? undefined };
+  }
+
+  /** Courbure de la ligne là où le pointeur tient sa poignée. */
+  function heldBend(line: BoardObject, { start, end, share }: Extract<Interaction, { kind: 'line-bend' }>): Vector | null {
+    const { zoom } = viewport.current;
+    if (distance(start, end) * zoom <= contextDragThreshold) return line.bend ?? null;
+    return draggedBend(line, objectsById.current, share, { x: end.x - start.x, y: end.y - start.y }, zoom);
+  }
+
+  function canBendLine(id: string) {
+    const { lineBend, canEdit, tool, prototypeLink, notePlacement } = current.current;
+    return lineBend?.id === id && canEdit && tool === 'select' && !prototypeLink && !notePlacement && !editing.current;
+  }
+
+  function lineBendAt(screen: Vector, touch = false) {
+    const id = current.current.lineBend?.id;
+    const line = id && canBendLine(id) ? objectsById.current.get(id) : undefined;
+    const grip = line && bendGrip(line, objectsById.current, viewport.current.zoom);
+    return line && grip && distance(toScreen(grip.point, viewport.current), screen) <= lineEndRadius + (touch ? 14 : 4) ? { id: line.id, share: grip.share } : undefined;
   }
 
   function shownBranches(action: Interaction | null) {
@@ -2832,6 +2886,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const surfaceInk = 'ink' in appearance ? appearance.ink : undefined;
     const action = interaction.current;
     const objects = mappedObjects(action);
+    const areas = paintedAreas(objects.values());
     const sketchMode = current.current.stickySketchMode;
     const sketch = sketchMode && (sketchMode.saving || sketchMode.isCurrent()) ? stickySketchDraft.current : undefined;
     const selected = new Set(selectedIds);
@@ -2852,7 +2907,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     context.translate(camera.x, camera.y);
     context.scale(camera.zoom, camera.zoom);
     const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape' || action?.kind === 'turn'
-      || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
+      || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'line-bend' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
     const editingId = editing.current?.object.id;
     const typingPreviews = current.current.typing?.overlay.byObject;
     const live = new Set([...typingPreviews?.keys() ?? [], ...editingId ? [editingId] : []]);
@@ -2889,10 +2944,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const fill = distantFill(shown, zoom);
       target.globalAlpha = fill ? alpha * (shown.opacity ?? 1) : alpha;
       if (fill) {
-        drawDistantObject(target, shown.type === 'card' ? resolveCardMirror(shown, objects) : shown, fill, zoom, written, { surfaceInk, format });
+        drawDistantObject(target, shown.type === 'card' ? resolveCardMirror(shown, objects) : shown, fill, zoom, written, { paper: paperUnder(object, areas, appearance), format });
         return;
       }
-      drawObject(target, shown, objects, written, makeImage, zoom, surfaceInk, format, current.current.noteEditorLabels?.get(placed.id),
+      drawObject(target, shown, objects, written, makeImage, zoom, paperUnder(object, areas, appearance), format, current.current.noteEditorLabels?.get(placed.id),
         syncedTableFormats(copy, placed.id), copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
       if (copy?.type === 'frame') drawSyncedFramePreview(target, object, copy.framePreview, zoom);
     };
@@ -2959,7 +3014,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       for (const ghost of ghosts) {
         context.save();
         context.globalAlpha = 0.72;
-        drawObject(context, presentedObject(ghost, syncedCopies), scene, false, makeImage, camera.zoom, surfaceInk, richTextFormats?.get(ghost.id));
+        drawObject(context, presentedObject(ghost, syncedCopies), scene, false, makeImage, camera.zoom, paperUnder(ghost, areas, appearance), richTextFormats?.get(ghost.id));
         context.restore();
       }
     }
@@ -2998,7 +3053,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           if (!objectIsVisible(source, origin, action.scene, camera.zoom)) continue;
           const copy = syncedCopies?.get(source.id);
           context.globalAlpha = 0.68;
-          drawObject(context, presentedObject(source, syncedCopies), action.scene, false, makeImage, camera.zoom, surfaceInk,
+          drawObject(context, presentedObject(source, syncedCopies), action.scene, false, makeImage, camera.zoom, paperUnder(source, areas, appearance),
             copy ? copy.type === 'frame' ? undefined : copy.textFormat : richTextFormats?.get(source.id),
             undefined, syncedTableFormats(copy, source.id), copy ? undefined : current.current.textBackgrounds?.get(source.id), current.current.tagColors);
         }
@@ -3140,7 +3195,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           && !gridAreaParent(object) && !isGridArea(object) && canResizeSelection(object, current.current.notePermissions);
         const angle = shapeRotationDegrees(object);
         if (lineObject(object)) {
-          if (action?.kind !== 'line-end' || action.object.id !== id) drawLineEnds(context, lineScreenEnds(object, objects, camera), !sketch && canStartLineEnd(id));
+          if (action?.kind !== 'line-end' || action.object.id !== id) {
+            const grip = !sketch && canBendLine(id) ? bendGrip(object, objects, camera.zoom) : undefined;
+            drawLineEnds(context, lineScreenEnds(object, objects, camera), !sketch && canStartLineEnd(id), [Boolean(object.fromId), Boolean(object.toId)],
+              grip && toScreen(grip.point, camera));
+          }
         } else if (angle) {
           const { x, y } = toScreen(object, camera);
           const width = object.w * camera.zoom;
@@ -3470,7 +3529,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const copy = syncedCopies?.get(object.id);
     const format = copy && copy.type !== 'frame' ? copy.textFormat : richTextFormats?.get(object.id);
     drawObject(context, object, objectsById.current, false, makeImage, scale,
-      'ink' in appearance ? appearance.ink : undefined, format, undefined, undefined,
+      appearance, format, undefined, undefined,
       copy ? undefined : current.current.textBackgrounds?.get(object.id), current.current.tagColors);
     preview.hidden = false;
   }
@@ -5229,7 +5288,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const bpmn = bpmnObjectGeometry(object);
     const onBoardSurface = object.type === 'text' || (bpmn && bpmn.outline !== 'rounded-rectangle');
     const surfaceInk = onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
-    const style = textStyle(object, Boolean(bpmn));
+    const style = textStyle(object, Boolean(bpmn), appearance.surface);
     const labelBox = object.type === 'sticky' ? stickyLabelBox(object) : insetShapeLabelBox(object, style.padding, bpmn?.label);
     const zoom = viewport.current.zoom;
     if (object.type !== 'sticky' && style.fontSize * zoom < 7) return;
@@ -6713,9 +6772,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function paintedLabel(object: BoardObject, text: string, format: BoardLabelTextFormat, zoom: number) {
     const { background, textBackgrounds } = current.current;
-    const { box, ink, fontSize } = richLabelArea(object, background, textBackgrounds?.get(object.id));
+    const paper = paperUnder(object, paintedAreas(objectsById.current.values()), boardBackgrounds[background ?? defaultBoardBackground]);
+    const written = textBackgrounds?.get(object.id);
+    const { box, ink, fontSize } = richLabelArea(object, paper, written);
     if (fontSize !== undefined && fontSize * zoom < 7) return;
-    const layout = readRichCanvasTextLayout(object, text, format, box, ink);
+    const layout = readRichCanvasTextLayout(object, text, format, box, ink,
+      object.type === 'text' && written ? { surface: written, ink: textBackgroundInk(written) } : paper);
     return layout?.lines.length && (fontSize !== undefined || layout.size * zoom >= 4) ? { object, format, layout, box, ink } : undefined;
   }
 
@@ -6995,7 +7057,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const appearance = boardBackgrounds[background ?? defaultBoardBackground];
       const onBoardSurface = source.type === 'text' || (bpmn && bpmn.outline !== 'rounded-rectangle');
       const ink = onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
-      let color = renderedLabelColor(source, textColor, ink);
+      // Copiée depuis un papier, l’encre automatique le reste ; sur le tableau, c’est celle que l’on voit.
+      let color = hasAutomaticInk(source) && !onBoardSurface ? INK : renderedLabelColor(source, textColor, ink);
       const context = surface.current?.getContext('2d');
       if (context) {
         const previous = context.fillStyle;
@@ -7961,11 +8024,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const canvas = surface.current;
     const action = interaction.current;
     if (canvas && action?.kind === 'line-end' && (!canStartLineEnd(action.object.id) || !objectsById.current.has(action.object.id))) cancelLineEnd(canvas);
-    if (canvas && action?.kind === 'line-label' && (!canDragLabel(action.id) || !labelledLine(action.id)?.text)) {
+    if (canvas && (action?.kind === 'line-label' && (!canDragLabel(action.id) || !labelledLine(action.id)?.text)
+      || action?.kind === 'line-bend' && (!canBendLine(action.id) || objectsById.current.get(action.id)?.lineRoute !== 'curve'))) {
       resetCameraGesture(canvas);
       requestDraw();
     }
-  }, [props.lineEndDrag, props.lineLabelDrag?.id, props.objects, props.canEdit, props.tool, props.selectedIds, props.prototypeLink, props.notePlacement]);
+  }, [props.lineEndDrag, props.lineLabelDrag?.id, props.lineBend?.id, props.objects, props.canEdit, props.tool, props.selectedIds, props.prototypeLink, props.notePlacement]);
 
   useEffect(() => { if (!inkTools.has(props.tool)) stylusInk.current = false; }, [props.tool]);
 
@@ -8412,6 +8476,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       requestDraw();
       return;
     }
+    const bend = !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      ? lineBendAt(screen, touching) : undefined;
+    if (bend) {
+      interaction.current = { kind: 'line-bend', ...bend, start, end: start };
+      canvas.style.cursor = 'grabbing';
+      event.preventDefault();
+      requestDraw();
+      return;
+    }
     const label = !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
       ? lineLabelAt(screen) : undefined;
     if (label) {
@@ -8830,7 +8903,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
     }
     const point = toWorld(screen, viewport.current);
-    if (action?.kind === 'line-label') {
+    if (action?.kind === 'line-label' || action?.kind === 'line-bend') {
       if (activePointer.current !== event.pointerId) return;
       action.end = point;
       requestDraw();
@@ -9095,6 +9168,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (labelPosition !== (line.labelPosition ?? null)) current.current.lineLabelDrag?.place(labelPosition);
       return;
     }
+    if (action?.kind === 'line-bend') {
+      const line = objectsById.current.get(action.id);
+      const point = toWorld(localPoint(event, canvas), viewport.current);
+      if (!save || !line || event.button !== 0 || !canBendLine(line.id) || distance(action.start, point) * viewport.current.zoom <= contextDragThreshold) return;
+      const bend = heldBend(line, { ...action, end: point });
+      if (bend?.x !== line.bend?.x || bend?.y !== line.bend?.y) current.current.lineBend?.place(bend);
+      return;
+    }
     if (action?.kind === 'line-end') {
       const screen = localPoint(event, canvas);
       const { width, height } = dimensions.current;
@@ -9122,7 +9203,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         whenWritable({ ids: selection.objects.map(object => object.id), alone: true }, () => {
           const latest = turnTarget(selection.ids)?.selection;
           if (!sameScale(selection, latest, since)) return current.current.onInteractionError?.('La sélection a changé pendant la rotation. Réessayez.');
-          scaleSeparately(turnedSelection(latest.objects, middle, angle));
+          scaleSeparately(turnedSelection(latest.objects, middle, angle), true);
         }, () => heldGesture(action));
       }
       return;
@@ -9520,17 +9601,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     })); });
   }
 
-  /** Objets de toutes sortes : chacun garde sa propre opération. Ce qui dépasse de sa zone la quitte, un groupe tout entier. */
-  function scaleSeparately(places: ReturnType<typeof scaledSelection> | ReturnType<typeof turnedSelection>) {
+  /** Objets de toutes sortes : chacun garde sa propre opération, acceptées ou refusées ensemble si `whole`. Ce qui dépasse de sa zone la quitte, un groupe tout entier. */
+  function scaleSeparately(places: ReturnType<typeof scaledSelection> | ReturnType<typeof turnedSelection>, whole = false) {
     const areas = areaGesturesActive() ? currentAreas() : undefined;
     const drop = areas && placedBoardMembers(areas, places);
     const parents = drop?.parents ?? new Map<string, string | null>();
-    sendSeparately([...new Set([...places.keys(), ...parents.keys()])].map((id): BoardOperation => {
+    const operations = [...new Set([...places.keys(), ...parents.keys()])].map((id): BoardOperation => {
       const patch = places.get(id) ?? {};
       const parentId = parents.get(id);
       return { id: crypto.randomUUID(), kind: 'update', objectId: id, ...(parentId === undefined ? { patch }
         : { patch: { ...patch, frameParentId: parentId }, expectedFrameLayout: frameLayoutGuard(areas!.objects.get(id)!) }) };
-    }));
+    });
+    if (whole && operations.length > 1) current.current.onOperations?.(operations);
+    else sendSeparately(operations);
     if (drop?.crowded) current.current.onInteractionError?.(`Cette zone est pleine : elle réunit déjà ${areaMemberLimit} objets.`);
     current.current.onMoveFinished?.();
   }
@@ -9578,7 +9661,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (event.key === 'Tab' || event.key.toLowerCase() === 'c' && event.repeat) return;
       closeSuggestion();
     }
-    if (interaction.current?.kind === 'line-label') {
+    if (interaction.current?.kind === 'line-label' || interaction.current?.kind === 'line-bend') {
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -10047,9 +10130,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   /** Un objet tout juste créé n’est dans la scène qu’à l’image suivante : sa barre arrive, l’ancienne ne doit pas clignoter à sa place. */
   const barArriving = Boolean(edit && !objectBar && props.selectionToolbarEditsText && props.selectedIds.length === 1 && props.selectedIds[0] === edit.object.id
     && !props.objects.some(object => object.id === edit.object.id));
-  const baseMarks = { bold: editedObject?.fontWeight === 'bold', italic: editedObject?.fontStyle === 'italic', color: editedObject?.textColor?.toLowerCase() };
+  const editPaper = editedObject && paperUnder(editedObject, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]);
+  const baseMarks = { bold: editedObject?.fontWeight === 'bold', italic: editedObject?.fontStyle === 'italic', color: editedObject ? ownInk(editedObject)?.toLowerCase() : undefined };
   const textInk = editedObject && !props.notePermissions && !richTextReadOnly
-    ? labelInkAppearance(editedObject, boardBackgrounds[props.background ?? defaultBoardBackground], editTextBackground) : undefined;
+    ? labelInkAppearance(editedObject, editPaper!, editTextBackground) : undefined;
   const toggleTextList = (kind: 'bullet' | 'ordered') => {
     const active = editing.current;
     if (!active?.rich || !editor.current || !current.current.richTextLists || richEditorBlocked) return;
@@ -10374,7 +10458,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         && <TableTools handle={tableTools} layer={tableToolsLayer} objects={props.objects} selectedIds={props.selectedIds} control={props.tableCells}
           zoom={() => viewport.current.zoom} writable={canWriteCells} preview={previewTableObject} placed={requestDraw}
           select={id => { props.onSelection([id]); surface.current?.focus({ preventScroll: true }); }}/>}
-      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK} undo={props.onUndo} preview={previewTableObject}
+      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
+        backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} preview={previewTableObject}
         typing={(cell, text) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '' }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>
@@ -10391,7 +10476,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}
           maxLength={8192}
           ref={editor}
-          style={edit ? editorStyle(draftLabel(viewport.current.zoom)?.object ?? editedObject ?? edit.object, viewport.current, objectsById.current, dimensions.current, edit.value, isRichShapeEdit(edit), editTextBackground) : undefined}
+          style={edit ? editorStyle(draftLabel(viewport.current.zoom)?.object ?? editedObject ?? edit.object, viewport.current, objectsById.current, dimensions.current, edit.value, isRichShapeEdit(edit), editTextBackground,
+            editPaper?.surface) : undefined}
           value={field.value}
           readOnly={edit?.rich?.saving || richEditorBlocked || richTextReadOnly || edit?.rich?.conflicted}
           onFocus={() => { if (editing.current?.rich?.away) updateRichEdit({ away: false }); }}

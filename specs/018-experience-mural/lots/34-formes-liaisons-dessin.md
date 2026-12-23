@@ -27,7 +27,12 @@
 - Chez un visiteur, ce qui reste est redessiné et le trait d’origine supprimé : la liste fermée de ce qu’il peut modifier n’accepte pas la réécriture d’un tracé, et elle n’a pas changé. Seul ajout : son trait neuf peut entrer dans un groupe fait seulement de traits non verrouillés, sans quoi son croquis ne se grouperait pas.
 - La gomme par touches demande le direct. Hors connexion, un avis le dit et rien ne s’efface ; « Trait entier » marche toujours.
 - Rotation : un champ `turned` à côté de l’angle. Écarté : étendre `rotationActive`, car la version précédente refuserait toute modification de ces objets, même un déplacement. Pour revenir en arrière, retirer `drawingChoices` du `snapshot` : la page n’en propose plus.
-- Un groupe tourne avec une opération par objet et une seule annulation, comme son agrandissement.
+- Un groupe tourne avec une opération par objet et une seule annulation. Depuis la troisième tranche, elles partent dans un seul lot, accepté ou refusé en entier.
+- Bouts, tirets, courbe et silhouettes : un champ en plus d’une valeur que la version précédente connaît (`arrow`, `dashed`, `curve`, rectangle ou ellipse). Écarté : étendre les listes, que cette version refuserait. Si elle change la valeur de repli, le champ ne compte plus : la forme choisie là-bas l’emporte.
+- Un croquis entre dans le plan par un de ses traits. Écarté : une étape qui vise un groupe, donc une donnée nouvelle. Un groupe qui mêle autre chose que des traits n’y entre pas.
+- Un croquis ne se masque pas : le rideau ne couvrirait qu’un trait. L’avis conseille de l’entourer d’une zone et de masquer la zone.
+- Clic droit sur un croquis, « Plan de présentation » : il entre tel quel. Avant, une zone se créait autour de lui.
+- Un visiteur courbe une liaison par le menu « Courbure », sans la poignée.
 
 **Vérifier.** Croquis de 1, 10 et 200 traits : agrandir, tourner, dupliquer, exporter, plan, zone, verrou, manche privée ; annuler. Gomme au milieu, en boucle, sur dix traits, sur un trait verrouillé, à 25 et 400 % ; deux personnes gomment le même trait. Rotation à 15, 45, 90 et 200° : poignées, liaison accrochée, texte, repères, exports. Libellé : trois tracés, objets déplacés, liaison retournée. Page ancienne ouverte, puis retour. 390 px, clavier. Relecture par `enterprise-reviewer`.
 
@@ -42,10 +47,15 @@
 - *Contrôles du 23 décembre* : suite produit 2907 réussis, 3 échecs et 2 annulés pendant une passe chargée, tous réussis une fois rejoués seuls ; `selection-turn`, `sketch`, `shape-rotation` et `canvas-context-menu` dans les trois moteurs. `visitor-tools:779` a échoué une fois sous charge, puis réussi quatre fois sur quatre ; cause non établie.
 - *Essais* : `tests/product/selection-turn.test.mjs`, `tests/browser/selection-turn.spec.mjs`.
 
-**Reprise.** T52 reste ouverte.
-1. *Format* : suivre celui de `turned`, une valeur de repli que l’ancienne version connaît et un champ en plus qu’elle ignore. Une valeur nouvelle dans `shape` ou `lineEndArrow` serait refusée à la copie et n’aurait pas de dessin. Ajouter chaque champ à `drawingChoiceFields` (`src/drawing-choices.ts`), aux validateurs, à `applyBoardObjectPatch`, `invertOperation`, `board-preview.mjs`, `live-board-embeds.mjs`, `scene-placement.mjs` et `visitor-edit-fields.mjs`.
-2. *Liaisons* : bouts variés, tirets espacés, poignée de courbe, bouts blancs ou bleus. Le dessin est dans `src/connection-line.ts` (`heads`, `dash`), les commandes dans `src/object-bar/ConnectorControls.tsx`.
-3. *Bulles, cylindre, nuage* : ajouter leurs mots dans `src/shape-words.ts` avec les formes.
-4. *Croquis dans le plan* : `eligiblePin` (`server/presentation-outline.mjs`) refuse tout objet qui a un `groupId`.
-5. *Non vérifié* : manche privée à la gomme.
-6. *Limite connue* : si un membre raccourcit un trait à l’instant où un visiteur le coupe, le visiteur peut redessiner la partie effacée. Sa suppression ne compare que l’identité du trait, pas son tracé.
+**Résultat, troisième tranche : liaisons, silhouettes et croquis dans le plan (points 1, 5 et 6).** Le lot est complet.
+- *Liaisons.* Six bouts à chaque extrémité (flèche, triangle plein ou vide, cercle, losange, trait), tirets espacés, courbe qu’on tire par son milieu ou qu’on choisit dans « Courbure ». Un bout attaché est bleu, un bout libre est blanc.
+- *Silhouettes.* Cylindre, nuage, bulles rondes, carrées et de pensée, tournées à gauche ou à droite. On les trouve par leur nom, et elles sortent dans l’export SVG. Un export modifiable qui les perdrait le dit.
+- *Croquis dans le plan.* Une seule étape, cadrée et choisie avec tous ses traits ; la vignette les montre.
+- *Rotation.* À la poignée, un groupe tourne en entier ou pas du tout, jusqu’à 512 Kio et 200 objets. La poignée au doigt est essayée sur un groupe.
+- *Donnée.* `startTip`, `endTip`, `dashGap`, `bend` et `figure`, annoncés par `drawingChoices` ; `turnBatches` et `presentationOutlineSketches` annoncent les deux commandes. Tous sont dans `snapshot`. Aucun changement du schéma SQLite.
+- *Retour réel* essayé vers `21e63d8` et `e45dd7c`, sur la même base, avec un trait gommé par touches : objets relus à l’identique, déplacés, réglés et supprimés, puis base rouverte par la nouvelle version. Silhouettes, bouts, courbe et étape du croquis sont toujours là. L’ancienne version montre un rectangle, une ellipse, une flèche ou une courbe simple, et pas l’étape.
+- *Mode privé.* La gomme n’y est pas proposée, ni par son bouton ni par sa touche ; un essai le fixe. Les silhouettes non plus.
+- *Relecture indépendante* : aucun bloquant, deux importants, corrigés avec leurs essais. L’export PowerPoint modifiable écrivait un rectangle à la place d’un cylindre : il refuse maintenant. Effacer le trait qui tient l’étape retirait le croquis du plan : un autre trait reprend l’étape, son titre et sa consigne. Corrigés aussi : croquis réduit à un trait, trait déjà masqué puis groupé, courbe d’un visiteur hors du canevas, couleur d’une vignette, coût de lecture du plan au serveur.
+- *Limites.* Plan ouvert, la page relit les objets du tableau pour chaque croquis du plan ; non mesuré sur un très grand tableau. Une copie synchronisée montre la forme de repli. Agrandir un groupe envoie encore une opération par objet. Si un membre raccourcit un trait à l’instant où un visiteur le coupe, le visiteur peut redessiner la partie effacée.
+- *Essais* : `tests/product/drawing-looks.test.mjs`, `turn-batch.test.mjs`, `presentation-outline.test.mjs` ; `tests/browser/drawing-looks.spec.mjs`, `selection-turn`, `presentation-plan`, `sketch`.
+- *Contrôles du 23 décembre* : suite produit 2976 réussis, 0 échec, 66 ignorés, jouée seule. Une passe précédente, en même temps que les parcours, avait donné 4 échecs et 5 annulés ; aucun ne revient. Quatorze parcours voisins dans les trois moteurs, `visitor-tools` compris. L’échec ancien de `visitor-tools:779` n’est pas revenu. Écrans regardés à 1440 et 390 px, et à 30 % : les silhouettes gardent leur texte.

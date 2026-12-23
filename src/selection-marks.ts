@@ -75,18 +75,23 @@ export function drawConnectionPoints(context: CanvasRenderingContext2D, object: 
   context.restore();
 }
 
-/** Une ligne sélectionnée ne s’encadre pas : elle montre ses deux extrémités, pleines quand on peut les tirer. */
-export function drawLineEnds(context: CanvasRenderingContext2D, ends: readonly Point[], movable: boolean) {
+/**
+ * Une ligne sélectionnée ne s’encadre pas : elle montre ses deux extrémités, pleines quand elles tiennent à un objet,
+ * blanches quand elles sont libres, plus petites quand on ne peut pas les tirer. `bend` est la poignée de sa courbe.
+ */
+export function drawLineEnds(context: CanvasRenderingContext2D, ends: readonly Point[], movable: boolean, attached: readonly boolean[], bend?: Point) {
   context.save();
   context.lineWidth = 1.5;
-  context.fillStyle = movable ? selectionColor : '#fff';
-  context.strokeStyle = movable ? '#fff' : selectionColor;
-  for (const { x, y } of ends) {
+  const mark = ({ x, y }: Point, radius: number, filled: boolean) => {
+    context.fillStyle = filled ? selectionColor : '#fff';
+    context.strokeStyle = filled ? '#fff' : selectionColor;
     context.beginPath();
-    context.arc(x, y, lineEndRadius, 0, Math.PI * 2);
+    context.arc(x, y, radius, 0, Math.PI * 2);
     context.fill();
     context.stroke();
-  }
+  };
+  ends.forEach((end, index) => mark(end, movable ? lineEndRadius : 4, attached[index]));
+  if (bend) mark(bend, 5, false);
   context.restore();
 }
 

@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { connectionGeometry } from '../connection-line';
+import type { BoardPaper } from '../board-background';
 import type { BoardObject } from '../model';
 
 /** Dessin du canevas, prêté aux objets privés : ils ont ainsi le même aspect avant et après la révélation. */
 export type PrivateDrawing = {
-  paint: (context: CanvasRenderingContext2D, object: BoardObject, options: { zoom: number; ink?: string; editing: boolean }) => void;
+  paint: (context: CanvasRenderingContext2D, object: BoardObject, options: { zoom: number; paper?: BoardPaper; editing: boolean }) => void;
   /** Champ de saisie d’un texte ou d’une forme, dans le repère de l’objet. */
-  editorStyle: (object: BoardObject, text: string) => CSSProperties;
+  editorStyle: (object: BoardObject, text: string, paper?: BoardPaper) => CSSProperties;
   textHeight: (object: BoardObject) => number;
 };
 
@@ -29,7 +30,7 @@ export function useWorldZoom(layer: RefObject<HTMLElement | null>) {
   return zoom;
 }
 
-export default function PrivatePicture({ object, drawing, zoom, ink, editing }: { object: BoardObject; drawing: PrivateDrawing; zoom: number; ink?: string; editing: boolean }) {
+export default function PrivatePicture({ object, drawing, zoom, paper, editing }: { object: BoardObject; drawing: PrivateDrawing; zoom: number; paper?: BoardPaper; editing: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [fonts, setFonts] = useState(0);
   useEffect(() => {
@@ -48,8 +49,8 @@ export default function PrivatePicture({ object, drawing, zoom, ink, editing }: 
     context.canvas.width = Math.max(1, Math.ceil(width * scale));
     context.canvas.height = Math.max(1, Math.ceil(height * scale));
     context.setTransform(scale, 0, 0, scale, margin * scale, margin * scale);
-    drawing.paint(context, JSON.parse(look) as BoardObject, { zoom, ink, editing });
-  }, [look, drawing, zoom, ink, editing, margin, width, height, fonts]);
+    drawing.paint(context, JSON.parse(look) as BoardObject, { zoom, paper, editing });
+  }, [look, drawing, zoom, paper, editing, margin, width, height, fonts]);
   return <canvas ref={canvas} className="private-note__picture" aria-hidden="true" style={{ left: -margin, top: -margin, width, height }}/>;
 }
 

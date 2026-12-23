@@ -6,6 +6,8 @@ import type { VisitorRefusals } from './sharing/visitor-refusal';
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 export type ObjectType = 'sticky' | 'rect' | 'ellipse' | 'text' | 'pen' | 'line' | 'arrow' | 'frame' | 'image' | 'connector' | 'card' | 'table' | 'code' | 'document' | 'chart' | 'video';
 import { omitDefaultFrameAppearance, type FrameAppearance } from '../server/frame-appearance.mjs';
+import { drawingLookFields } from '../server/drawing-looks.mjs';
+import type { LineBend } from './line-bend';
 import type { LineLabelDrag } from './line-label-drag';
 import { omitRootMindMapBranchStyle, type MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 import type { ReactNode, Ref, RefObject } from 'react';
@@ -50,6 +52,15 @@ export type ShapeKind = BpmnShapeKind | 'rectangle' | 'rounded-rectangle' | 'ell
 export type LineRoute = 'straight' | 'elbow' | 'curve';
 export type LinePattern = 'solid' | 'dashed' | 'dotted';
 export type LineArrow = 'none' | 'arrow';
+/** Bout varié d’une liaison ; il complète `arrow`. */
+export type LineTip = 'triangle' | 'open-triangle' | 'circle' | 'diamond' | 'bar';
+/** Silhouette ajoutée à une forme simple : voir `server/drawing-looks.mjs`. */
+export type Figure = 'cylinder' | 'cloud' | 'bubble-round-left' | 'bubble-round-right' | 'bubble-square-left' | 'bubble-square-right'
+  | 'bubble-thought-left' | 'bubble-thought-right';
+/** Réglages d’une liaison qu’un `null` rend à leur valeur d’origine. */
+export type ConnectionLook = { labelPosition?: number | null; startTip?: LineTip | null; endTip?: LineTip | null; dashGap?: 'wide' | null; bend?: Point | null };
+/** Forme choisie à l’écran : une forme enregistrée, ou une silhouette. */
+export type DrawnShape = ShapeKind | Figure;
 
 export interface User {
   id: string;
@@ -161,6 +172,13 @@ export interface BoardObject extends CardFields, CardDetails {
   linePattern?: LinePattern;
   lineStartArrow?: LineArrow;
   lineEndArrow?: LineArrow;
+  startTip?: LineTip;
+  endTip?: LineTip;
+  /** Tirets espacés, quand `linePattern` vaut `dashed`. */
+  dashGap?: 'wide';
+  /** Milieu d’une courbe, depuis celui de ses deux bouts : le long de la corde, puis en travers, en parts de sa longueur. */
+  bend?: Point;
+  figure?: Figure;
   /** Place du libellé sur le trait, de 0 (départ) à 1 (arrivée). Absent : au milieu. */
   labelPosition?: number;
   opacity?: number;
@@ -304,13 +322,13 @@ export type StickyStyleField = typeof stickyStyleFields[number];
 export type StickyStyleWitness = { [Field in StickyStyleField]?: NonNullable<BoardObject[Field]> | null };
 export type MindMapStyleField = StickyTypographyField | 'fontSize' | 'textColor' | 'fill' | 'stroke';
 export const connectionStyleFields = ['fontSize', 'fontWeight', 'fontStyle', 'textColor', 'opacity', 'stroke', 'strokeWidth',
-  'lineRoute', 'linePattern', 'lineStartArrow', 'lineEndArrow'] as const;
+  'lineRoute', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'startTip', 'endTip', 'dashGap'] as const;
 export type ConnectionStyleField = typeof connectionStyleFields[number];
 export type ConnectionStyleWitness = { [Field in ConnectionStyleField]?: NonNullable<BoardObject[Field]> | null };
 export type BoardNoteTextStylePatch = { [Field in keyof BoardNoteTextStyle]?: BoardNoteTextStyle[Field] | null };
 
 type BoardObjectChanges = Partial<Omit<BoardObject, 'id' | 'type' | 'mindMapParentId' | 'attachmentId' | 'cardMirrorOf' | 'prototypeControl' | 'stickySketch'
-  | keyof BoardNoteTextStyle | ConnectionStyleField | 'fromId' | 'toId' | 'color' | 'fill' | 'shape' | 'tags' | 'gridArea' | 'mindMapBranchStyle' | 'mindMapBranchLabel' | 'labelPosition'>>;
+  | keyof BoardNoteTextStyle | ConnectionStyleField | 'fromId' | 'toId' | 'color' | 'fill' | 'shape' | 'tags' | 'gridArea' | 'mindMapBranchStyle' | 'mindMapBranchLabel' | 'labelPosition' | 'bend' | 'figure'>>;
 type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & ConnectionStyleWitness & {
   type?: 'text' | 'sticky' | 'rect' | 'ellipse'; // Authoritative conversion events only.
   fromId?: string | null; // Null détache l’extrémité.
@@ -329,6 +347,11 @@ type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & Connectio
   mindMapParentId?: string | null; // Avec `expectedMindMapLink` seulement.
   mindMapBranchLabel?: BoardObject['mindMapBranchLabel'] | null;
   labelPosition?: number | null; // Null rend le libellé au milieu du trait.
+  bend?: Point | null;
+  figure?: Figure | null;
+  startTip?: LineTip | null;
+  endTip?: LineTip | null;
+  dashGap?: 'wide' | null;
 };
 
 export type BoardOperation =
@@ -457,7 +480,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; tableContents?: boolean; pasteChanges?: boolean; strokeCuts?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; tableContents?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -481,6 +504,7 @@ export interface Snapshot {
   presentationOutlineParagraphs?: boolean;
   presentationOutlineFrames?: boolean;
   presentationOutlineObjects?: boolean;
+  presentationOutlineSketches?: boolean;
   presentationOutlineFocus?: boolean;
   presentationOutlineParagraphFocus?: boolean;
   presentationOutlineFrameFocus?: boolean;
@@ -884,6 +908,8 @@ export interface CanvasProps {
   lineEndDrag?: string;
   /** Le libellé de cette ligne, ou de cette liaison de carte mentale, se glisse le long du trait. */
   lineLabelDrag?: LineLabelDrag;
+  /** Liaison courbe dont le milieu se tire. */
+  lineBend?: LineBend;
   /** Ouvre le croquis d’un post-it sans texte ; faux si la saisie de texte doit s’ouvrir à la place. */
   onEditStickySketch?: (note: BoardObject) => boolean;
   stickySketchMode?: {
@@ -997,7 +1023,8 @@ export interface CanvasProps {
 
 export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {
   const { fontSize, textAlign, fontWeight, fontStyle, textColor, color, fill, shape, stroke, strokeWidth, stickySketch, tags,
-    opacity, lineRoute, linePattern, lineStartArrow, lineEndArrow, mindMapBranchStyle, mindMapBranchLabel, labelPosition, fromId, toId, gridArea, ...fields } = patch;
+    opacity, lineRoute, linePattern, lineStartArrow, lineEndArrow, mindMapBranchStyle, mindMapBranchLabel, labelPosition, fromId, toId, gridArea,
+    startTip, endTip, dashGap, bend, figure, ...fields } = patch;
   const updated = { ...object, ...fields, ...(gridArea != null && { gridArea }), ...(fontSize != null && { fontSize }),
     ...(fromId != null && { fromId }), ...(toId != null && { toId }),
     ...(textAlign != null && { textAlign }), ...(fontWeight != null && { fontWeight }),
@@ -1007,7 +1034,9 @@ export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPat
     ...(lineRoute != null && { lineRoute }), ...(linePattern != null && { linePattern }),
     ...(lineStartArrow != null && { lineStartArrow }), ...(lineEndArrow != null && { lineEndArrow }),
     ...(mindMapBranchStyle != null && { mindMapBranchStyle }), ...(mindMapBranchLabel != null && { mindMapBranchLabel }),
-    ...(labelPosition != null && { labelPosition }) };
+    ...(labelPosition != null && { labelPosition }), ...(startTip != null && { startTip }), ...(endTip != null && { endTip }),
+    ...(dashGap != null && { dashGap }), ...(bend != null && { bend }), ...(figure != null && { figure }) };
+  for (const field of drawingLookFields) if (patch[field] === null) delete updated[field];
   if (updated.rotationActive === false || patch.turned !== undefined) delete updated.rotationActive;
   if (updated.turned === false) delete updated.turned;
   if (gridArea === null) delete updated.gridArea;

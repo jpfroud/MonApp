@@ -1,3 +1,4 @@
+import { isAutomaticInk } from './canvas-object-style.ts';
 import { tableColumnLimit, tableRowLimit } from '../server/table-text.mjs';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import { boardRichTextFontFamily } from './board-rich-text-fonts.ts';
@@ -70,7 +71,9 @@ export const tableFontSize = 15;
 export function cellLook(table: TableText, row: number, format: CellFormat = {}): CellLook {
   const heading = row === 0 && table.fontWeight !== 'bold';
   const bold = format.bold ?? (heading || table.fontWeight === 'bold');
-  const color = format.color ?? table.textColor;
+  // L’encre automatique ne se dit pas : `layoutTable` la choisit d’après le fond de la cellule.
+  const chosen = format.color ?? table.textColor;
+  const color = isAutomaticInk(chosen) ? undefined : chosen;
   return { bold, weight: !bold ? 500 : heading && format.bold === undefined ? 675 : 700, italic: format.italic ?? table.fontStyle === 'italic',
     underline: Boolean(format.underline), strikethrough: Boolean(format.strikethrough), ...(format.family && { family: format.family }),
     size: format.size ?? table.fontSize ?? tableFontSize, ...(color && { color }), align: format.align ?? table.textAlign ?? 'left' };

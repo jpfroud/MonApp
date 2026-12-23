@@ -51,7 +51,7 @@ test('a simple label keeps its style on the object until a passage carries the s
   passage.apply({ bold: false });
   assert.equal(updates.length, 3, 'the passage, not the object, carries bold from now on');
   assert.equal(edits.length, 2);
-  assert.deepEqual(labelStylePatch({ bold: false, color: null, underline: true }), { fontWeight: 'normal' });
+  assert.deepEqual(labelStylePatch({ bold: false, color: null, underline: true }), { fontWeight: 'normal', textColor: '#29263d' }, '« Automatique » s’écrit en clair');
 });
 
 test('restoring the original ink is a single write, even over colored passages', () => {

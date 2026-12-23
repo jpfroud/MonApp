@@ -1,9 +1,10 @@
 import { bpmnGeometry, isBpmnShape } from '../bpmn-shape';
-import type { ShapeKind } from '../model';
+import { figureDetails, isFigure } from '../figure-shapes';
+import type { DrawnShape } from '../model';
 import { shapeVertices } from '../shape-geometry';
 
 /** Contour d’une forme, tracé avec la même géométrie que sur le canevas. */
-export default function ShapeIcon({ shape, w = 1, h = 1 }: { shape: ShapeKind; w?: number; h?: number }) {
+export default function ShapeIcon({ shape, w = 1, h = 1 }: { shape: DrawnShape; w?: number; h?: number }) {
   const size = 34;
   const scale = (size - 6) / Math.max(w, h);
   const box = { w: w * scale, h: h * scale, x: (size - w * scale) / 2, y: (size - h * scale) / 2 };
@@ -13,7 +14,8 @@ export default function ShapeIcon({ shape, w = 1, h = 1 }: { shape: ShapeKind; w
   return <svg className="shape-icon" viewBox={`0 0 ${size} ${size}`} width={size} height={size} aria-hidden="true" fill="none" stroke="currentColor"
     strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round">
     {isBpmnShape(shape) ? <BpmnSymbol shape={shape} box={box}/>
-      : polygon ? <polygon points={toPoints(polygon, box)}/>
+      : polygon ? <><polygon points={toPoints(polygon, box)}/>{isFigure(shape) && figureDetails[shape]?.map(({ points }, index) =>
+        <polyline key={index} points={toPoints(points, box)}/>)}</>
         : shape === 'ellipse' ? <ellipse cx={box.x + box.w / 2} cy={box.y + box.h / 2} rx={box.w / 2} ry={box.h / 2}/>
           : <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={shape === 'rounded-rectangle' ? 5 : 1}/>}
   </svg>;

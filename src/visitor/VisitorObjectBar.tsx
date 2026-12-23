@@ -5,11 +5,12 @@ import { arrange, arrangementUnitCount, type Arrangement } from '../arrange';
 import { boardBackgrounds, type BoardBackground } from '../board-background';
 import { normalizeBoardRichTextLines } from '../board-rich-text-layout';
 import { isBpmnShape } from '../bpmn-shape';
-import { canonicalFillColor, labelInkAppearance, objectBodyFill, textStyle } from '../canvas-object-style';
+import { canonicalFillColor, hasAutomaticInk, labelInkAppearance, objectBodyFill, paintedAreas, paperUnder, textStyle } from '../canvas-object-style';
 import { connectionLabelStyle, isConnectionLine } from '../connection-line';
 import { hasImageCaption, imageCaptionHidden, imageCaptionPatch } from '../image-caption';
 import { isMindMapNode } from '../mind-map';
-import type { BoardObject, ShapeKind } from '../model';
+import { shapeFields, shownShape } from '../figure-shapes';
+import type { BoardObject, DrawnShape } from '../model';
 import AreaControls from '../object-bar/AreaControls';
 import ColorControl from '../object-bar/ColorControl';
 import ConnectorControls from '../object-bar/ConnectorControls';
@@ -44,7 +45,7 @@ const packings: ReadonlyArray<[Arrangement, string]> = [['pack-row', 'Ranger en 
 const defaultLine = '#8065e9';
 
 const isShape = (object: BoardObject) => object.type === 'rect' || object.type === 'ellipse';
-const shapeOf = (object: BoardObject): ShapeKind => object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+const shapeOf = (object: BoardObject): DrawnShape => shownShape(object) ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
 const lineInk = (object: BoardObject) => canonicalFillColor(object.stroke ?? object.color ?? defaultLine);
 const sameFormat = (a: BoardLabelTextFormat | null, b: BoardLabelTextFormat | null) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -88,7 +89,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     }
   };
   const update = (patch: VisitorPatch) => change(() => patch);
-  const ink = (target: BoardObject) => labelInkAppearance(target, boardBackgrounds[background]);
+  const ink = (target: BoardObject) => labelInkAppearance(target, paperUnder(target, paintedAreas(objects.values()), boardBackgrounds[background]));
 
   function label(target: BoardObject): TextTarget {
     if (target.type !== 'sticky' && target.type !== 'text' && !isShape(target)) return styledTextTarget({ bold: target.fontWeight === 'bold',
@@ -163,13 +164,13 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
       <ColorControl id="stroke" label="Couleur du contour" kind="stroke" transparent opacity value={lineInk(target)} choose={stroke => update({ stroke })}/>
       <WidthControl label="Épaisseur du contour" none value={target.strokeWidth ?? 1.8} change={strokeWidth => update({ strokeWidth })}/>
     </BarGroup>
-    <BarGroup><ShapeControl shape={shapeOf(target)} choices={[]} change={shape => update({ shape })}/></BarGroup>
+    <BarGroup><ShapeControl shape={shapeOf(target)} choices={[]} figures={editing.looks} change={shape => update(shapeFields(shape, target))}/></BarGroup>
   </>;
 
   function connectorControls(line: BoardObject) {
     const style = connectionLabelStyle(line);
     return <>
-      <ConnectorControls line={line} change={patch => update(patch as VisitorPatch)}/>
+      <ConnectorControls line={line} looks={editing.looks} change={patch => update(patch as VisitorPatch)}/>
       {line.text && <TextControls whole={label(line)} ink={canonicalFillColor(style.color)}
         size={<FontSizeControl label="Taille du texte" value={style.size} change={fontSize => { if (fontSize !== null) update({ fontSize }); }}/>}/>}
       <BarGroup><BarAction label="Modifier le libellé" icon={<TextCursorInput size={17} aria-hidden="true"/>} run={() => editConnectionLabel(line)}/></BarGroup>
@@ -238,7 +239,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
       </BarGroup>
       {written && <TextControls ink={noted ? undefined : common(target => canonicalFillColor(ink(target).foreground))}
         whole={styledTextTarget({ bold: common(target => target.fontWeight === 'bold') ?? 'mixed', italic: common(target => target.fontStyle === 'italic') ?? 'mixed',
-          color: noted ? undefined : common(target => canonicalFillColor(ink(target).foreground)) ?? 'mixed', apply: patch => update(labelStylePatch(patch)) })}
+          color: noted ? undefined : selection.every(hasAutomaticInk) ? '' : common(target => canonicalFillColor(ink(target).foreground)) ?? 'mixed', apply: patch => update(labelStylePatch(patch)) })}
         size={<FontSizeControl label={notes ? 'Taille du texte des post-it sélectionnés' : 'Taille du texte'} auto={notes} value={size ?? undefined} mixed={size === null}
           change={fontSize => { if (fontSize !== null || notes) update({ fontSize } as VisitorPatch); }}
           step={direction => change(target => {
