@@ -1,15 +1,29 @@
 # Plan actif et passage de relais
-## 23 décembre 2026, 0 h 30 UTC · Huit lots livrés, préversion `21e63d8` en préparation
+## 23 décembre 2026, 2 h UTC · Pause du quota, tout est sur GitHub
 
-**Livrés, rejoués par la session parente sous Chromium puis archivés.** 13 étiquettes (26 scénarios), 14 droits et animation (53 ; 95 tests du serveur), 15 administration et miniatures (22 ; 24), 16 collage (70), 21 icônes (30), 17 audit. Premiers points du 33, post-it supprimable dans une grille (25), et du 35, export de tout le tableau (4). Point 2 du 33, tableaux dans une copie, poussé dans `854c4410`, pas encore rejoué ici.
+**Pause demandée par le propriétaire à 95 % du quota.** « PAUSE » est parti à 1 h 43 et 1 h 46 UTC, à 92 puis 93 %. Rien ne reprend avant la réinitialisation. À la reprise : sept sessions au plus, les plus proches de la fin d’abord, chacune depuis la section « Reprise » de sa fiche.
 
-**Préversion `21e63d8`**, confiée au lot 04. Elle remplace `9c5e23d`, où deux post-it choisis avec Maj refusaient de glisser ensemble et « Vider le contenu » était refusé après un déplacement. Passe 51203347184 : Chromium 1 546 réussis, un échec attribué au test (`first-steps:175`) ; hors navigateur vert ; Firefox et WebKit en cours. **Fichiers non remis : l’accord du propriétaire sur CVE-2026-146838 ne vaut que pour `f71e6d6`.** Debian n’a pas de correctif au 22 décembre 2026.
+**Livrés, rejoués par la session parente sous Chromium puis archivés.** 13 étiquettes (26 scénarios), 14 droits et animation (53 ; 95 tests du serveur), 15 administration et miniatures (22 ; 24), 16 collage (70), 21 icônes (30), 17 audit ; point 1 du 35, export de tout le tableau (4).
 
-**Défaut connu de cette préversion** : le lecteur de prototype attend une seconde à chaque changement d’écran. L’intégration le corrige pour la suivante.
+**Préversion `21e63d8` prête, fichiers non remis.** Passe 51203347184 : Chromium 1 546 réussis et un échec du test (`first-steps:175`, corrigé depuis), Firefox et WebKit 1 523 réussis, aucun échec. Image `sha256:86a6613a…`, bascules et retours essayés. Il manque l’accord écrit du propriétaire sur CVE-2026-146838 (EXC-02), à transmettre au lot 04 ; `f71e6d6` est la seule couverte. Debian n’a pas de correctif au 22 décembre 2026.
 
-**En cours, dix sessions.** 08, 09, 11, 19, 20, 24, 28, 33 et l’intégration ; 04 prépare l’image. Aucune nouvelle tant qu’il en reste sept ou plus, ni au-dessus de 80 % du quota. À 0 h 20 UTC : 85 %.
+**Ordre de reprise.**
 
-**À reprendre plus tard, section « Reprise » des fiches.** 33 : points 5 à 8. 35 : points 2 à 6. 25 : garder la couleur des étiquettes en collant dans un autre tableau. 31 : Ctrl+D sans effet quand une cellule est ouverte. 29 : Alt ne copie ni un groupe ni une image ; Maj+clic sur le fond d’une zone ne l’ajoute pas à la sélection.
+| Lot | Session | Sur la branche | Reste |
+|---|---|---|---|
+| Intégration | `session_01MM9mMZqHcsfQUdsjJ6QVex` | tout | se réabonner à la PR nº 5, relever la passe du dernier commit |
+| 20 Gestes directs | `session_01MM9mMZdL2Sxrim9fhmtFgA` | tout le code | rejouer ses parcours et Chromium entier sur la branche à jour |
+| 08 Personnes, recherche | `session_01MM9mMaUz1sxqarGUqyT3Cg` | tout le code | relecture du complément, focus perdu une fois sur huit, Firefox et WebKit |
+| 19 Bibliothèque | `session_01MM9mMZQMBgpyymSFm6UVLY` | tout le code | WebKit entier, suite produit, deux relectures ciblées |
+| 09 Plan, partage, versions | `session_01MM9mMZeeec7pjw9EzYJrgE` | tout le code | suite produit, Firefox et WebKit, relecture de sécurité de la garde réécrite |
+| 24 Réseau lent | `session_01MM9mMYwokXeHbEqxUnNURJ` | rien | `lot-24.patch`, base `f8f30784` : fusion d’abord, avant que `src/App.tsx` ne change encore, puis les échecs à 250 ms |
+| 11 Visiteur | `session_01MM9mMaaNTFFQokxHgC1uGN` | première tranche, option V13 éteinte | `lot-11.patch` (présence), puis `lot-11-seance.patch` ; relecture de sécurité |
+| 33 Zones et grilles | `session_01MM9mMXMeQJLyZozfHgtP1M` | points 1 à 4 | `lot-33.patch` (points 6 et 7), puis 5 et 8 ; à la place d’une session finie |
+| 28 Aide et mini-carte | `session_01MM9mMa6oXBKGdTdhwJkvWp`, relais nécessaire | points 1 à 4 | `lot-28.patch` ; `lot-28-clavier.patch` après le lot 29 ; à la place d’une session finie |
+
+La branche a reçu les lots 11, 33 et la bibliothèque sans suite navigateur complète depuis : première chose à relever.
+
+**À reprendre plus tard.** 35 : points 2 à 6. 25 : garder la couleur des étiquettes en collant dans un autre tableau. 31 : Ctrl+D sans effet quand une cellule est ouverte. 29 : Alt ne copie ni un groupe ni une image ; Maj+clic sur le fond d’une zone ne l’ajoute pas à la sélection.
 
 **Débloqués pour la suite.** 29, 31, 38 et 39 (après `854c4410`), 36 et 18 (après le 15), 22 (après le 14), 23 (après le 16) ; puis 42 point 1 et 30 point 1 (après le 20).
 
