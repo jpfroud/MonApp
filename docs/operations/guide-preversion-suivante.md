@@ -13,7 +13,7 @@ Cette préversion sert à essayer la nouvelle interface, proche de celle de Mura
 
 **Les autres voient maintenant votre texte pendant que vous l’écrivez**, avec un contour et votre nom. Rien ne se voit pendant un mode privé, ni dans une étape masquée du plan. Pour écrire sans être vu : **Options du tableau › Affichage**, décocher **Partager mon curseur**.
 
-**Le mode privé couvre plus de choses.** Textes, formes, lignes et dessins y sont privés, comme les post-it, jusqu’à 200 objets par personne. Une fenêtre l’explique à chacun : il faut appuyer sur **J’ai compris** avant de continuer. Tableaux, cartes, zones, documents et gomme attendent la fin. Une image collée pendant la manche attend aussi : à la fin, un bandeau propose **Poser mes images** ou **Abandonner**. Elle se perd si l’on ferme l’onglet avant.
+**Le mode privé couvre plus de choses.** Textes, formes, lignes et dessins y sont privés, comme les post-it, jusqu’à 200 objets par personne. Une fenêtre l’explique à chacun : il faut appuyer sur **J’ai compris** avant de continuer. Tableaux, cartes, zones, documents et gomme attendent la fin. Une image collée pendant la manche attend aussi : à la fin, un bandeau propose de la poser ou de l’abandonner. Elle se perd si l’on ferme l’onglet avant.
 
 **Un vote s’annonce par une fenêtre chez chacun.** **Commencer à voter** y fait entrer ; **Plus tard** laisse travailler. La barre dit combien de personnes votent encore, sans les nommer.
 
