@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { createSharedPresentations } from '../../server/shared-presentation.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const outlineFlags = ['presentationOutline', 'presentationOutlineParagraphs', 'presentationOutlineFrames', 'presentationOutlineFocus',
@@ -199,4 +200,43 @@ test('a hidden step deleted then restored takes its place back in the shared ord
   write(host, { kind: 'create', object: { id: note.id, type, x, y, w, h, text } });
   const restored = await state(member, ({ count, step }) => count === 3 && step === 2);
   assert.deepEqual([restored.frameId, restored.index], [second.id, 1]);
+});
+
+test('only a change that can alter the plan reads it again, and older pages share one lookup', () => {
+  const id = index => `00000000-0000-4000-8000-00000000000${index}`;
+  const steps = [1, 2].map(index => ({ id: id(index), generation: index }));
+  let plan = { steps, watched: new Set([id(1), id(2)]), sketches: false };
+  let [reads, targets] = [0, 0];
+  const presentations = createSharedPresentations({ send() {}, distribute() {}, verifyEditor: () => 'scope', editorScope: () => 'scope', flushOperations() {},
+    readDeck: () => [], readPlan: () => { reads++; return plan; }, isLiveRootFrame: () => true, requireFreeView() {}, canReceiveOutlineTarget: () => true,
+    resolveOutlineTarget: (_client, target, generation) => { targets++; return { id: target, generation, sourceRevision: 1 }; } });
+  const room = { clients: new Set() };
+  const join = extra => {
+    const client = { room, boardId: 'board', session: { user: { id: 'lou', name: 'Lou' } }, presentationOutlineFocus: true, ...extra };
+    room.clients.add(client);
+    return client;
+  };
+  const host = join({ presentationPlan: true });
+  for (let index = 0; index < 30; index++) join({});
+  presentations.handle(host, { type: 'shared-presentation-start', draftScope: 'scope' }, 100, 0);
+  assert.deepEqual([reads, targets], [1, 1]);
+
+  const apply = op => {
+    if (presentations.affects(room, op)) presentations.sceneChanged(room, [{ op }]);
+    return reads;
+  };
+  for (let index = 0; index < 100; index++) apply({ kind: 'create', object: { id: randomUUID(), type: 'sticky' } });
+  apply({ kind: 'delete', objectId: randomUUID() });
+  apply({ kind: 'update', objectId: randomUUID(), patch: { opacity: 0 } });
+  assert.equal(apply({ kind: 'update', objectId: id(1), patch: { text: 'Autre' } }), 1);
+  assert.equal(apply({ kind: 'update', objectId: id(1), patch: { x: 5 } }), 1);
+
+  plan = { ...plan, bounded: true, sketches: true };
+  assert.equal(apply({ kind: 'update', objectId: id(1), patch: { opacity: 1 } }), 2);
+  // Rien n’a changé à l’ordre, mais le canevas borné et le croquis sont désormais connus.
+  assert.equal(apply({ kind: 'update', objectId: id(1), patch: { x: 5 } }), 3);
+  assert.equal(apply({ kind: 'create', object: { id: randomUUID(), type: 'pen' } }), 4);
+  presentations.stepRestored(room);
+  assert.equal(apply({ kind: 'create', object: { id: randomUUID(), type: 'sticky' } }), 5);
+  presentations.stop(room);
 });
