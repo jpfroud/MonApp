@@ -40,7 +40,7 @@ export function useRevalidation(refresh: () => void) {
 
 export function useCollection<T>(path: string | null, key: string, accountId: string, revision = 0) {
   const reading = useRef<AbortController | null>(null);
-  const [state, setState] = useState<{ path: string; accountId: string; items: T[] | null; error: string; denied: boolean; code?: string } | null>(null);
+  const [state, setState] = useState<{ path: string; accountId: string; items: T[] | null; answer?: Record<string, unknown[]>; error: string; denied: boolean; code?: string } | null>(null);
   const refresh = useCallback(() => {
     if (!path) return;
     reading.current?.abort();
@@ -48,13 +48,14 @@ export function useCollection<T>(path: string | null, key: string, accountId: st
     reading.current = read;
     void request<Record<string, T[]>>(path, read.signal, 'GET', undefined, { 'X-MonApp-Account': accountId }).then(data => {
       if (!Array.isArray(data[key])) throw new Error('La liste est indisponible.');
-      if (!read.signal.aborted) setState({ path, accountId, items: data[key], error: '', denied: false });
+      if (!read.signal.aborted) setState({ path, accountId, items: data[key], answer: data as Record<string, unknown[]>, error: '', denied: false });
     }).catch((error: unknown) => {
       if (read.signal.aborted) return;
       const denied = error instanceof ApiError && [401, 403, 404].includes(error.status);
       // Un accès retiré vide la liste ; une panne garde la dernière connue, et les saisies ouvertes à côté.
       setState(previous => ({ path, accountId, denied,
         items: !denied && previous?.path === path && previous.accountId === accountId ? previous.items : null,
+        answer: !denied && previous?.path === path && previous.accountId === accountId ? previous.answer : undefined,
         error: error instanceof Error ? error.message : 'La liste est indisponible.', code: error instanceof ApiError ? error.code : undefined }));
     });
   }, [path, key, accountId]);
@@ -69,11 +70,11 @@ export function useCollection<T>(path: string | null, key: string, accountId: st
     if (!path) return;
     reading.current?.abort();
     setState(previous => ({ path, accountId, items: apply(previous?.path === path && previous.accountId === accountId ? previous.items ?? [] : []),
-      error: '', denied: false }));
+      answer: previous?.path === path && previous.accountId === accountId ? previous.answer : undefined, error: '', denied: false }));
   }
 
   const current = state?.path === path && state.accountId === accountId ? state : null;
-  return { items: current?.items ?? null, error: current?.error ?? '', denied: current?.denied ?? false, code: current?.code, refresh, update };
+  return { items: current?.items ?? null, /** Le reste de la dernière réponse. */ answer: current?.answer, error: current?.error ?? '', denied: current?.denied ?? false, code: current?.code, refresh, update };
 }
 
 type RoomReading = { rooms: ReadonlyMap<string, readonly RoomRecord[]>; errors: ReadonlyMap<string, string> };

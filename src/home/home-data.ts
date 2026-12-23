@@ -5,6 +5,8 @@ export type RoomRole = 'viewer' | 'commenter' | 'editor';
 export type SpaceRole = 'owner' | 'administrator' | 'member';
 /** `administrators` : l’installation a activé l’administration à plusieurs. */
 export type Organization = { id: string; name: string; role: SpaceRole; administrators?: true };
+/** Un espace où ce compte est désactivé, et l’état de sa demande d’y revenir. */
+export type SuspendedSpace = { id: string; name: string; request: 'none' | 'pending' | 'declined' };
 export const spaceRoleLabels: Record<SpaceRole, string> = { owner: 'Propriétaire', administrator: 'Administrateur', member: 'Membre' };
 /** Seul endroit de l’interface qui décide qui administre un espace ; le serveur le vérifie à chaque demande. */
 export const administers = (organization: Pick<Organization, 'role'> | undefined) => organization?.role === 'owner' || organization?.role === 'administrator';

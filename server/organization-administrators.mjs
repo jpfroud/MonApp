@@ -73,6 +73,7 @@ export function createOrganizationAdministrators(db, {
         if (role === 'administrator' && userId === principal.accountId && current !== 'administrator') throw selfAdvantage();
         if (current !== expectedRole) throw changed('Le rôle de cette personne a changé. Actualisez la liste des membres.');
         if (current === role) return { role, changed: false };
+        audit.admitReversible(organizationId, principal.accountId);
         if (role === 'administrator') {
           if (!accountActive(userId)) throw new RequestError(409, 'organization_member_suspended', 'Le compte de cette personne est suspendu.');
           if (run('SELECT count(*) AS count FROM organization_admins WHERE organization_id = ?').get(organizationId).count >= administratorLimit) {

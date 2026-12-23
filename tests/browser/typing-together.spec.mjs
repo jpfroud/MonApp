@@ -28,9 +28,19 @@ async function network(page, { hold = () => false, refuse = () => false } = {}) 
   }, restore: () => { down = false; } };
 }
 
+/** Modifications gardées sur l’appareil. */
+const stored = view => view.evaluate(() => new Promise((resolve, reject) => {
+  const opening = indexedDB.open('monapp-drafts');
+  opening.onerror = () => reject(opening.error);
+  opening.onsuccess = () => {
+    const counting = opening.result.transaction('operations').objectStore('operations').count();
+    counting.onsuccess = () => { opening.result.close(); resolve(counting.result); };
+  };
+}));
+
 /** Anne et Bruno, éditeurs du même tableau, chacun dans son navigateur, devant un seul objet au centre. */
-async function together(page, browser, object, prepare) {
-  const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
+async function together(page, browser, object, prepare, options) {
+  const context = await browser.newContext({ viewport, reducedMotion: 'reduce', ...options });
   const other = await context.newPage();
   await prepare?.(other);
   const received = [];
@@ -181,6 +191,158 @@ for (const [right, change] of [
     expect(await text()).toBe('Avant');
   } finally { await context.close(); }
 });
+
+for (const [right, roles] of [['retiré', ['viewer']], ['retiré puis rendu', ['viewer', 'editor']]]) test(`texte fini hors ligne, page fermée, droit ${right} avant la réouverture : le texte revient à son auteur, à lui seul`, async ({ page, browser }) => {
+  let link;
+  const { bruno, context, id, other, text, write, finish } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Avant' },
+    async view => { link = await network(view); });
+  try {
+    await link.cut();
+    await write(other);
+    await other.keyboard.type(' et mes mots');
+    await finish(other);
+    await expect.poll(() => stored(other)).toBe(1);
+    other.on('dialog', dialog => dialog.accept());
+    await other.close();
+    for (const role of roles) await grantByApi(page, id, bruno, role);
+
+    // Une autre personne ouvre le même tableau sur cet appareil : rien ne lui est montré, rien ne se perd.
+    const session = await context.cookies();
+    await context.clearCookies();
+    const guest = await context.newPage();
+    const chloe = await registerByApi(guest, 'Chloé Saisie');
+    await grantByApi(page, id, chloe, 'viewer');
+    await openAtStartView(guest, id, undefined, page);
+    await guest.waitForTimeout(500);
+    await expect(returned(guest)).toHaveCount(0);
+    expect(await stored(guest)).toBe(1);
+    await guest.close();
+    await context.clearCookies();
+    await context.addCookies(session);
+
+    for (const visit of [1, 2]) {
+      const reopened = await context.newPage();
+      await openAtStartView(reopened, id, undefined, page);
+      // Tant que la fenêtre n’est pas fermée, une nouvelle ouverture rend encore le texte.
+      await expect(returned(reopened).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant et mes mots');
+      if (visit === 2) {
+        await returned(reopened).getByRole('button', { name: 'Fermer', exact: true }).last().click();
+        await expect.poll(() => stored(reopened)).toBe(0);
+        await openAtStartView(reopened, id, undefined, page);
+        await expect(returned(reopened)).toHaveCount(0);
+      }
+      await reopened.close();
+    }
+    expect(await text()).toBe('Avant');
+  } finally { await context.close(); }
+});
+
+test('cellule envoyée sans réponse, page fermée, droit retiré avant la réouverture : son texte revient à son auteur', async ({ page, browser }) => {
+  const { bruno, context, id, other } = await together(page, browser,
+    { type: 'table', text: `monapp-table/1\n${JSON.stringify([['Un', 'Deux'], ['Trois', 'Quatre']])}`, w: 400, x: -200 }, view => network(view, { hold: ({ type }) => ['op', 'batch', 'ops'].includes(type) }));
+  try {
+    const box = await other.getByTestId('board-canvas').boundingBox();
+    await other.mouse.dblclick(box.x + box.width / 2 - 100, box.y + box.height / 2 - 50);
+    await expect(other.getByTestId('table-cell-editor')).toBeFocused();
+    await other.keyboard.press('End');
+    await other.keyboard.type(' et mes mots');
+    await other.keyboard.press('Tab');
+    await expect.poll(() => stored(other)).toBe(1);
+    other.on('dialog', dialog => dialog.accept());
+    await other.close();
+    await grantByApi(page, id, bruno, 'viewer');
+    const reopened = await context.newPage();
+    await openAtStartView(reopened, id, undefined, page);
+    await expect(returned(reopened).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Un et mes mots');
+  } finally { await context.close(); }
+});
+
+const table = { type: 'table', text: `monapp-table/1\n${JSON.stringify([['Un', 'Deux'], ['Trois', 'Quatre']])}`, w: 400, x: -200 };
+async function writeCell(view, words) {
+  const box = await view.getByTestId('board-canvas').boundingBox();
+  await view.mouse.dblclick(box.x + box.width / 2 - 100, box.y + box.height / 2 - 50);
+  await expect(view.getByTestId('table-cell-editor')).toBeFocused();
+  await view.keyboard.press('End');
+  await view.keyboard.type(words);
+}
+
+for (const roles of [['viewer'], ['viewer', 'editor']]) test(`cellule finie hors ligne, droit ${roles.length > 1 ? 'retiré puis rendu' : 'retiré'} avant le retour du réseau : son texte revient à son auteur`, async ({ page, browser }) => {
+  let link;
+  const { bruno, context, id, other } = await together(page, browser, table, async view => { link = await network(view); });
+  try {
+    await link.cut();
+    await writeCell(other, ' et mes mots');
+    await other.keyboard.press('Tab');
+    await expect(other.getByTestId('table-cell-editor')).not.toHaveValue(/mes mots/u);
+    for (const role of roles) await grantByApi(page, id, bruno, role);
+    link.restore();
+    await expect(returned(other).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Un et mes mots', { timeout: 20_000 });
+  } finally { await context.close(); }
+});
+
+test('accès au tableau supprimé pendant la saisie d’une cellule : son texte revient à son auteur', async ({ page, browser }) => {
+  const { context, id, other } = await together(page, browser, table);
+  try {
+    await writeCell(other, ' et mes mots');
+    const { user } = await (await other.request.get('/api/auth/me')).json();
+    expect((await other.request.delete(`/api/boards/${id}/membership`, { headers: { 'X-MonApp-Account': user.id } })).ok()).toBe(true);
+    await expect(other.getByText('Vous n’avez plus accès à ce tableau.')).toBeVisible();
+    await expect(returned(other).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Un et mes mots');
+  } finally { await context.close(); }
+});
+
+test('accès supprimé avant que la page ait pu relire un texte fini hors ligne : il revient à son auteur', async ({ page, browser }) => {
+  let link;
+  const { context, id, other, write, finish } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Avant' },
+    async view => { link = await network(view); }, { serviceWorkers: 'block' });
+  try {
+    await link.cut();
+    await write(other);
+    await other.keyboard.type(' et mes mots');
+    await finish(other);
+    await expect.poll(() => stored(other)).toBe(1);
+    other.on('dialog', dialog => dialog.accept());
+    await other.close();
+    const reopened = await context.newPage();
+    let blocked = true;
+    let refusals = 0;
+    await reopened.route('**/api/auth/draft-key', route => {
+      if (!blocked) return route.continue();
+      refusals++;
+      return route.fulfill({ status: 503, json: { error: 'Indisponible.' } });
+    });
+    await reopened.goto(`/?board=${id}`);
+    await expect.poll(() => refusals, { timeout: 15_000 }).toBeGreaterThan(3);
+    blocked = false;
+    const { user } = await (await reopened.request.get('/api/auth/me')).json();
+    expect((await reopened.request.delete(`/api/boards/${id}/membership`, { headers: { 'X-MonApp-Account': user.id } })).ok()).toBe(true);
+    await expect(reopened.getByText('Vous n’avez plus accès à ce tableau.')).toBeVisible();
+    await expect(returned(reopened).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant et mes mots');
+  } finally { await context.close(); }
+});
+
+for (const [name, object] of [['un titre de carte', { type: 'card', text: 'Avant' }], ['le libellé d’un trait', { type: 'arrow', text: 'Avant', x: -150, y: 0, w: 300, h: 0 }]]) {
+  test(`${name} fini hors ligne, page rechargée, changé par l’autre : il revient à son auteur`, async ({ page, browser }) => {
+    const link = await network(page);
+    const { context, other, text, write, finish } = await together(page, browser, object);
+    try {
+      await link.cut();
+      await write(page);
+      await page.keyboard.type(' hors ligne');
+      await finish(page);
+      await write(other);
+      await other.keyboard.type(' en ligne');
+      await finish(other);
+      await expect.poll(text).toBe('Avant en ligne');
+      page.on('dialog', dialog => dialog.accept());
+      await page.reload();
+      await expect(page.getByTestId('board-canvas')).toBeVisible();
+      link.restore();
+      await expect(returned(page).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant hors ligne', { timeout: 20_000 });
+      expect(await text()).toBe('Avant en ligne');
+    } finally { await context.close(); }
+  });
+}
 
 test('texte en gras en cours d’envoi quand le droit est retiré : il revient à son auteur', async ({ page, browser }) => {
   let sent = 0;

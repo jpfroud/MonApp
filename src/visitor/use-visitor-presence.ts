@@ -4,6 +4,7 @@ import { useFollowedView } from '../board-panels/use-followed-view';
 import type { BoardView, CursorOverlay, Point } from '../model';
 import { holdsBoardFocus } from '../typing/typed-keys';
 import type { VisitorLiveConnection, VisitorPresenceChannel } from '../use-visitor-live';
+import { createTypingOverlay, type TypingControl } from '../typing/typing-previews';
 import type { VisitorIdentity } from './identity';
 import type { VisitorPerson, VisitorPresenceMessage } from './presence-messages';
 
@@ -50,6 +51,12 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
   const [cursorPace] = useState(() => createPace(42));
   const [viewPace] = useState(() => createPace(125));
   const overlay = useRef<CursorOverlay>({ peers: [] });
+  /** Un visiteur voit ce que tapent les membres ; sa propre saisie ne s’annonce pas. */
+  const [typing] = useState(() => {
+    const received = createTypingOverlay();
+    const control: TypingControl = { overlay: received.overlay, write: () => {}, finish: () => {} };
+    return { ...received, control };
+  });
   const [room, setRoom] = useState(alone);
   const [following, setFollowing] = useState<Followed | null>(null);
   const [offer, setOffer] = useState<Followed | null>(null);
@@ -126,6 +133,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
     const stop = observe(message => {
       if (message.type === 'visitor-self') {
         self = message.id;
+        if (message.typing) channel.send({ type: 'visitor-typing-watch' });
         sendsSize.current = message.viewSize === true;
         if (sendsSize.current && view.current) resend.current?.();
         setRoom(current => ({ ...current, ownColor: message.color }));
@@ -137,10 +145,16 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
       } else if (message.type === 'visitor-cursors') {
         cursors = message.cursors;
         paint();
+      } else if (message.type === 'visitor-typing') {
+        const { type, person, ...preview } = message;
+        typing.receive({ updates: [{ ...preview, userId: person ?? '' }], removed: [] });
+      } else if (message.type === 'visitor-typing-end') {
+        typing.receive({ updates: [], removed: message.ids });
       } else receive.current?.(message);
     });
     return () => {
       stop();
+      typing.clear();
       live.current = undefined;
       // Le serveur ne le redit qu’à la liaison suivante, pas après un changement de nom.
       sendsSize.current = false;
@@ -151,7 +165,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
       settle(null);
       setRoom(alone);
     };
-  }, [channel, cursorPace, observe, settle, viewPace]);
+  }, [channel, cursorPace, observe, settle, typing, viewPace]);
 
   const shareView = useCallback((next: BoardView, immediate = false) => {
     view.current = next;
@@ -200,7 +214,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
 
   /** La liste dit le nom, la couleur et l’animal du moment. */
   const present = (person: Followed | null): VisitorPerson | undefined => room.people.find(({ id }) => id === person?.id);
-  return { available, connected: Boolean(channel), ...room, overlay: overlay.current, following: following && { ...following, ...present(following), held },
+  return { available, connected: Boolean(channel), ...room, overlay: overlay.current, typing: typing.control, following: following && { ...following, ...present(following), held },
     offer: present(offer), dismissOffer: () => setOffer(null), follow, navigate, leaveHeld, shareView, sharePointer,
     release: () => live.current?.send({ type: 'visitor-release' }), cursorHidden, toggleCursor: () => setCursorHidden(hidden => !hidden) };
 }

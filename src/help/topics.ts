@@ -70,7 +70,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un clic droit donne le reste : copier, organiser, télécharger, supprimer. Dans le vide, il ajoute un post-it, un titre ou une zone.',
         ] },
         { title: 'Une commande introuvable', lines: [
-          '`Mod` + `/` ouvre « Actions » : tapez un mot du nom d’un outil, d’un import ou d’un export, puis `Entrée`.',
+          '`Mod` + `/` ouvre « Actions » : tapez ce que vous voulez faire, par exemple ajouter 10 post-it, ranger en ligne ou minuteur 5 minutes, puis `Entrée`. De 1 à 100 objets à la fois.',
           '« Lecture seule » ou « Commentaire », à côté du nom du tableau, veut dire que vous ne pouvez pas le modifier : les outils d’ajout et « Annuler » sont absents. « Partager » permet de demander un autre rôle.',
           'Pendant un atelier, les personnes qui animent peuvent aussi retirer des outils aux autres.',
         ] },
@@ -187,15 +187,16 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
     },
     {
       id: 'dessin', title: 'Dessin à main levée', icon: 'pen', also: 'crayon stylo surligneur gomme effacer tracé croquis',
-      summary: 'Crayon, surligneur et gomme, dans une barre qui remplace les autres le temps du dessin.',
+      summary: 'Crayon, marqueur, surligneur et gomme, dans une barre qui remplace les autres le temps du dessin.',
       parts: [
         { title: 'Dessiner', lines: [
           '« Dessiner », ou `D`, ouvre la barre du dessin. « Terminer le dessin » ou `Échap` la referme.',
-          'Choisissez « Crayon », « Surligneur » ou « Gomme », puis la couleur et l’épaisseur.',
+          'Choisissez « Crayon », « Marqueur » ou « Surligneur », puis la couleur et l’épaisseur. Votre dernière pointe revient à la prochaine ouverture.',
+          'Les traits tracés avant de terminer forment un seul croquis : il se déplace, s’agrandit et se copie d’un bloc. « Dissocier », au clic droit, rend les traits.',
           'Avec le crayon, « Réglages du dessin » propose « Convertir les tracés réguliers en formes » : un rond ou un carré dessiné à la main devient net.',
         ] },
         { title: 'Corriger', lines: [
-          'La gomme retire un trait entier.',
+          'La gomme efface ce qu’elle touche. « Réglages de la gomme » propose trois épaisseurs, ou « Trait entier ».',
           'Un tracé se sélectionne, se déplace, se colore et se supprime comme un autre objet.',
         ] },
       ],

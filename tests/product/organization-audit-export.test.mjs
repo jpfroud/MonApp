@@ -195,5 +195,10 @@ test('no loop of edits, shares or settings pushes out the removal of someone', t
   assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events.map(({ id }) => id), [removal],
     'renommer des salons en boucle n’efface ni un retrait ni une nomination');
   flood('organization.administrator.added', '40000000');
-  assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events, [], 'seuls les changements de responsabilité usent leur réserve');
+  assert.deepEqual(audit.list(organization, owner, query('type=organization.member.removed')).events.map(({ id }) => id), [removal],
+    'nommer et retirer en boucle n’efface pas un retrait');
+  const transfer = event({ type: 'organization.ownership.transferred', actorId: owner, subjectId: member });
+  flood('organization.member.removed', '50000000');
+  assert.deepEqual(audit.list(organization, owner, query('type=organization.ownership.transferred')).events.map(({ id }) => id), [transfer],
+    'entrer et ressortir en boucle n’efface pas une cession');
 });

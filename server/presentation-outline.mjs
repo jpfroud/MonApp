@@ -262,6 +262,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     },
     covers: covers.list,
     hides: covers.hides,
+    curtain: covers.curtain,
     setCover: covers.set,
     requireRecoverable: covers.requireRecoverable,
     coverGuard: covers.guard,
