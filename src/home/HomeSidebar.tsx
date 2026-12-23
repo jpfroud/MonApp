@@ -1,6 +1,6 @@
 import { Archive, ChevronDown, Clock, DoorOpen, House, LayoutGrid, Plus, Settings, Star, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { administers, type HomeView, type Organization, type Room } from './home-data';
+import { administers, type HomeView, type Organization, type Room, type SuspendedSpace } from './home-data';
 import SpaceMenu from './SpaceMenu';
 
 /** « Nouveau tableau » et la flèche de ses autres créations. */
@@ -14,9 +14,9 @@ export function CreateButtons({ disabled, menuOpen, create, toggleMenu }: {
   </div>;
 }
 
-export default function HomeSidebar({ create, view, room, rooms, counts, organizations, organizationId, chooseOrganization, createOrganization, invite, leave, go, openRoom, canDrop, drop, openArchives }: {
+export default function HomeSidebar({ create, view, room, rooms, counts, organizations, suspended, organizationId, chooseOrganization, createOrganization, invite, leave, go, openRoom, canDrop, drop, openArchives }: {
   create: ReactNode; view: HomeView; room?: Room; rooms: readonly Room[] | null; counts: { favorites: number; boards: number };
-  organizations: readonly Organization[] | null; organizationId: string; chooseOrganization: (id: string) => void; createOrganization: (trigger: HTMLButtonElement) => void;
+  organizations: readonly Organization[] | null; suspended: readonly SuspendedSpace[]; organizationId: string; chooseOrganization: (id: string) => void; createOrganization: (trigger: HTMLButtonElement) => void;
   /** Ouvre l’invitation dans un espace dont ce compte est propriétaire. */
   invite: (organization: Organization, trigger: HTMLButtonElement) => void;
   leave: (organization: Organization, trigger: HTMLButtonElement) => void;
@@ -35,7 +35,7 @@ export default function HomeSidebar({ create, view, room, rooms, counts, organiz
       {entry('favorites', 'Favoris', Star, counts.favorites)}
     </ul>
     <div className="home-side-section">
-      <SpaceMenu organizations={organizations ?? []} organization={organization} choose={chooseOrganization} create={createOrganization}
+      <SpaceMenu organizations={organizations ?? []} suspended={suspended} organization={organization} choose={chooseOrganization} create={createOrganization}
         invite={invite} leave={leave} showAll={() => go('spaces')} manage={item => go('organization', { organizationId: item.id })}/>
       <ul>
         {entry('boards', 'Tableaux', LayoutGrid, counts.boards)}

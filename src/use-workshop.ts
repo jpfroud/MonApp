@@ -68,7 +68,7 @@ class RequestError extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
-async function requestWorkshop(path: string, accountId: string, signal: AbortSignal, action?: WorkshopAction): Promise<WorkshopState> {
+export async function requestWorkshop(path: string, accountId: string, signal: AbortSignal, action?: WorkshopAction): Promise<WorkshopState> {
   const response = await fetch(path, {
     cache: 'no-store',
     credentials: 'same-origin',

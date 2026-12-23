@@ -5,6 +5,7 @@ import { organizationSsoPolicySchema } from '../../server/organization-sso-polic
 import { organizationSsoProfileFingerprint, organizationSsoSubjectFingerprint } from '../../server/organization-sso-proof.mjs';
 import { closedOrganizationReport } from '../../server/organization-sso-runtime.mjs';
 import { createStore } from '../../server/store.mjs';
+import { workspaceAdministrationSchema } from '../../server/workspace-administration-schema.mjs';
 import { temporaryDatabase } from './support.mjs';
 
 const time = Date.UTC(2026, 11, 23, 9);
@@ -13,7 +14,7 @@ const profile = { issuer, fingerprint: organizationSsoProfileFingerprint({ issue
 const denied = { code: 'organization_sso_required', message: /fermé pour le moment/ };
 
 /** Deux espaces en connexion obligatoire, chacun avec son propriétaire, un membre commun et un tableau. */
-async function installation(t) {
+async function installation(t, { administration = false } = {}) {
   const database = await temporaryDatabase();
   t.mock.method(Date, 'now', () => time);
   let db, store = createStore(database.path);
@@ -30,6 +31,7 @@ async function installation(t) {
   store = undefined;
   db = new DatabaseSync(database.path);
   db.exec(organizationSsoPolicySchema);
+  if (administration) db.exec(workspaceAdministrationSchema);
   const directory = { id: '00000000-0000-4000-8000-000000000001', organizationId: closed.id, oidcIssuer: issuer }, iso = new Date(time).toISOString();
   db.prepare('INSERT INTO scim_directories (id, organization_id, oidc_issuer) VALUES (?, ?, ?)').run(directory.id, closed.id, issuer);
   db.prepare('INSERT INTO scim_directory_users (user_id, directory_id, active, created_at, last_modified) VALUES (?, ?, 1, ?, ?)').run(gone.id, directory.id, iso, iso);
@@ -109,4 +111,29 @@ test('an unlinked or missing owner closes the space too; an unreadable identity 
   }
   f.db.exec('PRAGMA foreign_keys = OFF; DROP TABLE oidc_identities;');
   assert.throws(() => f.restart(), { code: 'organization_sso_runtime_owner_unavailable' });
+});
+
+test('deactivating, asking to come back and reactivating each need a fresh identity proof', async t => {
+  const f = await installation(t, { administration: true });
+  const store = f.restart();
+  const unproven = (person, digit) => {
+    const hash = digit.repeat(64);
+    store.replaceSession(null, hash, person.id, time, time + 86_400_000, 'password');
+    return { kind: 'member', accountId: person.id, sessionHash: hash, accountPins: [person.id] };
+  };
+  const [owner, member] = [f.verified(f.present), f.verified(f.member)];
+  const [weakOwner, weakMember] = [unproven(f.present, 'e'), unproven(f.member, 'f')];
+  const { organizationSuspensions: suspensions } = store;
+  const required = { code: 'organization_sso_required' };
+  assert.throws(() => suspensions.suspend(f.open.id, weakOwner, [f.member.id]), required);
+  suspensions.suspend(f.open.id, owner, [f.member.id]);
+  assert.throws(() => store.snapshot(f.boards.open, f.member.id, undefined, member), { status: 404 });
+  assert.deepEqual(suspensions.mine(weakMember), [], 'sans preuve, l’espace n’est pas annoncé');
+  assert.deepEqual(suspensions.mine(member).map(({ id }) => id), [f.open.id]);
+  assert.throws(() => suspensions.request(f.open.id, weakMember), required);
+  assert.deepEqual(suspensions.request(f.open.id, member), { request: 'pending' });
+  assert.throws(() => suspensions.preview(f.open.id, weakOwner, f.member.id), required);
+  const { token } = suspensions.preview(f.open.id, owner, f.member.id);
+  suspensions.reactivate(f.open.id, owner, f.member.id, token);
+  assert.equal(store.organizations.roleOf(f.open.id, f.member.id), 'member');
 });

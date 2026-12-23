@@ -94,6 +94,15 @@ ul.admin-consequences { padding-left: 19px; list-style: disc; }
 .admin-invites > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 16px; border-top: 1px solid var(--border); }
 .admin-invites > li:first-child { border-top: 0; }
 .admin-invites > li > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.admin-invites > li > .admin-answers { display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-invites .admin-request { color: #8a3a26; font-weight: 600; }
+.admin-chosen { display: grid; max-height: 150px; gap: 3px; margin: 4px 0 8px; padding-left: 18px; overflow: auto; list-style: circle; font-size: 14px; overflow-wrap: anywhere; }
+.admin-chosen small { color: var(--muted); font-size: 12.5px; }
+.admin-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border: 1px solid var(--home-line); border-radius: 12px; background: #fff; font-size: 14px; }
+.admin-selection > span { flex: 1 1 160px; }
+.admin-person > .admin-tick { display: block; width: 24px; flex: none; }
+.admin-tick label { display: grid; width: 24px; height: 40px; place-items: center; cursor: pointer; }
+.admin-tick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent-strong); }
 .admin-invites span { color: var(--muted); font-size: 13px; }
 
 @media (max-width: 1099px) {

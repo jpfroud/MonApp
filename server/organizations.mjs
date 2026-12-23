@@ -3,6 +3,7 @@ import { archiveRecoveryWindow } from './board-archive.mjs';
 import { RequestError } from './validation.mjs';
 import { selfAdvantage } from './organization-administrators.mjs';
 import { organizationInviteId } from './organization-invites.mjs';
+import { accessSuspended } from './organization-suspensions.mjs';
 import { organizationSsoOrganizationVisibility } from './organization-sso-gate.mjs';
 
 export const organizationSchema = `
@@ -73,7 +74,7 @@ const organizationSummary = ({ id, name, role }) => ({ id, name, role });
 const spaceSummary = ({ id, organization_id, name, role }) => ({ id, organizationId: organization_id, name, role });
 const memberSummary = ({ user_id, name, email, role }) => ({ userId: user_id, name, email, role });
 
-export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, administrators, ssoVisibilityFor, requireOrganizationSso = () => {}, now = Date.now }) {
+export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, administrators, suspended, ssoVisibilityFor, requireOrganizationSso = () => {}, now = Date.now }) {
   const listQuery = (predicate = '') => `SELECT o.id, o.name, m.role FROM organization_members m JOIN organizations o ON o.id = m.organization_id
       WHERE m.user_id = ?${predicate} ORDER BY o.name COLLATE NOCASE, o.id`;
   const statement = Object.fromEntries(Object.entries({
@@ -307,6 +308,14 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       return refreshMember(boards, userId);
     },
     dropMember: removeMembership,
+    requireSso: requireOrganizationSso,
+    /** Fin d’une désactivation : membre simple, avec les seuls accès donnés en propre qui existent encore. */
+    readmit(organizationId, userId, { rooms, boards }) {
+      enrollMember(organizationId, userId);
+      for (const { id, role } of rooms) statement.setSpaceMember.run(organizationId, id, userId, role);
+      for (const [boardId, role] of boards) statement.setDirectRole.run(organizationId, boardId, userId, role);
+      return refreshMember(statement.organizationBoards.all(userId, organizationId), userId, { onlyEffectiveChanges: true });
+    },
     list(userId, principal) {
       return transaction(() => listOrganizations(userId, principal).map(organizationSummary), 'DEFERRED');
     },
@@ -363,6 +372,9 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         const role = roleOf(organizationId, userId);
         // Le propriétaire de l’espace ne se retire pas, même par un administrateur : il le cède d’abord.
         if (role === 'owner') throw forbidden();
+        if (!role && suspended.has(organizationId, userId)) {
+          throw new RequestError(409, 'organization_member_suspended', 'Cette personne est désactivée. Réactivez-la avant de la retirer.');
+        }
         if (!role) {
           return { boardIds: [], revokedBoardIds: [], notificationsChanged: false, changed: false };
         }
@@ -374,6 +386,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         if (statement.recoverableArchive.get(organizationId, userId, now() - archiveRecoveryWindow)) {
           throw new RequestError(409, 'organization_board_owner', 'Ce membre possède encore un tableau archivé. Rechargez la page pour choisir qui le reçoit.');
         }
+        audit.admitReversible(organizationId, actor);
         const change = removeMembership(organizationId, userId);
         audit.record(organizationId, { type: 'organization.member.removed', actorId: actor, subjectId: userId, previousRole: role });
         return { ...change, changed: true };
@@ -399,6 +412,8 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
         const current = statement.organization.get(organization_id, userId);
         const membership = current && withRole(current, userId);
         let change = { boardIds: [], revokedBoardIds: [], notificationsChanged: false };
+        // Le lien reste valable : la personne l’utilisera peut-être une fois réactivée, et rien ne l’a fait entrer.
+        if (!membership && suspended.has(organization_id, userId)) throw accessSuspended();
         if (!membership) {
           enrollMember(organization_id, userId);
           change = refreshMember(statement.organizationBoards.all(userId, organization_id), userId, { onlyEffectiveChanges: true });
@@ -537,6 +552,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       validateBoardCapacity(scope.organization_id, null);
       statement.clearBoardGrants.run(boardId);
       boardGroupGrants.clearBoard(boardId);
+      suspended.forgetBoard(scope.organization_id, boardId);
       const space = announcedSpaceId ? returnSpace(scope, ownerId) : null;
       if (space && space.id === announcedSpaceId && statement.spaceBoardCount.get(space.id).count < spaceBoardLimit) return space;
       statement.detachBoardSpace.run(boardId);

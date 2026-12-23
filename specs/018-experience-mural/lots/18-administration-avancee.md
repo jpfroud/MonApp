@@ -303,7 +303,7 @@ Seconde lecture des quatre corrections de la première session : **retrait empê
 ### Limites
 
 - **À montrer au propriétaire.** Un administrateur peut inviter un second compte à lui et lui donner un accès. Le journal le montre, rien ne l’empêche.
-- **Connexion obligatoire.** Un propriétaire suspendu par l’annuaire empêche l’installation de redémarrer. Le défaut existait ; céder l’espace ouvre un chemin de plus. À traiter à part : c’est le démarrage qu’il faut changer.
+- **Connexion obligatoire.** Un propriétaire suspendu par l’annuaire empêchait l’installation de redémarrer. Corrigé à la troisième session.
 - Un éditeur qui alterne deux niveaux plus de 10 000 fois chasse du journal les motifs des autres classifications.
 - Une archive dont le délai de restauration est dépassé garde pour propriétaire une personne partie.
 - Un administrateur peut retirer le propriétaire d’un salon ; celui-ci peut s’y remettre.
@@ -311,9 +311,9 @@ Seconde lecture des quatre corrections de la première session : **retrait empê
 - L’essai statique du droit d’administrer ne lit ni `store.mjs`, ni `index.mjs`, ni le SQL.
 - Connexion obligatoire et annuaire : essayés avec des services simulés, pas avec un fournisseur réel.
 
-### Reprise
+### Reprise écrite à la fin de la deuxième session
 
-Restent, dans l’ordre, **6, 7, 9 et 10**. Leurs tables existent déjà : ne pas toucher au contrat. S’il faut le changer, le faire avant toute activation, sinon il faudra un second contrat.
+Restaient, dans l’ordre, **6, 7, 9 et 10**. Leurs tables existent déjà : ne pas toucher au contrat. S’il faut le changer, le faire avant toute activation, sinon il faudra un second contrat.
 
 **Point 6, conception retenue.** Désactiver retire l’appartenance : la cascade emporte salons, accès et administration, et l’essentiel est gardé dans `access` pour être rendu. Pour un tableau possédé, garder `boards.owner_id` et retirer aussi la ligne `owner` de `board_members`, car c’est elle qui donne l’accès : une image antérieure reste fermée. Exclure le propriétaire, soi-même et un compte de l’annuaire. Ne jamais rendre le rôle d’administrateur. Dans `redeemInvite`, traduire l’erreur `monapp_member_suspended` en 403 clair, avec la demande de réactivation. Les déclencheurs existants révoquent déjà les liens visiteurs.
 
@@ -357,3 +357,51 @@ Décisions et limites :
 | Ses tableaux personnels et ses autres espaces | inchangés | inchangés | inchangés | inchangés | inchangés |
 
 Une désactivation ne rend jamais le rôle d’administrateur, et ne transmet aucun tableau : la personne en reste propriétaire, sans pouvoir l’ouvrir.
+
+### Point 6 livré
+
+- **Serveur** : `server/organization-suspensions.mjs`. Neuf essais dans `organization-suspensions.test.mjs`, un sous connexion obligatoire dans `organization-sso-closed.test.mjs`.
+- **Écran** : `src/admin/Suspensions.tsx` et `src/home/SuspendedSpaces.tsx`. « Désactiver » est dans ⋮ et pour les lignes cochées. Parcours `organization-suspensions` sous trois moteurs, écrans regardés à 1440 et 390 px.
+- **Défaut ancien corrigé au passage** : une adresse longue élargissait les boîtes de l’administration à 390 px et coupait leur bouton.
+
+Décisions prises en autonomie :
+
+- Un onglet « Désactivés » remplace le statut et le filtre prévus dans la table. Il réunit les personnes et leurs demandes, celles qui attendent une réponse d’abord.
+- Une ligne cochée puis cachée par un filtre n’est pas désactivée avec les autres.
+- Après un refus, la personne attend sept jours avant de redemander.
+
+Limites :
+
+- Pour retirer pour de bon une personne désactivée, il faut d’abord la réactiver.
+- Les invitations créées par un administrateur désactivé restent valables.
+- Ce que seul le propriétaire d’un tableau peut faire attend sa réactivation.
+- Sous une image antérieure, la personne désactivée peut recevoir un avis de demande d’accès pour un tableau qu’elle possède, sans pouvoir l’ouvrir.
+
+- La réactivation rouvre l’accès général des tableaux possédés, ce que la boîte dit. Elle n’annonce pas les droits d’un groupe d’annuaire auquel la personne aurait été rattachée entre-temps.
+- Le propriétaire désactivé d’un tableau reçoit encore un signal vide quand un membre demande à y accéder : ni nom, ni identifiant.
+- Non essayé : une image antérieure pourrait ranger les lignes de désactivation avec les contenus, et les effacer si cette réserve est pleine.
+
+Relecture par `enterprise-security-reviewer` : aucun bloquant, aucune voie d’accès restante trouvée. Deux points importants corrigés : un accès direct effacé par la restauration d’un tableau revenait avec la personne ; des retraits en boucle chassaient les cessions du journal. Retirer une personne désactivée répond maintenant 409 au lieu d’un faux succès.
+
+### Relecture des trois corrections de la deuxième session
+
+L’ancienne invitation d’invité tient. Deux défauts importants, corrigés avec un essai chacun :
+
+- **Restriction de copie.** Un administrateur pouvait la lever en changeant les règles de détection ou l’ordre des niveaux. Avec le contrat actif, la classification automatique ne la lève plus ; le propriétaire du tableau garde la main.
+- **Journal.** Nommer et retirer un administrateur en boucle chassait les retraits et les cessions. Cessions, retraits et nominations ont chacun leur réserve. Retraits, nominations et désactivations sont limités à 500 par personne et 2 000 par espace et par 24 heures ; le propriétaire échappe au second plafond. Ces limites valent aussi pour un départ volontaire, et sans le contrat pour les retraits.
+
+Mineurs, laissés : la classification automatique garde un niveau restreint même quand elle devrait monter vers un niveau supérieur sans restriction, ou quand le texte détecté a été corrigé, jusqu’au choix du propriétaire du tableau ; un administrateur peut choisir un niveau par défaut sans restriction ; un brouillon préparé par un administrateur et publié par le propriétaire peut lever une restriction.
+
+### Contrôles de la troisième session
+
+Sur la branche fusionnée : `tsc` et `vite build` ; 268 essais serveur des fichiers touchés et voisins, aucun échec, 1 ignoré ; `organization-suspensions`, `administrators` et `my-spaces` sous trois moteurs. Avant la fusion : `administration`, `admin-invitations`, `home`, `workspace` et `home-departures` sous trois moteurs, avec le seul échec déjà connu, l’analyse axe qui plante le Firefox du conteneur. Suite produit entière : laissée à la CI.
+
+Les corrections issues de la relecture n’ont pas été relues à leur tour.
+
+### Reprise
+
+Restent, dans l’ordre, **7, 9 et 10**. Leurs tables existent déjà : ne pas toucher au contrat. Écrire la matrice des droits avant le code.
+
+- **Point 7, invités.** Ne jamais écrire une invitation d’invité dans `organization_invites` : une image antérieure en ferait un membre. Refuser par défaut. L’héritier d’un retrait ne peut pas être un invité. Compter les deux sortes d’invitations dans la limite de 50. La désactivation garde et rend déjà le type invité (`access.guest`) : l’essayer dès que les invités existent.
+- **Point 9, fichiers.** Rien de commencé.
+- **Point 10, couleurs.** S’accorder d’abord avec la session du lot 40, qui tient les sélecteurs de couleur. Aucun échange n’a eu lieu.

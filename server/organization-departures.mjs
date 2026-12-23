@@ -210,6 +210,7 @@ export function createOrganizationDepartures(db, {
         const createdAt = new Date(time).toISOString();
         for (const { id } of owned) transferBoard(id, userId, heir.id, createdAt);
         const change = organizations.dropMember(organizationId, userId);
+        audit.admitReversible(organizationId, userId);
         audit.record(organizationId, { type: 'organization.member.removed', actorId: userId, subjectId: userId, previousRole: organization.role, createdAt });
         const active = owned.filter(board => !board.archived).map(({ id }) => id);
         return { heirId: heir.id, changed: true, notificationsChanged: change.notificationsChanged,
@@ -241,6 +242,7 @@ export function createOrganizationDepartures(db, {
         for (const id of prepared) frameStages.clearBoard(id);
         for (const { id } of owned) transferBoard(id, memberId, heirId, createdAt, actorId);
         const change = organizations.dropMember(organizationId, memberId);
+        audit.admitReversible(organizationId, actorId);
         audit.record(organizationId, { type: 'organization.member.removed', actorId, subjectId: memberId, previousRole: role, createdAt });
         const active = owned.filter(board => !board.archived).map(({ id }) => id);
         return { transferred: owned.length > 0, changed: true, notificationsChanged: change.notificationsChanged,
