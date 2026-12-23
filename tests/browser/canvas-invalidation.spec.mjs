@@ -172,6 +172,37 @@ async function closeBoardOptions(page) {
   await expect(options).toHaveCount(0);
 }
 
+test('the board never shows an empty frame while its size changes', async ({ page }) => {
+  await registerByApi(page, 'Nour Fenêtre');
+  const objects = [{ id: randomUUID(), type: 'rect', text: '', x: -200, y: -100, w: 400, h: 200, color: '#287278' }];
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Taille du tableau', objects } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  await expect.poll(() => pixelsAtWorldOrigin(canvas)).toEqual([255, 255, 255, 255]);
+  const shown = await canvas.evaluate(async element => {
+    const context = element.getContext('2d');
+    // Le message arrive une fois l’image affichée.
+    const afterPaint = () => new Promise(resolve => requestAnimationFrame(() => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = resolve;
+      port2.postMessage(null);
+    }));
+    const { parentElement: area } = element;
+    const width = area.clientWidth;
+    const sizes = [];
+    for (let step = 1; step <= 20; step++) {
+      area.style.width = `${width - 6 * step}px`;
+      await afterPaint();
+      sizes.push([element.clientWidth === width - 6 * step, context.getImageData(element.width / 2, element.height / 2, 1, 1).data[3]]);
+    }
+    return sizes;
+  });
+  expect(shown).toEqual(Array.from({ length: 20 }, () => [true, 255]));
+});
+
 test('an inter-tile live move clears only the affected overview pixels and matches a full redraw', async ({ page, browser, baseURL }, testInfo) => {
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1.25, reducedMotion: 'reduce' });
   let writer;

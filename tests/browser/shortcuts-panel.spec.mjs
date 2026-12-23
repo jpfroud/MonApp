@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, pastedText, registerByApi } from './support.mjs';
+import { createBoardByApi, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, pastedText, presentInWindow, registerByApi } from './support.mjs';
 import { announcedKeys, shortcutSearch, shortcutsPanel } from './shortcuts-support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -293,7 +293,7 @@ test('every action the list announces to a reader answers', async ({ page: owner
         await start();
       },
       'Étape suivante ou précédente': async () => {
-        await button(page, 'Présenter').click();
+        await presentInWindow(page);
         await expect(zone).toHaveText('Première');
         for (const [key, title] of [['ArrowRight', 'Seconde'], ['ArrowLeft', 'Première'], ['ArrowDown', 'Seconde'], ['ArrowUp', 'Première'], ['PageDown', 'Seconde'], ['PageUp', 'Première']]) {
           await page.keyboard.press(key);
