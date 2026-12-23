@@ -4,6 +4,7 @@ import { portableTableFields } from '../../server/table-field-data.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { fullContent } from '../product/portable-content.mjs';
 import { libraryIcon } from '../support/icons.mjs';
+import { plannedBoard } from './planned-board.mjs';
 import { chooseContextCommand, contextCommand, createBoardByApi, expectBoardFocused, grantByApi, openAtStartView, openFacilitation,
   redoReady, registerByApi, showObjectProperties, slowReceipts, undoReady, writeAs } from './support.mjs';
 
@@ -475,6 +476,44 @@ test('cellules, verrous, niveaux, icône et prototype se rétablissent après le
     'écran suivant': () => adjust(['Continuer'], properties =>
       properties.getByRole('combobox', { name: 'Écran cible du prototype', exact: true }).selectOption({ label: 'Écran 2' })),
   });
+});
+
+test('rien ne se pose sous une étape masquée du plan', async ({ page }) => {
+  await registerByApi(page, 'Anne Contenu');
+  const area = { id: randomUUID(), type: 'frame', x: -300, y: -200, w: 600, h: 400, text: 'Décision' };
+  const board = await plannedBoard(page, [area], [area]);
+  await keep(page, board.id, 'Persona', { objects: [note('Persona')] });
+  await board.cover('hide', area);
+  await open(page, board.id);
+  await openLibrary(page);
+  await tile(page, 'Persona').click();
+  await expect(page.getByRole('status').filter({ hasText: 'Rien ne peut être ajouté ici tant que cette étape est masquée.' })).toBeVisible();
+  expect(await textsOf(page, board.id)).toEqual(['Décision']);
+  await board.cover('reveal', area);
+  await expect(page.getByRole('img', { name: 'Étape masquée', exact: true })).toHaveCount(0);
+  await openLibrary(page);
+  await tile(page, 'Persona').click();
+  await expect.poll(() => textsOf(page, board.id)).toEqual(['Décision', 'Persona']);
+  expect((await objectsOf(page, board.id)).find(({ text }) => text === 'Persona').frameParentId).toBe(area.id);
+});
+
+test('un contenu que l’on retire ne reçoit plus la frappe, sans attendre le serveur', async ({ page }) => {
+  await registerByApi(page, 'Anne Contenu');
+  const id = await createBoardByApi(page, 'Arrivée');
+  await keep(page, id, 'Persona', { objects: [note('Persona')] });
+  const live = await slowReceipts(page);
+  await open(page, id);
+  await openLibrary(page);
+  await tile(page, 'Persona').click();
+  await undoReady(page);
+  live.hold();
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => objectsOf(page, id)).toEqual([]);
+  // La lettre choisit l’outil au lieu de s’écrire dans le post-it, encore à l’écran.
+  await page.keyboard.press('n');
+  await expect(page.getByRole('group', { name: 'Créer un post-it', exact: true })).toBeVisible();
+  await expect(page.getByTestId('canvas-text-editor')).toHaveCount(0);
+  live.resume();
 });
 
 test('annuler la couleur d’une carte la rend blanche ; la même, choisie par quelqu’un d’autre, retient le contenu', async ({ page, browser, baseURL }) => {

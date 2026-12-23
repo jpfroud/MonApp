@@ -9136,7 +9136,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const scenePlacementScope = () => canEdit && sync.ready && sync.writeAllowed && !sync.terminal && !replication.current.revoked
     && !replication.current.renewingSession && checkOrganizationProof.current() && !logoutPending.current && !cursorChatPrivate.current
     && !breakoutNavigation.current ? sync.draftScope ?? null : null;
-  const { pending: scenePlacementPending, progress: scenePlacementProgress, resume: resumeScenePlacement, abandon: abandonScenePlacement, place: placeScene, undo: undoScenePlacement, redo: redoScenePlacement } = useScenePlacement({
+  const { pending: scenePlacementPending, progress: scenePlacementProgress, resume: resumeScenePlacement, abandon: abandonScenePlacement, withdraws: withdrawsScene, place: placeScene, undo: undoScenePlacement, redo: redoScenePlacement } = useScenePlacement({
     boardId: initialBoard.id, accountId: user.id, revision, scope: scenePlacementScope, writing: scenePlacementWriting, clock: sync, setUndoHistory, setRedoHistory, notify: setNotice,
     access: accessLost || !editorRole ? 'revoked' : privateRoundActive ? 'private' : status !== 'live' ? 'offline' : canEdit && !navigationFrame ? 'ready' : 'busy',
     settled: async ids => (await Promise.all(ids.map(id => objectSettled(sync, id)))).every(Boolean),
@@ -14977,6 +14977,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const copy = copyLibraryScene(content, { x: x + choice.w / 2, y: y + choice.h / 2 }, { above: projectObjects(sync) });
         // Une zone en grille n’entre dans aucune autre zone.
         const grids = new Set(copy.gridAreas?.map(({ objectId }) => objectId));
+        if (copy.objects.some(object => underCover(coverPanels.current, object))) throw new Error(underCoverNotice);
         return { ...copy, objects: placeInAreas(copy.objects).map((object, index) => grids.has(object.id) ? copy.objects[index] : object) };
       });
       if (!started) return false;
@@ -17264,7 +17265,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id)} selectedIds={presenting || voting.joined ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onSelection={onSelection}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={syncedCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onSelection={onSelection}
           onMindMapBranchSelection={sync.mindMapBranchStyles && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
           onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onSeparateOperations={enqueueSeparately} onEraseStrokes={eraseStrokes} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined}

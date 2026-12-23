@@ -269,8 +269,11 @@ export function useScenePlacement<History extends Entry, Selection>(options: {
     return begin(scene, { history, copies });
   }, [begin]);
   const abandon = useCallback(() => drop(), [drop]);
+  /** Un objet que l’on retire reste à l’écran jusqu’à la réponse du serveur ; il ne se modifie déjà plus. */
+  const withdraws = useCallback((id: string) => queue.current.some(({ previousId, scene }) => previousId && typeof scene !== 'function'
+    && scene.objects.some(object => object.id === id)), []);
   const held = progress && progress.state !== 'sending';
   const cause = progress && (access === 'offline' || held && access !== 'ready' && access !== 'revoked' ? access : progress.state);
-  return { pending, resume, abandon, place, undo, redo, progress: progress && cause && {
+  return { pending, resume, abandon, withdraws, place, undo, redo, progress: progress && cause && {
     message: cause === 'unsettled' ? unsettled : texts[progress.action][cause], retry: Boolean(held && access === 'ready') } };
 }
