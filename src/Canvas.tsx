@@ -140,6 +140,7 @@ import { sameConnectorStyleTarget, visitorConnectorColor, visitorConnectorObject
 import { isHighlightShortcut, toggledHighlight } from './text-highlight';
 import { richTextTarget, TextEditingContext, type TextEditing } from './object-bar/text-target';
 import { paintTextCaret } from './text-caret-layer';
+import { attachmentPoints, connectedCell } from './connector-cells';
 import { connectorSidePoints, sideMiddle, type ConnectionSide } from './connector-route';
 import { selectionCornerPlace } from './selection-corner';
 import { connectionPointAt, connectionPointReach, connectionSnapAt, drawConnectionPoints, drawGroupMember, drawGroupOutline, drawLockBadge, drawRestingLock, drawSpacing, groupOutlinePadding, hasConnectionPoints,
@@ -545,6 +546,15 @@ function objectBounds(object: BoardObject, objects: Map<string, BoardObject>, zo
 /** Cadre d’un objet et du libellé qu’il peint au-dessous. */
 function paintedObjectBounds(object: BoardObject, objects: Map<string, BoardObject>) {
   return lineObject(object) ? objectBounds(object, objects) : bounds(withOutsideLabel(object, rotatedShapeBounds(shownFrame(object))));
+}
+
+const noObjects = new Map<string, BoardObject>();
+
+function enclosingBox(objects: readonly BoardObject[]): FrameBounds | undefined {
+  if (!objects.length) return;
+  const x = Math.min(...objects.map(object => object.x));
+  const y = Math.min(...objects.map(object => object.y));
+  return { x, y, w: Math.max(...objects.map(object => object.x + object.w)) - x, h: Math.max(...objects.map(object => object.y + object.h)) - y };
 }
 
 function objectIsVisible(object: BoardObject, view: Box, objects: Map<string, BoardObject>, zoom = 1) {
@@ -1865,7 +1875,7 @@ type Interaction =
   | { kind: 'rotate-shape'; object: BoardObject; center: Vector; start: Vector; angle: number; turned?: number; pointerAngle?: number; moved: boolean;
       current: () => boolean; place: (angle: number) => void }
   | { kind: 'line-end'; object: BoardObject; edge: LineEdge; start: Vector; end: Vector; fixed: Vector; spacing: number;
-      targetId?: string; targetSide?: ConnectionSide }
+      targetId?: string; targetSide?: ConnectionSide; targetCell?: TableCell }
   | { kind: 'line-label'; id: string; start: Vector; end: Vector; offset: Vector }
   | { kind: 'line-bend'; id: string; start: Vector; end: Vector; share: number }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; background?: true; snap?: { origin: Vector; spacing: number };
@@ -1889,7 +1899,7 @@ type Interaction =
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
       assistedDrawing?: boolean; stickyEpoch?: symbol; shapeEpoch?: symbol; penEpoch?: symbol; rawLineEnd?: Vector; stickyGeometry?: StickyGeometry;
       connector?: { epoch: symbol; from: VisitorConnectorAnchor; hoveredId?: string; to?: VisitorConnectorAnchor };
-      memberDrop?: ConnectorDropDraft; sourceId?: string; sourceSide?: ConnectionSide; targetId?: string; targetSide?: ConnectionSide; fromPoint?: boolean;
+      memberDrop?: ConnectorDropDraft; sourceId?: string; sourceSide?: ConnectionSide; sourceCell?: TableCell; targetId?: string; targetSide?: ConnectionSide; targetCell?: TableCell; fromPoint?: boolean;
       snap?: { pointer: Vector; rawEnd: Vector; spacing: number }; areas?: AreaScene };
 
 type ConnectorSuggestion = { draft: ConnectorDropDraft; object: BoardObject; side?: ConnectionSide; point: Point; screen: Point; temporary: boolean };
@@ -2653,6 +2663,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const richEditRequest = useRef<CanvasProps['richTextEditRequest']>(undefined);
   const memberConnectionLabelRequest = useRef<CanvasProps['connectionLabelEditRequest']>(undefined);
   const shapeDimensionsLabel = useRef<HTMLSpanElement>(null);
+  const reportedContent = useRef(true);
   const hoverResize = useRef<{ screen: Vector; shift: boolean } | null>(null);
   const touched = useRef(false);
   const current = useRef(props);
@@ -3142,7 +3153,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     reportStickyReactionViewport?.(reactionCandidates?.sort() ?? []);
     const dimensionsLabel = shapeDimensionsLabel.current;
-    let measuredShape: BoardObject | undefined;
+    let measuredShape: FrameBounds | undefined;
     for (const { ghosts } of waiting.current.held) {
       // Une liaison copiée joint les copies, pas leurs originaux.
       const scene = ghosts.length > 1 ? new Map([...objects, ...ghosts.map(ghost => [ghost.id, ghost] as const)]) : objects;
@@ -3164,7 +3175,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           ? drawnPaletteSticky(action, action.stickyGeometry, isCreationClick(action, camera.zoom))
           : makeObject(action.type, action.id, action.start, action.end, action.path, false, shape, action.strokeStyle);
       if (action.type === 'connector' && !from) Object.assign(preview, current.current.connectorStyle, connectorAnchors(action, preview));
-      if (dimensionsLabel && !isCreationClick(action, camera.zoom)) measuredShape = preview;
+      if ((preview.type === 'rect' || preview.type === 'ellipse') && !isCreationClick(action, camera.zoom)) measuredShape = preview;
       context.globalAlpha = 0.72;
       drawObject(context, preview, objects, false, makeImage);
       if (from) {
@@ -3194,13 +3205,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }
         context.restore();
       }
-    } else if (dimensionsLabel && action?.kind === 'resize' && !action.selection) {
-      measuredShape = objects.get(action.object.id);
+    } else if (action?.kind === 'resize') {
+      measuredShape = action.selection ? enclosingBox(selectedIds.flatMap(id => objects.get(id) ?? [])) : objects.get(action.object.id);
     }
     if (dimensionsLabel) {
-      const hint = canEdit && measuredShape && (measuredShape.type === 'rect' || measuredShape.type === 'ellipse')
-        && !measuredShape.locked && !isMindMapNode(measuredShape) && !current.current.linkedCopyIds?.has(measuredShape.id)
-        ? shapeDimensionHint(measuredShape, camera, dimensions.current) : null;
+      const hint = measuredShape ? shapeDimensionHint(measuredShape, camera, dimensions.current) : null;
       if (hint) {
         const transform = `translate(${hint.x}px, ${hint.y}px) translateX(-50%)`;
         if (dimensionsLabel.style.transform !== transform) dimensionsLabel.style.transform = transform;
@@ -3418,7 +3427,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (action?.kind === 'create' && action.type === 'connector' || action?.kind === 'line-end') {
       const aimed = action.targetId ? objects.get(action.targetId) : undefined;
-      const target = aimed && shownFrame(aimed);
+      const target = aimed && (action.targetCell && connectedCell(aimed, action.targetCell) || shownFrame(aimed));
       if (target) {
         const angle = shapeRotationDegrees(target);
         const box = { ...toScreen(target, camera), width: target.w * camera.zoom, height: target.h * camera.zoom };
@@ -3426,7 +3435,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (angle) rotateContext(context, box.x + box.width / 2, box.y + box.height / 2, angle);
         drawSelection(context, box, false);
         context.restore();
-        drawConnectionPoints(context, target, camera, action.targetSide);
+        if (!action.targetCell) drawConnectionPoints(context, target, camera, action.targetSide);
       }
     }
     if (action?.kind === 'prototype-link') {
@@ -3555,6 +3564,21 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (damage) context.restore();
     if (!settled) requestDraw();
     return settled ? tiles : null;
+  }
+
+  /** Dit quand la vue s’est perdue loin de tout objet, pour proposer d’y revenir. */
+  function reportContentInView(camera: Viewport) {
+    const update = current.current.onContentInView;
+    const { width, height } = dimensions.current;
+    if (!update || !width || !height) return;
+    const view = { ...toWorld({ x: 0, y: 0 }, camera), width: width / camera.zoom, height: height / camera.zoom };
+    const { objects } = current.current;
+    let known: Map<string, BoardObject> | undefined;
+    const shown = !objects.length || objects.some(object => object.opacity !== 0
+      && objectIsVisible(object, view, lineObject(object) ? known ??= new Map(objects.map(item => [item.id, item])) : noObjects, camera.zoom));
+    if (shown === reportedContent.current) return;
+    reportedContent.current = shown;
+    update(shown);
   }
 
   function reportViewCenter(camera: Viewport) {
@@ -3724,6 +3748,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           tiles, camera: { ...camera }, dimensions: dimensions.current, gridStyle, background, selectedIds, canEdit,
         } : null;
         if (motion?.kind !== 'follow' || !cameraMotion.current) reportViewCenter(camera);
+        if (!cameraMotion.current) reportContentInView(camera);
         const map = minimap.current;
         if (map) {
           const { width, height } = dimensions.current;
@@ -4730,7 +4755,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   useEffect(() => {
     requestDraw();
-  }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.shape,
+  }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.canEdit, props.shape,
     props.richTextFormats, props.textBackgrounds, props.tagColors, props.filesVersion, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy, held]);
@@ -8256,13 +8281,22 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return side && { object, side };
   }
 
-  /** L'objet visé, touché directement ou par l'un de ses points de connexion, et le côté retenu. */
-  function connectorTargetAt(point: Vector, sourceId?: string): { object: BoardObject; side?: ConnectionSide } | undefined {
+  /** Cellule à relier sous ce point ; rien si le serveur ne la garderait pas, ou si le tableau montre une autre vue que sa grille. */
+  function linkedCellAt(object: BoardObject | undefined, point: Vector) {
+    return object?.type === 'table' && current.current.connectorCells && !current.current.notePermissions && !lanesOf.current.has(object.id) ? cellAt(object, point) : undefined;
+  }
+
+  /** L'objet visé, touché directement ou par l'un de ses points de connexion, et le côté ou la cellule retenus. */
+  function connectorTargetAt(point: Vector, sourceId?: string): { object: BoardObject; side?: ConnectionSide; cell?: TableCell } | undefined {
     const camera = viewport.current;
     const screen = toScreen(point, camera);
     const snaps = current.current.connectionPoints !== false && !current.current.notePermissions;
     const touched = hitTest(point, true, false, true);
-    if (touched) return touched.id === sourceId ? undefined : { object: touched, side: snaps ? connectionSnapAt(shownFrame(touched), camera, screen) : undefined };
+    if (touched) {
+      if (touched.id === sourceId) return undefined;
+      const side = snaps ? connectionSnapAt(shownFrame(touched), camera, screen) : undefined;
+      return { object: touched, side, cell: side ? undefined : linkedCellAt(touched, point) };
+    }
     if (!snaps) return undefined;
     const reach = connectionPointReach * 2 / camera.zoom;
     for (let index = orderedObjects.current.length - 1; index >= 0; index--) {
@@ -8275,9 +8309,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return undefined;
   }
 
-  function connectorAnchors({ sourceId, sourceSide, targetId, targetSide }: Extract<Interaction, { kind: 'create' }>, line: BoardObject): Partial<BoardObject> {
+  function connectorAnchors({ sourceId, sourceSide, sourceCell, targetId, targetSide, targetCell }: Extract<Interaction, { kind: 'create' }>, line: BoardObject): Partial<BoardObject> {
     if (!sourceId && !targetId) return {};
-    const sides = connectorSidePoints(sourceId ? sourceSide : undefined, targetId ? targetSide : undefined);
+    const sides = attachmentPoints(connectorSidePoints(sourceId ? sourceSide : undefined, targetId ? targetSide : undefined), [sourceId ? sourceCell : undefined, targetId ? targetCell : undefined]);
     return { ...(sourceId && { fromId: sourceId }), ...(targetId && { toId: targetId }), lineAnchors: 'outline',
       ...(line.points && sides.length && { points: [...line.points, ...sides] }) };
   }
@@ -8305,6 +8339,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const target = connectorTargetAt(pointer, edge === 'from' ? object.toId : object.fromId);
     action.targetId = target?.object.id;
     action.targetSide = target?.side;
+    action.targetCell = target?.cell;
     action.end = target ? pointer
       : constrain ? lineEndAtAngle(fixed, pointer, spacing, current.current.navigationFrame ?? activeBoardBounds())
         : spacing ? snapGridPoint(pointer, spacing) : pointer;
@@ -8758,7 +8793,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           stickyEpoch: current.current.notePermissions?.stickyEpoch }),
         ...(tool === 'line' || tool === 'arrow' ? { rawLineEnd: start } : {}),
         penEpoch: currentPenEpoch, memberDrop,
-        ...(connector && from && { connector: { epoch: connector.epoch, from } }), sourceId: source?.id,
+        ...(connector && from && { connector: { epoch: connector.epoch, from } }), sourceId: source?.id, sourceCell: linkedCellAt(source, start),
         assistedDrawing: tool === 'pen' && assistedDrawing };
       requestDraw();
       return;
@@ -9274,6 +9309,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const target = connectorTargetAt(point, action.sourceId);
       action.targetId = target?.object.id;
       action.targetSide = target?.side;
+      action.targetCell = target?.cell;
     }
     if (action.kind === 'erase') {
       if (current.current.canEdit && current.current.tool === 'eraser') {
@@ -9862,7 +9898,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const to = target?.object;
         // Relâcher sur l'objet de départ, son libellé peint compris, annule le geste.
         if (action.fromPoint && (!from || !to && hitObject(from, action.end, viewport.current.zoom, objectsById.current, surface.current?.getContext('2d')))) return;
-        Object.assign(object, connectorAnchors({ ...action, sourceId: from?.id, targetId: to?.id, targetSide: target?.side }, object));
+        Object.assign(object, connectorAnchors({ ...action, sourceId: from?.id, targetId: to?.id, targetSide: target?.side, targetCell: target?.cell }, object));
         if (action.memberDrop) {
           if (!suggestionCurrent(action.memberDrop) || from?.id !== action.memberDrop.source.id) return;
           const screen = toScreen(action.end, viewport.current);
@@ -10710,7 +10746,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       </div>}
       <canvas className="monapp-canvas__object-preview" aria-hidden="true" data-testid="canvas-object-preview" ref={objectPreview} hidden/>
       {props.commentPins && <CommentPins ref={commentPins} pins={props.commentPins} card={props.commentCard} focusRequest={props.commentPinFocus} placing={props.tool === 'comment'}
-        surface={() => surface.current} open={props.onOpenCommentPin} move={props.onMoveCommentPin} aim={aimComment}
+        surface={() => surface.current} open={props.onOpenCommentPin} menu={props.onCommentPinMenu} move={props.onMoveCommentPin} aim={aimComment}
         reposition={() => {
           commentPinsNeedPosition.current = true;
           requestDraw(false);
@@ -10764,8 +10800,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       </div>}
       <SpacingSliders gaps={spacingGaps} layer={spacingLayer} change={stepSpacing} leave={() => surface.current?.focus({ preventScroll: true })}/>
       {hasSelectionCorner && <div className="monapp-canvas__selection-corner" ref={setSelectionCorner}>{props.selectionCorner}</div>}
-      {props.showShapeDimensions && <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel}
-        data-testid="shape-dimensions" aria-hidden="true" hidden/>}
+      <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel} data-testid="shape-dimensions" aria-hidden="true" hidden/>
       {props.tool === 'eraser' && props.canEdit && <span ref={eraserCursor} aria-hidden="true" hidden style={{
         position: 'absolute', top: 0, left: 0, width: eraserSize(), height: eraserSize(), pointerEvents: 'none',
         border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',

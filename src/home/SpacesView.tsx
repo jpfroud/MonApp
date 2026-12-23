@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { OwnershipOffer } from '../admin/Administrators';
 import { accountRequest } from '../admin/shared';
 import { administers, spaceInitial, spaceRoleLabels, type Organization, type SuspendedSpace } from './home-data';
+import JoinableSpaces from './JoinableSpaces';
 import SuspendedSpaces from './SuspendedSpaces';
 import { ApiError, organizationsPath } from './workspace-api';
 
@@ -58,5 +59,6 @@ export default function SpacesView({ organizations, suspended, accountId, open, 
       </li>;
     })}</ul>}
     <SuspendedSpaces spaces={suspended} accountId={accountId} changed={changed}/>
+    <JoinableSpaces key={accountId} accountId={accountId} changed={changed}/>
   </>;
 }

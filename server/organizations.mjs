@@ -73,11 +73,14 @@ const forbidden = () => new RequestError(403, 'forbidden', 'Cette action demande
 const badInvite = () => new RequestError(404, 'organization_invite_unavailable', 'Cette invitation a expiré ou a déjà été utilisée.');
 const limited = (message) => new RequestError(409, 'organization_limit', message);
 
+/** L’entrée libre s’arrête avant le plafond de l’espace : les places qui restent vont aux invitations, à l’annuaire et aux réactivations. */
+const freeEntryMembers = 150;
+const freeEntriesPerDay = 50;
 const organizationSummary = ({ id, name, role }) => ({ id, name, role });
 const spaceSummary = ({ id, organization_id, name, role }) => ({ id, organizationId: organization_id, name, role });
 const memberSummary = ({ user_id, name, email, role }) => ({ userId: user_id, name, email, role });
 
-export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, administrators, suspended, ssoVisibilityFor, requireOrganizationSso = () => {}, now = Date.now }) {
+export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, administrators, suspended, joinRegister, ssoVisibilityFor, requireOrganizationSso = () => {}, now = Date.now }) {
   const listQuery = (predicate = '') => `SELECT o.id, o.name, m.role FROM organization_members m JOIN organizations o ON o.id = m.organization_id
       WHERE m.user_id = ?${predicate} ORDER BY o.name COLLATE NOCASE, o.id`;
   const statement = Object.fromEntries(Object.entries({
@@ -297,6 +300,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       throw limited('Cette organisation a atteint sa limite de membres.');
     }
     statement.addMember.run(organizationId, userId, 'member');
+    joinRegister?.entered(organizationId, userId);
   }
 
   function removeMembership(organizationId, userId) {
@@ -312,10 +316,19 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     }
   }
 
+  /** Départ d’un invité : une entrée libre lui rendrait plus que ce qu’on lui avait laissé. */
+  function dropMember(organizationId, userId) {
+    const guest = roleOf(organizationId, userId) === 'guest';
+    const change = removeMembership(organizationId, userId);
+    if (guest) joinRegister?.expelled(organizationId, userId);
+    return change;
+  }
+
   /** Retrait décidé par quelqu’un d’autre : la personne ne garde pas de lien pour revenir. */
   function expelMember(organizationId, userId, actorId) {
     const change = removeMembership(organizationId, userId);
     revokeInvites(organizationId, userId, actorId);
+    joinRegister?.expelled(organizationId, userId);
     return change;
   }
 
@@ -355,7 +368,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       statement.deleteSpaceMember.run(spaceId, userId);
       return refreshMember(boards, userId);
     },
-    dropMember: removeMembership,
+    dropMember,
     expelMember,
     requireSso: requireOrganizationSso,
     /** Fin d’une désactivation : membre simple, avec les seuls accès donnés en propre qui existent encore. */
@@ -364,6 +377,18 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       for (const { id, role } of rooms) statement.setSpaceMember.run(organizationId, id, userId, role);
       for (const [boardId, role] of boards) statement.setDirectRole.run(organizationId, boardId, userId, role);
       return refreshMember(statement.organizationBoards.all(userId, organizationId), userId, { onlyEffectiveChanges: true });
+    },
+    /** Entrée sans invitation, une fois le droit d’entrer établi par l’appelant. `decided` : quelqu’un d’autre l’a acceptée. */
+    admitFreely(organizationId, userId, { decided = false } = {}) {
+      if (statement.member.get(organizationId, userId) || suspended.has(organizationId, userId)) throw missingOrganization();
+      if (!decided) {
+        audit.admitReturn(organizationId, userId);
+        if (statement.memberCount.get(organizationId).count >= freeEntryMembers || audit.arrivals(organizationId) >= freeEntriesPerDay) {
+          throw limited('Cet espace n’accepte plus d’entrée libre pour le moment. Demandez une invitation à ses responsables.');
+        }
+      }
+      enrollMember(organizationId, userId);
+      return { changed: true, ...refreshMember(statement.organizationBoards.all(userId, organizationId), userId, { onlyEffectiveChanges: true }) };
     },
     list(userId, principal) {
       return transaction(() => listOrganizations(userId, principal).map(organizationSummary), 'DEFERRED');

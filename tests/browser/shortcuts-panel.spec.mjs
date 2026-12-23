@@ -307,6 +307,12 @@ test('every action the list announces to a reader answers', async ({ page: owner
         await hold([' '], () => drag(at(0, 300), at(-150, 300)));
         await expect.poll(() => Math.round(views.at(-1).x - x)).toBe(150);
       },
+      'Masquer ou afficher les commentaires': async () => {
+        await canvas.press('Shift+C');
+        await expect(page.getByText('Commentaires masqués pour vous.')).toBeVisible();
+        await canvas.press('Shift+C');
+        await expect(page.getByText('Commentaires affichés.')).toBeVisible();
+      },
       'Mode concentration : moins de barres': async () => {
         const focused = page.getByRole('button', { name: 'Mode concentration', exact: true, pressed: true });
         await canvas.press('Shift+F');

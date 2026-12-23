@@ -41,6 +41,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Plusieurs espaces de travail', lines: [
           'Le nom de l’espace, à gauche, ouvre un menu pour en changer. « Voir mes espaces » les liste tous, avec votre rôle, et de quoi les ouvrir, les gérer ou les quitter.',
+          'Si des espaces sont ouverts aux autres comptes, « Espaces à rejoindre » les montre au même endroit : entrez, ou demandez à entrer. Pour ouvrir le vôtre, allez dans « Administration », « Membres », « Rejoindre l’espace ».',
         ] },
         { title: 'Archiver ou quitter', lines: [
           'Un tableau archivé disparaît pour tout le monde et attend 90 jours dans « Tableaux archivés ». Une fois restauré, il redevient privé.',
@@ -48,7 +49,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.',
         ] },
         { title: 'Votre compte', lines: [
-          '« Mon compte », en haut à droite, contient « Réglages du compte » : votre nom, votre mot de passe, la souris ou le pavé tactile, les notifications et vos espaces, une page pour chacun. « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs. Sur un tableau, « Mon profil » change votre nom sans le quitter. « Se déconnecter » est au même endroit.',
+          '« Mon compte », en haut à droite, contient « Réglages du compte » : votre nom, votre mot de passe, la souris ou le pavé tactile, les notifications et vos espaces, une page pour chacun. « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs. Sur un tableau, « Mon profil » change votre nom sans le quitter. La page d’une personne montre vos tableaux en commun : cliquez sur l’avatar d’une tuile, puis sur « Voir ses tableaux ». « Se déconnecter » est au même endroit.',
         ] },
       ],
       who: 'Renommer, dupliquer, déplacer, archiver et choisir la couverture reviennent au propriétaire du tableau. L’accès à un salon revient au propriétaire de l’organisation.',
@@ -96,7 +97,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Zoomer', lines: [
           'La molette zoome sous le pointeur. Sur un pavé tactile, pincez, ou faites `Mod` + défilement. Au clavier, `+` et `−`.',
           'Maintenez `Z` et entourez ce que vous voulez voir de près.',
-          '« Tout afficher », ou `0`, montre tout le contenu, et `Alt` + `2` la sélection. Un clic sur le pourcentage propose des niveaux de zoom.',
+          '« Tout afficher », ou `0`, montre tout le contenu, et `Alt` + `2` la sélection. Un clic sur le pourcentage propose des niveaux de zoom. Quand la vue ne montre plus aucun objet, « Cadrer le contenu » y ramène.',
           'Maintenez `X` et survolez un objet : il s’agrandit sur place comme sous une loupe, sans changer la vue.',
         ] },
         { title: 'La mini-carte', lines: [
@@ -175,6 +176,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Sélectionnez un objet, puis tirez un des quatre points qui l’entourent jusqu’à un autre objet.',
           'Lâché dans le vide, le trait propose de créer l’objet qui manque.',
           'Maintenez `C` et glissez d’un objet à l’autre pour en relier plusieurs à la suite.',
+          'Sur un tableau, lâchez le trait dans une cellule : il la suit quand les lignes et les colonnes changent. Sur un point du bord, il tient le tableau entier.',
           'Une zone, un objet verrouillé ou une idée de carte mentale n’ont pas ces points. Ailleurs, vérifiez « Points de connexion », en bas de « Formes et connecteurs ».',
         ] },
         { title: 'Tracer librement', lines: [
@@ -424,6 +426,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Tout se règle dans la barre au-dessus de l’objet, pour un seul ou pour toute la sélection.',
       parts: [
         { title: 'Changer l’apparence', lines: [
+          'Plusieurs post-it choisis : « Thèmes de couleurs », sous la palette, les teinte d’un coup. Ceux d’une même couleur restent d’une même couleur.',
           'Le fond, le contour et le texte ont chacun leur couleur. « Mes couleurs » garde les vôtres ; « Couleurs de l’espace » montre celles que l’administration a choisies.',
           '« Propriétés », au clic droit dans « Informations », donne tous les réglages, avec la taille et la position exactes.',
         ] },
@@ -561,6 +564,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Survolez une pastille pour lire le début, cliquez-la pour répondre sur place. Les flèches mènent au fil voisin.',
           'La coche résout un fil et retire sa pastille. L’onglet « Résolus » de « Commentaires » le garde et permet de le rouvrir. Un commentateur ne résout que les fils qu’il a ouverts.',
           'Le menu … d’un message modifie ou supprime le vôtre et copie son lien. « Suivre le fil », au même endroit, vous prévient des réponses. « Notifications du tableau », dans les « Réglages du tableau », rubrique « Accès et collaboration », vous fait suivre tous les fils.',
+          'Un point bleu signale un fil où quelqu’un a écrit depuis votre dernière lecture, dans ce navigateur. Un clic droit sur la pastille résout le fil, le remet en non lu, copie son lien ou masque les commentaires pour vous. `Maj`+`C` les masque et les affiche.',
           '« Activité », sous « Mon compte », réunit ce qui vous concerne sur tous vos tableaux.',
         ] },
         { title: 'Parler à tout le monde', lines: [

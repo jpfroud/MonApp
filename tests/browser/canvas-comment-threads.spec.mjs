@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { answer, boardActions, bubble, button, card, drag, expectTip, field, message, objectActions, panel, pin, pins, screenPoint, viewport, workshop } from './comment-support.mjs';
-import { chooseContextCommand, commentOption, contextCommand, openFacilitation } from './support.mjs';
+import { acknowledgePrivateMode, chooseContextCommand, commentOption, contextCommand, openFacilitation } from './support.mjs';
 
 test.use({ viewport, reducedMotion: 'reduce' });
 
@@ -91,7 +91,8 @@ test('un fil se répond sur sa carte, se déplace, se résout et se rouvre en di
     await other.keyboard.press('Enter');
     await expect(message(card(other), 'Oui, jusqu’à jeudi.')).toBeVisible();
     await expect(answer(card(other))).toHaveValue('');
-    for (const view of [page, other]) await expect(pin(view, thread)).toHaveAccessibleName('Ouvrir le fil de Camille Martin : 2 messages');
+    await expect(pin(page, thread)).toHaveAccessibleName('Ouvrir le fil de Camille Martin : 2 messages, non lu');
+    await expect(pin(other, thread)).toHaveAccessibleName('Ouvrir le fil de Camille Martin : 2 messages');
     const beside = async () => {
       const [mark, opened] = await Promise.all([pin(other, thread).boundingBox(), card(other).boundingBox()]);
       return { x: Math.round(opened.x - mark.x), y: Math.round(opened.y - mark.y) };
@@ -111,7 +112,7 @@ test('un fil se répond sur sa carte, se déplace, se résout et se rouvre en di
     await drag(page, pin(page, thread), await screenPoint(page, { x: note.x + 60, y: note.y + 70 }));
     for (const view of [page, other]) {
       await expect(pin(view, thread)).toHaveAttribute('data-object-id', note.id);
-      await expect(pin(view, thread)).toHaveAccessibleName(`Ouvrir le fil de Camille Martin : 2 messages, sur « ${note.text} »`);
+      await expect(pin(view, thread)).toHaveAccessibleName(`Ouvrir le fil de Camille Martin : 2 messages${view === page ? ', non lu' : ''}, sur « ${note.text} »`);
     }
     await expect.poll(async () => (await comments()).map(comment => comment.objectId)).toEqual([note.id, note.id]);
 
@@ -278,6 +279,7 @@ test('un commentateur déplace et résout ses fils, pas ceux des autres ; un lec
 
 test('le mode privé retire les repères, ferme la carte ouverte et garde sa réponse en brouillon', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, viewport, reducedMotion: 'reduce' });
+  await acknowledgePrivateMode(context);
   try {
     const other = await context.newPage();
     const { post, open } = await workshop(page, [{ view: other, name: 'Alex Bernard', role: 'editor' }]);

@@ -65,7 +65,8 @@ import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from 
 import { emojiDrawingsAnswer } from './emojis/drawings.mjs';
 import { iconPathsAnswer } from './icons/http.mjs';
 import { createLive, presenceColor, publicOperation } from './live.mjs';
-import { commentMentions, notificationQuery } from './notifications.mjs';
+import { commentMentions, notificationChoiceInput, notificationQuery } from './notifications.mjs';
+import { spaceEntryInput, spaceOpeningInput, spaceRequestInput } from './space-openings.mjs';
 import { noteClusterBodyLimit, noteClusterInput } from './note-clusters.mjs';
 import { connectorStepInput } from './connector-step-receipts.mjs';
 import { connectorAttachmentInput } from './connector-attachments.mjs';
@@ -521,7 +522,11 @@ export function createMonAppServer({
   const limitBoardReadGrants = createVisitorRateLimits();
   const limitPeople = createVisitorRateLimits({ reads: 120 });
   const limitPeoplePage = createVisitorRateLimits({ reads: 120 });
+  // À part : tout compte lit la page d’une personne, et ne doit pas priver un propriétaire de la sienne.
+  const limitPersonPage = createVisitorRateLimits({ reads: 120 });
   // Une liste de 50 adresses passe d’un trait ; deux dans la même minute attendent.
+  // Avant toute recherche : le refus ne dit rien de l’espace visé.
+  const limitOpenings = createVisitorRateLimits({ reads: 60 });
   const limitInvitations = createVisitorRateLimits({ reads: 60 });
   const limitStickyReactions = createVisitorRateLimits();
   const limitObjectActivity = createObjectActivityRateLimit();
@@ -1170,6 +1175,31 @@ export function createMonAppServer({
       }
       return failNotFound();
     }
+    const personMatch = /^\/api\/people\/([^/]+)$/.exec(path);
+    if (personMatch) {
+      if (url.search || method !== 'GET') return failNotFound();
+      const principal = departurePrincipal(request, user, hash);
+      limitPersonPage('read', user.id);
+      const page = store.boardPeople.person(segment(personMatch[1]), user.id, principal);
+      return page ? json(response, 200, page) : failNotFound();
+    }
+    const openingMatch = /^\/api\/organization-openings(?:\/([^/]+))?$/.exec(path);
+    if (openingMatch) {
+      const target = openingMatch[1];
+      if (url.search || method !== (target ? 'POST' : 'GET')) return failNotFound();
+      const principal = departurePrincipal(request, user, hash);
+      limitOpenings(target ? 'issue' : 'read', user.id);
+      if (!target) return json(response, 200, { openings: store.spaceOpenings.list(principal) });
+      const action = spaceEntryInput(await readJson(request, false, 128));
+      requirePrincipalSession(request, principal);
+      const { entered, administrators, ...change } = store.spaceOpenings.enter(segment(target), principal, action);
+      if (entered) refreshOrganizationAccess(change, user.id);
+      for (const userId of administrators) {
+        live.publishOrganizationChange(userId);
+        live.publishAccountNotificationsChange(userId);
+      }
+      return json(response, 200, { entered });
+    }
     if (path === '/api/organization-invites/redeem' && method === 'POST') {
       const principal = organizationMemberPrincipal(request, user, hash);
       const { token } = await readJson(request, false, 1024);
@@ -1179,7 +1209,7 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-options|visitor-link-policy|file-policy|color-palette|membership|administrators|ownership|suspensions|reactivation|mural-import|openings)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1219,6 +1249,19 @@ export function createMonAppServer({
           return json(response, 200, { removed: removed.length, kept });
         }
         return failNotFound();
+      }
+      if (section === 'openings') {
+        if (url.search || method !== (target ? 'POST' : 'GET') && (target || method !== 'PUT')) return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        if (method === 'GET') return json(response, 200, { opening: store.spaceOpenings.read(organizationId, principal) });
+        const input = await readJson(request, false, 256);
+        requirePrincipalSession(request, principal);
+        if (method === 'PUT') return json(response, 200, { opening: store.spaceOpenings.change(organizationId, principal, spaceOpeningInput(input)) });
+        const memberId = segment(target);
+        const { change, opening } = store.spaceOpenings.decide(organizationId, principal, memberId, spaceRequestInput(input));
+        // Un refus ne se dit pas : rien n’est envoyé à la personne.
+        if (change) refreshOrganizationAccess(change, memberId);
+        return json(response, 200, { opening });
       }
       if (section === 'suspensions' || section === 'reactivation') {
         if (url.search) return failNotFound();
@@ -1612,6 +1655,7 @@ export function createMonAppServer({
       }
       if (method === 'GET') return json(response, 200, store.notifications.preferences(user.id));
       const input = await readJson(request, false, 128);
+      if (Object.hasOwn(input, 'kind')) return json(response, 200, store.setNotificationChoice(user.id, hash, notificationChoiceInput(input)));
       if (Object.keys(input).length !== 1 || typeof input.cardAssignments !== 'boolean') {
         throw invalid('La préférence d’attribution doit être activée ou désactivée.');
       }
@@ -1623,7 +1667,9 @@ export function createMonAppServer({
       const page = store.notifications.list(user.id, query, principal);
       // Les demandes d’accès accompagnent la première page ; elles ne se marquent pas comme lues.
       const accessRequests = query.cursor || query.boardId ? null : store.accessRequests.notices(user.id, principal);
-      return json(response, 200, { ...page, ...(accessRequests && (accessRequests.received.length || accessRequests.accepted.length) && { accessRequests }) });
+      const spaceRequests = accessRequests ? store.spaceOpenings.waiting(principal) : [];
+      return json(response, 200, { ...page, ...(accessRequests && (accessRequests.received.length || accessRequests.accepted.length) && { accessRequests }),
+        ...(spaceRequests.length && { spaceRequests }) });
     }
     const notificationMatch = /^\/api\/notifications\/([^/]+)$/.exec(path);
     if (notificationMatch && method === 'PATCH') {
@@ -1642,6 +1688,7 @@ export function createMonAppServer({
       if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) throw invalid('Lien d’invitation invalide.');
       const board = store.redeemInvite(inviteDigest(token), user.id, principal);
       live.refreshMembers(board.id);
+      live.publishNotifications([store.boardOwner(board.id)], board.id);
       return json(response, 200, { board });
     }
     if (path === '/api/boards/import' && method === 'POST') {
@@ -1746,7 +1793,7 @@ export function createMonAppServer({
       return response.end(zip);
     }
     if (path === '/api/boards') {
-      if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true, boardDeparture: true });
+      if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true, boardDeparture: true, personPage: true });
       if (method === 'POST') {
         const principal = libraryPrincipal(request, user, hash);
         const { name, spaceId, organizationId } = await readJson(request);
@@ -2120,7 +2167,7 @@ export function createMonAppServer({
           const includeMembers = !metadataOnly || url.searchParams.get('members') !== '0';
           const snapshot = store.snapshot(boardId, user.id, { metadataOnly, includeMembers },
             organizationMemberPrincipal(request, user, hash));
-          return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberInvitations: true, peoplePage: true, memberRoleChanges: true, generalAccess: true,
+          return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberInvitations: true, peoplePage: true, personPage: true, memberRoleChanges: true, generalAccess: true,
             ...(store.generalAccess.raises(boardId, user.id, snapshot.board.role) && { generalAccessRaise: true }),
             // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.
             ...(!metadataOnly && { outlineCovers: store.presentationOutline.covers(boardId) }),
@@ -2237,6 +2284,7 @@ export function createMonAppServer({
           requirePrincipalSession(request, principal);
           const { changed, arrived } = store.generalAccess.join(boardId, user.id, principal);
           if (changed) live.refreshMembers(boardId);
+          if (arrived) live.publishNotifications([store.boardOwner(boardId)], boardId);
           return json(response, 200, { changed, arrived });
         }
         break;
@@ -2737,7 +2785,10 @@ export function createMonAppServer({
         const facilitator = facilitatorInput(await readJson(request, false, 256));
         requirePrincipalSession(request, principal);
         const { members, changed } = store.changeFacilitator(boardId, user.id, identifier(segment(itemId)), facilitator, principal);
-        if (changed) live.refreshMembers(boardId);
+        if (changed) {
+          live.refreshMembers(boardId);
+          live.publishNotifications([identifier(segment(itemId))], boardId);
+        }
         return json(response, 200, { members });
       }
       case 'people': {

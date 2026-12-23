@@ -31,6 +31,7 @@ export const eventTypes = new Set([
   'organization.created', 'organization.invite.created', 'organization.invite.redeemed', 'organization.invite.revoked', 'organization.member.removed',
   'organization.administrator.added', 'organization.administrator.removed',
   'organization.member.suspended', 'organization.member.reactivated', 'organization.member.converted', 'organization.reactivation.declined',
+  'organization.member.joined', 'organization.join.accepted', 'organization.join.declined', 'organization.opening.listed', 'organization.opening.hidden', 'organization.entry.opened', 'organization.entry.closed',
   'organization.ownership.offered', 'organization.ownership.declined', 'organization.ownership.transferred', 'organization.ownership.assigned',
   'organization.classification.published', 'organization.discovery.changed', 'board.classification.changed',
   'organization.activity_audience.enabled', 'organization.activity_audience.disabled',
@@ -51,17 +52,21 @@ export const eventTypes = new Set([
 const roles = new Set(['owner', 'administrator', 'member', 'guest', 'editor', 'commenter', 'viewer', null]);
 const eventsWithClassification = new Set(['board.classification.changed', 'board.classification.automatic_changed', 'space.classification.default_changed']);
 /**
- * Huit réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
+ * Dix réserves : un membre qui modifie ou partage en boucle ses propres tableaux ne chasse ni un retrait, ni un réglage de l’espace, ni le motif d’une classification.
  * Tout nouveau type `organization.*` ou `space.*` rejoint l’administration ; un type inconnu va avec les contenus.
  */
 /** Gestes qu’un administrateur peut défaire et refaire en boucle. À part, pour qu’ils ne chassent ni un retrait ni une cession. */
 const reversibleEvents = ['organization.administrator.added', 'organization.administrator.removed', 'organization.member.suspended', 'organization.member.reactivated', 'organization.member.converted'];
 /** Un second compte peut entrer et ressortir en boucle : les retraits ne chassent pas les cessions, et sont comptés eux aussi. */
 const removalEvents = ['organization.member.removed'];
+/** Une entrée libre se répète sans personne pour la refuser : elle ne chasse que d’autres entrées. */
+const arrivalEvents = ['organization.member.joined'];
+/** Ouvrir et refermer l’espace en boucle ne chasse ni une demande acceptée, ni un autre réglage. */
+const openingEvents = ['organization.opening.listed', 'organization.opening.hidden', 'organization.entry.opened', 'organization.entry.closed'];
 /** Seuls le propriétaire, la personne qu’il choisit et l’exploitant écrivent ici. */
 const ownershipEvents = [...eventTypes].filter(type => type.startsWith('organization.ownership.'));
-const responsibilityEvents = [...ownershipEvents, ...removalEvents, ...reversibleEvents];
-const countedEvents = [...removalEvents, ...reversibleEvents];
+const responsibilityEvents = [...ownershipEvents, ...removalEvents, ...reversibleEvents, ...arrivalEvents, ...openingEvents];
+const countedEvents = [...removalEvents, ...reversibleEvents, ...openingEvents];
 /** Par personne, puis pour tous sauf le propriétaire : un espace compte 200 membres au plus. */
 const countedPerDay = 500;
 const countedPerDayTogether = 2_000;
@@ -74,7 +79,7 @@ const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invit
 /** Un lien se crée et se coupe en boucle : à part, il ne chasse pas les autres partages. */
 const visitorLinkEvents = [...eventTypes].filter(type => type.startsWith('board.visitor_link.'));
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
-const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, administrationEvents, sharingEvents, visitorLinkEvents, classificationEvents];
+const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, arrivalEvents, openingEvents, administrationEvents, sharingEvents, visitorLinkEvents, classificationEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
 const queryKeys = new Set(['limit', 'cursor', 'from', 'to', 'actor', 'type', 'affected']);
@@ -217,6 +222,7 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
         EXISTS (SELECT 1 FROM organization_members WHERE organization_id = @organizationId AND user_id = @actorId AND role = 'owner') AS owner
       FROM organization_audit a LEFT JOIN organization_members m ON m.organization_id = a.organization_id AND m.user_id = a.actor_id
       WHERE a.organization_id = @organizationId AND a.created_at > @since AND a.type IN (${countedEvents.map(type => `'${type}'`).join(', ')}) AND a.subject_id IS NOT a.actor_id`,
+    recentArrivals: "SELECT count(*) AS count FROM organization_audit WHERE organization_id = ? AND type = 'organization.member.joined' AND created_at > ?",
     recentDepartures: `SELECT count(*) AS count FROM organization_audit
       WHERE organization_id = ? AND actor_id = ? AND subject_id = actor_id AND type = 'organization.member.removed' AND created_at > ?`,
     insertClassification: 'INSERT INTO organization_classification_audit (event_id, details) VALUES (?, ?)',
@@ -328,6 +334,8 @@ export function createOrganizationAudit(db, { transaction, administrators, requi
         throw new RequestError(429, 'organization_return_limited', 'Vous avez quitté cet espace plusieurs fois aujourd’hui. Réessayez demain avec le même lien.');
       }
     },
+    /** Entrées libres du dernier jour, tous comptes confondus. */
+    arrivals: organizationId => statement.recentArrivals.get(organizationId, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()).count,
     exportCsv(organizationId, userId, filters, principal) {
       const rows = transaction(() => read(organizationId, userId, {
         ...filters, cursor: null, limit: (auditReserveTypes.length + 1) * auditRetention,

@@ -4,7 +4,9 @@ Un contrat de base de données facultatif, `sqlite-workspace-administration-v1`,
 
 Il permet aussi d’inviter une personne comme « invité ». Il permet de fermer des types de fichiers aux invités. Il range aussi les couleurs de l’espace, proposées dans ses tableaux. Aucune table existante n’est modifiée.
 
-La même commande installe un second contrat, `sqlite-organization-visitor-options-v1` : une seule table, pour [les visiteurs sous connexion obligatoire et la durée de leurs liens](#ouvrir-les-visiteurs-sous-connexion-obligatoire). L’installer n’ouvre rien. Sur une base déjà activée avant cet ajout, relancer la commande n’installe que lui.
+La même commande installe un second contrat, `sqlite-organization-visitor-options-v1` : une seule table, pour [les visiteurs sous connexion obligatoire et la durée de leurs liens](#ouvrir-les-visiteurs-sous-connexion-obligatoire). L’installer n’ouvre rien. Sur une base déjà activée avant cet ajout, relancer la commande n’installe que ce qui manque.
+
+Elle installe enfin un troisième contrat, `sqlite-space-openings-v1` : quatre tables, pour [les espaces à rejoindre](#laisser-rejoindre-un-espace) et les notifications que chacun coupe. L’installer ne rend aucun espace visible et ne coupe aucun avis. Il ajoute trois avis dans la cloche : première entrée dans un de ses tableaux, arrivée par son invitation, animation confiée.
 
 ## Activer
 
@@ -19,7 +21,7 @@ C’est à l’exploitant de le décider et de le lancer.
 node scripts/migrate-workspace-administration.mjs --db "$MONAPP_DB" --backup /var/lib/monapp/monapp-avant-administration.sqlite --legacy-drained --rollback-ready
 ```
 
-`--backup` désigne un fichier qui n’existe pas encore. La commande sauvegarde la base et vérifie son intégrité avant d’écrire. Relancée sur une base qui porte les deux contrats, elle ne change rien. `--legacy-drained` et `--rollback-ready` attestent les étapes 1 et 2 : ne pas les ajouter sans les avoir faites.
+`--backup` désigne un fichier qui n’existe pas encore. La commande sauvegarde la base et vérifie son intégrité avant d’écrire. Relancée sur une base qui porte les trois contrats, elle ne change rien. `--legacy-drained` et `--rollback-ready` attestent les étapes 1 et 2 : ne pas les ajouter sans les avoir faites.
 
 5. Redémarrer en mode classique, puis vérifier les sondes. Dans **Administration › Membres**, le menu d’une personne propose « Nommer administrateur ».
 
@@ -64,6 +66,16 @@ Quand la connexion de l’organisation est obligatoire, tous ses liens visiteurs
 - Le lien d’un tableau personnel dure un an au plus.
 - Un tableau archivé, une classification restrictive ou retirée de la liste, un propriétaire d’organisation suspendu : le lien se ferme toujours.
 
+## Laisser rejoindre un espace
+
+**Administration › Membres › Rejoindre l’espace**, pour le propriétaire et les administrateurs : sur invitation seulement (au départ), visible sur demande, ou visible en entrée libre.
+
+- « Visible » veut dire visible de **tous les comptes de l’installation** : nom de l’espace, nom du propriétaire, nombre de membres. Avec l’inscription par mot de passe ouverte, quiconque crée un compte le voit, et y entre si l’entrée est libre. `MONAPP_PASSWORD_REGISTRATION=0` ferme cette inscription.
+- Un espace en connexion obligatoire ne paraît qu’à une identité vérifiée.
+- Entrer donne le rôle membre, sans aucun salon. Un membre peut créer des tableaux, ouvrir ceux dont l’accès par lien vaut pour tout l’espace, et lire l’adresse des personnes qu’il ajoute à ses tableaux.
+- Une personne retirée, refusée, ou invitée puis partie doit demander. Le journal sert à retrouver les retraits antérieurs à ce contrat ; il garde les 10 000 derniers.
+- Bornes : 100 demandes en attente par espace, 10 demandes récentes par compte, 30 jours chacune. L’entrée libre s’arrête à 150 membres et à 50 entrées par jour. Cinq espaces visibles par propriétaire. Fermer l’espace écarte toutes les demandes d’un coup.
+
 ## Remplacer un propriétaire parti pour de bon
 
 Un propriétaire présent cède lui-même son espace. S’il est parti et ne peut plus le faire, l’exploitant confie l’espace à une personne active qui en est déjà membre. La commande marche avec ou sans le contrat, serveur en marche ou arrêté. Rien dans l’application ne la propose.
@@ -90,6 +102,7 @@ La première ligne montre le propriétaire et les membres, avec ce qui empêche 
 | Connaît les fichiers fermés, mais pas les couleurs | Tout continue ; les couleurs restent en base, sans être proposées. |
 | Connaît le contrat, mais pas les invités (`43a657c5` à la livraison des invités) | Elle démarre. Administrateurs et désactivations tiennent ; les invités redeviennent membres tant qu’elle sert, et les fichiers fermés leur sont rouverts. |
 | Connaît le contrat, mais pas les réglages des visiteurs | En mode classique, elle démarre et ferme les liens donnés avec ces réglages. En mode roulant, elle refuse de démarrer. |
+| Connaît les deux premiers contrats, mais pas les espaces à rejoindre (`63cd2828` compris) | En mode classique, elle démarre. En mode roulant, **elle refuse de démarrer** dès que ces tables existent. |
 | Antérieure, mode classique, aucun autre contrat facultatif (verrous V3, visiteurs V13, compteurs ou compensation de réactions) | Elle démarre et ignore ces tables. |
 | Antérieure, mode roulant, ou autre contrat facultatif présent | Elle refuse de démarrer, sans rien écrire. |
 
@@ -100,6 +113,7 @@ Quand une image antérieure sert la base :
 - aucun lien visiteur n’est plus ouvert qu’avant : sous connexion obligatoire, tous se ferment ; ailleurs, ceux donnés après un réglage de l’organisation se ferment, et il faut les redonner. Cette image ne connaît pas la durée maximale choisie : un lien **créé sous elle** peut durer sept jours. Fermer d’abord les liens visiteurs de l’organisation si son maximum est plus court. De retour sur une image à jour, ces liens sont retirés ;
 - un lien long d’un tableau personnel continue d’ouvrir jusqu’à sa date, et se retire depuis **Partager** ;
 - une personne désactivée reste dehors, même avec un lien d’invitation valable : la base refuse son entrée, et ses propres tableaux lui restent fermés ;
+- aucun espace n’est proposé, personne n’y entre sans invitation, et les notifications coupées sont de nouveau envoyées. Réglages, demandes et choix attendent le retour d’une image à jour ;
 - un lien d’invité ne marche plus, il ne fait donc entrer aucun membre ;
 - **un invité déjà entré redevient membre.** Avant ce retour, retirer les invités qui ne doivent pas le devenir. De retour sur une image à jour, il est de nouveau invité, mais garde les tableaux qu’il a créés entre-temps : il y écrit, sans pouvoir les partager ; les liens et jetons qu’il en avait donnés ne marchent plus tant qu’il est invité. S’il redevient membre, ceux qui n’ont pas expiré remarchent : les retirer d’abord si besoin. Les transmettre en le retirant, ou le convertir en membre.
 

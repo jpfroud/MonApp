@@ -9,7 +9,7 @@ const pins = page => page.getByTestId('canvas-comment-pin');
 const pin = (page, object) => pins(page).and(page.locator(`[data-object-id="${object.id}"]`));
 const threadPin = (page, thread) => pins(page).and(page.locator(`[data-comment-id="${thread.id}"]`));
 const message = (scope, text) => scope.locator('.comment-message').filter({ hasText: text });
-const pinName = (author, count, object) => `Ouvrir le fil de ${author} : ${count} message${count === 1 ? '' : 's'}, sur « ${object.text} »`;
+const pinName = (author, count, object, unread = false) => `Ouvrir le fil de ${author} : ${count} message${count === 1 ? '' : 's'}${unread ? ', non lu' : ''}, sur « ${object.text} »`;
 
 async function fixture(page) {
   const first = { id: randomUUID(), type: 'sticky', text: 'Préparer l’accueil', x: -210, y: -108, w: 168, h: 126, fill: '#f9e1a9' };
@@ -104,8 +104,8 @@ test('un lecteur ouvre les fils au clavier et retrouve le focus après une réso
     const secondTrigger = threadPin(reader, secondThread);
     await expect(trigger).toBeVisible();
     await expect(trigger).toHaveRole('button');
-    await expect(trigger).toHaveAccessibleName(pinName('Camille Atelier', 2, first));
-    await expect(secondTrigger).toHaveAccessibleName(pinName('Camille Atelier', 1, first));
+    await expect(trigger).toHaveAccessibleName(pinName('Camille Atelier', 2, first, true));
+    await expect(secondTrigger).toHaveAccessibleName(pinName('Camille Atelier', 1, first, true));
     await expect(pin(reader, second)).toHaveCount(0);
     await expect(pins(reader).filter({ visible: true })).toHaveCount(2);
     // Deux fils sur un même objet se tiennent l’un sous l’autre.

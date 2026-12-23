@@ -1,5 +1,6 @@
 import { ArrowLeft, Download, Search, UserPlus } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { personHref } from '../admin/admin-place';
 import { errorText } from '../error-text';
 import { foldText } from '../home/home-data';
 import type { ApiRequest, BoardSummary, Member } from '../model';
@@ -180,7 +181,7 @@ export default function PeoplePage({ boardId, accountId, request, openBoard }: {
           {['Nom', 'Type', 'État', 'Dernière modification', 'Droit', 'Télécharger', 'Dupliquer', 'Inviter'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
         <tbody>{shown.map(person => <tr key={person.userId}>
           <td>{changeable(person) && <input type="checkbox" aria-label={`Choisir ${person.name}`} checked={ticked.has(person.userId)} onChange={() => tick(person.userId)}/>}</td>
-          <th scope="row"><span className="people-name"><Avatar name={person.name} small decorative/><span><strong>{person.name}{person.userId === accountId && ' (vous)'}</strong><small>{person.email}</small></span></span></th>
+          <th scope="row"><span className="people-name"><Avatar name={person.name} small decorative/><span><strong><a href={personHref(person.userId)}>{person.name}</a>{person.userId === accountId && ' (vous)'}</strong><small>{person.email}</small></span></span></th>
           <td data-label="Type">{typeLabel(person)}</td><td data-label="État">{stateLabel(person)}</td><td data-label="Dernière modification">{day(person.lastEdit)}</td>
           <td data-label="Droit">{changeable(person) ? <select aria-label={`Droit de ${person.name}`} disabled={busy} value={person.facilitator ? 'facilitator' : directRole(person as Member) ?? person.role}
             onChange={event => void ask({ people: [person], right: event.currentTarget.value as AccessRight | 'remove' })}>

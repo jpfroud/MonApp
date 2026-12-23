@@ -9,12 +9,14 @@ export const focusModeStart = (touch: boolean) => `Mode concentration. ${touch ?
 export const focusModeEnd = 'Mode concentration terminé.';
 
 /** Navigation, en bas à droite : tout afficher, vue d’ensemble, zoom et mode concentration. */
-export default function NavigationBar({ percent, setZoom, zoomIn, zoomOut, fit, minimap, focusMode }: {
+export default function NavigationBar({ percent, setZoom, zoomIn, zoomOut, fit, lost, minimap, focusMode }: {
   percent: number;
   setZoom: (percent: number) => void;
   zoomIn: () => void;
   zoomOut: () => void;
   fit: () => void;
+  /** La vue ne montre aucun objet : le bouton le dit et ramène au contenu. */
+  lost?: boolean;
   minimap?: { shown: boolean; toggle: () => void };
   focusMode?: { active: boolean; toggle: () => void; ref: Ref<HTMLButtonElement> };
 }) {
@@ -25,7 +27,7 @@ export default function NavigationBar({ percent, setZoom, zoomIn, zoomOut, fit, 
   }, [anchor]);
   return <div className="board-navigation-area" role="group" aria-label="Navigation dans le tableau">
     <div className="board-bar board-fit">
-      <BarButton label="Tout afficher (0)" icon={<Maximize size={19} aria-hidden="true"/>} onClick={fit}/>
+      <BarButton label={lost ? 'Cadrer le contenu' : 'Tout afficher (0)'} hint={lost ? 'Revenir au contenu du tableau (0)' : undefined} text={lost ? 'Cadrer le contenu' : undefined} icon={<Maximize size={19} aria-hidden="true"/>} onClick={fit}/>
     </div>
     <div className="board-bar board-navigation">
       {minimap && <BarButton label="Vue d’ensemble" className="bar-wide" icon={<Map size={19} aria-hidden="true"/>} active={minimap.shown} onClick={minimap.toggle}/>}
