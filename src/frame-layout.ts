@@ -1,4 +1,5 @@
 import type { BoardObject, FrameDropGuard, Point } from './model';
+import { frameBox, newFrameTitleBottom, titledFrameBox } from '../server/frame-appearance.mjs';
 import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 
@@ -705,18 +706,90 @@ export function resizeArea(scene: AreaScene, frame: BoardObject, geometry: Place
   return drop;
 }
 
-/** Zone nouvelle : elle entre dans la plus petite zone qui la contient et prend les objets qu’elle entoure. */
-export function createArea(scene: AreaScene, frame: BoardObject): AreaDrop & { parentId: string | null } {
+/**
+ * Zone nouvelle : elle entre dans la plus petite zone qui la contient et prend les objets qu’elle entoure. Ceux de `picked`, que la
+ * personne a choisis, y entrent même s’ils sont à une autre zone ; `parted` dit qu’ils ont alors quitté celle qui les tenait tous.
+ */
+export function createArea(scene: AreaScene, frame: BoardObject, picked: readonly string[] = []): AreaDrop & { parentId: string | null; parted: boolean } {
   const drop: AreaDrop = { parents: new Map(), targetIds: new Set(), takenIds: new Set(), crowded: false };
   const unit: AreaUnit = { objects: [frame], members: [frame], frames: [frame], box: frame, parentId: null, locked: false, eligible: true };
   const layout = areaLayout(scene, frame);
   const parent = scene.frames.find(area => holdsUnit(area, unit, frame) && layout.accepts(unit, area));
   if (parent) layout.attach(unit, parent.id);
-  const { taken, full } = takeCovered(scene, layout, new Map([[frame.id, frame]]), () => true, scene.limit - 1);
+  let budget = scene.limit - 1;
+  let left = false;
+  const surrounded = surroundedUnits(scene, picked) ?? [];
+  const chosen = new Set(surrounded.filter(({ eligible }) => eligible));
+  for (const unit of chosen) {
+    if (budget < unit.members.length || !layout.accepts(unit, frame)) { left = true; continue; }
+    budget -= unit.members.length;
+    layout.attach(unit, frame.id);
+    for (const member of unit.members) drop.takenIds.add(member.id);
+  }
+  const { taken, full } = takeCovered(scene, layout, new Map([[frame.id, frame]]), unit => !chosen.has(unit), budget);
   for (const id of taken.keys()) drop.takenIds.add(id);
   collectParents(scene, layout, drop.parents);
   drop.parents.delete(frame.id);
-  return { ...drop, crowded: full || layout.isCrowded(), parentId: parent?.id ?? null };
+  const holder = commonHolder(scene, surrounded);
+  return { ...drop, crowded: left || full || layout.isCrowded(), parentId: parent?.id ?? null, parted: !!holder && !layout.isWithin(frame.id, holder.id) };
+}
+
+/**
+ * Ce qu’une zone neuve prendrait autour d’une sélection, ou rien si un des objets choisis ne peut pas entrer dans une zone. Le contenu
+ * d’une zone choisie la suit, une ligne tenue aux deux bouts suit ses objets, une grille se pose dedans sans lui être rattachée.
+ */
+function surroundedUnits(scene: AreaScene, ids: readonly string[]): AreaUnit[] | undefined {
+  const picked = new Set(ids);
+  const units = new Set<AreaUnit>();
+  for (const id of ids) {
+    const unit = scene.unitOf.get(id);
+    if (!unit) return undefined;
+    let parent = scene.objects.get(id)?.frameParentId;
+    for (let depth = 0; parent && !picked.has(parent) && depth < depthLimit; depth += 1) parent = scene.objects.get(parent)?.frameParentId;
+    if (parent && picked.has(parent) || !unit.members.length) continue;
+    if (!unit.eligible && !scene.grids.includes(unit.objects[0])) return undefined;
+    units.add(unit);
+  }
+  return units.size ? [...units] : undefined;
+}
+
+/** Zone où se trouvent déjà tous ces objets. Une grille y est posée sans lui être rattachée. */
+function commonHolder(scene: AreaScene, units: readonly AreaUnit[]): BoardObject | undefined {
+  const holders = new Set(units.map(({ parentId, objects }) => parentId ? scene.objects.get(parentId) : scene.gridHolders.get(objects[0].id)));
+  return holders.size === 1 ? [...holders][0] : undefined;
+}
+
+/** Longueur d’un bord à l’autre, sans dépasser le second à cause d’un arrondi. */
+function reach(from: number, to: number) {
+  let size = to - from;
+  while (from + size > to) size -= from + size - to;
+  return size;
+}
+
+/**
+ * Place d’une zone neuve autour de la sélection, avec une marge que le bord d’un canevas limité peut réduire, jamais le contenu.
+ * Celle du haut laisse la place du titre. La marge cède aussi pour rester dans la zone de la sélection, tant que le titre tient
+ * au-dessus du contenu. Rien si une zone ne peut pas tenir la sélection.
+ */
+export function areaAround(scene: AreaScene, ids: readonly string[], margin: number,
+  canvas: Placement = { x: -coordinateLimit, y: -coordinateLimit, w: 2 * coordinateLimit, h: 2 * coordinateLimit },
+  top = margin): Placement | undefined {
+  const units = surroundedUnits(scene, ids) ?? [];
+  const box = united(units.flatMap(unit =>
+    [...(unit.box ? [unit.box] : []), ...unit.objects.filter(object => object.type === 'frame').map(titledFrameBox)]));
+  if (!box) return undefined;
+  const within = (...limits: Placement[]): Placement => {
+    const x = Math.min(box.x, Math.max(...limits.map(limit => limit.x), box.x - margin));
+    const y = Math.min(box.y, Math.max(...limits.map(limit => limit.y), box.y - top));
+    const right = Math.max(box.x + box.w, Math.min(...limits.map(limit => limit.x + limit.w), box.x + box.w + margin));
+    const bottom = Math.max(box.y + box.h, Math.min(...limits.map(limit => limit.y + limit.h), box.y + box.h + margin));
+    return { x, y, w: reach(x, right), h: reach(y, bottom) };
+  };
+  const holder = commonHolder(scene, units);
+  const held = holder && within(canvas, holder);
+  // Une zone de même taille n’entre pas dans l’autre.
+  return held && containsPlacement(holder, held) && (held.w !== holder.w || held.h !== holder.h)
+    && box.y - held.y >= Math.min(top, newFrameTitleBottom) ? held : within(canvas);
 }
 
 /** Objets nouveaux avec la zone où ils tombent ; ceux qui en ont déjà une la gardent. */

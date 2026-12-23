@@ -1,3 +1,4 @@
+import { gridTitleBand } from './frame-appearance.mjs';
 import { drawCurtains } from './outline-covered-view.mjs';
 import { identifier, invalid, RequestError, requireRecord, signature } from './validation.mjs';
 
@@ -8,6 +9,8 @@ export const hiddenStepLimit = 200;
 const comparedPerSecond = 40_000;
 /** Ce qui place un objet ou dessine son contour : le changer peut l’ôter d’un rideau, l’y glisser, ou déplacer ce rideau. */
 const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'type', 'shape', 'frameParentId', 'fromId', 'toId'];
+/** Avec `shape`, ce qui donne sa hauteur au titre d’une grille, que le rideau couvre aussi. */
+const titleFields = ['gridArea', 'fontSize', 'frameTitleHidden'];
 /** Deux déplacements égaux ne diffèrent que d’un arrondi de calcul. */
 const rounding = 1e-6;
 const same = (object, next, field) => {
@@ -100,7 +103,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
      */
     guard(boardId, userId, patch) {
       const guest = userId === null;
-      if (!guest && patch && !placeFields.some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
+      if (!guest && patch && ![...placeFields, ...titleFields].some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
       const read = reader(boardId);
       // Objets touchés, tels qu’ils étaient avant toute l’écriture : une étape intermédiaire ne compte jamais. Rien pour un objet né depuis.
       const former = new Map();
@@ -110,7 +113,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
       return {
         watch(object, next, formatted = false) {
           const stays = object && next && placeFields.every(field => same(object, next, field));
-          if (stays && !guest) return;
+          if (stays && !guest && gridTitleBand(object) === gridTitleBand(next)) return;
           const { id } = object ?? next;
           if (!former.has(id)) former.set(id, object);
           if (!object) return;

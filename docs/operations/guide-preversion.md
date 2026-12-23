@@ -250,6 +250,8 @@ Ce retour a été essayé avec les vraies images, dans les deux sens, vers `856a
 | Tableau exporté en JSON avec des étiquettes en couleur | Son import est refusé | Il s’importe |
 | Vote terminé | Résultats gardés ; `856a63a` les montre comme une activité | Résultats dans l’historique des votes |
 
+Le titre des zones créées avec la nouvelle version s’affiche au-dessus d’elles sous l’ancienne, puis revient à l’intérieur. Cela se lit dans le code des trois versions ; ce n’a pas été essayé avec les images.
+
 Avec `856a63a` seulement :
 
 | Situation au moment du retour | Dans `856a63a` |

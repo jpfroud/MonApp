@@ -29,7 +29,7 @@ Rester dans `tests/` autant que possible : le lot 01 modifie `src/App.tsx` et `s
 | Copier, Couper, Coller ici, Copier / Appliquer le style | Copier › |
 | Dupliquer le cadre seul | Copier › Dupliquer la zone sans son contenu |
 | Exporter la sélection en image, SVG, CSV | Télécharger › |
-| Créer une zone autour… | Ajouter à › Nouvelle zone |
+| Créer une zone autour… | Ajouter à › Zone |
 | Raccorder | Organiser › Raccorder une extrémité |
 | Ranger, Aligner, Convertir, Changer la forme, Recadrer, Déplacer, Réaction | dans la barre d’objet |
 

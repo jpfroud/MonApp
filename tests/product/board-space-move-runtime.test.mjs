@@ -269,7 +269,7 @@ test('moving an organization board commits a fresh access plan atomically and pr
   for (const [tab, user, role] of [[ownerTab, owner, 'owner'], [retainedTab, retained, 'editor'],
     [demotedTab, demoted, 'viewer'], [promotedTab, promoted, 'editor']]) {
     const event = await tab.live.next(message => message.type === 'board-space-changed');
-    assert.deepEqual(event, { type: 'board-space-changed', spaceId: destination.id });
+    assert.deepEqual(event, { type: 'board-space-changed', spaceId: destination.id, organizationId: organization.id });
     const current = await call(user, path);
     assert.equal(current.board.role, role);
     assert.deepEqual(current.objects, before.objects);

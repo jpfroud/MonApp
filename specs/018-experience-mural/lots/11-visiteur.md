@@ -51,8 +51,8 @@
 
 **Contrôles de la séance, 23 décembre 2026.**
 
-- Types et construction sans erreur. Suite serveur complète : @@TOTAL@@.
-- `visitor-stage`, `visitor-presence`, `visitor-covers` et `visitor-live` sous Chromium, Firefox et WebKit. @@BROWSER@@
+- Types et construction sans erreur. Suite serveur complète : 2 603 tests, 2 540 passés, aucun échec, 63 ignorés faute de service externe.
+- Après la fusion des zones, `visitor-stage`, `visitor-presence`, `visitor-covers`, `visitor-live`, `presentation-bar` et `workshop-live-timer` sous Chromium, Firefox et WebKit : 41 parcours sur 41 dans chacun. Les autres parcours sont à lire dans la CI.
 - Écrans regardés à 1440 et 390 px, liens « Peut modifier » et « Peut voir ».
 - Relecture de sécurité par un agent, fichiers laissés de côté la dernière fois compris : un constat bloquant et deux importants, corrigés avec leurs essais négatifs. L’étape masquée elle-même pouvait changer de taille ou de mise en forme, un objet caché pouvait suivre une zone sans rapport, et une réaction passait dans l’instant qui suit l’ouverture d’une manche privée. Deux constats mineurs corrigés aussi : le commentaire sur un post-it caché, et une panne de lecture muette. Ces corrections n’ont pas été relues. Aucune validation humaine.
 - Constat mineur laissé : si l’objet présenté glisse sous une étape masquée sans changer d’étape, un lien en lecture ne l’apprend qu’à l’étape suivante. Non relus : le vote d’un visiteur sur un objet caché, le stockage des commentaires et la charge réelle.

@@ -128,13 +128,13 @@ async function fixture(t, enabled = true, live = false) {
     return inspect(db => db.prepare('SELECT digest IS NULL AS wiped, reason, retired_at FROM board_version_embeds WHERE id = ?').get(id));
   }
 
-  async function editObject(board, objectId, text) {
+  async function editObject(board, objectId, change, expectedFrameLayout) {
     const socket = new WebSocket(`${app.url.replace(/^http/u, 'ws')}${board}/live`, {
       headers: { Host: host, Origin: origin, Cookie: owner.cookie }, handshakeTimeout: 4_000,
     });
     sockets.add(socket);
     socket.on('error', () => {});
-    const op = { id: randomUUID(), kind: 'update', objectId, patch: { text } };
+    const op = { id: randomUUID(), kind: 'update', objectId, patch: typeof change === 'string' ? { text: change } : change, ...(expectedFrameLayout && { expectedFrameLayout }) };
     try {
       for await (const [raw] of on(socket, 'message', { signal: AbortSignal.timeout(5_000), close: ['close'] })) {
         const event = JSON.parse(String(raw));
@@ -673,6 +673,30 @@ test('a live publication never sends the content of a hidden step of the plan', 
   assert.equal((await cover('reveal')).readableElsewhere, undefined);
   await expectStatus(f.write(managePath(board), f.owner, { id: frozen.id }, 'DELETE'), 200);
   assert.equal((await cover('hide')).readableElsewhere, undefined);
+});
+
+test('a live publication shows a new grid with its title, but never a hidden title, whatever its size', { timeout: 12_000 }, async t => {
+  const f = await fixture(t, false, true);
+  const board = await f.importBoard([frame('Contexte', 0)]);
+  const { data: { revision, draftScope } } = await expectStatus(f.send(board, { actor: f.owner }), 200);
+  const id = randomUUID();
+  await expectStatus(f.write(board + '/grid-areas', f.owner, { id: randomUUID(), draftScope, observedRevision: revision,
+    areas: [{ id, expected: null, next: { x: 900, y: 100, w: 420, text: 'Budget réservé', noteIds: [] } }], notes: [] }), 200);
+  const publication = liveAttempt();
+  await expectStatus(f.write(manageLive(board), f.owner, publication.body), 201);
+  const read = async () => {
+    const { status, data, raw } = await f.send(liveApi(publication.body.id), { token: publication.token });
+    assert.equal(status, 200);
+    return { raw, grid: data.objects.find(object => object.id === id) };
+  };
+  const { text, y, h } = (await read()).grid;
+  assert.deepEqual([text, y, h], ['Budget réservé', 36, 144]);
+  await f.editObject(board, id, { fontSize: 1e6 });
+  assert.equal((await read()).grid.h, 1e6);
+  const observedRevision = await f.editObject(board, id, { fontSize: 36 });
+  await f.editObject(board, id, { frameTitleHidden: true }, { x: 900, y: 100, parentId: null, frameAppearance: { observedRevision, style: { frameTitleHidden: false } } });
+  const { raw, grid } = await read();
+  assert.deepEqual([raw.includes('réservé'), grid.y, grid.h], [false, 100, 80]);
 });
 
 test('a hidden step too heavy to be published still keeps back what it carries', { timeout: 12_000 }, async t => {

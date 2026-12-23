@@ -11,6 +11,7 @@ export default function SpaceMenu({ organizations, organization, choose, create,
   invite: (organization: Organization, trigger: HTMLButtonElement) => void; manage: (organization: Organization) => void;
 }) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const label = organization?.name ?? (organizations.length ? everySpace : 'Personnel');
   const owned = organizations.filter(item => item.role === 'owner');
   // Sans espace choisi, le seul espace que l’on possède reste administrable d’ici.
   const managed = organization ? owned.find(item => item.id === organization.id) : owned.length === 1 ? owned[0] : undefined;
@@ -30,9 +31,9 @@ export default function SpaceMenu({ organizations, organization, choose, create,
   ];
   const close = (restoreFocus: boolean) => { setTrigger(null); if (restoreFocus) trigger?.focus({ preventScroll: true }); };
   return <>
-    <button type="button" className="home-space" aria-label={`Espace de travail : ${organization?.name ?? everySpace}`} aria-haspopup="menu" aria-expanded={!!trigger}
+    <button type="button" className="home-space" aria-label={`Espace de travail : ${label}`} aria-haspopup="menu" aria-expanded={!!trigger}
       onClick={event => { const button = event.currentTarget; setTrigger(current => current ? null : button); }}>
-      <i aria-hidden="true">{spaceInitial(organization?.name ?? 'Canevif')}</i><span>{organization?.name ?? everySpace}</span><ChevronDown size={16} aria-hidden="true"/>
+      <i aria-hidden="true">{spaceInitial(organization?.name ?? 'Canevif')}</i><span>{label}</span><ChevronDown size={16} aria-hidden="true"/>
     </button>
     {trigger && <BoardContextMenu anchor={trigger} align="start" downward label="Espace de travail" focusChecked={!managed} close={close} actions={actions(trigger)}/>}
   </>;

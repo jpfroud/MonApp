@@ -31,6 +31,8 @@ const creationExtras = {
   sticky: ['shape', 'stroke', 'strokeWidth', 'tags'],
   rect: ['mindMapParentId'],
   pen: ['points', 'opacity'],
+  // Titre à l’intérieur d’une zone neuve ; il ne change plus de place ensuite.
+  frame: ['shape'],
   image: ['url', 'color', 'fill', 'stroke', 'strokeWidth', 'opacity'],
 };
 export const visitorCreationFields = new Map([...visitorEditableFields].map(([type, fields]) => [type, new Set([...fields, 'id', 'type',

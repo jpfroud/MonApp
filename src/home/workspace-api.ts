@@ -121,7 +121,7 @@ export function useWorkspaces(accountId: string) {
   useRevalidation(refreshRooms);
 
   const rooms = useMemo<Room[] | null>(() => items && reading ? items.flatMap(organization =>
-    (reading.rooms.get(organization.id) ?? []).map(room => ({
+    [...reading.rooms.get(organization.id) ?? []].sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base', numeric: true })).map(room => ({
       ...room, organizationName: organization.name, canCreate: organization.role === 'owner' || room.role === 'editor',
     }))) : null, [items, reading]);
 
@@ -131,7 +131,8 @@ export function useWorkspaces(accountId: string) {
       next.set(room.organizationId, [...(next.get(room.organizationId) ?? []).filter(item => item.id !== room.id), room]);
       return { rooms: next, errors: new Map() };
     });
-    refreshRooms();
+    // Espace créé avec son premier salon : la relecture suit l’arrivée de l’espace dans la liste, sinon elle effacerait ce salon.
+    if (latest.current?.some(item => item.id === room.organizationId)) refreshRooms();
   }
 
   /** Salons d’un espace ; `null` tant que les siens n’ont pas été lus. */

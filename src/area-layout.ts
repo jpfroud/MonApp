@@ -1,6 +1,7 @@
 import type { BoardObject } from './model';
+import { frameBox, gridTitleBand } from '../server/frame-appearance.mjs';
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
-import { canOrganizeGridNote, isGridArea } from './grid-area';
+import { canOrganizeGridNote, isGridArea } from './grid-area.ts';
 
 type AreaLayout = {
   x: number; y: number; w: number; h: number; parentId: string | null;
@@ -36,16 +37,19 @@ export function areaLayoutPlan(objects: ReadonlyMap<string, BoardObject>, observ
   }
   const expected: AreaLayout = { x: area.x, y: area.y, w: area.w, h: area.h, parentId: area.frameParentId ?? null,
     noteIds: grid ? area.gridArea.noteIds : null, notes: notes.map(({ id, x, y }) => ({ id, x, y })) };
-  return { observedRevision, areaId, expected,
-    next: { ...expected, parentId: null, noteIds: grid ? null : readingOrder(notes).map(note => note.id) } };
+  if (grid) return { observedRevision, areaId, expected, next: { ...expected, ...frameBox(area), parentId: null, noteIds: null } };
+  // Le haut de la zone ne bouge pas à l’écran : les post-it de la grille commencent sous le titre.
+  const noteIds = readingOrder(notes).map(note => note.id);
+  const y = area.y + gridTitleBand({ ...area, gridArea: { version: 1, noteIds } });
+  return { observedRevision, areaId, expected, next: { ...expected, y, parentId: null, noteIds } };
 }
 
 /** Places que prendront la zone et ses post-it, pour savoir d’avance ce qui les recouvrira. Une zone redevenue libre garde les siennes. */
 export function areaLayoutPlaces({ areaId, next }: AreaLayoutPlan, objects: ReadonlyMap<string, BoardObject>) {
-  const places = new Map<string, Partial<Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>>();
+  const places = new Map<string, Partial<Pick<BoardObject, 'x' | 'y' | 'w' | 'h' | 'gridArea'>>>();
   if (!next.noteIds) return places;
   const { w, h, placements } = layoutGridArea(next, next.noteIds.flatMap(id => objects.get(id) ?? []));
-  places.set(areaId, { w, h });
+  places.set(areaId, { y: next.y, w, h, gridArea: { version: 1, noteIds: next.noteIds } });
   for (const { id, x, y } of placements) places.set(id, { x, y });
   return places;
 }

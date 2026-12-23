@@ -124,7 +124,12 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     boardScope: 'SELECT organization_id, space_id FROM organization_boards WHERE board_id = ?',
     attachBoard: 'INSERT INTO organization_boards (board_id, organization_id, space_id) VALUES (?, ?, ?)',
     detachBoardSpace: 'UPDATE organization_boards SET space_id = NULL WHERE board_id = ? AND space_id IS NOT NULL',
-    moveBoardSpace: 'UPDATE organization_boards SET space_id = ? WHERE board_id = ? AND organization_id = ? AND space_id = ?',
+    moveBoardSpace: 'UPDATE organization_boards SET space_id = ? WHERE board_id = ? AND organization_id = ? AND space_id IS ?',
+    outsideMembers: `SELECT b.user_id AS userId, b.role AS previous, NULL AS direct, s.draft_scope AS scope,
+        NOT EXISTS (SELECT 1 FROM scim_directory_users d WHERE d.user_id = b.user_id AND d.active = 0) AS active
+      FROM board_members b LEFT JOIN board_draft_scopes s ON s.board_id = b.board_id AND s.user_id = b.user_id
+      WHERE b.board_id = ? AND b.user_id <> ? AND NOT EXISTS (
+        SELECT 1 FROM organization_members o WHERE o.organization_id = ? AND o.user_id = b.user_id) ORDER BY b.user_id`,
     moveBoardMembers: `SELECT o.user_id AS userId, b.role AS previous, g.role AS direct, s.draft_scope AS scope,
         NOT EXISTS (SELECT 1 FROM scim_directory_users d WHERE d.user_id = o.user_id AND d.active = 0) AS active
       FROM organization_members o
@@ -201,6 +206,21 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     return { boardIds: changedBoards, revokedBoardIds: revokedBoards, notificationsChanged };
   }
 
+  function currentSpace(board) {
+    if (!board.space_id) return null;
+    const source = statement.spaces.all(board.organization_id).find(space => space.id === board.space_id);
+    if (!source) throw missingSpace();
+    return { id: source.id, name: source.name };
+  }
+
+  /** Salon où un tableau archivé peut revenir : il existe encore et son propriétaire y a accès. */
+  function returnSpace(scope, ownerId) {
+    if (!scope?.space_id) return null;
+    const space = statement.space.get(ownerId, scope.space_id);
+    return space && (space.organization_role === 'owner' || spaceGroupGrants.effectiveRole(space.id, ownerId))
+      ? { id: space.id, name: space.name } : null;
+  }
+
   function validateBoardCapacity(organizationId, spaceId) {
     if (statement.organizationBoardCount.get(organizationId).count >= organizationBoardLimit) {
       throw limited('Cette organisation a atteint sa limite de tableaux actifs.');
@@ -210,8 +230,14 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     }
   }
 
+  function listOrganizations(userId, principal) {
+    return ssoVisibilityFor ? statement.ssoOrganizations.all(userId, ssoVisibilityFor(userId, principal)) : statement.organizations.all(userId);
+  }
+
+  /** Un tableau d’organisation y reste ; un tableau personnel peut entrer dans un salon de n’importe laquelle des siennes. */
   function requireBoardSpace(board, userId, spaceId) {
-    if (!board.space_id || statement.spaceOrganization.get(spaceId)?.organization_id !== board.organization_id) throw missingSpace();
+    const organizationId = statement.spaceOrganization.get(spaceId)?.organization_id;
+    if (!organizationId || (board.organization_id && organizationId !== board.organization_id)) throw missingSpace();
     const space = requireSpace(spaceId, userId);
     if (space.organization_role !== 'owner' && space.role !== 'editor') throw forbidden();
     return { id: space.id, name: space.name };
@@ -227,7 +253,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
   return {
     list(userId, principal) {
       if (!ssoVisibilityFor) return statement.organizations.all(userId).map(organizationSummary);
-      return transaction(() => statement.ssoOrganizations.all(userId, ssoVisibilityFor(userId, principal)).map(organizationSummary), 'DEFERRED');
+      return transaction(() => listOrganizations(userId, principal).map(organizationSummary), 'DEFERRED');
     },
     requireOwner(organizationId, userId) { requireOrganization(organizationId, userId, true); },
     organizationForOwnedSpace(spaceId, userId, principal) { return requireOwnedSpaceWithSso(spaceId, userId, principal).organization_id; },
@@ -367,39 +393,49 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       if (space.organization_role !== 'owner' && space.role !== 'editor') throw forbidden();
       return { organizationId: space.organization_id, spaceId };
     },
-    boardMoveDestinations(board, userId) {
-      if (!board.space_id) throw missingSpace();
-      const { role } = requireOrganization(board.organization_id, userId);
-      const spaces = statement.spaces.all(board.organization_id);
-      const source = spaces.find(space => space.id === board.space_id);
-      if (!source) throw missingSpace();
-      const destinations = spaces.filter(space => space.id !== source.id
-        && (role === 'owner' || spaceGroupGrants.effectiveRole(space.id, userId) === 'editor'))
-        .map(({ id, name }) => ({ id, name }));
-      return { source: { id: source.id, name: source.name }, destinations };
+    boardMoveDestinations(board, userId, principal) {
+      const scopes = board.organization_id ? [requireOrganization(board.organization_id, userId)] : listOrganizations(userId, principal);
+      const destinations = scopes.flatMap(organization => statement.spaces.all(organization.id)
+        .filter(space => space.id !== board.space_id
+          && (organization.role === 'owner' || spaceGroupGrants.effectiveRole(space.id, userId) === 'editor'))
+        .map(({ id, name }) => ({ id, name, ...(!board.organization_id && { organizationName: organization.name }) })));
+      return { source: currentSpace(board), destinations };
     },
     boardMoveTarget: requireBoardSpace,
+    spaceOrganization: spaceId => statement.spaceOrganization.get(spaceId)?.organization_id,
     planBoardMove(board, destination) {
-      const source = statement.spaces.all(board.organization_id).find(space => space.id === board.space_id);
-      if (!source) throw missingSpace();
-      const fromRoles = new Map(spaceGroupGrants.roster(source.id).map(({ userId, role }) => [userId, role]));
+      const source = currentSpace(board);
+      const organizationId = board.organization_id ?? statement.spaceOrganization.get(destination.id).organization_id;
+      const entering = !board.organization_id;
+      const fromRoles = new Map(source ? spaceGroupGrants.roster(source.id).map(({ userId, role }) => [userId, role]) : []);
       const toRoles = new Map(spaceGroupGrants.roster(destination.id).map(({ userId, role }) => [userId, role]));
-      const boardRoles = boardGroupGrants.roster(board.id);
-      const rows = statement.moveBoardMembers.all(board.id, board.id, board.organization_id, board.owner_id).map(row => {
+      const boardRoles = entering ? new Map() : boardGroupGrants.roster(board.id);
+      // Un tableau personnel garde ses invités qui sont membres de l’organisation ; les autres perdent l’accès.
+      const outsiders = entering ? statement.outsideMembers.all(board.id, board.owner_id, organizationId)
+        .map(row => ({ ...row, fromRole: null, toRole: null, group: null, next: null })) : [];
+      const rows = statement.moveBoardMembers.all(board.id, board.id, organizationId, board.owner_id).map(member => {
+        const row = entering ? { ...member, direct: member.previous } : member;
         const fromRole = fromRoles.get(row.userId) ?? null;
         const toRole = toRoles.get(row.userId) ?? null;
         const group = boardRoles.get(row.userId) ?? null;
         const retained = strongerRole(row.direct, group);
         return { ...row, fromRole, toRole, group, next: strongerRole(retained, toRole) };
       });
-      return { source: { id: source.id, name: source.name }, rows, destinationActiveBoards: statement.spaceBoardCount.get(destination.id).count,
-        destinationBoardLimit: spaceBoardLimit };
+      return { source, organizationId, rows: [...rows, ...outsiders], destinationActiveBoards: statement.spaceBoardCount.get(destination.id).count,
+        destinationBoardLimit: spaceBoardLimit,
+        organizationFull: entering && statement.organizationBoardCount.get(organizationId).count >= organizationBoardLimit };
     },
     moveBoardSpace(board, destination, plan) {
       if (plan.destinationActiveBoards >= spaceBoardLimit) {
         throw limited('Ce salon a atteint sa limite de tableaux actifs.');
       }
-      if (statement.moveBoardSpace.run(destination.id, board.id, board.organization_id, board.space_id).changes !== 1) {
+      if (!board.organization_id) {
+        validateBoardCapacity(plan.organizationId, destination.id);
+        statement.attachBoard.run(board.id, plan.organizationId, destination.id);
+        for (const { userId, direct } of plan.rows) {
+          if (direct) statement.setDirectRole.run(plan.organizationId, board.id, userId, direct);
+        }
+      } else if (statement.moveBoardSpace.run(destination.id, board.id, board.organization_id, board.space_id).changes !== 1) {
         throw new Error('Board placement changed inside its move transaction');
       }
       const revokedUserIds = [];
@@ -422,14 +458,25 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       }
     },
     boardScope: (boardId) => statement.boardScope.get(boardId),
-    preparePrivateRestore(boardId, ownerId) {
+    archivedBoardSpace(boardId, ownerId) { return returnSpace(statement.boardScope.get(boardId), ownerId); },
+    /** Le salon n’est rendu que s’il a été annoncé à la personne qui restaure ; sinon le tableau revient pour elle seule. */
+    prepareRestore(boardId, ownerId, announcedSpaceId) {
       const scope = statement.boardScope.get(boardId);
-      if (!scope) return;
+      if (!scope) return null;
       requireOrganization(scope.organization_id, ownerId);
       validateBoardCapacity(scope.organization_id, null);
       statement.clearBoardGrants.run(boardId);
       boardGroupGrants.clearBoard(boardId);
+      const space = announcedSpaceId ? returnSpace(scope, ownerId) : null;
+      if (space && space.id === announcedSpaceId && statement.spaceBoardCount.get(space.id).count < spaceBoardLimit) return space;
       statement.detachBoardSpace.run(boardId);
+      return null;
+    },
+    /** Accès donnés par le salon à un tableau qui vient d’y revenir. */
+    projectSpaceMembers(boardId, spaceId, ownerId) {
+      for (const { userId, role } of spaceGroupGrants.roster(spaceId)) {
+        if (userId !== ownerId) projectMember(boardId, userId, role);
+      }
     },
     canJoinBoard(boardId, userId) {
       const scope = statement.boardScope.get(boardId);

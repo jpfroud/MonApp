@@ -116,9 +116,9 @@ test('double-click creates a sticky at the grid slot, while an existing note and
     const readGrid = async () => (await scene(reader, boardId)).objects.find(item => item.gridArea?.version === 1);
     await expect.poll(readGrid).toMatchObject({ type: 'frame', w: 420, h: 80, gridArea: { version: 1, noteIds: [] } });
     const grid = await readGrid();
-    const offset = await freeCentreOffset(page);
-    await expect.poll(() => view().x).toBeCloseTo(grid.x + grid.w / 2 - offset.x, 1);
-    await expect.poll(() => view().y).toBeCloseTo(grid.y + grid.h / 2 - offset.y, 1);
+    // La grille posée ne déplace pas la vue : son titre s’ouvre là où elle est.
+    await expect(editor(page)).toBeFocused();
+    expect(view()).toEqual(startView);
     const click = { x: grid.x + 300, y: grid.y + 43 };
     await doubleClickAt(page, canvas, click, view());
     const field = editor(page);

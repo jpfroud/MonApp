@@ -239,3 +239,12 @@ a.home-entry { text-decoration: none; }
   .board-tile-button { width: 40px; height: 40px; }
   .board-favorite { top: 5px; right: 5px; width: 36px; height: 36px; }
 }
+
+/* Première arrivée, et tuile glissée vers un salon */
+.home-welcome { display: grid; width: min(460px, 100%); gap: 14px; margin: 28px auto; padding: 28px; border: 1px solid var(--home-line); border-radius: 16px; background: #fff; }
+.home-welcome h2 { font-size: 22px; letter-spacing: -.028em; }
+.home-welcome > p { color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+.home-welcome-other { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+.home-entry[data-droppable] { outline: 1px dashed var(--accent-strong); outline-offset: -2px; }
+.home-entry[data-droppable]:hover { background: #e0f2f0; }
+.board-grid > li[data-dragged] { opacity: .5; }

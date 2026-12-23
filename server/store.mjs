@@ -34,8 +34,8 @@ import { layoutGridArea } from './grid-area-layout.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
 import { createVisitorEdits } from './visitor-board-edits.mjs';
 import { createGridAreaStore, gridAreaLimit, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, gridSettledField, withoutGridArea } from './grid-area-store.mjs';
-import { coordinateLimit, createGridAreaWrites, gridAreaFull, gridAreaManaged, gridAreaTooLarge } from './grid-area-writes.mjs';
-import { frameAppearance, newFrameTitle, omitDefaultFrameAppearance } from './frame-appearance.mjs';
+import { coordinateLimit, createGridAreaWrites, fitsGrid, gridAreaFull, gridAreaManaged, gridAreaTooLarge } from './grid-area-writes.mjs';
+import { frameAppearance, newFrameStyle, omitDefaultFrameAppearance, shownFrame } from './frame-appearance.mjs';
 import { gridCutDependencies } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, nativeGridAreasFromObjects, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { anchoredConnector, connectedShapePair, isConnectedShapeSource, isConnectorDropSource } from './connected-shape.mjs';
@@ -93,6 +93,7 @@ import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
 import { createBoardPreviews } from './board-preview.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
 import { createBoardSharing } from './board-sharing.mjs';
+import { boardCopyLinks } from './board-copy-links.mjs';
 import { boardSpaceMoveChanged, boardSpaceMoveImpact, boardSpaceMoveSchema, createBoardSpaceMoveReceipts } from './board-space-move.mjs';
 import { createSyncedTablePresentations, syncedTablePresentationSchema } from './board-synced-table-presentations.mjs';
 import { attachSyncedCopyTextFormats, attachSyncedFrameSketches, attachSyncedFrameTableFormats, attachSyncedScalarSketches, attachSyncedScalarTableFormats, createBoardSyncedCopies, initializeBoardSyncedCopies, syncedCopyContent, syncedFrameLimits, syncedFramePreview,
@@ -2300,7 +2301,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const gridArea = { version: 1, noteIds };
       resultingAreas.set(id, state);
       if (expected === null) {
-        operations.push({ id: randomUUID(), kind: 'create', object: { ...boardObjectInput({ id, type: 'frame', ...newFrameTitle, ...geometry }), gridArea } });
+        operations.push({ id: randomUUID(), kind: 'create', object: { ...boardObjectInput({ id, type: 'frame', ...newFrameStyle, ...geometry }), gridArea } });
       } else if (signature(state) !== signature(expected)) {
         operations.push({ id: randomUUID(), kind: 'update', objectId: id, patch: { ...geometry, gridArea } });
       }
@@ -3204,8 +3205,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function createBoardRows(userId, name, options = {}) {
-    const { thumbnailColor = colors[Math.floor(Math.random() * colors.length)] } = options;
-    const id = randomUUID();
+    const { id = randomUUID(), thumbnailColor = colors[Math.floor(Math.random() * colors.length)] } = options;
     const time = now();
     statement.insertBoard.run(id, name, userId, time, time, thumbnailColor);
     return initializeBoardRows(id, userId, name, options);
@@ -3230,7 +3230,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return written;
   }
 
-  function boardWithObjects(userId, name, payloads, { thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, details, presentationSequence, background,
+  function boardWithObjects(userId, name, payloads, { id, thumbnailColor, organizationId, placement = organizationId && { organizationId }, auditType, details, presentationSequence, background,
     copyAttachmentsFrom, classificationSourceId, bulkSearchIndex = false, columnLayouts, richTextFormats, richCellFormats,
     gridAreas: importedGridAreas, stickyTags = [], allowMissingBranches = true } = {}) {
     const sources = payloads.map(payload => JSON.parse(payload));
@@ -3241,7 +3241,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const objects = grids.length ? attachNativeGridAreas(portableObjects, grids) : portableObjects;
     const sourceClassification = organizationId && classificationSourceId
       ? boardClassification.read(classificationSourceId, organizationId) : undefined;
-    const board = createBoardRows(userId, name, { thumbnailColor, placement, details, background,
+    const board = createBoardRows(userId, name, { id, thumbnailColor, placement, details, background,
       classificationLabelId: sourceClassification?.labelId, classificationFloorId: sourceClassification?.automatic?.baseLabelId });
     const attachmentIds = new Map();
     if (copyAttachmentsFrom) {
@@ -3480,6 +3480,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     JOIN boards b ON b.id = i.board_id WHERE i.token_hash = ? AND i.expires_at > ? AND b.archived = 0`);
   const useInvite = db.prepare('DELETE FROM board_invites WHERE token_hash = ?');
   const expireBoardInvites = db.prepare('DELETE FROM board_invites WHERE board_id = ?');
+  const revokeBoardReadGrants = db.prepare('DELETE FROM board_read_grants WHERE board_id = ?');
   const activeBoardInvites = db.prepare(`SELECT token_hash, role, expires_at FROM board_invites
     WHERE board_id = ? AND expires_at > ? ORDER BY token_hash`);
   const roleLevels = new Map([['viewer', 1], ['commenter', 2], ['editor', 3], ['owner', 4]]);
@@ -3865,14 +3866,28 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireCurrentSession(userId, sessionHash, time);
     const board = scope === undefined ? requireBoard(boardId, userId) : requireWriteBoard(boardId, userId, scope);
     if (board.role !== 'owner' || board.owner_id !== userId) throw forbidden();
-    if (!board.space_id || !organizations.canJoinBoard(boardId, userId)) throw missingBoard();
-    requireOrganizationSso(board.organization_id, userId, principal?.sessionHash === sessionHash ? principal : undefined);
+    if (!organizations.canJoinBoard(boardId, userId)) throw missingBoard();
+    requireOrganizationSso(board.organization_id, userId, movePrincipal(sessionHash, principal));
     return board;
+  }
+
+  const movePrincipal = (sessionHash, principal) => principal?.sessionHash === sessionHash ? principal : undefined;
+
+  function boardMoveTarget(board, userId, sessionHash, spaceId, principal) {
+    const destination = organizations.boardMoveTarget(board, userId, spaceId);
+    if (!board.organization_id) requireOrganizationSso(organizations.spaceOrganization(destination.id), userId, movePrincipal(sessionHash, principal));
+    return destination;
+  }
+
+  /** Niveau de classification d’un tableau personnel qui entre dans un salon : celui que le salon donne aux nouveaux. */
+  function enteringClassification(spaceId, organizationId) {
+    const { overrideId, organizationDefaultId, labels, catalogVersion, version } = boardClassification.spaceDefault(spaceId, organizationId);
+    return { version, catalogVersion, labels, labelId: overrideId ?? organizationDefaultId };
   }
 
   function inspectBoardMove(board, destination, binding, version, time) {
     const plan = organizations.planBoardMove(board, destination);
-    const state = boardClassification.read(board.id, board.organization_id);
+    const state = board.organization_id ? boardClassification.read(board.id, board.organization_id) : enteringClassification(destination.id, plan.organizationId);
     const assigned = state.labels.find(label => label.id === state.labelId) ?? null;
     const manual = state.automatic ? state.labels.find(label => label.id === state.automatic.baseLabelId) ?? null : assigned;
     const effective = classificationWithFloor(assigned, manual);
@@ -3880,16 +3895,18 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       ...(label.restrictReplication && { restrictReplication: true }) };
     const classification = { effective: summary(effective), manual: summary(manual) };
     const invitations = activeBoardInvites.all(board.id, time);
-    const basis = [binding, version, plan.source, destination, plan.rows, plan.destinationActiveBoards, classification,
+    const syncedCopiesToCut = board.organization_id ? 0 : boardSyncedCopies.outerCount(board.id);
+    const basis = [binding, version, syncedCopiesToCut, plan.source, destination, plan.rows, plan.destinationActiveBoards, plan.organizationFull, classification,
       state.version, state.catalogVersion, state.labelId, state.automatic?.baseLabelId ?? null, invitations];
-    return { plan, basis, classification, invitationsToExpire: invitations.length };
+    return { plan, basis, classification, syncedCopiesToCut, invitationsToExpire: invitations.length };
   }
 
   function boardMoveBinding(board, userId, sessionHash, destinationId) {
-    return [board.id, board.organization_id, userId, sessionHash, board.draft_scope, destinationId];
+    return [board.id, board.organization_id ?? organizations.spaceOrganization(destinationId), userId, sessionHash, board.draft_scope, destinationId];
   }
 
-  const boardArchive = createBoardArchive(db, transaction, archiveNow, organizationSsoGate ? ssoVisibilityFor : undefined);
+  const boardArchive = createBoardArchive(db, transaction, archiveNow, organizationSsoGate ? ssoVisibilityFor : undefined,
+    (boardId, userId) => organizations.archivedBoardSpace(boardId, userId));
   const boardRetention = createBoardRetention(db, { transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
     audit: organizationAudit, now: archiveNow });
   const boardSyncedCopies = createBoardSyncedCopies(db);
@@ -6206,7 +6223,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const textFormats = [];
         const fields = ['id', 'type', 'shape', 'x', 'y', 'w', 'h', 'frameParentId', 'groupId', 'mindMapParentId',
           'rotation', 'opacity', 'layer', 'text', 'fill', 'stroke', 'strokeWidth', 'color', 'textColor',
-          'fontSize', 'fontWeight', 'fontStyle', 'textAlign'];
+          'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'frameTitleHidden'];
         let bytes = includeTextFormats ? Buffer.byteLength(',"textFormats":[]') : 0;
         for (const { id } of sequence.frames) {
           const row = statement.objectById.get(boardId, id);
@@ -6247,7 +6264,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           const linked = boardSyncedCopies.isLinked(boardId, source.id, row.created_revision);
           if (linked) linkedCopyIds.push(source.id);
-          objects.push(Object.fromEntries(fields.filter(field => Object.hasOwn(source, field)).map(field => [field, source[field]])));
+          const shown = shownFrame(source);
+          objects.push(Object.fromEntries(fields.filter(field => Object.hasOwn(shown, field)).map(field => [field, shown[field]])));
           const shapeLabel = richTextShapeLabelTypes.includes(source.type);
           if (linked || (!shapeLabel && (!includeTextFormats || !isEditableRichTextLabelType(source.type)))) return;
           const format = projectBoardTextFormat(source, boardRichText.read(boardId, source.id, row.created_revision), { shapeLabels: true });
@@ -7462,28 +7480,29 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     boardMoveDestinations(boardId, userId, sessionHash, principal) {
       return transaction(() => {
         const board = ownedBoardForMove(boardId, userId, sessionHash, Date.now(), undefined, principal);
-        return organizations.boardMoveDestinations(board, userId);
+        return organizations.boardMoveDestinations(board, userId, movePrincipal(sessionHash, principal));
       }, 'DEFERRED');
     },
     previewBoardMove(boardId, userId, sessionHash, { destinationSpaceId, draftScope }, principal) {
       return transaction(() => {
         const time = Date.now();
         const board = ownedBoardForMove(boardId, userId, sessionHash, time, draftScope, principal);
-        const destination = organizations.boardMoveTarget(board, userId, destinationSpaceId);
+        const destination = boardMoveTarget(board, userId, sessionHash, destinationSpaceId, principal);
         if (destination.id === board.space_id) throw boardSpaceMoveChanged();
         const binding = boardMoveBinding(board, userId, sessionHash, destination.id);
         const version = spaceMoveReceipts.read(boardId)?.version ?? 0;
-        const { plan, basis, classification, invitationsToExpire } = inspectBoardMove(board, destination, binding, version, time);
+        const { plan, basis, classification, syncedCopiesToCut, invitationsToExpire } = inspectBoardMove(board, destination, binding, version, time);
         return { source: plan.source, destination, access: boardSpaceMoveImpact(plan.rows, roleLevels), classification,
           invitationsToExpire, destinationActiveBoards: plan.destinationActiveBoards, destinationBoardLimit: plan.destinationBoardLimit,
-          canMove: plan.destinationActiveBoards < plan.destinationBoardLimit, ...spaceMoveReceipts.issue(time, basis) };
+          canMove: plan.destinationActiveBoards < plan.destinationBoardLimit && !plan.organizationFull,
+          ...(!board.organization_id && { entersOrganization: true, syncedCopiesToCut }), ...spaceMoveReceipts.issue(time, basis) };
       }, 'DEFERRED');
     },
     moveBoard(boardId, userId, sessionHash, { destinationSpaceId, draftScope, previewToken }, principal) {
       return transaction(() => {
         const time = Date.now();
         const board = ownedBoardForMove(boardId, userId, sessionHash, time, draftScope, principal);
-        const destination = organizations.boardMoveTarget(board, userId, destinationSpaceId);
+        const destination = boardMoveTarget(board, userId, sessionHash, destinationSpaceId, principal);
         const binding = boardMoveBinding(board, userId, sessionHash, destination.id);
         const previous = spaceMoveReceipts.read(boardId);
         if (destination.id === board.space_id) {
@@ -7494,8 +7513,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const expires = spaceMoveReceipts.verify(time, previewToken, basis);
         const changes = organizations.moveBoardSpace(board, destination, plan);
         expireBoardInvites.run(boardId);
+        if (!board.organization_id) {
+          revokeBoardReadGrants.run(boardId);
+          accessRequests.discardBoard(boardId);
+          boardSyncedCopies.adoptByOrganization(boardId, plan.organizationId);
+          boardClassification.initialize(boardId, plan.organizationId);
+          discoverySchedule.enqueue(boardId, plan.organizationId);
+        }
         spaceMoveReceipts.record(boardId, expires, previewToken, binding);
-        recordBoardEvent(boardId, 'board.moved', userId, { previousSpaceId: plan.source.id, createdAt: new Date(time).toISOString() });
+        recordBoardEvent(boardId, 'board.moved', userId, { previousSpaceId: plan.source?.id, createdAt: new Date(time).toISOString() });
         const moved = requireBoardWithSso(boardId, userId, undefined, principal);
         return { board: boardSummary(moved), changed: true, ...changes };
       });
@@ -7584,7 +7610,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return assignmentRecipients.length ? [...new Set([...recipients, ...assignmentRecipients])] : recipients;
       });
     },
-    restoreArchivedBoard(boardId, userId, principal) {
+    restoreArchivedBoard(boardId, userId, principal, announcedSpaceId) {
       return transaction(() => {
         const restoredAt = archiveNow();
         const board = boardArchive.find(boardId, userId, restoredAt);
@@ -7596,12 +7622,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         }
 
         const time = new Date(restoredAt).toISOString();
-        organizations.preparePrivateRestore(boardId, userId);
+        const space = organizations.prepareRestore(boardId, userId, announcedSpaceId);
         clearArchivedBoardState(boardId);
         deletedObjects.clearBoard(boardId);
         statement.removeBoardGuests.run(boardId, userId);
         statement.restoreBoard.run(time, boardId);
         projectMember(boardId, userId, 'owner');
+        if (space) organizations.projectSpaceMembers(boardId, space.id, userId);
         const restored = boardSummary(requireBoard(boardId, userId));
         librarySearch.restoreBoard(boardId, restored.name, restored.description);
         if (board.organization_id) discoverySchedule.enqueue(boardId, board.organization_id);
@@ -7610,20 +7637,27 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return restored;
       });
     },
-    duplicateBoard(boardId, userId, name, principal) {
+    /** `spaceId` : salon choisi, `null` pour aucun ; absent, la copie reste hors de tout salon. `origin` : adresse des liens internes. */
+    duplicateBoard(boardId, userId, name, principal, { spaceId, origin } = {}) {
       return transaction(() => {
         const source = requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
         const copyName = name ?? `${source.name.slice(0, 111)} (copie)`;
-        const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload);
+        const placement = authorizeBoardPlacement(spaceId, userId, principal);
+        if (placement && source.organization_id && placement.organizationId !== source.organization_id) {
+          throw new RequestError(404, 'space_not_found', 'Salon introuvable.');
+        }
+        const copyId = randomUUID();
+        const relink = boardCopyLinks(boardId, copyId, origin);
+        const payloads = statement.boardObjects.all(boardId).map(({ payload }) => payload.includes(boardId) ? JSON.stringify(relink(JSON.parse(payload))) : payload);
         const objects = payloads.map(payload => JSON.parse(payload));
         const richTextFormats = new Map(boardTextFormatsForSnapshot(boardId, objects, { shapeLabels: true })
-          .map(({ objectId, format }) => [objectId, format]));
+          .map(({ objectId, format }) => [objectId, relink(format)]));
         const columnLayouts = tableFields.active(boardId);
         const formats = normalizeNativeTableTextFormats(boardRichCells.active(boardId), objects,
           Array.from(columnLayouts, ([objectId, layout]) => ({ objectId, ...layout })));
-        const richCellFormats = new Map(formats.map(({ objectId, format }) => [objectId, format]));
+        const richCellFormats = new Map(formats.map(({ objectId, format }) => [objectId, relink(format)]));
         const copy = boardWithObjects(userId, copyName, payloads, {
-          thumbnailColor: source.thumbnail_color, organizationId: source.organization_id,
+          id: copyId, thumbnailColor: source.thumbnail_color, organizationId: source.organization_id, ...(placement && { placement }),
           auditType: 'board.duplicated', details: boardDetails.read(boardId),
           background: boardAppearance.read(boardId), copyAttachmentsFrom: boardId,
           classificationSourceId: boardId, columnLayouts, richTextFormats, richCellFormats, gridAreas: nativeGridAreasFromObjects(objects),
@@ -8297,7 +8331,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           // Même identifiant : une zone revenue après ce retrait reprend son contenu, en grille ou là où elle l’entoure encore.
           const remains = parent && !parent.deleted && (parent.created_revision < deletionRevision || gridArea
             || areaHolds(boardId, object.frameParentId, object));
-          let returns = remains && !(gridArea && (object.type !== 'sticky' || gridArea.noteIds.length >= gridAreaLimit));
+          let returns = remains && !(gridArea && (!fitsGrid(object) || gridArea.noteIds.length >= gridAreaLimit));
           if (returns) {
             try { frameHierarchy.assign(boardId, object, object.frameParentId); }
             catch (error) {

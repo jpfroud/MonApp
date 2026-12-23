@@ -302,7 +302,7 @@ test('a hidden step only moves: neither its size, its area nor its formatting ch
   const formats = async () => (await guest.read()).textFormats ?? [];
   const before = (await scene()).objects;
   for (const forged of [await update(step, { w: 170 }), await update(step, { h: 150 }), await update(step, { x: 70 }, { frameParentId: null }),
-    { kind: 'text', objectId: title.id, createdRevision: await guest.generation(title.id), expected: { text: title.text, format: null, h: 60 },
+    { kind: 'text', objectId: title.id, createdRevision: await guest.generation(title.id), expected: { text: title.text, format: null },
       text: title.text, format: { version: 1, label: { basis: title.text, runs: [{ start: 0, end: 5, bold: true }] } }, h: 90 },
   ]) await refused(guest.edit([forged]));
   assert.deepEqual((await scene()).objects, before);
@@ -320,7 +320,8 @@ test('what does not carry a hidden object gives no reason to move it', { timeout
 });
 
 test('a guest writes no comment on a note under a curtain', { timeout: 15_000 }, async t => {
-  const { server, owner, boardId, zone, secret, open, cover } = await hiddenZone(t);
+  const { server, owner, boardId, link, zone, secret, open, cover } = await hiddenZone(t);
+  await accepted(server.call(`/api/boards/${boardId}/visitor-link/${link.id}`, { ...owner, method: 'DELETE' }));
   const issued = await server.call(`/api/boards/${boardId}/visitor-link`, { ...owner, method: 'POST', body: { durationHours: 1, role: 'contribute', noteComments: true } });
   assert.equal(issued.status, 201);
   const guest = await server.guest({ token: issued.data.token, id: issued.data.link.id });

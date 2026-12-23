@@ -107,9 +107,10 @@ test('timeline dependencies reach readers, reject a cycle and remain complete in
     await ownerTimeline.getByRole('button', { name: 'Fermer', exact: true }).click();
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
     await showBoardOptionsGroup(page, 'Gérer le tableau');
+    await page.getByRole('button', { name: 'Dupliquer', exact: true }).click();
     const [duplicate] = await Promise.all([
       page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === `${path}/duplicate`),
-      page.getByRole('button', { name: 'Dupliquer', exact: true }).click(),
+      page.getByRole('dialog', { name: 'Dupliquer le tableau', exact: true }).getByRole('button', { name: 'Dupliquer', exact: true }).click(),
     ]);
     expect(duplicate.status()).toBe(201);
     const { board: copy } = await duplicate.json();
