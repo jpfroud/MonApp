@@ -22,6 +22,7 @@ import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } 
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, typeIcon } from './object-bar/SelectionControls';
 import TableControls from './object-bar/TableControls';
 import { tableCellActions } from './table-cells/table-cell-actions';
+import { tableCellLinks } from './table-cells/table-cell-links';
 import { settleTable } from './table-size';
 import { tableObjectPatch } from '../server/table-content-patch.mjs';
 import { tableCopyPoint, type TableContentChange } from './table-structure';
@@ -2569,6 +2570,7 @@ interface SyncState {
   /** Une grille entière se supprime et se rétablit comme une zone libre, avec ou sans ses post-it. */
   gridAreaRemovals: boolean;
   planners: boolean;
+  tableViews: boolean;
   gridAreaOthers: boolean;
   areaLockedContent: boolean;
   pasteChanges: boolean;
@@ -4765,7 +4767,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false,
+    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), tableViews: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -6326,6 +6328,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.gridNoteEdits = false;
         state.gridAreaRemovals = false;
         state.planners = false;
+        state.tableViews = false;
         state.gridAreaOthers = false;
         state.areaLockedContent = false;
         state.pasteChanges = false;
@@ -6713,6 +6716,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.gridNoteEdits = data.gridNoteEdits === true;
             state.gridAreaRemovals = data.gridAreaRemovals === true;
             state.planners = data.planners === true;
+            state.tableViews = data.tableViews === true;
             state.gridAreaOthers = data.gridAreaOthers === true;
             state.areaLockedContent = data.areaLockedContent === true;
             state.pasteChanges = data.pasteChanges === true;
@@ -12484,7 +12488,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!edits.length) return;
     await changeTable(id, (table, rows, fields) => {
       const next = rows.map(cells => [...cells]);
-      const { cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
+      const { all: cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
       for (const { before, text, base, ...place } of edits) {
         const cell = base === undefined ? place : followCell(parseTableText(base), rows, place);
         if (!cell || rows[cell.row]?.[cell.column] !== before && rows[cell.row]?.[cell.column] !== text
@@ -13450,6 +13454,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (accessLost || logoutPending.current || replication.current.revoked || sync.terminal || !checkOrganizationProof.current()) return false;
     const object = sync.objects.get(objectId);
     const format = sync.richTextFormats.get(objectId);
+    if (object?.type === 'table') return tableCellLinks(object).some(link => !range || link.start === range.start && link.end === range.end && link.href === range.href);
     if (!object || !format) return false;
     return boardRichTextLinks(object.text ?? '', format).some(link => !range
       || (link.start === range.start && link.end === range.end && link.href === range.href));
@@ -17733,7 +17738,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const libraryChoice = dialog === 'library-save' && librarySave && { ...librarySave, ...libraryContent(librarySave.ids) };
 
   /** Quelques entrées directes ; le reste est rangé par intention, comme dans la barre de l’objet. */
-  const tableCells: CanvasProps['tableCells'] = canEdit && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells,
+  const tableCells: CanvasProps['tableCells'] = canEdit && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells, views: sync.tableViews,
     write: writeTableCells, edit: changeTable, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
 
   function contextActions(context: BoardContext): BoardContextAction[] {

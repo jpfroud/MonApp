@@ -1,10 +1,11 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type Ref } from 'react';
-import { GripHorizontal, GripVertical, Plus } from 'lucide-react';
+import { ChevronsLeftRight, ChevronsUpDown, GripHorizontal, GripVertical, Plus } from 'lucide-react';
 import { shapeRotationDegrees } from '../../server/shape-rotation.mjs';
 import type { BoardObject } from '../model';
 import { previewTable, settleTable } from '../table-size';
 import { insertTableLine, moveTableLine, tableAxisFull, type TableAxis, type TableContentChange } from '../table-structure';
 import { layoutTable, writeTableStyle, type TableCell } from '../table-style';
+import { hiddenRuns, showTableLines } from '../table-view';
 import type { TableCellsControl } from './table-cells-model';
 import './table-tools.css';
 
@@ -73,10 +74,10 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   if (!table) return null;
 
   const shown = drag?.kind === 'size' && drag.change ? previewTable(table, settleTable(table, drag.change), writeTableStyle) : table;
-  const { rows, style, columns, xs, ys } = layoutTable(shown, { x: 0, y: 0, width: shown.w, height: shown.h });
+  const { rows, style, columns, xs, ys, hidden } = layoutTable(shown, { x: 0, y: 0, width: shown.w, height: shown.h });
   const scale = zoom();
   const cell = hovered?.id === table.id ? hovered : selection?.id === table.id ? selection.anchor : undefined;
-  const large = Math.min(shown.w / columns, shown.h / rows.length) * scale;
+  const large = Math.min(shown.w / (columns - hidden.columns.size), shown.h / (rows.length - hidden.rows.size)) * scale;
 
   function start(event: PointerEvent<HTMLElement>, next: { kind: 'size'; pull: Pull } | { kind: 'move'; axis: TableAxis; index: number }) {
     event.stopPropagation();
@@ -87,10 +88,10 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   }
 
   function resized(pull: Pull, dx: number, dy: number, before: BoardObject): TableContentChange {
-    const { widths, heights } = layoutTable(before, { x: 0, y: 0, width: before.w, height: before.h });
+    const { widths, heights, hidden } = layoutTable(before, { x: 0, y: 0, width: before.w, height: before.h });
     const row = pull.axis === 'row';
     const list = row ? heights : widths, by = row ? dy : dx;
-    const total = list.reduce((sum, size) => sum + size, 0);
+    const total = list.reduce((sum, size, index) => (row ? hidden.rows : hidden.columns).has(index) ? sum : sum + size, 0);
     const least = row ? 20 : 24;
     const next = 'line' in pull ? list.map((size, index) => index === pull.line ? Math.max(least, size + by) : size)
       : list.map(size => Math.max(least, size * Math.max(0, total + (pull.edge === 'end' ? by : -by)) / total));
@@ -182,11 +183,14 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
     return found;
   }
 
-  const lines = (['column', 'row'] as const).flatMap(axis => Array.from({ length: (axis === 'column' ? columns : rows.length) - 1 }, (_, index) =>
-    runs(axis, index + 1).map(([from, to]) => <div key={`${axis}${index}:${from}`} className="table-tools__line" data-axis={axis} data-testid={`table-line-${axis}-${index}`}
+  const lines = (['column', 'row'] as const).flatMap(axis => Array.from({ length: (axis === 'column' ? columns : rows.length) - 1 }, (_, index) => {
+    // Le trait d’un rang masqué se confond avec le précédent, ou avec le bord.
+    const at = axis === 'column' ? xs : ys, masked = axis === 'column' ? hidden.columns : hidden.rows;
+    return masked.has(index) || at[index + 1] >= at[at.length - 1] ? [] : runs(axis, index + 1).map(([from, to]) => <div key={`${axis}${index}:${from}`} className="table-tools__line" data-axis={axis} data-testid={`table-line-${axis}-${index}`}
       data-active={drag?.kind === 'size' && 'line' in drag.pull && drag.pull.axis === axis && drag.pull.line === index || undefined}
       style={place(axis === 'column' ? { '--at': xs[index + 1], '--from': ys[from], '--size': ys[to] - ys[from] } : { '--at': ys[index + 1], '--from': xs[from], '--size': xs[to] - xs[from] })}
-      onPointerDown={event => start(event, { kind: 'size', pull: { axis, line: index } })} {...gestures}/>)));
+      onPointerDown={event => start(event, { kind: 'size', pull: { axis, line: index } })} {...gestures}/>);
+  }));
   const borders = ([['column', 'start'], ['column', 'end'], ['row', 'start'], ['row', 'end']] as const).map(([axis, edge]) =>
     <div key={`${axis}-${edge}`} className="table-tools__line" data-axis={axis} data-edge data-testid={`table-edge-${axis}-${edge}`}
       style={place({ '--at': edge === 'start' ? 0 : axis === 'column' ? shown.w : shown.h, '--from': 0, '--size': axis === 'column' ? shown.h : shown.w })}
@@ -195,12 +199,26 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   // Le milieu d’un côté appartient au point de départ des connecteurs : un bouton qui y tomberait se décale.
   const beside = (at: number, axis: TableAxis) => selectedIds.includes(table.id)
     && Math.abs(at - (axis === 'column' ? shown.w : shown.h) / 2) * scale < 20 ? at + 20 / scale : at;
+  const masks = (['column', 'row'] as const).flatMap(axis => hiddenRuns(axis === 'column' ? hidden.columns : hidden.rows).map(ranks => ({ axis, ranks })));
+  const reveals = !control.views ? [] : masks.map(({ axis, ranks }) => {
+    const Icon = axis === 'column' ? ChevronsLeftRight : ChevronsUpDown;
+    const name = (rank: number) => axis === 'column' ? letter(rank) : String(rank + 1), [first] = ranks, last = ranks[ranks.length - 1];
+    const label = axis === 'column' ? ranks.length > 1 ? `Afficher les colonnes ${name(first)} à ${name(last)}` : `Afficher la colonne ${name(first)}`
+      : ranks.length > 1 ? `Afficher les lignes ${name(first)} à ${name(last)}` : `Afficher la ligne ${name(first)}`;
+    return <button type="button" key={`mask-${axis}${first}`} className="table-tools__add" data-axis={axis} data-hidden tabIndex={-1} style={place({ '--at': (axis === 'column' ? xs : ys)[first] })}
+      title={label} aria-label={label} onClick={() => {
+        select(table.id);
+        control.change(null);
+        const { points } = table;
+        void control.edit(table.id, current => JSON.stringify(current.points) === JSON.stringify(points) ? showTableLines(current, axis, ranks) : 'Le tableau vient de changer. Réessayez.');
+      }}><Icon aria-hidden="true"/></button>;
+  });
   const adders = (['column', 'row'] as const).filter(axis => !tableAxisFull(table, axis)).flatMap(axis => {
     const count = axis === 'column' ? columns : rows.length, at = axis === 'column' ? xs : ys;
     const near = cell && (axis === 'column' ? cell.column : cell.row);
     const name = axis === 'column' ? 'une colonne' : 'une ligne';
     return [
-      ...(near === undefined || large < 24 ? [] : [near, near + 1].filter(line => line > 0 && line < count).map(line =>
+      ...(near === undefined || large < 24 ? [] : [near, near + 1].filter(line => line > 0 && line < count && !masks.some(mask => mask.axis === axis && Math.abs(at[mask.ranks[0]] - at[line]) * scale < 20)).map(line =>
         <button type="button" key={`${axis}${line}`} className="table-tools__add" data-axis={axis} tabIndex={-1} style={place({ '--at': beside(at[line], axis) })}
           aria-label={`Insérer ${name} entre ${axis === 'column' ? `${letter(line - 1)} et ${letter(line)}` : `${line} et ${line + 1}`}`} onClick={() => insert(axis, line)}><Plus aria-hidden="true"/></button>)),
       <button type="button" key={`${axis}-end`} className="table-tools__add" data-axis={axis} data-end tabIndex={-1} style={place({ '--w': shown.w, '--h': shown.h })}
@@ -224,7 +242,7 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
   return <div className="table-tools" ref={layer} data-table={table.id} data-testid="table-tools" data-dragging={drag ? drag.kind : undefined} style={{ width: shown.w, height: shown.h }}
     onPointerLeave={event => { if (!drag && event.relatedTarget instanceof Element && !(event.relatedTarget instanceof HTMLCanvasElement)) setHovered(null); }}>
     {large >= 12 && lines}{borders}
-    {drag?.kind !== 'size' && <>{adders}{grips}</>}
+    {drag?.kind !== 'size' && <>{adders}{reveals}{grips}</>}
     {drop && <div className="table-tools__drop" data-axis={drop.axis} style={place({ '--at': drop.at })}/>}
     {pulled && <output className="table-tools__value" style={place('line' in pulled
       ? pulled.axis === 'column' ? { '--x': xs[pulled.line + 1], '--y': 0 } : { '--x': 0, '--y': ys[pulled.line + 1] }

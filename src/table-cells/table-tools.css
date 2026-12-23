@@ -6,6 +6,8 @@
   pointer-events: none;
   transform-origin: 0 0;
   z-index: 2;
+  /* Sous un rang figé, les outils viseraient ce qu’il cache. */
+  clip-path: inset(var(--edge-y, -9999px) -9999px -9999px var(--edge-x, -9999px));
 }
 
 /* Un trait se tire sur toute sa longueur ; le coin reste aux poignées de taille du tableau. */
@@ -79,6 +81,8 @@
 .table-tools__grip[data-axis="row"] { top: calc(var(--at) * 1px - 9px); left: calc(-9px - 13 * var(--px)); }
 .table-tools__grip[data-axis="column"] { width: 22px; left: calc(var(--at) * 1px - 11px); }
 .table-tools__grip[data-axis="row"] { height: 22px; top: calc(var(--at) * 1px - 11px); }
+
+.table-tools__add[data-hidden] { border-color: #8f94ad; border-radius: 5px; }
 
 .table-tools__add[data-end] { width: 22px; height: 22px; }
 .table-tools__add[data-end][data-axis="column"] { left: calc(var(--w) * 1px - 11px + 18 * var(--px)); top: calc(var(--h) * .5px - 11px + 28 * var(--px)); }

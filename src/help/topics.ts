@@ -275,7 +275,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['presentation', 'exporter'],
     },
     {
-      id: 'lignes-colonnes', title: 'Tableau en lignes et colonnes', icon: 'tables', also: 'cellule grille excel csv tableur fusionner',
+      id: 'lignes-colonnes', title: 'Tableau en lignes et colonnes', icon: 'tables', also: 'cellule grille excel csv tableur fusionner figer masquer en-tête lien',
       summary: 'Des lignes, des colonnes et des cellules où l’on écrit.',
       parts: [
         { title: 'En créer un', lines: [
@@ -290,6 +290,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Le transformer', lines: [
           '« Lignes et colonnes », dans sa barre, en ajoute. Pour en retirer une, cliquez d’abord une de ses cellules.',
           '`Maj` + clic étend le choix à plusieurs cellules : « Fusionner les cellules » les réunit, et le fond peut ne changer que pour elles.',
+          'Au clic droit dans une cellule, « Figer la première ligne » garde l’en-tête au bord de la vue. « Masquer la ligne » la retire sans rien effacer : « Afficher la ligne masquée » la rend.',
+          'Une adresse web écrite dans une cellule devient un lien : cliquez dessus pour l’ouvrir.',
         ] },
       ],
       see: ['importer', 'contenus'],
