@@ -35,7 +35,8 @@ export function updateFollowControls(state: FollowControls, message: FollowContr
 }
 
 /** Ce que lit la personne dont le suivi s’arrête sans qu’elle l’ait demandé. */
-export function followEndedNotice(name: string, reason?: string) {
+export function followEndedNotice(person: AvatarPerson, reason?: string) {
+  const name = markedName(person, 40);
   if (reason === 'released') return `${name} vous a rendu votre navigation.`;
   if (reason === 'cycle') return `${name} suit déjà votre vue.`;
   return reason === 'paused' ? 'Le suivi s’arrête pour cette activité. Vous retrouvez votre navigation.' : 'Cette vue n’est plus disponible.';

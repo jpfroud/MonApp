@@ -73,8 +73,16 @@ async function gather(owner) {
 
 test('a member and a guest see each other: a name, a drawing or initials, and a cursor', async ({ browser }) => {
   await together(browser, async ({ board, owner, guest, address, linkId, theirs, mine }) => {
+    // Le nom du curseur est dessiné, pas écrit dans la page : on relève ce que le canevas trace.
+    await owner.evaluate(() => {
+      const { fillText } = CanvasRenderingContext2D.prototype;
+      globalThis.drawnNames = [];
+      CanvasRenderingContext2D.prototype.fillText = function (text, ...place) { globalThis.drawnNames.push(text); return fillText.call(this, text, ...place); };
+    });
     await point(guest, mine, 200, 100);
     await expect.poll(() => cursorAt(owner, 200, 100)).toBe(true);
+    await expect.poll(() => owner.evaluate(name => globalThis.drawnNames.includes(name), ana)).toBe(true);
+    expect(await owner.evaluate(() => globalThis.drawnNames.includes('Ana'))).toBe(false);
     await point(owner, theirs, -300, 60);
     await expect.poll(() => cursorAt(guest, -300, 60)).toBe(true);
 
@@ -132,6 +140,7 @@ test('a member follows a guest, who can let them go', async ({ browser }) => {
   await together(browser, async ({ owner, guest, theirs, mine }) => {
     await face(owner, ana).click();
     await expect(status(owner, `Vous suivez ${ana}`)).toBeVisible();
+    await expect(button(owner, `Arrêter de suivre ${ana}`)).toBeVisible();
     await expect(status(guest, 'Lou Atelier suit votre vue')).toBeVisible();
     await pan(guest, mine, 300);
     await expect.poll(() => mine.painted(-366, -66)).toBe(yellow);
@@ -157,6 +166,7 @@ test('a member follows a guest, who can let them go', async ({ browser }) => {
     await button(people(guest), 'Fermer le volet').click();
 
     await button(guest, 'Libérer les personnes qui suivent votre vue').click();
+    await expect(owner.getByText(`${ana} vous a rendu votre navigation.`, { exact: true })).toBeVisible();
     await expect(status(owner, 'Vous suivez')).toHaveCount(0);
     await expect(status(guest, 'suit votre vue')).toHaveCount(0);
   });
@@ -229,7 +239,7 @@ test('a cut empties the room, and coming back fills it again without taking the 
     await interrupt({ board, guest }, async () => {
       await expect(guest.locator('.follow-frame')).toHaveCount(0);
       await expect(listed).toHaveCount(0);
-      expect(await cursorAt(guest, -300, 60)).toBe(false);
+      await expect.poll(() => cursorAt(guest, -300, 60)).toBe(false);
       await expect(people(guest)).toBeVisible();
     });
     await expect(listed).toBeVisible();
@@ -271,6 +281,7 @@ test('a private round hides the guests’ cursors and stops every follow', async
     const { round } = await post('private-workshop', { action: 'start', anonymous: false, allowOthersToClose: false });
     await expect(guest.locator('.follow-frame')).toHaveCount(0);
     await expect.poll(() => cursorAt(owner, 200, 100)).toBe(false);
+    await expect(guest.getByText('Contribution en pause', { exact: true })).toBeAttached();
     await face(guest, 'Lou Atelier').click();
     await expect(guest.getByRole('menuitem', { name: 'Suivre Lou Atelier' })).toBeDisabled();
     await guest.keyboard.press('Escape');

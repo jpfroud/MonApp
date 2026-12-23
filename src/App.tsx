@@ -6502,10 +6502,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             break;
           case 'follow-ended':
             if (followingRef.current?.userId === data.userId) {
-              const { name } = followingRef.current;
+              const followed = followingRef.current;
               changeFollowing(null);
               // Une demande faite dans un autre onglet arrête le suivi sans rien annoncer ici.
-              if (data.reason !== 'replaced') setNotice(followEndedNotice(name, data.reason));
+              if (data.reason !== 'replaced') setNotice(followEndedNotice(followed, data.reason));
             }
             break;
           case 'followers':

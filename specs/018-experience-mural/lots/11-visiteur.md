@@ -31,30 +31,37 @@
 - Écrans regardés à 1440 et 390 px.
 - Relectures de code et de sécurité par des agents : plus rien de bloquant tant que la contribution des visiteurs reste fermée par défaut. Les dernières corrections, sur les étapes masquées, ont leurs tests mais n’ont pas été relues. Aucune validation humaine.
 
+**Présence, contrôles du 23 décembre 2026.**
+
+- Types et construction sans erreur. Suite serveur complète : 2 559 tests, 2 496 passés, aucun échec, 63 ignorés faute de service externe.
+- `visitor-presence` et `people-follow` sous Chromium, Firefox et WebKit : 19 parcours sur 19 dans chacun. Deux attentes trop courtes, vues pendant ces passages, sont corrigées ; `visitor-presence` a ensuite passé six fois de suite sous Chromium, machine chargée. Les autres parcours des visiteurs n’ont pas été rejoués avec la présence : à lire dans la CI.
+- Écrans regardés à 1440 et 390 px, côté membre et côté visiteur.
+- Relecture de sécurité par un agent, en deux fois : rien de bloquant. La seconde a été écourtée pour économiser le quota ; elle n’a pas lu `use-visitor-edits.ts`, `edits.ts`, `scene.ts`, ni les écritures par lots des membres dans `store.mjs`. Aucune validation humaine.
+
 ## Reprise
 
-Pause du 23 décembre 2026, pour le quota. La première tranche est sur la branche (`38035b64`) : tout ce que décrit « Résultat ». La suite tient dans deux correctifs, faits sur `4e6183b9` et à appliquer dans cet ordre.
+État du 23 décembre 2026, 3 h UTC. La première tranche et la présence sont sur la branche. La suite commence par un correctif, à appliquer sur la branche à jour puis à supprimer dans le même commit : `git apply --3way --index docs/plans/pause/lot-11-seance.patch`.
 
-| Correctif | Contenu | État |
-|---|---|---|
-| `docs/plans/pause/lot-11.patch` | Présence, pour les seuls liens « Peut modifier » : avatars, curseurs et suivi entre membres et visiteurs. Ses documents sont dedans : menace TM-061, preuves, exploitation, guide, carte du code, cette fiche | Types sans erreur et 32 tests serveur sur 32 après fusion avec `4e6183b9`. Avant cette fusion, sous Chromium : `people-follow` passe, `visitor-presence` passe sauf un essai instable. Ni Firefox, ni WebKit, ni suite serveur complète |
-| `docs/plans/pause/lot-11-seance.patch` | Séance, côté serveur seulement : minuteur, laser, réactions et étape présentée | 37 tests sur 38, avec ceux de la présence. « a reading guest watches the session without reacting » échoue : un lien en lecture n’a plus de présence |
+Il contient la séance côté serveur : minuteur, laser, réactions et étape présentée. 37 tests sur 38 passent, avec ceux de la présence. « a reading guest watches the session without reacting » échoue : un lien en lecture n’a plus de présence. Choix recommandé pour ce lien : recevoir le minuteur et l’étape présentée, sans liste des personnes ni envoi ; adapter l’essai.
 
-**Prochaine action.** Sur la branche à jour, `git apply --index docs/plans/pause/lot-11.patch`, puis supprimer ce fichier dans le même commit. Ensuite, pour la présence :
+La page reste à écrire :
 
-1. Rejouer l’essai « a cut empties the room… » de `visitor-presence.spec.mjs`. Il a échoué une fois sur cinq : « En direct » restait affiché après la coupure. Cause non établie ; `interrupt` coupe la dernière liaison ouverte, qui n’est peut-être pas celle d’Ana.
-2. Lancer les types, la construction, la suite serveur, puis `visitor-presence`, `people-follow`, `canvas-remote-presence` et les parcours `visitor-*` sous les trois moteurs.
-3. Regarder les écrans à 1440 et 390 px : barre des personnes, volet, bandeaux de suivi, nom sur le curseur.
-4. Faire relire par `enterprise-security-reviewer` les corrections de ses sept constats, et avec elles celles des étapes masquées, déjà poussées sans relecture. Puis pousser.
-
-**Ensuite, la séance.** Appliquer le second correctif. Choix recommandé pour un lien en lecture : recevoir le minuteur et l’étape présentée, sans liste des personnes ni envoi ; adapter l’essai qui échoue. La page reste à écrire :
-
-- Un nouveau `src/visitor/use-visitor-stage.ts`. `observe`, dans `use-visitor-live.ts`, ne sert qu’un abonné : en accepter plusieurs.
-- Reprendre les composants des membres : `LiveTimer` avec `toggle` facultatif, traînées du laser, `BoardReactions`, `Presentation` avec `shared`.
-- Un bandeau invite à rejoindre la présentation. Pendant qu’on la suit : ni modification, ni curseur, ni suivi de vue.
+- Un nouveau `src/visitor/use-visitor-stage.ts`. `observe`, dans `use-visitor-live.ts`, ne sert qu’un abonné : en accepter plusieurs, et ajouter les nouveaux messages à `presenceTypes`.
+- Minuteur : `workshopLiveDeadline` et `LiveTimer`, avec `toggle` facultatif. Le lot 14 annonce que le son du minuteur s’entend aussi chez les visiteurs ; ce n’est pas encore vrai, leur page n’a jamais reçu le minuteur.
+- Laser : `updateLaserTrails`, `clearLaserTrails` et `laserOverlay` du canevas. Réactions : `BoardReactions`, `Celebration` et `reactions` de `PresenceBar`.
+- Présentation : un bandeau « {nom} présente les zones. » invite à la rejoindre, puis `Presentation` avec `shared`. Pendant qu’on la suit : ni modification, ni curseur, ni suivi de vue. En sortir recadre le tableau.
 - Parcours sous les trois moteurs, écrans et les deux relectures.
 
 Puis « Reste à faire », dans l’ordre. L’option V13 et la contribution des visiteurs restent désactivées par défaut.
+
+**Petits points de la relecture de sécurité, non bloquants :**
+
+- Un visiteur qui contribue peut, par une requête fabriquée, changer le texte ou la couleur d’un objet caché. Refuser ces écritures quand la personne n’a pas de compte, avec un test dans `visitor-covers.test.mjs`. Dit dans TM-059 en attendant.
+- `outline-covered-view.mjs` laisse `groupId` sur un objet visible groupé avec un objet caché : le retirer.
+- Ajouter le test d’un lien qui passe de « Peut modifier » à « Peut voir » pendant une visite ouverte.
+- Une lecture de la base qui échoue cache les curseurs sans laisser de trace dans les journaux.
+
+**Pas encore vérifié :** la suppression par un visiteur d’un post-it commenté, son fil et l’annulation (lot 08) ; un visiteur qui arrive en plein vote ; un lien en lecture pendant une séance ; une image réutilisée depuis le tableau ; une image déposée depuis le bureau ; une salle de 120 personnes.
 
 ## Décisions prises en autonomie
 

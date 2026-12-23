@@ -7,7 +7,7 @@ import type { VisitorLiveConnection, VisitorPresenceChannel } from '../use-visit
 import type { VisitorIdentity } from './identity';
 import type { VisitorPerson, VisitorPresenceMessage } from './presence-messages';
 
-type Followed = Pick<VisitorPerson, 'id' | 'name'>;
+type Followed = Pick<VisitorPerson, 'id' | 'name' | 'animal'>;
 /** `ownColor` : la couleur sous laquelle les autres voient cette personne. */
 type Room = { people: readonly VisitorPerson[]; ownColor?: string; total: number; followers: readonly VisitorPerson[]; followerCount: number };
 const alone: Room = { people: [], total: 1, followers: [], followerCount: 0 };
@@ -93,7 +93,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
           if (followed?.id !== message.id) return;
           // La demande repart : une reprise du suivi, partie pendant que ce message arrivait, ne reste pas en cours côté serveur.
           follow(null);
-          return say(followEndedNotice(followed.name, message.reason));
+          return say(followEndedNotice(followed, message.reason));
         case 'visitor-focus-request': {
           const { id, name, mode } = message;
           if (followed?.id === id) return;

@@ -31,7 +31,7 @@ export default function FollowBar({ offer, accept, dismiss, followed, stop, foll
       <PersonAvatar name={followed.name} color={followed.color} animal={followed.animal} small/>
       {followed.held ? <span role="status"><strong>{followed.name} guide votre vue</strong><small>La navigation vous revient quand cette personne rend la main.</small></span>
         : <><span role="status">Vous suivez {markedName(followed, 40)}</span>
-          <button type="button" className="button button-secondary" aria-label={`Arrêter de suivre ${followed.name}`} onClick={stop}>Arrêter</button></>}
+          <button type="button" className="button button-secondary" aria-label={`Arrêter de suivre ${markedName(followed)}`} onClick={stop}>Arrêter</button></>}
     </div>}
     {count > 0 && <div className="board-attention follow-banner">
       <button type="button" className="follow-banner__people" aria-label="Voir les personnes qui suivent votre vue" title={followers.map(person => markedName(person)).join(', ')}
