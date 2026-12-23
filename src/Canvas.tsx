@@ -40,6 +40,8 @@ import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { createCanvasImages } from './canvas-images';
+import { isGifUrl, stillImage } from './images/gif';
+import { createMovingImages, type MovingImages } from './images/moving-images';
 import { encodeCanvas } from './encode-canvas';
 import { localImageDropBatchLimit } from './board-files';
 import { isLocalImageType } from './image-formats';
@@ -77,6 +79,8 @@ import { BoardRichTextToolbar } from './BoardRichTextToolbar';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
 import { createBoardRichTextFragment, pasteBoardRichTextFragment } from './board-rich-text-fragment';
+import { maskedInvitationNotice, withoutSecretLinks } from './links/link-card';
+import { readStyledEditorPaste, styledPiece } from './styled-paste';
 import { readRichTextFragment, writeRichTextFragment } from './board-rich-text-fragment-clipboard';
 import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
 import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList, touchesBoardRichTextList } from './board-rich-text-list-edit';
@@ -172,6 +176,8 @@ const ARROW_DIRECTIONS = new Map<string, Vector>([
   ['ArrowLeft', { x: -1, y: 0 }], ['ArrowRight', { x: 1, y: 0 }],
   ['ArrowUp', { x: 0, y: -1 }], ['ArrowDown', { x: 0, y: 1 }],
 ]);
+/** Un point transparent, à la place d’un GIF qui bouge sous le canevas. */
+const emptyPicture = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 const EMBEDDED_IMAGE = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i;
 const OVERVIEW_ZOOM = 0.35;
 const reactionCountMinimumZoom = 0.55;
@@ -1076,7 +1082,15 @@ function drawObject(
         context.shadowBlur = 13;
         context.shadowOffsetY = 5;
       }
-      if (!pictureReady || object.fill) {
+      if (object.url === emptyPicture) {
+        // Le GIF joue sous le canevas : ce qui était peint ici s’ouvre, ce qui vient ensuite passe devant lui.
+        context.save();
+        context.globalAlpha = 1;
+        context.globalCompositeOperation = 'destination-out';
+        context.fillStyle = '#000';
+        context.fill();
+        context.restore();
+      } else if (!pictureReady || object.fill) {
         context.fillStyle = objectBodyFill(object);
         context.fill();
       }
@@ -2060,7 +2074,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   const visible = area ? scene.filter(object => rasterObjectVisible(object, bleed, indexed)) : scene;
   const urls = new Set(visible.flatMap((object) => object.type === 'image' && object.url && EMBEDDED_IMAGE.test(object.url) ? [object.url] : []));
   const [images] = await Promise.all([
-    Promise.all([...urls].map(async (url) => [url, await decodeExportImage(url)] as const)).then(entries => new Map(entries)),
+    Promise.all([...urls].map(async (url) => [url, await decodeExportImage(stillImage(url))] as const)).then(entries => new Map(entries)),
     preloadRichCanvasFonts(new Map([...formats ?? [], ...tableFontFormats(objects)])).then(formats?.size ? clearRichCanvasLayouts : undefined),
   ]);
   const canvas = document.createElement('canvas');
@@ -2217,6 +2231,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const voteMarkLayer = useRef<HTMLDivElement>(null);
   const hint = useRef<CanvasHintHandle>(null);
   const captionPencil = useRef<CaptionPencilHandle>(null);
+  const movingLayer = useRef<HTMLDivElement>(null);
+  const movingControls = useRef<HTMLDivElement>(null);
+  const movingImages = useRef<MovingImages>(undefined);
+  /** Ce qui recouvre chaque GIF, en unités du tableau, tant que la scène ne change pas. */
+  const movingCovers = useRef<{ scene: readonly BoardObject[]; boxes: Map<string, Box[]> }>(undefined);
   const selectionCorner = useRef<HTMLDivElement>(null);
   const worldLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
@@ -2565,7 +2584,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const pencil = draft?.gesture && 'pencil' in draft.gesture ? draft.gesture.pencil : undefined;
         const writing = placed.type === 'table' ? tableWriting(placed) : undefined;
         const object = draft ? { ...placed, stickySketch: pencil?.length ? [...draft.strokes, pencil] : draft.strokes }
-          : writing ? withoutCellText(placed, writing.anchor) : presentedObject(placed, syncedCopies);
+          : writing ? withoutCellText(placed, writing.anchor)
+          : movingImages.current?.plays(placed.id) ? { ...presentedObject(placed, syncedCopies), url: emptyPicture } : presentedObject(placed, syncedCopies);
         const reactionNote = reactionCandidates && reactionCandidates.length < maximumReactionNotesInView && placed.type === 'sticky'
           && placed.opacity !== 0 && placed.w * camera.zoom >= 56 && !linkedCopyIds?.has(placed.id);
         if (reactionNote) reactionCandidates.push(placed.id);
@@ -3124,6 +3144,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     positionObjectLinks(camera);
     hint.current?.refresh();
     captionPencil.current?.refresh();
+    placeMovingImages(camera);
     placeWorld(camera);
     if (repaintScene || commentPinsNeedPosition.current) {
       commentPinsNeedPosition.current = false;
@@ -3188,6 +3209,50 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!layer) return;
     layer.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
     layer.style.setProperty('--canvas-zoom', String(zoom));
+  }
+
+  /** Un GIF voilé par la recherche ou rendu transparent reste sur sa première image. */
+  function placeMovingImages(camera: Viewport) {
+    const { syncedCopies, searchMatchIds } = current.current;
+    const ordered = orderedObjects.current;
+    const gifs = ordered.flatMap((object, index) => object.type === 'image' && isGifUrl(presentedObject(object, syncedCopies).url)
+      && (object.opacity ?? 1) === 1 && (!searchMatchIds || searchMatchIds.has(object.id)) ? [index] : []);
+    if (!gifs.length && !movingImages.current) return;
+    if (!movingLayer.current || !movingControls.current) return;
+    movingImages.current ??= createMovingImages(movingLayer.current, movingControls.current, () => requestDraw());
+    const { width, height } = dimensions.current;
+    const view = sceneView(camera, width, height, 0);
+    const objects = mappedObjects(interaction.current);
+    // Pendant un geste, les objets bougent sans que la scène change.
+    if (interaction.current || movingCovers.current?.scene !== ordered) movingCovers.current = interaction.current ? undefined : { scene: ordered, boxes: new Map() };
+    const covered = movingCovers.current?.boxes ?? new Map<string, Box[]>();
+    const screenBox = ({ x, y, width: w, height: h }: Box) => ({ ...toScreen({ x, y }, camera), w: w * camera.zoom, h: h * camera.zoom });
+    movingImages.current.place(gifs.flatMap(index => {
+      const image = presentedObject(objects.get(ordered[index].id) ?? ordered[index], syncedCopies);
+      if (!canvasObjectNavigable(image, objects) || !objectIsVisible(image, view, objects, camera.zoom)) return [];
+      const area = objectBounds(image, objects, camera.zoom);
+      const above = () => {
+        let covers = covered.get(image.id);
+        if (!covers) {
+          covers = [];
+          for (let at = index + 1; at < ordered.length; at += 1) {
+            const placed = objects.get(ordered[at].id) ?? ordered[at];
+            // Un trait passe devant le GIF sans le cacher : le bouton peut rester au-dessus.
+            if (placed.opacity === 0 || ['pen', 'line', 'arrow', 'connector'].includes(placed.type)) continue;
+            const box = paintedObjectBounds(placed, objects);
+            if (intersects(box, area)) covers.push(box);
+          }
+          covered.set(image.id, covers);
+        }
+        const context = surface.current?.getContext('2d');
+        context?.save();
+        const band = context && imageCaptionAt(context, image, camera.zoom)?.band;
+        context?.restore();
+        return [...covers, ...(band ? [bounds(rotatedShapeBounds(image, band))] : [])].map(screenBox);
+      };
+      return [{ id: image.id, url: image.url!, name: image.imageAlt || image.text || '', box: screenBox(area), size: { w: image.w * camera.zoom, h: image.h * camera.zoom },
+        angle: shapeRotationDegrees(image), radius: 10 * camera.zoom, opacity: image.opacity ?? 1, above }];
+    }));
   }
 
   function positionVoteMarks(camera: Viewport) {
@@ -3878,6 +3943,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       cancelConnector();
       cancelAnimationFrame(pendingFrame.current);
       pendingFrame.current = 0;
+      movingImages.current?.dispose();
+      movingImages.current = undefined;
     };
   }, []);
 
@@ -3942,6 +4009,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   useEffect(() => {
     if (edit?.rich?.format) void preloadRichCanvasFonts(new Map([[edit.object.id, edit.rich.format]]));
   }, [edit?.object.id, edit?.rich?.format]);
+
+  // Avant tout autre effet : une touche de plus dans ce champ serait promise à tous.
+  const privateRoundOpen = Boolean(props.placePrivateNote);
+  useLayoutEffect(() => {
+    const active = editing.current;
+    if (!privateRoundOpen || !active || !props.canEdit || !props.carryPrivateWriting?.(active.object, fieldText(active.object), active.value)) return;
+    clearRichComposition();
+    stopEditing(false);
+  }, [privateRoundOpen]);
 
   useLayoutEffect(() => {
     const active = editing.current?.rich;
@@ -5752,6 +5828,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function beginEditing(object: BoardObject, { typed, passage }: Pick<Edit, 'typed' | 'passage'> = {}) {
+    if (current.current.placePrivateNote && (canType(object) || object.type === 'table')) {
+      current.current.onInteractionError?.('Pendant le mode privé, écrivez dans vos propres post-it : ce texte est lu par tous.');
+      return;
+    }
     if (current.current.canEdit && !editing.current && current.current.onEditLinkCard?.(object, !passage)) return;
     if (object.type === 'table') {
       if (canWriteCells(object)) openTableCell(object, { row: 0, column: 0 });
@@ -6080,9 +6160,35 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       else onInteractionError?.('Ce fragment Canevif ne peut pas être collé.');
       return;
     }
+    let unstyled = false;
+    if (!richComposition.current && !event.currentTarget.readOnly) {
+      const plain = event.clipboardData.getData('text/plain');
+      const styled = readStyledEditorPaste(plain, event.clipboardData.getData('text/html'), window.location.origin);
+      const support = { lists: Boolean(richTextLists), links: Boolean(richTextLinks) };
+      // Au milieu d’une ligne, une vraie liste n’est pas possible : ses puces s’écrivent alors dans le texte.
+      for (const kept of styled ? [support, { ...support, lists: false }] : []) {
+        const { text, format } = styledPiece(styled!.lines, kept);
+        const result = format && pasteBoardRichTextFragment(active.value, active.rich.format, selection, { version: 1, text, format }, support);
+        if (!result || !result.ok) { unstyled ||= Boolean(format); continue; }
+        event.preventDefault();
+        applyRichInputChange(result);
+        return;
+      }
+    }
     const markdownLinks = Boolean(richTextLinks && !notePermissions && active.object.type === 'text');
-    if ((!richTextLists && !markdownLinks) || richComposition.current || event.currentTarget.readOnly) return;
-    const result = pasteBoardRichTextList(active.value, active.rich.format, selection, event.clipboardData.getData('text/plain'),
+    if (richComposition.current || event.currentTarget.readOnly) return;
+    const plain = event.clipboardData.getData('text/plain');
+    if (unstyled) onInteractionError?.('Le texte est collé sans sa mise en forme, trop riche pour cette forme.');
+    const safe = withoutSecretLinks(plain, window.location.origin);
+    if (safe !== plain) {
+      event.preventDefault();
+      // Comme une frappe : l’éditeur en suit la saisie, et sa limite de longueur vaut toujours.
+      document.execCommand('insertText', false, safe);
+      onInteractionError?.(maskedInvitationNotice);
+      return;
+    }
+    if (!richTextLists && !markdownLinks) return;
+    const result = pasteBoardRichTextList(active.value, active.rich.format, selection, plain,
       { lists: Boolean(richTextLists), links: markdownLinks });
     if (result) {
       event.preventDefault();
@@ -8987,6 +9093,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         event.stopPropagation();
         if (!sketch.saving && !stickySketchDraft.current?.finishing) sketch.cancel();
       }}>
+      <div className="moving-images" ref={movingLayer}/>
       <canvas
         className="monapp-canvas__surface"
         data-testid="board-canvas"
@@ -9133,6 +9240,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       <span className="sr-only" role="status">{suggestion && 'Tab pour choisir une arrivée ou garder la liaison libre. Échap pour abandonner.'}</span>
       {suggestion && surface.current && <ConnectorDropPalette source={suggestion.draft.source} stickies={props.workshopCreation?.allows('sticky') !== false} screen={suggestion.screen}
         canvas={surface.current} choose={chooseSuggestion} close={closeSuggestion}/>}
+      <div className="moving-images" ref={movingControls}/>
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
       {(chosenTool === 'text' || props.toolPanel === 'text') && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink
         && !props.notePlacement && !props.stickySketchMode && paletteControls &&

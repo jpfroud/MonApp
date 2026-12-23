@@ -52,6 +52,8 @@ import { facilitatorLockV2, facilitatorLockV3 } from './facilitator-lock-contrac
 import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
+import { createAccountProfile } from './account-profile.mjs';
+import { createBoardInvitees } from './board-invitees.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
 import { createVoting } from './voting.mjs';
 import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema }
@@ -157,6 +159,7 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranc
   prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
 import { createFacilitation } from './facilitation.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
+import { addedSketch, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
 import { createRoomChat, roomChatSchema } from './room-chat.mjs';
 import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
 import { createScimGroups, scimGroupsSchema } from './scim-groups-directory.mjs';
@@ -182,7 +185,7 @@ const classificationIdentity = level => level && { id: level.id, name: level.nam
 const forbidden = () => new RequestError(403, 'forbidden', 'Cette action requiert une autorisation supplémentaire.');
 const missingBoard = () => new RequestError(404, 'board_not_found', 'Tableau introuvable.');
 const missingObject = () => new RequestError(409, 'object_not_found', 'Cet objet a été supprimé ou n’existe plus.');
-const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'object_locked', 'object_replaced', 'operation_id_conflict', 'invalid_request', 'card_assignee_unavailable', 'text_changed', 'table_fields_changed', 'image_alt_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'frame_stage_protected', 'frame_layout_changed', 'prototype_target_changed', 'prototype_target_unavailable', 'prototype_branch_changed', 'prototype_branch_unavailable', 'prototype_branch_private_workshop', 'prototype_branch_version_required', 'video_attachment_unavailable', 'synced_copy_read_only', 'board_replication_restricted', 'connected_shape_private_workshop', 'diagram_move_private_workshop', 'sticky_private_workshop']);
+const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'object_locked', 'object_replaced', 'operation_id_conflict', 'invalid_request', 'card_assignee_unavailable', 'text_changed', 'table_fields_changed', 'image_alt_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'frame_stage_protected', 'frame_layout_changed', 'prototype_target_changed', 'prototype_target_unavailable', 'prototype_branch_changed', 'prototype_branch_unavailable', 'prototype_branch_private_workshop', 'prototype_branch_version_required', 'video_attachment_unavailable', 'synced_copy_read_only', 'board_replication_restricted', 'connected_shape_private_workshop', 'diagram_move_private_workshop', 'sticky_private_workshop', 'text_private_workshop']);
 terminalOperationErrors.add('mind_map_style_changed');
 terminalOperationErrors.add('mind_map_rich_style');
 terminalOperationErrors.add('connection_style_changed');
@@ -943,6 +946,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       WHERE m.user_id = ? AND b.archived = 0${predicate} ORDER BY b.updated_at DESC, b.id`;
   const statement = Object.fromEntries(Object.entries({
     userByEmail: 'SELECT * FROM users WHERE email = ?',
+    passwordHash: 'SELECT password_hash FROM users WHERE id = ?',
     oidcUser: `SELECT u.id, u.name, u.email FROM oidc_identities i JOIN users u ON u.id = i.user_id
       WHERE i.issuer = ? AND i.subject = ?`,
     oidcPrincipal: 'SELECT subject FROM oidc_identities WHERE issuer = ? AND user_id = ?',
@@ -1055,6 +1059,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       WHERE object.board_id = :boardId AND object.id = touched.value AND object.deleted = 0`,
     liveFrames: `SELECT id, payload, created_revision FROM board_objects
       WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'`,
+    sharedText: 'SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, ?) = ? LIMIT 1',
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
     objectsChangedSince: `WITH targets AS (SELECT value AS id FROM json_each(:ids))
       SELECT 1 FROM board_operations WHERE board_id = :boardId AND revision > :revision
@@ -1430,6 +1435,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'prototype_branch_unavailable') return prototypeBranchUnavailable();
     if (code === 'prototype_branch_private_workshop') return prototypeBranchPrivateWorkshop();
     if (code === 'sticky_private_workshop') return stickyPrivateWorkshop();
+    if (code === 'text_private_workshop') return textPrivateWorkshop();
     if (code === 'prototype_branch_version_required') return prototypeBranchVersionRequired();
     if (code === 'video_attachment_unavailable') return videoAttachmentUnavailable();
     if (code === 'synced_copy_read_only') return syncedCopyReadOnly();
@@ -1710,6 +1716,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return true;
   }
 
+  /** Pendant une manche privée, un objet neuf ne porte que des textes déjà lisibles sur ce tableau : la copie d’un objet, ou un retrait annulé. */
+  function requireSharedText(boardId, object, previous) {
+    const removal = previous?.deleted ? deletedObjects.latestRevision(boardId, object.id) : undefined;
+    const saved = removal === undefined ? undefined : deletedObjects.find(boardId, removal);
+    const removed = saved && JSON.parse(saved.payload);
+    if (writtenByCreation(object, removed).some(([field, value]) => !statement.sharedText.get(boardId, `$.${field}`, value))
+      || addedSketch(object, removed)) throw textPrivateWorkshop();
+  }
+
   function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, followsArea = false, validatedFrameBatch = false, validatedFrameDrop = false,
     validatedConnectionStyle = false,
@@ -1735,6 +1750,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previous && !restoresCells && tableSidecars.hasCells(boardId, object.id, previous.created_revision)) throw objectReplaced();
       // Une page ancienne, ou une création restée en file, montrerait à tous un post-it que son auteur croit privé.
       if (object.type === 'sticky' && !previous && !revealed && privateWorkshop.isActive(boardId)) throw stickyPrivateWorkshop();
+      if (!revealed && !verifiedRecovery && privateWorkshop.isActive(boardId)) requireSharedText(boardId, object, previous);
       if (!verifiedRecovery && object.prototypeBranch) requirePrototypeBranchVersion(operation, object.prototypeBranch);
       if (object.type === 'video' && object.attachmentId && !boardAttachments.isActiveVideo(boardId, object.attachmentId)) {
         const deletionRevision = previous?.deleted ? deletedObjects.latestRevision(boardId, object.id) : undefined;
@@ -1823,6 +1839,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || zoneAppearance.observedRevision > previousBoardRevision)) throw objectReplaced();
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
+      // Une page qui ignore encore la manche, ou un envoi resté en file, montrerait à tous ce que son auteur croit privé.
+      if (operation.kind === 'update' && writtenByUpdate(object, operation.patch) && privateWorkshop.isActive(boardId)) throw textPrivateWorkshop();
       const branchStyle = operation.expectedFrameLayout?.mindMapBranchStyle;
       if (operation.kind === 'update' && Object.hasOwn(operation.patch, 'mindMapBranchStyle') && !branchStyle) {
         throw invalid('Indiquez le style observé avant de modifier la liaison de carte mentale.');
@@ -2662,7 +2680,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (textFormat === undefined && !operation.expectedFrameLayout) write();
     else boardRichText.withPermit(session.id, objectId, () => {
       write();
-      if (textFormat !== undefined) boardRichText.write(session.id, objectId, createdRevision, textFormat);
+      if (textFormat !== undefined) {
+        if (privateWorkshop.isActive(session.id)) throw textPrivateWorkshop();
+        boardRichText.write(session.id, objectId, createdRevision, textFormat);
+      }
     });
     statement.updateRevision.run(revision, time, session.id);
     const { expectedCreatedRevision, expectedFrameLayout, ...broadcast } = operation;
@@ -3546,6 +3567,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const accessRequests = createAccessRequests(db, {
     requireBoard: requireBoardWithSso, transaction, updateMembership, roleLevels,
     canRequestBoard: (boardId, userId) => organizations.canJoinBoard(boardId, userId),
+    ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined,
     canSubmit(boardId, userId, principal) {
       if (!organizationSsoGate) return true;
       const organizationId = organizations.boardScope(boardId)?.organization_id ?? null;
@@ -5084,6 +5106,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     ...attachmentAccess, requireVideo: boardAttachments.requireVideo,
   });
   const documentSuggestions = createDocumentSuggestions(db, {
+    // Une suggestion se lit aussitôt chez les autres, avec le nom de son auteur.
+    requireOpenWriting(boardId) { if (privateWorkshop.isActive(boardId)) throw textPrivateWorkshop(); },
     transaction, requireWriteBoard: requireWriteBoardWithSso, readBoardObject: (boardId, objectId) => statement.objectById.get(boardId, objectId),
     writeDocument(board, userId, operation) {
       const revision = board.revision + 1;
@@ -5395,6 +5419,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       let shapeLabel;
       let settled;
       try {
+        // La mise en forme porte aussi des adresses écrites à la main.
+        if (privateWorkshop.isActive(boardId)) throw textPrivateWorkshop();
         const row = statement.objectById.get(boardId, plain.objectId);
         if (!row || row.deleted) throw missingObject();
         if (row.created_revision > observedRevision || observedRevision > board.revision || convertedSinceObservation) throw objectReplaced();
@@ -6015,6 +6041,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         : mindMapRichFontBatch ? checkSelectionRichFontBatch(board, mindMapRichFontBatch)
           : stickyRichFontBatch ? checkSelectionRichFontBatch(board, stickyRichFontBatch, 'sticky')
             : objectRichFontBatch && checkSelectionRichFontBatch(board, objectRichFontBatch, 'objects');
+      // Le refus d’un branchement dit pourquoi le lot entier attend, avant celui des textes qui l’accompagnent.
+      if (operations.some(({ object }) => object?.prototypeBranch != null) && privateWorkshop.isActive(boardId)) throw prototypeBranchPrivateWorkshop();
       const applyReactionCompensation = reactionCompensation?.prepare(boardId, userId, scope, stickyClearBatch, reactionContentHash);
       if (layerStepBatch) checkLayerStepBatch(board, layerStepBatch);
       if (frameDropBatch) checkFrameDropBatch(board, frameDropBatch);
@@ -6577,6 +6605,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     liveBoardEmbeds,
     versionReplays,
     generalAccess,
+    accountProfile: createAccountProfile(db, { transaction, requireCurrentSession, managed: scimDirectory.managed }),
+    boardInvitees: createBoardInvitees(db, {
+      requireBoard: requireBoardWithSso, boardScope: boardId => organizations.boardScope(boardId),
+      canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), accountActive, access, members, updateMembership, transaction,
+    }),
     boardSharing: createBoardSharing(db, {
       requireBoard: requireBoardWithSso, members, canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), updateMembership, transaction, recordEvent: recordBoardEvent,
       restrictGeneralAccess: generalAccess.restrict,
@@ -6616,10 +6649,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       return { id, name, email };
     },
-    replaceSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod = null, oidcProof = null) {
+    replaceSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod = null, oidcProof = null, passwordHash) {
       if (oidcProof !== null && authMethod !== 'oidc') throw new TypeError('OIDC proof requires an OIDC login');
       transaction(() => {
         if (!accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connexion indisponible.');
+        // Un mot de passe changé pendant sa vérification n’ouvre plus rien.
+        if (passwordHash !== undefined && statement.passwordHash.get(userId)?.password_hash !== passwordHash) {
+          throw new RequestError(401, 'invalid_credentials', 'Adresse e-mail ou mot de passe incorrect.');
+        }
         // Only the explicit verification path can persist signed authentication and binding fields.
         const loginProof = oidcProof && { issuer: oidcProof.issuer, verifiedAt: oidcProof.verifiedAt };
         persistSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod, loginProof);

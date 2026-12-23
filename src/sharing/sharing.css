@@ -14,6 +14,15 @@
 .share-invite form { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px; }
 .share-invite input, .share-invite textarea { width: 100%; padding: 8px 10px; }
 .share-invite textarea { resize: vertical; }
+.share-invite-field { position: relative; min-width: 0; }
+.share-invite-field ul { position: absolute; z-index: 2; inset: calc(100% + 4px) 0 auto; max-height: 236px; overflow: auto; padding: 4px; border: 1px solid var(--border); border-radius: 9px; background: #fff; box-shadow: 0 12px 30px #1a283533; }
+.share-invite-field li { display: grid; gap: 1px; padding: 7px 9px; border-radius: 6px; cursor: pointer; font-size: 13px; line-height: 1.3; }
+.share-invite-field li:is(:hover, [aria-selected='true']) { background: #e7f3f3; }
+.share-invite-field li > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-invite-field li small { color: #536b7e; font-size: 12px; }
+.share-invite-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.share-invite-options label { color: #45637c; font-size: 12px; }
+.share-invite-options select { min-height: 32px; margin-inline-start: 4px; font-size: 12px; }
 .share-prepared { display: grid; width: 100%; gap: 7px; padding: 10px; border-radius: 9px; background: #f2f8f8; }
 .share-prepared ul { display: grid; gap: 7px; }
 .share-prepared li { display: flex; align-items: center; gap: 7px; }
@@ -36,7 +45,7 @@
 .share-anyone-icon { display: grid; width: 32px; height: 32px; flex: none; place-items: center; border-radius: 50%; background: #e9f1f6; color: #3c5a70; }
 .share-anyone-address input { width: 100%; padding: 6px 9px; background: #f8fbfc; font-size: 12px; }
 .share-advanced-content > section + section { padding-top: 12px; border-top: 1px solid #e6eef3; }
-.share-link-settings, .share-single-use, .share-link-passphrase { display: grid; justify-items: start; gap: 8px; }
+.share-link-settings, .share-single-use, .share-embed, .share-link-passphrase { display: grid; justify-items: start; gap: 8px; }
 .share-link-options { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
 .share-link-options label, .share-link-passphrase label { display: grid; gap: 4px; color: #45637c; font-size: 12px; font-weight: 600; }
 .share-link-passphrase { width: 100%; }
@@ -58,7 +67,7 @@
 
 @media (max-width: 520px) {
   .share-invite form { grid-template-columns: minmax(0, 1fr) auto; }
-  .share-invite form input { grid-column: 1 / -1; }
+  .share-invite-field { grid-column: 1 / -1; }
   .share-prepared li { flex-wrap: wrap; }
   .share-prepared li > span { flex-basis: 100%; }
   .share-anyone-row { flex-wrap: wrap; }

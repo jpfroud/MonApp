@@ -45,7 +45,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.',
         ] },
         { title: 'Votre compte', lines: [
-          '« Mon compte », en haut à droite, contient « Se déconnecter ». Sur l’accueil, « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs.',
+          '« Mon compte », en haut à droite, contient « Mon profil », pour changer votre nom ou votre mot de passe, et « Se déconnecter ». Sur l’accueil, « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs.',
         ] },
       ],
       who: 'Renommer, dupliquer, déplacer, archiver et choisir la couverture reviennent au propriétaire du tableau. L’accès à un salon revient au propriétaire de l’organisation.',
@@ -207,7 +207,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Ou ouvrez « Images », puis « Importer une image ». « Déjà sur ce tableau » reprend une image déjà posée.',
           'L’onglet « Emojis » pose un emoji, qui s’agrandit comme une image.',
           'Une image pèse 12 Mo au plus. Jusqu’à six images ajoutées ensemble se posent côte à côte.',
-          'Un dessin SVG devient une image nette, même de près. Une image animée devient fixe.',
+          'Un dessin SVG devient une image nette, même de près. Un GIF bouge ; le bouton en haut à gauche de l’image l’arrête, pour vous seul. Trop lourd, il devient fixe.',
         ] },
         { title: 'Ajouter un fichier', lines: [
           '« PDF, vidéo et fichiers », dans « Importer », ouvre « Fichiers du tableau » : des PDF, des images, des vidéos MP4 ou WebM et des fichiers TXT ou CSV, 8 Mo au plus chacun.',
@@ -215,7 +215,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un fichier Word ou Excel a sa propre ligne dans « Importer ».',
         ] },
         { title: 'Régler une image', lines: [
-          'Dans sa barre, « Recadrer l’image » ne garde que la partie utile : tirez les poignées, `Maj` garde les proportions. `Entrée` ou un clic à côté valide, `Échap` annule.',
+          'Dans sa barre, « Recadrer l’image » ne garde que la partie utile : tirez les poignées, `Maj` garde les proportions. `Entrée` ou un clic à côté valide, `Échap` annule. Une image animée ne se recadre pas.',
           'Double-cliquez-la pour la voir en grand.',
           '« Ajouter une légende », au même endroit, contient aussi sa « Description », que les lecteurs d’écran liront.',
           'Au clic droit, « Ajouter du contenu » puis « Remplacer l’image » en choisit une autre : elle garde sa place et sa taille.',
@@ -378,6 +378,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Copier', lines: [
           'Pour copier et coller : `Mod` + `C`, puis `Mod` + `V`, même sur un autre tableau. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
+          'Un texte de Word, de Google Docs ou écrit en Markdown garde sa mise en forme, avec ses titres, ses listes et ses liens. « Coller comme image », au clic droit, prend l’image copiée avec lui.',
           'Maintenez `Alt` et glissez un objet, un groupe ou une zone pour en tirer une copie.',
         ] },
         { title: 'Faire un lien', lines: [
@@ -469,13 +470,13 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Donnez à chaque personne le droit dont elle a besoin.',
       parts: [
         { title: 'Inviter', lines: [
-          'Dans « Partager », tapez une ou plusieurs adresses, choisissez un droit, puis « Inviter ».',
-          'Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures.',
+          'Dans « Partager », tapez le nom d’un membre de l’espace de travail et choisissez-le : il entre aussitôt. Pour toute autre personne, tapez son adresse, choisissez un droit, puis « Inviter ».',
+          'Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. « Invitations en attente » les liste et les annule.',
           'Sans connaître l’adresse, passez par « Réglages avancés » : « Créer un lien d’invitation ».',
         ] },
         { title: 'Donner l’adresse du tableau', lines: [
           '« Copier le lien » donne l’adresse du tableau. « Accès général », en haut de « Partager », dit qui peut entrer avec elle : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.',
-          'La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager ».',
+          'La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager » et dans « Activité », où vous l’acceptez ou la refusez.',
           'Revenir à « Restreint » ferme l’entrée sans retirer les personnes déjà entrées. Pour retirer quelqu’un et l’empêcher de revenir, choisissez « Retirer et repasser à Restreint ».',
           'Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit l’adresse, pendant 7 jours au plus.',
         ] },
@@ -619,6 +620,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Écrire en privé', lines: [
           'Posez vos post-it comme d’habitude, 20 au plus : personne d’autre ne les lit.',
           'Ceux des autres apparaissent comme des papiers vides.',
+          'Les étiquettes, les commentaires, le titre du tableau, les consignes de présentation et les jalons restent visibles de tous.',
           '« Mes post-it en liste » réunit les vôtres, pour les relire ou les écrire au clavier.',
         ] },
         { title: 'Révéler', lines: [

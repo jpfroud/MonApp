@@ -30,6 +30,7 @@ export function PrivateSetup({ mode, active, canStart, blocked, started }: {
     void mode.perform({ action: 'start', anonymous: !authors, allowOthersToClose: othersClose, allowSelfReveal: ownReveal }).then(done => { if (done) started(); });
   }}>
     <p className="field-hint">Chacun pose ses post-it sur le tableau sans voir ceux des autres. Tout apparaît ensemble à la fin.</p>
+    <p className="field-hint">Restent visibles de tous : les étiquettes, les commentaires, le titre du tableau, les consignes de présentation et les jalons.</p>
     <label className="facilitation-switch"><span>Afficher les auteurs à la fin</span>
       <input type="checkbox" role="switch" data-initial-focus checked={authors} onChange={event => setAuthors(event.target.checked)}/></label>
     <label className="facilitation-switch"><span>Les autres éditeurs peuvent terminer</span>
