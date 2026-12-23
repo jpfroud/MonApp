@@ -225,7 +225,7 @@ import SyncedTableReader from './SyncedTableReader';
 import WireframePicker from './WireframePicker';
 import { availableWireframes, wireframeObjects, type WireframeKind } from './wireframe-components';
 import LiveTimer, { useTimerInUse, workshopLiveDeadline, type WorkshopLiveDeadline } from './facilitation/LiveTimer';
-import { acceptsLocalImages, downloadFile, encodeImageCrop, imageFromFile, isStilledGif, localImageBatchNotice, placeImageDropBatch, stilledGifNotice } from './board-files';
+import { acceptsLocalImages, downloadFile, encodeImageCrop, imageFromFile, isStilledGif, localImageBatchNotice, placeImageDropBatch, stilledGifNotice, wideImage } from './board-files';
 import { localImageAccept, localImageType, vectorFromText } from './image-formats';
 import { isImageCropRect, type ImageCropRect } from './image-crop-geometry';
 import { observePictogramCommit, type PictogramSeries } from './pictogram-history';
@@ -334,11 +334,11 @@ import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyC
   readClipboardScene, readableSelectionText, writeClipboardScene, type ClipboardScene, type CopySources } from './clipboard';
 import { clipboardCode, clipboardImages, clipboardTags, dressClipboard, noClipboardImage, readClipboardHtml, writeSystemClipboard } from './clipboard-exchange';
 import { carriedTagColors } from '../server/board-tag-rules.mjs';
-import { largestImage } from './board-export/largest-image';
+import { fullPictureSides, largestImage } from './board-export/largest-image';
 import ExportAreaPicker from './board-export/ExportAreaPicker';
 import ExportDialog from './board-export/ExportDialog';
 import type { BoardImageLook } from './Canvas';
-import { imageSizes, type ExportChoice, type ExportContent, type ImageFill, type ImageSize } from './board-export/export-choice';
+import { imageSize, type ExportChoice, type ExportContent, type ImageFill, type ImageSize } from './board-export/export-choice';
 import { laidOverText, linkedCopiesText, objectsLaidOver, objectsOutsideBranches, objectsOutsidePages, outsidePagesText } from './export-coverage';
 import { connectionEndpoints, connectionLabelFontSize, connectionLabelStyle, connectionLanePair, connectionLineBounds, connectionStyle, isConnectionLine } from './connection-line';
 import { connectorCells, followedCells } from './connector-cells';
@@ -2350,7 +2350,8 @@ type StickyInformation = { revision: number; note: { id: string; type: 'sticky' 
 type NativeObjectInformation = { scope: 'native-object-information-v1'; revision: number; object: { id: string; type: NativeInformationType; text: string }; editor: NoteEditor | null };
 type ImageCropLease = { scope: string; connection: WebSocket; role: Role };
 type ImageCropTarget = { object: BoardObject; lease: ImageCropLease; controller: AbortController };
-type ImageCropSource = { originalUrl: string; pixelWidth: number; pixelHeight: number; crop: ImageCropRect; proof: string; version: number | null };
+type ImageCropSource = { originalUrl: string; pixelWidth: number; pixelHeight: number; crop: ImageCropRect; proof: string; version: number | null;
+  /** Dessin gardé plus grand que ce que le serveur sait recadrer en conservant l’original. */ wide?: true };
 type ImageCropCommand = { proof: string; crop: ImageCropRect; outputUrl: string } | { action: 'undo' | 'redo'; previousId: string };
 type ImageCropReceipt = { requestId: string; objectId: string; generation: number; revision: number; version: number | null;
   action: 'crop' | 'undo' | 'redo' };
@@ -15049,7 +15050,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   async function exportImage(subject = wholeBoard(), size: ImageSize = 'normal', fill: ImageFill = 'white') {
     setMenu(false);
-    const { side, scale } = imageSizes[size];
+    const { side, scale } = imageSize(size);
     if (size === 'high' && exporting) return;
     const high = size === 'high' ? beginPictureExport('Préparation de l’image') : undefined;
     try {
@@ -15063,7 +15064,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return canvasModule.renderBoardImage(subject.objects, scene.richTextFormats, objects, subject.area,
           output.textBackgroundsFor(subject.objects, subject.area), tagColors, { scale, ...exportLook(fill), lanes: canvasPlacement.current?.shownLanes() }, maxSide);
       };
-      const image = await (high ? largestImage(render) : render(side));
+      const image = await (high ? largestImage(render, fullPictureSides()) : render(side));
       high?.signal.throwIfAborted();
       output.download(image, 'png');
       if (drawn < side) setNotice(`Ce navigateur manque de mémoire : l’image est réduite à ${drawn.toLocaleString('fr')} pixels de côté.`);
@@ -18741,6 +18742,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setImageCropError('');
     setDialog('image-crop');
     try {
+      const wide = await wideImage(object.url);
+      if (!currentCropTarget(target)) return;
+      if (wide) { setImageCropSource({ originalUrl: object.url, ...wide, crop: { left: 0, top: 0, width: wide.pixelWidth, height: wide.pixelHeight }, proof: '', version: null, wide: true }); return; }
       const source = await request<ImageCropSource>(imageCropPath(object.id), 'GET', undefined,
         AbortSignal.any([target.controller.signal, AbortSignal.timeout(8_000)]), imageCropHeaders(lease));
       if (!currentCropTarget(target)) return;
@@ -18761,6 +18765,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const outputUrl = await encodeImageCrop(source.originalUrl, source.pixelWidth, source.pixelHeight, crop);
     if (!currentCropTarget(target) || sync.pendingByObject.has(target.object.id) || sync.objects.get(target.object.id) !== target.object) {
       throw new Error('L’image a changé pendant le recadrage.');
+    }
+    if (source.wide) {
+      // Le registre des originaux s’arrête à 1 400 pixels : l’image recadrée remplace l’autre, et l’annulation la rend.
+      const { x, y, w, h } = target.object;
+      enqueue(newOperation({ kind: 'update', objectId: target.object.id, patch: { url: outputUrl,
+        x: x + w * crop.left / source.pixelWidth, y: y + h * crop.top / source.pixelHeight, w: w * crop.width / source.pixelWidth, h: h * crop.height / source.pixelHeight },
+        expectedFrameLayout: frameLayoutGuard(target.object) }));
+      return;
     }
     const order = ++sync.historyOrder;
     const receipt = await writeImageCrop(target.lease, target.object.id, { proof: source.proof, crop, outputUrl },

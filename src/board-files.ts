@@ -8,6 +8,8 @@ export const localImageFileLimit = 12 * 1024 * 1024;
 export const localImageDropBatchLimit = 6;
 const encodedImageLimit = 750_000;
 const encodedImageDimensionLimit = 1_400;
+/** Un dessin vectoriel posé à 360 unités reste net au plus fort zoom, 400 %, sur un écran à double densité. */
+const vectorDimensionLimit = 2_880;
 const downloadUrlRetentionMs = 5 * 60_000;
 
 export const localImageBatchNotice = `Ajoutez jusqu’à ${localImageDropBatchLimit} images à la fois : PNG, JPEG, GIF, WebP, AVIF, SVG, ICO ou HEIC, 12 Mo maximum chacune.`;
@@ -44,7 +46,7 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
     throw new Error('Choisissez une image PNG, JPEG, GIF, WebP, AVIF, SVG, ICO ou HEIC de 12 Mo maximum.');
   }
   if (isVectorType(type) && file.size > vectorSourceLimit) throw new Error('Ce dessin SVG dépasse 2 Mo. Enregistrez-le en PNG pour l’ajouter.');
-  const vector = isVectorType(type) ? sizedVector(await file.text(), encodedImageDimensionLimit) : undefined;
+  const vector = isVectorType(type) ? sizedVector(await file.text(), vectorDimensionLimit) : undefined;
   const source = URL.createObjectURL(vector ? new Blob([vector.source], { type }) : file);
   const image = new Image();
   image.src = source;
@@ -60,12 +62,12 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
     const gif = moving && type === 'image/gif' ? await animatedGif(file, encodedImageDimensionLimit, encodedLimit) : undefined;
     // Un dessin vectoriel est agrandi jusqu’à la limite : il reste net quand on zoome.
     const drawn = vector?.drawn ?? { width: nativeWidth, height: nativeHeight };
-    let scale = Math.min(1, encodedImageDimensionLimit / Math.max(drawn.width, drawn.height));
+    let scale = vector ? 1 : Math.min(1, encodedImageDimensionLimit / Math.max(drawn.width, drawn.height));
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Traitement d’image indisponible.');
     let url = gif?.url ?? '';
-    for (let attempt = 0; !gif?.url && attempt < 5; attempt += 1) {
+    for (let attempt = 0; !gif?.url && attempt < (vector ? 7 : 5); attempt += 1) {
       canvas.width = Math.max(1, Math.round(drawn.width * scale));
       canvas.height = Math.max(1, Math.round(drawn.height * scale));
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
@@ -89,10 +91,20 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
 
 export type ImageCropRect = { left: number; top: number; width: number; height: number };
 
+/** Taille d’une image PNG ou WebP plus grande que ce que le serveur recadre en gardant l’original. */
+export async function wideImage(url: string) {
+  const image = new Image();
+  image.src = url;
+  await image.decode();
+  const { naturalWidth: pixelWidth, naturalHeight: pixelHeight } = image;
+  return Math.max(pixelWidth, pixelHeight) > encodedImageDimensionLimit && pixelWidth <= vectorDimensionLimit && pixelHeight <= vectorDimensionLimit
+    ? { pixelWidth, pixelHeight } : undefined;
+}
+
 export async function encodeImageCrop(sourceUrl: string, pixelWidth: number, pixelHeight: number, crop: ImageCropRect): Promise<string> {
   const { left, top, width, height } = crop;
   if (![pixelWidth, pixelHeight, left, top, width, height].every(Number.isSafeInteger) || left < 0 || top < 0
-    || width < 1 || height < 1 || pixelWidth > encodedImageDimensionLimit || pixelHeight > encodedImageDimensionLimit
+    || width < 1 || height < 1 || pixelWidth > vectorDimensionLimit || pixelHeight > vectorDimensionLimit
     || left + width > pixelWidth || top + height > pixelHeight) {
     throw new Error('Le rectangle de recadrage doit tenir dans l’image.');
   }

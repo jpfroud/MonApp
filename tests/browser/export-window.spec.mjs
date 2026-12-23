@@ -233,6 +233,18 @@ test('a selection stays the content whatever the last format was, and one that g
   await expect(button(dialog, 'Exporter en SVG')).toBeEnabled();
 });
 
+test('a wide board exports a picture of 14,000 pixels a side', async ({ page }) => {
+  await open(page, 'Grande image', [note(-80, -50), note(5_000, 1_500)]);
+  const dialog = await openExport(page, 'Exporter en PNG');
+  await radio(dialog, /^Haute/u).check();
+  const size = await announced(dialog.locator('label', { has: radio(page, /^Haute/u) }));
+  expect(size[0]).toBe(14_000);
+  const { bytes } = await download(page, button(dialog, 'Exporter en PNG'));
+  // Lues dans l’en-tête : ouvrir une telle image demanderait encore des centaines de mégaoctets.
+  expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual(size);
+  await expect(page.getByText(/manque de mémoire/u)).toHaveCount(0);
+});
+
 test('a high-size image waits for the export already running', async ({ page }) => {
   await open(page, 'Deux exports', [note(-80, -50)]);
   await holdImage(page, 'image/jpeg');

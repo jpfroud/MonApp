@@ -1,4 +1,5 @@
 import type { PageArea } from '../pdf-page-tiles.ts';
+import { fullPictureSides } from './largest-image.ts';
 
 export type ExportFormat = 'png' | 'pdf' | 'pptx' | 'pptx-editable' | 'svg' | 'csv' | 'json' | 'org-chart' | 'mermaid' | 'visio';
 /** Tout le tableau, la sélection, une partie cadrée à la souris, ou le plan : une page par zone. */
@@ -10,11 +11,8 @@ export type ExportChoice = { format: ExportFormat; content: ExportContent; size:
 /** Ce que le tableau, les droits et la sélection permettent maintenant. `drawnSelection` : elle peut se dessiner, et pas seulement s’écrire en CSV. */
 export type ExportOffer = { selection: number; drawnSelection: boolean; zones: number; slides: boolean; editable: boolean; diagram: boolean };
 
-/** Côté le plus long et nombre de pixels par unité, au plus. Au-delà de 8 192, un navigateur manque de mémoire. */
-export const imageSizes: Record<ImageSize, { side: number; scale: number }> = {
-  normal: { side: 4_096, scale: 2 },
-  high: { side: 8_192, scale: 4 },
-};
+/** Côté le plus long et nombre de pixels par unité, au plus. La plus grande dépend de l’appareil. */
+export const imageSize = (size: ImageSize) => size === 'normal' ? { side: 4_096, scale: 2 } : { side: fullPictureSides()[0], scale: 4 };
 
 /** Dimensions d’une image : celles que la fenêtre annonce sont celles que le canevas dessine. */
 export function rasterSize({ w, h }: Pick<PageArea, 'w' | 'h'>, side: number, scale: number) {

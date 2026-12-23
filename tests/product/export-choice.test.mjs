@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { exportCommand, imageSizes, keepExportChoice, lostSelection, offeredContents, offeredFormats, openingChoice, possibleChoice, rasterSize, readExportChoice } from '../../src/board-export/export-choice.ts';
+import { exportCommand, imageSize, keepExportChoice, lostSelection, offeredContents, offeredFormats, openingChoice, possibleChoice, rasterSize, readExportChoice } from '../../src/board-export/export-choice.ts';
 import { drawnArea, movedArea, worldArea } from '../../src/board-export/export-area.ts';
 
 const nothing = { selection: 0, drawnSelection: false, zones: 0, slides: true, editable: false, diagram: false };
@@ -35,10 +35,10 @@ test('a wanted selection never widens to the whole board', () => {
 });
 
 test('an image keeps its shape and stops at the announced side', () => {
-  const at = (name, w, h) => { const { width, height } = rasterSize({ w, h }, imageSizes[name].side, imageSizes[name].scale); return [width, height]; };
+  const at = (name, w, h) => { const { width, height } = rasterSize({ w, h }, imageSize(name).side, imageSize(name).scale); return [width, height]; };
   assert.deepEqual(at('normal', 1000, 500), [2000, 1000]);
   assert.deepEqual(at('high', 1000, 500), [4000, 2000]);
-  assert.deepEqual(at('high', 40_000, 10_000), [8192, 2048]);
+  assert.deepEqual(at('high', 40_000, 10_000), [14_000, 3500]);
   assert.deepEqual(at('normal', 100_000, 1), [4096, 1]);
 });
 
