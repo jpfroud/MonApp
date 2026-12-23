@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, expectBoardFocused, freeAreaCenter, grantByApi, openBoardSearch, openFacilitation, pastedText, presentInWindow, presentTogether, registerByApi } from './support.mjs';
+import { chooseBarCommand, createBoardByApi, expectBoardFocused, freeAreaCenter, grantByApi, openBoardSearch, openFacilitation, pastedText, presentInWindow, presentTogether, registerByApi } from './support.mjs';
 import { announcedKeys, shortcutSearch, shortcutsPanel } from './shortcuts-support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -603,7 +603,7 @@ test('the canvas opened during a shared presentation keeps the keys the list ann
     await canvas.press('?');
     await expect(shortcutsPanel(guest)).toHaveCount(0);
     await button(guest, 'Rejoindre la présentation').click();
-    await button(host, 'Ouvrir le canevas').click();
+    await chooseBarCommand(host, 'Ouvrir le canevas');
     const opened = guest.getByRole('status').filter({ hasText: 'Camille Atelier a ouvert le canevas.' });
     await expect(opened).toBeVisible();
     await openList(guest);

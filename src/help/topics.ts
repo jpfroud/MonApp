@@ -689,11 +689,12 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Présenter', lines: [
           '« Présenter », en haut, ouvre la première étape du plan. Sans plan, les zones défilent. Sans zone, tout le tableau s’affiche.',
           '`→` et `←` changent d’étape. `Échap` quitte le plein écran, un second `Échap` quitte la présentation.',
-          'La barre s’efface après quelques secondes : amenez la souris en bas de l’écran pour la revoir.',
+          'La barre s’efface après quelques secondes : amenez la souris en bas de l’écran pour la revoir. « … » réunit les commandes moins courantes, comme le plein écran, les notes ou les réactions.',
         ] },
         { title: 'Présenter à tous', lines: [
           '« Présenter » ne change que votre écran. « Faire suivre », dans la barre de présentation, propose à toutes les personnes présentes de suivre les mêmes étapes, à partir de celle affichée.',
           'Un second clic sur « Faire suivre » rend leur vue aux autres et vous laisse présenter. « Terminer » arrête la présentation pour tout le monde. Il faut au moins une étape dans le plan, ou une zone.',
+          'Pendant ce temps, « … » permet de passer la main à une autre personne, de mettre la projection en pause, d’ouvrir le canevas à tous, de lancer un quiz ou d’ouvrir les commentaires.',
         ] },
         { title: 'Préparer le plan', lines: [
           '« Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Plusieurs objets donnent une zone autour d’eux.',
@@ -703,7 +704,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Préparer les zones', lines: [
           '« Ordre de présentation », dans les « Réglages du tableau », rubrique « Vues et présentation », classe les zones pour la présentation sans plan et les exports PDF et PowerPoint. Il retire aussi celles à ne pas montrer.',
-          '« Notes du présentateur », pendant la présentation, garde un texte pour chaque zone, que vous seul voyez.',
+          '« Notes du présentateur », sous « … » pendant la présentation, garde un texte pour chaque zone, que vous seul voyez.',
         ] },
       ],
       who: 'Tout le monde peut présenter sur son écran et lire le plan. Faire suivre les autres demande de pouvoir modifier. Le plan et l’ordre des zones se préparent quand on anime.',
@@ -714,7 +715,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Une traînée de lumière qui montre quelque chose, puis s’efface.',
       parts: [{ title: 'S’en servir', lines: [
         'Maintenez `H` et déplacez la souris : les autres voient la traînée.',
-        '« Pointeur laser », dans « Animer », le garde allumé : la traînée suit la souris sans appuyer, et `Échap` la range. Au doigt ou au stylet, tracez en appuyant. Le bouton existe aussi pendant une présentation.',
+        '« Pointeur laser », dans « Animer », le garde allumé : la traînée suit la souris sans appuyer, et `Échap` la range. Au doigt ou au stylet, tracez en appuyant. Il existe aussi dans la barre de présentation, ou sous « … » sur un téléphone.',
       ] }],
       who: 'Il est réservé aux personnes qui animent. Tout le monde voit la traînée.',
       see: ['presentation', 'personnes'],

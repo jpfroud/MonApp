@@ -5,7 +5,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { armTool, chooseContextCommand, chooseLibraryImport, chooseVersionAction, closeVersionHistory, grantByApi, makeBoard, openBoardSearch, openFacilitation, openVersionHistory, openWorkshopEntry, presentInWindow, register, registerByApi, selectFromSearch, setTimerDuration, share, openExport, showBoardOptionsGroup, showObjectProperties, sharingView } from './support.mjs';
+import { chooseBarCommand, armTool, chooseContextCommand, chooseLibraryImport, chooseVersionAction, closeVersionHistory, grantByApi, makeBoard, openBoardSearch, openFacilitation, openVersionHistory, openWorkshopEntry, presentInWindow, register, registerByApi, selectFromSearch, setTimerDuration, share, openExport, showBoardOptionsGroup, showObjectProperties, sharingView } from './support.mjs';
 
 async function boardObjects(page, id) {
   const response = await page.request.get(`/api/boards/${id}`);
@@ -855,18 +855,18 @@ test('people exchange temporary reactions while a frame is being presented', asy
     const revision = (await boardSnapshot(page, board.id)).revision;
 
     await presentInWindow(page);
-    const reactInPresentation = page.getByRole('region', { name: 'Commandes de présentation' }).getByRole('button', { name: 'Réagir' });
-    await reactInPresentation.click();
+    const barMenu = page.getByRole('region', { name: 'Commandes de présentation' }).getByRole('button', { name: 'Autres commandes de présentation' });
+    await chooseBarCommand(page, 'Réagir');
     await expect(page.getByRole('dialog', { name: 'Réagir' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog', { name: 'Réagir' })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Commandes de présentation' })).toBeVisible();
-    await expect(reactInPresentation).toBeFocused();
-    await reactInPresentation.click();
+    await expect(barMenu).toBeFocused();
+    await chooseBarCommand(page, 'Réagir');
     await page.getByRole('dialog', { name: 'Réagir' }).getByRole('button', { name: 'Célébrer', exact: true }).press('Enter');
     // La liste reste ouverte pour les clics suivants.
     await page.keyboard.press('Escape');
-    await expect(reactInPresentation).toBeFocused();
+    await expect(barMenu).toBeFocused();
 
     const badge = audience.locator('[data-reaction-kind="celebrate"]');
     await expect(badge).toContainText('Estelle');

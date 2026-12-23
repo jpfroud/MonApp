@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, request, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { openFacilitation, presentTogether, registerByApi } from './support.mjs';
+import { chooseBarCommand, openFacilitation, presentTogether, registerByApi } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -117,7 +117,7 @@ for (const { title, withBonus } of paths) test(title, async ({ browser }) => {
     await expect(host.locator('#connection-status')).toContainText('En direct');
     await presentTogether(host);
     await expect(present(host)).toHaveValue(first.id);
-    await button(host, 'Quiz de la présentation').press('Enter');
+    await chooseBarCommand(host, 'Quiz de la présentation', 'keyboard');
     const quiz = quizPanel(host);
     await button(quiz, 'Nouveau classement de quiz').press('Enter');
     for (const frame of [first, second]) {
