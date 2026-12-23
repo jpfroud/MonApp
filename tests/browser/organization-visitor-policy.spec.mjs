@@ -138,7 +138,7 @@ test('opening an organization visitor policy enables contribution on an already-
     const destination = new URL(await link.inputValue());
     expect(destination.origin).toBe(origin);
     expect(destination.pathname).toBe('/visiteur');
-    expect(/^#visiteur=[\w-]{43}&contribution=1&tableau=[\da-f-]{36}$/u.test(destination.hash)).toBe(true);
+    expect(/^#visiteur=[\w-]{43}&tableau=[\da-f-]{36}$/u.test(destination.hash)).toBe(true);
     await member.keyboard.press('Escape');
     await expect(share).toHaveCount(0);
 

@@ -37,7 +37,9 @@ test('frozen and hidden lines survive a return to the previous version', { skip:
     live.socket.close();
     return tableViews;
   };
-  const points = [{ x: 9201 * 256 + 1, y: 1 }, { x: 9202 * 256 + 1, y: 1 }, { x: 9401 * 256 + 1, y: 1 }];
+  const points = [{ x: 9201 * 256 + 1, y: 1 }, { x: 9202 * 256 + 1, y: 1 }, { x: 9401 * 256 + 1, y: 1 },
+    // Tableau dynamique : marque, colonne « État » et nom.
+    { x: 9500 * 256 + 1, y: 5 }, { x: 9511 * 256 + 1, y: 17 }, { x: 9600 * 256 + 1, y: 0x4e6f6d }];
   assert.equal(await operate({ points, h: 160 }), true);
   await app.close();
 

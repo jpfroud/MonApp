@@ -62,6 +62,7 @@ import { facilitatorLockBatchInput } from './facilitator-lock-batches.mjs';
 import { stickyLockBatchInput } from './sticky-lock-batch.mjs';
 import { stickyUnlockAllInput } from './sticky-unlock-all.mjs';
 import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from './frame-stages.mjs';
+import { emojiDrawingsAnswer } from './emojis/drawings.mjs';
 import { iconPathsAnswer } from './icons/http.mjs';
 import { createLive, presenceColor, publicOperation } from './live.mjs';
 import { commentMentions, notificationQuery } from './notifications.mjs';
@@ -723,6 +724,13 @@ export function createMonAppServer({
       const answer = method === 'GET' && iconPathsAnswer(url);
       if (!answer) return failNotFound();
       response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(answer.body), 'Cache-Control': answer.cache });
+      return response.end(answer.body);
+    }
+
+    if (path === '/api/emojis') {
+      const answer = method === 'GET' && await emojiDrawingsAnswer(url, /\bgzip\b/u.test(String(request.headers['accept-encoding'])));
+      if (!answer) return failNotFound();
+      response.writeHead(200, { ...answer.headers, 'Content-Length': answer.body.length });
       return response.end(answer.body);
     }
 
@@ -2273,9 +2281,15 @@ export function createMonAppServer({
         if (method === 'PATCH' && itemId) {
           requireCanonicalOrigin(request, visitorOrigin);
           const linkId = identifier(segment(itemId));
-          const { end, passphrase } = visitorLinkChange(await readJson(request, false, 1_024));
+          const { end, passphrase, role, noteComments } = visitorLinkChange(await readJson(request, false, 1_024));
+          if (noteComments) requireVisitorCommentAccount(request, user.id);
           requirePrincipalSession(request, principal);
           limitVisitors('issue', user.id);
+          if (role) {
+            const link = store.visitorLinks.changeRole(boardId, user.id, linkId, { role, noteComments }, principal);
+            visitorLive?.invalidate();
+            return json(response, 200, { link });
+          }
           // Le droit se vérifie avant le calcul de l’empreinte, puis de nouveau en écrivant.
           store.visitorLinks.requireLink(boardId, user.id, linkId, principal);
           const secret = typeof passphrase === 'string' ? await visitorVerifier.derive(passphrase) : passphrase;
@@ -2851,10 +2865,10 @@ export function createMonAppServer({
           return json(response, 200, answer);
         }
         const paragraphHeaders = request.headersDistinct['x-monapp-outline-paragraphs'];
-        if (paragraphHeaders && (paragraphHeaders.length !== 1 || paragraphHeaders[0] !== '1')) throw invalid('Format de repère invalide.');
+        if (paragraphHeaders && (paragraphHeaders.length !== 1 || paragraphHeaders[0] !== '1')) throw invalid('Format d’étape invalide.');
         const frameHeaders = request.headersDistinct['x-monapp-outline-frames'];
         if (frameHeaders && (!paragraphHeaders || frameHeaders.length !== 1 || frameHeaders[0] !== '1')) {
-          throw invalid('Les repères de zone exigent la prise en charge des paragraphes.');
+          throw invalid('Les étapes de zone exigent la prise en charge des paragraphes.');
         }
         const nestingHeaders = request.headersDistinct['x-monapp-outline-nesting'];
         if (nestingHeaders && (!frameHeaders || nestingHeaders.length !== 1 || nestingHeaders[0] !== '1')) {
@@ -2862,7 +2876,7 @@ export function createMonAppServer({
         }
         const objectHeaders = request.headersDistinct['x-monapp-outline-objects'];
         if (objectHeaders && (!frameHeaders || objectHeaders.length !== 1 || objectHeaders[0] !== '1')) {
-          throw invalid('Les repères d’objet exigent la prise en charge des zones.');
+          throw invalid('Les étapes d’objet exigent la prise en charge des zones.');
         }
         const kinds = { paragraphs: Boolean(paragraphHeaders), frames: Boolean(frameHeaders), nesting: Boolean(nestingHeaders), objects: Boolean(objectHeaders) };
         if (itemId === 'instructions') {

@@ -1,10 +1,12 @@
 import { ChevronDown } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import type { PictogramChoice } from '../icon-library/IconBrowser';
 import type { CanvasProps } from '../model';
 import { offeredShapes, shapeSections, type ShapeChoice } from '../shape-options';
 import { arrowWords, connectorWords, shapeWords } from '../shape-words';
 import { usePlacementDrag, type PlaceChoice } from '../use-placement-drag';
 import { navigateChoiceGrid } from './grid-navigation';
+import type InfrastructureSectionType from './InfrastructureSection';
 import PanelSearch, { matchesSearch } from './PanelSearch';
 import PlacementPreview from './PlacementPreview';
 import ShapeIcon from './ShapeIcon';
@@ -34,8 +36,10 @@ function ConnectorIcon({ id }: { id: string }) {
 
 export const isConnectorChoice = (choice: ShapePanelChoice): choice is ConnectorChoice => 'style' in choice;
 
-export default function ShapesPanel({ place, surface, active, figures = false, connectionPoints, close }: {
+export default function ShapesPanel({ place, placeIcon, surface, active, figures = false, connectionPoints, close }: {
   place: PlaceChoice<ShapePanelChoice>;
+  /** Pose un symbole d’infrastructure, qui est une icône ; absent quand les icônes ne sont pas proposées. */
+  placeIcon?: PlaceChoice<PictogramChoice>;
   surface: HTMLElement | null;
   /** Connecteur armé : le prochain glisser sur le canevas le trace. */
   active?: string;
@@ -45,6 +49,14 @@ export default function ShapesPanel({ place, surface, active, figures = false, c
   close: () => void;
 }) {
   const [query, setQuery] = useState('');
+  const [symbolsFound, setSymbolsFound] = useState(false);
+  const [Infrastructure, setInfrastructure] = useState<typeof InfrastructureSectionType>();
+  useEffect(() => {
+    let active = true;
+    // Sans cette section, le reste du volet sert encore.
+    void import('./InfrastructureSection').then(module => { if (active) setInfrastructure(() => module.default); }, () => {});
+    return () => { active = false; };
+  }, []);
   const { preview, handlers } = usePlacementDrag(place);
   const connectors = connectorChoices.filter(({ label, style }) =>
     matchesSearch(`${label} ${connectorWords} ${style.lineEndArrow === 'none' ? '' : arrowWords}`, query));
@@ -70,7 +82,8 @@ export default function ShapesPanel({ place, surface, active, figures = false, c
           </button>)}
         </div>
       </details>)}
-      {!connectors.length && !sections.length && <p className="tool-panel__empty" role="status">Aucune forme trouvée.</p>}
+      {Infrastructure && placeIcon && <Infrastructure query={query} place={placeIcon} surface={surface} found={setSymbolsFound}/>}
+      {!connectors.length && !sections.length && !symbolsFound && <p className="tool-panel__empty" role="status">Aucune forme trouvée.</p>}
     </div>
     {connectionPoints && <label className="tool-panel__switch" title="Quatre points entourent l’objet sélectionné : glissez-en un pour tracer un connecteur.">
       <span>Points de connexion</span>

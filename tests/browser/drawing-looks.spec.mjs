@@ -150,3 +150,16 @@ test('les familles de formes sont complètes ; des accolades se posent sans fond
     if (format === 'SVG') expect(file.toString()).toMatch(/<polygon[^>]*>[\s\S]*<polyline[^>]*fill="none"/u);
   }
 });
+
+test('un symbole d’infrastructure se cherche, puis se pose comme une icône reconnue', async ({ page }) => {
+  const { all } = await openBoard(page, []);
+  await button(page, 'Formes et connecteurs').click();
+  const panel = page.getByRole('group', { name: 'Formes et connecteurs', exact: true });
+  await panel.locator('summary', { hasText: 'Infrastructure' }).click();
+  await expect(panel.getByRole('group', { name: 'Infrastructure', exact: true }).locator('button:has(svg)')).toHaveCount(28);
+  await panel.getByRole('searchbox', { name: 'Rechercher une forme' }).fill('firewall');
+  await expect(panel.getByText('Aucune forme trouvée.')).toHaveCount(0);
+  await button(panel, 'Pare-feu').click();
+  await expect.poll(async () => (await all())[0]).toMatchObject({ type: 'image', imageAlt: 'Pare-feu', w: 72, h: 72 });
+  await expect(button(page, 'Couleur du pictogramme')).toBeVisible();
+});

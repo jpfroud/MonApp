@@ -82,7 +82,7 @@ async function openPlan(page) {
 }
 
 async function expectOrder(panel, objects) {
-  const rows = panel.getByRole('list', { name: 'Repères du plan de présentation' });
+  const rows = panel.getByRole('list', { name: 'Étapes du plan de présentation' });
   const entries = rows.getByRole('button', { name: /^Cadrer / });
   await expect(entries).toHaveCount(objects.length);
   for (const [index, object] of objects.entries()) {
@@ -183,7 +183,7 @@ test('le clic droit ajoute la zone en dernier, le retrait permet d’annuler et 
     await (await item(page, toOutline)).click();
     const form = await preview(page);
     await expect(form).toContainText('2 objets');
-    await expect(form).toContainText('Tous les repères actuels resteront visibles.');
+    await expect(form).toContainText('Toutes les étapes actuelles resteront visibles.');
     await expect(form).not.toContainText(instruction);
     await confirm(form).click();
     await expect(form).toHaveCount(0);
@@ -254,7 +254,7 @@ test('Maj + F10 donne un aperçu de la zone et des repères concernés que l’o
   const form = await previewAll(page);
   await expect(form).toContainText('4 objets');
   await expect(form).toContainText('pages indépendantes');
-  await expect(form).toContainText('1 repère ne sera plus affiché séparément.');
+  await expect(form).toContainText('1 étape ne sera plus affichée séparément.');
   const region = form.getByRole('region', { name: 'Aperçu de la zone' });
   await expect(region).toContainText('714 unités');
   // Place du titre neuf, et du titre de « Séance », resté au-dessus de son bord.

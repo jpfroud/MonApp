@@ -3,7 +3,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { requireCanonicalOrigin } from './public-ingress.mjs';
 import { invalid, RequestError } from './validation.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
-import { isContributionVisitorSession, visitorSessionHash } from './visitor-links.mjs';
+import { visitorSessionHash } from './visitor-links.mjs';
 import { isVisitorPresence } from './visitor-presence.mjs';
 
 const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
@@ -15,6 +15,8 @@ const maximumBufferedBytes = 16 * 1024;
 const joinDeadlineMs = 5_000;
 const coalesceIntervalMs = 35;
 const reviewIntervalMs = 250;
+/** Le temps qu’une page se relie après un changement de droit. */
+const renewalMs = 15_000;
 const keepaliveIntervalMs = 20_000;
 const projectionDeadlineMs = 8_000;
 const joinedMessageLimit = 120;
@@ -53,6 +55,8 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
   const clients = new Set();
   const connectionCounts = new Map();
   const projectionChannels = new Map();
+  /** Liaisons fermées ici pour un changement de droit : leur retour ne compte pas dans la limite de l’adresse. */
+  const renewals = new Map();
   const offersProjection = typeof projectionSnapshot === 'function' && typeof projectionDelta === 'function';
   let closed = false;
   let timer;
@@ -113,13 +117,35 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     return true;
   }
 
+  /** Une page qui ne répond pas à la fermeture perd sa liaison après une seconde. */
+  function leave({ socket }, code, reason) {
+    socket.close(code, reason);
+    const deadline = setTimeout(() => socket.terminate(), 1_000).unref();
+    socket.once('close', () => clearTimeout(deadline));
+  }
+
   function end(client) {
     forget(client);
     if (client.socket.readyState !== WebSocket.OPEN) return;
     send(client, '{"type":"ended"}');
-    client.socket.close(1008, 'Visitor access ended');
-    const deadline = setTimeout(() => client.socket.terminate(), 1_000).unref();
-    client.socket.once('close', () => clearTimeout(deadline));
+    leave(client, 1008, 'Visitor access ended');
+  }
+
+  /** Le droit du lien a changé : la page se relie aussitôt, avec la continuité et la présence qui vont avec le nouveau. */
+  function renew(client) {
+    forget(client);
+    if (client.socket.readyState !== WebSocket.OPEN) return;
+    const time = Date.now();
+    for (const [sessionHash, { until }] of renewals) if (until <= time) renewals.delete(sessionHash);
+    renewals.set(client.sessionHash, { count: (renewals.get(client.sessionHash)?.count ?? 0) + 1, until: time + renewalMs });
+    leave(client, 1012, 'Visitor access changed');
+  }
+
+  function returns(sessionHash) {
+    const renewal = renewals.get(sessionHash);
+    if (!renewal || renewal.until <= Date.now()) return false;
+    if (--renewal.count < 1) renewals.delete(sessionHash);
+    return true;
   }
 
   function resetProjection(client, notify = false) {
@@ -141,9 +167,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
 
   function currentProjectionAccess(client) {
     const [state] = readStates([client]);
-    const projection = client.projection;
-    return state && state.expiresAt > Date.now()
-      && state.boardId === projection.boardId && state.scope === projection.scope ? state : null;
+    return state && state.expiresAt > Date.now() && state.boardId === client.projection.boardId ? state : null;
   }
 
   function receiveProjection(client, message) {
@@ -166,6 +190,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       try { state = currentProjectionAccess(client); }
       catch { return end(client); }
       if (!state) return end(client);
+      if (state.scope !== projection.scope) return renew(client);
       if (state.writable !== offer.basis.writable || state.revision < offer.basis.revision) return resetProjection(client, true);
       projection.offeredBasis = null;
       projection.active = { basis: offer.basis, caps: offer.caps };
@@ -294,6 +319,10 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         forget(client);
         continue;
       }
+      if (client.scope !== undefined && client.scope !== state.scope) {
+        renew(client);
+        continue;
+      }
       if (time - client.lastPing >= keepaliveIntervalMs) {
         client.lastPing = time;
         client.socket.ping();
@@ -305,14 +334,15 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       delay = Math.min(delay, state.expiresAt - time);
     }
     for (const { client, state } of admitted) {
-      const { revision, writable, scope } = state;
+      const { revision, writable, scope, contribution } = state;
       const participants = boards.get(state.boardId).size;
       const previous = client.lastNotice;
       const ready = previous === undefined;
+      if (ready) Object.assign(client, { scope, contribution });
       if (ready && visitorComments) client.commentIdentity = { boardId: state.boardId, scope };
       // Un lien en lecture ne montre ni ne voit personne : qui l’a ouvert ne l’a pas dit aux membres présents. Il ne reçoit que la séance.
       const sends = message => offer(client, message);
-      if (ready && isContributionVisitorSession(client.sessionHash)) presence?.attach(client, { boardId: state.boardId, sessionHash: client.sessionHash,
+      if (ready && contribution) presence?.attach(client, { boardId: state.boardId, sessionHash: client.sessionHash,
         writes: () => Boolean(client.lastNotice?.writable), offer: sends, tell: message => send(client, JSON.stringify(message)) });
       else if (ready) audience?.attach(client, { boardId: state.boardId, offer: sends });
       if (ready && offersProjection) {
@@ -339,21 +369,21 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     upgrade(request, socket, head, url) {
       socket.on('error', () => socket.destroy());
       if (closed || request.method !== 'GET' || url.search) return reject(socket, 404, 'Not Found');
+      let sessionHash;
       try {
         requireCanonicalOrigin(request, origin);
         if (!allowsHost(request)) return reject(socket, 403, 'Forbidden');
-        limit(request);
+        sessionHash = visitorSessionHash(request);
+        if (!returns(sessionHash)) limit(request);
       } catch (error) {
         return error.status === 429 ? reject(socket, 429, 'Too Many Requests') : reject(socket, 403, 'Forbidden');
       }
-      const sessionHash = visitorSessionHash(request);
       if (!sessionHash) return reject(socket, 401, 'Unauthorized');
-      if (wss.clients.size >= places[isContributionVisitorSession(sessionHash) ? 'contributing' : 'reading']
-        || (connectionCounts.get(sessionHash) ?? 0) >= maximumSessionConnections) {
-        return reject(socket, 429, 'Too Many Requests');
-      }
+      const full = () => reject(socket, 429, 'Too Many Requests');
+      if (wss.clients.size >= places.contributing || (connectionCounts.get(sessionHash) ?? 0) >= maximumSessionConnections) return full();
       const [admission] = readStates([{ sessionHash, linkId: null }]);
       if (!admission || admission.expiresAt <= Date.now()) return reject(socket, 401, 'Unauthorized');
+      if (!admission.contribution && wss.clients.size >= places.reading) return full();
       wss.handleUpgrade(request, socket, head, websocket => {
         const time = Date.now();
         const client = { sessionHash, socket: websocket, lastPing: time, lastPong: time, messages: 0, messageWindow: time };
@@ -389,7 +419,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       const { snapshot, basis } = offered;
       const projection = client.projection;
       if (!matchesBasis(projection, basis) || snapshot?.linkId !== linkId
-        || (snapshot.role === 'contribute') !== isContributionVisitorSession(sessionHash)
+        || (snapshot.role === 'contribute') !== client.contribution
         || snapshot.board?.id !== basis.boardId || snapshot.version !== basis.version || snapshot.revision !== basis.revision) {
         resetProjection(client, true);
         throw channelUnavailable();

@@ -25,15 +25,15 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [43 Grande organisation en SSO](lots/43-grande-organisation.md) | T58 | 15, 22, 26 | `medium` | livré, écarts dans la fiche |
 | [45 Venir de Mural](lots/45-migration-mural.md) | T60 | tous les lots d’objets ; avant le 12 | `medium` | livré ; premier essai réel par le propriétaire |
 | [46 Bouton « Publier une préversion »](lots/46-bouton-preversion.md) | T61 | 04 | `medium` | livré ; à poser une fois par le propriétaire |
-| [47 Icônes nettes à toute taille](lots/47-icones-vectorielles.md) | T62 | 21 | `medium` | en cours |
-| [48 Partager simplement, visiteurs et SSO](lots/48-visiteurs-et-sso.md) | T63 | 11, 18, 22 | `medium` | en cours |
+| [47 Icônes nettes à toute taille](lots/47-icones-vectorielles.md) | T62 | 21 | `medium` | livré ; émojis au 51 |
+| [48 Partager simplement, visiteurs et SSO](lots/48-visiteurs-et-sso.md) | T63 | 11, 18, 22 | `medium` | livré, éteint au départ pour le SSO |
 | [49 Menu et réglages du tableau](lots/49-menu-et-reglages-du-tableau.md) | T64 | 02, 09, 28 | `medium` | livré |
 | [51 Contenu des panneaux](lots/51-contenu-des-panneaux.md) | T66 | 34, 40 | `medium` | en cours |
-| [52 Modèles, l’emplacement](lots/52-modeles.md) | T67 | 49 | `medium` | à faire |
-| [53 Tableau dynamique](lots/53-tableau-dynamique-canevas.md) | T68 | 38, 39 | `medium` | en cours |
+| [52 Modèles, l’emplacement](lots/52-modeles.md) | T67 | 49 | `medium` | en cours |
+| [53 Tableau dynamique](lots/53-tableau-dynamique-canevas.md) | T68 | 38, 39 | `medium` | livré ; grands tableaux avec le 38 |
 | [54 Une seule façon de présenter](lots/54-une-seule-presentation.md) | T69 | 12 (comparaison) | `medium` | en cours |
 | [55 Direct et place libre](lots/55-direct-et-place-libre.md) | T70 | 12 (comparaison) | `medium` | en cours |
-| [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | à faire, après le 47 |
+| [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | en cours |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | après la recette (12) | `medium` | à faire en dernier, demande du propriétaire |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | livré, écarts dans la fiche |
@@ -58,7 +58,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | livré, sauf le surlignage |
 | [26 Inviter, être prévenu, compte](lots/26-partage-compte-notifications.md) | T54 | 09, 11, 14, 22 | `medium` | livré, écarts dans la fiche |
 | [37 Documents](lots/37-documents.md) | T55 | 25 | `medium` | livré, écarts dans la fiche |
-| [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | objets dans les cellules livrés ; liaison vers une cellule et essais de retour après le 34 |
+| [38 Objets dans les cellules](lots/38-objets-dans-cellules.md) | T56 | 31, 33 | `medium` | objets dans les cellules livrés ; liaison vers une cellule et limites en cours |
 | [39 Tableau dynamique, planificateur](lots/39-tableau-dynamique-planificateur.md) | T57 | 13, 31, 33 | `medium` | livré, limites dans la fiche |
 | [12 Clôture](lots/12-cloture.md) | T22 à T24 | tous | `medium` | comparaison d’usage et relecture de sécurité en cours |
 
@@ -134,12 +134,12 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
 - [x] T61 Lot 46 : un bouton GitHub que seul le propriétaire actionne publie une préversion complète.
 - [x] T62 Lot 47 : icônes dessinées depuis leur tracé, nettes à toute taille et dans les exports (émojis : reste à faire, voir la fiche)
-- [ ] T63 Lot 48 : fenêtre « Partager » simplifiée, lien pour une personne sans compte dans une organisation en SSO obligatoire
+- [x] T63 Lot 48 : fenêtre « Partager » simplifiée, lien pour une personne sans compte dans une organisation en SSO obligatoire
 - [x] T64 Lot 49 : menu du tableau court, réglages en une fenêtre, neige, journal illustré
 - [ ] T65 Lot 50 : personnes du tableau, liste d’invitations, espaces à rejoindre, compte et notifications
 - [ ] T66 Lot 51 : contenu des panneaux (tailles du texte, émojis complets, organigramme, changer de type)
 - [ ] T67 Lot 52 : modèles, emplacement et ajout ultérieur, trois exemples
-- [ ] T68 Lot 53 : tableau dynamique sur le canevas (départ guidé, vues, post-it déposés en lignes)
+- [x] T68 Lot 53 : tableau dynamique sur le canevas (départ guidé, vues, post-it déposés en lignes)
 - [ ] T69 Lot 54 : une seule présentation, qui suit le plan ; barres et menus réduits
 - [ ] T70 Lot 55 : objets vus en mouvement, ajouts posés à côté du contenu
 

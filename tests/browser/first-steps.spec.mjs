@@ -556,7 +556,7 @@ test('a visitor who may contribute never meets the guide', async ({ browser }) =
     const visitor = await (await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, serviceWorkers: 'block', reducedMotion: 'reduce' })).newPage();
     try {
       await asPerson(visitor.context());
-      await enterVisit(visitor, `/visiteur#visiteur=${token}&contribution=1`);
+      await enterVisit(visitor, `/visiteur#visiteur=${token}`);
       await expect(visitorTool(visitor, 'sticky')).toBeEnabled();
       await expectNoGuide(visitor, { decided: false });
     } finally { await visitor.context().close(); }

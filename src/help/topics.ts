@@ -155,7 +155,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'En ajouter', lines: [
           'Ouvrez « Formes et connecteurs » : un clic pose la forme au centre, un glisser choisit l’endroit.',
-          '« Rechercher une forme » la trouve par son nom. Les familles « Organigramme » et « Processus BPMN » se déplient.',
+          '« Rechercher une forme » la trouve par son nom. Les familles « Organigramme », « Bulles, flèches et bannières », « Processus BPMN » et « Infrastructure » se déplient.',
           '`R` ou `O`, puis un glisser dans le vide, trace un rectangle ou une ellipse à la bonne taille.',
         ] },
         { title: 'La modifier', lines: [
@@ -210,7 +210,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Ajouter une image', lines: [
           'Glissez-la depuis votre ordinateur sur le tableau, ou collez-la avec `Mod` + `V`.',
           'Ou ouvrez « Images », puis « Importer une image ». « Déjà sur ce tableau » reprend une image déjà posée.',
-          'L’onglet « Émojis » les propose tous, avec une teinte de peau au choix. Cherchez-les par leur nom, en français ou en anglais. Un émoji posé s’agrandit comme une image.',
+          'L’onglet « Émojis » les propose tous, avec une teinte de peau au choix. Cherchez-les par leur nom, en français ou en anglais. Un émoji posé reste net quand vous l’agrandissez. Dessins : Twemoji, licence CC BY 4.0.',
           'Une image pèse 12 Mo au plus. Jusqu’à six images ajoutées ensemble se posent côte à côte.',
           'Un dessin SVG devient une image nette, même de près. Un GIF bouge ; le bouton en haut à gauche de l’image l’arrête, pour vous seul. Trop lourd, il devient fixe.',
         ] },
@@ -696,8 +696,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un second clic sur « Faire suivre » rend leur vue aux autres et vous laisse présenter. « Terminer » arrête la présentation pour tout le monde. Il faut au moins une étape dans le plan, ou une zone.',
         ] },
         { title: 'Préparer le plan', lines: [
-          'Au clic droit sur un objet, « Ajouter à », puis « Plan de présentation » : il devient une étape. Plusieurs objets sélectionnés donnent une zone autour d’eux.',
-          '« Plan de présentation », en haut, montre les étapes. Glissez-en une pour changer l’ordre, cliquez-la pour y amener la vue.',
+          '« Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Plusieurs objets donnent une zone autour d’eux.',
+          'Le même ajout se trouve au clic droit : « Ajouter à », puis « Plan de présentation ». Dans le volet, glissez une étape pour changer l’ordre, cliquez-la pour y amener la vue.',
           'Le menu … d’une étape la renomme, la retire ou lui ajoute une consigne, qui s’affiche pendant la présentation.',
           'L’œil cache une étape et ses commentaires à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.',
         ] },

@@ -12,6 +12,7 @@ import { projectStickySketch, sketchInk, stickySketchStrokeWidth } from './stick
 import { stickyTextLayout } from './sticky-text-layout';
 import { visibleBranches, type OutlineRow } from './outline-branches';
 import { SketchPreview } from './outline/SketchPreview';
+import { AddStep, type OutlineAdditions } from './outline/AddStep';
 import { useOutlineMove } from './use-outline-move';
 import { sourceLabel as outlineLabel, stepLabel } from './outline/step-label';
 import BoardContextMenu, { type BoardContextAction } from './BoardContextMenu';
@@ -71,6 +72,7 @@ type Props = {
   onOpen: (id: string, generation: number) => void;
   onRemove: (id: string) => void;
   onRetry: () => void;
+  additions?: OutlineAdditions;
   /**
    * `hidden` : les étapes masquées sur le tableau. `content` : tout ce que leurs rideaux cachent, étapes comprises.
    * Sans `toggle`, elles sont signalées et leur contenu n’est pas nommé.
@@ -142,7 +144,7 @@ function EditorSlot({ host }: { host: HTMLElement }) {
 }
 
 export default function PresentationOutline({ panel, currentId, areaObjects, drawings, rows: sources, stepAddress, loading, busy, canEdit, present, presentVeiled, error, orderStatus, instructionAccess, titleAccess, moveScope, onMove, onOpen,
-  onRemove, onRetry, covers, onPresent }: Props) {
+  onRemove, onRetry, additions, covers, onPresent }: Props) {
   const [tiles, setTiles] = useState(false);
   const instructionId = useId();
   const [expandedKeys, setExpandedKeys] = useState(() => new Set<string>());
@@ -327,7 +329,7 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
     sourceLabel={outlineLabel(titleNote.note)} initial={{ title: titleNote.title ?? null, titleVersion: titleNote.titleVersion ?? null,
       outlineVersion: titleAccess.outlineVersion }} access={titleAccess} onClose={closeTitle} onSaved={(text, restoreFocus) => {
       setCopy(undefined);
-      setTitleStatus(text ? 'Titre du repère enregistré.' : 'Titre du repère réinitialisé.');
+      setTitleStatus(text ? 'Titre de l’étape enregistré.' : 'Titre de l’étape réinitialisé.');
       closeTitle(restoreFocus);
     }}/>;
   const instructionEditor = instructionAccess && instructionNote && <OutlineInstruction key={JSON.stringify([instructionNote.id, instructionNote.generation])}
@@ -338,7 +340,7 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
     && presentVeiled?.frameIds.includes(note.id);
   return <div className="presentation-sequence">
     {showCopy && copy?.fallback && <div className="outline-address">
-      <label>Adresse du repère<input ref={address} readOnly value={copy.fallback} onFocus={event => event.currentTarget.select()}/></label>
+      <label>Adresse de l’étape<input ref={address} readOnly value={copy.fallback} onFocus={event => event.currentTarget.select()}/></label>
       <span>Copiez ce lien pour une personne qui a déjà accès au tableau.</span>
       <button type="button" className="button button-secondary" onClick={() => {
         setCopy(undefined);
@@ -354,14 +356,14 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
       <div className="presentation-outline-view" role="group" aria-label="Affichage du plan de présentation">
         {/* Une seule ligne réservée : un message qui pousserait la liste ferait manquer le second clic d’un double-clic. */}
         <span className="presentation-outline-position" role="status" data-busy={busy || undefined}>{busy ? 'Mise à jour du plan…'
-          : order.message || (showCopy && !copy?.fallback ? 'Lien du repère copié.' : titleStatus || orderStatus)}</span>
+          : order.message || (showCopy && !copy?.fallback ? 'Lien de l’étape copié.' : titleStatus || orderStatus)}</span>
         <button ref={listButton} type="button" className="button button-secondary" aria-label="Liste" title="Liste" aria-pressed={!tiles}
           onClick={() => setTiles(false)}><List size={17} aria-hidden="true"/></button>
         <button type="button" className="button button-secondary" aria-label="Tuiles" title="Tuiles" aria-pressed={tiles}
           onClick={() => setTiles(true)}><LayoutGrid size={16} aria-hidden="true"/></button>
       </div>
       <ol ref={order.list} className={tiles ? 'presentation-sequence-list presentation-outline-tiles' : 'presentation-sequence-list'} role="list"
-        aria-label="Repères du plan de présentation" aria-busy={busy} onScroll={event => {
+        aria-label="Étapes du plan de présentation" aria-busy={busy} onScroll={event => {
           // Le navigateur annonce un défilement après coup : celui d’avant l’ouverture du menu ne le ferme pas.
           if (menu && event.currentTarget.scrollTop !== menu.scrolled) closeMenu(true);
         }}>
@@ -448,7 +450,7 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
             </button>
               : editingTitle || <button type="button" className="presentation-sequence-name outline-focus" aria-label={`${action} ${label}`}
                 aria-describedby={instructionPreview ? `${instructionId}-${index}` : undefined}
-                title={present ? 'Présenter ce repère' : 'Cadrer sur le tableau'} {...stepButton}>
+                title={present ? 'Présenter cette étape' : 'Cadrer sur le tableau'} {...stepButton}>
                 <span className="presentation-row-label">
                   <strong>{label}</strong>
                   {instructionPreview && <span id={`${instructionId}-${index}`} className="presentation-outline-instruction-preview">{instructionPreview}</span>}
@@ -464,7 +466,7 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
                 <EyeOff size={17} aria-hidden="true"/>
               </button>}
               {hasMenu && <button type="button" className="button button-secondary" aria-label={`Actions pour ${label}`}
-                title="Actions du repère" aria-haspopup="menu" aria-expanded={!!activeMenu} aria-disabled={busy}
+                title="Actions de l’étape" aria-haspopup="menu" aria-expanded={!!activeMenu} aria-disabled={busy}
                 onBlur={event => {
                   if (event.relatedTarget instanceof Node) moveFocus.current = undefined;
                 }} onClick={event => {
@@ -482,14 +484,14 @@ export default function PresentationOutline({ panel, currentId, areaObjects, dra
         })}
       </ol>
     </> : !busy && <div className="outline-empty">
-      <p className="field-hint" role="status">Aucun repère dans le plan de présentation.</p>
-      {canEdit && <p>Faites un clic droit sur une zone ou un objet, puis « Ajouter à » et « Plan de présentation ».
-        L’ordre du plan devient celui de la présentation.</p>}
+      <p className="field-hint" role="status">Aucune étape dans le plan de présentation.</p>
+      {canEdit && <p>Une étape est une zone ou un objet du tableau. Leur ordre ici est celui de la présentation, seul ou à plusieurs.</p>}
     </div>}
     {instructionEditor && createPortal(instructionEditor, instructionHost)}
     {covers?.toggle && covers.hidden.size > 0 && <p className="field-hint">Masquer cache une étape à l’écran seulement : les membres et les visiteurs qui peuvent modifier la reçoivent, et les exports la gardent. N’y laissez rien de confidentiel.</p>}
-    {onPresent && <div className="outline-footer">
-      <button type="button" className="button button-primary" onClick={onPresent}><Play size={16} aria-hidden="true"/>Présenter</button>
+    {(onPresent || additions) && <div className="outline-footer">
+      {additions && <AddStep additions={additions} busy={busy}/>}
+      {onPresent && <button type="button" className="button button-primary" onClick={onPresent}><Play size={16} aria-hidden="true"/>Présenter</button>}
     </div>}
   </div>;
 }

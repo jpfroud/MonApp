@@ -54,6 +54,7 @@ import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock'
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { createCanvasImages } from './canvas-images';
 import type { PageIcon } from './icon-library/pdf-icons';
+import { drawPlacedEmoji, placedEmoji } from './emoji/placed-emojis';
 import { loadPlacedIcons, onPlacedIcons, placedIcon, strokePlacedIcon } from './icon-library/placed-icons';
 import { isGifUrl, stillImage } from './images/gif';
 import { createMovingImages, type MovingImages } from './images/moving-images';
@@ -116,7 +117,7 @@ import { layoutTable, rangesMeet, writeTableStyle, type TableCell, type TableCel
 import { previewTable, scaledTable, settleTable, squeezedTable } from './table-size';
 import { cellFont, cellRules, tableFontFormats, type CellLook } from './table-cell-format';
 import DynamicTableLayer, { pickedCell } from './dynamic-table/DynamicTableLayer';
-import { checkedCell, dynamicStyleOf } from './dynamic-table/dynamic-table';
+import { checkedCell, chooseValue, dynamicStyleOf } from './dynamic-table/dynamic-table';
 import TableCellLayer from './table-cells/TableCellLayer';
 import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
@@ -1381,8 +1382,9 @@ function drawObject(
         const width = picture.naturalWidth * scale;
         const height = picture.naturalHeight * scale;
         const left = box.x + (box.width - width) / 2, top = box.y + (box.height - height) / 2;
-        const icon = placedIcon(object.url);
+        const icon = placedIcon(object.url), emoji = icon ? undefined : placedEmoji(object.url);
         if (icon) strokePlacedIcon(context, icon, left, top, width);
+        else if (emoji) drawPlacedEmoji(context, emoji, left, top, width);
         else context.drawImage(picture, left, top, width, height);
         drawImageCaption(context, object, zoom);
       }
@@ -1716,9 +1718,10 @@ const blankTable = serializeTableText(Array.from({ length: 3 }, () => ['', '', '
 function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: Vector, end: Vector, path: Vector[], click: boolean, shape?: ShapeKind, strokeStyle?: StrokeStyle): BoardObject {
   const type = tool === 'highlight' ? 'pen' : tool;
   const box = dragBox(start, end);
+  // Un tableau neuf a la place de recevoir des post-it : sept de large, quatre de haut, comme dans Mural.
   const dimensions: Record<DrawableObjectType, [number, number]> = {
     sticky: [defaultStickyDimensions.w, defaultStickyDimensions.h], rect: [180, 106], ellipse: [155, 108], text: [260, 36], pen: [1, 1],
-    line: [162, 0], arrow: [162, 0], frame: [750, 635], image: [255, 155], connector: [162, 0], card: [228, 125], table: [450, 240], code: [410, 236], document: [405, 300], chart: [490, 300],
+    line: [162, 0], arrow: [162, 0], frame: [750, 635], image: [255, 155], connector: [162, 0], card: [228, 125], table: [1110, 660], code: [410, 236], document: [405, 300], chart: [490, 300],
   };
   const [width, height] = dimensions[type];
   const object: BoardObject = { id, type, x: box.x, y: box.y, w: Math.max(box.width, 8), h: Math.max(box.height, 8) };
@@ -2619,6 +2622,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const tableToolsLayer = useRef<HTMLDivElement>(null);
   const tableTools = useRef<TableToolsHandle>(null);
   const dynamicLayer = useRef<HTMLDivElement>(null);
+  /** Dernière case cochée ou décochée ici, et le tableau alors affiché. */
+  const lastCheck = useRef<{ id: string; base: string | undefined; row: number; column: number; text: string; at: number }>(undefined);
   /** Tableaux dynamiques que cette personne regarde en colonnes. */
   const [laneViews, setLaneViews] = useState<ReadonlySet<string>>(new Set());
   const lanesOf = useRef(laneViews);
@@ -3489,7 +3494,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         ['--edge-x', stuck?.dx ? stuck.dx + stuck.width : -9999], ['--edge-y', stuck?.dy ? stuck.dy + stuck.height : -9999]] as const) style.setProperty(name, `${value}px`);
       // Les « + » et les poignées attendent la fin du geste : ils resteraient à l’ancien bord.
       if (layer.parentElement === dynamicLayer.current) {
-        style.visibility = action?.kind === 'resize' ? 'hidden' : '';
+        // Ni devant un rideau du plan, ni hors de la partie du tableau qu’on peut parcourir.
+        style.visibility = action?.kind === 'resize' || !canvasObjectNavigable(table, objects) || current.current.dynamicTables?.covered?.(table) ? 'hidden' : '';
         layer.toggleAttribute('data-small', table.w * camera.zoom < 160);
         // Le nom et les onglets restent à l’écran quand le tableau en déborde à gauche.
         style.setProperty('--bar-x', angle ? '0px' : `${clamp((8 - x) / camera.zoom, 0, Math.max(0, table.w - 160 / camera.zoom))}px`);
@@ -6851,7 +6857,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const picked = dynamicStyleOf(object) && pickedCell(object, dynamicStyleOf(object)!, { id: object.id, anchor: cell, focus: cell });
     if (picked?.kind !== 'check') return false;
     openTableCell(object, cell, 'choose');
-    void current.current.tableCells!.write(object.id, [{ row: cell.row, column: cell.column, before: picked.text, text: picked.text === checkedCell ? '' : checkedCell, base: object.text }]);
+    // Deux appuis rapprochés : le second part de ce que le premier vient d’écrire, même si l’écran ne le montre pas encore.
+    const last = lastCheck.current, again = last?.id === object.id && Date.now() - last.at < 1000 && last.base === object.text && last.row === cell.row && last.column === cell.column;
+    const before = again ? last.text : picked.text, text = before === checkedCell ? '' : checkedCell;
+    lastCheck.current = { id: object.id, base: object.text, row: cell.row, column: cell.column, text, at: Date.now() };
+    const refuse = () => { lastCheck.current = undefined; return 'Cette cellule vient d’être modifiée par quelqu’un d’autre.'; };
+    void current.current.tableCells!.edit(object.id, (_, rows) => {
+      const change = chooseValue(rows, object.text, cell, text, before);
+      return typeof change === 'string' ? refuse() : change;
+    });
     return true;
   }
 

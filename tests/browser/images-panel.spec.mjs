@@ -1,6 +1,7 @@
+import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, openAtStartView, registerByApi } from './support.mjs';
+import { createBoardByApi, openAtStartView, openExport, registerByApi } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const panel = page => page.locator('#images-panel');
@@ -34,9 +35,9 @@ test('tous les émojis se cherchent en français ou en anglais, prennent une tei
   const families = panel(page).locator('summary');
   await expect(families).toHaveCount(9);
   await families.filter({ hasText: 'Personnes et corps' }).click();
-  await expect(button(panel(page), 'Signe de la main')).toHaveText('👋');
+  await expect(button(panel(page), 'Signe de la main').locator('img')).toHaveAttribute('data-emoji', '👋');
   await button(panel(page), 'Peau mate').click();
-  await expect(button(panel(page), 'Signe de la main')).toHaveText('👋🏾');
+  await expect(button(panel(page), 'Signe de la main').locator('img')).toHaveAttribute('data-emoji', '👋🏾');
   expect((await new AxeBuilder({ page }).include('#images-panel').analyze()).violations).toEqual([]);
   await page.screenshot({ path: test.info().outputPath('emojis.png') });
   await button(panel(page), 'Signe de la main').click();
@@ -46,7 +47,7 @@ test('tous les émojis se cherchent en français ou en anglais, prennent une tei
   await page.reload();
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await button(page, 'Images').click();
-  await expect(panel(page).getByRole('group', { name: 'Émojis', exact: true }).getByRole('button').first()).toHaveText('👋🏾');
+  await expect(panel(page).getByRole('group', { name: 'Émojis', exact: true }).getByRole('button').first().locator('img')).toHaveAttribute('data-emoji', '👋🏾');
   expect(outside).toEqual([]);
 });
 
@@ -83,7 +84,7 @@ test('un émoji se glisse à sa place, et chaque volet à recherche s’ouvre pr
   await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
   await page.mouse.down();
   await page.mouse.move(drop.x, drop.y, { steps: 5 });
-  await expect(page.getByTestId('placement-preview')).toHaveText('🚀');
+  await expect(page.getByTestId('placement-preview').locator('img')).toHaveAttribute('data-emoji', '🚀');
   await page.mouse.up();
   await expect.poll(async () => (await objects()).map(({ x, y, w, h }) => [Math.round(x + w / 2), Math.round(y + h / 2)])).toEqual([[150, -60]]);
   for (const [tool, name] of [['Formes et connecteurs', 'Rechercher une forme'], ['Icônes', 'Rechercher un pictogramme']]) {
@@ -92,4 +93,67 @@ test('un émoji se glisse à sa place, et chaque volet à recherche s’ouvre pr
     await page.keyboard.press('Escape');
     await expect(page.locator('.tool-panel')).toHaveCount(0);
   }
+});
+
+/** Sur la ligne du milieu d’un pouce levé agrandi : pixels de ses deux couleurs, et pixels d’un mélange des deux, donc flous. */
+const middle = (page, side) => page.getByTestId('board-canvas').evaluate((canvas, side) => {
+  const length = Math.round(side * canvas.width / canvas.clientWidth);
+  const { data } = canvas.getContext('2d').getImageData(Math.round((canvas.width - length) / 2), Math.round(canvas.height / 2), length, 1);
+  const near = (at, color) => color.every((value, channel) => Math.abs(data[at + channel] - value) < 6);
+  let plain = 0, mixed = 0;
+  for (let at = 0; at < data.length; at += 4) {
+    if (near(at, [255, 220, 93]) || near(at, [239, 150, 69])) plain++;
+    else if (data[at] - data[at + 2] > 100) mixed++;
+  }
+  return { plain, mixed };
+}, side);
+
+test('un émoji agrandi reste net, dans le tableau et dans le SVG ; sans son dessin, l’image du tableau sert', async ({ page }) => {
+  const { id, objects } = await open(page);
+  await button(page, 'Images').click();
+  await button(panel(page), 'Pouce vers le haut').click();
+  await expect.poll(async () => (await objects()).length).toBe(1);
+  const [{ url }] = await objects();
+  expect(Buffer.from(url.split(',')[1], 'base64').toString('latin1')).toContain('tEXtEmoji\x001f44d');
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Émoji géant',
+    objects: [{ id: 'grand', type: 'image', x: -300, y: -300, w: 600, h: 600, url, imageAlt: 'Pouce', fill: '#00000000', strokeWidth: 0 }] } });
+  expect(imported.status()).toBe(201);
+  const { board } = await imported.json();
+  // Une réponse gardée par le navigateur échapperait à une coupure du réseau : la page elle-même ne reçoit rien.
+  await page.addInitScript(() => {
+    const { fetch } = window;
+    window.fetch = (url, options) => sessionStorage.getItem('sans-dessins') && String(url).includes('/api/emojis') ? Promise.reject(new TypeError()) : fetch(url, options);
+  });
+  await page.evaluate(() => sessionStorage.setItem('sans-dessins', '1'));
+  await openAtStartView(page, board.id);
+  await expect.poll(async () => (await middle(page, 600)).plain).toBeGreaterThan(300);
+  expect((await middle(page, 600)).mixed, 'l’image de 144 px, étirée').toBeGreaterThan(12);
+  await openAtStartView(page, id);
+  await button(page, 'Images').click();
+  await expect(button(panel(page), 'Fusée')).toHaveText('🚀');
+  await button(panel(page), 'Fusée').click();
+  await expect.poll(async () => (await objects()).length).toBe(2);
+  await page.evaluate(() => sessionStorage.removeItem('sans-dessins'));
+  await openAtStartView(page, board.id);
+  await expect.poll(async () => (await middle(page, 600)).plain).toBeGreaterThan(300);
+  await expect.poll(async () => (await middle(page, 600)).mixed, 'des bords nets').toBeLessThan(9);
+  await page.screenshot({ path: test.info().outputPath('grand.png') });
+  await button(page, 'Options du tableau').click();
+  await openExport(page, 'Exporter en SVG');
+  const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
+  expect(await readFile(await download.path(), 'utf8')).toContain('data:image/svg+xml,');
+});
+
+test('un émoji choisi avant l’arrivée de son dessin l’attend au lieu de se poser flou', async ({ page }) => {
+  const { objects } = await open(page);
+  await page.route('**/api/emojis?*', async route => {
+    await new Promise(resolve => { setTimeout(resolve, 700); });
+    await route.continue();
+  });
+  await button(page, 'Images').click();
+  await button(panel(page), 'Fusée').click();
+  await expect.poll(async () => (await objects()).length).toBe(1);
+  const [{ url }] = await objects();
+  expect(Buffer.from(url.split(',')[1], 'base64').toString('latin1')).toContain('tEXtEmoji\x001f680');
+  await expect(panel(page)).toHaveCount(0);
 });

@@ -11,7 +11,7 @@ const script = fileURLToPath(new URL('../../scripts/build-record.mjs', import.me
 const noticeName = 'licenses/bufbuild-protobuf-1.10.1.txt';
 const packagedNotice = `dist/${noticeName}`;
 const upstreamNotice = new URL(`../../public/${noticeName}`, import.meta.url);
-const iconNotices = Object.fromEntries(await Promise.all(['lucide-react-1.83.0.txt', 'tabler-icons-3.52.0.txt', 'emojibase-data-18.0.0.txt'].map(async file =>
+const iconNotices = Object.fromEntries(await Promise.all(['lucide-react-1.83.0.txt', 'tabler-icons-3.52.0.txt', 'emojibase-data-18.0.0.txt', 'iconify-twemoji-1.2.5.txt'].map(async file =>
   [file, await readFile(new URL('../../public/licenses/' + file, import.meta.url), 'utf8')])));
 const expression = '(Apache-2.0 AND BSD-3-Clause)';
 
@@ -66,15 +66,18 @@ test('build record lists the copied icon drawings, whatever Lucide is installed,
   assert.equal(result.status, 0, result.stderr);
   const bom = JSON.parse(await readFile(join(directory, '.local/build-record/sbom.json'), 'utf8'));
   assert.deepEqual(bom.components.map(({ purl, licenses }) => [purl, licenses]), [
+    ['pkg:npm/%40iconify-json/twemoji@1.2.5', [{ license: { id: 'CC-BY-4.0' } }]],
     ['pkg:npm/%40tabler/icons@3.52.0', [{ license: { id: 'MIT' } }]],
     ['pkg:npm/emojibase-data@18.0.0', [{ license: { id: 'MIT' } }, { license: { id: 'Unicode-3.0' } }]],
     ['pkg:npm/lucide-react@1.83.0', [{ license: { id: 'ISC' } }, { license: { id: 'MIT' } }]],
     ['pkg:npm/lucide-react@9.0.0', [{ license: { id: 'ISC' } }]],
   ]);
+  assert.deepEqual(bom.components.flatMap(({ name, properties }) => properties?.map(({ value }) => [name, value]) ?? []),
+    [['@iconify-json/twemoji', 'server/emojis'], ['@tabler/icons', 'server/icons'], ['emojibase-data', 'src/emoji'], ['lucide-react', 'server/icons']]);
   for (const [file, component] of [['lucide-react-1.83.0.txt', 'lucide-react@1.83.0'], ['tabler-icons-3.52.0.txt', '@tabler/icons@3.52.0'],
-    ['emojibase-data-18.0.0.txt', 'emojibase-data@18.0.0']]) {
+    ['emojibase-data-18.0.0.txt', 'emojibase-data@18.0.0'], ['iconify-twemoji-1.2.5.txt', '@iconify-json/twemoji@1.2.5']]) {
     const { [file]: text, ...others } = iconNotices;
-    for (const icons of [others, { ...iconNotices, [file]: text.replace('copyright', 'autre') }]) {
+    for (const icons of [others, { ...iconNotices, [file]: text.replace(/copyright/iu, 'autre') }]) {
       const refused = await buildRecord(t, { name: 'exemple', version: '1.0.0', license: 'MIT', icons });
       assert.equal(refused.result.status, 1);
       assert.ok(refused.result.stderr.includes('Notice de licence absente ou différente : ' + component));

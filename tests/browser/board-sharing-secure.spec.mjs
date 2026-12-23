@@ -194,7 +194,7 @@ test('anyone with the link gets nothing by default, then the chosen right until 
     const opens = async url => {
       await guest.goto('about:blank');
       await guest.goto(url);
-      await guest.getByRole('button', { name: /^(Entrer en visiteur|Ouvrir en lecture seule)$/u }).click();
+      await guest.getByRole('button', { name: 'Entrer en visiteur', exact: true }).click();
     };
     await expect(access()).toHaveValue('none');
     await expect(anyone().getByRole('option')).toHaveText(['Aucun accès', 'Peut voir', 'Peut modifier']);
@@ -233,33 +233,34 @@ test('anyone with the link gets nothing by default, then the chosen right until 
     await expect(lost).toHaveCount(0);
     await expect(dialog.getByText('Lien des membres copié : il n’ouvre rien sans compte.', { exact: true })).toBeVisible();
 
-    const prompt = anyone().getByRole('group', { name: 'Créer un nouveau lien visiteur ?', exact: true });
-    await access().selectOption({ label: 'Peut modifier' });
-    await button(prompt, 'Annuler').click();
-    await expect(access()).toHaveValue('read');
+    // Le droit change sans nouvelle adresse et sans sortir la personne qui regarde : elle peut écrire, puis de nouveau lire seulement.
+    await owner.unrouteAll();
+    dialog = await openSharing(owner, boardId);
+    await expect(address('Lien de lecture seule')).toHaveValue(first);
     await expect(guest.getByText('Lecture seule', { exact: true })).toBeVisible();
-    await access().selectOption({ label: 'Peut modifier' });
-    await button(prompt, 'Créer un nouveau lien').click();
-    await expect(address('Lien de contribution')).toHaveValue(/&contribution=1&tableau=/u);
-    const second = await address('Lien de contribution').inputValue();
-    // Une visite en lecture seule relit son accès toutes les dix secondes.
-    await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible({ timeout: 13_000 });
-    await opens(first);
-    await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible();
+    for (const [right, name, tools] of [['Peut modifier', 'Lien de contribution', 1], ['Peut voir', 'Lien de lecture seule', 0], ['Peut modifier', 'Lien de contribution', 1]]) {
+      await access().selectOption({ label: right });
+      await expect(anyone().getByText('Droit enregistré. Le lien reste le même.', { exact: true })).toBeAttached();
+      await expect(address(name)).toHaveValue(first);
+      await expect(anyone().getByRole('group')).toHaveCount(0);
+      await expect(guest.locator('[data-tool="sticky"]')).toHaveCount(tools);
+      await expect(guest.getByText('Lecture seule', { exact: true })).toHaveCount(1 - tools);
+      await expect(guest.getByText('En direct', { exact: true })).toBeAttached();
+    }
 
     await sharingView(dialog, 'advanced');
     const settings = dialog.getByRole('region', { name: 'Réglages du lien visiteur', exact: true });
     // La durée et la phrase se changent sans nouvelle adresse.
     await settings.getByRole('combobox', { name: 'Fin du lien', exact: true }).selectOption({ label: 'Dans 7 jours' });
     await button(settings, 'Enregistrer la durée').click();
-    await expect(settings.getByText('Durée enregistrée. Le lien reste le même.', { exact: true })).toBeVisible();
+    await expect(settings.getByText(/^Durée enregistrée : jusqu’au .+\. Le lien reste le même\.$/u)).toBeVisible();
     await button(settings, 'Ajouter une phrase secrète').click();
     await settings.getByLabel('Nouvelle phrase secrète', { exact: true }).fill('Une première phrase');
     await button(settings, 'Enregistrer la phrase').click();
     await sharingView(dialog, 'share');
     await expect(anyone().getByText(/Phrase secrète demandée\.$/u)).toBeVisible();
-    await expect(address('Lien de contribution')).toHaveValue(second);
-    await opens(second);
+    await expect(address('Lien de contribution')).toHaveValue(first);
+    await opens(first);
     await guest.getByLabel('Phrase secrète du lien', { exact: true }).fill('Une première phrase');
     await guest.getByLabel('Phrase secrète du lien', { exact: true }).press('Enter');
     await expect(guest.getByTestId('board-canvas')).toBeVisible();
@@ -280,7 +281,9 @@ test('anyone with the link gets nothing by default, then the chosen right until 
     await expect(renewal).toHaveCount(0);
     await sharingView(dialog, 'share');
     await expect(anyone().getByText(/Phrase secrète demandée\.$/u)).toBeVisible();
-    await expect(address('Lien de contribution')).not.toHaveValue(second);
+    await expect(address('Lien de contribution')).not.toHaveValue(first);
+    await opens(first);
+    await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible();
     await opens(await address('Lien de contribution').inputValue());
     await expect(guest.getByLabel('Phrase secrète du lien', { exact: true })).toBeVisible();
 
@@ -295,9 +298,11 @@ test('two tabs replacing one link: the second says the old link is gone, creates
     await registerByApi(owner, 'Kim Propriété');
     const boardId = await createBoardByApi(owner, 'Atelier à deux onglets');
     const anyone = dialog => dialog.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
-    const replace = async (dialog, right) => {
-      await anyone(dialog).getByRole('combobox').selectOption({ label: right });
-      await button(anyone(dialog).getByRole('group', { name: 'Créer un nouveau lien visiteur ?', exact: true }), 'Créer un nouveau lien').click();
+    const replace = async dialog => {
+      await sharingView(dialog, 'advanced');
+      const settings = dialog.getByRole('region', { name: 'Réglages du lien visiteur', exact: true });
+      await button(settings, 'Créer un nouveau lien').click();
+      await button(settings.getByRole('group', { name: 'Créer un nouveau lien visiteur ?', exact: true }), 'Créer un nouveau lien').click();
     };
     const first = await openSharing(owner, boardId);
     await anyone(first).getByRole('combobox').selectOption({ label: 'Peut voir' });
@@ -306,10 +311,19 @@ test('two tabs replacing one link: the second says the old link is gone, creates
     const second = await openSharing(tab, boardId);
     await expect(anyone(second).getByRole('combobox')).toHaveValue('read');
 
-    await replace(first, 'Peut modifier');
+    // Le même droit choisi dans les deux onglets : un seul lien, une seule adresse.
+    const initial = await visitorAddress(first).inputValue();
+    for (const dialog of [first, second]) {
+      await anyone(dialog).getByRole('combobox').selectOption({ label: 'Peut modifier' });
+      await expect(visitorAddress(dialog, 'Lien de contribution')).toHaveValue(initial);
+    }
+
+    await replace(first);
     const address = visitorAddress(first, 'Lien de contribution');
-    await expect(address).toHaveValue(/&contribution=1&tableau=/u);
-    await replace(second, 'Peut modifier');
+    await expect(address).not.toHaveValue(initial);
+    await expect(address).toHaveValue(/#visiteur=/u);
+    await replace(second);
+    await sharingView(second, 'share');
     await expect(anyone(second).getByRole('alert')).toHaveText('L’ancien lien est retiré ; le nouveau n’a pas pu être créé. Ce tableau a déjà un lien visiteur actif.');
     await expect(second.getByRole('textbox', { name: /^Lien de/u, includeHidden: true })).toHaveCount(0);
     await button(anyone(second), 'Actualiser le lien visiteur').click();
@@ -320,6 +334,31 @@ test('two tabs replacing one link: the second says the old link is gone, creates
     await guest.goto(await address.inputValue());
     await guest.getByRole('button', { name: 'Entrer en visiteur', exact: true }).click();
     await expect(guest.getByTestId('board-canvas')).toBeVisible();
+  });
+});
+
+test('a right changed whose answer is lost is never shown as it was: the window asks to refresh, then shows the right in service', async ({ browser }) => {
+  await secureApp(browser, 1, async ([owner]) => {
+    await registerByApi(owner, 'Kim Propriété');
+    const boardId = await createBoardByApi(owner, 'Atelier à réponse perdue');
+    const dialog = await openSharing(owner, boardId);
+    const anyone = dialog.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+    await anyone.getByRole('combobox').selectOption({ label: 'Peut modifier' });
+    const address = await visitorAddress(dialog, 'Lien de contribution').inputValue();
+    // Le serveur enregistre le nouveau droit ; sa réponse n’arrive pas.
+    let kept;
+    await owner.route(`**/api/boards/${boardId}/visitor-link/*`, async route => {
+      kept = (await route.fetch()).status();
+      await route.abort();
+    }, { times: 1 });
+    await anyone.getByRole('combobox').selectOption({ label: 'Peut voir' });
+    await expect(button(anyone, 'Actualiser le lien visiteur')).toBeVisible();
+    expect(kept).toBe(200);
+    await expect(anyone.getByRole('alert')).toBeVisible();
+    await expect(dialog.getByRole('textbox', { name: /^Lien de/u, includeHidden: true })).toHaveCount(0);
+    await button(anyone, 'Actualiser le lien visiteur').click();
+    await expect(anyone.getByRole('combobox')).toHaveValue('read');
+    await expect(visitorAddress(dialog)).toHaveValue(address);
   });
 });
 
@@ -421,6 +460,15 @@ test('a visitor link no longer known here is replaced from the copy button, pass
       data: { durationHours: 24, role: 'read', passphrase: 'Une première phrase' } });
     expect(created.status()).toBe(201);
     dialog = await openSharing(owner, boardId);
+    // Changer son droit demande la même confirmation : sans adresse connue, il se remplace.
+    const row = dialog.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+    await owner.route(/\/visitor-link\/[\w-]+$/u, route => route.request().method() === 'PATCH'
+      ? route.fulfill({ status: 409, json: { error: 'Créez un nouveau lien.', code: 'visitor_link_replacement_required' } }) : route.fallback());
+    await row.getByRole('combobox').selectOption({ label: 'Peut modifier' });
+    const prompt = row.getByRole('group', { name: 'Créer un nouveau lien visiteur ?', exact: true });
+    await button(prompt, 'Annuler').click();
+    await expect(prompt).toHaveCount(0);
+    await expect(row.getByRole('combobox')).toHaveValue('read');
     await button(dialog, 'Copier le lien').click();
     const lost = dialog.getByRole('group', { name: 'Quel lien copier ?', exact: true });
     await button(lost, 'Créer un nouveau lien').click();
@@ -432,7 +480,7 @@ test('a visitor link no longer known here is replaced from the copy button, pass
     await button(dialog, 'Copier le lien').click();
     await expect(button(dialog, 'Lien copié')).toBeVisible();
     await guest.goto(await owner.evaluate(() => window.copiedLink));
-    await button(guest, 'Ouvrir en lecture seule').click();
+    await button(guest, 'Entrer en visiteur').click();
     await guest.getByLabel('Phrase secrète du lien', { exact: true }).fill('Une seconde phrase');
     await guest.getByLabel('Phrase secrète du lien', { exact: true }).press('Enter');
     await expect(guest.getByTestId('board-canvas')).toBeVisible();

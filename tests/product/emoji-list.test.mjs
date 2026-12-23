@@ -39,9 +39,9 @@ test('la recherche comprend le français et l’anglais, sans accent, et met le 
 });
 
 test('ce que le poste ne sait pas dessiner n’est pas proposé', () => {
-  const without = readEmojiFamilies(emoji => emoji !== '🇫🇷');
-  assert.ok(!without.some(({ emojis }) => emojis.some(({ emoji }) => emoji === '🇧🇪')));
-  assert.ok(without.at(-1).emojis.some(({ emoji }) => emoji === '🏁'));
+  const none = readEmojiFamilies(() => false);
+  assert.ok(none.at(-1).emojis.some(({ emoji }) => emoji === '🇧🇪'), 'les drapeaux ont leur dessin, même sous Windows');
+  assert.ok(none.flatMap(({ emojis }) => emojis).every(({ version }) => version <= 17));
   const newest = Math.max(...all.map(({ version }) => version));
   const before = readEmojiFamilies(emoji => all.find(entry => entry.emoji === emoji)?.version !== newest);
   assert.equal(before.flatMap(({ emojis }) => emojis).length, all.filter(({ version }) => version !== newest).length);

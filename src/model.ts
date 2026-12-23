@@ -391,7 +391,7 @@ export type BoardOperation =
       expectedMindMapLink?: { observedRevision: number; parentId: string | null; label?: BoardObject['mindMapBranchLabel'] | null };
       expectedPrototypeTargetId?: string | null; expectedPrototypeBranch?: PrototypeBranch | null; expectedPrototypeRevision?: number;
       prototypeBranchVersion?: 2; expectedTableFields?: TableFieldState }
-  | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number };
+  | { id: string; kind: 'delete'; objectId: string; expectedCreatedRevision?: number; expectedText?: string | null };
 
 export type BoardRichTextOperation = {
   id: string;
@@ -774,7 +774,7 @@ export type CanvasPlacementSurface = {
 export interface CanvasProps {
   /** Cellules ouvertes à la saisie dans un tableau. */
   /** Nom, vues et types des tableaux dynamiques ; sans lui, ils se montrent comme des tableaux simples. */
-  dynamicTables?: { people: readonly string[]; expand?: (id: string) => void };
+  dynamicTables?: { people: readonly string[]; expand?: (id: string) => void; /** Tableau caché par un rideau du plan. */ covered?: (table: BoardObject) => boolean };
   tableCells?: TableCellsControl;
   commentPins?: readonly CanvasCommentPin[];
   onOpenCommentPin?: (id: string) => void;

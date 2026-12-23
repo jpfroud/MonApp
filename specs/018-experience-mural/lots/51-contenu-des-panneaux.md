@@ -16,4 +16,49 @@
 
 **Vérifier.** Trois moteurs, 1440 et 390 px, clavier ; poids ajouté à la page au démarrage ; aller et retour vers `e45dd7c` ; exports PNG, SVG, PDF des formes neuves. Aucun changement du schéma SQLite.
 
-**Résultat.** À remplir par la sous-session.
+## Résultat
+
+Points 1 à 5 livrés le 23 décembre 2026. Point 7 livré, sauf le retrait de la tuile « Zone en grille ». Points 6, 8 et 9 à faire : voir « Reprise ».
+
+| Point | Livré |
+|---|---|
+| 1. Texte neuf | Titre 57, Paragraphe 46 pour un post-it de 160 : la proportion de Mural. Texte d’attente sélectionné. |
+| 2. Émojis | Tout Unicode 17, teinte, récents, recherche française et anglaise. Dessins SVG nets à toute taille, demandés par le lot 47. |
+| 3. Images | Une recherche, onglets Tout, Émojis et Images. |
+| 4. Formes | 26 formes d’organigramme ; 19 bulles, flèches et bannières. |
+| 5. Infrastructure | 28 symboles neutres, dans le panneau Formes. |
+| 7. Tableaux et zones | Dessin, nom et phrase, dans l’ordre de Mural ; « Zone en grille » vient en dernier. |
+
+| Contrôle | Résultat |
+|---|---|
+| Panneau Images et émojis, formes neuves, symboles | verts sur Chromium, Firefox et WebKit |
+| Émoji à 600 px, densité 2, trois moteurs | net ; sans son dessin, l’image de 144 px sert |
+| 713 émojis comparés entre Chromium et WebKit, 297 entre les trois moteurs | au plus 1,42 % de pixels différents ; une image est tenue pour retouchée à partir de 3 % |
+| Tableau de 38 silhouettes et un émoji, ouvert sous `e45dd7c`, puis ici | objets identiques, formes de repli affichées |
+| Exports SVG, PNG et PDF d’une forme neuve | fichiers produits sur trois moteurs ; tracé vérifié dans le SVG seulement |
+| Premiers fichiers de la page, compressés | 82,2 Ko, contre 81,4 sous `e45dd7c`, autres lots compris. Le code du tableau, chargé ensuite, n’a pas été mesuré |
+| Écrans regardés | 1440 px pour tous les panneaux ; 390 px pour les images et les émojis seulement |
+
+**Relecture** par `enterprise-security-reviewer` : rien de bloquant. Deux constats importants corrigés : décodage sans borne d’images marquées comme émojis, identifiant forgé qui privait ses voisins de leur dessin. Mineurs corrigés aussi, ainsi que le coût de compression de `/api/emojis`. Reste noté pour les icônes du lot 47 : après une coupure, un tableau immobile ne redemande pas leurs tracés.
+
+## Décisions prises en autonomie
+
+| Choix | Autres options | Raison | Revenir en arrière |
+|---|---|---|---|
+| Émojis de Twemoji, CC BY 4.0, 0,85 Mo sur le serveur | Noto (3 fois plus lourd, sans drapeaux de pays dans ce paquet), Fluent (sans drapeaux ni familles) | Complet, léger, dessins plats. La licence demande une mention : elle est dans l’aide et les notices | `server/emojis/`, `src/emoji/` |
+| Le panneau montre les dessins qui se posent | La police du poste | On pose ce qu’on a vu, y compris les drapeaux sous Windows | `EmojiSign.tsx` |
+| Neuf émojis d’Unicode 18 restent dessinés par la police, s’il y en a une | Les retirer | Aucun dessin libre dans ce paquet | `emojis.ts` |
+| Les émojis déjà posés restent des images | Les reconnaître | Rien n’y dit de quel émoji il s’agit | sans objet |
+| Une pose attend le dessin, deux secondes au plus | Poser tout de suite avec la police | Un émoji posé trop vite serait resté flou | `emojiWaits` |
+| Recherche active à l’ouverture, sauf au toucher | Partout | Le clavier du téléphone cacherait le panneau | `focus-panel.ts` |
+| Flèches gauche, haut, bas et double : repli en rectangle | Une flèche vers la droite | Elle dirait le contraire | `server/drawing-looks.mjs` |
+| « Trapèze » passe dans Organigramme | Le garder dans Formes | Mural montre 12 formes | `shape-options.ts` |
+
+**Pour la recette du propriétaire.** GIF et photos : service extérieur à choisir, rien n’est demandé ni montré. Logos Amazon, Azure et Google : conditions à accepter par l’organisation. Réactions : le serveur garde sa liste fermée, les émojis du panneau n’y sont pas.
+
+## Reprise
+
+1. **Point 6, changer de type.** La conversion d’un texte ou d’un post-it passe par `server/board-object-conversion.mjs` et `convertBoardObject` (`server/store.mjs`), qui ne connaissent que `rect` et `ellipse`. Piste : un champ facultatif `look` (`shape`, `figure`) dans la demande, appliqué dans `formatAsShape`, annoncé par un drapeau comme `noteConversionReleases`. L’annulation (`previousId`) doit accepter une forme autre que rectangle et ellipse, que `isConvertibleBoardObject` refuse. Côté écran, la grille existe : `ShapeControl` (`src/object-bar/SelectionControls.tsx`). Pour une sélection : une seule annulation pour tous les objets.
+2. **Point 7.** Retirer la tuile « Zone en grille » et nommer « Zone » la zone libre : la barre propose déjà « Disposition de la zone ». Adapter les essais qui créent une grille par cette tuile (chercher « Zone en grille » dans `tests/browser`) ; la palette d’actions et le clic droit la créent encore. Garder la tuile si le serveur n’annonce pas `areaLayouts`.
+3. **Point 9**, puis **point 8** : rien n’est commencé, sauf la recherche active à l’ouverture. Prévenir les lots 49 et 55.
+4. Regarder à 390 px les formes, l’infrastructure et les cartes ; ouvrir un PNG et un PDF des formes neuves ; mesurer le code du tableau.

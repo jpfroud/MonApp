@@ -1202,10 +1202,13 @@ test('the owner changes the duration or the passphrase without a new address', {
   const visit = cookie => f.call(visitorBoard, { cookie, visit: link.id });
   assert.equal((await visit(guest.cookie)).status, 200);
 
-  for (const body of [{}, { durationHours: 0 }, { durationHours: 8_761 }, { durationHours: 24, expiresAt: null }, { durationHours: 24, passphrase: null }, { passphrase: 'court' }, { role: 'contribute' }]) assert.equal((await change(body)).status, 400);
+  for (const body of [{}, { durationHours: 0 }, { durationHours: 8_761 }, { durationHours: 24, expiresAt: null }, { durationHours: 24, passphrase: null }, { passphrase: 'court' }, { role: 'owner' }, { role: 'read', durationHours: 24 }, { role: 'read', passphrase: null }, { role: 'read', noteComments: true },
+    { role: 'read', maxSessions: 120 }, { noteComments: true }]) assert.equal((await change(body)).status, 400);
   assert.equal((await change({ durationHours: 24 }, editor)).status, 404);
   assert.equal((await change({ durationHours: 24 }, owner, randomUUID())).status, 409);
   assert.equal((await change({ durationHours: 24 }, owner, link.id, { requestOrigin: 'https://ailleurs.example.test' })).status, 403);
+
+  assert.equal((await change({ role: 'contribute' })).status, 404, 'la contribution est éteinte sur cette installation');
 
   const longer = await change({ durationHours: 168 });
   assert.equal(longer.status, 200);
