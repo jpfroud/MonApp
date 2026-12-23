@@ -19,11 +19,10 @@ test('a contribution link from the share dialog opens one visit on one live chan
     await owner.goto(`/?board=${board.boardId}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
     await owner.locator('#share-board').click();
-    const links = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true }).getByRole('region', { name: 'Lien visiteur sans compte', exact: true });
-    const access = links.getByRole('combobox', { name: 'Droit du lien visiteur', exact: true });
-    await expect(access).toHaveValue('read');
-    await access.selectOption({ label: 'Peut contribuer' });
-    await button(links, 'Créer un lien visiteur').click();
+    const links = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true }).getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+    const access = links.getByRole('combobox');
+    await expect(access).toHaveValue('none');
+    await access.selectOption({ label: 'Peut modifier' });
     const link = links.getByRole('textbox', { name: 'Lien de contribution', exact: true });
     await expect(link).not.toBeEditable();
     const address = await link.inputValue();
@@ -56,7 +55,7 @@ test('a contribution link from the share dialog opens one visit on one live chan
     await expect(visitorTool(guest, 'sticky')).toBeEnabled();
     expect(sockets).toHaveLength(2);
 
-    await button(links, 'Retirer le lien visiteur').click();
+    await access.selectOption({ label: 'Aucun accès' });
     await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();
     await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible();
     expect((await guest.request.get(visitorBoardPath)).status()).toBe(401);

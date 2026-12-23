@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openBoardHistory, registerByApi, openBoardSearch, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApi, openBoardSearch, showObjectProperties, openVersionHistory, openVersionDetails, versionActions } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const writeMethods = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -85,11 +85,9 @@ test('a named version replays the frozen root deck with pause and keyboard contr
     const live = await getJson(page, path);
     expect(sockets).toEqual([`${path}/live`]);
 
-    await openBoardHistory(page);
-    const opener = button(page, `Aperçu de la version ${versionName}`);
+    await openVersionHistory(page);
     observingReplay = true;
-    await opener.click();
-    const preview = page.getByRole('dialog', { name: versionName, exact: true });
+    const preview = await openVersionDetails(page, versionName);
     const previewCanvas = preview.getByRole('region', { name: 'Canevas de la version', exact: true }).locator('.monapp-canvas');
     const replay = preview.getByRole('group', { name: 'Lecture de la version', exact: true });
     const firstScreen = replay.getByText(`Zone 1 sur 2 · ${next.text}`, { exact: true });
@@ -122,7 +120,7 @@ test('a named version replays the frozen root deck with pause and keyboard contr
     await button(replay, 'Relire les zones').click();
     await expect(firstScreen).toBeVisible();
     await button(preview, 'Fermer').click();
-    await expect(opener).toBeFocused();
+    await expect(versionActions(page, versionName)).toBeFocused();
 
     expect(sockets).toEqual([`${path}/live`]);
     expect(writes).toEqual([]);

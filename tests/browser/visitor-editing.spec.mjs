@@ -64,9 +64,9 @@ test('a guest writes, moves, colours and undoes without an account while a membe
     expect(writes.every(({ kind }) => ['edit', 'undo', 'redo'].includes(kind))).toBe(true);
 
     await openBoardHistory(owner);
-    const history = owner.getByRole('complementary', { name: 'Historique', exact: true });
-    for (const action of ['Contribution annulée', 'Contribution rétablie']) {
-      await expect(history.getByRole('listitem').filter({ hasText: action }).locator('small')).toContainText(/^Visiteur \S+ · /u);
+    const history = owner.getByRole('complementary', { name: 'Journal d’activité', exact: true });
+    for (const action of ['a annulé une contribution', 'a rétabli une contribution']) {
+      await expect(history.getByRole('listitem').filter({ hasText: action }).locator('strong')).toHaveText(/^Visiteur \S+$/u);
     }
   });
 });

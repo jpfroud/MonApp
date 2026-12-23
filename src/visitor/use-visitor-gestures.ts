@@ -6,11 +6,13 @@ import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPast
 import { creationAllowed, offeredPaste, workshopToolUnavailable } from '../facilitation/participant-limits';
 import { createMindMapBranch, type MindMapRelation } from '../mind-map';
 import type { BoardObject, BoardOperation, CanvasProps, Point } from '../model';
+import { underCover, underCoverNotice, withoutCovered, type CoveredView } from '../outline/covers';
 import { defaultStickyColor } from '../sticky-appearance';
 import { parseTableText, serializeTableText, type TableRows } from '../table';
 import { followCell, layoutTable, writeTableStyle } from '../table-style';
 import type { TableContentChange } from '../object-bar/TableControls';
 import type { TableCellEdit, TableCellSelection } from '../table-cells/table-cells-model';
+import type { VisitorEdit } from './edits';
 import { copyGesture, creationGesture, removalGesture, type VisitorGesture } from './scene';
 import type { VisitorEditing } from './use-visitor-edits';
 
@@ -44,10 +46,11 @@ async function readClipboard() {
 }
 
 /** Gestes d’un invité sur la scène : chacun part en une fois et s’annule en une fois. */
-export function useVisitorGestures({ editing, objects, selection, module, say, select, type, show }: {
+export function useVisitorGestures({ editing, objects, covered, selection, module, say, select, type, show }: {
   editing: VisitorEditing;
-  /** Scène affichée, objets protégés compris. */
+  /** Tout le tableau, objets protégés ou masqués compris. */
   objects: BoardObject[];
+  covered: CoveredView;
   selection: BoardObject[];
   module: CanvasModule;
   say: (message: string) => void;
@@ -66,11 +69,19 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
   const confirmedSize = useRef<Pick<BoardObject, 'w' | 'h'>>(undefined);
   const cells = openedCells && selection.length === 1 && selection[0].id === openedCells.id ? openedCells : null;
 
+  /** Un objet posé sous un rideau disparaîtrait aussitôt : même refus que pour un membre. */
+  function landsUnderCover(edits: readonly VisitorEdit[]) {
+    if (!covered.panels.length || !edits.some(edit => edit.kind === 'create' && underCover(covered.panels, edit.object))) return false;
+    say(underCoverNotice);
+    return true;
+  }
+
   function send(gesture: VisitorGesture) {
     if ('refusal' in gesture) {
       say(gesture.refusal);
       return false;
     }
+    if (landsUnderCover(gesture.edits)) return false;
     if (gesture.edits.some(edit => edit.kind === 'create' && !creationAllowed(editing.hiddenTools, edit.object))) {
       say(workshopToolUnavailable);
       return false;
@@ -107,7 +118,7 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
   function operations(next: BoardOperation[], whole = false) {
     const created = next.flatMap(item => item.kind === 'create' ? [item.object] : []);
     if (created.length === next.length) return void send(creationGesture(objects, created));
-    editing.submit(next, { whole });
+    if (!landsUnderCover(next)) editing.submit(next, { whole });
   }
 
   function remove(targets = selection, content?: 'keep' | 'remove') {
@@ -134,10 +145,12 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
 
   function place(source: BoardObject[], formats: VisitorEditing['formats'], point?: Point) {
     const gesture = copyGesture(objects, source, formats, point);
-    if (send(gesture) && gesture.ids?.length) select(gesture.ids);
+    if (!send(gesture)) return false;
+    if (gesture.ids?.length) select(gesture.ids);
+    return true;
   }
 
-  /** Une zone emporte son contenu dans la copie. */
+  /** Une zone emporte son contenu dans la copie, sauf ce qu’un rideau cache. */
   const withContent = (sources = selection) => {
     const chosen = new Set(sources.map(({ id }) => id));
     for (let grown = true; grown;) {
@@ -146,27 +159,35 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
         if (frameParentId && chosen.has(frameParentId) && !chosen.has(id)) grown = Boolean(chosen.add(id));
       }
     }
-    return objects.filter(({ id }) => chosen.has(id));
+    const whole = objects.filter(({ id }) => chosen.has(id));
+    const content = withoutCovered(whole, covered.hidden);
+    return { content, partial: content.length < whole.length };
   };
 
   function keep(cut = false) {
+    const { content, partial } = withContent();
+    if (cut && partial) return void say('Le plan masque une partie de la zone. Faites-la révéler avant de la couper.');
     const id = crypto.randomUUID();
-    setKept({ id, objects: withContent(), formats: editing.formats });
+    setKept({ id, objects: content, formats: editing.formats });
     if (cut) remove(selection.filter(object => !object.locked), 'remove');
     return id;
   }
   function copy(data: DataTransfer, cut = false) {
     if (!selection.length) return false;
-    data.setData(clipboardMark, keep(cut));
-    return true;
+    const mark = keep(cut);
+    if (mark) data.setData(clipboardMark, mark);
+    return mark !== undefined;
   }
   /** Le menu n’a pas accès au repère : vider le presse-papiers du système évite de recoller un contenu plus ancien au clavier. */
   function keepFromMenu(cut = false) {
-    keep(cut);
-    void navigator.clipboard?.writeText('').catch(() => undefined);
+    if (keep(cut)) void navigator.clipboard?.writeText('').catch(() => undefined);
+  }
+  function duplicate() {
+    const { content, partial } = withContent();
+    if (place(content, editing.formats) && partial) say('Zone dupliquée sans le contenu que le plan masque.');
   }
   function placeCopy(sources: BoardObject[], translation: Point) {
-    const source = withContent(sources);
+    const { content: source } = withContent(sources);
     const { x, y } = clipboardSelectionCenter(source);
     place(source, editing.formats, { x: x + translation.x, y: y + translation.y });
   }
@@ -304,7 +325,7 @@ export function useVisitorGestures({ editing, objects, selection, module, say, s
 
   const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells };
   return { create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, placeCopy, importImages, arrangeSelection, growMindMap, changeTable,
-    duplicate: () => place(withContent(), editing.formats), stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
+    duplicate, stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
     areaRemoval, cancelRemoval: () => setAreaRemoval(undefined),
     externalPaste: externalPaste && { ...externalPaste, plan: offeredPaste(editing.hiddenTools, externalPaste.plan) }, applyExternalPaste, closeExternalPaste: () => setExternalPaste(undefined) };
 }

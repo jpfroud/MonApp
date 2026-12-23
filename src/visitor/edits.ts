@@ -115,6 +115,7 @@ const messages = new Map(Object.entries({
   grid_area_managed: 'Cet objet est rangé dans un tableau : son animateur le déplace.',
   frame_move_incomplete: 'Cette zone contient un objet protégé et ne peut pas être déplacée.',
   frame_has_children: 'Cette zone contient encore des objets.',
+  presentation_outline_step_hidden: 'Une étape est masquée ici. Seules les personnes qui animent le tableau peuvent la supprimer ou en sortir un objet.',
   body_too_large: 'Cet envoi est trop volumineux.',
 }));
 

@@ -1,4 +1,5 @@
 import type { BoardObject, FrameDropGuard, Point } from './model';
+import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 
 const depthLimit = 12;
@@ -100,6 +101,49 @@ export function frameContentSelection(objects: readonly BoardObject[], ids: read
     if (object.frameParentId == null && isTiedLine(object) && content.has(object.fromId!) && content.has(object.toId!)) included.add(object.id);
   }
   return objects.filter(object => included.has(object.id));
+}
+
+/**
+ * Zone libre qui tient chaque grille : la plus petite qui l’entoure. Dupliquée, une zone recouvre l’originale à la même taille :
+ * chacune tient sa grille au même endroit, et c’est ce qui les départage. Une grille déplacée depuis suit la zone qui la précède
+ * de plus près, posée avec elle.
+ */
+function gridHolders(objects: readonly BoardObject[], grids: readonly BoardObject[], frames: readonly BoardObject[]) {
+  const holders = new Map<string, BoardObject>();
+  if (!grids.length) return holders;
+  const choices = grids.map(grid => {
+    const around = frames.filter(frame => containsPlacement(frame, grid));
+    const smallest = Math.min(...around.map(surfaceOf));
+    return around.filter(frame => surfaceOf(frame) === smallest)
+      .map(frame => ({ frame, spot: [frame.w, frame.h, (grid.x - frame.x).toFixed(2), (grid.y - frame.y).toFixed(2)].join(' ') }));
+  });
+  const shared = new Map<string, number>();
+  for (const { spot } of choices.flat()) shared.set(spot, (shared.get(spot) ?? 0) + 1);
+  const order = new Map(objects.map((object, index) => [object, index]));
+  for (const [index, grid] of grids.entries()) {
+    const most = Math.max(...choices[index].map(({ spot }) => shared.get(spot)!));
+    const twins = choices[index].flatMap(({ frame, spot }) => shared.get(spot) === most ? [frame] : []);
+    const holder = twins.filter(frame => order.get(frame)! < order.get(grid)!).at(-1) ?? twins[0];
+    if (holder) holders.set(grid.id, holder);
+  }
+  return holders;
+}
+
+/**
+ * Ce qui part avec des zones copiées ou coupées : leur contenu, et les grilles posées dedans avec leurs post-it. Les zones libres
+ * viennent en tête, comme elles se dessinent : une grille plus ancienne que sa zone suivrait sinon l’originale, et non la copie.
+ */
+export function areaContentSelection(objects: readonly BoardObject[], ids: readonly string[]): BoardObject[] {
+  const content = frameContentSelection(objects, ids);
+  const held = new Set(content);
+  const free = objects.filter(object => object.type === 'frame' && !object.gridArea);
+  if (!free.some(frame => held.has(frame))) return content;
+  const holders = gridHolders(objects, objects.filter(object => object.gridArea), free);
+  const grids = [...holders].flatMap(([id, frame]) => held.has(frame) ? [id] : []);
+  if (!grids.length) return content;
+  const selection = frameContentSelection(objects, [...ids, ...grids]);
+  const isFree = (object: BoardObject) => object.type === 'frame' && !object.gridArea;
+  return [...selection.filter(isFree), ...selection.filter(object => !isFree(object))];
 }
 
 export function frameParentCandidates(objects: readonly BoardObject[], objectId: string, limit = memberLimit): BoardObject[] {
@@ -240,9 +284,15 @@ export function frameMoveSelection(objects: readonly BoardObject[], selectedIds:
   return { ok: true, objects: ordered, populated };
 }
 
+/** Une liaison attachée à ses deux bouts les suit : elle n’entre dans aucune zone. */
+export const areaContents = (members: BoardObject[]) => members.filter(object => !isTiedLine(object));
+
+const firstAreaTypes: ReadonlySet<string> = new Set(['frame', 'sticky', 'text', 'rect', 'ellipse', 'image']);
+
 // The selection includes every descendant via frameMoveSelection. Only the roots
 // receive a new parent and a branch must still fit with one extra level.
-export function parentAreaRoots(members: readonly BoardObject[]): BoardObject[] | undefined {
+/** `everyObject` : le service réunit aussi les groupes entiers et les autres objets posés sur le tableau. */
+export function parentAreaRoots(members: readonly BoardObject[], everyObject = false): BoardObject[] | undefined {
   if (members.length < 2 || members.length >= memberLimit) return;
   const index = frameIndex(members);
   if (index.objects.size !== members.length) return;
@@ -255,8 +305,8 @@ export function parentAreaRoots(members: readonly BoardObject[]): BoardObject[] 
       if (parent.type !== 'frame' || ++depth >= depthLimit) return;
     }
     if (depth) continue;
-    if (!['frame', 'sticky', 'text', 'rect', 'ellipse', 'image'].includes(object.type)
-      || object.groupId != null || object.fromId != null || object.toId != null || Object.hasOwn(object, 'mindMapParentId')
+    if (!(firstAreaTypes.has(object.type) || (everyObject && outlineObjectKinds.has(object.type)))
+      || (object.groupId != null && !everyObject) || object.fromId != null || object.toId != null || Object.hasOwn(object, 'mindMapParentId')
       || object.opacity === 0 || object.w <= 0 || object.h <= 0) return;
     roots.push(object);
   }
@@ -329,7 +379,8 @@ type AreaUnit = {
   eligible: boolean;
 };
 
-export type AreaScene = FrameIndex & { units: AreaUnit[]; unitOf: Map<string, AreaUnit>; frames: BoardObject[]; grids: BoardObject[]; limit: number };
+export type AreaScene = FrameIndex & { units: AreaUnit[]; unitOf: Map<string, AreaUnit>; frames: BoardObject[]; grids: BoardObject[];
+  gridHolders: Map<string, BoardObject>; limit: number };
 export type AreaDrag = {
   scene: AreaScene;
   /** Tout ce qui se déplace, dans l’ordre du tableau. */
@@ -392,7 +443,7 @@ export function areaScene(objects: readonly BoardObject[], { box = rotatedShapeB
     .sort((a, b) => surfaceOf(a) - surfaceOf(b));
   const settled = (object: BoardObject) => !object.locked && !fixed(object);
   const grids = carryGrids ? objects.filter(object => object.gridArea && settled(object) && (index.children.get(object.id) ?? []).every(settled)) : [];
-  return { ...index, units, unitOf, frames, grids, limit };
+  return { ...index, units, unitOf, frames, grids, gridHolders: gridHolders(objects, grids, frames), limit };
 }
 
 /** Rattachements en cours d’essai, par-dessus ceux du tableau. */
@@ -556,7 +607,7 @@ export function prepareAreaDrag(scene: AreaScene, ids: readonly string[]): Frame
       populated = true;
     }
     for (const grid of scene.grids) {
-      if (moving.has(grid.id) || scene.frames.find(area => containsPlacement(area, grid)) !== frame) continue;
+      if (moving.has(grid.id) || scene.gridHolders.get(grid.id) !== frame) continue;
       // La grille reste d’un seul tenant : ses post-it entrent avec elle, puis le parcours continue sur elle.
       for (const object of [grid, ...scene.children.get(grid.id) ?? []]) add(scene.unitOf.get(object.id)!);
       populated = true;

@@ -54,6 +54,11 @@ if (/^\/participer\/?$/u.test(window.location.pathname)) {
     renderVisit();
   })
     .catch(() => root.render(<main className="loading-page"><p role="alert">La visite n’a pas pu être chargée.</p><a href="/visiteur">Réessayer</a></main>));
+} else if (/^\/aide\/?$/u.test(window.location.pathname)) {
+  root.render(<main className="loading-page"><p role="status">Ouverture de l’aide…</p></main>);
+  void import('./help/HelpPage').then(({ default: HelpPage }) => root.render(<HelpPage/>))
+    .catch(() => root.render(<main className="loading-page"><p role="alert">L’aide n’a pas pu être chargée.</p>
+      <button type="button" className="text-button" onClick={() => window.location.reload()}>Réessayer</button></main>));
 } else {
   root.render(<main className="loading-page"><p role="status">Ouverture de Canevif…</p></main>);
   void import('./App').then(({ default: App }) => root.render(<App/>))

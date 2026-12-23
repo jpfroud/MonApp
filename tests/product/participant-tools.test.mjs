@@ -398,18 +398,28 @@ test('placing a saved content follows the library box and the tool of each objec
     assert.deepEqual([status, data.code], [403, refusal], message);
   };
   const [note, title, outline] = [boardObject('sticky', { text: 'Rituel' }), boardObject('text', { text: 'Titre' }), boardObject('rect', { text: 'Cadre' })];
+  const freed = [];
+  for (const person of ['editor', 'owner']) {
+    const object = boardObject('sticky', { text: person });
+    await f.accepts(f.live[person], creation(object));
+    await f.accepts(f.live[person], { id: randomUUID(), kind: 'delete', objectId: object.id });
+    freed.push(object);
+  }
   const id = randomUUID();
   const first = await place('editor', [note, title], { id });
   assert.equal(first.status, 201, first.data.code);
 
   await f.hide(['library']);
   await refused(place('editor', [boardObject('text', { text: 'Refusé' })]), 'outil retiré');
+  // Un identifiant libéré par une suppression ne dispense pas de l’outil : seul le retour du même contenu le fait.
+  for (const object of freed) await refused(place('editor', [object]), `identifiant libéré par ${object.text}`);
   assert.deepEqual((await place('editor', [note, title], { id })).data, first.data, 'une demande déjà faite garde sa réponse');
   for (const person of ['facilitator', 'owner']) assert.equal((await place(person, [boardObject('text', { text: person })])).status, 201, person);
   assert.equal((await undo('editor', id)).status, 201, 'retirer ne demande aucun outil');
   assert.deepEqual(await shown(), ['facilitator', 'owner']);
   await f.hide(['library', 'sticky', 'text']);
   await refused(place('editor', [note, title, outline]), 'un objet nouveau parmi ceux que l’on remet');
+  await refused(place('editor', [{ ...note, text: 'Autre texte' }, title]), 'un contenu nouveau sous les mêmes identifiants');
   await refused(place('editor', [note, { ...title, type: 'sticky' }]), 'post-it sous l’identifiant d’un texte supprimé');
   assert.equal((await place('editor', [note, title])).status, 201, 'rétablir remet les mêmes objets');
   assert.deepEqual(await shown(), ['Rituel', 'Titre', 'facilitator', 'owner']);

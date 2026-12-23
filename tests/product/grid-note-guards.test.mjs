@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { nativeGridAreasFromObjects } from '../../server/board-native-grid-areas.mjs';
 import { gridAreaLimit, layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { createGridAreaWrites, gridSettleLimit } from '../../server/grid-area-writes.mjs';
 import { gridBoard, ids, place, sticky } from './grid-board-support.mjs';
@@ -40,7 +41,8 @@ test('a grid at the edge of the board refuses a new row but gives back its notes
 });
 
 test('one command settles a bounded number of notes', () => {
-  const count = Math.floor(gridSettleLimit / (gridAreaLimit - 1)) + 1;
+  const needed = Math.floor(gridSettleLimit / (gridAreaLimit - 1)) + 1;
+  const count = needed + 3;
   const objects = new Map();
   for (let index = 0; index < count; index += 1) {
     const noteIds = ids(gridAreaLimit).map(id => `${index}-${id}`);
@@ -48,8 +50,9 @@ test('one command settles a bounded number of notes', () => {
     for (const id of noteIds) objects.set(id, sticky(id, { frameParentId: `g${index}` }));
   }
   const written = [];
+  let read = 0;
   const writes = createGridAreaWrites({ readObject: (_, id) => objects.get(id), withPermits: (_, __, write) => write(), heldByUndo: () => false,
-    readNotes: (_, grid) => [...objects.values()].filter(object => object.frameParentId === grid.id) });
+    readNotes: (_, grid) => { read += 1; return [...objects.values()].filter(object => object.frameParentId === grid.id); } });
   const removeFirst = indexes => {
     const operations = indexes.map(index => ({ kind: 'delete', objectId: `${index}-n1` }));
     const changes = writes.observe('tableau', operations);
@@ -58,7 +61,8 @@ test('one command settles a bounded number of notes', () => {
   const all = Array.from({ length: count }, (_, index) => index);
   assert.throws(removeFirst(all), { code: 'invalid_request', message: /trop de post-it/u });
   assert.equal(written.length, 0, 'refusé avant la première écriture');
-  removeFirst(all.slice(1))();
+  assert.equal(read, needed, 'et sans ranger les grilles suivantes');
+  removeFirst(all.slice(count - needed + 1))();
   assert.ok(written.length > gridAreaLimit && written.length <= gridSettleLimit);
 });
 
@@ -90,8 +94,8 @@ test('a grid moved by fractions is still duplicated and restored from a version,
   const order = ids(12);
   const { owner, open, read, call, path, organize } = await gridBoard(t, order.map(id => sticky(id, { w: 91, h: 71 })));
   const author = await open(owner);
-  // Un pas comme en donne un glissement à 110 %, répété jusqu’à ce que l’arrondi décale un post-it.
-  let grid, notes, exact;
+  // Un pas comme en donne un glissement à 110 %, répété jusqu’à ce que l’arrondi décale un post-it et change la hauteur calculée.
+  let grid, notes, exact, height;
   for (let step = 1; step <= 40; step += 1) {
     const { byId } = await read();
     const [dx, dy] = [37 / 1.1, -53 / 1.1];
@@ -103,10 +107,13 @@ test('a grid moved by fractions is still duplicated and restored from a version,
     const moved = await read();
     grid = moved.byId.get('grille');
     notes = order.map(id => moved.byId.get(id));
-    exact = layoutGridArea(grid, notes).placements.every(({ x, y }, index) => notes[index].x === x && notes[index].y === y);
-    if (!exact) break;
+    const layout = layoutGridArea(grid, notes);
+    height = layout.h;
+    exact = layout.placements.every(({ x, y }, index) => notes[index].x === x && notes[index].y === y);
+    if (!exact && height !== grid.h) break;
   }
   assert.equal(exact, false, 'le déplacement choisi doit produire un arrondi');
+  assert.notEqual(height, grid.h, 'jusque dans la hauteur de la grille');
 
   const orderIn = async board => {
     const { data } = await call(owner, `/api/boards/${board.id}`);
@@ -239,6 +246,21 @@ test('a note recovered from the history lands beside its grid when it is full or
   }
 });
 
+test('a note recovered beside a grid at the edge of the board stays within it', { timeout: 12_000 }, async t => {
+  const { owner, open, read, organize, call, path } = await gridBoard(t, ids(2).map(id => sticky(id)));
+  assert.equal((await organize(owner, { x: 1e8 - 500, y: 100, w: 490, text: 'Grille' }, ids(2))).status, 200);
+  const author = await open(owner);
+  const { revision } = await author.operate({ kind: 'delete', objectId: 'n2' });
+  assert.equal((await author.operate({ kind: 'update', objectId: 'grille', patch: { locked: true } })).type, 'op');
+  const recovered = await call(owner, `${path}/history/${revision}`, 'POST', { operationId: randomUUID(), draftScope: author.snapshot.draftScope });
+  assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
+  const { byId } = await read();
+  const { x, w } = byId.get('n2');
+  assert.equal(x + w, 1e8);
+  const copy = await call(owner, '/api/boards/import', 'POST', { name: 'Reprise', objects: [...byId.values()].map(({ gridArea, ...object }) => object) });
+  assert.equal(copy.status, 201, 'un réimport sait encore le relire');
+});
+
 test('a text returns beside its area once that area has become a grid', { timeout: 12_000 }, async t => {
   const zone = { id: 'zone', type: 'frame', text: 'Zone', x: 1500, y: 100, w: 400, h: 400 };
   const [note, text] = [sticky('note', { x: 1520, y: 120, frameParentId: zone.id }), { id: 'texte', type: 'text', text: 'Libre', x: 1520, y: 300, w: 120, h: 40, frameParentId: zone.id }];
@@ -332,6 +354,18 @@ test('two formatted notes removed one after the other leave their grid, and both
     assert.equal(reply.type, 'op', JSON.stringify(reply));
     return reply;
   }
+});
+
+test('one unusual grid does not reread the whole board for each other grid', () => {
+  const reads = count => {
+    let total = 0;
+    const counted = object => new Proxy(object, { get(target, key) { if (key === 'id') total += 1; return target[key]; } });
+    const frame = (id, noteIds) => ({ id, type: 'frame', text: '', x: 0, y: 0, w: 200, h: 80, gridArea: { version: 1, noteIds } });
+    const scene = [...ids(count).map(id => frame(id, [])), frame('anormale', ['a']), sticky('a', { frameParentId: 'anormale', fromId: 'b' })].map(counted);
+    assert.equal(nativeGridAreasFromObjects(scene).length, count);
+    return total;
+  };
+  assert.ok(reads(800) < 5 * reads(200), 'quatre fois plus de grilles, quatre fois plus de travail');
 });
 
 test('one unusual grid never prevents an owner from copying or restoring the whole board', { timeout: 15_000 }, async t => {

@@ -185,7 +185,7 @@ export function isVisitorEditable(object) {
 
 export function createVisitorEdits({ db, objectById, updateRevision, writeSceneOperation, revisionTime, boardRichText, deletedObjects,
   facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools, hasComments, isReferenced, isLinkedStep, hasCellRules,
-  areaAround, areaHolds, managedByGrid, gridAreaManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired }) {
+  areaAround, areaHolds, managedByGrid, gridAreaManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired, coverGuard, requireCovered }) {
   // Le type du champ désigne l’index partiel des groupes : sans lui, chaque recherche relit tout le tableau.
   const groupTaken = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND json_type(payload, '$.groupId') = 'text' AND json_extract(payload, '$.groupId') = ? LIMIT 1`);
@@ -316,7 +316,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const time = revisionTime();
     const objectId = operation.objectId ?? operation.object.id;
     const write = () => writeSceneOperation(boardId, null, operation, revision, time, { requireUnlocked: true, visitorEdit: true,
-      captureForRecovery: false, ...options });
+      captureForRecovery: false, coverGuard: session.curtain, ...options });
     try {
       if (format !== undefined) {
         boardRichText.withPermit(boardId, objectId, () => {
@@ -453,6 +453,14 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     }
   }
 
+  /** Une étape masquée le reste : comme pour un membre, le geste entier passe sous le même rideau et se juge à la fin. */
+  function behindCurtain(session, write) {
+    const curtain = coverGuard(session.id, null);
+    const written = write({ ...session, curtain });
+    curtain?.check();
+    return written;
+  }
+
   function apply(session, { id, operations }, { appearance = false } = {}) {
     const { id: boardId } = session;
     const plan = ordered(boardId, operations).map(operation => {
@@ -478,17 +486,17 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const shared = new Set([...groups].filter(([group, count]) => count > 1 && !groupTaken.get(boardId, group)).map(([group]) => group));
     const removed = plan.filter(({ kind }) => kind === 'delete').map(({ objectId }) => objectId);
     let unused = false;
-    const written = plan.map(({ kind, object, format, createdRevision, patch, frameParentId, expected, next }, index) => {
+    const written = behindCurtain(session, guarded => plan.map(({ kind, object, format, createdRevision, patch, frameParentId, expected, next }, index) => {
       const revision = session.revision + index + 1;
       const operationId = visitorEditOperationId(id, index);
-      if (kind === 'create') return create(session, revision, operationId, object, { shared, format: format ?? undefined });
-      if (kind === 'update') return update(session, revision, operationId, object, createdRevision, patch, frameParentId);
-      if (kind === 'text') return write(session, revision, operationId, object, createdRevision, expected, next);
+      if (kind === 'create') return create(guarded, revision, operationId, object, { shared, format: format ?? undefined });
+      if (kind === 'update') return update(guarded, revision, operationId, object, createdRevision, patch, frameParentId);
+      if (kind === 'text') return write(guarded, revision, operationId, object, createdRevision, expected, next);
       // Les suppressions viennent en dernier : un connecteur détaché par le même geste ne retient plus son objet.
       if (!unused) requireUnused(boardId, removed);
       unused = true;
-      return remove(session, revision, operationId, object, createdRevision);
-    });
+      return remove(guarded, revision, operationId, object, createdRevision);
+    }));
     requireRecoverable(boardId, written);
     return written;
   }
@@ -504,6 +512,8 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const object = JSON.parse(saved.payload);
     const format = boardRichText.readDeleted(boardId, deletionRevision, cutoff) ?? null;
     if (stateOf(object, format) !== before?.noteState) throw historyConflict();
+    const { frameParentId: parent, ...alone } = object;
+    requireCovered(boardId, object, parent && areaHolds(boardId, parent, object) ? object : alone, cutoff);
     return create(session, revision, id, object, { recovery: true, format: format ?? undefined });
   }
 
@@ -554,13 +564,13 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
     const order = steps.map(step => movesOnly(step) ? moves.shift() : step);
     const removed = steps.filter(removes(kind)).map(({ objectId }) => objectId);
     let unused = false;
-    const written = keepReadable(boardId, () => order.map((step, index) => {
+    const written = keepReadable(boardId, () => behindCurtain(session, guarded => order.map((step, index) => {
       if (!unused && removes(kind)(step)) {
         requireUnused(boardId, removed);
         unused = true;
       }
-      return { step, written: revertOne(session, session.revision + index + 1, visitorEditOperationId(id, index), kind, step) };
-    }), entries => entries.map(({ written }) => written));
+      return { step, written: revertOne(guarded, session.revision + index + 1, visitorEditOperationId(id, index), kind, step) };
+    })), entries => entries.map(({ written }) => written));
     requireRecoverable(boardId, written.map(entry => entry.written));
     return written;
   }

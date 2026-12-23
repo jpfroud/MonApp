@@ -120,9 +120,9 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
 
     await owner.locator('#share-board').click();
     const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
-    const links = share.getByRole('region', { name: 'Lien visiteur sans compte', exact: true });
+    const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
     await expect(links).toBeVisible();
-    await links.getByRole('button', { name: 'Créer un lien visiteur', exact: true }).click();
+    await links.getByRole('combobox').selectOption({ label: 'Peut voir' });
     const link = links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
     await expect(link).toBeVisible();
     await expect(link).not.toBeEditable();
@@ -130,8 +130,8 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     if (browserName === 'chromium') {
       await ownerContext.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
       await owner.bringToFront();
-      await links.getByRole('button', { name: 'Copier le lien visiteur', exact: true }).click();
-      await expect(links.getByRole('status')).toHaveText('Lien visiteur copié.');
+      await share.getByRole('button', { name: 'Copier le lien visiteur', exact: true }).click();
+      await expect(share.getByRole('button', { name: 'Lien visiteur copié', exact: true })).toBeVisible();
       const copiedAddress = await owner.evaluate(() => navigator.clipboard.readText());
       expect(copiedAddress === address).toBe(true);
       address = copiedAddress;
@@ -281,7 +281,7 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     const documentTab = await guestContext.newPage();
     await documentTab.goto('/visiteur');
     const documentAtRevocation = await readVisitorDocument(documentTab);
-    await links.getByRole('button', { name: 'Retirer le lien visiteur', exact: true }).click();
+    await links.getByRole('combobox').selectOption({ label: 'Aucun accès' });
     await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();
     await guest.bringToFront();
     await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible({ timeout: 13_000 });
@@ -364,8 +364,8 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
     await expect.poll(() => ownerView).toEqual(view);
     await owner.locator('#share-board').click();
     const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
-    const links = share.getByRole('region', { name: 'Lien visiteur sans compte', exact: true });
-    await links.getByRole('button', { name: 'Créer un lien visiteur', exact: true }).click();
+    const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+    await links.getByRole('combobox').selectOption({ label: 'Peut voir' });
     const url = await links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true }).inputValue();
     await share.getByRole('button', { name: 'Fermer', exact: true }).click();
     await expect(share).toHaveCount(0);
@@ -516,31 +516,32 @@ test('a guest retries a full workshop link after a visitor frees a place', async
     const boardId = await createBoardByApi(owner, name);
     const boardPage = `/?board=${boardId}`;
     const linkPath = `/api/boards/${boardId}/visitor-link`;
-    const links = owner.getByRole('region', { name: 'Lien visiteur sans compte', exact: true });
-    const capacity = links.getByRole('combobox', { name: 'Capacité du lien', exact: true });
-    const issue = links.getByRole('button', { name: 'Créer un lien visiteur', exact: true });
+    const links = owner.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+    const access = links.getByRole('combobox');
+    const sharing = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+    const capacity = sharing.getByRole('combobox', { name: 'Capacité du lien', exact: true });
     const opening = target => target.getByRole('button', { name: 'Ouvrir en lecture seule', exact: true });
     const board = target => target.getByRole('heading', { name, exact: true });
     async function share() {
       await owner.bringToFront();
       await owner.locator('#share-board').click();
       await expect(links).toBeVisible();
+      await sharing.getByText('Réglages avancés', { exact: true }).click();
     }
 
     await owner.goto(boardPage);
     await share();
     await expect(capacity).toHaveValue('50');
     await capacity.selectOption('120');
-    await issue.click();
+    await access.selectOption({ label: 'Peut voir' });
     const link = links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
     await expect(link).toBeVisible();
     const address = await link.inputValue();
-    const capacityStatus = links.getByText('Capacité du lien : 120 invités', { exact: true });
-    await expect(capacityStatus).toBeVisible();
+    await expect(capacity).toHaveValue('120');
 
     await owner.reload();
     await share();
-    await expect(capacityStatus).toBeVisible();
+    await expect(capacity).toHaveValue('120');
     await admitted.goto(address);
     await admitted.bringToFront();
     const grant = admitted.waitForResponse(response => new URL(response.url()).pathname === redeemPath && response.ok());
@@ -576,7 +577,7 @@ test('a guest retries a full workshop link after a visitor frees a place', async
     expect(await (await waiting.request.get('/api/auth/me')).json()).toEqual({ user: null });
 
     await owner.bringToFront();
-    await links.getByRole('button', { name: 'Retirer le lien visiteur', exact: true }).click();
+    await links.getByRole('combobox').selectOption({ label: 'Aucun accès' });
     await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();
     await expect(waiting.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible({ timeout: 13_000 });
 
@@ -586,11 +587,11 @@ test('a guest retries a full workshop link after a visitor frees a place', async
       && response.request().method() === 'GET' && response.ok());
     await share();
     expect(await (await legacyRead).json()).not.toHaveProperty('largeWorkshopAvailable');
-    await expect(issue).toBeEnabled();
+    await expect(access).toBeEnabled();
     await expect(capacity).toHaveCount(0);
     const legacyIssue = owner.waitForResponse(response => new URL(response.url()).pathname === linkPath
       && response.request().method() === 'POST');
-    await issue.click();
+    await access.selectOption({ label: 'Peut voir' });
     const response = await legacyIssue;
     expect(response.status()).toBe(201);
     expect(response.request().postDataJSON()).not.toHaveProperty('maxSessions');
@@ -639,12 +640,13 @@ test.describe('protected visitor link', () => {
       await expect(owner.locator('#connection-status')).toContainText('En direct');
       await owner.locator('#share-board').click();
       const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
-      const links = share.getByRole('region', { name: 'Lien visiteur sans compte', exact: true });
-      await links.getByRole('checkbox', { name: 'Protéger par une phrase secrète', exact: true }).check();
-      const ownerSecret = links.getByLabel('Phrase secrète', { exact: true });
+      const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+      await share.getByText('Réglages avancés', { exact: true }).click();
+      await share.getByRole('checkbox', { name: 'Protéger par une phrase secrète', exact: true }).check();
+      const ownerSecret = share.getByLabel('Phrase secrète', { exact: true });
       await expect(ownerSecret).toHaveAttribute('type', 'password');
       await enterSecret(ownerSecret, phrase);
-      await links.getByRole('button', { name: 'Créer un lien visiteur', exact: true }).click();
+      await links.getByRole('combobox').selectOption({ label: 'Peut voir' });
       const link = links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
       await expect(link).toBeVisible();
       const destination = new URL(await link.inputValue());
@@ -693,7 +695,7 @@ test.describe('protected visitor link', () => {
       await expect(canvas).toBeVisible();
       await expect(guest.getByRole('button', { name: 'Formes et connecteurs', exact: true })).toHaveCount(0);
 
-      await links.getByRole('button', { name: 'Retirer le lien visiteur', exact: true }).click();
+      await links.getByRole('combobox').selectOption({ label: 'Aucun accès' });
       await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();
       await guest.bringToFront();
       await expect(guest.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible({ timeout: 13_000 });

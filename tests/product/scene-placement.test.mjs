@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { serializeTableText } from '../../server/table-text.mjs';
+import { growText } from '../../src/text-resize.ts';
 import { copiedContent, fullContent, picture } from './portable-content.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -215,9 +219,45 @@ test('un geste annulé qui laisse une valeur par défaut ne retient pas le conte
   assert.equal((await own.change({ kind: 'update', objectId: text.id, patch: { w: 200 } })).type, 'op');
   assert.equal((await undo({ layer: 0, textColor: '#202020' })).status, 201);
   assert.deepEqual(await texts(f), []);
+  // Ce que quelqu’un a écrit n’est pas un réglage d’apparence : le nommer ne le fait pas passer pour une valeur par défaut.
+  const { text: _none, ...empty } = note();
+  const mute = await placed(f, [empty]);
+  assert.equal((await mute.change({ kind: 'update', objectId: empty.id, patch: { text: 'À garder' } })).type, 'op');
+  denied(await mute.undo(mute.id, randomUUID(), [{ objectId: empty.id, fields: { text: 'À garder' } }]), 409, 'scene_placement_changed');
+  assert.deepEqual(await texts(f), ['À garder']);
+  // Le serveur connaît l’état d’une carte qui n’en portait pas : « à faire », et rien d’autre.
+  const card = { id: randomUUID(), type: 'card', x: 0, y: 500, w: 240, h: 120, text: 'Livrer' };
+  const task = await placed(f, [card]);
+  const progress = cardStatus => task.change({ kind: 'update', objectId: card.id, patch: { cardStatus } });
+  assert.equal((await progress('done')).type, 'op');
+  denied(await task.undo(task.id, randomUUID(), [{ objectId: card.id, fields: { cardStatus: 'done' } }]), 409, 'scene_placement_changed');
+  assert.equal((await progress('todo')).type, 'op');
+  assert.equal((await task.undo()).status, 201);
   for (const restored of [{}, [null], [{ objectId: first.id }], [{ objectId: first.id, fields: [] }], [{ objectId: first.id, fields: {}, more: 1 }],
     Array.from({ length: 201 }, () => ({ objectId: first.id, fields: {} })), [{ objectId: first.id, fields: { text: 'x'.repeat(300_000) } }]]) {
     denied(await own.undo(own.id, randomUUID(), restored), 400, 'invalid_request');
+  }
+});
+
+test('un texte pivoté se retire après avoir changé de hauteur tout seul, pas après un déplacement', async t => {
+  const f = await launch(t);
+  for (const rotation of [30, 90, -143]) {
+    const text = { id: randomUUID(), type: 'text', x: 40, y: 300, w: 200, h: 40, text: 'Titre', rotation, rotationActive: true };
+    const own = await placed(f, [text]);
+    const write = async patch => assert.equal((await own.change({ kind: 'update', objectId: text.id, patch })).type, 'op');
+    // Mis en gras puis remis comme avant : la page mesure deux fois le texte et garde son bord supérieur en place.
+    const bold = { ...text, ...growText(text, 73.5) };
+    await write(growText(text, 73.5));
+    await write(growText(bold, 34.25));
+    const settled = { ...bold, ...growText(bold, 34.25) };
+    assert.notEqual(Math.round(settled.x * 100), text.x * 100);
+    for (const field of ['x', 'y']) {
+      await write({ [field]: settled[field] + 2 });
+      denied(await own.undo(), 409, 'scene_placement_changed');
+      await write({ [field]: settled[field] });
+    }
+    assert.equal((await own.undo()).status, 201, `${rotation}°`);
+    assert.deepEqual(await texts(f), []);
   }
 });
 
@@ -233,7 +273,9 @@ test('l’annulation garde ce que d’autres ont confié, noté, coloré ou rend
     assert.notEqual(answer.type, 'error', JSON.stringify(answer));
   };
   const text = (fields = {}) => ({ id: randomUUID(), type: 'text', x: 0, y: 400, w: 200, h: 40, text: 'Titre', ...fields });
-  for (const [object, attach, code] of [
+  const table = { id: randomUUID(), type: 'table', x: 0, y: 600, w: 360, h: 160, text: serializeTableText([['Tâche', 'Fin'], ['Cadrer', '2026-12-04']]) };
+  const columns = ['text', 'date'].map(kind => ({ id: randomUUID(), kind }));
+  for (const [object, attach, code, scene] of [
     [{ id: randomUUID(), type: 'card', x: 0, y: 0, w: 240, h: 120, text: 'Livrer', cardStatus: 'todo' },
       card => write({ kind: 'update', objectId: card.id, patch: { cardAssigneeId: f.owner.id } }), 'scene_placement_referenced'],
     [{ id: randomUUID(), type: 'frame', x: 900, y: 0, w: 300, h: 200, text: 'Étape' }, async frame => {
@@ -248,13 +290,39 @@ test('l’annulation garde ce que d’autres ont confié, noté, coloré ou rend
       await write({ kind: 'delete', objectId: object.id });
       await write({ kind: 'create', object });
     }, 'scene_placement_changed'],
+    [table, async ({ id }, { draftScope, revision }) => {
+      const view = { version: 1, name: 'Par date', basis: 'fields', settings: { query: '', filterColumn: null, filterMode: 'all', rules: [],
+        order: columns.map(column => column.id), hidden: [], sortColumn: columns[1].id, sortDirection: 'asc', groupColumn: null } };
+      const { status, data } = await f.ask(f.owner, `/api/boards/${f.board}/table-shared-view/${id}?generation=${revision}`, 'PUT', { draftScope, expectedTag: null, view });
+      assert.equal(status, 200, JSON.stringify(data));
+    }, 'scene_placement_referenced', { tableFields: [{ objectId: table.id, fields: columns }] }],
   ]) {
-    const own = await placed(f, [object]);
+    const own = await placed(f, [object], scene);
     await live.next(message => message.type === 'op' && message.op.object?.id === object.id);
     await attach(object, own);
     denied(await own.undo(), 409, code);
     assert.ok((await f.ask(f.owner, `/api/boards/${f.board}`)).data.objects.some(({ id }) => id === object.id), object.type);
   }
+});
+
+test('l’annulation garde les zones d’un classement de quiz en cours', async t => {
+  const f = await launch(t);
+  const zones = ['Question 1', 'Question 2', 'Résultats'].map((text, index) => ({ id: randomUUID(), type: 'frame', x: index * 500, y: 0, w: 400, h: 300, text }));
+  const own = [];
+  for (const zone of zones) own.push(await placed(f, [zone]));
+  const { live, draftScope } = own[0];
+  live.send({ type: 'shared-presentation-start', draftScope });
+  const { presentation } = await live.next(message => message.type === 'shared-presentation' && message.presentation);
+  const query = new URLSearchParams({ presentation: presentation.id, frame: presentation.frameId, step: String(presentation.step) });
+  const quiz = async body => {
+    const { status, data } = await f.ask(f.owner, `/api/boards/${f.board}/presentation-quiz?${query}`, 'POST', body);
+    assert.equal(status, 200, JSON.stringify(data));
+  };
+  const id = randomUUID();
+  await quiz({ action: 'create', id, frames: [zones[0].id, zones[1].id], finalFrame: zones[2].id });
+  for (const scene of own) denied(await scene.undo(), 409, 'scene_placement_referenced');
+  await quiz({ action: 'abandon', id });
+  for (const scene of own) assert.equal((await scene.undo()).status, 201);
 });
 
 test('un fond de texte arrive avec son texte et repart avec lui', async t => {
@@ -273,7 +341,7 @@ test('un fond de texte arrive avec son texte et repart avec lui', async t => {
   const plain = randomUUID();
   assert.equal((await placing(f, f.board, { action: 'place', id: plain, draftScope: snapshot.draftScope, scene: { objects: [text] } })).status, 201);
   assert.deepEqual(await shown(), []);
-  for (const textBackgrounds of ['#ffe08a', [{ objectId: text.id }], [{ objectId: text.id, color: 'jaune' }], [{ objectId: randomUUID(), color: '#ffe08a' }],
+  for (const textBackgrounds of ['#ffe08a', [{ objectId: text.id }], [{ objectId: text.id, color: 'jaune' }], [{ objectId: text.id, color: ['#ffe08a'] }], [{ objectId: randomUUID(), color: '#ffe08a' }],
     [{ objectId: text.id, color: '#ffe08a' }, { objectId: text.id, color: '#ffe08a' }]]) {
     denied(await placing(f, f.board, { action: 'place', id: randomUUID(), draftScope: snapshot.draftScope, scene: { objects: [{ ...text }], textBackgrounds } }), 400, 'invalid_request');
   }
@@ -288,6 +356,97 @@ test('un tableau bien rempli refuse un contenu lourd, pas un contenu léger, et 
   assert.equal((await f.ask(f.owner, `/api/boards/${f.board}`)).data.objects.length, 7);
   assert.equal((await placing(f, f.board, { action: 'place', id: randomUUID(), draftScope, scene: { objects: [note('Léger')] } })).status, 201);
   assert.equal((await f.open(f.board)).snapshot.objects.length, 8);
+});
+
+/** 200 textes courts dont les liens, rangés à côté d’eux, pèsent près de 6 Mo. */
+function linkedTexts() {
+  const objects = Array.from({ length: 200 }, (_, index) => ({ id: randomUUID(), type: 'text', x: index * 20, y: 0, w: 200, h: 40, text: 'abcdefghijklmn' }));
+  return { objects, textFormats: objects.map(({ id, text }) => ({ objectId: id, format: { version: 1, label: { basis: text,
+    runs: Array.from(text, (_, start) => ({ start, end: start + 1, link: `https://exemple.test/${start}/${'a'.repeat(1990)}` })) } } })) };
+}
+
+test('les liens et les mises en forme comptent dans la place d’un tableau, qui s’ouvre toujours', async t => {
+  const f = await launch(t);
+  const { objects, ...first } = linkedTexts();
+  const { draftScope } = await placed(f, objects, first);
+  denied(await placing(f, f.board, { action: 'place', id: randomUUID(), draftScope, scene: linkedTexts() }), 413, 'scene_placement_board_full');
+  const { snapshot } = await f.open(f.board);
+  assert.deepEqual([snapshot.objects.length, snapshot.textFormats.length], [200, 200]);
+});
+
+test('des contenus légers posés l’un après l’autre n’empêchent jamais le tableau de s’ouvrir', async t => {
+  const f = await launch(t);
+  const { snapshot: { draftScope } } = await f.open(f.board);
+  let kept = 0;
+  let last;
+  do {
+    const photo = { id: randomUUID(), type: 'image', x: 0, y: 0, w: 100, h: 100, url: picture(500_000) };
+    last = await placing(f, f.board, { action: 'place', id: randomUUID(), draftScope, scene: { objects: [photo] } });
+    if (last.status === 201) kept += 1;
+  } while (last.status === 201 && kept < 20);
+  // Un contenu lourd s’arrête à 6 Mo ; un contenu léger va un peu plus loin, sous la limite d’ouverture.
+  denied(last, 413, 'scene_placement_board_full');
+  assert.equal(kept, 14);
+  assert.equal((await f.open(f.board)).snapshot.objects.length, kept);
+});
+
+/** Une demande dont le corps se fait attendre. `continue` dit que le serveur a lu l’en-tête, et vérifié ce qu’il vérifie avant le corps. */
+async function upload(f, actor, path, method, body) {
+  const bytes = Buffer.from(JSON.stringify(body));
+  const sent = httpRequest(f.url + path, { method, agent: false, headers: { Cookie: actor.cookie, 'X-MonApp-Account': actor.id,
+    'Content-Type': 'application/json', 'Content-Length': bytes.length, Expect: '100-continue' } });
+  const answer = once(sent, 'response').then(async ([response]) => ({ status: response.statusCode, data: JSON.parse(Buffer.concat(await response.toArray()).toString()) }));
+  sent.flushHeaders();
+  await once(sent, 'continue');
+  sent.write(bytes.subarray(0, 20));
+  return { answer, finish: () => { sent.end(bytes.subarray(20)); return answer; }, abandon: () => { answer.catch(() => {}); sent.destroy(); } };
+}
+
+test('le droit d’écrire se vérifie avant de lire l’envoi, puis de nouveau pour l’appliquer', async t => {
+  const f = await launch(t);
+  const [editor, viewer, stranger] = await Promise.all(['Robin', 'Noa', 'Sam'].map(name => account(f.url, name)));
+  await f.share(f.board, editor, 'editor');
+  await f.share(f.board, viewer, 'viewer');
+  const start = async actor => {
+    const { draftScope } = (await f.open(f.board, editor)).snapshot;
+    return upload(f, actor, `/api/boards/${f.board}/scene-placements`, 'POST', { action: 'place', id: randomUUID(), draftScope, scene: { objects: [note('Trop tard')] } });
+  };
+  // La réponse arrive alors que presque tout l’envoi manque.
+  denied(await (await start(viewer)).answer, 403, 'forbidden');
+  denied(await (await start(stranger)).answer, 404, 'board_not_found');
+  // Le droit, puis la session, sont retirés pendant l’envoi.
+  const demoted = await start(editor);
+  await f.share(f.board, editor, 'viewer');
+  denied(await demoted.finish(), 403, 'forbidden');
+  await f.share(f.board, editor, 'editor');
+  const leaving = await start(editor);
+  assert.equal((await f.ask(editor, '/api/auth/logout', 'POST')).status, 200);
+  denied(await leaving.finish(), 401, 'unauthorized');
+  assert.deepEqual(await texts(f), []);
+});
+
+test('un compte envoie quatre contenus à la fois, et un envoi coupé rend sa place', async t => {
+  const f = await launch(t);
+  const other = await account(f.url, 'Robin');
+  await f.share(f.board, other, 'editor');
+  const scopes = new Map();
+  for (const actor of [f.owner, other]) scopes.set(actor, (await f.open(f.board, actor)).snapshot.draftScope);
+  const command = (text, actor = f.owner) => ({ action: 'place', id: randomUUID(), draftScope: scopes.get(actor), scene: { objects: [note(text)] } });
+  const placements = `/api/boards/${f.board}/scene-placements`;
+  const item = () => `/api/content-library/${randomUUID()}`;
+  const kept = { name: 'Gardé', boardId: f.board, scene: { objects: [note()] } };
+  const open = [await upload(f, f.owner, placements, 'POST', command('Coupé')), await upload(f, f.owner, placements, 'POST', command('Posé')),
+    await upload(f, f.owner, item(), 'PUT', kept), await upload(f, f.owner, item(), 'PUT', kept)];
+  // La bibliothèque et la pose partagent la même limite ; un autre compte ne la voit pas.
+  denied(await placing(f, f.board, command('De trop')), 429, 'rate_limited');
+  denied(await f.ask(f.owner, item(), 'PUT', kept), 429, 'rate_limited');
+  assert.equal((await placing(f, f.board, command('Ailleurs', other), other)).status, 201);
+  open.shift().abandon();
+  let next;
+  do next = await placing(f, f.board, command('Suivant')); while (next.status === 429);
+  assert.equal(next.status, 201, JSON.stringify(next.data));
+  assert.deepEqual((await Promise.all(open.map(one => one.finish()))).map(({ status }) => status), [201, 201, 201]);
+  assert.deepEqual(await texts(f), ['Ailleurs', 'Posé', 'Suivant']);
 });
 
 test('un numéro déjà refusé par le tableau ne désigne aucune pose', async t => {
@@ -336,6 +495,40 @@ test('l’annulation garde un contenu verrouillé, ou auquel quelqu’un a ajout
     denied(await own.undo(), status, code);
     assert.ok((await texts(f)).includes(object.text));
   }
+});
+
+test('un retrait ne sonde pas un vote secret : sans bulletin il a vraiment lieu, avec un bulletin il est refusé', async t => {
+  const f = await launch(t);
+  const own = await placed(f, [note('Option'), note('Appât', { x: 300 })]);
+  const voting = (action, more) => f.ask(f.owner, `/api/boards/${f.board}/voting`, 'POST', { action, id: vote, ...more });
+  const vote = randomUUID();
+  assert.ok((await voting('start', { name: 'Priorités', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null })).status < 300);
+  // Ce numéro, autrefois prévisible, faisait échouer l’écriture juste après le contrôle du vote : la réponse trahissait le bulletin sans rien retirer.
+  const undoId = randomUUID();
+  const expected = createHash('sha256').update(JSON.stringify(['scene-placement', undoId, 1])).digest('hex');
+  assert.equal((await own.change({ id: expected, kind: 'create', object: note('Réservé') })).type, 'op');
+  assert.equal((await own.undo(own.id, undoId)).status, 201);
+  assert.deepEqual(await texts(f), ['Réservé']);
+
+  const next = await placed(f, [note('Choix'), note('Voisin', { x: 300 })]);
+  const { objects } = (await f.ask(f.owner, `/api/boards/${f.board}`)).data;
+  const choice = objects.find(({ text }) => text === 'Choix').id;
+  assert.ok((await voting('vote', { expectedVersion: 0, votes: [choice] })).status < 300);
+  denied(await next.undo(), 409, 'scene_placement_referenced');
+  assert.deepEqual(await texts(f), ['Choix', 'Réservé', 'Voisin'], 'un refus ne laisse rien à moitié retiré');
+});
+
+test('un retrait refusé en boucle s’arrête : il compte le poids du contenu qu’il relit', async t => {
+  const f = await launch(t);
+  const photos = Array.from({ length: 7 }, (_, index) => ({ id: randomUUID(), type: 'image', x: index * 200, y: 0, w: 160, h: 120, url: picture(700_000) }));
+  const own = await placed(f, photos);
+  assert.equal((await f.ask(f.owner, `/api/boards/${f.board}/comments`, 'POST', { text: 'À garder', objectId: photos[0].id })).status, 201);
+  const answers = [];
+  while (answers.length < 30 && answers.at(-1)?.status !== 429) answers.push(await own.undo());
+  // 64 Mio par minute, pour une pose et des retraits de 4,7 Mio.
+  assert.ok(answers.length > 8 && answers.length < 16, `${answers.length} demandes`);
+  denied(answers.at(-1), 429, 'rate_limited');
+  assert.ok(answers.slice(0, -1).every(({ data }) => data.code === 'scene_placement_referenced'));
 });
 
 test('une étiquette arrive avec sa couleur, sans changer celles que le tableau emploie déjà', async t => {

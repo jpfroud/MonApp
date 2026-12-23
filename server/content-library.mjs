@@ -53,6 +53,8 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
     rename: db.prepare(`UPDATE boards SET name = ?, updated_at = ? WHERE id = ? AND owner_id = ? AND archived = ${libraryState}`),
     clear: db.prepare('DELETE FROM board_objects WHERE board_id = ?'),
     remove: db.prepare(`DELETE FROM boards WHERE id = ? AND owner_id = ? AND archived = ${libraryState}`),
+    recorded: db.prepare(`SELECT 1 FROM organization_audit WHERE organization_id = ? AND type = 'board.content_saved'
+      AND actor_id = ? AND board_id = ? AND created_at > ? LIMIT 1`),
   };
   const prefix = userId => `content:${userId}`;
   const key = (userId, id) => `${prefix(userId)}:${identifier(id)}`;
@@ -80,6 +82,15 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
     if (kept.reduce((total, row) => total + about(row).bytes, bytes) > contentLibraryLimits.bytes) {
       throw new RequestError(409, 'library_full', `Votre bibliothèque atteint ${megabytes(contentLibraryLimits.bytes)} Mo. Retirez un contenu pour enregistrer celui-ci.`);
     }
+  }
+
+  /**
+   * Le journal de l’organisation d’origine dit qui a copié depuis quel tableau, sans le nom ni le contenu. Il ne garde que ses
+   * derniers événements et un simple lecteur peut enregistrer à volonté : une ligne par jour, par personne et par tableau.
+   */
+  function recordCopy(organizationId, boardId, userId, time) {
+    const since = new Date(Date.parse(time) - 24 * 60 * 60 * 1000).toISOString();
+    if (organizationId && !statement.recorded.get(organizationId, userId, boardId, since)) recordBoardEvent(boardId, 'board.content_saved', userId);
   }
 
   /** Un contenu venu d’une organisation garde l’exigence d’identité de celle-ci. */
@@ -162,8 +173,7 @@ export function createContentLibrary(db, { transaction, requireCurrentSession, r
         statement.insert.run(target, name, userId, time, time);
         statement.write.run(target, 'about', JSON.stringify({ objects: scene.objects.length, bytes, digest, boardId: source, ...(organizationId && { organizationId }) }));
         statement.write.run(target, 'scene', payload);
-        // Dans le journal de l’organisation d’origine : qui a copié depuis quel tableau, sans le nom ni le contenu.
-        recordBoardEvent(source, 'board.content_saved', userId);
+        recordCopy(organizationId, source, userId, time);
         return { item: summary(userId, statement.find.get({ userId, id: target })), created: true };
       });
     },

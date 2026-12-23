@@ -29,6 +29,8 @@ import { visitorConnectorObject } from '../visitor-connector';
 import { shapeOptions } from '../shape-options';
 import { defaultStickyDimensions } from '../sticky-appearance';
 import ObjectBar, { BarGroup } from '../object-bar/ObjectBar';
+import { coveredView, withoutCovered } from '../outline/covers';
+import OutlineCovers from '../outline/OutlineCovers';
 import { holdsBoardFocus } from '../typing/typed-keys';
 import { Mark } from '../ui';
 import { useCompactBoard } from '../use-compact-board';
@@ -154,7 +156,10 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const drawing = shownTool === 'pen' || shownTool === 'highlight' || shownTool === 'eraser';
   const brush: BrushTool = shownTool === 'highlight' ? 'highlight' : 'pen';
 
-  const objects = useMemo(() => contributes ? visitorView(editing.objects, editing.editable) : editing.objects, [contributes, editing.editable, editing.objects]);
+  const scene = useMemo(() => contributes ? visitorView(editing.objects, editing.editable) : editing.objects, [contributes, editing.editable, editing.objects]);
+  const covered = useMemo(() => coveredView(scene, snapshot.outlineCovers), [scene, snapshot.outlineCovers]);
+  /** Ce qui se voit et se choisit : une étape masquée garde sous son rideau ce qu’elle porte. */
+  const objects = useMemo(() => withoutCovered(scene, covered.hidden), [scene, covered]);
   const selection = useMemo(() => {
     const chosen = new Set(selectedIds);
     return voting.joined ? [] : objects.filter(object => chosen.has(object.id));
@@ -166,7 +171,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     : selection.find(object => !isConnectionLine(object) && object.type !== 'pen') ?? selection[0];
   const canPlace = selected !== undefined && writable && (selected.type === 'sticky' ? !selected.groupId : ['text', 'rect', 'ellipse'].includes(selected.type));
   const placed = canPlace && placing === selected && !context ? placing : undefined;
-  const gestures = useVisitorGestures({ editing, objects, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
+  const gestures = useVisitorGestures({ editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
     show: bounds => command('center', { bounds }) });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
@@ -437,7 +442,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           setTouch(event.pointerType === 'touch');
           if (holdsBoardFocus(event.target) && chosenPanel) setPanel(null);
         }}>
-        <Canvas objects={objects} background={background} tagColors={tagColorsOf(tags)} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
+        <Canvas objects={objects} layoutObjects={covered.hidden.size ? scene : undefined} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} background={background} tagColors={tagColorsOf(tags)} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
           richTextLists={contributes} richTextShapeLabels={contributes} beginRichText={editing.beginRichText} submitRichText={editing.submitRichText}
           onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts} onExitCanvasOnly={focused ? leaveFocusMode : undefined}
           appendSticky={canEdit && tools?.sticky && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}
@@ -486,7 +491,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       {objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><StickyNote size={28} aria-hidden="true"/></span>
         <h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>{compact ? 'Touchez le post-it, en bas, pour écrire votre première idée.'
           : 'Double-cliquez où vous voulez pour ajouter un post-it.'}</p>}</div>}
-      <VisitorTools module={module} editing={editing} enabled={canEdit} tool={shownTool} connector={connector} panel={panel} compact={compact} objects={editing.objects}
+      <VisitorTools module={module} editing={editing} enabled={canEdit} tool={shownTool} connector={connector} panel={panel} compact={compact} objects={objects}
         surface={surface} placement={placement} bar={toolbar} host={panelHost} connectionPoints={{ enabled: connectionPoints, change: setConnectionPoints }}
         chooseTool={chooseTool} toggle={togglePanel} show={setPanel} close={() => { setTool('select'); closePanel(true); }} dismiss={() => { setPanel(null); focusCanvas(); }}
         arm={choice => { setConnector(choice); setTool('connector'); }} last={lastChoices} remember={rememberChoice} stickySize={gestures.stickySize} report={say}
@@ -533,7 +538,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     {opened && isReadable(opened) && <VisitorReader key={opened.id} object={opened} trigger={reader.trigger} close={() => setReader(undefined)}/>}
     {gestures.areaRemoval && <AreaRemovalDialog {...gestures.areaRemoval} onClose={() => { gestures.cancelRemoval(); focusCanvas(); }}
       onRemove={content => { gestures.remove(selection, content); focusCanvas(); }}/>}
-    {linkFrom && canEdit && <VisitorLinkDialog from={linkFrom} objects={editing.objects.filter(object => editing.editable.has(object.id) && canBeLinked(object))}
+    {linkFrom && canEdit && <VisitorLinkDialog from={linkFrom} objects={objects.filter(object => editing.editable.has(object.id) && canBeLinked(object))}
       connect={to => { gestures.create([{ ...visitorConnectorObject(crypto.randomUUID(), linkFrom, { x: 0, y: 0 }, to), ...connector.style }]); }}
       close={() => { setLinkFrom(undefined); focusCanvas(); }}/>}
     {dialog === 'shortcuts' && <VisitorShortcuts tools={tools} close={() => setDialog(undefined)}/>}

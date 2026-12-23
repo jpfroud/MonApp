@@ -176,7 +176,7 @@ function BoardApiGrantPanel({ boardId, accountId, request, scope }: Props) {
 
   return <div className="board-read-grants">
     <p className="dialog-subtitle">{notes ? 'Autorisez un script à ajouter des notes à ce tableau pendant une heure.'
-      : 'Autorisez un script à lire les objets de ce tableau pendant une durée limitée.'}</p>
+      : 'Autorisez un script à lire les objets de ce tableau pendant une durée limitée, y compris ceux des étapes masquées du plan.'}</p>
     <p className="field-hint"><code>{notes ? 'POST' : 'GET'} {itemEndpoint}</code><br/>
       Envoyez le jeton dans l’en-tête <code>Authorization: Bearer …</code>.{notes && <> Indiquez une clé unique dans <code>Idempotency-Key</code>.</>}</p>
     <form className="stack-form" onSubmit={create}>

@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { accepted, create, sticky, visitorBoardPath, visitorWorkshop } from '../support/visitor-guests.mjs';
+
+const outlineFormats = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1', 'X-MonApp-Outline-Objects': '1' };
+const frame = (x, y, extra = {}) => ({ id: randomUUID(), type: 'frame', x, y, w: 600, h: 400, text: 'Synthèse', ...extra });
+
+/** Épingle une étape au plan, puis la masque ou la montre : seule la personne qui anime le peut. */
+function covers({ server, owner, boardId }) {
+  const outline = `/api/boards/${boardId}/presentation-outline`;
+  const send = (path, body) => accepted(server.call(path, { ...owner, headers: outlineFormats, method: 'PATCH', body }));
+  const steps = async () => (await accepted(server.call(outline, { ...owner, headers: outlineFormats }))).outline;
+  return {
+    async pin(object) {
+      const [{ version }, { revision, draftScope }] = await Promise.all([steps(), server.scene(owner, boardId)]);
+      await send(outline, { action: 'add', kind: object.type, objectId: object.id, observedRevision: revision, expectedVersion: version, draftScope });
+    },
+    async turn(action, object) {
+      const { generation } = (await steps()).steps.find(({ id }) => id === object.id);
+      const { draftScope } = await server.scene(owner, boardId);
+      return send(`${outline}/covers`, { action, objectId: object.id, generation, draftScope });
+    },
+  };
+}
+
+/** Une zone masquée, sa note, une légende posée dessus sans y être rangée, et une note à l’écart. */
+async function hiddenZone(t) {
+  const zone = frame(1000, 0);
+  const secret = sticky(1040, 80, { text: 'Montant réservé', frameParentId: zone.id });
+  const caption = { id: randomUUID(), type: 'text', x: 1300, y: 300, w: 200, h: 40, text: 'Légende réservée' };
+  const open = sticky(0, 0, { text: 'Contexte' });
+  const workshop = await visitorWorkshop(t, [zone, secret, caption, open]);
+  const cover = covers(workshop);
+  await cover.pin(zone);
+  await cover.turn('hide', zone);
+  return { ...workshop, cover, zone, secret, caption, open };
+}
+
+const refused = async response => {
+  const { status, data } = await response;
+  assert.deepEqual([status, data.code], [409, 'presentation_outline_step_hidden']);
+};
+
+test('a reading page never receives what a hidden step covers, not even as a live change', { timeout: 15_000 }, async t => {
+  const zone = frame(1000, 0);
+  const secret = sticky(1040, 80, { text: 'Montant réservé', frameParentId: zone.id });
+  const open = sticky(0, 0, { text: 'Contexte' });
+  const { server, owner, boardId, link } = await visitorWorkshop(t, [zone, secret, open]);
+  await accepted(server.call(`/api/boards/${boardId}/visitor-link/${link.id}`, { ...owner, method: 'DELETE' }));
+  const cover = covers({ server, owner, boardId });
+  await cover.pin(zone);
+  const reading = await server.link(owner, boardId, 'read');
+  const reader = await server.guest(reading, { contributes: false });
+  const live = server.socket('/api/visitors/live', reader.cookie, { type: 'join', linkId: reading.id });
+  t.after(() => live.terminate());
+  const frames = [];
+  live.on('message', raw => frames.push(raw.toString()));
+  const next = async (type, from = 0) => {
+    const signal = AbortSignal.timeout(4000);
+    for (;;) {
+      const found = frames.slice(from).map(raw => JSON.parse(raw)).find(message => message.type === type);
+      if (found) return found;
+      await once(live, 'message', { signal });
+    }
+  };
+  const { projectionChannel } = await next('ready');
+  const attest = async () => {
+    const snapshot = await accepted(server.call(visitorBoardPath, { cookie: reader.cookie,
+      headers: { 'X-MonApp-Visit': reading.id, 'X-MonApp-Visit-Projection-Channel': projectionChannel } }));
+    live.send(JSON.stringify({ type: 'projection-base', basis: snapshot.projectionBasis }));
+    return snapshot;
+  };
+  const member = await server.member(owner, boardId);
+
+  // Étape montrée : le changement arrive seul, sans relire le tableau.
+  await attest();
+  await member.write(secret.id, { text: 'Montant public' });
+  const delta = await next('projection-delta');
+  assert.deepEqual(delta.objects.map(({ text }) => text), ['Montant public']);
+  live.send(JSON.stringify({ type: 'projection-applied', ack: delta.ack }));
+
+  const beforeCover = frames.length;
+  await cover.turn('hide', zone);
+  await next('projection-refresh', beforeCover);
+  const hidden = await attest();
+  assert.equal(JSON.stringify(hidden).includes('Montant'), false);
+
+  const covered = frames.length;
+  await member.write(secret.id, { text: 'Montant réservé' });
+  await member.write(open.id, { text: 'Contexte précisé' });
+  await next('projection-refresh', covered);
+  const after = await attest();
+  assert.deepEqual(after.objects.map(({ type, text }) => [type, text]), [['frame', 'Étape masquée'], ['sticky', 'Contexte précisé']]);
+  for (const raw of frames.slice(beforeCover)) assert.equal(/Montant|réservé/u.test(raw), false, raw.slice(0, 200));
+});
+
+test('a guest leaves what a hidden step covers in place, and takes the step elsewhere with its content', { timeout: 15_000 }, async t => {
+  const { guest, zone, secret, caption, open, scene, current, update } = await hiddenZone(t);
+  const before = (await scene()).objects;
+  await refused(guest.edit([await update(secret, { x: 0, y: 400 }, { frameParentId: null })]));
+  await refused(guest.edit([{ kind: 'delete', objectId: secret.id, createdRevision: await guest.generation(secret.id) },
+    { kind: 'delete', objectId: zone.id, createdRevision: await guest.generation(zone.id) }]));
+  // Le refus porte sur le geste entier : la note libre qui l’accompagne ne bouge pas non plus.
+  await refused(guest.edit([await update(open, { x: 60 }), await update(caption, { x: 0, y: 300 })]));
+  // Partie sans sa légende, l’étape la découvrirait.
+  await refused(guest.edit([await update(zone, { x: 2000 }), await update(secret, { x: 2040 })]));
+  assert.deepEqual((await scene()).objects, before);
+
+  await accepted(guest.edit([await update(zone, { x: 2000 }), await update(secret, { x: 2040 }), await update(caption, { x: 2300 })]));
+  assert.deepEqual([(await current(zone.id)).x, (await current(secret.id)).x, (await current(caption.id)).x], [2000, 2040, 2300]);
+});
+
+test('undoing never lifts a curtain: neither a move made before it, nor a deletion under it', { timeout: 15_000 }, async t => {
+  const zone = frame(1000, 0);
+  const moved = sticky(0, 0, { text: 'Déplacée avant' });
+  const { server, owner, boardId, guest, scene, current, update } = await visitorWorkshop(t, [zone, moved]);
+  const cover = covers({ server, owner, boardId });
+  await cover.pin(zone);
+  const entered = randomUUID();
+  await accepted(guest.edit([await update(moved, { x: 1040, y: 80 }, { frameParentId: zone.id })], entered));
+  await cover.turn('hide', zone);
+  const before = (await scene()).objects;
+  await refused(guest.history('undo', entered));
+  assert.deepEqual((await scene()).objects, before);
+
+  // Supprimée sous le rideau, la note y revient ; si la zone est partie entre-temps, elle ne revient pas à découvert.
+  const removal = async () => {
+    const id = randomUUID();
+    await accepted(guest.edit([{ kind: 'delete', objectId: moved.id, createdRevision: await guest.generation(moved.id) }], id));
+    return id;
+  };
+  await accepted(guest.history('undo', await removal()));
+  assert.equal((await current(moved.id)).frameParentId, zone.id);
+  const removed = await removal();
+  await (await server.member(owner, boardId)).write(zone.id, { x: 3000 });
+  await refused(guest.history('undo', removed));
+  assert.equal(await current(moved.id), undefined);
+  await cover.turn('reveal', zone);
+  await accepted(guest.history('undo', removed));
+  assert.equal((await current(moved.id)).text, 'Déplacée avant');
+});
+
+test('a guest cannot undo the creation of an object that became a hidden step', { timeout: 15_000 }, async t => {
+  const { guest, scene, ...workshop } = await visitorWorkshop(t);
+  const cover = covers(workshop);
+  const added = sticky(0, 0, { text: 'Devenue une étape' });
+  const id = randomUUID();
+  await accepted(guest.edit([create(added)], id));
+  await cover.pin(added);
+  await cover.turn('hide', added);
+  await refused(guest.history('undo', id));
+  assert.deepEqual((await scene()).objects.map(object => object.id), [added.id]);
+  await cover.turn('reveal', added);
+  await accepted(guest.history('undo', id));
+  assert.deepEqual((await scene()).objects, []);
+});

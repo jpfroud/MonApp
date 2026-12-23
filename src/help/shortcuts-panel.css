@@ -18,3 +18,5 @@
 @media (pointer: coarse) {
   .shortcuts-panel h3 button { min-height: 46px; }
 }
+.shortcuts-panel__help { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 12px 18px; border-top: 1px solid #e6ecf1; color: var(--accent-strong); font-size: 13px; font-weight: 650; text-decoration: none; }
+.shortcuts-panel__help:hover { text-decoration: underline; }
