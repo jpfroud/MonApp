@@ -1,4 +1,4 @@
-import { encodeCanvas } from './encode-canvas';
+import { encodeCanvas } from './encode-canvas.ts';
 import type { BoardObject, Point } from './model';
 
 const supportedTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
