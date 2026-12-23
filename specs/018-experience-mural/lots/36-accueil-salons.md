@@ -21,7 +21,28 @@
 **Décisions prises en autonomie.**
 - Restaurer rend le salon, pas les personnes invitées une par une. Écarté : tout rendre. Une invitation vieille de 90 jours n’est peut-être plus voulue.
 - Garder la fenêtre de création. Écarté : ouvrir aussitôt un tableau vide. Mural demande aussi où le ranger.
+- La copie d’un tableau d’un espace de travail reste dans cet espace ; un tableau personnel peut entrer dans un salon de n’importe lequel des siens. Écarté : copier vers un autre espace. Le contenu échapperait à sa classification et à son journal. Pour revenir : `duplicateBoard`, contrôle de `placement`.
+- Restaurer ne rend le salon que si la fenêtre l’a annoncé (`returnToSpaceId`). Une page plus ancienne, qui annonce un retour privé, l’obtient. Un simple lecteur du salon peut y restaurer son propre tableau.
+- Un tableau personnel qui entre dans un salon garde ses invités membres de l’espace. Les autres sortent ; invitations, demandes d’accès, lien visiteur, intégrations et jetons s’arrêtent. Écarté : tout retirer.
+- La fenêtre de déplacement compte les personnes qui gagnent ou perdent l’accès, sans les nommer, comme entre deux salons. Écarté : la liste des noms, qui montrerait les membres d’un salon avant d’y entrer.
+- L’écran de première arrivée ne s’ouvre qu’après une inscription, dans la page, sans bloquer « Nouveau tableau ». Écarté : une fenêtre obligatoire, ou un écran pour les comptes déjà ouverts.
+- L’espace choisi dans la colonne propose son premier salon où l’on peut créer, puisqu’un nouveau tableau d’espace a toujours un salon.
 
 **Vérifier.** Dupliquer, archiver, restaurer, déplacer : tableau personnel, d’un salon, sans salon, d’un salon quitté ou supprimé, classé, avec lien visiteur ; après chaque geste, qui voit le tableau, comparé à l’annonce. Tableaux déjà bloqués aujourd’hui : ils se déplacent. Refus testés côté serveur pour chaque rôle et chaque ancien membre. Compte neuf jusqu’au premier post-it, au clavier puis à 390 px. Recherche : accents, apostrophes, 2 000 tableaux. Relecture par `enterprise-reviewer`, puis `enterprise-security-reviewer` pour les points 1, 4 et 7.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat, 23 décembre 2026 : points 1, 2, 3 et 5 livrés ; 4, 6 et 7 à faire.**
+
+- Point 1 : dupliquer, restaurer et déplacer gardent ou demandent le salon, y compris pour un tableau personnel ou sans salon ; les tableaux déjà bloqués se déplacent. Liens internes redirigés dans la copie (`server/board-copy-links.mjs`). Glisser une tuile vers un salon de la colonne ouvre la même fenêtre, ce salon choisi.
+- Points 2 et 3 : création sans nom, première arrivée (`src/home/WelcomePanel.tsx`), premier salon et son espace en une seule fenêtre.
+- Point 5 : mots dans n’importe quel ordre, incomplets ; derniers ouverts d’abord dans les propositions et sur la page de résultats.
+- Point 6, en partie : salons triés selon l’alphabet français.
+- Aucun changement du schéma SQLite. Essais : `tests/product/board-keeps-room.test.mjs`, `tests/browser/home-rooms.spec.mjs`.
+- Relectures : aucun défaut bloquant. Les défauts importants sont corrigés, sauf les noms dans la fenêtre de déplacement, écartés ci-dessus.
+
+**Reste noté.** Le propriétaire d’un tableau, retiré de son salon, lit encore le nom de ce salon dans la fenêtre de déplacement (antérieur au lot). Si la liste des espaces est en panne, la fenêtre de copie dit qu’on ne peut pas créer dans le salon. Une copie faite depuis une version enregistrée naît encore sans salon ; elle peut maintenant se déplacer. Non essayés : entrée d’un tableau personnel avec preuve d’identité d’organisation, lien visiteur ouvert pendant l’entrée, recherche parmi 2 000 tableaux.
+
+**Reprise.**
+
+1. Point 4. Routes à ajouter dans `server/index.mjs` près de `spaceMatch`, méthodes dans `server/organizations.mjs`. Supprimer un salon : déplacer chaque tableau par `planBoardMove` et `moveBoardSpace`, détacher aussi les tableaux archivés, retirer membres et accès de groupe avant la ligne du salon (clés étrangères sans cascade). Quitter un salon : refuser si l’accès vient d’un groupe. Quitter un espace : refuser au seul propriétaire et à un compte géré par l’annuaire ; transmettre les tableaux comme `transferOwnership`. Le journal accepte de nouveaux types d’événement sans changer le schéma (`eventTypes`, `src/admin/audit-labels.ts`).
+2. Point 6 : favori dans le menu du titre, page, espace et tri conservés au rechargement, trois derniers salons ouverts en tête, avatar d’une tuile.
+3. Point 7 : ouvrir un tableau archivé en lecture pour son propriétaire.

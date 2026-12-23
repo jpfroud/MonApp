@@ -233,7 +233,8 @@ export function createOrganizationAudit(db, { transaction, requireOrganizationSs
       if (!db.isTransaction) throw new Error('Audit mutation requires a transaction');
       if (!eventTypes.has(type) || !roles.has(previousRole) || !roles.has(role)) throw new Error('Unknown audit event or role');
       if (eventsWithClassification.has(type) !== (classification !== null)) throw new Error('Invalid classification audit details');
-      if ((type === 'board.moved') !== (previousSpaceId !== null) || (previousSpaceId !== null && (!spaceId || !boardId))) {
+      // Un tableau rangé pour la première fois dans un salon n’a pas de salon précédent.
+      if (type === 'board.moved' ? !spaceId || !boardId : previousSpaceId !== null) {
         throw new Error('Invalid board move audit details');
       }
       const id = randomUUID();

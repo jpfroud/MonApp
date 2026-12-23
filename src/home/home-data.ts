@@ -8,6 +8,8 @@ export type Room = RoomRecord & { canCreate: boolean; organizationName: string }
 export type RoomFilter = 'all' | 'create' | 'read';
 
 export const roomRoleLabels: Record<RoomRole, string> = { viewer: 'Lecteur', commenter: 'Commentateur', editor: 'Éditeur' };
+export const untitledBoard = 'Tableau sans titre';
+export const proposedSpaceName = (userName: string) => `Espace de ${userName}`.slice(0, 120);
 /** Première lettre d’un nom d’espace, entière même quand c’est un émoji. */
 export const spaceInitial = (name: string) => [...name.trim()][0]?.toLocaleUpperCase('fr');
 
@@ -41,15 +43,24 @@ export function foldText(value: string) {
   return value.normalize('NFD').replace(/\p{Mark}/gu, '').toLocaleLowerCase('fr');
 }
 
+/** Chaque mot cherché, même incomplet, doit se trouver dans le texte ; leur ordre et la ponctuation ne comptent pas. */
+export function matchesWords(value: string, query: string) {
+  const text = foldText(value);
+  return foldText(query).split(/[^\p{L}\p{N}]+/u).every(word => text.includes(word))
+    && (/[\p{L}\p{N}]/u.test(query) || text.includes(query.trim()));
+}
+
 export function matchesBoard(board: Pick<BoardSummary, 'name' | 'description'>, query: string) {
-  const text = foldText(query.trim());
-  return !text || foldText(`${board.name} ${board.description ?? ''}`).includes(text);
+  return matchesWords(`${board.name} ${board.description ?? ''}`, query);
+}
+
+/** Les tableaux ouverts récemment d’abord ; les autres gardent leur ordre. */
+export function openedFirst(boards: readonly BoardSummary[], openings: Openings) {
+  return [...boards].sort((a, b) => (openings[b.id] ?? 0) - (openings[a.id] ?? 0));
 }
 
 export function filterRooms(rooms: readonly Room[], filter: RoomFilter, query = '') {
-  const text = foldText(query.trim());
-  return rooms.filter(room => (filter === 'all' || room.canCreate === (filter === 'create'))
-    && (!text || foldText(room.name).includes(text)));
+  return rooms.filter(room => (filter === 'all' || room.canCreate === (filter === 'create')) && matchesWords(room.name, query));
 }
 
 export type Openings = Readonly<Record<string, number>>;

@@ -1681,7 +1681,7 @@ export function createMonAppServer({
         if (changed) {
           live.refreshMembers(boardId, { sceneUnchanged: true });
           if (notifications.length) live.publishNotifications(notifications, boardId);
-          live.broadcast(boardId, { type: 'board-space-changed', spaceId: board.spaceId });
+          live.broadcast(boardId, { type: 'board-space-changed', spaceId: board.spaceId, organizationId: board.organizationId });
           visitorLive?.invalidate();
         }
         return json(response, 200, { board, changed });
@@ -2323,11 +2323,12 @@ export function createMonAppServer({
       }
       case 'duplicate':
         if (method === 'POST' && !itemId) {
-          const { name } = await readJson(request, true);
+          const { name, spaceId } = await readJson(request, true);
           auth.requireSession(request);
           const copyName = name === undefined ? undefined : requiredText(name, 'Le nom du tableau', 120);
+          const placement = { spaceId: spaceId == null ? null : identifier(spaceId), origin: request.headers.origin };
           return json(response, 201, {
-            board: store.duplicateBoard(boardId, user.id, copyName, organizationMemberPrincipal(request, user, hash)),
+            board: store.duplicateBoard(boardId, user.id, copyName, organizationMemberPrincipal(request, user, hash), placement),
           });
         }
         break;
@@ -2606,8 +2607,10 @@ export function createMonAppServer({
         if (method === 'POST' && !itemId) {
           const body = await readJson(request, true, 1024);
           auth.requireSession(request);
-          if (Object.keys(body).length) throw invalid('La restauration ne demande aucune option.');
-          return json(response, 200, { board: store.restoreArchivedBoard(boardId, user.id, organizationMemberPrincipal(request, user, hash)) });
+          const { returnToSpaceId, ...unknown } = body;
+          if (Object.keys(unknown).length) throw invalid('La restauration n’accepte que le salon annoncé.');
+          return json(response, 200, { board: store.restoreArchivedBoard(boardId, user.id, organizationMemberPrincipal(request, user, hash),
+            returnToSpaceId === undefined ? undefined : identifier(returnToSpaceId)) });
         }
         break;
       case 'local-data-key': {

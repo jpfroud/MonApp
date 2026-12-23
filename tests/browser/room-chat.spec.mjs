@@ -108,9 +108,10 @@ test('board discussion is live, paginated and durable for readers without enteri
 
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
     await showBoardOptionsGroup(page, 'Gérer le tableau');
+    await page.getByRole('button', { name: 'Dupliquer', exact: true }).click();
     const [duplicateResponse] = await Promise.all([
       page.waitForResponse(response => isPost(response, `${board}/duplicate`)),
-      page.getByRole('button', { name: 'Dupliquer', exact: true }).click(),
+      page.getByRole('dialog', { name: 'Dupliquer le tableau', exact: true }).getByRole('button', { name: 'Dupliquer', exact: true }).click(),
     ]);
     expect(duplicateResponse.status()).toBe(201);
     const { board: copied } = await duplicateResponse.json();
