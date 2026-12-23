@@ -53,7 +53,7 @@ import { facilitatorLockBatchInput } from './facilitator-lock-batches.mjs';
 import { stickyLockBatchInput } from './sticky-lock-batch.mjs';
 import { stickyUnlockAllInput } from './sticky-unlock-all.mjs';
 import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from './frame-stages.mjs';
-import { createLive, publicOperation } from './live.mjs';
+import { createLive, presenceColor, publicOperation } from './live.mjs';
 import { commentMentions, notificationQuery } from './notifications.mjs';
 import { noteClusterBodyLimit, noteClusterInput } from './note-clusters.mjs';
 import { connectorStepInput } from './connector-step-receipts.mjs';
@@ -95,6 +95,7 @@ import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVers
   visitorLinkRedemption, visitorNoteRemovalCapability, visitorPassphraseRequired, visitorPenCapability, visitorRoundNotesCapability,
   visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
+import { createVisitorPresence } from './visitor-presence.mjs';
 import { createVisitorCommentLive } from './visitor-comment-live.mjs';
 import { visitorCommentQuery } from './visitor-comment-input.mjs';
 import { visitorCommentInput } from './visitor-comments.mjs';
@@ -418,8 +419,10 @@ export function createMonAppServer({
   const oidc = createOidc(oidcConfig, auth, store);
   const visitorComments = createVisitorCommentLive();
   const withinBudget = createSceneBudget();
+  const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: presenceColor, suspended: store.privateWorkshop.isActive,
+    paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId) }) : undefined;
   const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
-    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments);
+    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence);
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
   groupCallRuntime?.onAvailable?.(live.groupRelayAvailable);
   const scim = createScimHandler(scimConfig, {
@@ -452,6 +455,7 @@ export function createMonAppServer({
     projectionDelta: store.visitorLinks.projectionDelta,
     visitorComments,
     canWatchComments: store.visitorLinks.canWatchComments,
+    presence: visitorPresence,
   }) : null;
   const startDiscovery = () => runOrganizationDiscoverySchedule(store.discoverySchedule, {
     pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
@@ -3073,6 +3077,7 @@ export function createMonAppServer({
       groupSignals?.close();
       visitorComments.close();
       visitorLive?.close();
+      visitorPresence?.close();
       live.close();
       const discoveryShutdown = scheduledDiscovery?.close();
       const versionCaptureShutdown = versionCapture?.close();

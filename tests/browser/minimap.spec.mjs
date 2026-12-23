@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { plannedBoard } from './planned-board.mjs';
-import { armTool, grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const map = page => page.getByRole('group', { name: 'Mini-carte du tableau', exact: true });
 const toggle = page => page.getByRole('button', { name: 'Vue d’ensemble', exact: true });
 const note = (x, y, color) => ({ id: randomUUID(), type: 'sticky', text: 'Note', x, y, w: 160, h: 160, color });
-const yellow = '#fff1a8', pink = '#ffb3c1', green = '#9fe0b5', frame = '#2f66e8';
+const yellow = '#fff1a8', pink = '#ffb3c1', green = '#9fe0b5', diamond = '#fff1d5', frame = '#2f66e8';
 /** Rideau d’une étape, ou place d’une note privée des autres. */
 const curtain = '#dee6ec';
 
@@ -266,16 +266,39 @@ test('a linked copy takes the colour of its original, and a new diagram joins th
   await expect.poll(async () => (await spot(page, pink, 30)).count, { timeout: 16_000 }).toBeGreaterThan(20);
   expect((await spot(page, pink, 30)).x).toBeGreaterThan((await spot(page, yellow, 30)).x);
 
+  // Un losange de diagramme a une couleur à lui, proche du bord estompé d’un post-it jaune : elle se cherche presque exacte.
+  expect((await spot(page, diamond, 2)).count).toBe(0);
   const title = 'Insérer un diagramme Mermaid';
   const insertion = page.getByRole('dialog', { name: title, exact: true });
   await (await showBoardOptionsGroup(page, 'Insérer et importer')).getByRole('button', { name: title, exact: true }).click();
-  await insertion.getByRole('textbox', { name: 'Source Mermaid', exact: true }).fill('flowchart LR\nA[Demande] --> B[Livraison]');
+  await insertion.getByRole('textbox', { name: 'Source Mermaid', exact: true }).fill('flowchart LR\nA{Demande} --> B{Livraison}');
   await insertion.getByRole('button', { name: 'Prévisualiser', exact: true }).click();
   await insertion.getByRole('button', { name: 'Insérer le diagramme', exact: true }).click();
   await expect(insertion).toHaveCount(0);
   await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.length).toBe(5);
   await expect(map(page)).toBeVisible();
-  await expect.poll(async () => (await spot(page, pink, 30)).count).toBeGreaterThan(8);
+  await expect.poll(async () => (await spot(page, diamond, 2)).count).toBeGreaterThan(8);
+  expect((await spot(page, pink, 30)).count).toBeGreaterThan(8);
+});
+
+test('on a phone the map opens from « Trouver une action », in Help, and closes the same way', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await registerByApi(page, 'Camille Téléphone');
+  await page.goto(`/?board=${await createBoardByApi(page, 'Tableau de poche')}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect(toggle(page)).toHaveCount(0);
+  const choose = async name => {
+    await page.getByRole('button', { name: /^Plus de commandes/u }).click();
+    await page.getByRole('menu', { name: 'Plus de commandes', exact: true }).getByRole('menuitem', { name: 'Aide', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Trouver une action', exact: true }).click();
+    const actions = page.getByRole('dialog', { name: 'Actions', exact: true });
+    await actions.getByRole('button', { name, exact: true }).click();
+    await expect(actions).toHaveCount(0);
+  };
+  await choose('Afficher la vue d’ensemble');
+  await expect(map(page)).toBeInViewport({ ratio: 1 });
+  await choose('Masquer la vue d’ensemble');
+  await expect(map(page)).toHaveCount(0);
 });
 
 for (const count of [24, 2000]) test(`${count} objects are all drawn, and the map still leads the view`, async ({ page }) => {

@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
+import type { VisitorPresenceMessage } from './visitor/presence-messages';
 import { projectionToken, visitorProjectionDelta, type VisitorProjectionDelta } from './visitor-projection';
+
+/** Présence sur la même liaison que le tableau, si le serveur la propose. */
+export interface VisitorPresenceChannel {
+  send(message: object): void;
+  /** Vrai tant que des envois précédents attendent. */
+  busy(): boolean;
+  observe(listener: (message: VisitorPresenceMessage) => void): () => void;
+}
 
 export interface VisitorLiveConnection {
   linkId: string;
@@ -8,6 +17,7 @@ export interface VisitorLiveConnection {
   revision: number;
   writable: boolean;
   participants: number;
+  presence?: VisitorPresenceChannel;
 }
 
 interface VisitorLiveNotice {
@@ -18,6 +28,7 @@ interface VisitorLiveNotice {
   participants: number;
   projection?: number;
   projectionChannel?: string;
+  presence?: number;
 }
 
 export interface VisitorProjectionRead { channel: string; scope: string; epoch: symbol }
@@ -35,6 +46,8 @@ interface VisitorLiveReads {
 }
 
 const catchupMs = 8000;
+const presenceTypes = new Set<unknown>(['visitor-self', 'visitor-people', 'visitor-cursors', 'visitor-followers', 'visitor-follow-view', 'visitor-follow-ended',
+  'visitor-follow-hold', 'visitor-focus-request'] satisfies VisitorPresenceMessage['type'][]);
 
 function noticeMessage(input: unknown): input is VisitorLiveNotice {
   if (!input || typeof input !== 'object') return false;
@@ -73,6 +86,7 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
       let expectedRevision = -1;
       let watchdog: number | undefined;
       let commentWatch: { id: string; observe: VisitorCommentObserver } | undefined;
+      let presenceListener: ((message: VisitorPresenceMessage) => void) | undefined;
       const current = () => active && socket === peer;
       function stopTimer() {
         window.clearTimeout(watchdog);
@@ -82,6 +96,14 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
       function send(message: object) {
         if (current() && peer.readyState === WebSocket.OPEN) peer.send(JSON.stringify(message));
       }
+      const presence: VisitorPresenceChannel = {
+        send,
+        busy: () => peer.bufferedAmount > 8192,
+        observe(listener) {
+          presenceListener = listener;
+          return () => { if (presenceListener === listener) presenceListener = undefined; };
+        },
+      };
       function renewBasis(notify = false) {
         projected = false;
         stopTimer();
@@ -154,6 +176,10 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
           peer.close();
           return;
         }
+        if (presenceTypes.has(message?.type)) {
+          presenceListener?.(message);
+          return;
+        }
         if (commentWatch && message?.watchId === commentWatch.id) {
           if (message.type === 'visitor-comments-ready') commentWatch.observe('ready');
           if (message.type === 'visitor-comments-changed') commentWatch.observe('changed');
@@ -186,7 +212,8 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
           readyEpoch.current = epoch;
           if (message.projection === 1 && projectionToken(message.projectionChannel)) channel = message.projectionChannel;
         }
-        const next = { linkId: pinnedLink, scope, epoch, revision: message.revision, writable: message.writable, participants: message.participants };
+        const next = { linkId: pinnedLink, scope, epoch, revision: message.revision, writable: message.writable, participants: message.participants,
+          presence: message.type === 'ready' ? message.presence === 1 ? presence : undefined : previous?.presence };
         const changed = first || previous?.revision !== next.revision || previous?.writable !== next.writable;
         previous = next;
         delay = 300;

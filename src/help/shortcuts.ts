@@ -1,6 +1,4 @@
-import { foldSearch } from '../board-panels/fold-search';
-import { holds, knownWords, searchWords, splitQuery } from './find-topics';
-import { keyName } from './key-names';
+import { found, searchable, searchWords } from './search-words';
 
 /** Ce que la personne peut faire en ce moment : la liste n’annonce que ce qui marche pour elle. */
 export type ShortcutRights = {
@@ -11,12 +9,17 @@ export type ShortcutRights = {
   board: boolean;
   /** Mode privé : seuls des post-it se posent. */
   notesOnly: boolean;
+  /** Hors ligne, un post-it à la suite attendrait l’enregistrement du précédent. */
+  live: boolean;
   copy: boolean;
   /** Mise en forme d’une partie du texte, listes et post-it à la suite. */
   rich: boolean;
-  /** Copie tirée à la souris, style, vidage et verrou demandent le tableau en direct, hors mode privé. */
+  /** Le style d’un objet et une zone vide se recopient en direct, même pendant une activité. */
+  replicate: boolean;
+  /** Pendant une activité, le style ne passe qu’entre formes et textes : celui des post-it et des traits attend sa fin. */
+  anyStyle: boolean;
+  /** Copie tirée à la souris, vidage et verrou attendent en plus la fin du mode privé et d’une présentation commune. */
   dragCopy: boolean;
-  style: boolean;
   clearNotes: boolean;
   lock: boolean;
   /** Outils que l’animation laisse aux participants. */
@@ -63,13 +66,14 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
       { label: 'Rechercher un objet', keys: '`Mod` + `F`', also: 'chercher trouver texte' },
       can.copy && can.board && { label: 'Exporter le tableau', keys: '`Mod` + `E`', also: 'télécharger pdf image' },
       can.chat && { label: 'Écrire à côté de son curseur, sans rien de sélectionné', keys: '`,`', also: 'discuter message bulle' },
-      { label: 'Ouvrir ou fermer cette liste', keys: '`?`', also: 'raccourcis aide' },
+      { label: 'Ouvrir ou fermer cette liste', keys: '`?`', also: 'raccourcis touches clavier aide' },
       { label: select ? 'Fermer, désélectionner' : 'Fermer', keys: '`Échap`', also: 'quitter annuler' },
     ]) },
     { id: 'vote', title: 'Voter', shortcuts: listed([
       can.voting && { label: 'Voter pour un objet', keys: 'Clic' },
       can.voting && { label: 'Retirer un vote', keys: '`Maj` + clic', also: 'enlever annuler' },
       can.voting && { label: 'Déplacer la vue pendant le vote', keys: 'Glisser', also: 'main bouger' },
+      can.voting && can.board && { label: 'Menu du tableau', keys: '`Mod` + `Entrée` ou `Maj` + `F10`', also: 'contextuel clic droit' },
     ]) },
     { id: 'tools', title: 'Outils', hint: can.edit ? 'Avec un seul post-it, texte, forme ou carte sélectionné, ce que vous tapez s’écrit dedans. Échap rend ces touches aux outils.' : undefined,
       shortcuts: listed(can.voting ? [] : [
@@ -99,7 +103,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
       add && can.rich && { label: 'Gras, italique, souligné', keys: '`Mod` + `B`, `I` ou `U`', also: 'mise en forme' },
       add && can.rich && { label: 'Commencer une liste', keys: '`-` ou `1.` puis `Espace`', also: 'puces numéros' },
       add && can.rich && { label: 'Changer le niveau d’une liste', keys: '`Tab` ou `Maj` + `Tab`', also: 'puces retrait' },
-      add && can.rich && can.notes && { label: 'Post-it suivant, hors d’une liste', keys: '`Tab`', also: 'note' },
+      add && can.rich && can.live && can.notes && { label: 'Post-it suivant, hors d’une liste', keys: '`Tab`', also: 'note' },
       add && can.mindMaps && { label: 'Carte mentale : sous-idée', keys: '`Tab`', also: 'branche enfant' },
       add && can.mindMaps && { label: 'Carte mentale : idée au même niveau', keys: '`Entrée`', also: 'branche' },
       can.edit && { label: 'Terminer', keys: '`Échap` ou `Mod` + `Entrée`', also: 'valider finir' },
@@ -119,8 +123,9 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
       can.copy ? { label: 'Copier, couper, coller', keys: '`Mod` + `C`, `X` ou `V`' } : { label: 'Coller', keys: '`Mod` + `V`' },
       { label: 'Dupliquer', keys: '`Mod` + `D`', also: 'copie double' },
       can.dragCopy && { label: 'Tirer une copie', keys: '`Alt` + glisser', also: 'dupliquer' },
-      can.style && { label: 'Copier le style', keys: '`Mod` + `Alt` + `C`', also: 'couleur mise en forme' },
-      can.style && { label: 'Appliquer le style', keys: '`Mod` + `Alt` + `V`', also: 'couleur mise en forme' },
+      add && can.replicate && { label: 'Dupliquer une zone sans son contenu', keys: '`Alt` + `Maj` + glisser le titre', also: 'tirer copie vide' },
+      can.replicate && { label: can.anyStyle ? 'Copier le style' : 'Copier le style d’une forme ou d’un texte', keys: '`Mod` + `Alt` + `C`', also: 'couleur mise en forme' },
+      can.replicate && { label: can.anyStyle ? 'Appliquer le style' : 'Appliquer le style à une forme ou à un texte', keys: '`Mod` + `Alt` + `V`', also: 'couleur mise en forme' },
       { label: 'Déplacer d’un point, ou de dix', keys: '`←` `↑` `→` `↓`, avec `Maj`', also: 'bouger flèches' },
       can.board && { label: 'Agrandir ou réduire', keys: '`Mod` + `Alt` + `Maj` + `+` ou `−`', also: 'taille redimensionner' },
       { label: 'Grouper', keys: '`Mod` + `G`' },
@@ -168,28 +173,11 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
   return sections.filter(({ shortcuts }) => shortcuts.length > 0);
 }
 
-/** Autres noms qu’on tape pour chercher une touche. */
-const spokenKeys: Record<string, string> = { '⌘': 'cmd commande', Option: 'alt', Maj: 'shift', Échap: 'esc', Entrée: 'enter', Suppr: 'del',
-  'Retour arrière': 'backspace', '←': 'gauche', '→': 'droite', '↑': 'haut', '↓': 'bas', '−': '-' };
-
-const keyWords = (keys: string, mac: boolean) => keys.split('`').filter((_, index) => index % 2).map(key => keyName(key, mac))
-  .flatMap(name => foldSearch(`${name} ${spokenKeys[name] ?? ''}`).split(' ')).filter(Boolean);
-
-/**
- * Un mot se cherche, comme dans l’aide, dans l’action, ses synonymes, sa rubrique et ses touches. Une lettre ou un signe seul,
- * ou à côté d’autres touches comme dans « ctrl d », désigne une touche ; dans « revenir à 100 », il ne compte pas.
- */
+/** Lignes où chaque mot cherché se trouve : dans l’action, ses synonymes, sa rubrique, ses touches ou son geste. */
 export function findShortcuts(sections: readonly ShortcutSection[], query: string, mac: boolean): readonly ShortcutSection[] {
   if (!query.trim()) return sections;
-  const read = sections.map(section => ({ section, entries: section.shortcuts.map(shortcut => {
-    const keys = keyWords(shortcut.keys, mac);
-    return { shortcut, keys, text: `${shortcut.label} ${shortcut.also ?? ''} ${section.title} ${keys.join(' ')}` };
-  }) }));
-  const entries = read.flatMap(({ entries }) => entries);
-  const known = new Set(entries.flatMap(({ keys }) => keys));
-  const long = (word: string) => word.length > 1;
-  const words = knownWords(searchWords(query).filter(long), entries.map(({ text }) => text));
-  const letters = words.every(word => known.has(word)) ? splitQuery(query).filter(word => !long(word)) : [];
-  const matches = ({ text, keys }: typeof entries[number]) => words.every(word => holds(text, word)) && letters.every(letter => keys.includes(letter));
-  return read.map(({ section, entries }) => ({ ...section, shortcuts: entries.filter(matches).map(({ shortcut }) => shortcut) })).filter(({ shortcuts }) => shortcuts.length > 0);
+  const read = sections.map(section => section.shortcuts.map(shortcut => searchable(`${shortcut.label} ${shortcut.also ?? ''} ${section.title} ${shortcut.keys}`, mac)));
+  const words = searchWords(query, read.flat());
+  return sections.map((section, at) => ({ ...section, shortcuts: section.shortcuts.filter((_, index) => words.every(word => found(read[at][index], word))) }))
+    .filter(({ shortcuts }) => shortcuts.length > 0);
 }
