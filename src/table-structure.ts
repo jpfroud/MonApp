@@ -1,6 +1,6 @@
 import { tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
 import type { BoardObject } from './model';
-import { cellKey, insertIndex, keepMergedContent, layoutTable, removeIndex, reorderTableStyle, type TableOrder, type TableSizes, type TableStyle } from './table-style.ts';
+import { cellKey, insertIndex, keepMergedContent, layoutTable, rangesMeet, removeIndex, reorderTableStyle, type TableOrder, type TableSizes, type TableStyle } from './table-style.ts';
 
 export type TableAxis = 'row' | 'column';
 
@@ -42,6 +42,25 @@ export const insertTableLine = (table: BoardObject, axis: TableAxis, index: numb
 export function removeTableLines(table: BoardObject, axis: TableAxis, index: number, count = 1) {
   return reorder(table, axis, count === 1 ? removeIndex(lengthOf(table, axis), index)
     : identity(lengthOf(table, axis)).filter(position => position < index || position >= index + count));
+}
+
+/**
+ * Répartit une plage de tableur à partir d’une cellule, en ajoutant les lignes et les colonnes qui manquent.
+ * Renvoie la raison du refus quand la plage ne tient pas.
+ */
+export function pasteTableRange(table: BoardObject, row: number, column: number, block: TableRows): TableContentChange | string {
+  const { rows, style } = content(table);
+  const height = Math.max(rows.length, row + block.length), width = Math.max(rows[0].length, column + block[0].length);
+  if (height > tableRowLimit || width > tableColumnLimit) return `La plage ne tient pas : un tableau compte au plus ${tableRowLimit} lignes et ${tableColumnLimit} colonnes.`;
+  if (style.merges.some(merge => rangesMeet(merge, { row, column, rows: block.length, columns: block[0].length }))) {
+    return 'La plage recouvre des cellules fusionnées. Défusionnez-les, puis collez de nouveau.';
+  }
+  const next = Array.from({ length: height }, (_, line) => Array.from({ length: width }, (_, rank) =>
+    block[line - row]?.[rank - column]?.replace(/\r\n?/gu, '\n') ?? rows[line]?.[rank] ?? ''));
+  if (height === rows.length && width === rows[0].length) return { rows: next };
+  const extend = (length: number, total: number) => Array.from({ length: total }, (_, index) => index < length ? index : null);
+  const order = { rows: extend(rows.length, height), columns: extend(rows[0].length, width) };
+  return { rows: next, order, style: reorderTableStyle(style, order) };
 }
 
 /** `to` est le trait où la ligne ou la colonne arrive, compté avant le départ. */

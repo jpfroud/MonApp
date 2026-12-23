@@ -1,4 +1,4 @@
-import { layoutGridArea } from './grid-area-layout.mjs';
+import { carriedOthers, keptBelow, layoutGridArea } from './grid-area-layout.mjs';
 
 /**
  * Ordre d’une grille après une écriture : les post-it présents gardent leur rang. Les nouveaux, donnés par `places` dans
@@ -20,13 +20,35 @@ export function settledGridOrder(noteIds, memberIds, places = new Map()) {
   return order;
 }
 
-/** Ordre, taille et positions d’une grille pour les post-it qu’elle tient vraiment. */
-export function settleGridArea(grid, notes, places) {
-  const byId = new Map(notes.map(note => [note.id, note]));
+/** Post-it rangés d’un côté, autres objets de la zone de l’autre. */
+export const gridMembers = members => ({ notes: members.filter(({ type }) => type === 'sticky'), others: members.filter(({ type }) => type !== 'sticky') });
+
+/** Ligne sous les post-it, telle que la grille est rangée. */
+export function gridBelow(grid, members) {
+  const byId = new Map(members.map(member => [member.id, member]));
+  return layoutGridArea(grid, grid.gridArea.noteIds.flatMap(id => byId.get(id) ?? [])).below;
+}
+
+/**
+ * Ordre, taille et positions d’une grille pour ce qu’elle tient vraiment. `before` est la ligne d’avant l’écriture : les autres objets
+ * en gardent la distance, sauf ceux que l’écriture vient de poser (`placed`).
+ */
+export function settleGridArea(grid, members, places, { before, placed = new Set() } = {}) {
+  const { notes, others } = gridMembers(members);
+  const byId = new Map(members.map(member => [member.id, member]));
   const noteIds = settledGridOrder(grid.gridArea.noteIds, notes.map(note => note.id), places);
-  const { w, h, placements } = layoutGridArea(grid, noteIds.map(id => byId.get(id)));
+  const ordered = noteIds.map(id => byId.get(id));
+  const { below } = layoutGridArea(grid, ordered);
+  const carried = others.map(object => {
+    const [next] = before === undefined || placed.has(object.id) ? [object] : carriedOthers([object], { x: 0, below: before }, { x: 0, below });
+    return keptBelow(next, below);
+  });
+  const { w, h, placements } = layoutGridArea(grid, ordered, carried);
   const settled = w === grid.w && h === grid.h && noteIds.length === grid.gridArea.noteIds.length
     && noteIds.every((id, index) => id === grid.gridArea.noteIds[index]);
+  // L’arrondi d’un déplacement ne compte pas : réécrire tous les post-it ferait refuser l’annulation de leur auteur.
+  const shifts = (from, to) => Math.abs(from - to) > 1e-6;
   return { patch: settled ? undefined : { w, h, gridArea: { version: 1, noteIds } },
-    moves: placements.filter(({ id, x, y }) => byId.get(id).x !== x || byId.get(id).y !== y) };
+    moves: [...placements, ...carried.map(({ id, x, y }) => ({ id, x, y }))]
+      .filter(({ id, x, y }) => shifts(byId.get(id).x, x) || shifts(byId.get(id).y, y)) };
 }

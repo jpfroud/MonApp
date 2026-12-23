@@ -1,3 +1,4 @@
+import { frameHierarchyLimits } from './frame-hierarchy.mjs';
 import { gridAreaLimit } from './grid-area-layout.mjs';
 import { coordinate, identifier, invalid, requireRecord } from './validation.mjs';
 
@@ -17,10 +18,14 @@ function size(value) {
   return result;
 }
 
-/** `noteIds` donne l’ordre d’une grille ; il vaut `null` pour une zone libre. */
+/**
+ * `noteIds` donne l’ordre d’une grille ; il vaut `null` pour une zone libre. `notes` place tout le contenu : une grille garde sous
+ * ses post-it les objets qu’elle ne range pas.
+ */
 function layoutState(raw) {
   const { x, y, w, h, parentId, noteIds, notes } = record(raw, ['x', 'y', 'w', 'h', 'parentId', 'noteIds', 'notes']);
-  if (!Array.isArray(notes) || notes.length > gridAreaLimit || noteIds !== null && !Array.isArray(noteIds)) {
+  if (!Array.isArray(notes) || notes.length >= frameHierarchyLimits.members
+    || noteIds !== null && (!Array.isArray(noteIds) || noteIds.length > gridAreaLimit)) {
     throw invalid('Contenu de zone invalide.');
   }
   const placements = notes.map(note => {
@@ -29,7 +34,7 @@ function layoutState(raw) {
   });
   const ids = new Set(placements.map(({ id }) => id));
   const order = noteIds?.map(identifier) ?? null;
-  if (ids.size !== notes.length || order && (new Set(order).size !== ids.size || order.length !== ids.size || order.some(id => !ids.has(id)))) {
+  if (ids.size !== notes.length || order && (new Set(order).size !== order.length || order.some(id => !ids.has(id)))) {
     throw invalid('Contenu de zone invalide.');
   }
   if (order && parentId !== null) throw invalid('Une zone en grille n’appartient à aucune autre zone.');

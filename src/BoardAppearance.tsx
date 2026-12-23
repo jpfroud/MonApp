@@ -2,6 +2,7 @@ import { useState, type CSSProperties } from 'react';
 import CanvasBoundsSettings from './CanvasBoundsSettings';
 import type { BoardCanvasBounds, BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import { boardBackgrounds, type BoardBackground } from './board-background';
+import type { BoardObject } from './model';
 import type { GridPreferences, GridStyle } from './grid-settings';
 import './board-appearance.css';
 
@@ -11,7 +12,7 @@ export default function BoardAppearance({ background, canSetBackground, grid, on
   grid: GridPreferences;
   onBackground: (background: BoardBackground) => Promise<void>;
   onGrid: (grid: GridPreferences) => void;
-  canvasBounds?: { state: BoardCanvasBoundsState; editable: boolean; save: (bounds: BoardCanvasBounds | null, expectedVersion: number) => Promise<void> };
+  canvasBounds?: { state: BoardCanvasBoundsState; editable: boolean; objects: () => readonly BoardObject[]; save: (bounds: BoardCanvasBounds | null, expectedVersion: number) => Promise<void> };
 }) {
   const [pending, setPending] = useState<BoardBackground | null>(null);
   const [failure, setFailure] = useState('');

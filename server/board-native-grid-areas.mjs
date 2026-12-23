@@ -1,4 +1,4 @@
-import { gridAreaLimit, layoutGridArea } from './grid-area-layout.mjs';
+import { fitsUnderGrid, gridAreaLimit, layoutGridArea, otherBox } from './grid-area-layout.mjs';
 import { coordinate, identifier, invalid, requireRecord } from './validation.mjs';
 
 // Déplacer une grille additionne des pas qui ne tombent pas juste : l’arrondi ne la dérange pas.
@@ -10,7 +10,8 @@ export function normalizeNativeGridAreas(input, objects) {
 
   const objectsById = new Map(objects.map(object => [object.id, object]));
   if (objectsById.size !== objects.length) throw invalid('Un objet de l’archive est répété.');
-  const notesByFrame = new Map();
+  const described = new Set();
+  const membersByFrame = Map.groupBy(objects.filter(object => object.frameParentId != null), object => object.frameParentId);
   const entries = input.map(value => {
     const entry = requireRecord(value);
     if (Object.keys(entry).length !== 2 || !Object.hasOwn(entry, 'objectId') || !Object.hasOwn(entry, 'noteIds')
@@ -19,7 +20,7 @@ export function normalizeNativeGridAreas(input, objects) {
     }
     const objectId = identifier(entry.objectId);
     const frame = objectsById.get(objectId);
-    if (notesByFrame.has(objectId) || frame?.type !== 'frame' || frame.frameParentId != null
+    if (described.has(objectId) || frame?.type !== 'frame' || frame.frameParentId != null
       || frame.groupId != null || (frame.rotation ?? 0) !== 0) {
       throw invalid('Une zone en grille doit désigner une seule zone autonome de l’archive.');
     }
@@ -34,21 +35,21 @@ export function normalizeNativeGridAreas(input, objects) {
       }
       return note;
     });
-    const layout = layoutGridArea(frame, notes);
+    // Tout ce qui n’est pas un post-it se tient dessous, à la place que l’archive lui donne.
+    const others = (membersByFrame.get(objectId) ?? []).filter(object => !members.has(object.id));
+    if (!others.every(fitsUnderGrid)) throw invalid('Un objet rattaché à une zone manque dans son ordre.');
+    const layout = layoutGridArea(frame, notes, others);
     if (layout.w !== frame.w || !near(layout.h, frame.h)
+      || others.some(object => otherBox(object).y < layout.below - 1e-6)
       || layout.placements.some((point, index) => !near(notes[index].x, point.x) || !near(notes[index].y, point.y))) {
       throw invalid('Les positions de l’archive ne correspondent pas à l’ordre de la zone en grille.');
     }
     coordinate(frame.x + frame.w);
     coordinate(frame.y + frame.h);
-    notesByFrame.set(objectId, members);
+    described.add(objectId);
     return { objectId, noteIds };
   });
 
-  for (const object of objects) {
-    const members = notesByFrame.get(object.frameParentId);
-    if (members && !members.has(object.id)) throw invalid('Un objet rattaché à une zone manque dans son ordre.');
-  }
   return entries.sort((first, second) => first.objectId < second.objectId ? -1 : 1);
 }
 
@@ -68,6 +69,12 @@ export function nativeGridAreasFromObjects(objects) {
       try { return normalizeNativeGridAreas([entry], [byId.get(entry.objectId), ...(members.get(entry.objectId) ?? [])]); } catch { return []; }
     });
   }
+}
+
+/** Tout ce que l’écriture d’une grille touche : elle, ses post-it et les objets posés dessous. */
+export function gridAreaIds(gridAreas, objects) {
+  const grids = new Set(gridAreas.map(({ objectId }) => objectId));
+  return objects.flatMap(({ id, frameParentId }) => grids.has(id) || grids.has(frameParentId) ? [id] : []);
 }
 
 export function attachNativeGridAreas(objects, gridAreas) {

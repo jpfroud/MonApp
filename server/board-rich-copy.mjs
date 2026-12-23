@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { orderGridCutObjects } from './board-grid-cut-order.mjs';
-import { attachNativeGridAreas, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
+import { attachNativeGridAreas, gridAreaIds, normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
 import { normalizeNativeRichTextFormats } from './board-native-rich-text.mjs';
 import { normalizeNativeTables } from './board-native-tables.mjs';
 import { atomicLifecycleOperations, boardObjectInput, identifier, invalid, requireRecord, signature } from './validation.mjs';
@@ -126,7 +126,7 @@ function checkedGridCopy(input, objects, kind) {
       throw invalid('Les zones et leurs objets doivent faire partie du même lot dans l’ordre prévu.');
     }
   }
-  return { gridAreas, gridIds: new Set(gridAreas.flatMap(({ objectId, noteIds }) => [objectId, ...noteIds])) };
+  return { gridAreas, gridIds: new Set(gridAreaIds(gridAreas, objects)) };
 }
 
 function expectedDeletions(input, operations) {
