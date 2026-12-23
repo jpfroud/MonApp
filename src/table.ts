@@ -1,10 +1,11 @@
-import { serializeTableText, tableCellLimit, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
+import { serializeTableText, tableCellLimit, type TableRows } from '../server/table-text.mjs';
+import { tableCapacity } from './table-capacity.ts';
 import { isCalendarDate, type FieldKind } from '../server/table-field-data.mjs';
 import type { BoardObject, Point } from './model';
 
 export { parseTableText, serializeTableText, tableCellLimit, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
 
-export const csvFileByteLimit = 32 * 1024;
+export const csvFileByteLimit = 256 * 1024;
 export const fieldKindLabels: Record<FieldKind, string> = { text: 'Texte', decimal: 'Décimal', date: 'Date' };
 
 export function requiresCsvFormulaEscape(value: string): boolean {
@@ -309,8 +310,8 @@ function readTableCsv(input: string) {
 
   if (!best) throw new Error('Les guillemets du CSV sont mal formés. Doublez les guillemets à l’intérieur d’une cellule entre guillemets.');
   const columns = best.rows.reduce((widest, row) => Math.max(widest, row.length), 0);
-  if (best.rows.length > tableRowLimit || columns > tableColumnLimit) {
-    throw new Error(`Une grille accepte au maximum ${tableRowLimit} lignes et ${tableColumnLimit} colonnes.`);
+  if (best.rows.length > tableCapacity.rows || columns > tableCapacity.columns) {
+    throw new Error(`Une grille accepte au maximum ${tableCapacity.rows} lignes et ${tableCapacity.columns} colonnes.`);
   }
   const rows = best.rows.map(row => [...row, ...Array<string>(columns - row.length).fill('')]);
   return { rows, text: serializeTableText(rows) };
@@ -321,7 +322,7 @@ export function parseTableCsv(input: string): TableRows {
 }
 
 export async function tableFromCsv(file: File, center: Point): Promise<BoardObject> {
-  if (file.size > csvFileByteLimit) throw new Error('Choisissez un fichier CSV de 32 Kio maximum.');
+  if (file.size > csvFileByteLimit) throw new Error('Choisissez un fichier CSV de 256 Kio maximum.');
   let bytes: ArrayBuffer;
   try {
     bytes = await file.arrayBuffer();
@@ -341,8 +342,8 @@ export async function tableFromCsv(file: File, center: Point): Promise<BoardObje
 }
 
 export function tableFromNotes(notes: readonly Pick<BoardObject, 'text' | 'tags'>[], center: Point): BoardObject {
-  if (!notes.length || notes.length >= tableRowLimit) {
-    throw new Error('Sélectionnez entre 1 et ' + (tableRowLimit - 1) + ' notes par grille.');
+  if (!notes.length || notes.length >= tableCapacity.rows) {
+    throw new Error('Sélectionnez entre 1 et ' + (tableCapacity.rows - 1) + ' notes par grille.');
   }
   const includeTags = notes.some(note => note.tags?.length);
   const rows = [includeTags ? ['Note', 'Étiquettes'] : ['Note']];

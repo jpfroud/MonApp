@@ -27,7 +27,7 @@ export type CellFormats = ReadonlyMap<string, CellFormat>;
 /** Aspect complet du texte d’une cellule, hérité du tableau puis de sa première ligne. */
 export interface CellLook { weight: number; bold: boolean; italic: boolean; underline: boolean; strikethrough: boolean; family?: 'serif' | 'mono'; size: number; color?: string; align: 'left' | 'center' | 'right' }
 
-const colorAddress = 10_000, textAddress = 20_000;
+const colorAddress = 10_000, textAddress = 20_000, endAddress = 30_000;
 const families = ['serif', 'mono'] as const, aligns = ['left', 'center', 'right'] as const;
 const flag = (value: boolean | undefined) => value === undefined ? 0 : value ? 1 : 2;
 const unflag = (value: number) => value === 1 ? true : value === 2 ? false : undefined;
@@ -35,7 +35,7 @@ const unflag = (value: number) => value === 1 ? true : value === 2 ? false : und
 /** Lit une entrée de mise en forme dans `into` ; faux si le point porte autre chose. */
 export function readFormatPoint({ x, y }: Point, into: Map<string, CellFormat>): boolean {
   const alpha = x % 256, address = Math.floor(x / 256);
-  if (address < colorAddress) return false;
+  if (address < colorAddress || address >= endAddress) return false;
   const text = address >= textAddress;
   const cell = address - (text ? textAddress : colorAddress);
   const row = Math.floor(cell / 100), column = cell % 100;
@@ -115,7 +115,7 @@ export function tableFontFormats(objects: Iterable<BoardObject>): Map<string, Bo
   for (const { type, points } of objects) {
     if (type !== 'table' || !points) continue;
     for (const { x, y } of points) {
-      const family = x >= textAddress * 256 && Number.isInteger(y) && y > 0 ? families[(y >> 4 & 3) - 1] : undefined;
+      const family = x >= textAddress * 256 && x < endAddress * 256 && Number.isInteger(y) && y > 0 ? families[(y >> 4 & 3) - 1] : undefined;
       if (family) found.set(`table:${family}`, { version: 1, label: { basis: '', defaults: { family } } });
     }
     if (found.size === families.length) break;

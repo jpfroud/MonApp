@@ -1,5 +1,5 @@
 import { isCalendarDate, tableFieldKinds } from './table-field-data.mjs';
-import { tableCellLimit, tableColumnLimit } from './table-text.mjs';
+import { ordinaryTable, tableCellLimit } from './table-text.mjs';
 
 export const tableViewNameLimit = 60;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
@@ -12,7 +12,7 @@ export function tableViewName(input) {
 
 function validReference(value) {
   return typeof value === 'string' ? uuid.test(value)
-    : typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < tableColumnLimit;
+    : typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < ordinaryTable.columns;
 }
 
 export function validTableViewPresentation(presentation) {
@@ -47,11 +47,11 @@ export function validSavedTableView(value) {
       ![settings.filterColumn, settings.sortColumn, settings.groupColumn].every(column => column === null || validReference(column)) ||
       (settings.sortDirection !== 'asc' && settings.sortDirection !== 'desc') ||
       (settings.filterMode !== 'all' && settings.filterMode !== 'any') || !validTableViewPresentation(settings.presentation)) return false;
-  if (!Array.isArray(settings.order) || settings.order.length < 1 || settings.order.length > tableColumnLimit ||
+  if (!Array.isArray(settings.order) || settings.order.length < 1 || settings.order.length > ordinaryTable.columns ||
       new Set(settings.order).size !== settings.order.length || !settings.order.every(validReference) ||
       !Array.isArray(settings.hidden) || settings.hidden.length >= settings.order.length ||
       new Set(settings.hidden).size !== settings.hidden.length || !settings.hidden.every(column => settings.order.includes(column))) return false;
-  return Array.isArray(settings.rules) && settings.rules.length <= tableColumnLimit && settings.rules.every(rule =>
+  return Array.isArray(settings.rules) && settings.rules.length <= ordinaryTable.columns && settings.rules.every(rule =>
     !!rule && validReference(rule.column) && tableFieldKinds.includes(rule.kind) && filterOperators.has(rule.operator) &&
     typeof rule.value === 'string' && rule.value.length <= tableCellLimit);
 }

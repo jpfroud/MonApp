@@ -11,7 +11,7 @@ import { mindMapBranchStyleFields } from './mind-map-branch-style.mjs';
 import { normalizeTableRowLayout, validateLegacyRowColumns } from './table-row-layout.mjs';
 import { normalizeTableFieldLayout, normalizeTableFieldState, validateTableFieldCells } from './table-field-data.mjs';
 import { isTableContentField } from './table-content-patch.mjs';
-import { tableCellLimit } from './table-text.mjs';
+import { isLargeTableText, ordinaryTable, tableCellLimit, tableTextLimit, validateTableEditText } from './table-text.mjs';
 import { isChosenTextSize } from './text-size.mjs';
 import { isShapeRotationTarget, isValidTurn } from './shape-rotation.mjs';
 import { isTextBackgroundColor } from './text-background.mjs';
@@ -289,7 +289,7 @@ export function operationInput(input, allowStickyBatch = false) {
         throw invalid('La position attendue doit accompagner un déplacement ou un rattachement.');
       }
       return { id, kind, objectId: identifier(objectId), patch: fields,
-        ...(comparesText ? { expectedText: expectedText === null ? null : boundedString(expectedText, 8192) } : {}),
+        ...(comparesText ? { expectedText: expectedText === null ? null : objectText(expectedText) } : {}),
         ...(comparesImageAlt ? { expectedImageAlt: imageAlt(expectedImageAlt) } : {}),
         ...(currentTags ? { expectedTags: currentTags } : {}),
         ...(Object.hasOwn(input, 'boardTags') && { boardTags: boardTagsChangeInput(input.boardTags, fields) }),
@@ -614,6 +614,7 @@ export function boardObjectInput(input) {
   }
   if (fields.frameParentId !== null && fields.frameParentId === id) throw invalid('Un objet ne peut pas être sa propre zone parente.');
   const validated = validateObjectFields(fields);
+  validateLargeText(type, validated.text);
   if (Object.hasOwn(validated, 'mindMapBranchStyle') && (type !== 'rect' || validated.mindMapParentId === undefined)) {
     throw invalid('Le style de liaison doit viser un nœud de carte mentale.');
   }
@@ -1076,6 +1077,7 @@ const objectTypes = new Set([
 const shapes = new Set(['rectangle', 'rounded-rectangle', 'ellipse', 'triangle', 'diamond', 'hexagon', 'star',
   'parallelogram', 'trapezoid', 'pentagon', 'chevron', 'octagon', 'block-arrow',
   'bpmn-start', 'bpmn-intermediate', 'bpmn-end', 'bpmn-timer', 'bpmn-task', 'bpmn-user-task', 'bpmn-exclusive', 'bpmn-parallel']);
+export const isShapeKind = value => shapes.has(value);
 const lineTypes = new Set(['line', 'arrow', 'connector']);
 const lineRoutes = new Set(['straight', 'elbow', 'curve']);
 const lineAnchors = new Set(['center', 'outline']);
@@ -1095,6 +1097,18 @@ function dimension(value) {
 function boundedString(value, maxLength) {
   if (typeof value !== 'string' || value.length > maxLength) throw invalid('Texte ou style invalide.');
   return value;
+}
+
+/** Seul un tableau bien formé dépasse la longueur d’un texte. */
+function objectText(value) {
+  if (!isLargeTableText(value)) return boundedString(value, ordinaryTable.text);
+  try { validateTableEditText(boundedString(value, tableTextLimit)); } catch (cause) { throw invalid(cause.message); }
+  return value;
+}
+
+/** Le texte d’un grand tableau n’appartient qu’à un tableau. */
+export function validateLargeText(type, text) {
+  if (type !== 'table' && isLargeTableText(text)) throw invalid('Texte ou style invalide.');
 }
 
 function imageAlt(value) {
@@ -1272,7 +1286,7 @@ export function mindMapBranchLabelInput(input) {
 
 const fieldValidators = new Map([
   ['x', coordinate], ['y', coordinate], ['w', dimension], ['h', dimension],
-  ['text', (value) => boundedString(value, 8192)],
+  ['text', objectText],
   ['tags', tagsInput],
   ['stickySketch', stickySketch],
   ['color', color], ['fill', color], ['stroke', color], ['textColor', color],

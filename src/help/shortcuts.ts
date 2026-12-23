@@ -152,6 +152,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
         { label: 'Déplacer la vue à la souris', keys: 'Maintenir `Espace` et glisser', also: 'main' },
         can.board && { label: can.edit ? 'Déplacer la vue, sans rien de sélectionné' : 'Déplacer la vue', keys: '`←` `↑` `→` `↓`, plus vite avec `Maj`', also: 'flèches' },
       ]),
+      can.board && { label: 'Mode concentration : moins de barres', keys: '`Maj` + `F`', also: 'focus cacher masquer outils' },
       { label: 'Regarder un objet de près', keys: 'Maintenir `X` et survoler', also: 'agrandir loupe lire' },
     ]) },
     { id: 'present', title: 'Présenter', shortcuts: !can.present ? [] : [

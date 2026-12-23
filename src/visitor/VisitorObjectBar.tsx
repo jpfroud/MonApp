@@ -19,7 +19,7 @@ import ImageCaption from '../object-bar/ImageCaption';
 import { labelStylePatch, labelTextTarget } from '../object-bar/label-target';
 import { WidthControl } from '../object-bar/LineControls';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from '../object-bar/ObjectBar';
-import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, typeIcon } from '../object-bar/SelectionControls';
+import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, noteIcon } from '../object-bar/SelectionControls';
 import TableControls from '../object-bar/TableControls';
 import TagPicker from '../object-bar/TagPicker';
 import { styledTextTarget, type TextTarget } from '../object-bar/text-target';
@@ -109,7 +109,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
   const noteFormats = (): BarChoice[] => ([['square', 'Post-it carré', 1, 1], ['rectangle', 'Post-it rectangulaire', 5, 3], ['round', 'Post-it rond', 1, 1]] as const)
     .map(([format, name, w, h]) => {
       const checked = selection.every(note => stickyFormat(note) === format);
-      return { label: name, group: 'format', checked, icon: typeIcon(format === 'round' ? 'ellipse' : 'rectangle', w, h),
+      return { label: name, group: 'Post-it', checked, icon: noteIcon(format === 'round' ? 'ellipse' : 'rectangle', w, h),
         run: () => change(note => stickyFormat(note) === format ? undefined : stickyFormatPatch(note, format)) };
     });
   function noteTags(label: string) {

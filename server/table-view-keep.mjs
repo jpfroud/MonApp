@@ -1,4 +1,5 @@
-import { parseTableText } from './table-text.mjs';
+import { isLargeTableText, parseTableText } from './table-text.mjs';
+import { RequestError } from './validation.mjs';
 
 // Figeage et masquage, rangés dans `points` : voir src/table-view.ts.
 const frozen = address => address === 9201 || address === 9202;
@@ -20,6 +21,14 @@ export function keepTableView(operation, readObject) {
   const same = operation.patch.text === undefined || shape(operation.patch.text) === shape(table.text);
   const kept = (table.points ?? []).filter(point => same ? view(addressOf(point)) : frozen(addressOf(point)));
   return kept.length ? { ...operation, patch: { ...operation.patch, points: [...operation.patch.points, ...kept] } } : operation;
+}
+
+/** Une page plus ancienne lit un grand tableau de travers : ce qu’elle récrirait en effacerait une partie. Le déplacer reste permis. */
+export function refuseLargeTable(operation, readObject) {
+  if (operation.kind !== 'update' || operation.patch.text === undefined && operation.patch.points === undefined) return operation;
+  const table = readObject(operation.objectId);
+  if (table?.type === 'table' && isLargeTableText(table.text)) throw new RequestError(409, 'page_outdated', 'Rechargez la page pour modifier ce grand tableau.');
+  return operation;
 }
 
 /** De même pour une page qui ne connaît pas les tableaux dynamiques. */

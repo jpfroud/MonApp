@@ -8,7 +8,8 @@ export type AttachmentPdfSource = { id: string; name: string; version: number; b
 /** `point` est le coin de la première page. */
 export type AttachmentPageAnchor = { point: Point; authorize: () => boolean };
 /** Pose les pages d’un seul geste, que « Annuler » retire en une fois ; « false » si le tableau n’est pas modifiable. */
-export type PlacePdfPages = (pages: PdfCanvasPage[], corner: Point) => boolean;
+/** `beside` : la première page se pose à côté de cette tuile ; sinon les pages cherchent une place libre. */
+export type PlacePdfPages = (pages: PdfCanvasPage[], corner: Point, beside: boolean) => boolean;
 
 type Props = {
   file: AttachmentPdfSource;
@@ -136,7 +137,7 @@ export default function AttachmentPdfPages({ file, boardPath, accountId, getView
       if (anchor && !anchor.authorize()) return;
       const center = getViewCenter();
       const corner = anchor?.point ?? { x: center.x - picked[0].w / 2, y: center.y - picked[0].h / 2 };
-      if (!place(picked, corner)) throw new Error('Le tableau n’est pas modifiable pour l’instant. Réessayez.');
+      if (!place(picked, corner, Boolean(anchor))) throw new Error('Le tableau n’est pas modifiable pour l’instant. Réessayez.');
     } catch (cause) {
       if (!controller.signal.aborted) setError(transferError(cause, 'Les pages n’ont pas pu être placées. Réessayez.'));
     } finally {

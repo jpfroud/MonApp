@@ -53,18 +53,21 @@ export function createMotionTargets(db, { privateRoundActive, linkedCopy, curtai
     }
   }
 
-  /** Ce que l’on sait d’un objet, sans son image. Lève `postponed` quand il faudrait le relire et que le crédit manque. */
-  function factOf(boardId, id, revision, time) {
+  /**
+   * Ce que l’on sait d’un objet, sans son image. Lève `postponed` quand il faudrait le relire et que le crédit manque.
+   * `strict` : une étape est masquée, une place d’avant la dernière écriture ne suffit plus.
+   */
+  function factOf(boardId, id, revision, time, strict) {
     let facts = boards.get(boardId);
     if (!facts) boards.set(boardId, facts = new Map());
     const known = facts.get(id);
     const age = known ? time - known.readAt : Infinity;
-    if (known && (known.revision === revision ? age < factLifetime : age < rereadInterval)) {
+    if (known && (known.revision === revision ? age < factLifetime : !strict && age < rereadInterval)) {
       known.usedAt = time;
       return known;
     }
     if (!credit.open(boardId, time)) {
-      if (age >= factLifetime) throw postponed;
+      if (strict || age >= factLifetime) throw postponed;
       known.usedAt = time;
       return known;
     }
@@ -97,11 +100,11 @@ export function createMotionTargets(db, { privateRoundActive, linkedCopy, curtai
     const revision = revisions.get(boardId)?.revision;
     return (stream, time) => {
       prune(time);
-      const factFor = id => factOf(boardId, id, revision, time);
       try {
+        const covered = curtain(boardId);
+        const factFor = id => factOf(boardId, id, revision, time, Boolean(covered));
         if (!movable(boardId, stream, factFor)) return false;
         if (!stream.ids.every(id => present.get({ boardId, id, generation: factFor(id).generation }).free)) return false;
-        const covered = curtain(boardId);
         return !covered || !stream.ids.some(id => covered(id, id => factFor(id).object));
       } catch (error) {
         if (error === postponed) return false;

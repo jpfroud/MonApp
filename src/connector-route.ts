@@ -29,7 +29,7 @@ function sideOf(direction?: Point): ConnectionSide | undefined {
 }
 
 export function connectorSides({ points, fromId, toId }: BoardObject): readonly [ConnectionSide | undefined, ConnectionSide | undefined] | undefined {
-  if (points?.length !== 4 || fromId === toId) return undefined;
+  if (points?.length !== 4 && points?.length !== 6 || fromId === toId) return undefined;
   const from = fromId ? sideOf(points[2]) : undefined;
   const to = toId ? sideOf(points[3]) : undefined;
   return from || to ? [from, to] : undefined;

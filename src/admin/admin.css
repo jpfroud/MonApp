@@ -146,3 +146,10 @@ ul.admin-consequences { padding-left: 19px; list-style: disc; }
 .admin-color-list .button { display: grid; width: 40px; min-height: 40px; place-items: center; padding: 0; }
 .admin-color-list .button[aria-disabled='true'] { opacity: .45; cursor: default; }
 .admin-color-editor { border: 1px solid var(--border); border-radius: 12px; }
+.admin-opening ul { display: grid; margin: 0; padding: 0; border: 1px solid var(--home-line); border-radius: 10px; list-style: none; }
+.admin-opening li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; }
+.admin-opening li + li { border-top: 1px solid var(--home-line); }
+.admin-opening li > div { display: grid; min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.admin-opening li small { color: #5f6e7c; font-size: 13px; }
+.admin-opening li > span { display: flex; gap: 8px; }
+.admin-opening form { display: grid; gap: 10px; }

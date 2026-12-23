@@ -113,8 +113,10 @@ test('the right click offers what the help says, on an object, on several and on
       `${selection} › Ajouter à › Bibliothèque de contenu`,
     ];
     const [plan, zone] = inside(`${selection} › Ajouter à`, ['Plan de présentation', 'Zone']);
-    const empty = inside(ground, ['Ajouter un post-it', 'Ajouter un titre', 'Ajouter une zone', 'Afficher la grille', 'Aligner sur la grille']);
-    for (const [view, role] of [[page, { offers: [...one, plan, zone] }], [editor, { offers: [...one, zone], hides: [plan] }]]) {
+    const empty = [...inside(`${ground} › Ajouter du contenu`, ['Ajouter un post-it', 'Ajouter un titre', 'Ajouter une zone']), `${ground} › Importer › Fichier CSV`,
+      ...inside(ground, ['Annuler', 'Afficher la grille', 'Aligner sur la grille'])];
+    const lock = `${ground} › Verrouiller des objets…`;
+    for (const [view, role, back] of [[page, { offers: [...one, plan, zone] }, { offers: [...empty, lock] }], [editor, { offers: [...one, zone], hides: [plan] }, { offers: empty, hides: [lock] }]]) {
       const canvas = view.getByTestId('board-canvas');
       // La vue de départ place le point 0, 0 du tableau au milieu de l’écran.
       const rightClick = (x, y) => canvas.click({ button: 'right', position: { x: size.width / 2 + x, y: size.height / 2 + y } });
@@ -127,7 +129,7 @@ test('the right click offers what the help says, on an object, on several and on
       await view.keyboard.press('Escape');
       await canvas.press('Escape');
       await rightClick(0, 200);
-      expect(await mismatches(view, { offers: empty })).toEqual([]);
+      expect(await mismatches(view, back)).toEqual([]);
     }
   } finally { await editor.close(); }
 });

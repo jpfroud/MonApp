@@ -1,7 +1,7 @@
-import { parseTableText, tableColumnLimit, tableRowLimit } from './table-text.mjs';
+import { ordinaryTable, parseTableText } from './table-text.mjs';
 
 const layoutIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
-const maximumRows = tableRowLimit - 1;
+const maximumRows = ordinaryTable.rows - 1;
 
 export function normalizeTableRowLayout(value, text) {
   const hasLegacyColumns = !!value && Object.hasOwn(value, 'legacyColumnIds');
@@ -43,7 +43,7 @@ export function normalizeTableRowLayout(value, text) {
   edges.sort(([first, second], [otherFirst, otherSecond]) =>
     first < otherFirst ? -1 : first > otherFirst ? 1 : second < otherSecond ? -1 : second > otherSecond ? 1 : 0);
   const legacyColumnIds = hasLegacyColumns && Array.isArray(value.legacyColumnIds) ? Array.from(value.legacyColumnIds) : undefined;
-  if (hasLegacyColumns && (!legacyColumnIds || !legacyColumnIds.length || legacyColumnIds.length > tableColumnLimit
+  if (hasLegacyColumns && (!legacyColumnIds || !legacyColumnIds.length || legacyColumnIds.length > ordinaryTable.columns
     || new Set(legacyColumnIds).size !== legacyColumnIds.length
     || legacyColumnIds.some(id => typeof id !== 'string' || !layoutIdPattern.test(id)))) {
     throw new Error('Les identifiants historiques des colonnes sont invalides.');

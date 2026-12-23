@@ -20,7 +20,9 @@ import { captureTableView, projectTableView, remapTablePresentation, type SavedT
 import { calendarDate, parseCalendarDay } from './timeline';
 import type { TableViewContext } from './table-saved-view-storage';
 import { calculateTableColumn, csvFileByteLimit, fieldKindLabels, groupTableRows, parseTableText, readDelimitedRows, serializeTableText,
-  tableCellLimit, tableColumnLimit, tableFilterOperators, tableRowLimit, tableToCsv, tableViewRowIndices, validTableFilterValue, type TableFilterDraft, type TableRows } from './table';
+  tableCellLimit, tableColumnLimit, tableFilterOperators, tableToCsv, tableViewRowIndices, validTableFilterValue, type TableFilterDraft, type TableRows } from './table';
+import { ordinaryTable } from '../server/table-text.mjs';
+import { tableCapacity } from './table-capacity';
 import './table-editor.css';
 
 interface Completion {
@@ -311,7 +313,9 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const selectedCount = selectedRows.length;
   const allVisibleSelected = selectedCount > 0 && selectedCount === visibleDataRows.length;
   const partiallySelected = selectedCount > 0 && !allVisibleSelected;
-  const duplicateFits = rows.length + selectedCount <= tableRowLimit;
+  // Les colonnes typées gardent les bornes que leur donne la base de données.
+  const { rows: rowLimit, columns: columnLimit } = fields ? ordinaryTable : tableCapacity;
+  const duplicateFits = rows.length + selectedCount <= rowLimit;
   const valueChangesRows = !fields?.[rowSelection.column]?.formula
     && selectedRows.some(index => rows[index][rowSelection.column] !== rowSelection.value);
   const richCandidate = richSelection && availableFields?.generation === richSelection.generation ? richSelection : undefined;
@@ -567,7 +571,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   }
 
   function appendRow(cells = Array<string>(columns).fill(''), reference?: TableRows) {
-    if (!canChangeStructure || pending || submission.current || rows.length >= tableRowLimit) return false;
+    if (!canChangeStructure || pending || submission.current || rows.length >= rowLimit) return false;
     changeRows([...rows, cells], [...rows.slice(1).map((_, index) => index), null], reference);
     return true;
   }
@@ -633,7 +637,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   }
 
   function addColumn() {
-    if (!canEdit || submission.current || columns >= tableColumnLimit) return;
+    if (!canEdit || submission.current || columns >= columnLimit) return;
     const id = nextDraftColumnId.current--;
     changeStructure(rows.map(row => [...row, '']), undefined, [...columnIds, id], fields ? [...fields, textField()] : null);
   }
@@ -1157,7 +1161,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         setRowSelection(emptyRowSelection);
       }}
       onAddRule={() => {
-        if (visibleFilterRules.length >= tableColumnLimit || !filterColumns.length) return;
+        if (visibleFilterRules.length >= ordinaryTable.columns || !filterColumns.length) return;
         const column = filterColumns.find(item => !visibleFilterRules.some(rule => rule.columnId === item.id)) ?? filterColumns[0];
         const rule = { id: nextFilterId.current++, columnId: column.id, operator: tableFilterOperators(column.kind)[0], value: '' };
         setFilterRules(previous => [...previous, rule]);
@@ -1216,7 +1220,7 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
         rename={canChangeStructure && kanbanTitle ? { fieldId: kanbanTitle.id, editable: kanbanTitleEditable,
           disabled: !canStageCellChange, apply: renameKanbanCard } : undefined}
         creation={kanbanGroup && canChangeStructure && !fields?.[kanbanGroupColumn]?.formula ? {
-          disabled: !canStageCellChange || rows.length >= tableRowLimit, titleEditable: kanbanTitleEditable,
+          disabled: !canStageCellChange || rows.length >= rowLimit, titleEditable: kanbanTitleEditable,
           hasDraft: !!activeDraft, add: createKanbanCard,
         } : undefined}/>
     </>}
@@ -1275,12 +1279,12 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
           <button className="text-button" type="button" disabled={pending} onClick={removeRows}>Retirer les lignes</button>
         </>}
       </div>
-      {canChangeStructure && !duplicateFits && <p>La grille accepte jusqu’à {tableRowLimit} lignes.</p>}
+      {canChangeStructure && !duplicateFits && <p>La grille accepte jusqu’à {rowLimit} lignes.</p>}
     </div>}
     {canChangeStructure && <div className="table-editor-resize">
-      <button className="button button-secondary" type="button" disabled={pending || rows.length >= tableRowLimit}
+      <button className="button button-secondary" type="button" disabled={pending || rows.length >= rowLimit}
         onClick={() => appendRow()}>Ajouter une ligne</button>
-      <button className="button button-secondary" type="button" disabled={pending || columns >= tableColumnLimit}
+      <button className="button button-secondary" type="button" disabled={pending || columns >= columnLimit}
         onClick={addColumn}>Ajouter une colonne</button>
       <button className="text-button" type="button" disabled={pending || rows.length === 1}
         title="Retire la dernière ligne dans l’ordre d’origine."

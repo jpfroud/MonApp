@@ -1,6 +1,7 @@
 import { clipboardSelectionCenter } from '../server/shape-rotation.mjs';
 import { tableCopyShift } from '../server/table-copy-place.mjs';
-import { tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
+import type { TableRows } from '../server/table-text.mjs';
+import { tableCapacity } from './table-capacity.ts';
 import type { BoardObject } from './model';
 import { cellKey, insertIndex, keepMergedContent, layoutTable, rangesMeet, removeIndex, reorderTableStyle, withFormats, type TableOrder, type TableSizes, type TableStyle } from './table-style.ts';
 
@@ -36,7 +37,7 @@ function reorder(table: BoardObject, axis: TableAxis, order: readonly (number | 
 const lengthOf = (table: BoardObject, axis: TableAxis) => { const { rows } = content(table); return axis === 'row' ? rows.length : rows[0].length; };
 
 export function tableAxisFull(table: BoardObject, axis: TableAxis, more = 1) {
-  return lengthOf(table, axis) + more > (axis === 'row' ? tableRowLimit : tableColumnLimit);
+  return lengthOf(table, axis) + more > (axis === 'row' ? tableCapacity.rows : tableCapacity.columns);
 }
 
 export const insertTableLine = (table: BoardObject, axis: TableAxis, index: number) => reorder(table, axis, insertIndex(lengthOf(table, axis), index));
@@ -65,7 +66,7 @@ export function pasteTableRange(table: BoardObject, row: number, column: number,
   const { rows, style } = content(table);
   const { rows: toRows, columns: toColumns } = pastedRanks(table, row, column, block);
   const height = Math.max(rows.length, toRows[toRows.length - 1] + 1), width = Math.max(rows[0].length, toColumns[toColumns.length - 1] + 1);
-  if (height > tableRowLimit || width > tableColumnLimit) return `La plage ne tient pas : un tableau compte au plus ${tableRowLimit} lignes et ${tableColumnLimit} colonnes.`;
+  if (height > tableCapacity.rows || width > tableCapacity.columns) return `La plage ne tient pas : un tableau compte au plus ${tableCapacity.rows} lignes et ${tableCapacity.columns} colonnes.`;
   if (style.merges.some(merge => toRows.some(line => toColumns.some(rank => rangesMeet(merge, { row: line, column: rank, rows: 1, columns: 1 }))))) {
     return 'La plage recouvre des cellules fusionnées. Défusionnez-les, puis collez de nouveau.';
   }
