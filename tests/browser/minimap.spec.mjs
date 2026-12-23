@@ -132,6 +132,18 @@ test('the map shows the edges of a bounded board', async ({ page }) => {
   await expect.poll(corner).not.toBe(open);
 });
 
+test('the map stands beside an open panel, never behind it', async ({ page }) => {
+  await openBoard(page, [note(-500, 0, yellow)]);
+  const panel = page.getByRole('complementary', { name: 'Commentaires', exact: true });
+  const alone = await map(page).boundingBox();
+  await page.getByRole('button', { name: 'Commentaires', exact: true }).click();
+  await expect(panel).toBeVisible();
+  await expect.poll(async () => { const [box, side] = [await map(page).boundingBox(), await panel.boundingBox()]; return side.x - box.x - box.width; }).toBeGreaterThan(0);
+  await map(page).click();
+  await panel.getByRole('button', { name: 'Fermer le volet', exact: true }).click();
+  await expect.poll(() => map(page).boundingBox()).toEqual(alone);
+});
+
 test('the map shows what the view can reach: neither a transparent object, nor one out of bounds', async ({ page }) => {
   const id = await openBoard(page, [note(-400, 0, yellow), note(5000, 0, pink), { ...note(200, 0, green), opacity: 0 }]);
   await expect.poll(async () => (await spot(page, pink, 30)).count).toBeGreaterThan(8);
