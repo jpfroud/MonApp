@@ -30,9 +30,11 @@ export function followsTable(object, patch, batch, readObject) {
     const table = readObject(operation.objectId);
     if (table?.type !== 'table' || table.locked) continue;
     const moved = after(table);
-    const reshaped = Object.keys(operation.patch).some(field => field !== 'x' && field !== 'y' && field !== 'frameParentId');
-    if (reshaped) {
-      if (onTable(table, object) || onTable(moved, next)) return true;
+    const changed = field => Object.hasOwn(operation.patch, field) && JSON.stringify(operation.patch[field] ?? null) !== JSON.stringify(table[field] ?? null);
+    if (['text', 'points', 'w', 'h'].some(changed)) {
+      // Seule une ligne ou une colonne retirée, ou rendue, fait sortir ou rentrer un objet.
+      const [before, now] = [onTable(table, object), onTable(moved, next)];
+      if (before && now || changed('text') && (before || now)) return true;
       continue;
     }
     if (onTable(table, object) && Math.abs(next.x - object.x - (moved.x - table.x)) <= slack && Math.abs(next.y - object.y - (moved.y - table.y)) <= slack) return true;

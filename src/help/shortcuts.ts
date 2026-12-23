@@ -90,6 +90,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
         can.edit && can.notes && { label: 'Post-it rond', keys: '`Ctrl` + `Alt` + `X`', also: 'note' },
         add && can.text && { label: 'Titre', keys: '`Ctrl` + `Alt` + `H`', also: 'texte' },
         add && can.text && { label: 'Paragraphe', keys: '`Ctrl` + `Alt` + `T`', also: 'texte' },
+        add && can.notes && { label: 'Post-it dans une cellule de tableau', keys: '`Alt` + double-clic', also: 'note ligne colonne' },
         add && can.shapes && { label: 'Rectangle', keys: '`Ctrl` + `Alt` + `R`', also: 'forme' },
         add && can.shapes && { label: 'Ellipse', keys: '`Ctrl` + `Alt` + `O`', also: 'forme cercle' },
         add && can.shapes && { label: 'Ligne', keys: '`Ctrl` + `Alt` + `L`', also: 'trait' },

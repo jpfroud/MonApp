@@ -31,6 +31,8 @@ export interface TableCellsControl {
   /** Figer et masquer des lignes et des colonnes ; absent face à un serveur plus ancien. */
   views?: boolean;
   onDraft?: (dirty: boolean) => void;
+  /** Pose un post-it au milieu de cette cellule et l’ouvre à la saisie. */
+  addNote?: (id: string, cell: TableCell) => void;
   /** Double le tableau choisi. */
   duplicate?: () => void;
 }
