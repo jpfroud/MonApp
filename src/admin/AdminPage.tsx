@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import DirectoryGroups from '../DirectoryGroups';
 import type { Organization, Room } from '../home/home-data';
 import { organizationsPath, useCollection } from '../home/workspace-api';
@@ -40,6 +40,14 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
   const request = useMemo(() => accountRequest(accountId), [accountId]);
   const overview = useRead<Overview>(`${path}/overview`, 'overview', accountId, section === 'apercu');
   const members = useCollection<AdminMember>(`${path}/members?details=1`, 'members', accountId);
+  // Une invitation acceptée entre-temps : la liste, et les noms du journal, se relisent en y revenant.
+  const readMembers = members.refresh;
+  const entered = useRef(section);
+  useEffect(() => {
+    if (entered.current === section) return;
+    entered.current = section;
+    if (section === 'membres' || section === 'journal') readMembers();
+  }, [section, readMembers]);
   const [visitorRevision, setVisitorRevision] = useState(0);
   const [catalogRevision, setCatalogRevision] = useState(0);
   const [auditFilters, setAuditFilters] = useState(emptyAuditFilters);

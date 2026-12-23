@@ -756,7 +756,13 @@ export default function App() {
   const [identityOutcome, setIdentityOutcome] = useState(identityFromUrl);
   /** La session a pris fin sans que cette page l’ait demandé : la connexion le dit. */
   const [sessionLost, setSessionLost] = useState(false);
-  useEffect(() => { if (user) setSessionLost(false); }, [user]);
+  /** Départ demandé ici : la liaison peut se fermer avant ou après la réponse, sans que ce soit une session perdue. */
+  const signedOut = useRef(false);
+  useEffect(() => {
+    if (!user) return;
+    signedOut.current = false;
+    setSessionLost(false);
+  }, [user]);
   const [automaticLogin, setAutomaticLogin] = useState<'pending' | 'start'>();
   const [association, setAssociation] = useState<Association>();
   const [identityVerification, setIdentityVerification] = useState<{ accountId: string; verified: boolean; boardId?: string }>();
@@ -1197,7 +1203,7 @@ export default function App() {
     setPendingInvitation(undefined);
   }, [identityUserId]);
 
-  const loseSession = useCallback(() => { setSessionLost(true); endCurrentSession(); }, [endCurrentSession]);
+  const loseSession = useCallback(() => { if (!signedOut.current) setSessionLost(true); endCurrentSession(); }, [endCurrentSession]);
 
   async function logout(onStarted?: () => void) {
     if (logoutPending.current || boardLeaveGuard.current?.() === false) return;
@@ -1206,7 +1212,8 @@ export default function App() {
     setLoggingOut(true);
     try {
       onStarted?.();
-      await request('/auth/logout', 'POST');
+      signedOut.current = true;
+      await request('/auth/logout', 'POST').catch(error => { signedOut.current = false; throw error; });
       if (user) void forgetKeptTyping(user.id).catch(() => {});
       endCurrentSession();
       openBoard(null);
@@ -6568,7 +6575,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         void recover();
       }
 
-      function resumeRenewedSession() {
+      function resumeRenewedSession(wait?: number) {
         const attempt = renewalAttempt++;
         const finalCheck = attempt === renewalDelays.length - 1;
         retryTimer = window.setTimeout(async () => {
@@ -6576,9 +6583,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           const controller = new AbortController();
           renewalRequest = controller;
           let accountId: string | undefined;
+          let answered = false;
           try {
             const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(1200)]);
             const response = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store', signal });
+            answered = true;
             if (response.ok) {
               const { user: current } = await response.json() as { user: User | null };
               accountId = typeof current?.id === 'string' ? current.id : undefined;
@@ -6586,13 +6595,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           } catch { /* The renewed cookie or the connection may still be in transit. */ }
           finally { if (renewalRequest === controller) renewalRequest = undefined; }
           if (!alive || socket.current !== connection || controller.signal.aborted) return;
-          if (accountId === user.id && !finalCheck) {
+          if (!answered && !navigator.onLine) {
+            // Sans réseau, un essai resté sans réponse ne compte pas : la session est peut-être toujours valable.
+            renewalAttempt = 0;
+            resumeRenewedSession(1000);
+          } else if (accountId === user.id && !finalCheck) {
             connect(true);
           } else if (accountId || finalCheck) {
             loseAccess(false);
             if (accountId !== user.id) onSessionEnded();
           } else resumeRenewedSession();
-        }, renewalDelays[attempt]);
+        }, wait ?? renewalDelays[attempt]);
       }
 
       async function leave(event: CloseEvent) {
