@@ -7882,6 +7882,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (!canEdit) return;
+    // Comme après un déplacement : sans attendre l’image suivante, un clic aussitôt donné ouvrirait la saisie à l’ancienne taille, par-dessus les poignées.
+    if (action.kind === 'resize' || action.kind === 'spacing') queueMicrotask(() => current.current.onMoveFinished?.());
     if (action.kind === 'erase') {
       if (current.current.tool !== 'eraser') return;
       const ids = Array.from(action.hits).filter(([id, object]) => objectsById.current.get(id) === object && canErase(object)).map(([id]) => id);
