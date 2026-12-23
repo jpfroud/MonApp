@@ -20,6 +20,7 @@ export type VersionContent = {
 export const versionFormatHeaders = {
   'X-MonApp-Version-Text-Formats': '1', 'X-MonApp-Version-Shape-Labels': '1',
   'X-MonApp-Version-Table-Text-Formats': '1', 'X-MonApp-Version-Table-Text-Links': '1',
+  'X-MonApp-Text-Highlights': '1',
 };
 
 export function withCheckedFormats<Content extends Omit<VersionContent, 'version'>>(content: Content): Content {

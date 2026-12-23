@@ -72,13 +72,23 @@
 .share-anyone-address { display: grid; width: 100%; gap: 4px; color: #45637c; font-size: 12px; font-weight: 600; }
 .share-anyone-address input { width: 100%; padding: 6px 9px; background: #f8fbfc; font-size: 12px; }
 .share-advanced-content > section + section { padding-top: 12px; border-top: 1px solid #e6eef3; }
-.share-link-settings, .share-single-use, .share-embed, .share-link-passphrase { display: grid; justify-items: start; gap: 8px; }
+.share-link-settings, .share-single-use, .share-list, .share-embed, .share-link-passphrase { display: grid; justify-items: start; gap: 8px; }
 .share-link-options { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
 .share-link-options label, .share-link-passphrase label { display: grid; gap: 4px; color: #45637c; font-size: 12px; font-weight: 600; }
 .share-link-passphrase { width: 100%; }
 .share-link-passphrase label { width: 100%; }
 .share-link-passphrase input { width: 100%; padding: 6px 9px; }
 .share-single-use .invitation-output { width: 100%; }
+.share-list { grid-template-columns: minmax(0, 1fr); }
+.share-list > .button { width: max-content; max-width: 100%; }
+.share-list-count { overflow-wrap: anywhere; color: #45637c; font-size: 13px; }
+.share-list-lines { width: 100%; max-height: 200px; overflow: auto; border: 1px solid var(--border); border-radius: 9px; }
+.share-list-lines li { display: grid; gap: 1px; padding: 6px 10px; font-size: 13px; line-height: 1.35; }
+.share-list-lines li + li { border-top: 1px solid #e6eef3; }
+.share-list-lines li > * { min-width: 0; overflow-wrap: anywhere; }
+.share-list-lines small { color: #536b7e; font-size: 12px; }
+.share-list-refused { background: #fffaf3; }
+.share-dialog .share-list-refused small { color: #6a4c2c; }
 .share-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 2px; }
 .share-actions .button { margin-inline-start: auto; }
 /* Le niveau se lit comme le titre de sa ligne ; il reste une liste. */

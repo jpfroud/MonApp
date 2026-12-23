@@ -3,7 +3,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { detachVideoAttachment, invalid, requireRecord, RequestError } from './validation.mjs';
 import { visitorPassword } from './visitor-passwords.mjs';
 import { createVisitorNoteHistory, visitorNoteHistorySchema } from './visitor-note-history.mjs';
-import { hasRichTextLinks } from './board-rich-text.mjs';
+import { hasRichTextLinks, projectEditableLabelFormat, richTextHighlights } from './board-rich-text.mjs';
+import { joinHighlights } from './board-text-highlights.mjs';
 import { carriedTagColors } from './board-tag-rules.mjs';
 import { isVisitorBasicShape, isVisitorConnectorAnchor, isVisitorRemovableNote, isVisitorStickyTagTarget, isVisitorStickyShapeValue, visitorStickyShape, isVisitorStyledConnector,
   visitorFreeTextStyleHistoryType } from './visitor-note-operations.mjs';
@@ -34,7 +35,7 @@ const maximumProjectionRevisions = 128;
 const maximumProjectionJournalBytes = 256 * 1024;
 const maximumProjectionPayloadBytes = 16 * 1024;
 const simpleProjectionTypes = new Set(['sticky', 'text', 'rect', 'ellipse']);
-const snapshotProjectionVersion = 2;
+const snapshotProjectionVersion = 3;
 const textFormatsFieldBytes = Buffer.byteLength(',"textFormats":[]');
 const snapshotTooLarge = () => new RequestError(413, 'visitor_board_too_large', 'Ce tableau est trop volumineux pour la consultation par lien.');
 const notAvailable = () => new RequestError(404, 'visitor_link_unavailable', 'Ce lien visiteur est indisponible.');
@@ -738,6 +739,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       const objects = [];
       const notes = [];
       const textFormats = [];
+      const textHighlights = [];
       const styleAnchors = connectorStyles && new Set();
       const styleCandidates = connectorStyles && [];
       const removalReferences = noteRemoval && new Set();
@@ -755,11 +757,12 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       if (stickyShapeHistory) countBytes(Buffer.byteLength(JSON.stringify({ stickyShapeHistory })));
       if (boardEdits) countBytes(Buffer.byteLength(JSON.stringify({ boardEdits })));
       for (const row of iterateObjects(board.id, Boolean(contribution))) {
-        const { payload, text_format: rawFormat } = row;
+        const { payload, text_format: rawFormat, text_highlight: rawHighlight } = row;
         countBytes(Buffer.byteLength(payload));
         const canonical = JSON.parse(payload);
         const object = portableObject(canonical);
-        const storedFormat = rawFormat == null ? null : JSON.parse(rawFormat);
+        const savedFormat = rawFormat == null ? null : JSON.parse(rawFormat);
+        const storedFormat = rawHighlight == null ? savedFormat : joinHighlights(savedFormat, JSON.parse(rawHighlight), canonical.text);
         objects.push(object);
         if (removalReferences) {
           if (object.fromId) removalReferences.add(object.fromId);
@@ -809,7 +812,15 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           countBytes(Buffer.byteLength(JSON.stringify(access)) + 1);
           basicShapes.objects.push(access);
         }
-        const format = storedFormat === null ? null : projectTextFormat(object, storedFormat);
+        const shownFormat = storedFormat === null ? null : projectTextFormat(object, storedFormat);
+        // Une page de visite ouverte avant le surlignage refuserait un format qui en porte : il voyage à côté.
+        const marks = richTextHighlights(shownFormat);
+        if (marks.length) {
+          const entry = { objectId: object.id, marks };
+          countBytes(Buffer.byteLength(JSON.stringify(entry)) + (textHighlights.length ? 1 : 20));
+          textHighlights.push(entry);
+        }
+        const format = marks.length ? projectEditableLabelFormat(shownFormat) : shownFormat;
         if (format) {
           const entry = { objectId: object.id, format };
           countBytes(Buffer.byteLength(JSON.stringify(entry)) + (textFormats.length ? 1 : textFormatsFieldBytes));
@@ -830,11 +841,12 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       // Un contributeur garde le tableau complet et son rideau, comme un membre ; un simple lecteur ne reçoit pas ce qui est masqué.
       const shown = contribution ? { objects, hidden: new Set() } : concealCovered(objects, outlineCovers);
       const formats = textFormats.filter(({ objectId }) => !shown.hidden.has(objectId));
+      const highlights = textHighlights.filter(({ objectId }) => !shown.hidden.has(objectId));
       const tagColors = carriedTagColors(readTags(board.id), shown.objects);
       if (tagColors.length) countBytes(Buffer.byteLength(JSON.stringify({ tagColors })));
       const snapshot = { ...visit, board, startView, revision, objects: shown.objects,
         ...(contribution && outlineCovers.length > 0 && { outlineCovers }),
-        ...(formats.length > 0 && { textFormats: formats }), ...(tagColors.length > 0 && { tagColors }),
+        ...(formats.length > 0 && { textFormats: formats }), ...(highlights.length > 0 && { textHighlights: highlights }), ...(tagColors.length > 0 && { tagColors }),
         ...(contribution && { contribution: { ...contribution, notes, ...(freeText && { freeText }), ...(freeTextStyle && { freeTextStyle }), ...(basicShapes && { basicShapes }),
           ...(shapeColors && { shapeColors }), ...(connectors && { connectors }), ...(connectorStyles && { connectorStyles }),
           ...(noteRemoval && { noteRemoval }), ...(pen && { pen }), ...(stickyTagsHistory && { stickyTagsHistory }), ...(stickyStrokeHistory && { stickyStrokeHistory }), ...(stickyStrokeWidthHistory && { stickyStrokeWidthHistory }), ...(stickyShapeHistory && { stickyShapeHistory }),
@@ -1037,7 +1049,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           if (row.payload === null) return refresh;
           bytes += Buffer.byteLength(row.payload) + 1;
           if (bytes > maximumProjectionPayloadBytes || basis.budget + bytes > snapshotByteLimit
-            || row.created_revision > basis.revision || row.text_format !== null || row.facilitator_locked || row.linked) return refresh;
+            || row.created_revision > basis.revision || row.text_format !== null || row.text_highlight !== null || row.facilitator_locked || row.linked) return refresh;
           let canonical;
           try { canonical = JSON.parse(row.payload); }
           catch (error) { if (error instanceof SyntaxError) return refresh; throw error; }

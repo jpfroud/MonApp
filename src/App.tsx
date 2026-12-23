@@ -26,6 +26,8 @@ import { tableCellActions } from './table-cells/table-cell-actions';
 import { tableCellLinks } from './table-cells/table-cell-links';
 import { scaledTable, type SettledTable } from './table-size';
 import { enteringCells, followCells, followedParents, removedAxis, settleAround } from './table-cell-objects';
+import { setTableCapacity } from './table-capacity';
+import { tableTextLimit } from '../server/table-text.mjs';
 import { tablePoint, carriedPlaces, layersUnderContents, tableContents, tableUnder, withTableContents } from './table-contents';
 import { tableObjectPatch } from '../server/table-content-patch.mjs';
 import { tableCopyPoint, type TableContentChange } from './table-structure';
@@ -401,7 +403,8 @@ import type { AccessNotices, BoardCallAction, BoardCallEvent, BoardCallStatus, B
 import { applyBoardObjectPatch, connectionStyleFields, stickyStyleFields, type ConnectionStyleWitness, type StickyStyleWitness } from './model';
 import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, CommentPlace, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt, TableIndependentCopyGroupCommand, TableIndependentCopyGroupReceipt } from './model';
-import { richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat, type BoardRichTextFamily } from '../server/board-rich-text.mjs';
+import { keepSavedHighlights } from './text-highlight';
+import { hasRichTextHighlights, richTextShapeLabelTypes, type BoardCellTextFormat, type BoardLabelTextFormat, type BoardRichTextFamily } from '../server/board-rich-text.mjs';
 import { boardRichTextLinks } from './board-rich-text-links';
 import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
 import { nativeRichTextImportScene, normalizeNativeRichTextFormats, normalizeNativeTableTextFormats } from '../server/board-native-rich-text.mjs';
@@ -2719,6 +2722,7 @@ interface SyncState {
   richTextTypes: readonly BoardRichTextLabelType[];
   richTextLists: boolean;
   richTextLinks: boolean;
+  richTextHighlights: boolean;
   richCopyBatches: boolean;
   noteDragCopies: boolean;
   objectDragCopies: boolean;
@@ -4908,7 +4912,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     gridAreaCopyBatches: false, gridAreaCutBatches: false,
     frameDropsSent: new Set(),
     boardTagsSent: new Set(),
-    richTextTypes: [], richTextLists: false, richTextLinks: false, richCopyBatches: false, richDeleteBatches: false,
+    richTextTypes: [], richTextLists: false, richTextLinks: false, richTextHighlights: false, richCopyBatches: false, richDeleteBatches: false,
     noteDragCopies: false, objectDragCopies: false,
     richTextCells: false, richTextCellLists: false, richTextCellLinks: false,
     tableTextFormats: emptyTableTextFormats, publishedTableTextFormats: emptyTableTextFormats,
@@ -6067,6 +6071,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.richTextTypes = [];
       state.richTextLists = false;
       state.richTextLinks = false;
+      state.richTextHighlights = false;
       state.richCopyBatches = false;
       state.noteDragCopies = false;
       state.objectDragCopies = false;
@@ -6207,9 +6212,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         canvasBounds: '1', canvasCenter: '1', boardSettings: '1', followControls: '1', reactionBursts: '1',
         workshopTools: '1', workshopShapeTools: '1', participantTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
         stickyLockBatches: '1', selectionLockBatches: '1', facilitatorLockBatches: '1', facilitatorLockV3Release: '1', facilitatorLockV3Placement: '1', stickyClearBatches: '1', stickyStyleBatches: '1', parentAreas: '1', parentAreaOutline: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
-        tableIndependentCopies: '1', tableIndependentCopyBatches: '1', tableViews: '1', dynamicTables: '1',
+        tableIndependentCopies: '1', tableIndependentCopyBatches: '1', tableViews: '1', dynamicTables: '1', largeTables: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
-        richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
+        richText: '1', richTextLists: '1', richTextLinks: '1', richTextHighlights: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
         textBackgrounds: '1', textResize: '1',
         richTextCellLinks: '1',
         richCopy: '1', objectDragCopies: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
@@ -6922,6 +6927,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.planners = data.planners === true;
             state.tableViews = data.tableViews === true;
             state.dynamicTables = data.dynamicTables === true;
+            setTableCapacity(data.largeTables === true);
             state.gridAreaOthers = data.gridAreaOthers === true;
             state.areaLockedContent = data.areaLockedContent === true;
             state.areaLockedPicks = data.areaLockedPicks === true;
@@ -7007,11 +7013,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               ? data.richText.labelTypes.filter(type => type === 'sticky' || type === 'text' || type === 'rect' || type === 'ellipse') : [];
             const richTextLists = richTextTypes.length > 0 && data.richText?.lists === true;
             const richTextLinks = richTextTypes.length > 0 && data.richText?.links === true;
+            const richTextHighlights = richTextTypes.length > 0 && data.richText?.highlights === true;
             if (state.richTextTypes.some(type => !richTextTypes.includes(type)) || (state.richTextLists && !richTextLists)
-              || (state.richTextLinks && !richTextLinks)) invalidateRichTextScope();
+              || (state.richTextLinks && !richTextLinks) || (state.richTextHighlights && !richTextHighlights)) invalidateRichTextScope();
             state.richTextTypes = richTextTypes;
             state.richTextLists = richTextLists;
             state.richTextLinks = richTextLinks;
+            state.richTextHighlights = richTextHighlights;
             state.mindMapRichFontBatches = richTextLists && richTextLinks && supportsShapeLabels(state) && data.mindMapRichFontBatches === true;
             state.stickyRichFontBatches = richTextLists && richTextLinks && richTextTypes.includes('sticky') && data.stickyRichFontBatches === true;
             state.objectRichFontBatches = richTextLists && richTextLinks && richTextTypes.includes('text') && supportsShapeLabels(state) && data.objectRichFontBatches === true;
@@ -7971,7 +7979,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice('Le tableau a changé. Vérifiez l’ordre des objets avant de réessayer.');
       return false;
     }
-    const richSelection = atomic?.richSelection;
+    const richSelection = keepSavedHighlights(atomic?.richSelection, sync.richTextHighlights);
     const gridSelection = richSelection?.scene.gridAreas?.length;
     const cutGrid = richSelection?.kind === 'delete' && richSelection.cutGrid;
     const cutSketch = richSelection?.cutSketch;
@@ -10287,7 +10295,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!richTextLabel(object)) return Promise.resolve<RichTextConflict>('object_replaced');
     if (object.locked || !sync.richTextTypes.includes(object.type)
       || (!sync.richTextLists && (before.format?.label.list || after.format?.label.list))
-      || (!sync.richTextLinks && (hasRichTextLink(before.format) || hasRichTextLink(after.format)))) return Promise.resolve(undefined);
+      || (!sync.richTextLinks && (hasRichTextLink(before.format) || hasRichTextLink(after.format)))
+      || (!sync.richTextHighlights && (hasRichTextHighlights(before.format) || hasRichTextHighlights(after.format)))) return Promise.resolve(undefined);
     const confirmedFormat = sync.richTextFormats.get(objectId) ?? null;
     const previous = sync.richTextAttempt;
     const retry = previous?.scope === scope && previous.op.objectId === objectId && previous.op.observedRevision === observedRevision
@@ -14670,6 +14679,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             `/boards/${encodeURIComponent(board.id)}/native-archive`, 'GET', undefined, signal,
             { 'X-MonApp-Account': user.id, ...(version && { 'X-MonApp-Native-Archive-Version': String(version) }),
               ...(version && (sync.richTextLinks || sync.richTextCellLinks) && { 'X-MonApp-Native-Archive-Links': '1' }),
+              ...(version && sync.richTextHighlights && { 'X-MonApp-Text-Highlights': '1' }),
               ...(version && shapeLabels && { 'X-MonApp-Native-Archive-Shape-Labels': '1' }),
               ...(cellFormats && { 'X-MonApp-Native-Archive-Cell-Formats': '1' }) })
           : undefined,
@@ -15083,7 +15093,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           request<{ sequence: PresentationSequence; objects: BoardObject[]; linkedCopyIds: string[];
             textFormats?: EditablePowerPointTextFormat[] }>(
             sequencePath + '/editable-export', 'GET', undefined, signal,
-            { 'X-MonApp-Account': user.id, 'X-MonApp-Pptx-Text-Formats': '1' }),
+            { 'X-MonApp-Account': user.id, 'X-MonApp-Pptx-Text-Formats': '1', 'X-MonApp-Text-Highlights': '1' }),
         ]);
         assertEditableAccess();
         const requireConfirmedFormats = () => {
@@ -16239,7 +16249,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const previous = object.text ?? '';
       const text = replaceObjectText(previous, pattern, replacement);
       if (text === previous) continue;
-      if (text.length > 8192) { setNotice('Le remplacement dépasse la longueur autorisée pour un objet.'); return; }
+      if (text.length > (object.type === 'table' ? tableTextLimit : 8192)) { setNotice('Le remplacement dépasse la longueur autorisée pour un objet.'); return; }
       operations.push(newOperation({ kind: 'update', objectId: object.id, patch: { text }, expectedText: previous }));
     }
     if (!operations.length) { setNotice('Le texte est identique après remplacement.'); return; }
@@ -19142,7 +19152,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const ink = labelInkAppearance(object, paperOf(object), object.type === 'text' ? scene.textBackgrounds?.get(object.id) : undefined);
     // Texte le plus récent : juste après une saisie, celui de la scène date d’avant elle, et « Lien du texte » quittait la barre puis y revenait.
     if (canFormatObjectText(object)) return labelTextTarget({ object, ink, text: normalizeBoardRichTextLines((getProjectedObject(sync, object.id) ?? object).text ?? ''),
-      format: sync.richTextFormats.get(object.id) ?? null, lists: sync.richTextLists, links: sync.richTextLinks,
+      format: sync.richTextFormats.get(object.id) ?? null, lists: sync.richTextLists, links: sync.richTextLinks, highlights: sync.richTextHighlights,
       unavailable: !labelEditingAvailable, report: setNotice, edit: change => editLabel(object, change) }, updateObject);
     return styledTextTarget({ bold: object.fontWeight === 'bold', italic: object.fontStyle === 'italic', color: object.textColor ?? '', ink,
       apply: patch => updateObject(labelStylePatch(patch)) });
@@ -20448,6 +20458,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richTextFormats={scene.richTextFormats ?? emptyRichTextFormats} richTextScope={richTextScope}
           richTextLists={sync.richTextLists}
           richTextLinks={sync.richTextLinks}
+          richTextHighlights={sync.richTextHighlights}
           richTextShapeLabels={supportsShapeLabels(sync)}
           authorizeTextLink={authorizeTextLink}
           linkedCellLinkWitness={linkedCellLinkWitness}

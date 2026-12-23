@@ -134,7 +134,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['style', 'etiquettes', 'reactions'],
     },
     {
-      id: 'texte', title: 'Texte', icon: 'text', also: 'titre paragraphe écrire police gras italique liste puces lien',
+      id: 'texte', title: 'Texte', icon: 'text', also: 'titre paragraphe écrire police gras italique surligner surlignage fluo liste puces lien',
       summary: 'Un titre pour structurer, un paragraphe pour en dire plus.',
       parts: [
         { title: 'En ajouter', lines: [
@@ -143,6 +143,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Mettre en forme', lines: [
           '`Mod` + `B`, `I` ou `U` met en gras, en italique ou souligne les mots choisis.',
+          '`Mod` + `Maj` + `H` les surligne, ou enlève leur surlignage. « Format du texte » propose cinq couleurs.',
           'Un tiret, ou `1.`, suivi d’un espace commence une liste. `Tab` et `Maj` + `Tab` changent de niveau.',
           'Dans la barre de l’objet, « Format du texte » donne la police, le style et les listes. L’alignement, le lien et la taille sont à côté.',
         ] },
@@ -282,7 +283,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'En créer un', lines: [
           'Dans « Tableaux et zones », cliquez « Tableau » ou glissez-le à l’endroit voulu.',
           'Copiez des cellules dans un tableur et collez-les ici : « Coller en tableau », dans « Options de collage », garde leur disposition.',
-          '« Classeur Excel » et « Fichier CSV », dans « Importer », en font un à partir d’un fichier : 24 lignes et 10 colonnes au plus.',
+          '« Classeur Excel » et « Fichier CSV », dans « Importer », en font un à partir d’un fichier : 100 lignes et 26 colonnes au plus.',
         ] },
         { title: 'Le remplir', lines: [
           'La première cellule attend déjà votre texte. `Tab` et les flèches passent à une autre.',
@@ -502,6 +503,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Dans « Partager », tapez le nom d’un membre de l’espace de travail et choisissez-le : il entre aussitôt. Pour toute autre personne, tapez son adresse, choisissez un droit, puis « Inviter ».',
           'Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. La ligne qui compte les personnes ayant accès liste ensuite les invitations en attente et les annule.',
           'Sans connaître l’adresse, passez par « Réglages avancés » : « Créer un lien d’invitation ».',
+          'Pour inviter une équipe, « Choisir un fichier CSV », au même endroit, prend une colonne de 50 adresses au plus, avec un droit pour toutes. Vous voyez les lignes écartées avant d’inviter, puis la réponse de chaque adresse.',
         ] },
         { title: 'Donner l’adresse du tableau', lines: [
           '« Copier le lien » donne un seul lien, valable pour tout le monde. « Accès par le lien » dit qui peut entrer avec un compte : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.',
@@ -689,11 +691,12 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Présenter', lines: [
           '« Présenter », en haut, ouvre la première étape du plan. Sans plan, les zones défilent. Sans zone, tout le tableau s’affiche.',
           '`→` et `←` changent d’étape. `Échap` quitte le plein écran, un second `Échap` quitte la présentation.',
-          'La barre s’efface après quelques secondes : amenez la souris en bas de l’écran pour la revoir.',
+          'La barre s’efface après quelques secondes : amenez la souris en bas de l’écran pour la revoir. « … » réunit les commandes moins courantes, comme le plein écran, les notes ou les réactions.',
         ] },
         { title: 'Présenter à tous', lines: [
           '« Présenter » ne change que votre écran. « Faire suivre », dans la barre de présentation, propose à toutes les personnes présentes de suivre les mêmes étapes, à partir de celle affichée.',
           'Un second clic sur « Faire suivre » rend leur vue aux autres et vous laisse présenter. « Terminer » arrête la présentation pour tout le monde. Il faut au moins une étape dans le plan, ou une zone.',
+          'Pendant ce temps, « … » permet de passer la main à une autre personne, de mettre la projection en pause, d’ouvrir le canevas à tous, de lancer un quiz ou d’ouvrir les commentaires.',
         ] },
         { title: 'Préparer le plan', lines: [
           '« Plan de présentation », en haut, puis « Ajouter une étape » : choisissez une zone, ou toutes. Si un objet est sélectionné, le bouton l’ajoute. Plusieurs objets donnent une zone autour d’eux.',
@@ -703,7 +706,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Préparer les zones', lines: [
           '« Ordre de présentation », dans les « Réglages du tableau », rubrique « Vues et présentation », classe les zones pour la présentation sans plan et les exports PDF et PowerPoint. Il retire aussi celles à ne pas montrer.',
-          '« Notes du présentateur », pendant la présentation, garde un texte pour chaque zone, que vous seul voyez.',
+          '« Notes du présentateur », sous « … » pendant la présentation, garde un texte pour chaque zone, que vous seul voyez.',
         ] },
       ],
       who: 'Tout le monde peut présenter sur son écran et lire le plan. Faire suivre les autres demande de pouvoir modifier. Le plan et l’ordre des zones se préparent quand on anime.',
@@ -714,7 +717,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Une traînée de lumière qui montre quelque chose, puis s’efface.',
       parts: [{ title: 'S’en servir', lines: [
         'Maintenez `H` et déplacez la souris : les autres voient la traînée.',
-        '« Pointeur laser », dans « Animer », le garde allumé : la traînée suit la souris sans appuyer, et `Échap` la range. Au doigt ou au stylet, tracez en appuyant. Le bouton existe aussi pendant une présentation.',
+        '« Pointeur laser », dans « Animer », le garde allumé : la traînée suit la souris sans appuyer, et `Échap` la range. Au doigt ou au stylet, tracez en appuyant. Il existe aussi dans la barre de présentation, ou sous « … » sur un téléphone.',
       ] }],
       who: 'Il est réservé aux personnes qui animent. Tout le monde voit la traînée.',
       see: ['presentation', 'personnes'],

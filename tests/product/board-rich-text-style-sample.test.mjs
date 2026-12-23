@@ -16,7 +16,7 @@ test('a homogeneous selection samples only visual styles across separate links a
   });
   const before = structuredClone(original);
   assert.deepEqual(sampleBoardRichTextSelectionStyle(text, original, range(1, 4), { bold: true, italic: true, color: '#AbC' }), {
-    ok: true, style: { family: 'serif', color: '#aabbcc', bold: false, italic: true, underline: true, strikethrough: false },
+    ok: true, style: { family: 'serif', color: '#aabbcc', bold: false, italic: true, underline: true, strikethrough: false, highlight: null },
   });
   assert.deepEqual(original, before);
 });
@@ -27,13 +27,15 @@ test('applying a sampled style preserves the target text, list, links and neighb
   assert.equal(sample.ok, true);
   const text = 'Alpha\nBeta';
   const targetLink = 'https://links.example.test/target';
+  const { highlight, ...applied } = sample.style;
+  assert.equal(highlight, null);
   const list = [{ start: 0, depth: 1, kind: 'ordered' }, { start: 6, depth: 2, kind: 'ordered' }];
   const current = label(text, { list, runs: [{ start: 0, end: 5, link: targetLink, bold: true }] });
   const before = structuredClone(current);
   assert.deepEqual(applyBoardRichTextSelectionStyle(text, current, range(1, 4), sample.style), {
     ok: true, format: label(text, { list, runs: [
       { start: 0, end: 1, link: targetLink, bold: true },
-      { start: 1, end: 4, link: targetLink, ...sample.style },
+      { start: 1, end: 4, link: targetLink, ...applied },
       { start: 4, end: 5, link: targetLink, bold: true },
     ] }),
   });
@@ -46,7 +48,7 @@ test('plain and mixed ranges are distinct, and sampling respects UTF-16 grapheme
   assert.deepEqual(sampleBoardRichTextSelectionStyle(text, marked, range(1, 4)), { ok: false, reason: 'invalid-selection' });
   assert.deepEqual(sampleBoardRichTextSelectionStyle(text, marked, range(2, 5)), { ok: false, reason: 'mixed-style' });
   assert.deepEqual(sampleBoardRichTextSelectionStyle(text, marked, range(0, 2)), {
-    ok: true, style: { family: null, color: null, bold: false, italic: false, underline: false, strikethrough: false },
+    ok: true, style: { family: null, color: null, bold: false, italic: false, underline: false, strikethrough: false, highlight: null },
   });
   assert.deepEqual(sampleBoardRichTextSelectionStyle(text, label('stale', { runs: [{ start: 0, end: 1, bold: true }] }), range(0, 2)),
     { ok: false, reason: 'invalid-format' });

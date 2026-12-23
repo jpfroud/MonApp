@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { freeAreaCenter, grantByApi, outlineActionsTrigger, presentationOutlinePanel, presentTogether, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { chooseBarCommand, freeAreaCenter, grantByApi, outlineActionsTrigger, presentationOutlinePanel, presentTogether, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 // La barre du haut garde le sien, désactivé pendant une présentation commune.
@@ -124,7 +124,7 @@ const joinedInterlude = (kind, capableObserver) => async ({ browser, baseURL, pa
     const beforeInvitation = observing.view;
     await presentTogether(owner);
     await button(reader, 'Rejoindre la présentation').click();
-    await button(owner, 'Ouvrir le canevas').click();
+    await chooseBarCommand(owner, 'Ouvrir le canevas');
     await expect(button(reader, 'Quitter la présentation')).toBeVisible();
     await expect(outlineButton(reader)).toHaveCount(0);
     await outlineButton(owner).click();
@@ -265,7 +265,7 @@ for (const variant of ['eye', 'tiles', 'unsupported']) {
 
       await presentTogether(owner);
       await button(reader, 'Rejoindre la présentation').click();
-      await button(owner, 'Ouvrir le canevas').click();
+      await chooseBarCommand(owner, 'Ouvrir le canevas');
       await outlineButton(owner).click();
       const plan = owner.getByRole('dialog', { name: 'Plan de présentation', exact: true });
       await expect(button(plan, `Présenter ${target.text}`)).toBeVisible();
@@ -309,7 +309,7 @@ for (const variant of ['eye', 'tiles', 'unsupported']) {
       await expect(reader.locator('.presentation__veil')).toHaveText('Projection en pause.');
       if (testInfo.project.name === 'chromium') await owner.screenshot({ path: testInfo.outputPath('zone-sous-voile.png') });
 
-      const veil = button(owner, 'Voile de projection');
+      const veil = button(owner, 'Révéler la projection');
       await expect(veil).toHaveAttribute('aria-pressed', 'true');
       await veil.click();
       await expect(reader.getByRole('combobox', { name: 'Étape présentée', exact: true })).toHaveValue(target.id);

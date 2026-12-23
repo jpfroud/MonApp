@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
-import {
-  chooseContextCommand, chooseOutlineAction, facilitateByApi, grantByApi, openAtStartView, openOutlineActions, presentationOutlinePanel, presentInWindow, registerByApi, setTimerDuration,
-} from './support.mjs';
+import { chooseBarCommand, chooseContextCommand, chooseOutlineAction, facilitateByApi, grantByApi, inBarMenu, leaveFullscreen, openAtStartView, openOutlineActions, presentationOutlinePanel, presentInWindow, registerByApi, setTimerDuration } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const bar = page => page.getByRole('region', { name: 'Commandes de présentation', exact: true });
@@ -30,10 +28,10 @@ test('presenting follows the plan, with its keys, its panel and its hidden steps
   await shown(page, 'Questions ?');
   await expect(bar(page)).toContainText('1 / 3');
   await expect(button(page, 'Étape précédente')).toBeDisabled();
-  await expect(button(page, 'Notes du présentateur')).toHaveCount(0);
+  await inBarMenu(page, command => expect(command('Notes du présentateur')).toHaveCount(0));
   await page.keyboard.press('ArrowDown');
   await shown(page, 'Décision');
-  await expect(button(page, 'Notes du présentateur')).toBeVisible();
+  await inBarMenu(page, command => expect(command('Notes du présentateur')).toBeVisible());
   await page.keyboard.press('ArrowRight');
   await shown(page, 'Contexte');
   await expect(button(page, 'Étape suivante')).toBeDisabled();
@@ -65,14 +63,13 @@ test('presenting follows the plan, with its keys, its panel and its hidden steps
   await expect(actions).toHaveCount(0);
   await expect(plan).toBeVisible();
   await expect(bar(page)).toBeVisible();
-  await button(page, 'Plein écran').click();
-  await expect(button(page, 'Quitter le plein écran')).toBeVisible();
+  await chooseBarCommand(page, 'Plein écran');
+  await inBarMenu(page, command => expect(command('Quitter le plein écran')).toBeVisible());
   await chooseOutlineAction(plan, 'Décision', 'Renommer');
   await plan.getByRole('textbox').fill('Choix final');
   await plan.getByRole('textbox').press('Enter');
   await expect(button(plan, 'Présenter Choix final')).toBeVisible();
-  await button(page, 'Quitter le plein écran').click();
-  await expect(button(page, 'Plein écran')).toBeVisible();
+  await leaveFullscreen(page);
 
   // Une étape masquée garde sa place ; le texte d’un post-it ne se lit plus nulle part.
   await button(plan, 'Masquer Questions ?').click();
@@ -180,7 +177,7 @@ test('on a phone the plan closes when the presentation starts, and opens again f
   await expect(plan).toHaveCount(0);
   await page.keyboard.press('ArrowRight');
   await shown(page, 'Bilan');
-  await button(page, 'Plan de présentation').click();
+  await chooseBarCommand(page, 'Plan de présentation');
   // Choisir une étape la montre : la fenêtre du plan se referme.
   await button(plan, 'Présenter Ouverture').click();
   await shown(page, 'Ouverture');

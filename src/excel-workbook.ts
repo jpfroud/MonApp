@@ -1,5 +1,6 @@
 import { isCalendarDate } from '../server/table-field-data.mjs';
-import { serializeTableText, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
+import { serializeTableText, type TableRows } from '../server/table-text.mjs';
+import { tableCapacity } from './table-capacity.ts';
 import type { BoardObject, Point } from './model';
 import { readOfficeArchive } from './office-package-xml';
 import { openOfficePackage } from './pptx-package';
@@ -213,8 +214,8 @@ function readCells(data: Element, valueOf: (cell: Element) => ReturnType<typeof 
       if (uncached) uncachedFormulas++;
       firstRow = Math.min(row, firstRow); lastRow = row;
       firstColumn = Math.min(column, firstColumn); lastColumn = Math.max(column, lastColumn);
-      if (lastRow - firstRow >= tableRowLimit || lastColumn - firstColumn >= tableColumnLimit) {
-        invalid('Une grille accepte au maximum ' + tableRowLimit + ' lignes et ' + tableColumnLimit + ' colonnes de la feuille.');
+      if (lastRow - firstRow >= tableCapacity.rows || lastColumn - firstColumn >= tableCapacity.columns) {
+        invalid('Une grille accepte au maximum ' + tableCapacity.rows + ' lignes et ' + tableCapacity.columns + ' colonnes de la feuille.');
       }
       values.push({ row, column, text });
     }

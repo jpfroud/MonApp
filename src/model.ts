@@ -418,7 +418,7 @@ export type BoardRichCellOperation = {
 };
 
 type BoardRichTextSnapshot = {
-  richText: { version: 1; labelTypes: BoardRichTextLabelType[]; lists?: boolean; links?: boolean; createBatch?: boolean; deleteBatch?: boolean;
+  richText: { version: 1; labelTypes: BoardRichTextLabelType[]; lists?: boolean; links?: boolean; highlights?: boolean; createBatch?: boolean; deleteBatch?: boolean;
     cells?: boolean; cellLists?: boolean; cellLinks?: boolean };
   textFormats: { objectId: string; format: BoardLabelTextFormat }[];
   tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[];
@@ -491,7 +491,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; tableViews?: boolean; dynamicTables?: boolean; largeTables?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; areaLockedPicks?: boolean; tableContents?: boolean; pasteChanges?: boolean; strokeCuts?: boolean; turnBatches?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -802,6 +802,8 @@ export interface CanvasProps {
   tagColors?: ReadonlyMap<string, string>;
   richTextLists?: boolean;
   richTextLinks?: boolean;
+  /** Le serveur garde les passages surlignés. */
+  richTextHighlights?: boolean;
   richTextShapeLabels?: boolean;
   authorizeTextLink?: (objectId: string, range?: CanvasTextLinkRange) => boolean;
   linkedCellLinkWitness?: string;

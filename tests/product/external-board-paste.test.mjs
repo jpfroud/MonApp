@@ -138,8 +138,8 @@ test('ten and fifty lines keep every line in reading order, whatever the blank l
     assert.deepEqual(objects.map(note => note.text), lines);
     assert.equal(new Set(objects.map(note => note.x)).size, columns);
     assert.deepEqual(place(plan, 'paragraphs').objects.map(text => text.text), lines);
-    // Une ligne vide reste une rangée du tableau : dix idées espacées en font dix-neuf, cinquante n'y tiennent plus.
-    assert.equal(option(plan, 'table')?.rows, length === 10 ? 19 : undefined);
+    // Une ligne vide reste une rangée du tableau : dix idées espacées en font dix-neuf, cinquante quatre-vingt-dix-neuf.
+    assert.equal(option(plan, 'table')?.rows, length === 10 ? 19 : 99);
   }
 });
 
@@ -148,15 +148,15 @@ test('a table can keep its first pasted row as data, unless the extra header row
   assert.deepEqual(parseTableText(table.text), [['Sujet', 'Ordre'], ['Idée', '2']]);
   assert.equal(table.unheaded.rows, 3);
   assert.deepEqual(parseTableText(table.unheaded.text), [['Colonne 1', 'Colonne 2'], ['Sujet', 'Ordre'], ['Idée', '2']]);
-  const full = option(prepareExternalBoardPaste(Array.from({ length: 24 }, (_, index) => String(index)).join('\n')), 'table');
-  assert.equal(full.rows, 24);
+  const full = option(prepareExternalBoardPaste(Array.from({ length: 100 }, (_, index) => String(index)).join('\n')), 'table');
+  assert.equal(full.rows, 100);
   assert.equal(full.unheaded, undefined);
 });
 
 test('a format the text exceeds is announced with its reason instead of silently missing', () => {
   const reasons = (text, spreadsheet) => Object.fromEntries(prepareExternalBoardPaste(text, spreadsheet).refused.map(({ kind, reason }) => [kind, reason]));
   const lines = (length, text = 'a') => Array.from({ length }, () => text).join('\n');
-  assert.deepEqual(reasons(lines(25)), { table: '24 lignes et 10 colonnes au plus' });
+  assert.equal(reasons(Array(27).fill('a').join('\t')).table, '100 lignes et 26 colonnes au plus');
   assert.deepEqual(Object.keys(reasons(lines(101))), ['table', 'row-notes', 'paragraphs']);
   assert.deepEqual(reasons(`${'a'.repeat(601)}\nb`), { 'row-notes': '600 caractères au plus par post-it' });
   assert.match(reasons(`${'a'.repeat(1025)}\tb`).table, /trop long/u);
