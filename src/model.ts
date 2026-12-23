@@ -886,6 +886,8 @@ export interface CanvasProps {
   onLockedStayed?: (objectIds: string[]) => void;
   /** Un geste vise un objet verrouillé : rien ne bouge, et la page le dit. */
   onLockedGesture?: (objectId: string) => void;
+  /** Quelqu’un écrit sur un post-it qui porte un croquis : rien n’est écrit, la page le dit. */
+  onWriteOverSketch?: (objectId: string) => void;
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;
   /** Absent chez un visiteur : ses gestes s’appliquent toujours tout de suite. */

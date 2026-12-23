@@ -2903,6 +2903,8 @@ function objectLabel(object: BoardObject) {
   return isShape(object) ? shapeOptions[shapeOf(object)] : isFileTile(object) ? `Fichier ${fileFormat(object).label}` : objectLabels[object.type];
 }
 
+const sketchHoldsNote = 'Ce post-it porte un croquis : rien n’a été écrit.';
+
 /** Contenu de colonnes typées et aspect du tableau dans une seule écriture. */
 function carriesTypedLook(body: OperationBody | BoardOperation) {
   return body.kind === 'update' && body.expectedTableFields !== undefined && Object.keys(tableObjectPatch(body.patch)).length > 1;
@@ -4666,6 +4668,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const handoffIntent = useRef(false);
   const handoffOrigin = useRef<HTMLButtonElement | null>(null);
   const [notice, setNotice] = useState('');
+  const [writtenSketch, setWrittenSketch] = useState<string>();
   const [lockedGesture, setLockedGesture] = useState<{ ids: string[]; message: string }>();
   const [canvasObjectAnnouncement, setCanvasObjectAnnouncement] = useState<{ attempt: number; text: string }>();
   const [walkedKind, setWalkedKind] = useState<WalkedKind>();
@@ -7667,7 +7670,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     if (!notice) return;
     // Un message qui porte un bouton laisse le temps de l’atteindre.
-    const timer = window.setTimeout(() => setNotice(''), notice === lockedGesture?.message ? 9000 : 4600);
+    const timer = window.setTimeout(() => setNotice(''), notice === lockedGesture?.message || notice === sketchHoldsNote ? 9000 : 4600);
     return () => window.clearTimeout(timer);
   }, [lockedGesture, notice]);
 
@@ -20090,7 +20093,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setToolPanel(null);
         }}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
-          searchMatchIds={voteFocus ?? searchMatchIds} hideLocks={presenting || sharedCanvas} onLockedGesture={explainLockedGesture} onLockedStayed={explainLockedStayed} animators={animators}
+          searchMatchIds={voteFocus ?? searchMatchIds} hideLocks={presenting || sharedCanvas} onLockedGesture={explainLockedGesture} onLockedStayed={explainLockedStayed}
+          onWriteOverSketch={id => { setWrittenSketch(id); setNotice(sketchHoldsNote); }} animators={animators}
           tableCells={tableCells}
           selectAllIncludesLocked
           onIdleEscape={canvasOnlyActive ? leaveCanvasOnly : viewIsHeld && tool === 'select' ? leaveHeldView : undefined}
@@ -20750,6 +20754,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       <span role="status">{notice || `${exportProgress.label}…`}</span>
       {exportProgress.percent !== undefined && <span aria-hidden="true">{exportProgress.percent} %</span>}
       <button type="button" className="button button-secondary" onClick={cancelExport}>Annuler l’export</button>
+    </div> : writtenSketch && notice === sketchHoldsNote && canSwapStickyContent && stickySketchSource(writtenSketch)?.note.stickySketch?.length ? <div className="toast">
+      <span role="status">{notice}</span>{' '}
+      <button type="button" className="button button-secondary" onClick={() => { setNotice(''); returnStickyToText(writtenSketch); }}>Revenir au texte</button>
     </div> : lockedGesture && notice === lockedGesture.message && canUnlockBoard ? <div className="toast">
       <span role="status">{notice}</span>
       <button type="button" className="button button-secondary" onClick={() => { setNotice(''); unlockObjects(lockedGesture.ids); }}>Déverrouiller</button>
