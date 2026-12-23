@@ -96,7 +96,7 @@ test('le dernier objet choisi avec un outil est celui que l’on glisse ensuite'
   expect(await added(4)).toMatchObject({ shape: diamond.shape, fill: diamond.fill });
 
   await button(toolbar(page), 'Tableaux et zones').click();
-  await button(panel(page, 'Tableaux et zones'), 'Zone libre').click();
+  await button(panel(page, 'Tableaux et zones'), 'Zone').click();
   await page.keyboard.press('Escape');
   const area = await added(5);
   // Faute de place dans la vue, la zone s’est posée plus loin et la vue l’a suivie : le glisser se mesure à 100 %.

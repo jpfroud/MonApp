@@ -135,5 +135,5 @@ test('chaque panneau d’outil pose son objet et une annulation le retire', asyn
     await chooser.setFiles({ name: 'repere.png', mimeType: 'image/png', buffer: pixel });
   }, 'image');
   await place('Tableaux et zones', panel => button(panel, 'Tableau').click(), 'table');
-  await place('Tableaux et zones', panel => button(panel, 'Zone libre').click(), 'frame');
+  await place('Tableaux et zones', panel => button(panel, 'Zone').click(), 'frame');
 });

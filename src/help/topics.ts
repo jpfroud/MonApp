@@ -252,7 +252,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Une zone délimite une partie du tableau. Ce qu’elle contient se déplace avec elle.',
       parts: [
         { title: 'En créer une', lines: [
-          'Dans « Tableaux et zones », prenez « Zone libre », ou « Zone en grille » pour des post-it rangés tout seuls.',
+          'Dans « Tableaux et zones », prenez « Zone ». Pour des post-it rangés tout seuls, choisissez ensuite « Disposition de la zone » dans sa barre, puis la grille.',
           'Ou appuyez sur `F` et entourez les objets à réunir.',
           'Ou sélectionnez des objets : au clic droit, « Ajouter à » puis « Zone » les entoure.',
           'Une zone posée ou tracée attend aussitôt son titre ; `Entrée` le termine. Un double-clic dessus permet de le changer.',

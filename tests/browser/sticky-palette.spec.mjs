@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { armTool, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, choosePaletteCommand, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const palette = page => page.getByRole('group', { name: 'Créer un post-it', exact: true });
@@ -248,8 +248,7 @@ async function verifyTouchDrag(page, scene) {
 }
 
 async function createGrid(page, scene) {
-  await button(page, 'Tableaux et zones').click();
-  await button(page.locator('#tables-panel'), 'Zone en grille').click();
+  await choosePaletteCommand(page, 'Zone en grille');
   const grid = async () => (await scene()).objects.find(item => item.gridArea);
   await expect.poll(grid).toMatchObject({ gridArea: { noteIds: [] } });
   const area = await grid();

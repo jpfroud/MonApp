@@ -594,6 +594,29 @@ test('an address written in a step instruction opens its site in a new window', 
   await expect(await opened).toHaveURL('https://exemple.fr/guide');
 });
 
+test('an instruction whose address may imitate another site warns before it opens', async ({ page }) => {
+  await registerByApi(page, 'Lou Prudence');
+  const step = zone('Ouverture', 0);
+  const board = await plannedBoard(page, [step], [step]);
+  await board.instruct(step, 'Lisez https://ex\u0430mple.org/guide puis https://exemple.fr/suite.');
+  await open(page, board.id);
+  await presentInWindow(page);
+  const card = page.getByRole('region', { name: 'Consigne de l’étape', exact: true });
+  await card.getByRole('link', { name: /guide$/u }).click();
+  const warning = page.getByRole('dialog', { name: 'Ouvrir ce site ?', exact: true });
+  await expect(warning.locator('.link-warning__site')).toHaveText(/^xn--/u);
+  await expect(warning).toContainText('peuvent imiter celui d’un autre site');
+  await button(warning, 'Annuler').click();
+  await expect(warning).toHaveCount(0);
+  expect(page.context().pages()).toHaveLength(1);
+  // Une adresse ordinaire, lue en entier, s’ouvre sans détour.
+  await page.context().route('https://exemple.fr/**', route => route.fulfill({ contentType: 'text/html', body: '<title>Suite</title>' }));
+  const opened = page.context().waitForEvent('page');
+  await card.getByRole('link', { name: /suite$/u }).click();
+  await (await opened).close();
+  await expect(warning).toHaveCount(0);
+});
+
 for (const [size, viewport, tools, tucked] of [
   ['grand écran', { width: 1440, height: 900 }, ['Pointeur laser', 'Minuteur', 'Célébrer', 'Plan de présentation'], []],
   ['téléphone', { width: 390, height: 844 }, [], ['Pointeur laser', 'Minuteur', 'Célébrer', 'Plan de présentation']],

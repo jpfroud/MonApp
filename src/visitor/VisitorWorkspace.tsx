@@ -79,7 +79,7 @@ type Dialog = 'shortcuts' | 'name' | 'leave';
 const toolShortcuts = new Map<string, Tool>([['v', 'select'], ['h', 'hand'], ['n', 'sticky'], ['t', 'text'], ['f', 'frame'], ['r', 'rect'], ['o', 'ellipse'],
   ['l', 'connector'], ['p', 'pen'], ['e', 'eraser']]);
 const insertShortcuts = new Map<string, Parameters<CanvasModule['createCanvasObjectAt']>[1]>([['KeyH', 'heading'], ['KeyT', 'paragraph'], ['KeyR', 'rect'], ['KeyO', 'ellipse']]);
-const lens = new Map<Tool, string>([['frame', 'Zone libre'], ['ellipse', 'Ellipse'], ['connector', 'Connecteur'], ['line', 'Ligne'], ['arrow', 'Flèche']]);
+const lens = new Map<Tool, string>([['frame', 'Zone'], ['ellipse', 'Ellipse'], ['connector', 'Connecteur'], ['line', 'Ligne'], ['arrow', 'Flèche']]);
 const editsField = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/u.test(target.tagName));
 const inDialog = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('dialog[open]'));
 

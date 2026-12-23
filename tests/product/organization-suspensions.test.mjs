@@ -240,3 +240,13 @@ test('removing a deactivated person is refused with the way to do it, never sile
   assert.equal(code(await f.call(f.owner, `${f.path}/members/${f.lea.id}`, 'DELETE')), '409 organization_member_suspended');
   assert.equal((await f.ok(f.owner, `${f.path}/suspensions`)).suspensions.length, 1);
 });
+
+test('a deactivation closes the invitations the person had prepared, and only those', async t => {
+  const f = await workspace(t);
+  const token = async (person, role) => (await f.ok(person, `${f.path}/invites`, 'POST', role ? { role } : {})).token;
+  const [member, guest, kept] = [await token(f.admin), await token(f.admin, 'guest'), await token(f.owner)];
+  assert.equal((await f.suspend(f.owner, f.admin)).status, 200);
+  assert.equal((await f.redeem(f.outsider, member)).status, 404);
+  assert.equal((await f.redeem(f.outsider, guest)).status, 404);
+  assert.equal((await f.redeem(f.outsider, kept)).status, 200);
+});

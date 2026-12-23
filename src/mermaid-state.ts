@@ -6,9 +6,9 @@ export const mermaidStateLimits = Object.freeze({ nodes: 200, edges: 300, label:
 
 const identifier = String.raw`[\p{L}\p{N}_][\p{L}\p{N}\p{M}_.]*(?:-[\p{L}\p{N}_][\p{L}\p{N}\p{M}_.]*)*`;
 const endpoint = String.raw`(?:${identifier}|\[\*\])`;
-const transition = new RegExp(String.raw`^(${endpoint})[ \t]*-->[ \t]*(${endpoint})(?:[ \t]*:[ \t]*(.*))?$`, 'u');
+const transition = new RegExp(String.raw`^(${endpoint})[ \t]*-->[ \t]*(${endpoint})(?:[ \t]*:(.*))?$`, 'u');
 const quotedState = new RegExp(String.raw`^state[ \t]+"((?:\\"|\\\\|[^"\\])*)"[ \t]+as[ \t]+(${identifier})$`, 'u');
-const plainState = new RegExp(String.raw`^(?:state[ \t]+)?(${identifier})(?:[ \t]*:[ \t]*(.*))?$`, 'u');
+const plainState = new RegExp(String.raw`^(?:state[ \t]+)?(${identifier})(?:[ \t]*:(.*))?$`, 'u');
 const header = /^stateDiagram(?:-v2)?$/u;
 const initial = '@state-start';
 const terminal = '@state-end';

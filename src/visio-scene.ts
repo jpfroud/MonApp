@@ -86,13 +86,19 @@ function idOf(node: Element, key = 'ID') {
   return unsigned(node.getAttribute(key)) ?? invalid('Un identifiant Visio est invalide.');
 }
 
+/** Cellules déjà lues : un maître sert à des milliers de formes. */
+const knownCells = new WeakMap<Element, Cells>();
+
 function sheetCells(sheet: Element | undefined): Cells {
+  const known = sheet && knownCells.get(sheet);
+  if (known) return known;
   const cells = new Map<string, Element>();
   for (const cell of children(sheet, 'Cell')) {
     const key = cell.getAttribute('N');
     if (!key || cells.has(key)) invalid('Une cellule Visio est sans nom ou en double.');
     cells.set(key, cell);
   }
+  if (sheet) knownCells.set(sheet, cells);
   return cells;
 }
 
@@ -121,9 +127,24 @@ function cellSource(local: Cells, inherited: Cells, name: string) {
     ? inherited : local;
 }
 
-function geometrySections(shape: Element | undefined) {
-  return children(shape, 'Section').filter(section => section.getAttribute('N') === 'Geometry');
+const knownGeometry = new WeakMap<Element, { sections: Element[]; byIndex: Map<string, Element> }>();
+
+/** Sections de géométrie, dans l’ordre et par numéro ; la première d’un numéro l’emporte. */
+function geometryOf(shape: Element | undefined) {
+  const known = shape && knownGeometry.get(shape);
+  if (known) return known;
+  const sections = children(shape, 'Section').filter(section => section.getAttribute('N') === 'Geometry');
+  const byIndex = new Map<string, Element>();
+  for (const section of sections) {
+    const index = section.getAttribute('IX') ?? '0';
+    if (!byIndex.has(index)) byIndex.set(index, section);
+  }
+  const geometry = { sections, byIndex };
+  if (shape) knownGeometry.set(shape, geometry);
+  return geometry;
 }
+
+const geometrySections = (shape: Element | undefined) => geometryOf(shape).sections;
 
 function documentStyles(root: Element) {
   const styles = new Map<number, { cells: Cells; parent: number | undefined }>();
@@ -338,7 +359,7 @@ function parseShape(element: Element, id: number, layer: number, page: Page, lay
     const values = sheetCells(section);
     const index = section.getAttribute('IX') ?? '0';
     const inheritedGeometry = localGeometry.length
-      ? sheetCells(masterGeometry.find(candidate => (candidate.getAttribute('IX') ?? '0') === index)) : values;
+      ? sheetCells(geometryOf(master).byIndex.get(index)) : values;
     const where = (name: string) => cellSource(values, inheritedGeometry, name);
     const rows = children(section, 'Row');
     if (flag(section.getAttribute('Del')) || missingCachedValue(where('NoShow'), 'NoShow') || flag(raw(where('NoShow'), 'NoShow'))
@@ -448,6 +469,8 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal, ma
   const pagePaths = new Set<string>();
   let omitted = 0;
   let objectCount = 0;
+  // La page reste utilisable, et « Annuler » répond, pendant la lecture d’un grand dessin.
+  let resumedAt = performance.now();
 
   for (const [position, entry] of children(index, 'Page').entries()) {
     signal.throwIfAborted();
@@ -471,6 +494,11 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal, ma
     const ids = new Set<number>();
     const layers = layerVisibility(pageSheet);
     for (const [layer, element] of children(child(root, 'Shapes'), 'Shape').entries()) {
+      if (performance.now() - resumedAt > 50) {
+        await new Promise(resolve => { setTimeout(resolve); });
+        signal.throwIfAborted();
+        resumedAt = performance.now();
+      }
       const shapeId = idOf(element);
       if (ids.has(shapeId)) invalid('Une page Visio contient des identifiants de forme en double.');
       ids.add(shapeId);
