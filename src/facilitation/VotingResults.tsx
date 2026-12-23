@@ -9,8 +9,11 @@ const dates = new Intl.DateTimeFormat('fr', { dateStyle: 'medium', timeStyle: 's
 const failureText = (error: unknown) => error instanceof VotingRequestError ? error.message : 'Les résultats n’ont pas pu être lus. Réessayez.';
 
 /** Résultats en plein écran : les sessions, puis leurs objets classés. */
-export default function VotingResults({ access, initialId, canManage, voteOpen, exists, close, show, locate, remove }: {
-  access: VotingAccess; initialId?: string; canManage: boolean;
+export default function VotingResults({ access, changes, initialId, canManage, voteOpen, exists, close, show, locate, remove }: {
+  access: VotingAccess;
+  /** Augmente à chaque début, fin ou effacement : ce qui est affiché se relit. */
+  changes: number;
+  initialId?: string; canManage: boolean;
   /** Un vote en cours cache les totaux des précédents sur le tableau. */
   voteOpen: boolean;
   exists: (objectId: string) => boolean;
@@ -38,9 +41,14 @@ export default function VotingResults({ access, initialId, canManage, voteOpen, 
     requestVoting<{ sessions: VotingSummary[] }>({ ...access, path: `${access.path}/history` }, controller.signal).then(({ sessions: found }) => {
       setSessions(found);
       setSelected(current => found.some(session => session.id === current) ? current : found[0]?.id);
-    }, error => { if (!controller.signal.aborted) setFailure(failureText(error)); });
+    }, error => {
+      if (controller.signal.aborted) return;
+      // Sans la liste à jour, rien ne dit que ces totaux existent encore.
+      setSessions(undefined);
+      setFailure(failureText(error));
+    });
     return () => controller.abort();
-  }, [access, attempt]);
+  }, [access, attempt, changes]);
 
   useEffect(() => {
     setResults(undefined);

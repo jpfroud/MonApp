@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { requestVoting, type VotingAccess, type VotingResults, type VotingSummary } from './voting-api';
 
 /** Passe d’une session de vote terminée à l’autre sans quitter le tableau, de la plus ancienne à la plus récente. */
-export default function VotingSteps({ access, current, show }: { access: VotingAccess; current: string; show: (results: VotingResults) => void }) {
+export default function VotingSteps({ access, current, changes, show }: { access: VotingAccess; current: string; changes: number; show: (results: VotingResults) => void }) {
   const [sessions, setSessions] = useState<VotingSummary[]>([]);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -14,7 +14,7 @@ export default function VotingSteps({ access, current, show }: { access: VotingA
       .then(({ sessions: found }) => setSessions(found.filter(session => session.voteCount || session.id === current).reverse()), () => {});
     return () => controller.abort();
     // La liste se lit à l’ouverture, puis après un échec : un vote a pu être supprimé entre-temps.
-  }, [access, attempt]);
+  }, [access, attempt, changes]);
   useEffect(() => () => pending.current?.abort(), []);
   const position = sessions.findIndex(session => session.id === current);
   if (sessions.length < 2 || position < 0) return null;

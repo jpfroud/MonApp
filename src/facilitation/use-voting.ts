@@ -45,9 +45,9 @@ export function useVoting(access: VotingAccess | null) {
   const [joinedId, setJoinedId] = useState<string>();
   const [ended, setEnded] = useState<{ id: string; name: string; joined: boolean; unconfirmed: boolean }>();
   const [closed, setClosed] = useState<VisitorVotingResults | null>(null);
-  /** Résultats montrés à un visiteur : relus au signal, car le vote a pu être effacé. */
+  /** Résultats montrés à un visiteur : relus au signal, car le vote a pu être effacé. Suivi à l’écriture, sans attendre le rendu. */
   const shownClosed = useRef<string>(undefined);
-  shownClosed.current = closed?.id;
+  const showClosed = (results: VisitorVotingResults | null) => { shownClosed.current = results?.id; setClosed(results); };
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -74,7 +74,7 @@ export function useVoting(access: VotingAccess | null) {
     if (active) {
       followed.current = active.id;
       setEnded(undefined);
-      setClosed(null);
+      showClosed(null);
       const current = draft.current;
       if (current?.roundId === active.id && current.unanswered && !current.sending) {
         // L’envoi sans réponse avait peut-être abouti.
@@ -89,7 +89,8 @@ export function useVoting(access: VotingAccess | null) {
       // Un vote effacé n’a plus de résultat à ouvrir.
       if (next.last !== undefined) setEnded(shown => shown && next.last?.id !== shown.id ? undefined : shown);
     }
-    if (next.closed) setClosed(next.closed);
+    // Relus pour vérifier qu’ils existent encore, les totaux d’un vote passé ne reviennent pas sous un vote ouvert.
+    if (!active && next.closed) showClosed(next.closed);
     setState(shown => same(shown, next) ? shown : next);
   }
 
@@ -98,7 +99,7 @@ export function useVoting(access: VotingAccess | null) {
     setMine([]);
     setJoinedId(undefined);
     setEnded(undefined);
-    setClosed(null);
+    showClosed(null);
     setError('');
     setBusy(false);
     draft.current = null;
@@ -112,10 +113,12 @@ export function useVoting(access: VotingAccess | null) {
     let reading = false;
     let failures = 0;
     let stale = false;
-    let recheck = false;
+    // Un signal compte comme lu quand une lecture partie après lui a été appliquée : un échec ou une réponse lente le garde en attente.
+    let signals = 0;
+    let verified = 0;
 
     function changed() {
-      recheck = true;
+      signals += 1;
       if (reading) {
         stale = true;
         return;
@@ -135,16 +138,17 @@ export function useVoting(access: VotingAccess | null) {
       const { mutation } = current;
       let delay = document.hidden ? 10_000 : lastActive.current ? 2_000 : 3_000;
       try {
-        const visitorRound = read.path.startsWith('/api/visitors/') && (followed.current || recheck && shownClosed.current);
-        recheck = false;
+        const visitorRound = read.path.startsWith('/api/visitors/') && (followed.current || signals !== verified && shownClosed.current);
+        const seen = signals;
         const result = await requestVoting(visitorRound ? { ...read, path: `${read.path}?session=${visitorRound}` } : read, current.abort.signal);
         failures = 0;
         if (current.abort.signal.aborted || mutation !== current.mutation) return;
         // Les totaux d’un vote terminé ne se relisent pas à chaque tour.
         if (!result.active && visitorRound) followed.current = undefined;
         receive(result);
+        verified = seen;
         if (visitorRound && !result.active && !result.closed) {
-          setClosed(null);
+          showClosed(null);
           setEnded(undefined);
         }
       } catch (failure) {
@@ -285,7 +289,7 @@ export function useVoting(access: VotingAccess | null) {
     available: Boolean(path && state), state, round, mine, ended, closed, error, busy,
     joined: Boolean(round && joinedId === round.id),
     join: () => { setError(''); setJoinedId(round?.id); }, leave: () => setJoinedId(undefined),
-    dismissEnded: () => { setEnded(undefined); setClosed(null); }, clearError: () => setError(''), press, refuse, perform,
+    dismissEnded: () => { setEnded(undefined); showClosed(null); }, clearError: () => setError(''), press, refuse, perform,
   };
 }
 export type Voting = ReturnType<typeof useVoting>;

@@ -148,7 +148,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, th
     guest.clients.add(client);
     board.clients.add(client);
     // Un second onglet, ou une liaison revenue avant que l’ancienne soit oubliée, apprend aussi qui le suit déjà.
-    presence.late = { roster: true, cursors: true, followers: true, timer: true, presentation: true };
+    presence.late = { roster: true, cursors: true, followers: true, timer: true, presentation: true, voting: true };
     presence.tell({ type: 'visitor-self', id, color: guest.color, reactionBursts: true, viewSize: true, typing: 1, typingWrites: 1, motions: 1 });
     // Une personne qui guide le groupe accueille aussi qui arrive.
     const guide = board.people.get(board.byUser.get(members.holding(boardId)));

@@ -149,6 +149,20 @@ test('a guest cannot remove or carry away what is locked, linked or arranged in 
   assert.equal((await current(first.id)).frameParentId, undefined);
 });
 
+test('an object of any type held for the facilitators stays out of a guest’s reach, undo included', async t => {
+  const table = { id: randomUUID(), type: 'table', x: 0, y: 1300, w: 320, h: 160, text: serializeTableText([['Quoi', 'Qui'], ['Salle', 'Luc']]) };
+  const held = [frame(0, 0), shape(900, 0), picture(pixel), table];
+  const { guest, refused, scene, update, remove, server, owner, path, member } = await stage(t, held);
+  const mine = shape(1400, 0);
+  const created = await accepted(guest.edit([create(mine)]));
+  const gestures = [];
+  for (const object of held) gestures.push([object.type, [await remove(object)]], [object.type, [await update(object, { x: object.x + 40 })]]);
+  for (const object of [...held, mine]) await holdByFacilitator({ server, owner, path, member, scene }, object.id);
+  for (const [type, edits] of gestures) await refused(() => guest.edit(edits), 'object_locked', `${type} ${edits[0].kind}`);
+  await refused(() => guest.history('undo', created.history.undo), 'visitor_history_conflict', 'annuler sa propre création');
+  assert.ok((await scene()).objects.every(({ locked }) => locked === true));
+});
+
 test('a line only reattaches to an object the guest may use', async t => {
   const [from, to, locked, source] = [sticky(0, 0), sticky(400, 0), sticky(800, 0, { locked: true }), sticky(1200, 0)];
   const line = { id: randomUUID(), type: 'connector', x: 160, y: 80, w: 240, h: 20, fromId: from.id, toId: to.id, color: '#223344' };

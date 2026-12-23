@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { centeredOnCanvas } from './canvas-area.mjs';
+import { heldObjectSql } from './object-holds.mjs';
 import { stickyLockBatchLimit } from './sticky-lock-batch.mjs';
 import { identifier, invalid, requireRecord, RequestError } from './validation.mjs';
 
@@ -39,16 +40,16 @@ const changed = () => new RequestError(409, 'sticky_unlock_all_changed', 'Les ve
 
 export function createStickyUnlockAll(db, { canvasBounds, linkedCopy }) {
   const locked = db.prepare(`SELECT o.id, o.payload, o.created_revision AS generation,
-    l.object_id IS NOT NULL AS protected
+    l.object_id IS NOT NULL OR ${heldObjectSql('o')} AS protected
     FROM board_objects o LEFT JOIN board_facilitator_locks l ON l.board_id = o.board_id AND l.object_id = o.id
     WHERE o.board_id = ? AND o.deleted = 0 AND json_extract(o.payload, '$.type') = 'sticky'
       AND json_type(o.payload, '$.locked') = 'true' ORDER BY o.id`);
   const group = db.prepare(`SELECT o.id, o.payload, o.created_revision AS generation,
-    l.object_id IS NOT NULL AS protected
+    l.object_id IS NOT NULL OR ${heldObjectSql('o')} AS protected
     FROM board_objects o LEFT JOIN board_facilitator_locks l ON l.board_id = o.board_id AND l.object_id = o.id
     WHERE o.board_id = ? AND o.deleted = 0 AND json_extract(o.payload, '$.groupId') = ?`);
   const object = db.prepare(`SELECT o.id, o.payload, o.created_revision AS generation,
-    l.object_id IS NOT NULL AS protected
+    l.object_id IS NOT NULL OR ${heldObjectSql('o')} AS protected
     FROM board_objects o LEFT JOIN board_facilitator_locks l ON l.board_id = o.board_id AND l.object_id = o.id
     WHERE o.board_id = ? AND o.id = ? AND o.deleted = 0`);
   const latestLock = db.prepare(`SELECT revision FROM board_operations

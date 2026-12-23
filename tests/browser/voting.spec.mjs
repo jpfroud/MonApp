@@ -45,6 +45,18 @@ async function openVote(browser, size, cleanup, extra = []) {
   async function page() {
     const context = await browser.newContext({ baseURL: origin, ignoreHTTPSErrors: true, reducedMotion: 'reduce', locale: 'fr-FR', acceptDownloads: true, ...sizes[size] });
     contexts.push(context);
+    // Un essai peut couper le direct et retenir son retour : `holdSockets` referme chaque nouvelle connexion.
+    await context.addInitScript(() => {
+      const Native = window.WebSocket;
+      window.liveSockets = [];
+      window.WebSocket = class extends Native {
+        constructor(...input) {
+          super(...input);
+          window.liveSockets.push(this);
+          if (window.holdSockets) this.close();
+        }
+      };
+    });
     return context.newPage();
   }
 
@@ -601,5 +613,78 @@ test('a vote starts, ends and shows its results on the other pages without waiti
     expect((await owner.request.post(`${path}/voting`, { headers: account, data: { action: 'delete', id } })).status()).toBe(200);
     await expect(visitor.getByText('Vote terminé', { exact: false })).toHaveCount(0);
     await expect(member.getByRole('region', { name: 'Vote terminé', exact: true })).toHaveCount(0);
+  } finally { for (const close of cleanup.reverse()) await close(); }
+});
+
+test('un vote effacé quitte les écrans malgré une lecture refusée, une coupure ou la fenêtre des résultats ouverte', async ({ browser }) => {
+  test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
+  test.setTimeout(90_000);
+  const cleanup = [];
+  try {
+    const { owner, member, visitor, path, account, objects } = await openVote(browser, '1440', cleanup);
+    const [home] = objects;
+    const change = async data => {
+      const response = await owner.request.post(`${path}/voting`, { headers: account, data });
+      expect(response.status(), await response.text()).toBe(200);
+    };
+    const finished = async name => {
+      const id = randomUUID();
+      for (const view of [member, visitor]) await expect(bar(view).or(invitation(view))).toHaveCount(0);
+      await change({ action: 'start', id, name, votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null });
+      await change({ action: 'vote', id, expectedVersion: 0, votes: [home.id] });
+      // Chacun doit avoir vu le vote ouvert pour en recevoir les totaux.
+      for (const view of [member, visitor]) await expect(bar(view).or(invitation(view)).first()).toBeVisible();
+      await change({ action: 'close', id });
+      await expect(mark(visitor, home)).toHaveText('1');
+      return id;
+    };
+    const results = member.getByRole('dialog', { name: 'Résultats des votes', exact: true });
+    const show = async () => {
+      await member.getByRole('button', { name: /résultats/iu }).first().click();
+      await expect(results).toBeVisible();
+      await button(results, 'Afficher sur le tableau').click();
+      await expect(mark(member, home)).toHaveText('1');
+    };
+
+    // Effacé : les pastilles partent chez le membre et chez le visiteur, même si leur première relecture est refusée.
+    let id = await finished('Premier tour');
+    await show();
+    let refused = 0;
+    for (const view of [member, visitor]) {
+      let first = true;
+      await view.route(url => url.pathname.endsWith('/voting'), route => {
+        if (!first || route.request().method() !== 'GET') return route.continue();
+        first = false;
+        refused++;
+        return route.fulfill({ status: 429, json: { code: 'rate_limited', message: 'Trop de demandes.' } });
+      });
+    }
+    await change({ action: 'delete', id });
+    for (const view of [member, visitor]) await expect(mark(view, home)).toHaveCount(0, { timeout: 15_000 });
+    expect(refused).toBe(2);
+    for (const view of [member, visitor]) await view.unrouteAll({ behavior: 'wait' });
+
+    // Un nouveau vote retire les totaux du précédent, chez le visiteur aussi.
+    await finished('Deuxième tour');
+    id = randomUUID();
+    await change({ action: 'start', id, name: 'Troisième tour', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null });
+    await expect(mark(visitor, home)).toHaveCount(0, { timeout: 1500 });
+    await change({ action: 'close', id });
+
+    // La fenêtre des résultats, ouverte pendant l’effacement, ne garde pas le vote.
+    id = await finished('Quatrième tour');
+    await member.getByRole('button', { name: /résultats/iu }).first().click();
+    await expect(results).toContainText('Quatrième tour');
+    await change({ action: 'delete', id });
+    await expect(results).not.toContainText('Quatrième tour');
+    await member.keyboard.press('Escape');
+
+    // Coupés pendant l’effacement, ils l’apprennent à leur retour.
+    id = await finished('Cinquième tour');
+    await show();
+    for (const view of [member, visitor]) await view.evaluate(() => { window.holdSockets = true; window.liveSockets.forEach(socket => socket.close()); });
+    await change({ action: 'delete', id });
+    for (const view of [member, visitor]) await view.evaluate(() => { window.holdSockets = false; });
+    for (const view of [member, visitor]) await expect(mark(view, home)).toHaveCount(0, { timeout: 30_000 });
   } finally { for (const close of cleanup.reverse()) await close(); }
 });
