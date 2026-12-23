@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test';
 import { parseMermaidFlowchart } from '../../src/mermaid-flowchart.ts';
 import {
   chooseLibraryImport, createBoardByApi, grantByApi, openBoardSearch, openCommandPalette,
-  registerByApi, showBoardOptionsGroup, showObjectProperties,
+  registerByApi, openExport, showBoardOptionsGroup, showObjectProperties,
 } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
@@ -53,14 +53,14 @@ test('reader exports only the selected native Mermaid graph, then the owner impo
     reader.on('download', file => downloads.push(file));
     await marquee(reader, -225, 15);
     await button(reader, 'Options du tableau').click();
-    await showBoardOptionsGroup(reader, 'Exporter');
+    await openExport(reader, exportLabel);
     await button(reader, exportLabel).click();
     await expect(reader.getByText('Sélectionnez aussi les deux formes reliées par chaque connecteur.', { exact: true })).toBeVisible();
     expect(downloads).toHaveLength(0);
 
     await marquee(reader, -225, 235);
     await button(reader, 'Options du tableau').click();
-    await showBoardOptionsGroup(reader, 'Exporter');
+    await openExport(reader, exportLabel);
     const [download] = await Promise.all([reader.waitForEvent('download'), button(reader, exportLabel).click()]);
     expect(download.suggestedFilename()).toBe('selection.mmd');
     const code = await readFile(await download.path(), 'utf8');
@@ -110,7 +110,7 @@ async function downloadMermaid(view, fromPalette = false) {
     await search.fill(exportLabel);
     activate = () => search.press('Enter');
   } else {
-    await showBoardOptionsGroup(view, 'Exporter', 'keyboard');
+    await openExport(view, exportLabel, 'keyboard');
   }
   const [download] = await Promise.all([view.waitForEvent('download'), activate()]);
   expect(download.suggestedFilename()).toBe('selection.mmd');
@@ -119,7 +119,7 @@ async function downloadMermaid(view, fromPalette = false) {
 
 async function refuseMindmap(view, message, downloads, count) {
   await button(view, 'Options du tableau').click();
-  await showBoardOptionsGroup(view, 'Exporter');
+  await openExport(view, exportLabel);
   await button(view, exportLabel).click();
   await expect(view.getByText(message, { exact: true })).toBeVisible();
   expect(downloads).toHaveLength(count);

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { expectedDownloadFilename, grantByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { expectedDownloadFilename, grantByApi, openBoardSearch, registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO5R2LQAAAAASUVORK5CYII=';
 const boardName = 'Image de recette';
@@ -33,7 +33,7 @@ async function expectReader(page, text) {
 
 async function exportedImage(page, browserName) {
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, 'Exporter en SVG');
   const [download] = await Promise.all([
     page.waitForEvent('download'), button(page, 'Exporter en SVG').click(),
   ]);

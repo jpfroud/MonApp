@@ -5,7 +5,7 @@ import { unzipSync } from 'fflate';
 import { unpackPreview } from '../../server/board-preview-format.mjs';
 import { areaBoard, item, olderServer } from './area-board-support.mjs';
 import { openPdf } from './pdf-support.mjs';
-import { openAtStartView, registerByApi, registerByApiWithLegacyCanvasLayout, showBoardOptionsGroup, undoReady } from './support.mjs';
+import { openAtStartView, registerByApi, registerByApiWithLegacyCanvasLayout, openExport, undoReady } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
 
@@ -302,7 +302,7 @@ test('chaque export garde les tailles et la mise en forme, même avec un angle a
 
   const exported = async command => {
     await button(page, 'Options du tableau').click();
-    const menu = await showBoardOptionsGroup(page, 'Exporter');
+    const menu = await openExport(page, command);
     const [file] = await Promise.all([page.waitForEvent('download'), button(menu, command).click()]);
     return readFile(await file.path());
   };

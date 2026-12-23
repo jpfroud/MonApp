@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { grantByApi, registerByApi, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
+import { grantByApi, registerByApi, openExport, expectedDownloadFilename } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const slideFiles = ['ppt/slides/slide1.xml', 'ppt/slides/slide2.xml'];
@@ -11,7 +11,7 @@ const pageSize = { width: 12_192_000, height: 6_858_000 };
 
 async function downloadDeck(page, name, browserName, outputPath) {
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, 'Exporter les zones en PowerPoint');
   const [file] = await Promise.all([
     page.waitForEvent('download'), button(page, 'Exporter les zones en PowerPoint').click(),
   ]);

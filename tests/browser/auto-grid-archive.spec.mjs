@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseLibraryImport, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { chooseLibraryImport, registerByApi, openExport, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const editor = page => page.getByTestId('canvas-text-editor');
@@ -123,7 +123,7 @@ test('a downloaded V3 archive keeps grid order and formatting and can be edited 
   const order = [f.first.text, f.second.text];
   const original = await gridContents(page, f.board, order);
   await button(page, 'Options du tableau').click();
-  const exportMenu = await showBoardOptionsGroup(page, 'Exporter');
+  const exportMenu = await openExport(page, 'Exporter le tableau (JSON)');
   const [download] = await Promise.all([page.waitForEvent('download'), button(exportMenu, 'Exporter le tableau (JSON)').click()]);
   const filename = download.suggestedFilename();
   expect(filename).toMatch(/\.monapp\.json$/u);
