@@ -520,8 +520,10 @@ export async function freeAreaCenter(page) {
 export async function slowReceipts(page, sent) {
   const late = [];
   let slow = false;
+  let down = false;
   let live;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    if (down) { void socket.close(); return; }
     live = socket;
     const server = socket.connectToServer();
     if (sent) socket.onMessage(wire => {
@@ -535,7 +537,9 @@ export async function slowReceipts(page, sent) {
   });
   const confirm = () => late.splice(0).forEach(wire => live.send(wire));
   const waiting = type => late.filter(wire => !type || JSON.parse(String(wire)).type === type).length;
-  return { hold: () => { slow = true; }, waiting, confirm, resume: () => { slow = false; confirm(); }, cut: () => live.close() };
+  return { hold: () => { slow = true; }, waiting, confirm, resume: () => { slow = false; confirm(); }, cut: () => live.close(),
+    /** Coupure qui dure : la page ne retrouve le direct qu’après `up`. */
+    down: () => { down = true; return live.close(); }, up: () => { down = false; } };
 }
 
 /** Range des notes déjà créées dans une zone en grille. */

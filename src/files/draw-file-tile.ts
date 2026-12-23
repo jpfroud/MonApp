@@ -1,3 +1,4 @@
+import { drawTextLine, lineWidth } from '../distant-text';
 import type { BoardObject } from '../model';
 import { badgePaths, fileTileColors, fileTileLayout, fitted } from './file-tiles';
 
@@ -12,10 +13,7 @@ export function drawFileTile(context: CanvasRenderingContext2D, object: BoardObj
   const { x, y, w, h } = object;
   if (!(w > 0 && h > 0)) return;
   const weight = (bold: boolean, size: number) => `${bold ? 600 : 400} ${size}px ${font}`;
-  const { radius, surface, border, badge, page, picture, lines } = fileTileLayout(object, (text, size) => {
-    context.font = weight(true, size);
-    return context.measureText(text).width;
-  });
+  const { radius, surface, border, badge, page, picture, lines } = fileTileLayout(object, (text, size) => lineWidth(context, weight(true, size), text));
   context.beginPath();
   context.roundRect(x, y, w, h, radius);
   context.fillStyle = surface;
@@ -44,20 +42,12 @@ export function drawFileTile(context: CanvasRenderingContext2D, object: BoardObj
     trace(context, paths.fold);
     context.fillStyle = '#ffffff66';
     context.fill();
-    if (badge.fontSize * zoom >= 4) {
-      context.font = `700 ${badge.fontSize}px ${font}`;
-      context.textAlign = 'center';
-      context.textBaseline = 'alphabetic';
-      context.fillStyle = '#ffffff';
-      context.fillText(badge.text, badge.x + badge.w / 2, badge.y + badge.h * 0.72, badge.w * 0.86);
-    }
+    context.fillStyle = '#ffffff';
+    drawTextLine(context, { text: badge.text, x: badge.x + badge.w / 2, y: badge.y + badge.h * 0.72, font: `700 ${badge.fontSize}px ${font}`,
+      size: badge.fontSize, align: 'center', limit: badge.w * 0.86 }, zoom);
   }
-  context.textAlign = 'left';
-  context.textBaseline = 'alphabetic';
   for (const { text, x: left, y: baseline, size, bold, color } of lines) {
-    if (size * zoom < 4) continue;
-    context.font = weight(bold, size);
     context.fillStyle = color;
-    context.fillText(text, left, baseline);
+    drawTextLine(context, { text, x: left, y: baseline, font: weight(bold, size), size }, zoom);
   }
 }

@@ -154,13 +154,18 @@ export function previewTable(table: BoardObject, settled: SettledTable, points: 
   return { ...table, ...settled.look, ...settled.box, ...(settled.rows && { text: serializeTableText(settled.rows) }), ...(settled.style && { points: points(settled.style) }) };
 }
 
+/** Un tableau mis à cette taille : chaque rang en garde sa part. */
+export function scaledTable(table: BoardObject, { w, h }: Pick<TableBounds, 'w' | 'h'>, hold?: TableContentChange['hold']): TableContentChange {
+  const { columns, rows } = tableSizes(table);
+  return { sizes: { columns: columns.map(size => size * w / table.w), rows: rows.map(size => size * h / table.h) }, ...(hold && { hold }) };
+}
+
 /**
  * Cadre d’un tableau tiré par un coin : chaque rang suit, sans descendre sous ce que demande son texte.
  * Indéfini quand tout tient : le cadre demandé convient alors tel quel, sans toucher aux proportions.
  */
 export function squeezedTable(table: BoardObject, { w, h }: Pick<TableBounds, 'w' | 'h'>, hold?: TableContentChange['hold'], measure?: TableMeasure): TableContentChange | undefined {
-  const { columns, rows } = tableSizes(table);
-  const change: TableContentChange = { sizes: { columns: columns.map(size => size * w / table.w), rows: rows.map(size => size * h / table.h) }, ...(hold && { hold }) };
+  const change = scaledTable(table, { w, h }, hold);
   if (layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).style.fixed) return;
   const box = settleTable(table, change, measure).box ?? {};
   return (box.w ?? table.w) > w + 1 || (box.h ?? table.h) > h + 1 ? change : undefined;
