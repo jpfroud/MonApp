@@ -1,10 +1,12 @@
 import { parseTableText, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
 import type { BoardObject, Point } from './model';
+import { cellLook, patchCellFormat, readFormatPoint, writeFormatPoints, type CellFormat, type CellFormatPatch, type CellFormats, type CellLook, type TableText } from './table-cell-format.ts';
 
 // Le fond et la fusion des cellules sont rangés dans `points`, que les images plus anciennes relisent sans changement de schéma.
 // Fond : x = adresse × 256 + opacité, y = couleur RVB. Fusion : x = adresse, y = −(lignes × 100 + colonnes).
 // L’adresse d’une cellule est ligne × 100 + colonne. Une entrée hors de la grille est ignorée.
 // Taille : x = (9000 + colonne) × 256 + 1 ou (9100 + ligne) × 256 + 1, y = largeur ou hauteur. Adresse 9200 : taille automatique arrêtée.
+// Mise en forme du texte d’une cellule : voir table-cell-format.ts.
 // Ces tailles sont des proportions du cadre : agrandir le tableau entier agrandit chaque ligne et chaque colonne.
 
 export interface TableCell { row: number; column: number }
@@ -13,6 +15,8 @@ export interface TableSizes { columns: readonly number[]; rows: readonly number[
 export interface TableStyle {
   fills: ReadonlyMap<string, string>;
   merges: readonly TableRange[];
+  /** Texte mis en forme cellule par cellule ; absent quand toutes suivent le tableau. */
+  formats?: CellFormats;
   /** Absent quand toutes les lignes et toutes les colonnes sont égales. */
   sizes?: { columns: readonly (number | undefined)[]; rows: readonly (number | undefined)[] };
   /** Vrai quand la taille ne suit plus le contenu. */
@@ -33,6 +37,7 @@ export function readTableStyle(points: readonly Point[] | undefined): TableStyle
   if (!points?.length) return emptyTableStyle;
   const fills = new Map<string, string>();
   const merges: TableRange[] = [];
+  const formats = new Map<string, CellFormat>();
   const columns: (number | undefined)[] = [], heights: (number | undefined)[] = [];
   let fixed = false;
   for (const { x, y } of points) {
@@ -43,7 +48,7 @@ export function readTableStyle(points: readonly Point[] | undefined): TableStyle
       if (!cell || rows < 1 || columns < 1 || rows * columns < 2) continue;
       const range = { ...cell, rows, columns };
       if (!merges.some(other => rangesMeet(other, range))) merges.push(range);
-    } else if (y <= 0xffffff) {
+    } else if (y <= 0xffffff && !readFormatPoint({ x, y }, formats)) {
       const cell = cellOf(Math.floor(x / 256));
       const alpha = x % 256;
       if (alpha === 1) {
@@ -57,10 +62,10 @@ export function readTableStyle(points: readonly Point[] | undefined): TableStyle
       fills.set(cellKey(cell.row, cell.column), `#${hex(y, 6)}${alpha < 255 ? hex(alpha, 2) : ''}`);
     }
   }
-  return { fills, merges, ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }) };
+  return { fills, merges, ...(formats.size && { formats }), ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }) };
 }
 
-export function writeTableStyle({ fills, merges, sizes, fixed }: TableStyle): Point[] {
+export function writeTableStyle({ fills, merges, formats, sizes, fixed }: TableStyle): Point[] {
   const points: Point[] = merges.map(({ row, column, rows, columns }) => ({ x: row * 100 + column, y: -(rows * 100 + columns) }));
   for (const [list, first] of [[sizes?.columns, columnAddress], [sizes?.rows, rowAddress]] as const) {
     list?.forEach((size, index) => { if (size) points.push({ x: (first + index) * 256 + 1, y: Math.max(1, Math.round(size)) }); });
@@ -73,7 +78,7 @@ export function writeTableStyle({ fills, merges, sizes, fixed }: TableStyle): Po
     const alpha = match[2] ? parseInt(match[2], 16) : 255;
     if (alpha) points.push({ x: (row * 100 + column) * 256 + alpha, y: parseInt(match[1], 16) });
   }
-  return points;
+  return [...points, ...writeFormatPoints(formats)];
 }
 
 export function rangesMeet(first: TableRange, second: TableRange) {
@@ -124,10 +129,39 @@ export function fillCells(style: TableStyle, range: TableRange, color: string | 
   return { ...style, fills };
 }
 
+/** Le même style avec ces mises en forme ; vide, le champ disparaît. */
+export function withFormats({ formats: _, ...style }: TableStyle, formats: CellFormats): TableStyle {
+  return { ...style, ...(formats.size && { formats }) };
+}
+
+/** Met en forme les cellules choisies ; `patch` peut dépendre de l’aspect de chacune. */
+export function formatCells(table: TableText, style: TableStyle, ranges: readonly TableRange[], patch: CellFormatPatch | ((look: CellLook) => CellFormatPatch)): TableStyle {
+  const formats = new Map(style.formats);
+  for (const range of ranges) for (const { row, column } of rangeCells(range)) {
+    const key = cellKey(row, column);
+    const merge = style.merges.find(merge => rangesMeet(merge, { row, column, rows: 1, columns: 1 }));
+    const shown = merge ? style.formats?.get(cellKey(merge.row, merge.column)) : formats.get(key);
+    const next = patchCellFormat(table, row, formats.get(key), typeof patch === 'function' ? patch(cellLook(table, merge?.row ?? row, shown)) : patch);
+    if (next) formats.set(key, next);
+    else formats.delete(key);
+  }
+  return withFormats(style, formats);
+}
+
+/** Aspect du texte de chaque cellule visible de ces rectangles. */
+export function cellLooks(table: TableText, style: TableStyle, ranges: readonly TableRange[]): CellLook[] {
+  return ranges.flatMap(range => visibleCells(style, range).map(({ row, column }) => cellLook(table, row, style.formats?.get(cellKey(row, column)))));
+}
+
 export function mergeCells(style: TableStyle, range: TableRange): TableStyle {
   const kept = style.merges.filter(merge => !rangesMeet(merge, range));
-  const first = style.fills.get(cellKey(range.row, range.column)) ?? null;
-  return fillCells({ ...style, merges: [...kept, range] }, range, first);
+  const key = cellKey(range.row, range.column);
+  const formats = new Map(style.formats), format = formats.get(key);
+  for (const { row, column } of rangeCells(range)) {
+    if (format) formats.set(cellKey(row, column), format);
+    else formats.delete(cellKey(row, column));
+  }
+  return withFormats(fillCells({ ...style, merges: [...kept, range] }, range, style.fills.get(key) ?? null), formats);
 }
 
 export function splitCells(style: TableStyle, range: TableRange): TableStyle {
@@ -148,11 +182,15 @@ export interface TableOrder { rows: readonly (number | null)[]; columns: readonl
 
 /** Replace les fonds et les fusions après un ajout, un retrait ou un déplacement de lignes ou de colonnes. */
 export function reorderTableStyle(style: TableStyle, order: TableOrder): TableStyle {
-  const fills = new Map<string, string>();
-  order.rows.forEach((from, row) => order.columns.forEach((source, column) => {
-    const color = from !== null && source !== null && style.fills.get(cellKey(from, source));
-    if (color) fills.set(cellKey(row, column), color);
-  }));
+  function follow<T>(values: ReadonlyMap<string, T> | undefined) {
+    const next = new Map<string, T>();
+    if (values?.size) order.rows.forEach((from, row) => order.columns.forEach((source, column) => {
+      const value = from !== null && source !== null ? values.get(cellKey(from, source)) : undefined;
+      if (value !== undefined) next.set(cellKey(row, column), value);
+    }));
+    return next;
+  }
+  const fills = follow(style.fills), formats = follow(style.formats);
   // Un axe reste fusionné tant que ses rangs se suivent ; un rang inséré au milieu entre dans la fusion.
   const span = (axis: readonly (number | null)[], start: number, size: number) => {
     const found = axis.flatMap((from, index) => from !== null && from >= start && from < start + size ? [index] : []);
@@ -166,7 +204,7 @@ export function reorderTableStyle(style: TableStyle, order: TableOrder): TableSt
     if (!rows || !columns || rows.size * columns.size < 2) return [];
     return [{ row: rows.start, column: columns.start, rows: rows.size, columns: columns.size }];
   });
-  return { fills, merges, ...(style.sizes && { sizes: { columns: followSizes(style.sizes.columns, order.columns), rows: followSizes(style.sizes.rows, order.rows) } }),
+  return { fills, merges, ...(formats.size && { formats }), ...(style.sizes && { sizes: { columns: followSizes(style.sizes.columns, order.columns), rows: followSizes(style.sizes.rows, order.rows) } }),
     ...(style.fixed && { fixed: true }) };
 }
 
@@ -200,17 +238,31 @@ export function axisOrder(before: readonly string[], after: readonly string[], i
 /** Place actuelle d’une cellule repérée dans une version antérieure du tableau ; indéfinie si elle a disparu ou reste ambiguë. */
 export function followCell(before: TableRows, after: TableRows, { row, column }: TableCell): TableCell | undefined {
   const sameRows = before.length === after.length, sameColumns = before[0].length === after[0].length;
-  if (sameRows && sameColumns) return { row, column };
   if (!sameRows && !sameColumns) return;
-  const lines = (rows: TableRows) => sameColumns ? rows.map(cells => JSON.stringify(cells)) : rows[0].map((_, index) => JSON.stringify(rows.map(cells => cells[index])));
+  const rowLines = (rows: TableRows) => rows.map(cells => JSON.stringify(cells));
+  const columnLines = (rows: TableRows) => rows[0].map((_, index) => JSON.stringify(rows.map(cells => cells[index])));
+  if (sameRows && sameColumns) {
+    const next = { row: followLine(rowLines(before), rowLines(after), row), column: followLine(columnLines(before), columnLines(after), column) };
+    return next.row < 0 || next.column < 0 ? undefined : next;
+  }
+  const lines = sameColumns ? rowLines : columnLines;
   const next = axisOrder(lines(before), lines(after)).indexOf(sameColumns ? row : column);
   return next < 0 ? undefined : sameColumns ? { row: next, column } : { row, column: next };
+}
+
+/** Autant de lignes qu’avant : celle-ci a pu être déplacée ; −1 si une autre a pris sa place. Une ligne en double ne prouve rien. */
+function followLine(before: readonly string[], after: readonly string[], index: number) {
+  const line = before[index], there = after[index];
+  if (line === there) return index;
+  const only = (lines: readonly string[], value: string) => lines.includes(value) && lines.indexOf(value) === lines.lastIndexOf(value);
+  if (only(before, line) && only(after, line)) return after.indexOf(line);
+  return only(before, there) && only(after, there) ? -1 : index;
 }
 
 /** Une ligne ou une colonne retirée laisse le texte et le fond d’une fusion à sa première cellule restante. */
 export function keepMergedContent(rows: TableRows, style: TableStyle, order: TableOrder): { rows: TableRows; style: TableStyle } {
   const next = rows.map(cells => [...cells]);
-  const fills = new Map(style.fills);
+  const fills = new Map(style.fills), formats = new Map(style.formats);
   for (const { row, column, rows: height, columns: width } of style.merges) {
     const first = (axis: readonly (number | null)[], start: number, size: number) => axis.find(from => from !== null && from >= start && from < start + size);
     const toRow = first(order.rows, row, height), toColumn = first(order.columns, column, width);
@@ -218,8 +270,11 @@ export function keepMergedContent(rows: TableRows, style: TableStyle, order: Tab
     next[toRow][toColumn] = rows[row][column];
     const fill = style.fills.get(cellKey(row, column));
     if (fill) fills.set(cellKey(toRow, toColumn), fill);
+    const format = style.formats?.get(cellKey(row, column));
+    if (format) formats.set(cellKey(toRow, toColumn), format);
+    else formats.delete(cellKey(toRow, toColumn));
   }
-  return { rows: next, style: { ...style, fills } };
+  return { rows: next, style: withFormats({ ...style, fills }, formats) };
 }
 
 export function removeIndex(length: number, index: number): (number | null)[] {
@@ -232,8 +287,8 @@ export function insertIndex(length: number, index: number): (number | null)[] {
   return order;
 }
 
-export interface TableCellBox extends TableRange { x: number; y: number; width: number; height: number; text: string; fill?: string; font: number; padding: number }
-export const tableCellPadding = 8, tableFontSize = 15;
+export interface TableCellBox extends TableRange { x: number; y: number; width: number; height: number; text: string; fill?: string; font: number; look: CellLook; padding: number }
+export const tableCellPadding = 8;
 type TableBox = { x: number; y: number; width: number; height: number };
 
 /** Taille de chaque rang d’un axe, en proportion du cadre ; un rang sans taille connue prend la moyenne des autres. */
@@ -275,8 +330,9 @@ export function layoutTable(object: BoardObject, box: TableBox) {
   const cells: TableCellBox[] = visibleCells(style, grid).map(({ row, column }) => {
     const range = style.merges.find(merge => merge.row === row && merge.column === column) ?? { row, column, rows: 1, columns: 1 };
     const padding = paddingOf(row, column);
+    const look = cellLook(object, row, style.formats?.get(cellKey(row, column)));
     return { ...range, x: xs[column], y: ys[row], width: xs[column + range.columns] - xs[column], height: ys[row + range.rows] - ys[row],
-      text: rows[row][column], fill: style.fills.get(cellKey(row, column)), padding, font: Math.min(object.fontSize ?? tableFontSize, heights[row] - padding * 2) };
+      text: rows[row][column], fill: style.fills.get(cellKey(row, column)), padding, look, font: Math.min(look.size, heights[row] - padding * 2) };
   });
   const maxFont = Math.max(...cells.map(({ font }) => font));
   const lines: [Point, Point][] = [];

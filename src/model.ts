@@ -1,4 +1,5 @@
 import type { TableCellsControl } from './table-cells/table-cells-model';
+import type { OwnWrites } from './command-queue';
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 export type ObjectType = 'sticky' | 'rect' | 'ellipse' | 'text' | 'pen' | 'line' | 'arrow' | 'frame' | 'image' | 'connector' | 'card' | 'table' | 'code' | 'document' | 'chart' | 'video';
 import { omitDefaultFrameAppearance, type FrameAppearance } from '../server/frame-appearance.mjs';
@@ -410,6 +411,8 @@ export interface Snapshot {
   privateRoundActive?: boolean;
   workshopTimer?: WorkshopTimerState;
   tableFieldEdits?: boolean;
+  /** Les colonnes typées et l’aspect du tableau partent dans la même écriture. */
+  tableLookEdits?: boolean;
   tableRowFormulas?: boolean;
   tableRowRelations?: boolean;
   nativeTableFieldArchive?: boolean;
@@ -676,6 +679,8 @@ export type CanvasPlacementSurface = {
   writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
+  /** Objets affichés à une place que le tableau ne connaît pas encore : le geste qui les y mène attend son tour. */
+  moving: () => ReadonlySet<string>;
   /** Garde la vue telle quelle à l’arrivée du premier objet, que l’on vient de poser soi-même. */
   holdView: () => void;
   /** Rectangle de l’objet sur le tableau, liaison comprise. */
@@ -797,6 +802,8 @@ export interface CanvasProps {
   onInteractionError?: (message: string) => void;
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;
+  /** Absent chez un visiteur : ses gestes s’appliquent toujours tout de suite. */
+  ownWrites?: OwnWrites;
   /** Opérations indépendantes d’un même geste : envoyées une à une, annulées ensemble. */
   onSeparateOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;

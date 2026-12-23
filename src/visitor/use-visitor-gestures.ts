@@ -15,6 +15,7 @@ import { defaultStickyColor } from '../sticky-appearance';
 import { parseTableText, serializeTableText, type TableRows } from '../table';
 import { followCell, layoutTable, writeTableStyle } from '../table-style';
 import { settleTable } from '../table-size';
+import { tableCopyPoint } from '../table-structure';
 import type { TableContentChange } from '../table-structure';
 import type { TableCellEdit, TableCellSelection } from '../table-cells/table-cells-model';
 import type { VisitorEdit } from './edits';
@@ -194,7 +195,8 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   }
   function duplicate() {
     const { content, partial } = withContent();
-    if (place(content, editing.formats) && partial) say('Zone dupliquée sans le contenu que le plan masque.');
+    const beside = content.length && content.every(object => object.type === 'table') ? tableCopyPoint(content, editing.canvasBounds) : undefined;
+    if (place(content, editing.formats, beside) && partial) say('Zone dupliquée sans le contenu que le plan masque.');
   }
   function drop(sources: BoardObject[], translation: Point) {
     const { content, partial } = withContent(sources);
