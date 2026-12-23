@@ -266,3 +266,9 @@ a.home-entry { text-decoration: none; }
 .home-entry[data-droppable] { outline: 1px dashed var(--accent-strong); outline-offset: -2px; }
 .home-entry[data-droppable]:hover { background: #e0f2f0; }
 .board-grid > li[data-dragged] { opacity: .5; }
+
+/* Proposition de céder un espace : dans « Mes espaces » et dans Membres. */
+.admin-offer { display: grid; gap: 10px; margin: 10px 0 0; padding: 12px 14px; border: 1px solid var(--home-line); border-radius: 10px; background: #f5f7f9; }
+.admin-offer p { margin: 0; color: var(--ink); font-size: 14px; }
+.admin-offer > span { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 839px) { .admin-offer .button { min-height: 44px; } }
