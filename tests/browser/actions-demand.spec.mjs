@@ -207,7 +207,9 @@ test('en mode privé, les objets demandés restent à leur auteur', async ({ pag
   const { id } = await openBoard(page);
   await openFacilitation(page, 'Mode privé');
   await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
-  await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).waitFor({ state: 'detached' });
+  // Le bouton change de nom dès le clic : seule la fermeture de la fenêtre dit que le mode privé est lancé et que le tableau a repris le clavier.
+  await expect(page.getByRole('dialog', { name: 'Mode privé', exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('board-canvas')).toBeFocused();
   await page.keyboard.press('Control+/');
   await field(page).fill('ajouter 3 zones');
   await expect(actions(page).getByText('Aucune action correspondante.', { exact: true })).toBeVisible();
