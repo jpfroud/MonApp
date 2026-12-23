@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { areaBoard, gridOf, item } from './area-board-support.mjs';
+import { frameBox } from '../../server/frame-appearance.mjs';
+import { areaBoard, frameNamed, gridOf, item } from './area-board-support.mjs';
 import { chooseContextCommand, contextCommand, showSelectionProperties } from './support.mjs';
 
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -8,7 +9,6 @@ test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const field = page => page.getByTestId('canvas-text-editor');
 const view = { x: 0, y: 0, zoom: 1 };
-const frameNamed = async (board, name) => (await board.archive()).objects.find(({ type, text }) => type === 'frame' && text === name);
 
 test.describe('sur un écran large', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -23,8 +23,9 @@ test.describe('sur un écran large', () => {
     await page.mouse.up();
     await expect(field(page)).toBeFocused();
     expect(board.camera()).toEqual(view);
-    const grid = await frameNamed(board, 'Zone en grille');
-    const [x, y] = await board.point({ x: grid.x, y: grid.y });
+    // La grille telle qu’on la voit, sa bande de titre comprise.
+    const grid = frameBox(await frameNamed(board, 'Zone en grille'));
+    const [x, y] = await board.point(grid);
     expect(Math.abs(x + grid.w / 2 - 1050)).toBeLessThan(2);
     expect(Math.abs(y + grid.h / 2 - 720)).toBeLessThan(2);
     const title = await field(page).boundingBox();

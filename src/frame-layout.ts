@@ -1,5 +1,5 @@
 import type { BoardObject, FrameDropGuard, Point } from './model';
-import { frameBox, frameTitleBox, frameTitleInside } from '../server/frame-appearance.mjs';
+import { frameBox, titledFrameBox } from '../server/frame-appearance.mjs';
 import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 
@@ -751,14 +751,6 @@ function surroundedUnits(scene: AreaScene, ids: readonly string[]): AreaUnit[] |
   return units.size ? [...units] : undefined;
 }
 
-/** Place d’une zone avec son titre, que les zones plus anciennes portent au-dessus de leur bord. */
-function titledBox(area: BoardObject): Placement {
-  const box = frameBox(area);
-  if (area.frameTitleHidden || frameTitleInside(area)) return box;
-  const { y } = frameTitleBox(area, area.fontSize ?? 14);
-  return { ...box, y, h: box.y + box.h - y };
-}
-
 /**
  * Place d’une zone neuve autour de la sélection, avec une marge que le bord d’un canevas limité peut réduire, jamais le contenu.
  * Celle du haut laisse la place du titre. Rien si une zone ne peut pas tenir la sélection.
@@ -767,7 +759,7 @@ export function areaAround(scene: AreaScene, ids: readonly string[], margin: num
   canvas: Placement = { x: -coordinateLimit, y: -coordinateLimit, w: 2 * coordinateLimit, h: 2 * coordinateLimit },
   top = margin): Placement | undefined {
   const box = united((surroundedUnits(scene, ids) ?? []).flatMap(unit =>
-    [...(unit.box ? [unit.box] : []), ...unit.objects.filter(object => object.type === 'frame').map(titledBox)]));
+    [...(unit.box ? [unit.box] : []), ...unit.objects.filter(object => object.type === 'frame').map(titledFrameBox)]));
   if (!box) return undefined;
   const x = Math.min(box.x, Math.max(canvas.x, box.x - margin));
   const y = Math.min(box.y, Math.max(canvas.y, box.y - top));

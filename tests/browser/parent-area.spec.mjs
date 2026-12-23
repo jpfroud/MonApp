@@ -9,8 +9,8 @@ const item = page => contextCommand(page.getByRole('menu', { name: 'Actions de l
 const dialog = page => page.getByRole('dialog', { name: label, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
 const field = page => page.getByTestId('canvas-text-editor');
-// Une marge de 32 autour des trois objets, et la place du titre au-dessus.
-const around = { x: -407, y: -154, w: 731, h: 336 };
+// Une marge de 32 autour des trois objets ; en haut, la place du titre neuf, puis celle du titre de « Séance », resté au-dessus de son bord.
+const around = { x: -407, y: -176, w: 731, h: 358 };
 
 async function load(page, id) {
   await page.emulateMedia({ reducedMotion: 'reduce' });

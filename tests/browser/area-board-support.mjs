@@ -18,6 +18,14 @@ export function gridOf(text, x, y, w, texts, { size = 160, fields = {} } = {}) {
     objects: [{ ...frame, w: box.w, h }, ...notes.map((note, index) => ({ ...note, x: placements[index].x, y: placements[index].y }))] };
 }
 
+/** Une zone par son titre, telle que la page la tient : l’archive range à part ce qui fait d’elle une grille. */
+export async function frameNamed(board, name) {
+  const { objects, gridAreas } = await board.archive();
+  const frame = objects.find(({ type, text }) => type === 'frame' && text === name);
+  const grid = frame && gridAreas?.find(({ objectId }) => objectId === frame.id);
+  return grid ? { ...frame, gridArea: { version: 1, noteIds: grid.noteIds } } : frame;
+}
+
 /** Une deuxième personne, avec son propre compte et sa propre connexion au tableau. */
 export async function joinBoard(page, boardId, request, baseURL, role = 'editor') {
   const email = `${randomUUID()}@example.test`;

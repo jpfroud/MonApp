@@ -16,6 +16,7 @@ export const newFrameTitleRoom: number;
 export function frameTitleInside(object: Pick<BoardObject, 'type' | 'shape'>): boolean;
 export function gridTitleBand(object: FrameLook): number;
 export function frameBox(object: Partial<FrameLook> & FrameRectangle): FrameRectangle;
+export function titledFrameBox(object: BoardObject): FrameRectangle;
 export function shownFrame<T extends FrameLook & FrameRectangle>(object: T): T;
 export function frameContentTop(object: Partial<FrameLook> & FrameRectangle): number;
 export function frameAppearance(object: BoardObject): FrameAppearance;

@@ -72,6 +72,14 @@ export function frameTitleBox(object, fontSize) {
   return { x: object.x + inset, y: frameBox(object).y + titleTop, width: object.w - 2 * inset, height };
 }
 
+/** Place d’une zone avec son titre, que les zones plus anciennes portent au-dessus de leur bord. */
+export function titledFrameBox(object) {
+  const box = frameBox(object);
+  if (object.frameTitleHidden || frameTitleInside(object)) return box;
+  const { y } = frameTitleBox(object, object.fontSize ?? 14);
+  return { ...box, y, h: box.y + box.h - y };
+}
+
 /** Un titre tient sur une ligne : un retour à la ligne, tapé, collé ou déjà enregistré, cacherait la suite. */
 export function frameTitleText(text = '') {
   return text.includes('\n') ? text.split('\n').map(line => line.trim()).filter(Boolean).join(' ') : text;

@@ -6,6 +6,7 @@ import { boardPreviewObjects } from '../../server/board-preview.mjs';
 import { syncedCopyContent } from '../../server/board-synced-copies.mjs';
 import { frameBox, frameContentTop, frameTitleBox, newFrameStyle, newFrameTitleRoom, shownFrame } from '../../server/frame-appearance.mjs';
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
+import { planNoteCluster } from '../../server/note-cluster-layout.mjs';
 
 const sources = new URL('../../src/', import.meta.url).href;
 const hook = registerHooks({
@@ -24,6 +25,7 @@ const { renderBoardSvg } = await import('../../src/board-svg.ts');
 const { frameTitleColor } = await import('../../src/canvas-object-style.ts');
 const { connectionGeometry } = await import('../../src/connection-line.ts');
 const { objectsOutsidePages, shownBox } = await import('../../src/export-coverage.ts');
+const { areaAround, areaScene } = await import('../../src/frame-layout.ts');
 const { freedGridArea } = await import('../../src/grid-area.ts');
 const { miniatureArea } = await import('../../src/minimap-drawing.ts');
 const { stickyBatchPlacement } = await import('../../src/sticky-batch.ts');
@@ -92,6 +94,16 @@ test('switching an area to a grid and back leaves its top edge in place', () => 
   // Une grille que l’on ne sait plus décrire devient une zone libre de la même taille à l’écran.
   assert.deepEqual(frameBox(freedGridArea(laid)), frameBox(laid));
   assert.equal(freedGridArea(laid).gridArea, undefined);
+});
+
+test('an area placed around others leaves room for its title and for theirs, by the menu and by the server', () => {
+  const aside = note('aside', 600, 260);
+  for (const [area, top] of [[saved, 200 - 36], [fresh, 200], [{ ...saved, frameTitleHidden: true }, 200]]) {
+    const box = areaAround(areaScene([area, aside]), [area.id, aside.id], 32, undefined, newFrameTitleRoom);
+    const { frame: { x, y, w, h } } = planNoteCluster([area, aside], { frameId: 'around', title: 'Tout', parentArea: true });
+    assert.deepEqual({ x, y, w, h }, box);
+    assert.deepEqual([y, y + h], [top - newFrameTitleRoom, 532]);
+  }
 });
 
 test('a linked copy of a grid keeps its title above, where it covers no note', () => {
