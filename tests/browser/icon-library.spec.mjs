@@ -330,7 +330,7 @@ test('de loin, une icône ou une forme sans fond garde son dessin, seule ou parm
 test('au clavier, la recherche a le focus, chaque grille compte un arrêt de tabulation et les flèches la parcourent', async ({ page }) => {
   await open(page);
   await show(page);
-  await expect(search(page)).not.toBeFocused();
+  await expect(search(page)).toBeFocused();
   await button(page, 'Fermer les pictogrammes').click();
   await button(page, 'Icônes').press('Enter');
   await expect(search(page)).toBeFocused();
@@ -404,7 +404,7 @@ test('le panneau Images repropose une image du tableau, jamais une icône agrand
     image('nouvelle', libraryIcon('rocket', '#d03a54'), -60), image('ancienne', firstIcon('star', '#7742c8'), 80),
   ]);
   await button(page, 'Images').click();
-  const reused = page.getByRole('region', { name: 'Déjà sur ce tableau' }).getByRole('button');
+  const reused = page.getByRole('region', { name: 'Déjà sur ce tableau' }).locator('.images-panel__grid').getByRole('button');
   await expect(reused).toHaveCount(1);
   await expect(reused).toHaveAccessibleName('Photo');
 });

@@ -71,6 +71,8 @@
 .tool-panel__switch input:focus-visible { outline: 2px solid var(--selection); outline-offset: 2px; }
 .tool-panel__empty { padding-block: 16px; color: #566a7b; font-size: 13px; text-align: center; }
 
+.images-panel__more { display: flex; min-height: 32px; align-items: center; justify-content: space-between; margin-inline: -6px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; color: #566a7b; text-align: start; }
+.images-panel__more:hover { background: #edf2f6; color: var(--ink); }
 .images-panel__drop { display: grid; width: 100%; justify-items: center; gap: 5px; margin-block-end: 16px; padding: 18px 12px; border: 1.5px dashed #b6c5d1; border-radius: 11px; background: #f7f9fb; color: #45596a; }
 .images-panel__touch, .images-panel__camera { display: none; }
 @media (pointer: coarse) {

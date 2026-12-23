@@ -59,7 +59,8 @@ import PhotoMenu, { photoAnchor } from './board-shell/PhotoMenu';
 import { pickPhoto } from './images/pick-photo';
 import { fitToView, keepInView } from './view-fit';
 import { useTapSelection } from './board-shell/use-tap-selection';
-import { emojiImage } from './board-shell/emojis';
+import { focusPanel } from './board-shell/focus-panel';
+import { emojiImage } from './emoji/emoji-image';
 import IconsPanel, { PictogramColors, type PictogramChoice } from './board-shell/IconsPanel';
 import { namesItsIcon, pictogramPrefix } from '../server/icons/color.mjs';
 import ImagesPanel, { type ImagePanelChoice } from './board-shell/ImagesPanel';
@@ -17349,14 +17350,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (chosenToolPanel === 'library') setLibrarySaved('');
   }, [chosenToolPanel, toolPanelsAvailable]);
   useLayoutEffect(() => {
-    if (!toolPanel || !focusToolPanel.current) return;
+    const byKeyboard = focusToolPanel.current;
     focusToolPanel.current = false;
-    // Le contenu d’abord : le bouton de fermeture le précède dans le document.
-    // Au doigt, la recherche est laissée de côté : le clavier de l’écran s’ouvrirait par-dessus le contenu.
-    const host = toolPanelHost.current;
-    const search = matchMedia('(pointer: coarse)').matches ? null : host?.querySelector<HTMLElement>('.tool-panel__search input');
-    (host?.querySelector<HTMLElement>('.tool-panel__body button:enabled') ?? search
-      ?? host?.querySelector<HTMLElement>('.tool-panel button:enabled'))?.focus({ preventScroll: true });
+    if (!toolPanel) return;
+    focusPanel(toolPanelHost.current, byKeyboard);
   }, [toolPanel]);
 
   const closeToolPanel = useCallback((restoreFocus = false) => {
@@ -20534,7 +20531,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setPhotoMenu(undefined);
             if (restoreFocus) photoMenu.focus({ preventScroll: true });
           }}/>}
-          {toolPanel === 'images' && <ImagesPanel objects={objects} choose={() => { setToolPanel(null); chooseLocalImage(); }} take={() => { setToolPanel(null); chooseLocalImage(null, true); }}
+          {toolPanel === 'images' && <ImagesPanel objects={objects} accountId={user.id} choose={() => { setToolPanel(null); chooseLocalImage(); }} take={() => { setToolPanel(null); chooseLocalImage(null, true); }}
             drop={files => { setToolPanel(null); void dropLocalImages(files, getViewCenter()); }} place={placeImage} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'tables' && <TablesPanel available={tableChoiceAvailable} place={placeTable} surface={canvasArea.current} close={leaveToolPanel}/>}
           {toolPanel === 'library' && <LibraryPanel accountId={user.id} place={placeLibraryChoice} surface={canvasArea.current} close={leaveToolPanel}/>}
