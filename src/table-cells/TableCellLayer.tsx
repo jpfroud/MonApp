@@ -10,6 +10,7 @@ import { cellFontFamily } from '../table-cell-format';
 import { pastedRows, pasteRows } from './cell-clipboard';
 import CellTextBar, { type CellMark } from './CellTextBar';
 import { toggleCellCode, toggleCellMark, withCellFont } from './table-text-format';
+import { maskedInvitationNotice, withoutSecretLinks } from '../links/link-card';
 import { searchesFromBoardText } from '../typing/typed-keys';
 import { selectedRanges, type TableCellSelection, type TableCellsControl } from './table-cells-model';
 import './table-cells.css';
@@ -32,7 +33,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   /** Peint le tableau agrandi par la saisie en cours ; `held` rend la main au tableau enregistré. */
   preview: (table: BoardObject | null, held?: BoardObject | null) => void;
   /** Annonce la saisie aux autres personnes ; sans texte, elle est finie. */
-  typing?: (cell: TableCell | null, text?: string) => void;
+  typing?: (cell: TableCell | null, text?: string, changed?: boolean) => void;
   /** Touche déjà prise par une colonne typée. */
   keys?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   /** Ouvre le menu de la cellule choisie, sous elle. */
@@ -42,7 +43,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   const { selection, change, write } = control;
   const draft = useRef<{ id: string; row: number; column: number; before: string; text: string; base?: string; refused?: string } | null>(null);
   /** Texte envoyé, pas encore revenu dans le tableau : la frappe qui continue part de lui, pas de l’ancien contenu. */
-  const sent = useRef<{ id: string; row: number; column: number; text: string; before: string; size: string; answer?: 'kept' | 'refused' } | null>(null);
+  const sent = useRef<{ id: string; row: number; column: number; text: string; /** Textes que la cellule affichée peut encore porter : deux envois rapprochés se suivent. */ olds: readonly string[]; size: string; answer?: 'kept' | 'refused' } | null>(null);
   const written = draft.current?.id === object.id ? draft.current : null;
   // La cellule grandit pendant la frappe, comme elle le fera une fois enregistrée.
   const shown = useMemo(() => {
@@ -86,7 +87,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   const latestTyping = useRef(typing);
   latestTyping.current = typing;
 
-  function save() {
+  /** Rend faux quand le texte est refusé : la suite viserait celui d’une autre personne. */
+  function save(): Promise<boolean> | undefined {
     const current = draft.current;
     draft.current = null;
     latestDraft.current?.(false);
@@ -96,11 +98,14 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     // Quitter la cellule sans corriger un texte refusé l’abandonne ; le message l’a rappelé.
     if (current && current.text !== current.before && current.text !== current.refused) {
       const { id, refused, ...edit } = current;
-      const sending: NonNullable<typeof sent.current> = { id, row: edit.row, column: edit.column, text: edit.text, before: edit.before, size: latestSize.current };
+      const last = sent.current;
+      const chained = last && last.answer !== 'refused' && last.id === id && last.row === edit.row && last.column === edit.column ? last.olds : [];
+      const sending: NonNullable<typeof sent.current> = { id, row: edit.row, column: edit.column, text: edit.text, olds: [...chained, edit.before], size: latestSize.current };
       sent.current = sending;
       return Promise.resolve(latest.current(id, [edit])).then(kept => {
         sending.answer = kept === false ? 'refused' : 'kept';
         repaint(value => value + 1);
+        return kept !== false;
       }).finally(() => preview(null, held));
     }
     if (held) preview(null, held);
@@ -108,8 +113,10 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   // L’envoi se termine avant que le tableau affiché ne le porte : l’oubli attend ce rendu, ou un refus.
   useLayoutEffect(() => {
     const last = sent.current;
-    if (last?.answer && (last.answer === 'refused' || last.id !== object.id || last.size !== latestSize.current
-      || parseTableText(object.text)[last.row]?.[last.column] !== last.before)) sent.current = null;
+    if (!last?.answer) return;
+    const painted = parseTableText(object.text)[last.row]?.[last.column];
+    if (last.answer === 'refused' || last.id !== object.id || last.size !== latestSize.current
+      || painted === last.text || !last.olds.includes(painted)) sent.current = null;
   });
   useLayoutEffect(() => {
     if (shown === object) {
@@ -204,7 +211,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   };
 
   /** Une commande qui vise un rang ne se rejoue jamais sur un tableau dont le contenu a changé entre-temps. */
-  function editSame(next: Parameters<TableCellsControl['edit']>[1], after?: Promise<void>) {
+  function editSame(next: Parameters<TableCellsControl['edit']>[1], after?: Promise<boolean>) {
     // Après l’enregistrement d’une saisie, le contenu de référence est celui que cette saisie vient de donner.
     let expected = after ? undefined : object.text;
     const { length } = table.rows, { columns } = table;
@@ -213,14 +220,23 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       expected = current.text;
       return next(current, rows, fields);
     });
-    void (after ? after.then(write) : write());
+    void (after ? after.then(kept => { if (kept) return write(); }) : write());
   }
 
   /** Une plage copiée d’un tableur se répartit à partir de la cellule ; un simple texte se colle dans la cellule. */
   function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
     if (!cell) return;
-    const found = pastedRows(event.clipboardData.getData('text/plain'), event.clipboardData.getData('text/html'));
-    if (!found) return;
+    const plain = event.clipboardData.getData('text/plain');
+    const safe = withoutSecretLinks(plain, window.location.origin);
+    if (safe !== plain) void control.edit(object.id, () => maskedInvitationNotice);
+    const found = pastedRows(safe, event.clipboardData.getData('text/html'));
+    if (!found) {
+      if (safe === plain) return;
+      event.preventDefault();
+      // Comme une frappe : la limite de longueur et l’annulation valent toujours.
+      document.execCommand('insertText', false, safe);
+      return;
+    }
     event.preventDefault();
     const { row, column } = cell;
     const usable = 'rows' in found ? found.rows : undefined;
@@ -235,9 +251,18 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     change(pasted);
   }
 
+  /** Un texte refusé et pas encore corrigé : une commande l’abandonnerait et toucherait celui de l’autre personne. */
+  function holdsRefused() {
+    const current = draft.current;
+    if (!current || current.refused === undefined || current.text !== current.refused) return false;
+    void control.edit(object.id, () => 'Votre texte n’est pas enregistré. Corrigez-le, ou appuyez sur Échap pour l’abandonner.');
+    field.current?.focus({ preventScroll: true });
+    return true;
+  }
+
   /** Ce qui est tapé s’enregistre d’abord, puis la mise en forme : un seul endroit pour la barre et les raccourcis. */
   function format(mark: CellMark | 'underline') {
-    if (!selection) return;
+    if (!selection || holdsRefused()) return;
     if (composing.current) { afterComposition.current = () => format(mark); return; }
     if (mark === 'code') withCellFont({ family: 'mono' }, () => editSame(current => toggleCellCode(current, selection), save()));
     else editSame(current => toggleCellMark(current, selection, mark), save());
@@ -245,7 +270,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
 
   /** Une adresse écrite dans une cellule est un lien : elle s’ajoute au curseur, détachée des mots voisins. */
   function addLink(href: string) {
-    if (!cell) return;
+    if (!cell || holdsRefused()) return;
     const { row, column } = cell, at = caret.current;
     editSame((_, rows, fields) => {
       if (row && fields?.[column]?.formula) return 'Cette colonne est calculée. Ajoutez le lien dans une colonne à saisir.';
@@ -380,7 +405,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
         draft.current = { id: object.id, row: cell.row, column: cell.column, before: current?.before ?? saved(), text: event.currentTarget.value,
           base: current ? current.base : object.text, refused: current?.refused };
         latestDraft.current?.(true);
-        typing?.({ row: cell.row, column: cell.column }, event.currentTarget.value);
+        typing?.({ row: cell.row, column: cell.column }, event.currentTarget.value, event.currentTarget.value !== draft.current.before);
         repaint(value => value + 1);
         if (selection.chosen) change({ id: object.id, anchor: cell, focus: cell });
       }}

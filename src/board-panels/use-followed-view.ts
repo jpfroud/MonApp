@@ -9,8 +9,11 @@ export function useScreenChange(changed: () => void) {
   }, [changed]);
 }
 
+/** Montre une vue suivie ; `still` dit, au moment de l’appliquer, si on suit encore : qui vient de reprendre la main garde sa vue. */
+export type ShowFollowedView = (view: BoardView, still: () => boolean) => void;
+
 /** Dernière vue reçue de la personne suivie. Un geste immobilise le canevas : la vue est remontrée quand il se termine. */
-export function useFollowedView(following: boolean, show: (view: BoardView) => void) {
+export function useFollowedView(following: boolean, show: ShowFollowedView) {
   const latest = useRef<BoardView | null>(null);
   useEffect(() => {
     if (!following) return;
@@ -18,7 +21,7 @@ export function useFollowedView(following: boolean, show: (view: BoardView) => v
     // À l’image suivante : un double-clic vise encore la vue où il s’est fait.
     const catchUp = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => { if (latest.current) show(latest.current); });
+      frame = requestAnimationFrame(() => { if (latest.current) show(latest.current, () => latest.current !== null); });
     };
     // Le canevas prend sa nouvelle taille entre ces deux images.
     const refit = () => {

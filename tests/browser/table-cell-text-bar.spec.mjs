@@ -142,3 +142,66 @@ test('la frappe qui suit aussitôt Ctrl+B part du texte déjà écrit', async ({
   await expect.poll(async () => (await table.rows())[1][1]).toBe(text);
   await expect(page.getByText('vient d’être modifiée par quelqu’un d’autre')).toHaveCount(0);
 });
+
+const paste = (page, text) => field(page).evaluate((element, value) => {
+  const clipboardData = new DataTransfer();
+  clipboardData.setData('text/plain', value);
+  const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+  // Firefox refuse un presse-papiers fourni au constructeur.
+  if (!event.clipboardData?.getData('text/plain')) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+  element.dispatchEvent(event);
+}, text);
+
+test('une invitation ne s’écrit pas en clair dans une cellule, ni collée ni ajoutée comme lien', async ({ page }) => {
+  const table = await start(page);
+  const secret = `${new URL(page.url()).origin}/#invite=${'a'.repeat(43)}`;
+  await table.write(1, 1);
+  await page.keyboard.type('Voir ');
+  await paste(page, `ici ${secret} demain`);
+  await expect(field(page)).toHaveValue('Voir ici Tableau Canevif demain');
+  await expect(page.getByText('Une invitation Canevif est remplacée')).toBeVisible();
+  await mark(page, 'Ajouter un lien').click();
+  const address = bar(page).getByRole('textbox', { name: 'Adresse du lien' });
+  await address.fill(secret);
+  await address.press('Enter');
+  await expect(bar(page).getByRole('alert')).toContainText('Ce lien donne un accès');
+  await address.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows())[1][1]).toBe('Voir ici Tableau Canevif demain');
+  // Une plage de tableur passe par la même règle.
+  await table.write(1, 0);
+  await paste(page, `Accès\t${secret}\nBadge\tprêt`);
+  await expect.poll(table.rows).toEqual([lines[0], ['Accès', 'Tableau Canevif'], ['Badge', 'prêt']]);
+  expect(JSON.stringify(await table.read())).not.toContain('invite=');
+});
+
+test('après un refus, le lien demandé ne s’ajoute pas au texte de l’autre personne', async ({ page, browser }) => {
+  const table = await start(page);
+  const other = await browser.newContext({ baseURL: test.info().project.use.baseURL, serviceWorkers: 'block' });
+  try {
+    const guest = await other.newPage();
+    await grantByApi(page, table.id, await registerByApi(guest, 'Noé Barre'), 'editor');
+    await openAtStartView(guest, table.id, undefined, page);
+    await table.write(1, 1);
+    await page.keyboard.type('Le mien');
+    const { text, id } = await table.read();
+    const theirs = [lines[0], ['Salle', 'Le sien'], lines[2]];
+    await writeAs(guest, table.id, { kind: 'update', objectId: id, expectedText: text, patch: { text: `monapp-table/1\n${JSON.stringify(theirs)}` } });
+    await expect.poll(table.rows).toEqual(theirs);
+    // Laisse la modification arriver sous la saisie.
+    await page.waitForTimeout(500);
+    await mark(page, 'Ajouter un lien').click();
+    // Le refus rend le texte à sa cellule, avec le curseur ; la demande de lien peut suivre.
+    await expect(page.getByText('vient d’être modifiée par quelqu’un d’autre')).toBeVisible();
+    await expect(field(page)).toBeFocused();
+    const address = bar(page).getByRole('textbox', { name: 'Adresse du lien' });
+    await address.fill('exemple.fr');
+    await address.press('Enter');
+    await expect(page.getByText('Votre texte n’est pas enregistré')).toBeVisible();
+    await expect(field(page)).toHaveValue('Le mien');
+    await mark(page, 'Gras').click();
+    await expect(field(page)).toHaveValue('Le mien');
+    await page.waitForTimeout(500);
+    expect(await table.rows()).toEqual(theirs);
+  } finally { await other.close(); }
+});

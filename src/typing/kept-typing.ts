@@ -109,8 +109,6 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
   const since = Date.now();
   let held: Promise<(() => void) | undefined> | undefined;
   let place: KeptText | undefined;
-  /** Texte d’une cellule à l’ouverture de son champ. */
-  let opened: KeptText | undefined;
   /** Saisie d’une page fermée, rouverte dans le champ : elle s’efface quand la nouvelle est gardée à sa place. */
   let replaced: (() => Promise<void>) | undefined;
   let privateRound = false;
@@ -188,8 +186,7 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
   const keeper = {
     write(next: TypingPlace) {
       const { objectId, text, base, cell } = next;
-      if (cell && !samePlace(opened, next)) opened = { objectId, text, cell };
-      const changed = cell ? opened?.text !== text : next.changed;
+      const { changed } = next;
       if (stopped || privateRound || !changed || !allowed(objectId)) {
         if (place) forget();
         return;
@@ -201,7 +198,6 @@ export function createTypingKeeper(userId: string, boardId: string, allowed: (ob
       if (!timer) timer = window.setTimeout(save, saveInterval);
     },
     finish() {
-      opened = undefined;
       forget();
     },
     setPrivate(active: boolean) {

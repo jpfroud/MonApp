@@ -76,7 +76,7 @@ import { foldSearch } from './board-panels/fold-search';
 import { followEndedNotice, heldLeaveDelay, heldLeaveNotice, noFollowControls, updateFollowControls, type FollowControlRequest } from './board-panels/follow-state';
 import FollowBar, { FollowFrame } from './board-panels/FollowBar';
 import PeoplePanel, { type PanelPerson } from './board-panels/PeoplePanel';
-import { useFollowedView, useScreenChange } from './board-panels/use-followed-view';
+import { useFollowedView, useScreenChange, type ShowFollowedView } from './board-panels/use-followed-view';
 import { visitorAbility } from './visitor/identity';
 import PresenceBar, { type PresencePerson } from './board-shell/PresenceBar';
 import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from './board-shell/quick-place';
@@ -4294,8 +4294,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [focusOffer, setFocusOffer] = useState<BoardParticipant | null>(null);
   const [followControls, setFollowControls] = useState(noFollowControls);
   const viewHeld = useRef(false);
-  const showFollowedView = useCallback((view: BoardView) => {
-    setCameraCommand(current => ({ action: 'follow', view, token: (current?.token ?? 0) + 1 }));
+  const showFollowedView = useCallback<ShowFollowedView>((view, canApply) => {
+    setCameraCommand(current => ({ action: 'follow', view, canApply, token: (current?.token ?? 0) + 1 }));
   }, []);
   const followedView = useFollowedView(Boolean(following), showFollowedView);
   const [reactions, setReactions] = useState<TimedReaction[]>([]);
@@ -7367,7 +7367,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           case 'follow-view':
             if (followingRef.current?.userId === data.userId) {
               followedView.current = data.view;
-              showFollowedView(data.view);
+              showFollowedView(data.view, () => followedView.current !== null);
             }
             break;
           case 'follow-ended':
@@ -18177,7 +18177,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!stillCurrent()) return;
     // Dans une cellule, le texte s’y écrit ; une image s’y pose comme n’importe quel objet.
     const text = data.getData('text/plain');
-    if (cell && text) { cell(text, data.getData('text/html')); return; }
+    if (cell && text) {
+      const safe = withoutSecretLinks(text, window.location.origin);
+      if (safe !== text) setNotice(maskedInvitationNotice);
+      cell(safe, data.getData('text/html'));
+      return;
+    }
     if (!pasteBoardContent(data, point, stillCurrent, asImage)) setNotice('Le presse-papiers est vide.');
   }
 
