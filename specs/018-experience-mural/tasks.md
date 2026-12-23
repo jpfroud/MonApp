@@ -27,7 +27,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | livré, écarts dans la fiche |
 | [21 Icônes](lots/21-icones.md) | T36 |  | `medium` | livré, écarts dans la fiche |
 | [24 Aucune commande perdue sur un réseau lent](lots/24-latence.md) | T37 |  | `medium` | en cours, fiche écrite par le lot |
-| [28 Premiers pas, aide, mini-carte](lots/28-premiers-pas-aide.md) | T38 |  | `medium` | en cours |
+| [28 Premiers pas, aide, mini-carte](lots/28-premiers-pas-aide.md) | T38 |  | `medium` | points 1 à 4 livrés ; point 5 après le 29 |
 | [33 Zones et grilles](lots/33-zones.md) | T39 |  | `medium` | points 1 à 4 livrés ; 6 et 7 en correctif, 5 et 8 à faire |
 | [35 Exports, versions, journal](lots/35-exports-versions-journal.md) | T40 | 09 pour les versions | `medium` | point 1 livré ; suite à reprendre, versions après le 09 |
 | [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | à faire, point 1 en premier |

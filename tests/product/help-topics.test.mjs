@@ -9,7 +9,9 @@ registerHooks({ resolve(specifier, context, next) {
   return next(specifier.startsWith('.') && !/\.[a-z]+$/u.test(specifier) ? `${specifier}.ts` : specifier, context);
 } });
 const { helpSections, helpTopics } = await import('../../src/help/topics.ts');
-const { findTopics, highlighted, searchWords } = await import('../../src/help/find-topics.ts');
+const { findTopics, highlighted } = await import('../../src/help/find-topics.ts');
+const { keyName, mac } = await import('../../src/help/key-names.ts');
+const { searchable, searchWords } = await import('../../src/help/search-words.ts');
 const { localImageFileLimit } = await import('../../src/board-files.ts');
 const { timerMaximumSeconds } = await import('../../src/facilitation/clock.ts');
 const { attachmentLimits } = await import('../../server/board-attachments.mjs');
@@ -18,6 +20,11 @@ const { deletedObjectRecoveryWindowMs } = await import('../../server/deleted-obj
 
 const textOf = topic => [topic.summary, ...topic.parts.flatMap(part => part.lines), topic.who ?? ''];
 const found = query => findTopics(helpTopics, query).map(({ topic }) => topic.id);
+const read = helpTopics.map(topic => searchable(textOf(topic).join(' '), mac));
+const asked = query => searchWords(query, read);
+/** Un extrait tel qu’il s’affiche, les mots trouvés entre crochets. */
+const shown = (text, words) => highlighted(text, words).map(piece => piece.hit ? `[${piece.text}]` : piece.text).join('');
+const [mod, alt] = ['Mod', 'Alt'].map(key => keyName(key, mac));
 
 /** Textes entiers écrits dans le code de l’application : ni les commentaires, ni un morceau de phrase. */
 function writtenTexts() {
@@ -91,11 +98,14 @@ test('each topic has its own address, a text, and neighbours that exist', () => 
 });
 
 test('the search answers a question, whatever its accents, plurals and small words', () => {
-  assert.deepEqual(searchWords('Comment faire des Post-its ?'), ['post-its']);
-  assert.deepEqual(searchWords('comment'), ['comment']);
-  assert.deepEqual(searchWords('Ctrl+Maj+Z'), ['ctrl', 'maj', 'z']);
-  assert.deepEqual(searchWords('l\'accès'), ['acces']);
-  assert.deepEqual(searchWords('  '), []);
+  assert.deepEqual(asked('Comment faire des Post-its ?'), ['post-its']);
+  assert.deepEqual(asked('comment'), ['comment']);
+  assert.deepEqual(asked('Alt+Maj+Z'), ['alt', 'maj', 'z']);
+  assert.deepEqual(asked('l\'accès'), ['acces']);
+  assert.deepEqual(asked('touche D'), ['d']);
+  assert.deepEqual(asked('raccourcis'), ['raccourcis']);
+  assert.deepEqual(asked('revenir à 100 %'), ['revenir', '100']);
+  assert.deepEqual(asked('  '), []);
   for (const [query, first] of Object.entries({
     'post-it': 'post-it', 'relier deux post-it': 'fleches', 'comment voter ?': 'vote', 'commentaire': 'commentaires', 'Étiquettes': 'etiquettes', 'etiquette': 'etiquettes',
     'zoom': 'vue', 'mini-carte': 'vue', 'inviter quelqu’un': 'partage', 'gomme': 'dessin', 'organigramme': 'formes', 'lecteur d’écran': 'accessibilite',
@@ -116,21 +126,38 @@ test('the search answers a question, whatever its accents, plurals and small wor
   assert.equal(found('oter').includes('vote'), false);
   assert.deepEqual(found('gras'), ['texte']);
   assert.equal(found('ctrl+k').includes('contenus'), false, '« Vue Kanban » commence par un k');
-  assert.match(findTopics(helpTopics, 'copier-coller')[0].excerpt, /^Pour copier et coller : (?:Ctrl|⌘) \+ C/u);
-  assert.deepEqual(findTopics(helpTopics, 'copier-coller')[0].words, ['copier', 'coller']);
+  const [pasted] = findTopics(helpTopics, 'copier-coller');
+  assert.deepEqual(pasted.words, ['copier', 'coller']);
+  assert.ok(shown(pasted.excerpt, pasted.words).startsWith(`Pour [copier] et [coller] : ${mod} + C`));
+});
+
+test('a letter is a key, never a word', () => {
+  for (const letter of ['A', 'C', 'D', 'L', 'N', 'S', 'Y']) {
+    const named = helpTopics.filter(topic => textOf(topic).some(line => line.includes(`\`${letter}\``))).map(({ id }) => id);
+    assert.deepEqual(found(letter.toLowerCase()).sort(), named.sort(), letter);
+  }
+  assert.equal(found('d')[0], 'dessin');
+  for (const [query, first, excerpt] of [
+    ['alt+c', 'style', `${mod} + [${alt}] + [C] copie le style d’un objet, ${mod} + [${alt}] + V l’applique à la sélection.`],
+    ['alt d', 'accessibilite', `[${alt}] + → ou ← sélectionne l’objet suivant ou précédent. [${alt}] + [D] dit alors lequel c’est.`],
+  ]) {
+    const [answer] = findTopics(helpTopics, query);
+    assert.deepEqual([answer.topic.id, shown(answer.excerpt, answer.words)], [first, excerpt], query);
+  }
+  assert.equal(shown('D’un geste, `Mod` + `D`', ['d']), `D’un geste, ${mod} + [D]`);
 });
 
 test('a result shows the words found, accents and plural included', () => {
-  assert.deepEqual(highlighted('Des étiquettes, une étiquette', searchWords('etiquettes')), [
+  assert.deepEqual(highlighted('Des étiquettes, une étiquette', ['etiquettes']), [
     { text: 'Des ', hit: false }, { text: 'étiquettes', hit: true }, { text: ', une ', hit: false }, { text: 'étiquette', hit: true }]);
   // Le pluriel tapé ne vaut pas pour le début d’un autre mot.
-  assert.deepEqual(highlighted('Une note à noter', searchWords('notes')), [{ text: 'Une ', hit: false }, { text: 'note', hit: true }, { text: ' à noter', hit: false }]);
+  assert.deepEqual(highlighted('Une note à noter', ['notes']), [{ text: 'Une ', hit: false }, { text: 'note', hit: true }, { text: ' à noter', hit: false }]);
   assert.deepEqual(highlighted('Le trait suit', ['it']), [{ text: 'Le trait suit', hit: false }]);
   assert.deepEqual(highlighted('Rien', []), [{ text: 'Rien', hit: false }]);
   // « œ » compte pour deux lettres : la suite du texte ne se décale pas.
-  assert.deepEqual(highlighted('Un cœur, un pouce', searchWords('coeur pouce')), [
+  assert.deepEqual(highlighted('Un cœur, un pouce', ['coeur', 'pouce']), [
     { text: 'Un ', hit: false }, { text: 'cœur', hit: true }, { text: ', un ', hit: false }, { text: 'pouce', hit: true }]);
-  assert.match(findTopics(helpTopics, 'loupe')[0].excerpt, /^Maintenez X et survolez/u);
-  assert.match(findTopics(helpTopics, 'rétablit un geste')[0].excerpt, /^(?:Ctrl|⌘) \+ Z annule/u);
-  for (const { title } of helpTopics) for (const { excerpt } of findTopics(helpTopics, title)) assert.doesNotMatch(excerpt, /`|\bMod\b/u);
+  assert.match(findTopics(helpTopics, 'loupe')[0].excerpt, /^Maintenez `X` et survolez/u);
+  assert.match(findTopics(helpTopics, 'rétablit un geste')[0].excerpt, /^`Mod` \+ `Z` annule/u);
+  for (const { title } of helpTopics) for (const { excerpt, words } of findTopics(helpTopics, title)) assert.doesNotMatch(shown(excerpt, words), /`|\bMod\b/u);
 });

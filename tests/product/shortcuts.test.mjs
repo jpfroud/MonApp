@@ -8,12 +8,12 @@ registerHooks({ resolve(specifier, context, next) {
 const { findShortcuts, shortcutSections } = await import('../../src/help/shortcuts.ts');
 const { keyName } = await import('../../src/help/key-names.ts');
 
-const everything = { edit: true, voting: false, board: true, notesOnly: false, copy: true, rich: true, dragCopy: true, style: true, clearNotes: true, lock: true, animatorLock: true,
+const everything = { edit: true, voting: false, board: true, notesOnly: false, live: true, copy: true, rich: true, replicate: true, anyStyle: true, dragCopy: true, clearNotes: true, lock: true, animatorLock: true,
   notes: true, text: true, mindMaps: true, shapes: true, images: true, drawing: true, laser: true, chat: true, move: true, present: true };
 const nothing = Object.fromEntries(Object.keys(everything).map(right => [right, false]));
-const reader = { ...nothing, board: true, copy: true, move: true, present: true };
+const reader = { ...nothing, board: true, live: true, copy: true, move: true, present: true };
 /** Ce que perdent le mode privé, un vote et la présentation commune. */
-const settled = { rich: false, dragCopy: false, style: false, clearNotes: false, lock: false, animatorLock: false };
+const settled = { rich: false, anyStyle: false, dragCopy: false, clearNotes: false, lock: false, animatorLock: false };
 const viewTools = [{ id: 'select', label: 'Sélection', shortcut: 'V' }, { id: 'hand', label: 'Déplacer la vue', shortcut: 'H' }];
 const sticky = { id: 'sticky', label: 'Post-it', shortcut: 'N' };
 const tools = [...viewTools, sticky, { id: 'pen', label: 'Dessiner', shortcut: 'P' }, { id: 'stamp', label: 'Sans touche' }];
@@ -50,18 +50,19 @@ test('a reader sees no command that changes the board', () => {
 
 test('a private round keeps the notes and drops what waits for its end', () => {
   const list = labels(shortcutSections({ ...everything, ...settled, notesOnly: true }, [...viewTools, sticky]));
-  for (const label of ['Post-it carré', 'Post-it à l’endroit voulu', 'Écrire dans l’objet sélectionné', 'Dupliquer', 'Copier, couper, coller', 'Grouper', 'Supprimer']) {
+  for (const label of ['Post-it carré', 'Post-it à l’endroit voulu', 'Écrire dans l’objet sélectionné', 'Dupliquer', 'Copier, couper, coller', 'Copier le style d’une forme ou d’un texte', 'Appliquer le style à une forme ou à un texte', 'Grouper', 'Supprimer']) {
     assert.ok(list.includes(label), label);
   }
-  for (const label of ['Rectangle', 'Titre', 'Image de l’ordinateur', 'Tirer une copie', 'Copier le style', 'Verrouiller ou déverrouiller', 'Verrou d’animateur',
+  // Le style d’un post-it ou d’un trait est refusé jusqu’à la fin : la ligne ne le promet pas.
+  for (const label of ['Copier le style', 'Appliquer le style', 'Rectangle', 'Titre', 'Image de l’ordinateur', 'Tirer une copie', 'Dupliquer une zone sans son contenu', 'Verrouiller ou déverrouiller', 'Verrou d’animateur',
     'Vider les post-it sélectionnés', 'Gras, italique, souligné', 'Commencer une liste', 'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste', 'Entrer dans une zone ou un groupe', 'Passer de la flèche au crayon, et retour']) assert.ok(!list.includes(label), label);
 });
 
 test('someone who votes finds the gestures of the vote, and nothing that would stay without effect', () => {
-  const sections = shortcutSections({ ...everything, ...settled, edit: false, voting: true, laser: false, chat: false }, viewTools);
+  const sections = shortcutSections({ ...everything, ...settled, edit: false, voting: true, replicate: false, laser: false, chat: false }, viewTools);
   assert.deepEqual(titles(sections), ['Général', 'Voter', 'Se déplacer et zoomer', 'Présenter', 'Au clavier et avec un lecteur d’écran']);
   assert.deepEqual(labels(sections.filter(({ id }) => id === 'vote' || id === 'reader')),
-    ['Voter pour un objet', 'Retirer un vote', 'Déplacer la vue pendant le vote', 'Revenir au tableau', 'Résumer le tableau']);
+    ['Voter pour un objet', 'Retirer un vote', 'Déplacer la vue pendant le vote', 'Menu du tableau', 'Revenir au tableau', 'Résumer le tableau']);
   assert.ok(!labels(sections).includes('Voir la sélection de près'));
   assert.ok(!titles(shortcutSections(everything, tools)).includes('Voter'));
 });
@@ -87,8 +88,10 @@ test('what is not possible at the moment leaves the list', () => {
     ['text', ['Titre', 'Paragraphe']],
     ['mindMaps', ['Carte mentale : sous-idée', 'Carte mentale : idée au même niveau']],
     ['rich', ['Gras, italique, souligné', 'Commencer une liste', 'Changer le niveau d’une liste', 'Post-it suivant, hors d’une liste']],
+    // Hors ligne, un post-it n’en ouvre pas un autre.
+    ['live', ['Post-it suivant, hors d’une liste']],
     ['dragCopy', ['Tirer une copie']],
-    ['style', ['Copier le style', 'Appliquer le style']],
+    ['replicate', ['Dupliquer une zone sans son contenu', 'Copier le style', 'Appliquer le style']],
     ['present', ['Étape suivante ou précédente', 'Première ou dernière étape', 'Quitter la présentation']],
     // Quand quelqu’un guide la vue, seule la loupe reste.
     ['move', ['Déplacer la vue', 'Passer de la flèche à la main, et retour', 'Zoomer, dézoomer', 'Voir tout le contenu', 'Voir la sélection de près', 'Revenir à 100 %',
@@ -113,17 +116,30 @@ test('a word finds an action by its name, its synonyms, its section or its keys'
   assert.deepEqual(find('copier-coller'), ['Copier, couper, coller']);
   assert.ok(['Tirer une copie', 'Dupliquer'].every(label => find('comment faire une copie').includes(label)));
   assert.deepEqual(find('noter'), []);
+  // Ce qu’une ligne affiche la retrouve : le geste comme la touche.
+  assert.deepEqual(find('molette'), ['Zoomer, dézoomer']);
+  assert.deepEqual(find('double-clic'), ['Post-it à l’endroit voulu']);
+  assert.deepEqual(find('plein écran'), ['Quitter la présentation']);
+  assert.deepEqual(find('survoler'), ['Pointer au laser', 'Regarder un objet de près']);
+  assert.ok(find('glisser').includes('Tirer une copie') && find('maintenir').includes('Pointer au laser'));
+  // « Touche » et « raccourci » annoncent la suite. Seuls, ils mènent à cette liste.
+  assert.deepEqual(find('touche espace'), ['Commencer une liste', 'Déplacer la vue à la souris']);
+  assert.deepEqual(find('raccourci copier'), find('copier'));
+  assert.deepEqual([find('touches'), find('raccourci')], [['Ouvrir ou fermer cette liste'], ['Ouvrir ou fermer cette liste']]);
   assert.deepEqual(find('peut-être'), []);
   assert.equal(find('   ').length, labels(shortcutSections(everything, tools)).length);
 });
 
 test('one letter or sign looks for a key, alone or combined', () => {
   assert.deepEqual(find('d'), ['Passer de la flèche au crayon, et retour', 'Dupliquer', 'Dire l’objet sélectionné']);
+  assert.deepEqual(find('touche D'), find('d'));
   assert.deepEqual(find('ctrl d'), ['Dupliquer']);
   assert.deepEqual(find('ctrl+d'), ['Dupliquer']);
   assert.deepEqual(find('shift ctrl g'), ['Dissocier']);
   assert.deepEqual(find('?'), ['Ouvrir ou fermer cette liste']);
   assert.deepEqual(find('+'), ['Agrandir ou réduire', 'Zoomer, dézoomer']);
+  assert.deepEqual(find('1.'), ['Commencer une liste']);
+  assert.deepEqual(find('%'), []);
 });
 
 test('keys carry the names of the computer in use', () => {
