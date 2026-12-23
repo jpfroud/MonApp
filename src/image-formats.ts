@@ -1,0 +1,94 @@
+const rasterTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif'];
+const vectorType = 'image/svg+xml';
+const iconTypes = ['image/x-icon', 'image/vnd.microsoft.icon'];
+const photoTypes = ['image/heic', 'image/heif'];
+const supportedTypes = new Set([...rasterTypes, vectorType, ...iconTypes, ...photoTypes]);
+/** Certains systèmes ne donnent aucun type à ces fichiers : leur nom fait foi. */
+const typesByExtension: Record<string, string> = { svg: vectorType, ico: iconTypes[0], heic: photoTypes[0], heif: photoTypes[1] };
+
+/** Un dessin plus lourd bloquerait la page pendant sa lecture. */
+export const vectorSourceLimit = 2 * 1024 * 1024;
+const drawnElementLimit = 100_000;
+const svgNamespace = 'http://www.w3.org/2000/svg';
+
+export const localImageAccept = [...supportedTypes, ...Object.keys(typesByExtension).map(extension => '.' + extension)].join(',');
+
+export function isLocalImageType(type: string): boolean {
+  return supportedTypes.has(type);
+}
+
+export function localImageType({ type, name }: Pick<File, 'type' | 'name'>): string | undefined {
+  if (type) return supportedTypes.has(type) ? type : undefined;
+  return typesByExtension[/\.([a-z]+)$/iu.exec(name)?.[1].toLowerCase() ?? ''];
+}
+
+export const isVectorType = (type: string) => type === vectorType;
+export const isPhotoType = (type: string) => photoTypes.includes(type);
+
+/** Éléments dessinés une fois les renvois « use » dépliés : quelques lignes peuvent en demander des milliards. */
+function drawnElements(root: Element) {
+  const counts = new Map<Element, number>();
+  const count = (element: Element): number => {
+    const known = counts.get(element);
+    if (known !== undefined) return known;
+    counts.set(element, 0);
+    let total = 1;
+    for (const child of element.children) total += count(child);
+    if (element.localName === 'use') {
+      const href = element.getAttribute('href') ?? element.getAttributeNS('http://www.w3.org/1999/xlink', 'href');
+      const target = href?.startsWith('#') ? root.ownerDocument.getElementById(href.slice(1)) : null;
+      if (target) total += count(target);
+    }
+    counts.set(element, total);
+    return total;
+  };
+  return count(root);
+}
+
+function svgRoot(source: string) {
+  // Copié d’une page web, un dessin a souvent perdu son espace de noms.
+  source = source.replace(/<svg(?=[\s>])(?![^>]*\sxmlns\s*=)/u, `<svg xmlns="${svgNamespace}"`);
+  // Ce document reste inerte : ni script, ni ressource chargée.
+  const parsed = new DOMParser().parseFromString(source, vectorType);
+  const root = parsed.documentElement;
+  return root.namespaceURI === svgNamespace && root.localName === 'svg' && !parsed.querySelector('parsererror') ? root : undefined;
+}
+
+/** Longueur en pixels ; un pourcentage ou une unité relative ne dit rien de la taille du dessin. */
+function pixels(value: string | null) {
+  const match = /^\s*(\d*\.?\d+(?:e[+-]?\d+)?)\s*(px|pt|pc|mm|cm|in)?\s*$/iu.exec(value ?? '');
+  const length = match ? Number(match[1]) * { px: 1, pt: 4 / 3, pc: 16, mm: 96 / 25.4, cm: 96 / 2.54, in: 96 }[(match[2] ?? 'px').toLowerCase()]! : 0;
+  return Number.isFinite(length) && length > 0 ? length : undefined;
+}
+
+/**
+ * Prépare un dessin SVG pour une balise image, où il ne peut ni exécuter de script ni charger d’adresse.
+ * Sa taille est récrite : sans elle, Firefox ne dessine rien ; avec la sienne, un dessin piégé pourrait être immense.
+ */
+export function sizedVector(source: string, side: number) {
+  const root = svgRoot(source);
+  if (!root) throw new Error('Ce dessin SVG est illisible.');
+  if (drawnElements(root) > drawnElementLimit) throw new Error('Ce dessin SVG est trop complexe. Enregistrez-le en PNG pour l’ajouter.');
+  const box = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/u).map(Number);
+  const boxed = box.length === 4 && box.every(Number.isFinite) && box[2] > 0 && box[3] > 0;
+  const givenWidth = pixels(root.getAttribute('width'));
+  const givenHeight = pixels(root.getAttribute('height'));
+  const ratio = boxed ? box[2] / box[3] : givenWidth && givenHeight ? givenWidth / givenHeight : 2;
+  const width = givenWidth ?? (givenHeight ? givenHeight * ratio : boxed ? box[2] : 300);
+  const height = givenHeight ?? width / ratio;
+  const scale = side / Math.max(width, height);
+  const drawn = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+  if (!boxed) root.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  root.setAttribute('width', String(drawn.width));
+  root.setAttribute('height', String(drawn.height));
+  // Du HTML dans le dessin interdirait de relire l’image ; les logiciels qui en mettent prévoient un texte de secours.
+  for (const embedded of [...root.getElementsByTagNameNS(svgNamespace, 'foreignObject')]) embedded.remove();
+  return { source: new XMLSerializer().serializeToString(root), width, height, drawn };
+}
+
+/** Le code d’un dessin SVG, collé tel quel, vaut son fichier. */
+export function vectorFromText(text: string): File | undefined {
+  const start = text.slice(0, 2048).replace(/^\uFEFF/u, '').trimStart();
+  if (!/^(?:<\?xml|<!--|<!DOCTYPE\s+svg|<svg[\s>])/iu.test(start) || !/<\/svg>\s*$/u.test(text.slice(-64)) || text.length > vectorSourceLimit) return;
+  return svgRoot(text.replace(/^\uFEFF/u, '').trimStart()) ? new File([text], 'dessin.svg', { type: vectorType }) : undefined;
+}

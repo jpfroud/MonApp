@@ -67,7 +67,7 @@ export default function ImagesPanel({ objects, choose, drop, place, surface, clo
             drop([...event.dataTransfer.files]);
           }}>
           <ImageUp size={26} aria-hidden="true"/><strong>Importer une image</strong>
-          <small>ou glissez-la ici ou sur le tableau, ou collez-la avec Ctrl+V</small>
+          <small>six au plus à la fois ; vous pouvez aussi les glisser ou les coller sur le tableau</small>
         </button>
         {images.length > 0 && <section className="tool-panel__group" aria-label="Déjà sur ce tableau"><h3>Déjà sur ce tableau</h3>
           <div className="images-panel__grid" onKeyDown={navigateChoiceGrid}>

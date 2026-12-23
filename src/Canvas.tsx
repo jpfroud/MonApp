@@ -40,7 +40,8 @@ import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock'
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { createCanvasImages } from './canvas-images';
 import { encodeCanvas } from './encode-canvas';
-import { isLocalImageType, localImageDropBatchLimit } from './board-files';
+import { localImageDropBatchLimit } from './board-files';
+import { isLocalImageType } from './image-formats';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { readsTagNames, showsTagColors, stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, tagChipOutline } from './sticky-tag-badge';
@@ -8399,7 +8400,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     refreshResizeCursor(canvas);
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky,
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, holdView: () => { initialViewEstablished.current = true; },
     placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), takeText: id => {
     const active = editing.current;

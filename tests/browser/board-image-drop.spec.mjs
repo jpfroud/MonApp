@@ -86,24 +86,20 @@ async function drag(canvas, type, kind, fraction) {
     function addPng(bytes, suffix) {
       dataTransfer.items.add(new File([bytes], 'recette-depot-' + suffix + '.png', { type: 'image/png' }));
     }
+    const content = payload.kind === 'oversize' ? new Uint8Array(12 * 1024 * 1024 + 1) : pngBytes;
     if (payload.kind === 'urls') {
       dataTransfer.setData('text/uri-list', 'https://example.test/illustration.png');
       dataTransfer.setData('text/html', '<img src="https://example.test/illustration.png">');
       dataTransfer.setData('text/plain', 'https://example.test/illustration.png');
-    } else {
-      const content = payload.kind === 'oversize' ? new Uint8Array(12 * 1024 * 1024 + 1)
-        : payload.kind === 'totalOversize' ? new Uint8Array(6 * 1024 * 1024 + 1) : pngBytes;
-      addPng(content, 'a');
-      if (payload.kind === 'batch') {
-        generatedImage('recette-depot-b.jpg', 64, 30, 'image/jpeg');
-        generatedImage('recette-depot-c.png', 24, 40, 'image/png');
-      }
-      if (payload.kind === 'corrupt') addPng(new Uint8Array([0x42, 0x41, 0x44]), 'corrompue');
-      if (payload.kind === 'totalOversize') addPng(content, 'b');
-      if (payload.kind === 'mixed') dataTransfer.items.add(new File(['%PDF-1.4'], 'recette-depot-note.pdf', { type: 'application/pdf' }));
-      if (payload.kind === 'tooMany') {
-        for (let index = 1; index < 7; index += 1) addPng(pngBytes, String(index));
-      }
+    } else addPng(content, 'a');
+    if (payload.kind === 'batch') {
+      generatedImage('recette-depot-b.jpg', 64, 30, 'image/jpeg');
+      generatedImage('recette-depot-c.png', 24, 40, 'image/png');
+    }
+    if (payload.kind === 'corrupt') addPng(new Uint8Array([0x42, 0x41, 0x44]), 'corrompue');
+    if (payload.kind === 'mixed') dataTransfer.items.add(new File(['%PDF-1.4'], 'recette-depot-note.pdf', { type: 'application/pdf' }));
+    if (payload.kind === 'tooMany') {
+      for (let index = 1; index < 7; index += 1) addPng(pngBytes, String(index));
     }
     if (payload.type === 'dragover') {
       Object.defineProperty(dataTransfer, 'files', { value: new DataTransfer().files });
@@ -281,7 +277,7 @@ test('rejects unsupported, unauthorized and out of bounds drops without decoding
     const [ownerCanvas, editorCanvas, readerCanvas] = await Promise.all(pages.map((page, index) => open(page, fixture.url, cameras[index])));
 
     const center = { x: 0.5, y: 0.5 };
-    for (const kind of ['tooMany', 'mixed', 'oversize', 'totalOversize']) {
+    for (const kind of ['tooMany', 'mixed', 'oversize']) {
       const result = await drag(ownerCanvas, 'drop', kind, center);
       expect(result.handled).toBe(true);
       expect(result.decodes).toBe(0);

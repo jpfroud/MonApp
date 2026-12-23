@@ -206,7 +206,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Glissez-la depuis votre ordinateur sur le tableau, ou collez-la avec `Mod` + `V`.',
           'Ou ouvrez « Images », puis « Importer une image ». « Déjà sur ce tableau » reprend une image déjà posée.',
           'L’onglet « Emojis » pose un emoji, qui s’agrandit comme une image.',
-          'Une image pèse 12 Mo au plus. Une image animée devient fixe.',
+          'Une image pèse 12 Mo au plus. Jusqu’à six images ajoutées ensemble se posent côte à côte.',
+          'Un dessin SVG devient une image nette, même de près. Une image animée devient fixe.',
         ] },
         { title: 'Ajouter un fichier', lines: [
           '« PDF, vidéo et fichiers », dans « Importer », ouvre « Fichiers du tableau » : des PDF, des images, des vidéos MP4 ou WebM et des fichiers TXT ou CSV, 8 Mo au plus chacun.',

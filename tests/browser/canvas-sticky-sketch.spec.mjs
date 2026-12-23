@@ -176,7 +176,7 @@ test('clipboard, duplication and cut recovery retain the same native sketch', as
       const event = new ClipboardEvent(eventType, { bubbles: true, cancelable: true, clipboardData });
       if (event.clipboardData !== clipboardData) Object.defineProperty(event, 'clipboardData', { value: clipboardData });
       surface.dispatchEvent(event);
-      return clipboardData.getData('text/plain');
+      return clipboardData.getData('application/x-monapp-selection');
     }, { eventType: type, content: text });
   }
   await page.goto(`/?board=${source}#object=${original.id}`);
@@ -213,6 +213,7 @@ test('clipboard, duplication and cut recovery retain the same native sketch', as
   await ready(page);
   await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toBeVisible();
   await page.evaluate(() => {
+    Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: undefined });
     Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: text => window.holdSketchClipboard(text) });
   });
   const beforeCut = await archive(page, source);
