@@ -7,7 +7,7 @@ import type { VisitorLiveConnection, VisitorPresenceChannel } from '../use-visit
 import { createMotionSender } from '../motions/motion-sender';
 import { createMotionOverlay } from '../motions/object-motions';
 import type { MotionControl } from '../motions/use-object-motions';
-import { createTypingOverlay, type TypingControl } from '../typing/typing-previews';
+import { createTypingOverlay, createTypingSender, type TypingControl } from '../typing/typing-previews';
 import type { VisitorIdentity } from './identity';
 import type { VisitorPerson, VisitorPresenceMessage } from './presence-messages';
 
@@ -34,7 +34,8 @@ function createPace(interval: number) {
 }
 
 /** Un message plus long fermerait la liaison d’un visiteur. */
-const motionBytes = 1000;
+const messageBytes = 1000;
+const encoder = new TextEncoder();
 /** Le tableau d’un visiteur se relit après l’annonce de sa nouvelle révision : le geste reste montré jusque-là. */
 const sceneDelay = 1000;
 
@@ -61,15 +62,29 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
   const [cursorPace] = useState(() => createPace(42));
   const [viewPace] = useState(() => createPace(125));
   const overlay = useRef<CursorOverlay>({ peers: [] });
-  /** Un visiteur voit ce que tapent les membres ; sa propre saisie ne s’annonce pas. */
-  const [typing] = useState(() => {
-    const received = createTypingOverlay();
-    const control: TypingControl = { overlay: received.overlay, write: () => {}, finish: () => {} };
-    return { ...received, control };
-  });
   const moves = useRef(false);
   const latestSaving = useRef(saving);
   latestSaving.current = saving;
+  /** Ce que cette page ne montre pas d’elle : son curseur et sa frappe, puis sa vue. */
+  const quiet = useRef({ cursor: false, view: false });
+  const [typing] = useState(() => {
+    const received = createTypingOverlay();
+    const sender = createTypingSender({
+      connection: () => {
+        const channel = live.current;
+        return channel && { waiting: channel.busy() ? Infinity : 0, post: message => {
+          const typed = JSON.stringify({ type: 'visitor-typing', ...message });
+          // Un long texte se verra à l’enregistrement : un ancien aperçu ne reste pas à sa place.
+          channel.send(encoder.encode(typed).length <= messageBytes ? { type: 'visitor-typing', ...message } : { type: 'visitor-typing', epoch: message.epoch });
+        } };
+      },
+      hidden: () => quiet.current.cursor,
+      awaits: () => latestSaving.current(),
+    });
+    const control: TypingControl = { overlay: received.overlay, write: sender.write, finish: sender.finish };
+    return { ...received, control, applyPolicy: sender.applyPolicy, setPrivate: sender.setPrivate, refresh: sender.refresh, close: sender.close };
+  });
+  useEffect(() => () => { typing.close(); typing.clear(); }, [typing]);
   const [motions] = useState(() => {
     const sender = createMotionSender({
       ready: () => moves.current && Boolean(live.current),
@@ -77,7 +92,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
       send: message => {
         const motion = { type: 'visitor-motion' as const, ...message };
         // Le serveur ferme la liaison d’un message plus long : un grand choix bouge à l’enregistrement.
-        if (JSON.stringify(motion).length <= motionBytes) live.current?.send(motion);
+        if (JSON.stringify(motion).length <= messageBytes) live.current?.send(motion);
       },
       awaits: () => latestSaving.current(),
     });
@@ -96,7 +111,6 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
   const followingRef = useRef<Followed | null>(null);
   const held = Boolean(following && heldBy === following.id);
   const heldRef = useRef(held);
-  const quiet = useRef({ cursor: false, view: false });
   const view = useRef<BoardView>(undefined);
   const sendsSize = useRef(false);
   const navigatedAt = useRef(-Infinity);
@@ -162,7 +176,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
     const stop = observe(message => {
       if (message.type === 'visitor-self') {
         self = message.id;
-        if (message.typing) channel.send({ type: 'visitor-typing-watch' });
+        if (message.typing) channel.send({ type: 'visitor-typing-watch', ...(message.typingWrites && { writes: true }) });
         moves.current = Boolean(message.motions);
         if (message.motions) channel.send({ type: 'visitor-motion-watch' });
         motions.restart();
@@ -177,16 +191,21 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
       } else if (message.type === 'visitor-cursors') {
         cursors = message.cursors;
         paint();
-      } else if (message.type === 'visitor-typing') {
-        const { type, person, ...preview } = message;
-        typing.receive({ updates: [{ ...preview, userId: person ?? '' }], removed: [] });
+      } else if (message.type === 'visitor-typing' || message.type === 'visitor-typing-batch') {
+        const previews = message.type === 'visitor-typing' ? [message] : message.previews;
+        typing.receive({ updates: previews.map(({ type, person, ...preview }) => ({ ...preview, userId: person ?? '' })), removed: [] });
       } else if (message.type === 'visitor-typing-end') {
         typing.receive({ updates: [], removed: message.ids });
+      } else if (message.type === 'visitor-typing-rule') {
+        typing.setPrivate(message.private);
+        typing.applyPolicy(message.epoch);
+        if (message.private) typing.clear();
       } else if (message.type === 'visitor-motions') motions.receive(message);
       else receive.current?.(message);
     });
     return () => {
       stop();
+      typing.applyPolicy(null);
       typing.clear();
       motions.clear();
       moves.current = false;
@@ -226,8 +245,9 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sa
   useEffect(() => {
     quiet.current = { cursor: silent || cursorHidden, view: silent };
     if (quiet.current.cursor) sharePointer(null);
+    typing.refresh();
     if (!silent && view.current) shareView(view.current);
-  }, [silent, cursorHidden, sharePointer, shareView]);
+  }, [silent, cursorHidden, sharePointer, shareView, typing]);
 
   /** Un geste de navigation rend sa vue à la personne, sauf si quelqu’un guide le groupe. */
   const navigate = useCallback(() => {

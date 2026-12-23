@@ -7,7 +7,11 @@ export function useTyping(socket: { current: WebSocket | null }, hidden: () => b
   latest.current = { hidden, awaits };
   const [typing] = useState(() => {
     const received = createTypingOverlay();
-    const sender = createTypingSender({ connection: () => socket.current, hidden: () => latest.current.hidden(), awaits: id => latest.current.awaits(id) });
+    const sender = createTypingSender({ connection: () => {
+      const { current } = socket;
+      return current?.readyState === WebSocket.OPEN
+        ? { waiting: current.bufferedAmount, post: message => current.send(JSON.stringify({ type: 'typing', ...message })) } : undefined;
+    }, hidden: () => latest.current.hidden(), awaits: id => latest.current.awaits(id) });
     return { ...received, applyPolicy: sender.applyPolicy, setPrivate: sender.setPrivate, refresh: sender.refresh, close: sender.close,
       control: { overlay: received.overlay, write: sender.write, finish: sender.finish } };
   });

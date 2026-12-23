@@ -305,3 +305,45 @@ test('un visiteur voit le texte s’écrire, et plus rien dès qu’une manche p
     expect(received.some(raw => raw.includes('secret'))).toBe(false);
   } finally { await board.close(); }
 });
+
+test('un membre voit un visiteur écrire, sous son nom, jamais ce qu’il tape pendant une manche privée', async ({ browser }) => {
+  test.skip(!visitorCertificates, 'Demande les certificats jetables des parcours visiteurs.');
+  const board = await visitorBoard(browser, { objects: [{ id: newId(), type: 'sticky', text: 'Idee', x: -80, y: -80, w: 160, h: 160, color: '#fff1a5' }] });
+  try {
+    const { address } = await board.link();
+    const { owner } = board;
+    const received = [];
+    owner.on('websocket', socket => socket.on('framereceived', ({ payload }) => received.push(String(payload))));
+    await owner.goto(`/?board=${board.boardId}`);
+    await expect(owner.locator('#connection-status')).toContainText('En direct');
+    const guest = await board.open();
+    await enterVisit(guest, address, { name: 'Ana' });
+    await expect(owner.locator('.board-presence').getByRole('button', { name: 'Ana (visiteur)', exact: true })).toBeVisible();
+    const canvas = owner.getByTestId('board-canvas');
+    const before = (await canvas.screenshot()).toString('base64');
+    const box = await guest.getByTestId('board-canvas').boundingBox();
+    await guest.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(field(guest)).toBeFocused();
+    await guest.keyboard.press('ControlOrMeta+End');
+    await guest.keyboard.type(' vue du membre');
+    const typed = () => received.map(raw => JSON.parse(raw)).filter(({ type }) => type === 'typing');
+    await expect.poll(() => typed().flatMap(({ updates }) => updates).at(-1)).toMatchObject({ text: 'Idee vue du membre', name: 'Ana', animal: expect.any(String) });
+    await expect.poll(async () => (await canvas.screenshot()).toString('base64')).not.toBe(before);
+    // Un texte trop long pour la liaison d’un visiteur se verra à l’enregistrement, sans laisser l’ancien aperçu.
+    const gone = typed().length;
+    await guest.keyboard.insertText(` ${'long '.repeat(220)}`);
+    await expect.poll(() => typed().slice(gone).some(({ removed }) => removed.length)).toBe(true);
+    await guest.keyboard.press('ControlOrMeta+z');
+    await guest.keyboard.type(' et la suite');
+    await expect.poll(() => received.some(raw => raw.includes('et la suite'))).toBe(true);
+    const started = await owner.request.post(`${board.boardPath}/private-workshop`, { headers: board.headers, data: { action: 'start', anonymous: false, allowOthersToClose: false } });
+    expect(started.status()).toBe(200);
+    const { round } = await started.json();
+    await guest.keyboard.type(' secret');
+    await guest.waitForTimeout(700);
+    const closed = await owner.request.post(`${board.boardPath}/private-workshop`, { headers: board.headers, data: { action: 'close', roundId: round.id } });
+    expect(closed.status()).toBe(200);
+    await guest.waitForTimeout(900);
+    expect(received.some(raw => raw.includes('secret'))).toBe(false);
+  } finally { await board.close(); }
+});

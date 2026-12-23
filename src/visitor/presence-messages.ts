@@ -22,10 +22,14 @@ export interface VisitorPresentation {
   host?: { id: string | null; name: string };
 }
 
+type VisitorTyping = { type: 'visitor-typing'; person: string | null } & Omit<TypingPreview, 'userId'>;
+
 export type VisitorPresenceMessage =
-  | { type: 'visitor-self'; id: string; color: string; /** Ce serveur accepte la taille de l’écran avec la vue. */ viewSize?: true; reactionBursts?: true; typing?: 1; motions?: 1 }
-  | ({ type: 'visitor-typing'; person: string | null } & Omit<TypingPreview, 'userId'>)
+  | { type: 'visitor-self'; id: string; color: string; /** Ce serveur accepte la taille de l’écran avec la vue. */ viewSize?: true; reactionBursts?: true; typing?: 1; /** Il montre aussi ce que tape un visiteur. */ typingWrites?: 1; motions?: 1 }
+  | VisitorTyping
+  | { type: 'visitor-typing-batch'; previews: VisitorTyping[] }
   | { type: 'visitor-typing-end'; ids: string[] }
+  | { type: 'visitor-typing-rule'; epoch: string | null; private: boolean }
   | ({ type: 'visitor-motions' } & MotionFrame)
   | { type: 'visitor-people'; total: number; people: VisitorPerson[] }
   | { type: 'visitor-cursors'; cursors: [id: string, x: number, y: number][] }

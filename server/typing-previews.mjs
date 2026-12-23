@@ -5,6 +5,11 @@ export const typingLongText = 2000;
 /** Sans nouvelle de la page qui écrit, son aperçu s’efface : réseau coupé, onglet figé. */
 export const typingLifetime = 5000;
 export const typingStreamLimit = 120;
+/** Les visiteurs ont leur propre place : aussi nombreux soient-ils, ils n’en prennent pas aux membres. */
+export const visitorTypingStreamLimit = 60;
+/** Une page en envoie quatre par seconde au plus ; au-delà, ceux d’un visiteur se perdent. */
+const visitorBurst = 8;
+const visitorRate = 6;
 /** Texte montré à la fois dans un tableau, toutes personnes comprises : il borne ce que reçoit une personne qui arrive. */
 export const typingRoomTextLimit = 256 * 1024;
 /** Un caractère s’écrit en six octets au plus dans un message JSON. */
@@ -16,6 +21,12 @@ const tableSide = 1000;
 const hiddenControls = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu;
 const idPattern = /^[\w-]{1,128}$/u;
 const position = value => Number.isSafeInteger(value) && value >= 0 && value < tableSide;
+
+/** Débit d’un visiteur, tous onglets compris. `undefined` : cet aperçu se perd. */
+export function paceVisitorTyping(previous, time) {
+  const credit = previous ? Math.min(visitorBurst, previous.credit + (time - previous.at) * visitorRate / 1000) : visitorBurst;
+  return credit < 1 ? undefined : { credit: credit - 1, at: time };
+}
 
 /**
  * Lit un message de frappe. `undefined` : à ignorer, sans réponse. Sans objet, la personne n’écrit plus ;
@@ -35,14 +46,16 @@ export function typingInput(input, byteLength) {
 /**
  * Texte en cours de frappe dans un tableau. Il reste en mémoire et ne devient jamais une modification. Chaque personne n’a qu’un aperçu,
  * celui de l’onglet où elle écrit. `flush` relit pour chacun s’il peut partir : un refus l’efface chez les autres, et il revient si l’objet
- * redevient visible.
+ * redevient visible. `client.visitor` : la personne vient par un lien, et compte à part.
  */
 export function createTypingPreviews() {
   const streams = new Map();
   const removed = new Set();
   /** Dernier envoi de chaque personne : fermer un champ ou changer de cellule ne l’avance pas. */
   const published = new Map();
-  let length = 0;
+  /** Texte montré par les membres, puis par les visiteurs : chacun son plafond. */
+  const shares = { members: { length: 0, streams: 0, limit: typingStreamLimit }, visitors: { length: 0, streams: 0, limit: visitorTypingStreamLimit } };
+  const shareOf = client => client.visitor ? shares.visitors : shares.members;
 
   function withdraw(stream) {
     if (stream.published) removed.add(stream.id);
@@ -51,11 +64,13 @@ export function createTypingPreviews() {
   }
   function remove(userId, stream) {
     withdraw(stream);
-    length -= stream.text.length;
+    const share = shareOf(stream.client);
+    share.length -= stream.text.length;
+    share.streams--;
     streams.delete(userId);
   }
   const project = ({ id, client, objectId, cell, text }) => ({
-    id, userId: client.session.user.id, name: client.session.user.name, color: client.presence.color, objectId, ...(cell && { cell }), text,
+    id, userId: client.session.user.id, name: client.session.user.name, ...(client.visitor && { animal: client.session.user.animal }), color: client.presence.color, objectId, ...(cell && { cell }), text,
   });
   /** Le même objet tant que l’aperçu n’a pas changé. */
   const shown = () => [...streams.values()].flatMap(stream => stream.published ? [stream.shown] : []);
@@ -78,16 +93,18 @@ export function createTypingPreviews() {
         remove(userId, stream);
         stream = undefined;
       }
-      if (length - (stream?.text.length ?? 0) + text.length > typingRoomTextLimit) {
+      const share = shareOf(client);
+      if (share.length - (stream?.text.length ?? 0) + text.length > typingRoomTextLimit) {
         // Un texte en retard tromperait : mieux vaut n’en montrer aucun.
         if (stream) remove(userId, stream);
         return;
       }
       if (!stream) {
-        if (streams.size >= typingStreamLimit) return;
+        if (share.streams >= share.limit) return;
+        share.streams++;
         streams.set(userId, stream = { id: randomUUID(), client, objectId, cell, text: '', published: false, dirty: true });
       }
-      length += text.length - stream.text.length;
+      share.length += text.length - stream.text.length;
       stream.dirty ||= stream.text !== text;
       stream.text = text;
       stream.expiresAt = time + typingLifetime;

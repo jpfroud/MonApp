@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { WebSocket } from 'ws';
-import { createTypingPreviews, typingInput, typingLifetime, typingRoomTextLimit, typingStreamLimit, typingTextLimit } from '../../server/typing-previews.mjs';
-import { sticky, visitorServer } from '../support/visitor-guests.mjs';
+import { createTypingPreviews, paceVisitorTyping, typingInput, typingLifetime, typingRoomTextLimit, typingStreamLimit, typingTextLimit, visitorTypingStreamLimit } from '../../server/typing-previews.mjs';
+import { createTypingTargets } from '../../server/typing-targets.mjs';
+import { covers, sticky, visitorServer } from '../support/visitor-guests.mjs';
 import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 const negotiated = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1', 'X-MonApp-Outline-Objects': '1' };
@@ -275,6 +277,162 @@ test('a guest sees what is typed like a member, and nothing during a private rou
   assert.ok(!JSON.stringify(live.frames).includes('Pendant la manche'));
   assert.ok(!old.frames.some(({ type }) => type.startsWith('visitor-typing')));
   assert.equal(live.ws.readyState, WebSocket.OPEN);
+});
+
+test('a guest who writes is seen by members and other guests under the guards of their own changes', { timeout: 40_000 }, async t => {
+  const server = await visitorServer(t);
+  const owner = await server.account('lou.atelier@example.test');
+  const [note, fixed, card] = [sticky(0, 0), sticky(300, 0, { locked: true }), sticky(600, 0)];
+  const boardId = await server.board(owner, 'Frappe', [note, fixed, card]);
+  const link = await server.link(owner, boardId);
+  const board = `/api/boards/${boardId}`;
+  const call = (path, method, body) => ok(server.call(path, { ...owner, method, body, headers: negotiated }));
+  const open = async (guest, name, watch = { writes: true }) => {
+    const live = await guest.live();
+    live.send({ type: 'visitor-identity', name, animal: 'cat' });
+    live.id = (await live.next(({ type }) => type === 'visitor-self')).id;
+    live.send({ type: 'visitor-typing-watch', ...watch });
+    live.rule = found => live.next(message => message.type === 'visitor-typing-rule' && found(message));
+    live.type = (target, text, fields) => live.send({ type: 'visitor-typing', epoch: live.epoch, objectId: target.id, text, ...fields });
+    return live;
+  };
+  const visit = await server.guest(link);
+  const ana = await open(visit, 'Ana ana@example.test');
+  const [twin, zoe] = [await open(visit, 'Ana', {}), await open(await server.guest(link), 'Zoé', {})];
+  ({ epoch: ana.epoch } = await ana.rule(({ epoch }) => epoch));
+  const member = await server.member(owner, boardId, '&typingPreviews=1');
+  const sees = text => member.next(({ type, updates }) => type === 'typing' && updates.some(update => update.text === text))
+    .then(({ updates }) => updates.find(update => update.text === text));
+  const loses = stream => member.next(({ type, removed }) => type === 'typing' && removed.includes(stream.id));
+  const wire = () => JSON.stringify([member, twin, zoe].map(({ frames }) => frames));
+
+  ana.type(note, 'Idée d’Ana');
+  const shown = await sees('Idée d’Ana');
+  assert.deepEqual([shown.userId, shown.name, shown.animal, shown.objectId], [ana.id, 'Ana ana', 'cat', note.id]);
+  const other = await zoe.next(({ type }) => type === 'visitor-typing');
+  assert.deepEqual([other.text, other.person, other.animal], ['Idée d’Ana', ana.id, 'cat']);
+  await quiet();
+  for (const live of [ana, twin]) assert.ok(!live.frames.some(({ type }) => type === 'visitor-typing'), 'sa propre frappe ne lui revient pas');
+  assert.ok(!wire().includes('ana@example.test'));
+  assert.equal((await call(board)).objects.find(({ id }) => id === note.id).text, note.text);
+
+  // Objet verrouillé ou absent, règle inventée, onglet qui n’a rien demandé : rien ne sort.
+  ana.type(fixed, 'Texte verrouillé');
+  ana.type({ id: randomUUID() }, 'Texte sans objet');
+  ana.type(note, 'Règle inventée', { epoch: randomUUID() });
+  twin.epoch = ana.epoch;
+  twin.type(note, 'Règle d’un autre onglet');
+  await quiet();
+  for (const text of ['Texte verrouillé', 'Texte sans objet', 'Règle inventée', 'Règle d’un autre onglet']) assert.ok(!wire().includes(text), text);
+
+  // Un verrou posé pendant la frappe l’efface.
+  ana.type(note, 'Bientôt verrouillée');
+  const locked = await sees('Bientôt verrouillée');
+  await member.write(note.id, { locked: true });
+  await loses(locked);
+  await member.write(note.id, { locked: false });
+
+  // Une étape masquée, puis une manche privée.
+  const stage = covers({ server, owner, boardId });
+  await stage.pin(card);
+  ana.type(card, 'Avant le rideau');
+  const veiled = await sees('Avant le rideau');
+  await stage.turn('hide', card);
+  await loses(veiled);
+  ana.type(card, 'Sous le rideau');
+  await quiet();
+  ana.send({ type: 'visitor-typing', epoch: ana.epoch });
+  await stage.turn('reveal', card);
+  ana.type(note, 'Avant la manche');
+  const before = await sees('Avant la manche');
+  let count = 0;
+  const typing = setInterval(() => ana.type(note, `frappe-${++count}-fin`), 170);
+  const workshop = body => call(`${board}/private-workshop`, 'POST', body);
+  const started = member.frames.length;
+  const { round } = await workshop({ action: 'start', anonymous: false, allowOthersToClose: false });
+  await member.next(({ type, active }) => type === 'private-workshop-changed' && active, started);
+  const [quietMember, quietZoe] = [member.frames.length, zoe.frames.length];
+  await loses(before);
+  await ana.rule(rule => rule.private && rule.epoch === null);
+  await quiet();
+  assert.ok(!/frappe-\d+-fin/u.test(JSON.stringify([member.frames.slice(quietMember), zoe.frames.slice(quietZoe)])), 'aucun texte après le lancement');
+  await workshop({ action: 'close', roundId: round.id });
+  const { epoch } = await ana.next(({ type, epoch }) => type === 'visitor-typing-rule' && epoch, ana.frames.findLastIndex(({ private: active }) => active));
+  assert.notEqual(epoch, ana.epoch);
+  await quiet();
+  clearInterval(typing);
+  assert.ok(!/frappe-\d+-fin/u.test(JSON.stringify([member.frames.slice(quietMember), zoe.frames.slice(quietZoe)])), 'l’ancienne règle ne ressert pas');
+  assert.ok(!wire().includes('Sous le rideau'));
+
+  // Droit retiré pendant la saisie.
+  ana.epoch = epoch;
+  ana.type(note, 'Droit bientôt retiré');
+  const last = await sees('Droit bientôt retiré');
+  await call(`${board}/visitor-link/${link.id}`, 'DELETE');
+  await loses(last);
+});
+
+test('a read-only guest shows nothing, and guests never take the place of members', { timeout: 30_000 }, async t => {
+  const server = await visitorServer(t);
+  const owner = await server.account('Lou');
+  const note = sticky(0, 0);
+  const boardId = await server.board(owner, 'Lecture', [note]);
+  const member = await server.member(owner, boardId, '&typingPreviews=1');
+  const reader = await (await server.guest(await server.link(owner, boardId, ''), { contributes: false })).live();
+  reader.send({ type: 'visitor-typing', epoch: randomUUID(), objectId: note.id, text: 'Lecture seule' });
+  await quiet();
+  assert.ok(!JSON.stringify([member.frames, reader.frames]).includes('Lecture seule'));
+
+  const actor = (id, visitor) => ({ ...(visitor && { visitor: true }), session: { user: { id, name: id } }, presence: { color: '#006e6c' } });
+  const previews = createTypingPreviews();
+  for (let index = 0; index < 200; index++) previews.update(actor(`v${index}`, true), { objectId: 'a', text: 'x' }, 0);
+  for (let index = 0; index < typingStreamLimit; index++) previews.update(actor(`m${index}`), { objectId: 'a', text: 'x' }, 0);
+  const { updates } = previews.flush(0, () => true);
+  assert.deepEqual([updates.filter(({ userId }) => userId[0] === 'v').length, updates.filter(({ userId }) => userId[0] === 'm').length], [visitorTypingStreamLimit, typingStreamLimit]);
+  let pace;
+  let accepted = 0;
+  for (let time = 0; time < 10_000; time += 10) {
+    const next = paceVisitorTyping(pace, time);
+    if (next) { pace = next; accepted++; }
+  }
+  assert.ok(accepted <= 70, `${accepted} aperçus en dix secondes`);
+});
+
+test('sixty guests writing in one large table reread it once, and a lock still applies at once', async () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec(`CREATE TABLE boards (id TEXT, revision INTEGER);
+    CREATE TABLE board_objects (board_id TEXT, id TEXT, created_revision INTEGER, payload TEXT, deleted INTEGER);
+    CREATE TABLE board_facilitator_locks (board_id TEXT, object_id TEXT);
+    INSERT INTO boards VALUES ('b', 1);
+    INSERT INTO board_objects VALUES ('b', 'grille', 1, '{"type":"table"}', 0);`);
+  let reads = 0;
+  let writes = true;
+  const targets = createTypingTargets(db, { privateRoundActive: () => false, linkedCopy: () => false, curtain: () => undefined, visitorWrites: () => { reads++; return writes; } });
+  const guests = Array.from({ length: 60 }, (_, row) => ({ objectId: 'grille', cell: { row, column: 0 }, client: { visitor: true } }));
+  const shown = () => { const shows = targets('b'); return guests.filter(guest => shows(guest)).length; };
+  for (let round = 0; round < 5; round++) assert.equal(shown(), 60);
+  assert.equal(reads, 1);
+  // Un tableau qui change sans arrêt ne le fait pas relire à chaque envoi.
+  for (let revision = 2; revision < 40; revision++) {
+    db.prepare('UPDATE boards SET revision = ?').run(revision);
+    assert.equal(shown(), 60);
+  }
+  assert.ok(reads <= 3, `${reads} lectures`);
+  // Le verrou d’animation et la suppression, eux, valent tout de suite ; un refus de fond, au plus tard un quart de seconde après.
+  db.exec("INSERT INTO board_facilitator_locks VALUES ('b', 'grille')");
+  assert.equal(shown(), 0);
+  db.exec('DELETE FROM board_facilitator_locks');
+  writes = false;
+  db.exec('UPDATE boards SET revision = 40');
+  await new Promise(resolve => { setTimeout(resolve, 260); });
+  assert.equal(shown(), 0);
+  writes = true;
+  db.exec('UPDATE boards SET revision = 41');
+  await new Promise(resolve => { setTimeout(resolve, 260); });
+  assert.equal(shown(), 60);
+  db.exec('UPDATE board_objects SET deleted = 1; UPDATE boards SET revision = 42');
+  assert.equal(shown(), 0);
+  db.close();
 });
 
 test('previews are bounded in size, number and rate, keep the last text and expire without news', () => {
