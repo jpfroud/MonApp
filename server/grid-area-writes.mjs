@@ -16,7 +16,7 @@ const locked = () => new RequestError(409, 'object_locked', 'Déverrouillez la z
 export const fitsGrid = object => object.type === 'sticky' && object.w > 0 && object.h > 0 && !object.groupId && !object.rotation
   && !object.fromId && !object.toId && !Object.hasOwn(object, 'mindMapParentId');
 
-const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive'];
+const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'turned'];
 const memberFields = [...placeFields, 'groupId', 'frameParentId'];
 
 /** Hors de ces bornes, la grille ou ses post-it ne se liraient plus : ni déplacement, ni copie du tableau. */

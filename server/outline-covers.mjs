@@ -8,7 +8,7 @@ export const hiddenStepLimit = 200;
 /** Objets qu’une personne peut faire comparer chaque seconde en déplaçant des étapes masquées, gestes refusés compris. */
 const comparedPerSecond = 40_000;
 /** Ce qui place un objet ou dessine son contour : le changer peut l’ôter d’un rideau, l’y glisser, ou déplacer ce rideau. */
-const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'type', 'shape', 'frameParentId', 'fromId', 'toId'];
+const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'turned', 'type', 'shape', 'frameParentId', 'fromId', 'toId'];
 /** Avec `shape`, ce qui donne sa hauteur au titre d’une grille, que le rideau couvre aussi. */
 const titleFields = ['gridArea', 'fontSize', 'frameTitleHidden'];
 /** Deux déplacements égaux ne diffèrent que d’un arrondi de calcul. */

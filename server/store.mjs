@@ -69,7 +69,7 @@ import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } 
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
 import { centeredOnCanvas, fitsOnCanvas } from './canvas-area.mjs';
-import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
+import { clipboardSelectionCenter, isShapeRotationTarget, isValidTurn, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
 import { checkStickyClearContent, stickyClearChanged, stickyClearUnavailable } from './sticky-clear.mjs';
@@ -1955,12 +1955,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (current.created_revision > shapeRotation.observedRevision || shapeRotation.observedRevision > previousBoardRevision) throw objectReplaced();
         if (object.w !== shapeRotation.w || object.h !== shapeRotation.h || object.type !== shapeRotation.type || (object.shape ?? null) !== shapeRotation.shape
           || (object.rotation ?? 0) !== shapeRotation.rotation || (object.rotationActive === true) !== shapeRotation.active) throw frameLayoutChanged();
-        if (!isShapeRotationTarget(object) || managedByGrid(boardId, object) || privateWorkshop.isActive(boardId)
+        if (!isShapeRotationTarget(object) || object.turned || managedByGrid(boardId, object) || privateWorkshop.isActive(boardId)
           || (operation.patch.rotationActive && boardCanvasBounds.read(boardId).bounds)
           || boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)
           || (operation.patch.rotationActive && boardSyncedCopies.isActiveOrigin(boardId, object.id, current.created_revision))) {
           throw invalid('La rotation est réservée aux objets compatibles sur un canevas libre.');
         }
+      } else if (operation.kind === 'update' && Object.hasOwn(operation.patch, 'turned')) {
+        if (inGrid(boardId, object) || privateWorkshop.isActive(boardId)
+          || operation.patch.turned && boardCanvasBounds.read(boardId).bounds
+          || boardSyncedCopies.isLinked(boardId, object.id, current.created_revision)
+          || operation.patch.turned && (!isValidTurn({ ...object, rotationActive: undefined, ...operation.patch })
+            || boardSyncedCopies.isActiveOrigin(boardId, object.id, current.created_revision))) {
+          throw invalid('La rotation est réservée aux objets compatibles sur un canevas libre.');
+        }
+      } else if (operation.kind === 'update' && object.turned === true && (Object.hasOwn(operation.patch, 'rotation')
+        || !isValidTurn({ ...object, ...operation.patch }))) {
+        throw invalid('Remettez l’objet à zéro degré avant de changer sa nature.');
       } else if (object.rotationActive === true && operation.kind === 'update') {
         const next = { ...object, ...operation.patch };
         if (!isShapeRotationTarget(next) || next.rotation !== object.rotation
@@ -2155,6 +2166,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const next = { ...object, ...storedPatch };
           omitDefaultFrameAppearance(next);
           if (next.rotationActive === false) delete next.rotationActive;
+          if (next.turned === false) delete next.turned;
           if (resetsFontSize) delete next.fontSize;
           if (next.fromId === null) delete next.fromId;
           if (next.toId === null) delete next.toId;
@@ -2259,6 +2271,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     try {
       const write = () => writeSceneOperation(boardId, userId, operation, revision, time, options);
       let permit = Boolean(operation.expectedFrameLayout?.shapeRotation
+        || operation.kind === 'update' && Object.hasOwn(operation.patch, 'turned')
         || operation.expectedFrameLayout?.stickyAppearance && Object.hasOwn(operation.patch, 'shape')
         || movesBetweenAreas(operation));
       if (!options?.richCellEdit && operation.kind === 'update' && Object.hasOwn(operation.patch, 'tableFields')) {
@@ -7627,7 +7640,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           }
           const original = statement.objectById.get(sourceBoardId, sourceObjectId);
           if (!original || original.deleted || boardSyncedCopies.isLinked(sourceBoardId, sourceObjectId, original.created_revision)
-            || JSON.parse(original.payload).rotationActive === true || !syncedCopyContent(original.payload)) throw unavailableSyncSource();
+            || JSON.parse(original.payload).rotationActive === true || JSON.parse(original.payload).turned === true || !syncedCopyContent(original.payload)) throw unavailableSyncSource();
           if (statement.objectById.get(boardId, id)) throw new RequestError(409, 'synced_copy_request_changed', 'Cet identifiant est déjà utilisé.');
           if (boardSyncedCopies.activeCount(boardId) >= maximumSyncedCopies) {
             throw new RequestError(409, 'synced_copy_limit', 'Ce tableau contient déjà 200 copies liées.');

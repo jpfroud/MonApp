@@ -99,7 +99,7 @@ export function createFrameHierarchy(db, getObjectRow) {
   const hasChildren = db.prepare(`SELECT 1 ${childRows} LIMIT 1`);
   const listChildren = db.prepare(`SELECT id, ${geometry} ${childRows} LIMIT ${frameHierarchyLimits.members}`);
   const areaChildren = db.prepare(`SELECT id, created_revision AS generation, ${geometry},
-    json_extract(payload, '$.rotationActive') AS rotationActive, json_type(payload, '$.gridArea') AS gridArea
+    json_extract(payload, '$.rotationActive') AS rotationActive, json_extract(payload, '$.turned') AS turned, json_type(payload, '$.gridArea') AS gridArea
     ${childRows} ORDER BY id LIMIT ${frameHierarchyLimits.members}`);
   const previewFields = ['type', 'x', 'y', 'w', 'h', 'layer'].map(field => `json_extract(payload, '$.${field}') AS ${field}`).join(', ');
   const previewChildren = db.prepare(`SELECT id, created_revision AS generation, ${previewFields}

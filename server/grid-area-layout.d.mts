@@ -1,6 +1,6 @@
 type Box = { x: number; y: number; w: number; h: number };
 /** Objet posé sous les post-it d’une grille. */
-export type GridOther = Box & { id: string; type: string; rotation?: number; rotationActive?: boolean; groupId?: string | null };
+export type GridOther = Box & { id: string; type: string; rotation?: number; rotationActive?: boolean; turned?: boolean; groupId?: string | null };
 export function layoutGridArea(
   frame: { x: number; y: number; w: number },
   notes: readonly { id: string; w: number; h: number }[],

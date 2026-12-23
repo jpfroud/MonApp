@@ -41,7 +41,7 @@ export function departurePoint(object, linkedObject) {
 }
 
 /** Tout ce qui change la place d’un rideau, avec la hauteur du titre d’une grille. */
-const curtainFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'shape'];
+const curtainFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'turned', 'shape'];
 const bySurface = (a, b) => curtainSurface(a.curtain) - curtainSurface(b.curtain);
 
 /**
