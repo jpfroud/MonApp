@@ -13,9 +13,12 @@ const pieces = Array.from({ length: 44 }, (_, index) => ({
   '--turn': `${360 + (index * 67) % 540}deg`,
 }));
 
-/** Pluie de confettis sur l’écran de chaque personne quand quelqu’un célèbre. */
+/** Pluies simultanées : au-delà, plusieurs personnes qui célèbrent ensemble alourdiraient l’écran sans rien montrer de plus. */
+const rainLimit = 3;
+
+/** Pluie de confettis sur l’écran de chaque personne quand quelqu’un lance des confettis. */
 export default memo(function Celebration({ reactions }: { reactions: readonly BoardReaction[] }) {
-  return <>{reactions.filter(({ kind }) => kind === 'celebrate').map(({ id }) => <div key={id} className="celebration" data-testid="celebration" aria-hidden="true">
+  return <>{reactions.filter(({ kind }) => kind === 'confetti').slice(-rainLimit).map(({ id }) => <div key={id} className="celebration" data-testid="celebration" aria-hidden="true">
     {pieces.map((style, index) => <i key={index} style={style}/>)}
   </div>)}</>;
 });

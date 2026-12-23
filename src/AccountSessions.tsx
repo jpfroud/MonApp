@@ -21,7 +21,7 @@ function formatted(value: string) {
   return Number.isNaN(date.valueOf()) ? 'indisponible' : dateTime.format(date);
 }
 
-export default function AccountSessions({ request }: { request: ApiRequest }) {
+export default function AccountSessions({ request, accountId }: { request: ApiRequest; accountId: string }) {
   const [page, setPage] = useState<SessionPage | null>(null);
   const [loading, setLoading] = useState(false);
   const [trail, setTrail] = useState<string[]>([]);
@@ -84,7 +84,7 @@ export default function AccountSessions({ request }: { request: ApiRequest }) {
     setStatus('');
     try {
       const path = confirming.sessionId ? `${sessionsPath}/${encodeURIComponent(confirming.sessionId)}` : sessionsPath;
-      const { endedCount } = await request<{ endedCount: number }>(path, 'DELETE', undefined, operation.signal);
+      const { endedCount } = await request<{ endedCount: number }>(path, 'DELETE', undefined, operation.signal, { 'X-MonApp-Account': accountId });
       if (operation.signal.aborted) return;
       setStatus(endedCount === 0 ? 'Aucune autre session active.' : endedCount === 1 ? 'Une session fermée.' : `${endedCount} sessions fermées.`);
       setConfirming(null);

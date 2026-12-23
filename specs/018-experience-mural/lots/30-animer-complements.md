@@ -38,4 +38,26 @@
 - **Relecture de sécurité** : rien de bloquant. Trois points importants corrigés : suggestions de document, texte perdu d’une carte ou d’une forme, texte d’un collègue supprimé. La correction n’a pas été relue.
 - **Restes mineurs** : une réponse courte déjà présente sur le tableau (« Oui ») passe dans un objet neuf ; raccourcir un texte ou trier un tableau est refusé ; « Remplacer » perd le texte proposé s’il est refusé ; coût de la recherche des textes communs non mesuré ; le message couvre un instant le bandeau du mode privé ; à 390 px, la note voisine dépasse à droite.
 
-**Reprise.** Points 2 à 8 dans l’ordre. Le lot 42 enverra le texte pendant la frappe : vérifier que le refus du serveur couvre ses messages, visiteurs compris.
+**Résultat des points 2 à 7 (23 décembre 2026).** Faits. Point 8 non commencé ; T42 reste ouverte.
+
+- **Vote** : fenêtre chez chacun, « Une partie du tableau » tracée, reste estompé, nombre de personnes qui votent encore, clic sur sa pastille, votes précédent et suivant, suppression de plusieurs votes.
+- **Réactions** : neuf émojis, liste au survol et au clic, un nom par série, pastille avec compte en mouvement réduit. **Confettis** depuis son avatar, pour qui anime.
+- **Laser** au survol, Échap le range ; **étoile** devant le nom sur le curseur.
+- **Rassembler** : « Garder les vues avec moi », « Les libérer », « Arrêter le suivi ». Le serveur le faisait déjà ; seuls les libellés et la sortie par Échap changent.
+- **Minuteur** : 1, 5 ou N minutes, en pause aussi ; le son se change en cours.
+- **Mode privé** : auteur nommé par « Dernière modification par » si l’animateur l’a choisi, explication à valider. **Fenêtre des outils** : plus coupée, « Limites levées » seulement après des limites.
+- **Contrôles** : après fusion des lots 27, 28, 42 et 43, `pnpm check` vert ; six fichiers touchés, 51 essais verts sous chacun des trois moteurs ; douze fichiers voisins sous Chromium seulement, verts. Suite produit : 2 740 réussis, 2 échecs, 3 annulés, 63 ignorés, jouée en même temps que les parcours ; les trois fichiers en cause, rejoués seuls, passent. Vu à 1440 et 390 px. Après une dernière fusion (lots 18, 24, 37 et 41) : `pnpm check`, 77 essais produit ciblés et sept parcours sous Chromium (78 essais) ; ni la suite produit entière, ni Firefox, ni WebKit n’ont été rejoués.
+- **Relectures** : sécurité, un point important : le compte « votent encore » montait quand un objet était supprimé et trahissait un choix ; corrigé et testé. Code, six points importants corrigés : clic après survol qui fermait la liste, émojis coupés en vol à cinquante personnes, sortie d’une vue retenue, Suppr actif pendant le tracé, explication absente si les éditeurs peuvent terminer, échec de suppression muet. Les corrections n’ont pas été relues.
+
+**Décisions prises en autonomie, points 2 à 7.**
+- « Plus tard » laisse le tableau modifiable ; l’estompage ne vaut que pour qui vote. Écarté : bloquer jusqu’à la réponse.
+- Une partie tracée retient les objets dont le milieu s’y trouve, et les zones entières.
+- Le nombre de personnes qui votent encore vous compte aussi et peut dater d’une seconde. Il garde les voix d’un objet supprimé.
+- Une vue retenue se quitte en deux demandes, par Échap ou par « Quitter », pour le doigt.
+- Le menu de l’avatar réserve les confettis à qui anime ; « Célébrer », en présentation, garde le droit du lot 09. Le serveur accepte donc ceux de toute personne qui peut réagir.
+- À cinquante personnes, chacun a au moins un émoji tant que l’écran en montre moins de 120.
+- L’explication du mode privé attend la fin d’une saisie et ne vient pas chez qui anime.
+
+**Restes.** Pas d’étoile chez les visiteurs. Un onglet visiteur ouvert avant la mise à jour montre une pastille vide pour un émoji nouveau. Changer le son pendant l’envoi d’un « + 1 min » peut être perdu. « Verrouiller la sélection » depuis Animer (relevé, ligne 331) n’est pas fait. Rendu à cinquante personnes : calcul et serveur testés, fluidité à l’écran non mesurée.
+
+**Reprise : point 8.** Étendre l’enveloppe de `server/private-note-style.mjs` au type de l’objet (texte, titre, forme, trait), sans colonne nouvelle ; aujourd’hui `privateNoteLimits.perPerson` vaut vingt et les autres outils restent communs pendant la manche. Reprendre dans l’ordre : serveur et refus, dessin des contours, outils, publication, puis images et tableaux. Relecture de sécurité obligatoire. Lot 42 : vérifier que le refus du serveur couvre le texte envoyé pendant la frappe, visiteurs compris.

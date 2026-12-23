@@ -30,7 +30,7 @@ async function openBoard(page, board) {
   try {
     await page.goto(`/?board=${board}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await expect.poll(() => view).toEqual(startView);
+    await expect.poll(() => view).toMatchObject(startView);
   } finally { page.off('websocket', observeView); }
   return page.getByTestId('board-canvas');
 }
@@ -414,7 +414,7 @@ test('cancelled motion restores the visible note and a partial inner drop joins 
   expect(moved.x + moved.w).toBeLessThanOrEqual(outer.x + outer.w);
   expect(moved.frameParentId).toBe(outer.id);
   expect((await scene(page, board)).revision).toBe(initial.revision + 1);
-  expect(sent).toHaveLength(1);
+  await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toMatchObject({ type: 'op', op: { objectId: note.id, patch: { x: moved.x, y: moved.y, frameParentId: outer.id } } });
 });
 

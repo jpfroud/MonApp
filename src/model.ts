@@ -1,3 +1,4 @@
+import type { FileUpload } from './files/use-board-files';
 import type { TableCellsControl } from './table-cells/table-cells-model';
 import type { OwnWrites } from './command-queue';
 export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
@@ -93,6 +94,8 @@ export interface Point { x: number; y: number }
 export interface BoardView extends Point { zoom: number; width?: number; height?: number }
 export interface PresenterNote { text: string | null; version: string | null; frameRevision: number }
 export type ReactionKind = 'approve' | 'love' | 'laugh' | 'surprise' | 'think' | 'celebrate';
+/** Réactions en direct : elles passent sur le tableau et ne laissent rien. `confetti` tombe en pluie. */
+export type LiveReactionKind = ReactionKind | 'applaud' | 'sad' | 'disapprove' | 'confetti';
 export type StickyReactionCount = { kind: ReactionKind; count: number };
 /** Réaction peinte sous le pointeur ; sa boîte est en coordonnées de la fenêtre. */
 export type StickyReactionHover = StickyReactionCount & {
@@ -103,7 +106,7 @@ export type StickyReactionHover = StickyReactionCount & {
 export type StickyReactionCounts = ReadonlyMap<string, readonly StickyReactionCount[]>;
 export type StickyReactionCountMessage = { type: 'sticky-reaction-counts-changed' | 'sticky-reaction-counts-retry'; watchId: string }
   | { type: 'sticky-reaction-counts'; watchId: string; notes: { objectId: string; reactions: StickyReactionCount[] }[] };
-export interface BoardReaction { id: string; userId: string; name: string; kind: ReactionKind }
+export interface BoardReaction { id: string; userId: string; name: string; kind: LiveReactionKind; count?: number }
 export interface SharedPresentation {
   id: string;
   step: number;
@@ -411,6 +414,7 @@ export interface Snapshot {
   imageCropActions?: true;
   pictogramColors?: true;
   iconLibrary?: true;
+  fileTiles?: true;
   connectorAttachmentActions?: true;
   activityAudience?: boolean;
   audienceQuizRanking?: boolean;
@@ -546,7 +550,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     stickyUnlockAll?: true;
     imageSizeBatches?: true;
     layerStepBatches?: true;
-    followControls?: true;
+    followControls?: true; reactionBursts?: true;
     stickyClearBatches?: true;
     stickyTagBatches?: true;
     commentPlaces?: true;
@@ -755,10 +759,12 @@ export interface CanvasProps {
   awaitsRemoval?: (id: string) => boolean;
   selectedIds: string[];
   searchMatchIds?: ReadonlySet<string>;
+  /** Personnes qui animent : une étoile accompagne leur curseur. */
+  animators?: ReadonlySet<string>;
   selectAllIncludesLocked?: boolean;
-  onExitCanvasOnly?: () => void;
+  onIdleEscape?: () => void;
   /** Vote en cours : un clic désigne un objet, un glisser déplace la vue. `remove` pour Maj+clic et l’appui long. */
-  voting?: { press: (objectId: string, remove: boolean) => void; accepts: (object: BoardObject) => boolean };
+  voting?: { press: (objectId: string, remove: boolean) => void; refuse: () => void; accepts: (object: BoardObject) => boolean };
   /** Bulles de compte posées au coin haut droit des objets. */
   voteMarks?: ReadonlyMap<string, number>;
   /** Contenu personnel posé dans le repère du tableau, hors de la scène commune. */
@@ -871,7 +877,14 @@ export interface CanvasProps {
   onEditCaption?: (id: string) => void;
   onDropLocalImage?: (file: File, point: Point) => void;
   onDropLocalImageBatch?: (files: readonly File[], point: Point) => void;
-  onDropLocalPdf?: (file: File, point: Point) => void;
+  /** Tout ce qui n’est pas une image seule ; chaque refus s’explique. */
+  /** Sans `point`, ce n’est pas le moment ou l’endroit : il reste à le dire. */
+  onDropLocalFiles?: (files: readonly File[], point?: Point) => void;
+  fileUploads?: readonly FileUpload[];
+  onRetryUpload?: (id: string) => void;
+  onDismissUpload?: (id: string) => void;
+  /** Change quand un fichier du tableau est mieux connu : nom, taille ou première page. */
+  filesVersion?: number;
   /** Adresse glissée depuis un autre onglet, avec ou sans image. */
   onDropAddress?: (address: string, point: Point) => void;
   /** Boutons « Ouvrir », placés par le canevas sur l’objet que nomme leur `data-object-id`. */

@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { downloadFile } from './board-files';
 import { AttachmentError, attachmentRequest, sendBoardAttachment } from './board-attachment-request';
-import AttachmentPdfPages, { type AttachmentPageAnchor, type AttachmentPageAttempts, type AttachmentPageReceipt } from './AttachmentPdfPages';
+import { attachmentAccept, attachmentFormatOf, refusedAttachmentName, tidyAttachmentName } from '../server/attachment-kinds.mjs';
+import AttachmentPdfPages, { type AttachmentPageAnchor, type PlacePdfPages } from './AttachmentPdfPages';
+import { byteSize } from './files/file-tiles';
 import AttachmentVideo from './AttachmentVideo';
 import type { AttachmentTranscript, PublishedTranscript, TranscriptAccess, TranscriptCue } from './attachment-transcript';
 import './board-attachments.css';
 
 type Props = { boardId: string; accountId: string; draftScope?: string; canEdit: boolean; canRetrieveFiles: boolean; connected: boolean; revision: number;
-  initialVideoId?: string; initialPdfDrop?: BoardPdfDrop; onPlaceVideo: (id: string, name: string) => void;
-  getViewCenter: () => { x: number; y: number }; pdfPageAttempts: AttachmentPageAttempts;
-  onPublishingPdfPages: (publishing: boolean) => void; onPlacedPdfPages: (receipt: AttachmentPageReceipt) => void };
+  initialVideoId?: string; initialPdf?: BoardPdfPages;
+  /** Fichiers dont une tuile est sur le tableau. */
+  placedIds: ReadonlySet<string>; onPlaceFile: (id: string, name: string) => void;
+  getViewCenter: () => { x: number; y: number }; onPlacePdfPages: PlacePdfPages };
 
 type BoardAttachment = {
   id: string;
@@ -29,22 +32,16 @@ type AttachmentList = {
   transcriptionAvailable?: boolean;
 };
 
-export type BoardPdfDrop = AttachmentPageAnchor & { file: File };
+/** Un PDF du tableau dont on veut les pages, et la place de la première. */
+export type BoardPdfPages = AttachmentPageAnchor & { id: string };
 
-type Upload = { id: string; file: File; retry: boolean; pageAnchor?: AttachmentPageAnchor };
+type Upload = { id: string; file: File; retry: boolean };
 type Operation = { kind: 'upload'; upload: Upload } | { kind: 'download' | 'preview' | 'remove' | 'restore'; file: BoardAttachment };
 type Preview = { blob: Blob; file: BoardAttachment };
 
-const quantity = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
 const date = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 const unauthorized = new Set([401, 403, 404]);
 const videoTypes = new Set(['video/webm', 'video/mp4']);
-
-function byteSize(bytes: number) {
-  if (bytes < 1024) return `${quantity.format(bytes)} o`;
-  if (bytes < 1024 ** 2) return `${quantity.format(bytes / 1024)} Kio`;
-  return `${quantity.format(bytes / 1024 ** 2)} Mio`;
-}
 
 function errorText(error: unknown, fallback: string) {
   if (error instanceof AttachmentError) return error.message;
@@ -62,30 +59,28 @@ export default function BoardAttachments(props: Props) {
   return <AttachmentSession key={scope} {...props}/>;
 }
 
-function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetrieveFiles, connected, revision, initialVideoId, initialPdfDrop, onPlaceVideo,
-  getViewCenter, pdfPageAttempts, onPublishingPdfPages, onPlacedPdfPages }: Props) {
+function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetrieveFiles, connected, revision, initialVideoId, initialPdf, placedIds, onPlaceFile,
+  getViewCenter, onPlacePdfPages }: Props) {
   const boardPath = `/api/boards/${encodeURIComponent(boardId)}`;
   const path = `${boardPath}/attachments`;
   const writable = canEdit && !!draftScope;
   const [list, setList] = useState<AttachmentList | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [pdf, setPdf] = useState<BoardAttachment | null>(null);
-  const [uploadedPdfAnchor, setUploadedPdfAnchor] = useState<{ id: string; anchor: AttachmentPageAnchor }>();
   const canExtractPdf = writable && canRetrieveFiles && connected;
   const openPdf = canExtractPdf && pdf && stillAvailable(list, pdf) ? pdf : null;
   const hadOpenPdf = useRef(false);
   const readingFile = useRef<AbortController | null>(null);
   const [captionChecks, setCaptionChecks] = useState(0);
   const initialPreview = useRef(initialVideoId);
-  const pendingPdfDrop = useRef(initialPdfDrop);
+  const pendingPdf = useRef(initialPdf);
+  const [pdfAnchor, setPdfAnchor] = useState<BoardPdfPages>();
   const currentList = useRef<AttachmentList | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [actionError, setActionError] = useState('');
   const [selected, setSelected] = useState<Upload | null>(null);
-  const openPdfAnchor = !openPdf ? undefined : uploadedPdfAnchor?.id === openPdf.id ? uploadedPdfAnchor.anchor
-    // The attachment list may already reflect a successful upload whose response was lost.
-    : selected?.id === openPdf.id ? selected.pageAnchor : undefined;
+  const openPdfAnchor = openPdf && pdfAnchor?.id === openPdf.id ? pdfAnchor : undefined;
   const [confirm, setConfirm] = useState<BoardAttachment | null>(null);
   const [pending, setPending] = useState<Operation['kind'] | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -178,9 +173,6 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
       const result = await response.json() as AttachmentList;
       if (!current()) return;
       currentList.current = result;
-      for (const [key, attempt] of pdfPageAttempts) {
-        if (!result.files.some(file => file.id === attempt.fileId && file.version === attempt.fileVersion)) pdfPageAttempts.delete(key);
-      }
       setList(result);
       setPreview(previous => previous && stillAvailable(result, previous.file) ? previous : null);
       setPdf(previous => previous && stillAvailable(result, previous) ? previous : null);
@@ -188,7 +180,6 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
       if (!current()) return;
       if (failure instanceof AttachmentError && unauthorized.has(failure.status)) {
         acting.current?.abort();
-        pdfPageAttempts.clear();
         setPending(null);
         currentList.current = null;
         setList(null);
@@ -201,7 +192,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
       }
       setLoadError(errorText(failure, 'La liste des fichiers est indisponible.'));
     } finally { if (current()) setLoading(false); }
-  }, [accountId, clearSelection, path, pdfPageAttempts]);
+  }, [accountId, clearSelection, path]);
 
   useEffect(() => { void reload(); }, [reload, revision]);
   useLayoutEffect(() => { if (confirm) cancelRemove.current?.focus(); }, [confirm]);
@@ -222,25 +213,30 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     };
   }, [preview, openPdf, reload]);
 
-  const choose = useCallback((file: File, pageAnchor?: AttachmentPageAnchor) => {
+  const choose = useCallback((file: File) => {
     if (!writable || !list || acting.current || confirm) return;
     setNotice('');
-    if (!file.size || file.size > list.quota.maxFileBytes) {
+    const refusal = refusedAttachmentName(tidyAttachmentName(file.name));
+    if (refusal || !file.size || file.size > list.quota.maxFileBytes) {
       clearSelection();
-      setActionError(file.size ? `Choisissez un fichier de ${byteSize(list.quota.maxFileBytes)} maximum.` : 'Choisissez un fichier non vide.');
+      setActionError(refusal ? `« ${file.name} » : ${refusal}` : file.size ? `Choisissez un fichier de ${byteSize(list.quota.maxFileBytes)} maximum.` : 'Choisissez un fichier non vide.');
       return;
     }
     setActionError('');
-    setSelected({ id: crypto.randomUUID(), file, retry: false, pageAnchor });
+    setSelected({ id: crypto.randomUUID(), file, retry: false });
   }, [clearSelection, confirm, list, writable]);
 
   useEffect(() => {
-    const pending = pendingPdfDrop.current;
-    if (!pending || !list || !writable) return;
-    pendingPdfDrop.current = undefined;
-    const { file, point, authorize } = pending;
-    if (authorize()) choose(file, { point, authorize });
-  }, [choose, list, writable]);
+    const wanted = pendingPdf.current;
+    if (!wanted || !list || !canExtractPdf) return;
+    pendingPdf.current = undefined;
+    const file = list.files.find(candidate => candidate.id === wanted.id && candidate.mediaType === 'application/pdf');
+    if (!file) setActionError('Ce PDF a été retiré des fichiers du tableau.');
+    else if (wanted.authorize()) {
+      setPdfAnchor(wanted);
+      setPdf(file);
+    }
+  }, [canExtractPdf, list]);
 
   function dragOver(event: DragEvent) {
     if (!event.dataTransfer.types.includes('Files')) return;
@@ -269,7 +265,6 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     const life = lifetime.current?.signal;
     const read = operation.kind === 'download' || operation.kind === 'preview';
     if (!life || life.aborted || acting.current || (read ? !canRetrieveFiles : !writable) || (operation.kind === 'preview' && !connected)) return;
-    if (operation.kind === 'upload' && operation.upload.pageAnchor && !operation.upload.pageAnchor.authorize()) return;
     const controller = new AbortController();
     acting.current = controller;
     if (read) readingFile.current = controller;
@@ -283,7 +278,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     try {
       if (operation.kind === 'upload') {
         const { id, file } = operation.upload;
-        await sendBoardAttachment(path, id, file.name, file, headers, signal);
+        await sendBoardAttachment(path, id, tidyAttachmentName(file.name), file, headers, signal);
       } else {
         const filePath = `${path}/${encodeURIComponent(operation.file.id)}`;
         if (operation.kind === 'download' || operation.kind === 'preview') {
@@ -311,11 +306,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
         }, restore ? 'La restauration a échoué.' : 'Le retrait a échoué.');
       }
       if (!current()) return;
-      if (operation.kind === 'upload') {
-        const { id, pageAnchor } = operation.upload;
-        if (pageAnchor) setUploadedPdfAnchor({ id, anchor: pageAnchor });
-        clearSelection();
-      }
+      if (operation.kind === 'upload') clearSelection();
       if (operation.kind === 'remove') {
         setConfirm(null);
         const removedId = operation.file.id;
@@ -373,9 +364,8 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     : notice || (loading ? 'Chargement des fichiers…' : '');
 
   if (openPdf && draftScope) return <div className="board-attachments">
-    <AttachmentPdfPages key={`${openPdf.id}:${openPdf.version}`} file={openPdf} boardPath={boardPath} accountId={accountId} draftScope={draftScope}
-      getViewCenter={getViewCenter} anchor={openPdfAnchor} attempts={pdfPageAttempts} onPublishing={onPublishingPdfPages}
-      onPublished={onPlacedPdfPages} close={() => setPdf(null)}/>
+    <AttachmentPdfPages key={`${openPdf.id}:${openPdf.version}`} file={openPdf} boardPath={boardPath} accountId={accountId}
+      getViewCenter={getViewCenter} anchor={openPdfAnchor} place={onPlacePdfPages} close={() => { setPdfAnchor(undefined); setPdf(null); }}/>
   </div>;
 
   return <div className="board-attachments">
@@ -384,7 +374,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
       if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);
     }} onDrop={drop}>
       <label htmlFor={pickerId}>Ajouter un fichier</label>
-      <input id={pickerId} ref={fileInput} type="file" disabled={locked} aria-describedby={hintId}
+      <input id={pickerId} ref={fileInput} type="file" accept={attachmentAccept} disabled={locked} aria-describedby={hintId}
         onChange={event => { const file = event.currentTarget.files?.[0]; if (file) choose(file); }}/>
       <p className="board-attachments-meta" id={hintId}>Vous pouvez aussi le déposer ici. {byteSize(list.quota.maxFileBytes)} maximum par fichier.</p>
       {selected && <div className="board-attachments-selection">
@@ -408,13 +398,13 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
       {!!list?.files.length && <ul>{list.files.map(file => <li key={file.id}>
         <div className="board-attachments-file">
           <strong><bdi>{file.name}</bdi></strong>
-          <small>{byteSize(file.byteLength)} · <time dateTime={file.createdAt}>{date.format(new Date(file.createdAt))}</time></small>
+          <small>{attachmentFormatOf(file.mediaType)?.label ?? 'Fichier'} · {byteSize(file.byteLength)} · <time dateTime={file.createdAt}>{date.format(new Date(file.createdAt))}</time>{placedIds.has(file.id) && ' · Posé sur le tableau'}</small>
         </div>
         <div className="board-attachments-actions">
           {videoTypes.has(file.mediaType) && <button type="button" className="button button-secondary"
             disabled={locked || !canRetrieveFiles || !connected || (preview?.file.id === file.id && preview.file.version === file.version)}
             aria-label={`Lire ${file.name}`} onClick={() => void perform({ kind: 'preview', file })}>Lire</button>}
-          {writable && videoTypes.has(file.mediaType) && <button type="button" className="button button-secondary" disabled={locked} aria-label={`Placer ${file.name} sur le tableau`} onClick={() => onPlaceVideo(file.id, file.name)}>Placer sur le tableau</button>}
+          {writable && !file.mediaType.startsWith('image/') && <button type="button" className="button button-secondary" disabled={locked} aria-label={`Placer ${file.name} sur le tableau`} onClick={() => onPlaceFile(file.id, file.name)}>Placer sur le tableau</button>}
           {canExtractPdf && file.mediaType === 'application/pdf' && <button type="button" className="button button-secondary" disabled={locked}
             aria-label={`Extraire les pages de ${file.name}`} onClick={() => setPdf(file)}>Extraire les pages</button>}
           <button type="button" className="button button-secondary" disabled={locked || !canRetrieveFiles} aria-label={`Télécharger ${file.name}`} onClick={() => void perform({ kind: 'download', file })}>Télécharger</button>
@@ -427,7 +417,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
         </div>
       </li>)}</ul>}
       {confirm && <form className="board-attachments-confirm" onSubmit={event => { event.preventDefault(); void perform({ kind: 'remove', file: confirm }); }}>
-        <p>Retirer « <bdi>{confirm.name}</bdi> » ? Les membres ne pourront plus le télécharger. Il restera temporairement dans les fichiers retirés.</p>
+        <p>Retirer « <bdi>{confirm.name}</bdi> » ? Les membres ne pourront plus {placedIds.has(confirm.id) ? 'l’ouvrir depuis sa tuile, qui restera sur le tableau' : 'le télécharger'}. Il restera temporairement dans les fichiers retirés.</p>
         <div className="board-attachments-actions">
           <button type="button" className="button button-secondary" ref={cancelRemove} disabled={pending !== null} onClick={() => {
             setConfirm(null);

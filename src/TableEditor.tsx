@@ -1,4 +1,4 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
 import { normalizeTableFieldLayout, sameTableFieldLayout, sameTableFieldState, tableFieldKinds, validateTableFieldCells,
   type FieldKind, type TableField, type TableFieldLayout, type TableFieldState } from '../server/table-field-data.mjs';
 import { normalizeTableRowLayout, projectTableRows, sameTableRowLayout, type TableRowLayout } from '../server/table-row-layout.mjs';
@@ -216,6 +216,8 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   const submission = useRef<{ text: string; fieldChange?: TableFieldChange } | null>(null);
   const gridScroll = useRef<HTMLDivElement>(null);
   const [richSelection, setRichSelection] = useState<RichCellSelection>();
+  /** Cellule choisie avant l’arrivée des types de colonnes, dans le contenu affiché alors. */
+  const awaitingRichCell = useRef<{ row: number; column: number; source: string | null } | null>(null);
   const [richCellDraft, setRichCellDraft] = useState<{ anchor: TableRichCellAnchor; address: string; scope: string }>();
   const [richInitialization, setRichInitialization] = useState<RichCellInitialization>();
   const richCellOrigin = useRef<HTMLElement | null>(null);
@@ -325,10 +327,18 @@ export default function TableEditor({ text, canEdit, canReplicateContent = true,
   }
 
   function rememberRichCell(row: number, column: number) {
+    awaitingRichCell.current = availableFields ? null : { row, column, source };
     const field = availableFields?.fields?.[column];
     setRichSelection(richScope && availableFields && !activeDraft && row > 0 && field?.kind === 'text' && !field.formula
       ? { row, columnId: field.id, generation: availableFields.generation, rowId: availableFields.rowLayout?.ids[row - 1] } : undefined);
   }
+
+  useEffect(() => {
+    const awaiting = awaitingRichCell.current;
+    if (!awaiting || !availableFields) return;
+    awaitingRichCell.current = null;
+    if (awaiting.source === source && !activeDraft) rememberRichCell(awaiting.row, awaiting.column);
+  });
 
   function openConfirmedRichCell(state: TableFieldState, rowId: string, columnId: string, scope: string, observedRevision: number) {
     const row = (state.rowLayout?.ids.indexOf(rowId) ?? -1) + 1;

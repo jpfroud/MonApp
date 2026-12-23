@@ -13,8 +13,8 @@ export default function AreaControls({ frame, busy, change, layout }: {
   frame: BoardObject;
   busy: boolean;
   change: (patch: Partial<FrameAppearance>) => void;
-  /** Passe d’une disposition à l’autre ; absent si le tableau ne le permet pas. */
-  layout?: () => void;
+  /** Donne à la zone la disposition choisie, en grille ou libre ; absent si le tableau ne le permet pas. */
+  layout?: (grid: boolean) => void;
 }) {
   const style = frameAppearance(frame);
   const hidden = style.frameTitleHidden;
@@ -36,8 +36,8 @@ export default function AreaControls({ frame, busy, change, layout }: {
     {layout && <BarGroup><BarMenu id="layout" label="Disposition de la zone" busy={busy}
       icon={grid ? <LayoutGrid size={17} aria-hidden="true"/> : <SquareDashed size={17} aria-hidden="true"/>}
       choices={[
-        { label: 'Disposition libre', checked: !grid, run: () => { if (grid) layout(); } },
-        { label: 'Disposition en grille', checked: grid, run: () => { if (!grid) layout(); } },
+        { label: 'Disposition libre', checked: !grid, run: () => { if (grid) layout(false); } },
+        { label: 'Disposition en grille', checked: grid, run: () => { if (!grid) layout(true); } },
       ]}/></BarGroup>}
   </>;
 }

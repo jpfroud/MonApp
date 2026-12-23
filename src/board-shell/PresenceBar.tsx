@@ -2,7 +2,7 @@ import { Phone, Plus, SmilePlus, Star } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
 import { ReactionsPicker } from '../BoardReactions';
-import type { ReactionKind } from '../model';
+import type { LiveReactionKind } from '../model';
 import { markedName, PersonAvatar, type VisitorAnimal } from '../visitor/identity';
 import BarButton from './BarButton';
 import Popover from './Popover';
@@ -33,7 +33,7 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
   people: PresencePerson[];
   total: number;
   limit: number;
-  reactions?: { disabled: boolean; error?: string; send: (kind: ReactionKind) => boolean };
+  reactions?: { disabled: boolean; error?: string; send: (kind: LiveReactionKind) => boolean };
   showAll?: () => void;
   allShown?: boolean;
   invite?: () => void;
@@ -47,6 +47,9 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
   const resting = useRef('');
   const appeared = useRef('');
   const [reacting, setReacting] = useState<HTMLButtonElement>();
+  const reactionTimer = useRef(0);
+  /** Ouverte au survol, la liste se referme quand la souris la quitte ; un clic la garde. */
+  const [reactingHovered, setReactingHovered] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
   const focused = useRef<HTMLElement | null>(null);
   const shown = people.slice(0, limit);
@@ -69,6 +72,7 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
     return () => {
       window.removeEventListener('pointermove', track, true);
       window.clearTimeout(timer.current);
+      window.clearTimeout(reactionTimer.current);
     };
   }, []);
 
@@ -104,6 +108,24 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
     if (event.pointerType !== 'mouse') return;
     window.clearTimeout(timer.current);
     if (menu?.hovered) timer.current = window.setTimeout(() => setMenu(current => current?.hovered ? undefined : current), leaveDelay);
+  }
+
+  function hoverReactions(event: PointerEvent<HTMLElement>, anchor: HTMLButtonElement | null) {
+    if (event.pointerType !== 'mouse' || event.buttons || !anchor || reactions?.disabled) return;
+    window.clearTimeout(reactionTimer.current);
+    if (!reacting) reactionTimer.current = window.setTimeout(() => { setReactingHovered(true); setReacting(anchor); }, hoverDelay);
+  }
+
+  function leaveReactions(event: PointerEvent<HTMLElement>) {
+    if (event.pointerType !== 'mouse') return;
+    window.clearTimeout(reactionTimer.current);
+    if (reacting && reactingHovered) reactionTimer.current = window.setTimeout(() => setReacting(undefined), leaveDelay);
+  }
+
+  function toggleReactions(anchor: HTMLButtonElement) {
+    window.clearTimeout(reactionTimer.current);
+    setReactingHovered(false);
+    setReacting(reacting && !reactingHovered ? undefined : anchor);
   }
 
   function pressPerson(id: string, event: PointerEvent<HTMLButtonElement>) {
@@ -144,12 +166,13 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
   return <div ref={bar} onFocus={event => { focused.current = event.target; }}
     onBlur={event => { if (event.relatedTarget) focused.current = null; }}
     className="board-bar board-presence" role="group" data-block-canvas-shortcuts aria-label={total === 1 ? 'Présence : 1 personne' : `Présence : ${total} personnes`}>
-    {reactions && <BarButton label="Réagir" icon={<SmilePlus size={20} aria-hidden="true"/>} popup="dialog" expanded={Boolean(reacting)}
-      disabled={reactions.disabled} onClick={event => setReacting(reacting ? undefined : event.currentTarget)}/>}
-    {reacting && reactions && <Popover anchor={reacting} label="Réagir" className="reaction-popover" close={closeReactions}>
-      <ReactionsPicker onSend={reactions.send} close={() => closeReactions(true)}/>
+    {reactions && <span className="presence-reactions" onPointerEnter={event => hoverReactions(event, event.currentTarget.querySelector('button'))} onPointerLeave={leaveReactions}
+      onPointerDownCapture={event => { if (!event.currentTarget.contains(event.target as Node)) setReactingHovered(false); }}><BarButton label="Réagir" icon={<SmilePlus size={20} aria-hidden="true"/>} popup="dialog" expanded={Boolean(reacting)}
+      disabled={reactions.disabled} onClick={event => toggleReactions(event.currentTarget)}/>
+    {reacting && <Popover anchor={reacting} label="Réagir" className="reaction-popover" passive={reactingHovered} close={closeReactions}>
+      <ReactionsPicker onSend={reactions.send}/>
       {reactions.error && <p className="form-error" role="alert">{reactions.error}</p>}
-    </Popover>}
+    </Popover>}</span>}
     {shown.map(shownPerson => {
       const { id, name, color, animal, own, animator, following, toggleFollow } = shownPerson;
       const label = own ? `${name} (vous)` : markedName(shownPerson);

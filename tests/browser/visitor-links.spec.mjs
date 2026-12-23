@@ -361,7 +361,7 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
     });
     await owner.goto(`/?board=${board.id}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
-    await expect.poll(() => ownerView).toEqual(view);
+    await expect.poll(() => ownerView).toMatchObject(view);
     await owner.locator('#share-board').click();
     const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
     const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });

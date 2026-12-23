@@ -172,7 +172,7 @@ test('adding one minute updates a reader without ringing at the original deadlin
     ]);
     expect(response.status()).toBe(200);
     expect(response.request().postDataJSON()).toEqual({
-      action: 'timer-extend', expectedEndsAt: original.endsAt, expectedTimerToken: timerToken,
+      action: 'timer-extend', expectedEndsAt: original.endsAt, expectedTimerToken: timerToken, seconds: 60,
     });
     const { timer: { timerToken: extendedToken } } = await response.json();
     expect(extendedToken).toMatch(/^[a-f0-9]{32}$/u);

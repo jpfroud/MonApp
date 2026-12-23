@@ -8,6 +8,9 @@ import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
+import { drawFileTile } from './files/draw-file-tile';
+import { isFileTile } from './files/file-tiles';
+import FileUploads, { type FileUploadsHandle } from './files/FileUploads';
 import Minimap from './Minimap';
 import type { MinimapHandle } from './Minimap';
 import { rasterSize } from './board-export/export-choice';
@@ -1023,7 +1026,9 @@ function drawObject(
   context.lineJoin = 'round';
   context.lineWidth = strokeWidth || 1;
   context.strokeStyle = object.stroke ?? object.color ?? '#8065e9';
-  if (object.type === 'video') {
+  if (isFileTile(object)) {
+    drawFileTile(context, object, zoom, BOARD_FONT, strokeWidth);
+  } else if (object.type === 'video') {
     const { radius, fontSize, disc, center, play, label, labelBaseline, labelWidth } = videoTileLayout(object);
     if (box.width > 0 && box.height > 0) {
       roundedRect(context, box, radius);
@@ -2243,6 +2248,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const voteMarkLayer = useRef<HTMLDivElement>(null);
   const hint = useRef<CanvasHintHandle>(null);
   const captionPencil = useRef<CaptionPencilHandle>(null);
+  const fileUploads = useRef<FileUploadsHandle>(null);
+  const placeUpload = useCallback((point: Point) => toScreen(point, viewport.current), []);
   const movingLayer = useRef<HTMLDivElement>(null);
   const movingControls = useRef<HTMLDivElement>(null);
   const movingImages = useRef<MovingImages>(undefined);
@@ -2333,6 +2340,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const editedRequest = useRef<string | null>(null);
   const localLaser = useRef<VisibleLaserTrail[]>([]);
   const usedLaser = useRef(false);
+  /** Trait qui suit la souris sans appui, une fois le laser choisi. */
+  const hoverLaser = useRef<LaserStroke>(undefined);
   const laserKey = useRef<{ code: string; timer?: number; stroke?: LaserStroke; touchId?: number } | null>(null);
   const temporaryToolClick = useRef(false);
   const doubleClickStartedOnTemporaryTool = useRef(false);
@@ -2505,7 +2514,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           if (occupied.has(cell)) continue;
           occupied.add(cell);
         }
-        const name = occupied && markers >= 10 ? '' : markedName(peer, 17);
+        const name = occupied && markers >= 10 ? '' : `${current.current.animators?.has(peer.userId) ? '★ ' : ''}${markedName(peer, 17)}`;
         const sprites = name ? cursorSprites.current : cursorStamps.current;
         const spriteKey = name ? peer.userId : peer.color;
         let sprite = sprites.get(spriteKey);
@@ -3172,6 +3181,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     positionMindMapTools(camera);
     hint.current?.refresh();
     captionPencil.current?.refresh();
+    fileUploads.current?.refresh();
     placeMovingImages(camera);
     placeWorld(camera);
     if (repaintScene || commentPinsNeedPosition.current) {
@@ -3189,6 +3199,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (!localLaser.current.length) laserKey.current.stroke = undefined;
       else if (current.current.canLaser) sendLaser(laserKey.current.stroke, now);
     }
+    if (hoverLaser.current && localLaser.current.length && current.current.canLaser) sendLaser(hoverLaser.current, now);
     const paintLasers = Boolean(laserOverlay?.trails.length || localLaser.current.length);
     if (!paintCursors && !paintLasers && !cursorInk.current) return;
     const overlay = cursorSurface.current?.getContext('2d');
@@ -3225,11 +3236,26 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const point = toWorld(screen, viewport.current);
     if (!voting || !pointInCanvas(point)) return;
     // Un objet hors du vote, posé par-dessus, laisse passer le clic. Le vide d’une zone vaut pour elle, même verrouillée.
-    const candidates = orderedObjects.current.filter(object => canvasObjectNavigable(object) && voting.accepts(object)).reverse();
+    const mark = voteMarkAt(screen);
+    if (mark) return voting.press(mark, true);
+    const navigable = orderedObjects.current.filter(object => canvasObjectNavigable(object));
+    const candidates = navigable.filter(object => voting.accepts(object)).reverse();
     const context = surface.current?.getContext('2d');
     const object = candidates.find(candidate => hitObject(candidate, point, viewport.current.zoom, objectsById.current, context))
       ?? candidates.find(candidate => candidate.type === 'frame' && contains(bounds(frameBox(candidate)), point));
     if (object) voting.press(object.id, remove);
+    else if (navigable.some(other => hitObject(other, point, viewport.current.zoom, objectsById.current, context))) voting.refuse();
+  }
+
+  /** Pastille de ses propres votes sous ce point de l’écran. */
+  function voteMarkAt(screen: Vector) {
+    const origin = surface.current?.getBoundingClientRect();
+    if (!origin) return;
+    const x = origin.left + screen.x, y = origin.top + screen.y;
+    return [...voteMarkLayer.current?.children ?? []].flatMap(element => {
+      const box = element.getBoundingClientRect();
+      return element instanceof HTMLElement && box.width && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom ? [element.dataset.objectId] : [];
+    }).at(-1);
   }
 
   function placeWorld({ x, y, zoom }: Viewport) {
@@ -4091,7 +4117,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.shape,
-    props.richTextFormats, props.textBackgrounds, props.tagColors, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
+    props.richTextFormats, props.textBackgrounds, props.tagColors, props.filesVersion, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy, held]);
 
@@ -4682,13 +4708,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const data = event.dataTransfer;
     // The browser hides the File objects until the drop. Hover checks only the advertised items.
     const files = Array.from(data.items).filter(item => item.kind === 'file');
-    const { onDropLocalImage, onDropLocalImageBatch, onDropLocalPdf } = current.current;
+    const { onDropLocalImage, onDropLocalImageBatch, onDropLocalFiles } = current.current;
     const type = files[0]?.type;
     const singleFile = files.length === 1 || (files.length === 0 && data.types.includes('Files'));
-    const acceptsType = type ? type === 'application/pdf' ? onDropLocalPdf : isLocalImageType(type) && onDropLocalImage
-      : onDropLocalImage || onDropLocalPdf;
-    const acceptsBatch = files.length > 1 && files.length <= localImageDropBatchLimit && onDropLocalImageBatch
-      && files.every(item => !item.type || isLocalImageType(item.type));
+    const acceptsType = onDropLocalFiles || (!type || isLocalImageType(type)) && onDropLocalImage;
+    const acceptsBatch = files.length > 1 && (onDropLocalFiles || files.length <= localImageDropBatchLimit && onDropLocalImageBatch
+      && files.every(item => !item.type || isLocalImageType(item.type)));
     const acceptsAddress = !files.length && !data.types.includes('Files') && data.types.includes('text/uri-list') && current.current.onDropAddress;
     const accepted = ((singleFile && acceptsType) || acceptsBatch || acceptsAddress) && localFileDropPoint(event);
     // Certains sites n’autorisent que le geste « lien ».
@@ -4702,15 +4727,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const address = files.length ? undefined : event.dataTransfer.getData('text/uri-list').split(/\r?\n/u).find(line => line && !line.startsWith('#'));
     if (!files.length && !address) return;
     const point = localFileDropPoint(event);
-    if (!point) return;
+    if (!point) { if (files.length) current.current.onDropLocalFiles?.(Array.from(files)); return; }
     if (address) { current.current.onDropAddress?.(address, point); return; }
-    if (files.length > 1) {
-      current.current.onDropLocalImageBatch?.(Array.from(files), point);
-      return;
-    }
-    const file = files[0];
-    if (file.type === 'application/pdf') current.current.onDropLocalPdf?.(file, point);
-    else current.current.onDropLocalImage?.(file, point);
+    const { onDropLocalFiles, onDropLocalImage, onDropLocalImageBatch } = current.current;
+    if (onDropLocalFiles) onDropLocalFiles(Array.from(files), point);
+    else if (files.length > 1) onDropLocalImageBatch?.(Array.from(files), point);
+    else onDropLocalImage?.(files[0], point);
   }
 
   function hitTest(point: Vector, omitLines = false, omitStrokes = false, paintedOnly = false,
@@ -6698,6 +6720,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function clearLocalLaser() {
     usedLaser.current = false;
+    hoverLaser.current = undefined;
     localLaser.current = [];
     current.current.onLaser?.(null);
     requestDraw(false);
@@ -8142,6 +8165,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       refusedCopy.current = null;
     }
     let action = interaction.current;
+    if (!action && current.current.tool === 'laser' && current.current.canLaser && event.type === 'pointermove' && event.pointerType === 'mouse' && !event.buttons && !space.current) {
+      const traced = toWorld(screen, viewport.current);
+      if (pointInCanvas(traced)) hoverLaser.current = traceLaser(traced, hoverLaser.current);
+    } else hoverLaser.current = undefined;
     if (isSecondaryGesture(action) && event.type !== 'pointerup' && !(event.buttons & 2)) {
       finishPointer(event, false);
       return;
@@ -9117,8 +9144,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       requestDraw();
     } else if (event.key === 'Escape') {
       event.preventDefault();
-      if (!selectedIds.length && !interaction.current && !editing.current && current.current.onExitCanvasOnly) {
-        current.current.onExitCanvasOnly();
+      if (!selectedIds.length && !interaction.current && !editing.current && current.current.onIdleEscape) {
+        current.current.onIdleEscape();
         return;
       }
       reactionPress.current = null;
@@ -9418,6 +9445,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             laserKey.current.stroke = undefined;
             clearLocalLaser();
           }
+          hoverLaser.current = undefined;
           if (inspectKey.current !== null) hideObjectPreview();
           refreshResizeCursor(event.currentTarget);
           placeEraserCursor();
@@ -9581,6 +9609,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }}/>}
       {props.objectLinks && <div className="canvas-object-links" ref={objectLinkLayer} data-inert={props.tool !== 'select' && props.tool !== 'hand' || undefined}>{props.objectLinks}</div>}
       <CanvasHint surface={surface} read={hintAt} handle={hint}/>
+      {!!props.fileUploads?.length && props.onRetryUpload && props.onDismissUpload && <FileUploads uploads={props.fileUploads} place={placeUpload}
+        retry={props.onRetryUpload} dismiss={props.onDismissUpload} handle={fileUploads}/>}
       {props.onEditCaption && <CaptionPencil surface={surface} read={captionAt} edit={props.onEditCaption} handle={captionPencil}/>}
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">

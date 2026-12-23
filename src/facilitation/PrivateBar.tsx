@@ -4,6 +4,7 @@ import type { Point } from '../model';
 import FacilitationWindow from './FacilitationWindow';
 import { privateNoteLimits, type PrivateNote } from './private-mode-api';
 import { nextPrivateNote } from './PrivateNotes';
+import PrivateIntro from './PrivateIntro';
 import PrivateNotice from './PrivateNotice';
 import type { PrivateMode } from './use-private-mode';
 import './private-mode.css';
@@ -104,6 +105,7 @@ export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateM
   const [list, setList] = useState<HTMLElement | null>(null);
   const [confirming, setConfirming] = useState<{ anchor: HTMLElement; action: 'close' | 'reveal-own' }>();
   const { round, permissions, notes, outlines, busy, error, unsaved } = mode;
+  const [introduced, setIntroduced] = useState<string>();
   useEffect(() => { setList(null); setConfirming(undefined); }, [round?.id]);
 
   // Un texte non confirmé passe avant le reste, même pendant la manche suivante : quitter la page le perdrait.
@@ -126,6 +128,7 @@ export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateM
       : mode.offline ? <p className="voting-bar__hint" role="status">Connexion interrompue. Gardez cette page ouverte : vos derniers changements partiront dès son retour.</p>
       : <p className="voting-bar__hint">Posez vos post-it sur le tableau. Personne d’autre ne les lit avant la fin. Ce qui était déjà là reste commun.
         {!round.anonymous && ' Les auteurs seront affichés.'}</p>}
+    {!permissions.canConfigure && !notes.length && !mode.editingId && introduced !== round.id && <PrivateIntro key={round.id} anonymous={round.anonymous} done={() => setIntroduced(round.id)}/>}
     {confirming && <FacilitationWindow anchor={confirming.anchor} title={confirming.action === 'close' ? 'Révéler tous les post-it ?' : 'Révéler vos post-it ?'} align="center" close={close}>
       <p className="field-hint">{confirming.action === 'close' ? `${count(notes.length + outlines.length)} : tout le monde pourra les lire et le mode privé s’arrêtera.` : `${count(notes.length)} : tout le monde pourra les lire. Le mode privé continue.`}
         {' '}{round.anonymous ? 'Les auteurs ne seront pas affichés.' : 'Le nom de chaque auteur sera affiché.'}</p>

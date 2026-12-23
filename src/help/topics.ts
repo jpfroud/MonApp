@@ -210,9 +210,13 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un dessin SVG devient une image nette, même de près. Un GIF bouge ; le bouton en haut à gauche de l’image l’arrête, pour vous seul. Trop lourd, il devient fixe.',
         ] },
         { title: 'Ajouter un fichier', lines: [
-          '« PDF, vidéo et fichiers », dans « Importer », ouvre « Fichiers du tableau » : des PDF, des images, des vidéos MP4 ou WebM et des fichiers TXT ou CSV, 8 Mo au plus chacun.',
-          'Une vidéo peut se placer sur le tableau. Les pages d’un PDF s’extraient en images.',
-          'Un fichier Word ou Excel a sa propre ligne dans « Importer ».',
+          'Glissez un ou plusieurs fichiers depuis l’ordinateur, collez-les, ou choisissez « Fichier de l’ordinateur » dans « Importer ». Chacun devient une tuile, à l’endroit choisi.',
+          'Types acceptés : PDF, Word, Excel, PowerPoint, OpenDocument, TXT, CSV, Markdown, ZIP, MP3, WAV, M4A, MP4 et WebM. 8 Mo au plus par fichier, 50 fichiers et 40 Mo par tableau.',
+          'Double-cliquez sur la tuile pour lire un PDF ou écouter un son. Un autre fichier se télécharge.',
+          '« Extraire les pages », dans la barre d’un PDF, pose à sa droite toutes les pages ou celles que vous choisissez, 30 au plus. `Mod` + `Z` les retire toutes.',
+          'Un document avec macros est refusé, comme les anciens formats DOC, XLS et PPT. Canevif ne recherche pas les virus.',
+          'Supprimer une tuile garde le fichier. « Fichiers du tableau », dans « Importer », montre la liste complète et permet de le retirer.',
+          'Pour changer un fichier Word ou Excel en objets modifiables, passez par sa ligne dans « Importer ».',
         ] },
         { title: 'Régler une image', lines: [
           'Dans sa barre, « Recadrer l’image » ne garde que la partie utile : tirez les poignées, `Maj` garde les proportions. `Entrée` ou un clic à côté valide, `Échap` annule. Une image animée ne se recadre pas.',
@@ -509,7 +513,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Rassembler', lines: [
           '« Personnes » donne la liste complète, avec le rôle de chacun.',
           'Au même endroit, un éditeur trouve « Demander à être suivi », et une personne qui anime « Rassembler tout le monde ici ».',
-          'Quand on vous suit et que vous animez, « Prendre la main » garde tout le monde sur votre vue. « Rendre la main » laisse de nouveau chacun se déplacer.',
+          'Quand on vous suit et que vous animez, « Garder les vues avec moi » retient tout le monde sur votre vue. « Les libérer » laisse de nouveau chacun se déplacer.',
         ] },
         { title: 'Les curseurs', lines: [
           'Dans « Options du tableau », « Affichage » : « Afficher les curseurs » pour ceux des autres, « Partager mon curseur » pour le vôtre.',
@@ -546,7 +550,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       id: 'reactions', title: 'Réactions', icon: 'react', also: 'emoji applaudir pouce cœur avis',
       summary: 'Donnez votre avis d’un geste, sans interrompre personne.',
       parts: [{ title: 'Réagir', lines: [
-        '« Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes.',
+        '« Réagir », en bas, fait monter un emoji que tout le monde voit quelques secondes. Cliquez plusieurs fois pour en envoyer davantage.',
+        'Les personnes qui animent lancent des confettis depuis leur avatar, en bas.',
         '« Réactions du post-it », dans la barre d’un post-it, en laisse une dessus, avec un compteur. Cliquez le compteur pour ajouter ou retirer la vôtre.',
       ] }],
       who: 'Le lecteur voit les réactions sans pouvoir en ajouter.',
@@ -593,17 +598,19 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'Le lancer', lines: [
           'Dans « Animer », ouvrez « Vote », puis « Lancer un vote » : un nom, le nombre de votes par personne, puis « Lancer le vote ».',
-          'Sélectionnez d’abord des objets ou une zone pour ne faire voter que sur eux.',
+          '« Où voter » limite le vote à la sélection, ou à « Une partie du tableau » que vous tracez. Le reste s’estompe pendant le vote.',
           '« Terminer », dans la barre du vote, l’arrête pour tout le monde.',
         ] },
         { title: 'Voter', lines: [
-          'Cliquez « Participer » dans la barre du vote, puis un objet pour lui donner une voix. `Maj` + clic la reprend.',
+          'Une fenêtre s’ouvre chez chacun : « Commencer à voter », puis cliquez un objet pour lui donner une voix. Cliquez sa pastille pour la reprendre.',
+          '« Plus tard » garde le tableau modifiable ; « Participer », dans la barre du vote, y revient. La barre dit combien de personnes votent encore, sans les nommer.',
           'Au doigt, touchez l’objet, ou appuyez longuement pour retirer votre voix.',
           '« Voter depuis une liste » fait la même chose au clavier. « Revenir au tableau » vous rend la main.',
         ] },
         { title: 'Lire le résultat', lines: [
           'Le vote est anonyme. À la fin, « Voir les résultats » ouvre le classement, et « Afficher sur le tableau » pose les totaux sur les objets, pour vous seul.',
           'À un ou deux votants, le résultat peut révéler le choix de chacun : attendez d’être au moins trois.',
+          'Les flèches de la barre passent d’un vote terminé à l’autre. Dans les résultats, cochez plusieurs votes pour les supprimer ensemble.',
           '« Résultats des votes » retrouve les votes précédents, à côté de « Lancer un vote », ou dans « Options du tableau » puis « Atelier ».',
         ] },
         { title: 'Poser une question', lines: [
@@ -683,7 +690,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Une traînée de lumière qui montre quelque chose, puis s’efface.',
       parts: [{ title: 'S’en servir', lines: [
         'Maintenez `H` et déplacez la souris : les autres voient la traînée.',
-        '« Pointeur laser », dans « Animer », le garde allumé. Le bouton existe aussi pendant une présentation.',
+        '« Pointeur laser », dans « Animer », le garde allumé : la traînée suit la souris sans appuyer, et `Échap` la range. Au doigt ou au stylet, tracez en appuyant. Le bouton existe aussi pendant une présentation.',
       ] }],
       who: 'Il est réservé aux personnes qui animent. Tout le monde voit la traînée.',
       see: ['presentation', 'personnes'],

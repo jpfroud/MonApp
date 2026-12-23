@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { workshopLiveDeadline, type WorkshopLiveDeadline } from '../facilitation/LiveTimer';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from '../laser-trail';
-import type { BoardReaction, ReactionKind } from '../model';
+import { useReactionSender } from '../live-reactions';
+import type { BoardReaction, LiveReactionKind } from '../model';
 import type { VisitorLiveConnection } from '../use-visitor-live';
 import type { VisitorPresentation } from './presence-messages';
 
 const reactionLifetime = 3200;
-/** La cadence du serveur : une réaction plus rapprochée s’y perdrait sans rien dire. */
-const reactionInterval = 800;
 type ShownReaction = BoardReaction & { expiresAt: number };
 
 /** Ce que l’animation montre à toute la salle : minuteur, étape présentée, laser et réactions. `ended` : la présentation suivie s’arrête. */
@@ -20,7 +19,7 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
   const [reactions, setReactions] = useState<ShownReaction[]>([]);
   const [reactionError, setReactionError] = useState('');
   const laser = useRef<LaserOverlay>({ trails: [] });
-  const reactedAt = useRef(-Infinity);
+  const [bursts, setBursts] = useState(false);
   const followed = useRef<{ id?: string; ended: () => void }>({ ended });
   useEffect(() => { followed.current = { id: joined, ended }; }, [ended, joined]);
 
@@ -30,6 +29,7 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
     const overlay = laser.current;
     const stop = observe(message => {
       switch (message.type) {
+        case 'visitor-self': return setBursts(message.reactionBursts === true);
         case 'visitor-timer': return setTimer(workshopLiveDeadline(message.timer ?? undefined));
         case 'visitor-presentation': {
           setPresentation(message.presentation);
@@ -71,18 +71,13 @@ export function useVisitorStage({ connection, ended }: { connection: VisitorLive
   }, [reactions]);
 
   const channel = connection?.presence;
-  const react = useCallback((kind: ReactionKind) => {
-    const now = performance.now();
+  const sender = useReactionSender(message => channel?.send({ type: 'visitor-reaction', ...message }), bursts);
+  const react = useCallback((kind: LiveReactionKind) => {
     if (!channel) return false;
-    if (now - reactedAt.current < reactionInterval) {
-      setReactionError('Patientez avant de réagir de nouveau.');
-      return false;
-    }
-    reactedAt.current = now;
-    setReactionError('');
-    channel.send({ type: 'visitor-reaction', kind });
-    return true;
-  }, [channel]);
+    const sent = sender.press(kind);
+    setReactionError(sent ? '' : 'Patientez avant de réagir de nouveau.');
+    return sent;
+  }, [channel, sender]);
 
   const shown = presentation && joined === presentation.id ? presentation : null;
   return { timer, laser: laser.current, reactions, react, reactionError, shown,

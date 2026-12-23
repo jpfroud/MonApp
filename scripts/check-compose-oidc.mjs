@@ -45,6 +45,7 @@ try {
     { MONAPP_OIDC_AUTO_LOGIN: '0' },
     { MONAPP_OIDC_AUTO_LOGIN: '1' },
     { MONAPP_ORGANIZATION_SSO_RUNTIME: '1' },
+    { MONAPP_PASSWORD_REGISTRATION: '0' },
     { MONAPP_ORGANIZATION_SSO_RUNTIME: '1', MONAPP_OIDC_AUTO_LOGIN: '1' },
   ]) {
     const config = render({ ...profile, ...options });
@@ -65,6 +66,7 @@ try {
       MONAPP_OIDC_CLIENT_SECRET_FILE: '/run/secrets/canevif-oidc',
       MONAPP_OIDC_AUTO_LOGIN: options.MONAPP_OIDC_AUTO_LOGIN ?? '0',
       MONAPP_ORGANIZATION_SSO_RUNTIME: options.MONAPP_ORGANIZATION_SSO_RUNTIME ?? '0',
+      MONAPP_PASSWORD_REGISTRATION: options.MONAPP_PASSWORD_REGISTRATION ?? '1',
     });
     assert.equal(service.secrets.length, 1);
     assert.equal(service.secrets[0].source, 'canevif-oidc');
@@ -76,7 +78,7 @@ try {
     assert.equal(config.services.monapp.environment.MONAPP_OIDC_AUTO_LOGIN, value);
   }
   for (const key of Object.keys(profile)) render({ ...profile, [key]: '' }, false);
-  console.log('Docker Compose OIDC · 5 rendus validés, 2 valeurs invalides conservées pour validation au démarrage et 5 configurations incomplètes refusées.');
+  console.log('Docker Compose OIDC · 6 rendus validés, 2 valeurs invalides conservées pour validation au démarrage et 5 configurations incomplètes refusées.');
 } finally {
   rmSync(fixture, { recursive: true, force: true });
 }

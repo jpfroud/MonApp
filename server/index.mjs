@@ -15,7 +15,7 @@ import { organizationActivityAudienceInput } from './organization-activity-audie
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue } from './activity-write-queue.mjs';
-import { createAuth, publicSessionId, sessionQuery } from './auth.mjs';
+import { createAuth, passwordRegistrationOpen, publicSessionId, sessionQuery } from './auth.mjs';
 import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
 import { boardTagsInput } from './board-tags.mjs';
 import { boardCanvasBoundsInput } from './board-canvas-bounds.mjs';
@@ -24,7 +24,7 @@ import { boardRetentionHoldInput, boardRetentionQuery } from './board-retention.
 import { attachmentPagesBodyLimit, attachmentPagesInput } from './attachment-pages.mjs';
 import { attachmentId } from './board-attachments.mjs';
 import { attachmentUploadInfo, attachmentVersion, attachmentWriteScope, createAttachmentTransfers, finishAttachmentTransfer, readAttachmentBytes, sendAttachment,
-  withAttachmentReadDeadline } from './board-attachments-http.mjs';
+  withAttachmentReadDeadline, attachmentPreviewLength, sendAttachmentPreview } from './board-attachments-http.mjs';
 import { createTranscriber, transcriptionConfig } from './attachment-transcription.mjs';
 import { attachmentTranscriptInput, attachmentTranscriptRemoval, transcriptBodyLimit } from './attachment-transcripts.mjs';
 import { createBoardBatchImportExecutor } from './board-batch-import-executor.mjs';
@@ -70,7 +70,7 @@ import { createBoardCallSignalGateway } from './board-call-signal-gateway.mjs';
 import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
 import { organizationSsoRuntimeEnabled } from './organization-sso-runtime.mjs';
 import { auditChangesQuery, auditQuery } from './organization-audit.mjs';
-import { spaceRemovalInput } from './organization-departures.mjs';
+import { handoverInput, spaceRemovalInput } from './organization-departures.mjs';
 import { discoveryReportQuery } from './organization-discovery-report.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
 import { presentationFramesInput, presentationSequenceBodyLimit, presentationSequenceInput } from './presentation-sequence.mjs';
@@ -91,7 +91,7 @@ import { createStore } from './store.mjs';
 import { publishRollingAssets } from './rolling-assets.mjs';
 import { startRolling } from './rolling.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
-import { emailAddress, identifier, invalid, requiredText, RequestError, requireRecord } from './validation.mjs';
+import { emailAddress, identifier, invalid, nameText, requiredText, RequestError, requireRecord } from './validation.mjs';
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
@@ -320,6 +320,7 @@ export function createMonAppServer({
   groupCanvasWrites, groupCallTest, groupCallRuntime, rollingAsset,
   mindMapBranchStyles = process.env.MONAPP_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.MONAPP_GENERAL_ACCESS_ACCOUNTS === '1',
+  passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
 } = {}) {
   const env = oidcTest?.env ?? process.env;
   let maintenance = !rollingAsset;
@@ -434,7 +435,7 @@ export function createMonAppServer({
     organizationSsoRuntime, allowOrganizationSsoPolicySlice: oidcTest?.allowOrganizationSsoPolicySlice === true,
   });
   const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
-  const auth = createAuth(store, { secureCookies, authRateLimit, clientAddress: ingress.clientAddress });
+  const auth = createAuth(store, { secureCookies, authRateLimit, clientAddress: ingress.clientAddress, passwordRegistration });
   const nativeArchiveTransfers = new Map();
   const activityWrites = createActivityWriteQueue(store.commitActivityRequests);
   const quizPublisher = dbPath === ':memory:' ? null : createPresentationQuizPublisher({
@@ -803,7 +804,7 @@ export function createMonAppServer({
     }
     if (method === 'GET' && path === '/api/auth/oidc/config') {
       return json(response, 200, { enabled: oidc.enabled, linked: oidc.enabled && oidc.isLinked(request),
-        ...(oidcConfig?.autoLogin && { autoLogin: true }) });
+        ...(oidcConfig?.autoLogin && { autoLogin: true }), ...(!passwordRegistration && { registration: false }) });
     }
     if (method === 'POST' && (path === '/api/auth/oidc/start' || path === '/api/auth/oidc/link')) {
       if (!oidc.enabled) return failNotFound();
@@ -937,14 +938,14 @@ export function createMonAppServer({
         if (method === 'GET') {
           const followed = url.searchParams.get('session');
           limitVisitors('voting', address);
-          return json(response, 200, store.voting.readVisitor(sessionHash, linkId, scope, followed && votingSessionId(followed)));
+          return json(response, 200, store.voting.readVisitor(sessionHash, linkId, scope, followed && votingSessionId(followed), live.voters));
         }
         if (method === 'POST' && !url.search) {
           requireCanonicalOrigin(request, visitorOrigin);
           limitVisitors('write', address);
           const input = votingAction(await readJson(request, false, 4 * 1024));
           if (response.destroyed) return;
-          return json(response, 200, await activityWrites.write(() => store.voting.voteVisitor(sessionHash, linkId, scope, input)));
+          return json(response, 200, await activityWrites.write(() => store.voting.voteVisitor(sessionHash, linkId, scope, input, live.voters)));
         }
         return failNotFound();
       }
@@ -1079,6 +1080,11 @@ export function createMonAppServer({
     }
     const sessionMatch = /^\/api\/auth\/sessions(?:\/([^/]+))?$/.exec(path);
     if (sessionMatch && method === 'DELETE') {
+      const pins = request.headersDistinct['x-monapp-account'];
+      // Une page ouverte avant cette version n’envoie pas d’en-tête : sa session suffit.
+      if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
+        throw new RequestError(403, 'account_changed', 'Le compte actif a changé. Rouvrez vos sessions.');
+      }
       const publicId = sessionMatch[1] === undefined ? null : publicSessionId(segment(sessionMatch[1]));
       const ended = store.endSessions(user.id, hash, publicId);
       endSessions(ended);
@@ -1114,7 +1120,7 @@ export function createMonAppServer({
       if (method === 'POST') {
         const { name } = await readJson(request, false, 1024);
         auth.requireSession(request);
-        const organization = store.organizations.create(user.id, requiredText(name, 'Le nom de l’organisation', 120));
+        const organization = store.organizations.create(user.id, nameText(name, 'Le nom de l’organisation', 120));
         return json(response, 201, { organization });
       }
       return failNotFound();
@@ -1295,8 +1301,22 @@ export function createMonAppServer({
       if (section === 'members') {
         const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
         if (!target && method === 'GET') return json(response, 200, { members: store.organizations.members(organizationId, user.id, principal) });
+        if (target && method === 'GET') {
+          const heirs = url.searchParams.getAll('heir');
+          if (url.searchParams.size !== 1 || heirs.length !== 1) throw invalid('Indiquez qui reçoit les tableaux.');
+          return json(response, 200, store.organizationDepartures.previewHandover(organizationId, user.id, segment(target), identifier(heirs[0]), departurePrincipal(request, user, hash)));
+        }
         if (target && method === 'DELETE') {
           const memberId = segment(target);
+          const input = await readJson(request, true, 1024);
+          requirePrincipalSession(request, principal);
+          if (Object.keys(input).length) {
+            const handover = handoverInput(input);
+            const { transferred, ...change } = store.organizationDepartures.handOver(organizationId, user.id, memberId, hash, handover, departurePrincipal(request, user, hash));
+            refreshOrganizationAccess(change, memberId);
+            if (transferred) live.publishOrganizationChange(handover.heirId);
+            return json(response, 200, { ok: true });
+          }
           refreshOrganizationAccess(store.organizations.revokeMember(organizationId, user.id, memberId, principal), memberId);
           return json(response, 200, { ok: true });
         }
@@ -1317,9 +1337,15 @@ export function createMonAppServer({
         if (method === 'POST') {
           const { name } = await readJson(request, false, 1024);
           requirePrincipalSession(request, principal);
-          const space = store.organizations.createSpace(organizationId, user.id, requiredText(name, 'Le nom du salon', 120), principal);
+          const space = store.organizations.createSpace(organizationId, user.id, nameText(name, 'Le nom du salon', 120), principal);
           return json(response, 201, { space });
         }
+      }
+      if (section === 'invites' && !url.search && (target ? method === 'DELETE' : method === 'GET')) {
+        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
+        if (!target) return json(response, 200, { invites: store.organizationInvites.list(organizationId, user.id, principal) });
+        store.organizationInvites.revoke(organizationId, user.id, segment(target), principal);
+        return json(response, 200, { ok: true });
       }
       if (section === 'invites' && !target && method === 'POST') {
         const principal = administrationPrincipal(request, user, hash);
@@ -1355,7 +1381,7 @@ export function createMonAppServer({
       const input = await readJson(request, false, 1024);
       requirePrincipalSession(request, principal);
       if (method === 'PATCH') {
-        const { space, changed, people } = departures.renameSpace(spaceId, user.id, requiredText(input?.name, 'Le nom du salon', 120), principal);
+        const { space, changed, people } = departures.renameSpace(spaceId, user.id, nameText(input?.name, 'Le nom du salon', 120), principal);
         if (changed) for (const id of new Set([user.id, ...people])) live.publishOrganizationChange(id);
         return json(response, 200, { space });
       }
@@ -1477,7 +1503,7 @@ export function createMonAppServer({
       try { tableFields = normalizeTableFieldArchive(scene.tableFields, normalized, scene.tableFormulas, scene.tableRowLayouts); }
       catch (error) { throw invalid(error.message); }
       const frames = presentationSequence === undefined ? undefined : presentationFramesInput(presentationSequence);
-      const board = store.importBoard(user.id, requiredText(name, 'Le nom du tableau', 120), normalized, {
+      const board = store.importBoard(user.id, nameText(name, 'Le nom du tableau', 120), normalized, {
         details, presentationSequence: frames, background: background === undefined ? undefined : boardBackgroundInput(background),
         ...(timelineMilestones !== undefined && { timelineMilestones: timelineMilestoneList(timelineMilestones) }),
         ...(tableFields && { tableFields }),
@@ -1562,14 +1588,14 @@ export function createMonAppServer({
       if (method === 'POST') {
         const { name, spaceId } = await readJson(request);
         auth.requireSession(request);
-        const board = store.createBoard(user.id, requiredText(name, 'Le nom du tableau', 120),
+        const board = store.createBoard(user.id, nameText(name, 'Le nom du tableau', 120),
           spaceId == null ? undefined : identifier(spaceId), organizationMemberPrincipal(request, user, hash));
         return json(response, 201, { board });
       }
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|general-access|ownership|facilitators|membership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|general-access|ownership|facilitators|membership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|attachment-previews|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -2396,7 +2422,7 @@ export function createMonAppServer({
           const input = requireRecord(await readJson(request, false, 96 * 1024));
           if (Object.hasOwn(input, 'name')) {
             if (Object.keys(input).length !== 2 || typeof input.expectedName !== 'string') throw invalid('Renommage de la version invalide.');
-            const name = requiredText(input.name, 'Le nom de la version', 120);
+            const name = nameText(input.name, 'Le nom de la version', 120);
             requirePrincipalSession(request, principal);
             const version = store.versionManagement.rename(boardId, user.id, hash, segment(itemId), { name, expectedName: input.expectedName }, principal);
             live.publishVersionsChanged(boardId);
@@ -2420,10 +2446,10 @@ export function createMonAppServer({
           const { name } = await readJson(request, Boolean(itemId));
           auth.requireSession(request);
           if (itemId) {
-            const copyName = name === undefined ? undefined : requiredText(name, 'Le nom du tableau', 120);
+            const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
             return json(response, 201, { board: store.versions.restore(boardId, user.id, segment(itemId), copyName, principal) });
           }
-          const version = await saveNamedVersion(response, boardId, user.id, hash, requiredText(name, 'Le nom de la version', 120), principal);
+          const version = await saveNamedVersion(response, boardId, user.id, hash, nameText(name, 'Le nom de la version', 120), principal);
           live.publishVersionsChanged(boardId);
           return json(response, 201, { version });
         }
@@ -2499,7 +2525,7 @@ export function createMonAppServer({
         if (method === 'POST' && !itemId) {
           const { name, spaceId } = await readJson(request, true);
           auth.requireSession(request);
-          const copyName = name === undefined ? undefined : requiredText(name, 'Le nom du tableau', 120);
+          const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
           const placement = { spaceId: spaceId == null ? null : identifier(spaceId), origin: request.headers.origin };
           return json(response, 201, {
             board: store.duplicateBoard(boardId, user.id, copyName, organizationMemberPrincipal(request, user, hash), placement),
@@ -2934,7 +2960,7 @@ export function createMonAppServer({
           throw new RequestError(403, 'voting_account_changed', 'Le compte actif a changé. Rouvrez le tableau pour voter.');
         }
         if (method === 'GET') {
-          if (!itemId) return json(response, 200, store.voting.read(boardId, user.id, principal));
+          if (!itemId) return json(response, 200, store.voting.withRemaining(boardId, store.voting.read(boardId, user.id, principal), () => live.voters(boardId)));
           if (itemId === 'history') return json(response, 200, store.voting.history(boardId, user.id, principal));
           return json(response, 200, store.voting.results(boardId, user.id, votingSessionId(segment(itemId)), principal));
         }
@@ -2945,7 +2971,7 @@ export function createMonAppServer({
           return store.voting.change(boardId, user.id, input, principal);
         });
         if (input.action === 'start') live.votingStarted(boardId);
-        return json(response, 200, snapshot);
+        return json(response, 200, store.voting.withRemaining(boardId, snapshot, () => live.voters(boardId)));
       }
       case 'activities': {
         if (itemId !== 'audience' && method !== 'POST' && method !== 'GET') break;
@@ -3054,6 +3080,25 @@ export function createMonAppServer({
           if (!request.complete && !response.destroyed) response.setHeader('Connection', 'close');
           throw error;
         } finally { release?.(); }
+      }
+      case 'attachment-previews': {
+        if (!itemId || url.search || method !== 'GET' && method !== 'PUT') break;
+        requireAttachmentAccount(request, user.id);
+        const principal = organizationMemberPrincipal(request, user, hash);
+        const id = attachmentId(segment(itemId));
+        if (method === 'GET') return sendAttachmentPreview(response, store.attachmentPreviews.read(boardId, user.id, id, principal));
+        const scope = attachmentWriteScope(request);
+        store.attachments.requireWrite(boardId, user.id, scope, principal);
+        const version = attachmentVersion(request);
+        const length = attachmentPreviewLength(request);
+        const release = reserveAttachmentTransfer('preview', user.id);
+        try {
+          const bytes = await readAttachmentBytes(request, length);
+          requirePrincipalSession(request, principal);
+          const { changed } = store.attachmentPreviews.save(boardId, user.id, scope, id, version, bytes, principal);
+          if (changed) live.broadcast(boardId, { type: 'attachments-changed' });
+          return json(response, changed ? 201 : 200, { preview: true });
+        } finally { release(); }
       }
       case 'attachment-transcripts': {
         if (!itemId || !['GET', 'PUT', 'DELETE'].includes(method)) break;

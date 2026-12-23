@@ -99,7 +99,7 @@ test('canvas dragging nests frames, moves their contents together and allows a C
   });
   await page.goto(`/?board=${id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await expect.poll(() => view).toEqual(startView);
+  await expect.poll(() => view).toMatchObject(startView);
   const canvas = page.getByTestId('board-canvas');
   const current = async () => {
     const board = await snapshot(page, id);
