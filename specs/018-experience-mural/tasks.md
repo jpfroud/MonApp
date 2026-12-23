@@ -24,7 +24,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [17 Audit des écarts avec Mural](../../docs/project/ecarts-mural.md) | T32 | | `max` | livré, 237 écarts et 21 fiches |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | à faire |
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | en cours |
-| [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | en cours |
+| [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | livré, écarts dans la fiche |
 | [21 Icônes](lots/21-icones.md) | T36 |  | `medium` | livré, écarts dans la fiche |
 | [24 Aucune commande perdue sur un réseau lent](lots/24-latence.md) | T37 |  | `medium` | en cours, fiche écrite par le lot |
 | [28 Premiers pas, aide, mini-carte](lots/28-premiers-pas-aide.md) | T38 |  | `medium` | en cours |
@@ -93,7 +93,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 ## Tranche 5 · Écarts relevés avec Mural
 
 - [ ] T34 Bibliothèque de contenu : enregistrer, retrouver, reposer dans un autre tableau
-- [ ] T35 Taper sur un objet choisi, dans une zone ou un tableau neuf ; glisser un outil ; post-it au téléphone
+- [x] T35 Taper sur un objet choisi, dans une zone ou un tableau neuf ; glisser un outil ; post-it au téléphone
 - [ ] T36 Icônes et émojis avec leur recherche
 - [ ] T37 Aucune commande perdue sur un réseau lent
 - [ ] T38 Guide de démarrage, aide, mini-carte
