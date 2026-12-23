@@ -254,7 +254,7 @@ import type { ActivityEntry } from './activity-log/activity-days';
 import PlaceRecovered from './versions/PlaceRecovered';
 import type { RecoveredScene } from './versions/recovered-scene';
 import { outlineSources, type OutlineRow } from './outline-branches';
-import { coveredView, readableElsewhereNotice, underCover, underCoverNotice, withoutCovered, type OutlineCover } from './outline/covers';
+import { coveredView, readableElsewhereNotice, slipsUnderCover, underCover, underCoverNotice, withoutCovered, type OutlineCover } from './outline/covers';
 import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import OutlineCovers from './outline/OutlineCovers';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
@@ -6931,7 +6931,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(workshopToolUnavailable);
       return false;
     }
-    if (track && coverPanels.current.length && operations.some(op => op.kind === 'create' && underCover(coverPanels.current, op.object))) {
+    if (track && coverPanels.current.length && (operations.some(op => op.kind === 'create' && underCover(coverPanels.current, op.object))
+      || slipsUnderCover(projectObjects(sync), coverPanels.current, new Map(operations.flatMap(op => op.kind === 'update' ? [[op.objectId, op.patch]] : []))))) {
       setNotice(underCoverNotice);
       return false;
     }
@@ -8489,6 +8490,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!plan) return false;
       if (plan.areas.some(({ id }) => sync.pendingByObject.has(id)) || plan.notes.some(({ id }) => sync.pendingByObject.has(id))) {
         setNotice('Attendez la confirmation des objets avant de les ranger.');
+        return false;
+      }
+      if (coverPanels.current.length && slipsUnderCover(projectObjects(sync), coverPanels.current, gridAreaVisual(plan, sync.objects))) {
+        setNotice(underCoverNotice);
         return false;
       }
       const order = ++sync.historyOrder;
@@ -13642,6 +13647,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const y = notes.length ? notes[0].y - 20 : point?.y ?? center.y - emptyHeight / 2;
     if (point && declaredCanvasBounds && !canvasBoundsContainTarget(declaredCanvasBounds, { x, y, w: width, h: emptyHeight })) {
       setNotice('Choisissez un emplacement où toute la zone en grille tient dans le canevas.');
+      return;
+    }
+    if (underCover(coverPanels.current, { x, y, w: width, h: emptyHeight })) {
+      setNotice(underCoverNotice);
       return;
     }
     if (!editGridArea({ kind: 'create', id: crypto.randomUUID(),

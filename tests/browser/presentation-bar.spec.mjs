@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
-import { chooseOutlineAction, createBoardByApi, facilitateByApi, grantByApi, presentationOutlinePanel, presentInWindow, registerByApi, setTimerDuration } from './support.mjs';
+import {
+  chooseOutlineAction, createBoardByApi, facilitateByApi, grantByApi, openFacilitation, presentationOutlinePanel, presentInWindow, registerByApi, setTimerDuration,
+} from './support.mjs';
 
 // Un travailleur de service actif répondrait à la place des attentes posées sur le réseau.
 test.use({ serviceWorkers: 'block' });
@@ -20,6 +22,26 @@ const pause = page => page.clock.fastForward(8_000);
 async function open(page, id) {
   await page.goto(`/?board=${id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
+}
+
+/** Réseau lent : la lecture du plan attend `release`. */
+async function holdPlan(page) {
+  const waiting = [];
+  let held = false;
+  await page.route('**/presentation-outline', async route => {
+    if (held) await new Promise(resolve => { waiting.push(resolve); });
+    await route.continue();
+  });
+  return {
+    async during(action) {
+      held = true;
+      await button(page, 'Présenter').click();
+      await expect.poll(() => waiting.length).toBeGreaterThan(0);
+      await action();
+      held = false;
+      for (const answer of waiting.splice(0)) answer();
+    },
+  };
 }
 
 test('presenting fills the screen, and its bar rests until the pointer or the keyboard needs it', async ({ page }) => {
@@ -342,22 +364,83 @@ test('a board that changes while its plan is being read says so, and nothing sta
     const board = await plannedBoard(owner, steps, steps);
     await grantByApi(owner, board.id, email, 'viewer');
     await open(page, board.id);
-    const waiting = [];
-    let held = true;
-    await page.route('**/presentation-outline', async route => {
-      if (held) await new Promise(resolve => { waiting.push(resolve); });
-      await route.continue();
+    await (await holdPlan(page)).during(async () => {
+      await grantByApi(owner, board.id, email, 'editor');
+      await expect(button(page, 'Post-it (N)')).toBeEnabled();
     });
-    await button(page, 'Présenter').click();
-    await expect.poll(() => waiting.length).toBeGreaterThan(0);
-    await grantByApi(owner, board.id, email, 'editor');
-    await expect(button(page, 'Post-it (N)')).toBeEnabled();
-    held = false;
-    for (const answer of waiting) answer();
     await expect(page.getByText('Le tableau vient de changer. Relancez la présentation.', { exact: true })).toBeVisible();
     await expect(bar(page)).toHaveCount(0);
     await button(page, 'Présenter').click();
     await shown(page, 'Ouverture');
+  } finally { await context.close(); }
+});
+
+test('a guided view and a common show come before one’s own presentation, and a private round or groups leave the plan aside', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Lou Animation'), registerByApi(page, 'Ari Équipe')]);
+    const [opening, closing] = [zone('Ouverture', 0), zone('Bilan', 520)];
+    const board = await plannedBoard(owner, [opening, closing], [closing, opening]);
+    await grantByApi(owner, board.id, email, 'editor');
+    await Promise.all([open(owner, board.id), open(page, board.id)]);
+    const status = text => page.getByRole('status').filter({ hasText: text });
+    const zones = view => bar(view).getByRole('combobox', { name: 'Zone présentée', exact: true });
+    const plan = await holdPlan(page);
+
+    // Quelqu’un prend la main pendant la lecture du plan : la vue guidée reste, et la page le dit.
+    await plan.during(async () => {
+      await button(owner, 'Lou Animation (vous)').click();
+      await owner.getByRole('menuitem', { name: 'Rassembler les participants ici', exact: true }).click();
+      await button(owner, 'Prendre la main').click();
+      await expect(status('Lou Animation guide votre vue')).toHaveCount(1);
+    });
+    await expect(page.getByText('Lou Animation guide votre vue.', { exact: true })).toBeVisible();
+    await expect(bar(page)).toHaveCount(0);
+    await button(owner, 'Rendre la main').click();
+    await expect(status('Vous suivez Lou Animation')).toBeVisible();
+
+    // Une présentation commune rejointe pendant cette lecture n’est pas remplacée : elle suit toujours qui présente.
+    await plan.during(async () => {
+      await openFacilitation(owner, 'Lancer une présentation commune');
+      await button(page, 'Rejoindre la présentation').click();
+      await expect(zones(page)).toHaveValue(opening.id);
+    });
+    await button(owner, 'Zone suivante').click();
+    await expect(zones(page)).toHaveValue(closing.id);
+    await button(owner, 'Arrêter la présentation commune').click();
+    for (const view of [owner, page]) await expect(bar(view)).toHaveCount(0);
+
+    // En mode privé le plan ne se lit pas : les zones défilent dans leur ordre, et la page dit pourquoi.
+    const round = async data => {
+      const response = await owner.request.post(`${board.path}/private-workshop`, { headers: board.headers, data });
+      expect(response.ok(), await response.text()).toBe(true);
+      return (await response.json()).round;
+    };
+    const { id: roundId } = await round({ action: 'start', anonymous: false, allowOthersToClose: false });
+    await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
+    await button(page, 'Présenter').click();
+    await expect(page.getByText('En mode privé, la présentation suit les zones du tableau, pas son plan.', { exact: true })).toBeVisible();
+    await expect(zones(page).locator('option')).toHaveText(['Ouverture', 'Bilan']);
+    await button(page, 'Quitter la présentation').click();
+    await round({ action: 'close', roundId });
+    await button(page, 'Présenter').click();
+    await shown(page, 'Bilan');
+    await button(page, 'Quitter la présentation').click();
+
+    // Pendant le travail en groupes, qui a rejoint le sien ne présente pas ; les autres présentent les zones.
+    await openFacilitation(owner, 'Groupes d’atelier');
+    const groups = owner.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
+    for (const { text } of [opening, closing]) await groups.getByRole('checkbox', { name: text, exact: true }).check();
+    await groups.getByRole('combobox', { name: 'Groupe de Ari Équipe', exact: true }).selectOption(opening.id);
+    await button(groups, 'Démarrer les groupes').click();
+    await expect(button(groups, 'Terminer les groupes')).toBeVisible();
+    await expect(button(page, 'Présenter')).toHaveCount(0);
+    await owner.keyboard.press('Escape');
+    await expect(groups).toHaveCount(0);
+    await button(owner, 'Présenter').click();
+    await expect(owner.getByText('Pendant le travail en groupes, la présentation suit les zones du tableau, pas son plan.', { exact: true })).toBeVisible();
+    await expect(zones(owner).locator('option')).toHaveText(['Ouverture', 'Bilan']);
   } finally { await context.close(); }
 });
 

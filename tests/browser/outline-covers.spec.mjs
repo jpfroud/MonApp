@@ -58,6 +58,8 @@ test('whoever facilitates hides a step for everyone, from the first image, until
     await expect(selectionMenu(reader)).toHaveCount(0);
 
     // Une personne qui arrive après coup voit le rideau, et rien ne trahit son contenu.
+    const sent = [];
+    editor.on('websocket', socket => socket.on('framesent', ({ payload }) => { if (String(payload).startsWith('{"type":"op')) sent.push(String(payload)); }));
     await openPlan(editor, board.id);
     await expect(curtains(editor)).toHaveCount(2);
     const search = await openBoardSearch(editor);
@@ -80,20 +82,19 @@ test('whoever facilitates hides a step for everyone, from the first image, until
     const editorPlan = await openPlan(editor, board.id);
     await expect(editorPlan.getByRole('listitem')).toContainText(['Décision', 'Étape masquée']);
     await expect(editorPlan.getByRole('button', { name: /^(Masquer|Révéler) / })).toHaveCount(0);
-    // Il ne cache rien non plus sous un rideau : le post-it revient à sa place, avec la raison. Dans une zone masquée, personne ne le peut.
+    await facilitateByApi(owner, board.id, editor);
+    await expect(button(editorPlan, 'Révéler Décision')).toBeVisible();
+    // Personne ne glisse un objet sous un rideau, zone ou post-it : il disparaîtrait. Rien ne part au serveur.
     const curtain = await curtains(editor).first().boundingBox();
     const at = (x, y) => [curtain.x + x * curtain.width / area.w, curtain.y + y * curtain.height / area.h];
-    for (const [to, reason] of [[[210, 150], closed],
-      [[answer.x + 70, answer.y + 70], 'Ce geste cacherait un contenu sous une étape masquée. Une personne qui anime le tableau doit d’abord révéler l’étape.']]) {
+    for (const to of [[210, 150], [answer.x + 70, answer.y + 70]]) {
       await editor.mouse.move(...at(question.x + 50, question.y + 50));
       await editor.mouse.down();
       await editor.mouse.move(...at(...to), { steps: 8 });
       await editor.mouse.up();
-      await expect(editor.getByText(reason, { exact: true })).toBeVisible();
+      await expect(editor.getByText(closed, { exact: true })).toBeVisible();
     }
-    const { x, y } = (await (await owner.request.get(board.path)).json()).objects.find(({ id }) => id === question.id);
-    expect({ x, y }).toEqual({ x: question.x, y: question.y });
-    await facilitateByApi(owner, board.id, editor);
+    expect(sent).toEqual([]);
     await button(editorPlan, 'Révéler Décision').click();
     for (const page of [owner, reader, editor]) await expect(curtains(page)).toHaveCount(1);
     await button(ownerPlan, 'Révéler Réponse 42').click();
