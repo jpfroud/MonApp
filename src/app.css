@@ -410,6 +410,7 @@ a { color: inherit; }
 .office-import-preview figure { margin: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: #fff; }
 .office-import-preview img { display: block; width: 100%; height: clamp(150px, 34dvh, 315px); padding: 8px; object-fit: contain; }
 .office-import-preview figcaption { padding: 8px 10px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.office-import-preview .stack-form { align-content: start; }
 .office-import-preview h3 { margin-bottom: 6px; font-size: 14px; }
 .office-import-preview ol { max-height: 35dvh; margin: 0; padding-inline-start: 24px; overflow: auto; overflow-wrap: anywhere; font-size: 13px; }
 @media (min-width: 620px) {

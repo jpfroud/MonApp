@@ -116,3 +116,26 @@ test('eraser removes touched pen and highlighter strokes with one undo and leave
   await expect(page.locator('#connection-status')).toContainText('En direct');
   expect(byId((await snapshot()).objects)).toEqual(byId(kept));
 });
+
+test('la gomme efface sous le pointeur sans attendre le relâchement', async ({ page }) => {
+  await register(page, 'Lise Gomme');
+  const fixture = await page.request.post('/api/boards/import', { data: { name: 'Gomme en direct', objects: [stroke(0, { stroke: '#29263d', strokeWidth: 6 })] } });
+  expect(fixture.status()).toBe(201);
+  await openAtStartView(page, (await fixture.json()).board.id);
+  const canvas = page.getByTestId('board-canvas');
+  const box = await canvas.boundingBox();
+  const inked = x => canvas.evaluate((surface, x) => {
+    const ratio = surface.width / surface.clientWidth;
+    const [red, , , alpha] = surface.getContext('2d').getImageData(Math.round((surface.clientWidth / 2 + x) * ratio), Math.round(surface.clientHeight / 2 * ratio), 1, 1).data;
+    return alpha > 200 && red < 100;
+  }, x);
+  await expect.poll(() => inked(0)).toBe(true);
+  await page.keyboard.press('e');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 - 60);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 60, { steps: 6 });
+  await expect.poll(() => inked(0)).toBe(false);
+  expect(await inked(60)).toBe(true);
+  await page.mouse.up();
+  await expect.poll(() => inked(0)).toBe(false);
+});

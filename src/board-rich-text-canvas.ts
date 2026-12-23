@@ -256,6 +256,16 @@ function stickyLabel(object: BoardObject, format?: BoardLabelTextFormat) {
   return stickyTextLayout(object);
 }
 
+/** Taille peinte du libellé d’une forme, mise en forme comprise. */
+export function shapeLabelFontSize(object: BoardObject, format?: BoardLabelTextFormat) {
+  const { fontSize, padding, textColor } = textStyle(object);
+  const source = normalizeBoardRichTextLines(object.text ?? '');
+  if (!format || format.label.basis !== source || !fitsShapeText(object)) return fontSize;
+  const area = shapeLabelArea(object);
+  const inset = shapeLabelInset(area, padding);
+  return richCanvasLayout(object, source, format, { x: 0, y: 0, width: area.box.w - inset * 2, height: area.box.h - inset * 2 }, textColor).size;
+}
+
 export function stickyLabelFontSize(object: BoardObject, format?: BoardLabelTextFormat) {
   return stickyLabel(object, format).size;
 }

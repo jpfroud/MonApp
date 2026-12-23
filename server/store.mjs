@@ -8590,6 +8590,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return applyOperationWithinTransaction(board, userId, operation, scope);
       })));
     },
+    /** Une de ces écritures rend-elle à une forme sa taille de texte automatique ? */
+    resetsShapeTextSize(boardId, operations) {
+      return operations.some(({ kind, objectId, patch }) => {
+        if (kind !== 'update' || patch.fontSize !== null) return false;
+        const row = statement.objectById.get(boardId, objectId);
+        return Boolean(row) && !row.deleted && ['rect', 'ellipse'].includes(JSON.parse(row.payload).type);
+      });
+    },
     applyOperation(boardId, userId, operation, scope, principal) {
       const result = transaction(() => {
         if (operation.expectedFrameLayout?.pictogramColor) {

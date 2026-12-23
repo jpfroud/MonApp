@@ -6387,7 +6387,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         textBackgrounds: '1', textResize: '1',
         richTextCellLinks: '1',
         richCopy: '1', objectDragCopies: '1', gridAreaCopy: '1', gridAreaCut: '1', stickySketchClipboard: '1',
-        noteStyleResets: '1', noteTextStyleResets: '1', mindMapStyleBatches: '1', mindMapBranchStyles: '1',
+        noteStyleResets: '1', noteTextStyleResets: '1', shapeSizeResets: '1', mindMapStyleBatches: '1', mindMapBranchStyles: '1',
         mindMapRichFontBatches: '1', stickyRichFontBatches: '1', objectRichFontBatches: '1', connectionStyleBatches: '1', objectConversionTagReset: '1', objectShapeConversions: '1',
         objectShapeConversionTargets: '1', objectShapeParagraphs: '1', noteConversionReleases: '1', objectConversionLooks: '1',
         presentationOutline: '1',
@@ -22671,7 +22671,7 @@ function ObjectProperties({ drawingChoices, textSizeLimit, object, paragraphInk,
           <option value="auto">Automatique</option><option value="manual">Manuelle</option>
         </select></label>}
         {(object.type !== 'sticky' || object.fontSize !== undefined)
-          && <StyleNumber label="Taille du texte" value={object.fontSize ?? defaultFontSize(object)} min={minimumFontSize} max={textSizeLimit} update={fontSize => update({ fontSize })}/>}
+          && <StyleNumber label="Taille du texte" value={object.fontSize ?? (isShape(object) ? textStyle(object).fontSize : defaultFontSize(object))} min={minimumFontSize} max={textSizeLimit} update={fontSize => update({ fontSize })}/>}
         {!paragraph && <label>Couleur du texte<input type="color" list="space-colors" value={colorInput(textStyle(object).textColor, canvasInk)} onChange={event => update({ textColor: event.target.value })}/></label>}
         {!lineStyle && <label>Alignement<select value={object.textAlign ?? (object.type === 'sticky' ? 'center' : 'left')} onChange={event => update({ textAlign: event.target.value as BoardObject['textAlign'] })}><option value="left">À gauche</option><option value="center">Centré</option><option value="right">À droite</option></select></label>}
         <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>

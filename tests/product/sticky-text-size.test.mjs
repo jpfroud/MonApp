@@ -83,11 +83,19 @@ test('une forme retrouve la taille qui montre tout son texte', { timeout: 15_000
   const live = connectBoard(app.url, id, owner.cookie, [['account', owner.id]]);
   await live.open;
   const { draftScope } = await live.next(event => event.type === 'snapshot');
+  const newer = connectBoard(app.url, id, owner.cookie, [['account', owner.id], ['shapeSizeResets', '1']]);
+  await newer.open;
+  await newer.next(event => event.type === 'snapshot');
   for (const form of forms) {
     const change = update(form.id, { fontSize: null });
+    // Une page qui sait rendre la taille reçoit l’opération ; une page plus ancienne relit le tableau.
+    const [received, reread] = [newer.fresh(event => event.op?.id === change.id || event.type === 'snapshot'),
+      live.fresh(event => ['op', 'snapshot', 'error'].includes(event.type))];
     live.send({ type: 'op', op: change, draftScope });
-    const answer = await live.next(event => event.opId === change.id || event.op?.id === change.id);
-    assert.equal(answer.type, 'op', answer.message);
+    assert.deepEqual((await received).op, change);
+    const answer = await reread;
+    assert.equal(answer.type, 'snapshot', answer.message);
+    assert.equal(answer.objects.find(object => object.id === form.id).fontSize, undefined);
   }
   const { data } = await call(`/api/boards/${id}`);
   assert.deepEqual(data.objects, forms.map(({ fontSize: _, ...form }) => form));

@@ -7,15 +7,18 @@ import { connectionStyleFields, stickyStyleFields, type BoardObject, type Sticky
 
 const labelFields = ['fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'textColor', 'opacity'] as const;
 const shapeFields = ['fill', 'stroke', 'strokeWidth'] as const;
-type LabelStyle = Required<Pick<BoardObject, typeof labelFields[number]>>;
+/** `fontSize` nul : la forme choisit la taille qui montre tout son texte. */
+type LabelStyle = Omit<Required<Pick<BoardObject, typeof labelFields[number]>>, 'fontSize'> & { fontSize: number | null };
 type ShapeStyle = Required<Pick<BoardObject, typeof shapeFields[number]>>;
 type LineLook = 'startTip' | 'endTip' | 'dashGap';
 type LineStyle = Required<Pick<BoardObject, Exclude<typeof connectionStyleFields[number], LineLook>>> & ReturnType<typeof connectionStyle>;
-type StyleValues = LabelStyle & ShapeStyle & LineStyle;
+type StyleValues = LabelStyle & ShapeStyle & Omit<LineStyle, 'fontSize'>;
 
 type StickyStyle = Required<StickyStyleWitness>;
 export type BoardObjectStyle = Readonly<(LabelStyle & ({ kind: 'text' } | { kind: 'shape' } & ShapeStyle)) | (LineStyle & { kind: 'connection' }) | (StickyStyle & { kind: 'sticky' })>;
 export type BoardStylePatch = Partial<StyleValues> | StickyStyleWitness;
+
+const sizesItself = ({ type, mindMapParentId }: BoardObject) => (type === 'rect' || type === 'ellipse') && mindMapParentId === undefined;
 
 /** Copiée, l’encre automatique le reste : elle suivra le papier de l’objet qui reçoit le style. */
 const copiedInk = (source: BoardObject, ink: string) => hasAutomaticInk(source) ? canvasInk : ink;
@@ -41,8 +44,7 @@ export function copyBoardObjectStyle(source: BoardObject, background: BoardBackg
   const surfaceInk = onBoardSurface && 'ink' in appearance ? appearance.ink : undefined;
   const { fontWeight, fontStyle, textAlign, textColor } = textStyle(source, bpmn !== undefined);
   const label: LabelStyle = {
-    // Une taille réduite pour tenir dans sa forme n’est pas un choix : elle ne se copie pas.
-    fontSize: source.fontSize ?? (shape ? shapeTextSize : textStyle(source).fontSize), fontWeight: fontWeight === 700 ? 'bold' : 'normal', fontStyle, textAlign,
+    fontSize: source.fontSize ?? (sizesItself(source) ? null : textStyle(source).fontSize), fontWeight: fontWeight === 700 ? 'bold' : 'normal', fontStyle, textAlign,
     textColor: !onBoardSurface ? copiedInk(source, textColor) : renderedLabelColor(source, textColor, surfaceInk), opacity: source.opacity ?? 1,
   };
   return shape ? {
@@ -90,7 +92,9 @@ export function boardStylePatch(sample: BoardObjectStyle, target: BoardObject,
     addStyleChanges(patch, sample, current, connectionStyleFields);
     return Object.keys(patch).length ? patch : null;
   }
-  addStyleChanges(patch, sample, current, labelFields);
+  // Un texte ou un nœud de carte mentale ne s’ajuste pas : il reçoit la taille de base.
+  const label = sample.fontSize === null && !sizesItself(target) ? { ...sample, fontSize: shapeTextSize } : sample;
+  addStyleChanges(patch, label, current, labelFields);
   if (sample.kind === 'shape' && current.kind === 'shape') addStyleChanges(patch, sample, current, shapeFields);
   return Object.keys(patch).length ? patch : null;
 }

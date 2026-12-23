@@ -7,6 +7,7 @@ export function layoutGridArea(
   notes: readonly { id: string; w: number; h: number }[],
   others?: readonly GridOther[],
 ): { w: number; h: number; placements: { id: string; x: number; y: number }[]; below: number };
+export function gridColumns(frame: { w: number }, notes: readonly { w: number }[]): number;
 export const gridAreaLimit: number;
 export function otherBox(object: Omit<GridOther, 'id'>): Box;
 export function fitsUnderGrid(object: { type: string }): boolean;

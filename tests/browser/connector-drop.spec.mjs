@@ -57,6 +57,22 @@ async function open(page, id) {
   return { canvas, drag, pairs, bounds, view: () => views.at(-1) };
 }
 
+test('le clic sur un point part du bon côté d’une forme tournée, et compte la place de la forme proposée', async ({ page }) => {
+  const from = source({ rotation: 180 });
+  const { id } = await seed(page, from, source({ x: 230, y: -52, text: 'Voisine' }));
+  const { canvas } = await open(page, id);
+  const area = await canvas.boundingBox();
+  const at = (x, y) => [area.x + area.width / 2 + x, area.y + area.height / 2 + y];
+  const middle = [from.x + from.w / 2, from.y + from.h / 2];
+  const reach = from.h / 2 + 12;
+  await page.mouse.click(...at(...middle));
+  // Retournée, son bas est en haut : la proposition part vers le haut, hors de la forme.
+  await page.mouse.click(...at(middle[0], middle[1] - reach));
+  await expect(palette(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(palette(page)).toHaveCount(0);
+});
+
 test('un clic sur un point de liaison propose la suite à un pas de ce côté, et rien si la place est prise', async ({ page }) => {
   const from = source();
   const { id, snapshot } = await seed(page, from, source({ x: -220, y: 110, text: 'Dessous' }));

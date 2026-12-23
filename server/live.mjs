@@ -1521,7 +1521,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       } else if (connectionStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
         broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'connectionStyleBatches'));
       } else if (textFormats) broadcastRichBatch(client.room, commits, textFormats);
-      else broadcastOperationBatch(client.room, commits);
+      else if (store.resetsShapeTextSize(client.boardId, operations)) {
+        broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'shapeSizeResets'));
+      } else broadcastOperationBatch(client.room, commits);
       publishNotifications(notificationRecipients, client.boardId);
     }
   }
@@ -1546,6 +1548,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const commit = { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id };
       broadcastOperationBatch(client.room, [commit], (room, message) => broadcastNoteStyleReset(room, message, 'textResize'));
       if (result.settled) broadcastOperationBatch(client.room, result.settled);
+      publishNotifications(result.notificationRecipients, client.boardId);
+    } else if (store.resetsShapeTextSize(client.boardId, [operation])) {
+      // Une page ancienne ne sait pas rendre à une forme sa taille automatique : elle relit le tableau.
+      const commit = { op: publicOperation(operation), revision: result.revision, userId: client.session.user.id };
+      broadcastOperationBatch(client.room, [commit, ...result.settled ?? []], (room, message) => broadcastNoteStyleReset(room, message, 'shapeSizeResets'));
       publishNotifications(result.notificationRecipients, client.boardId);
     } else if (result.textBackground !== undefined) {
       flushOperations(client.room);
@@ -2019,6 +2026,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const stickySketchClipboard = url.searchParams.getAll('stickySketchClipboard');
       const noteStyleResets = url.searchParams.getAll('noteStyleResets');
       const noteTextStyleResets = url.searchParams.getAll('noteTextStyleResets');
+      const shapeSizeResets = url.searchParams.getAll('shapeSizeResets');
       const mindMapStyleBatches = url.searchParams.getAll('mindMapStyleBatches');
       const mindMapBranchStyles = url.searchParams.getAll('mindMapBranchStyles');
       const mindMapRichFontBatches = url.searchParams.getAll('mindMapRichFontBatches');
@@ -2129,6 +2137,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           && presentationOutlineFrameVeil[0] === '1',
         noteStyleResets: noteStyleResets.length === 1 && noteStyleResets[0] === '1',
         noteTextStyleResets: noteTextStyleResets.length === 1 && noteTextStyleResets[0] === '1',
+        shapeSizeResets: shapeSizeResets.length === 1 && shapeSizeResets[0] === '1',
         mindMapStyleBatches: accounts.length === 1 && mindMapStyleBatches.length === 1 && mindMapStyleBatches[0] === '1',
         mindMapBranchStyles: store.mindMapBranchStyles && accounts.length === 1 && mindMapBranchStyles.length === 1 && mindMapBranchStyles[0] === '1',
         mindMapRichFontBatches: accounts.length === 1 && shapeLabels && lists && links && mindMapRichFontBatches.length === 1 && mindMapRichFontBatches[0] === '1',

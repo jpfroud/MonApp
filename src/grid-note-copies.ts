@@ -80,6 +80,6 @@ export function pasteIntoGrid(copies: readonly BoardObject[], scene: readonly Bo
   const notes = grid.gridArea.noteIds.flatMap(id => byId.get(id)?.frameParentId === grid.id ? byId.get(id)! : []);
   const held = notesIn(grid, scene).length;
   const members = chosen === grid && first !== grid ? selected.filter(({ type }) => type === 'sticky').sort((left, right) => byRank(grid, left.id) - byRank(grid, right.id) || 0) : [];
-  const last = members.at(-1) ?? (at ? notes[gridAreaInsertionIndex(notes, at) - 1] : notes.at(-1));
+  const last = members.at(-1) ?? (at ? notes[gridAreaInsertionIndex(notes, at, grid) - 1] : notes.at(-1));
   return rangeAfter(grid, held, copies, last?.id ?? null);
 }
