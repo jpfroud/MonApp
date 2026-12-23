@@ -1,4 +1,4 @@
-import { ChevronDown, Eye, EyeOff, Megaphone, Settings2, Star, UserRoundPlus, UsersRound } from 'lucide-react';
+import { ChevronDown, Eye, EyeOff, LayoutGrid, Megaphone, Settings2, Star, UserRoundPlus, UsersRound } from 'lucide-react';
 import { useId, useState } from 'react';
 import { foldSearch } from './fold-search';
 import type { Role } from '../model';
@@ -37,6 +37,8 @@ type Commands = {
   ask?: (person?: PanelPerson) => void;
   gather?: (person?: PanelPerson) => void;
   manageAccess?: () => void;
+  /** Page de la personne, dans un nouvel onglet : le tableau reste ouvert. */
+  page?: (person: PanelPerson) => string;
   /** Donner ou retirer le rôle d’animateur ; la personne propriétaire seulement. */
   designate?: (person: PanelPerson, animator: boolean) => void;
 };
@@ -44,7 +46,7 @@ type Commands = {
 function PersonRow({ person, open, toggle, commands }: { person: PanelPerson; open: boolean; toggle: () => void; commands: Commands }) {
   const card = useId();
   const { name, role, animator, own, online, following, follower } = person;
-  const { blocked, held, follow, ask, gather, manageAccess, designate } = commands;
+  const { blocked, held, follow, ask, gather, manageAccess, designate, page } = commands;
   const ability = person.ability ?? (role && (animator && role !== 'owner' ? animates : abilities[role]));
   const state = [ability?.title, following && 'vous suivez sa vue', follower && 'suit votre vue'].filter(Boolean).join(' · ');
   const invite = gather ?? ask;
@@ -66,6 +68,7 @@ function PersonRow({ person, open, toggle, commands }: { person: PanelPerson; op
       </>}
       {designate && role === 'editor' && <label className="person__animator">
         <input type="checkbox" checked={Boolean(animator)} onChange={() => designate(person, !animator)}/>Peut animer</label>}
+      {page && !person.ability && <a className="button button-secondary" href={page(person)} target="_blank" rel="noopener"><LayoutGrid size={16} aria-hidden="true"/>{own ? 'Voir vos tableaux' : 'Voir ses tableaux'}</a>}
       {manageAccess && !own && !person.ability && <button type="button" className="button button-secondary" onClick={manageAccess}><Settings2 size={16}/>Gérer les accès</button>}
     </div>}
   </li>;
