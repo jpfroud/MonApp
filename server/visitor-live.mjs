@@ -48,7 +48,7 @@ function readJoin(message) {
 }
 
 export function createVisitorLive({ origin, allowsHost, limit, readStates, projectionSnapshot, projectionDelta,
-  visitorComments, canWatchComments, presence, places = maximumConnections }) {
+  visitorComments, canWatchComments, presence, audience, places = maximumConnections }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const clients = new Set();
   const connectionCounts = new Map();
@@ -70,6 +70,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     clearTimeout(client.joinTimer);
     visitorComments?.forget(client);
     presence?.detach(client);
+    audience?.detach(client);
     if (client.projection) {
       projectionChannels.delete(client.projection.channel);
       client.projection = null;
@@ -301,9 +302,11 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       const previous = client.lastNotice;
       const ready = previous === undefined;
       if (ready && visitorComments) client.commentIdentity = { boardId: state.boardId, scope };
-      // Un lien en lecture ne montre ni ne voit personne : qui l’a ouvert ne l’a pas dit aux membres présents.
+      // Un lien en lecture ne montre ni ne voit personne : qui l’a ouvert ne l’a pas dit aux membres présents. Il ne reçoit que la séance.
+      const sends = message => offer(client, message);
       if (ready && isContributionVisitorSession(client.sessionHash)) presence?.attach(client, { boardId: state.boardId, sessionHash: client.sessionHash,
-        offer: message => offer(client, message), tell: message => send(client, JSON.stringify(message)) });
+        writes: () => Boolean(client.lastNotice?.writable), offer: sends, tell: message => send(client, JSON.stringify(message)) });
+      else if (ready) audience?.attach(client, { boardId: state.boardId, offer: sends });
       if (ready && offersProjection) {
         const channel = projectionToken();
         client.projection = { channel, boardId: state.boardId, scope, offeredBasis: null, active: null, outgoing: null };

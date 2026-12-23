@@ -1,5 +1,5 @@
 import { drawCurtains } from './outline-covered-view.mjs';
-import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
+import { identifier, invalid, RequestError, requireRecord, signature } from './validation.mjs';
 
 const actions = new Set(['hide', 'reveal']);
 /** Chaque écriture d’un participant et chaque lecture publique comparent le tableau à toutes les étapes masquées. */
@@ -8,7 +8,14 @@ export const hiddenStepLimit = 200;
 const comparedPerSecond = 40_000;
 /** Ce qui place un objet ou dessine son contour : le changer peut l’ôter d’un rideau, l’y glisser, ou déplacer ce rideau. */
 const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'type', 'shape', 'frameParentId', 'fromId', 'toId'];
+/** Un déplacement arrondi au dixième par la page ne suit son étape qu’à cet écart près. */
+const rounding = .2;
+const same = (object, next, field) => {
+  const [former, value] = [object[field] ?? null, next[field] ?? null];
+  return former === value || typeof former === 'object' && typeof value === 'object' && signature(former) === signature(value);
+};
 const stepHidden = message => new RequestError(409, 'presentation_outline_step_hidden', message);
+const covered = () => revealFirst('Cet objet est sous une étape masquée.');
 const revealFirst = cause => stepHidden(`${cause} Une personne qui anime le tableau doit d’abord révéler l’étape.`);
 
 export function outlineCoverInput(value) {
@@ -73,6 +80,13 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
 
   return {
     list,
+    /** Vrai si un lecteur sans compte ne reçoit pas cet objet : sous une étape masquée, ou absent du tableau. */
+    hides(boardId, objectId) {
+      if (!hasCurtain.get(boardId)) return false;
+      const read = reader(boardId);
+      const object = read(objectId);
+      return !object || drawCurtains(readSteps(boardId), read).hides(object);
+    },
     /** Étapes masquées dont l’objet est supprimé : le plan les garde, sans les montrer, pour le jour où l’on annule. */
     deleted: boardId => deletedCovers.all(boardId),
     /**
@@ -80,9 +94,13 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
      * le reste : elle ne découvre rien, n’efface rien sans le voir, et peut toujours revenir en arrière. Rend de quoi surveiller une
      * écriture, ou rien si elle ne peut rien y changer. `watch` se demande avant chaque objet écrit, sans `object` s’il naît, sans `next`
      * s’il est supprimé ; `check` une fois à la fin, car une zone et son contenu bougent ensemble.
+     *
+     * Un visiteur, sans compte, ne change rien d’un objet caché, sauf sa place quand il suit l’étape ou la zone que l’on déplace : `watch` reçoit
+     * alors aussi les écritures qui ne déplacent rien, texte et mise en forme compris.
      */
     guard(boardId, userId, patch) {
-      if (patch && !placeFields.some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
+      const guest = userId === null;
+      if (!guest && patch && !placeFields.some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
       const read = reader(boardId);
       // Objets touchés, tels qu’ils étaient avant toute l’écriture : une étape intermédiaire ne compte jamais. Rien pour un objet né depuis.
       const former = new Map();
@@ -91,7 +109,8 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
       const formerly = readNow => drawCurtains(steps, id => former.has(id) ? former.get(id) : readNow(id));
       return {
         watch(object, next) {
-          if (object && next && placeFields.every(field => (object[field] ?? null) === (next[field] ?? null))) return;
+          const stays = object && next && placeFields.every(field => same(object, next, field));
+          if (stays && !guest) return;
           const { id } = object ?? next;
           if (!former.has(id)) former.set(id, object);
           if (!object) return;
@@ -100,14 +119,29 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
             steps = readSteps(boardId);
             before = formerly(read);
           }
+          if (guest && next && before.hides(former.get(id) ?? object)
+            && (stays || Object.keys({ ...object, ...next }).some(field => !placeFields.includes(field) && !same(object, next, field)))) {
+            throw covered();
+          }
           if (next) return;
           if (before.has(id)) throw revealFirst('Cette étape est masquée.');
-          if (former.get(id) && before.hides(former.get(id))) throw revealFirst('Cet objet est sous une étape masquée.');
+          if (former.get(id) && before.hides(former.get(id))) throw covered();
         },
         check() {
           if (!steps) return;
           const touched = [...former].flatMap(([id, object]) => object ? [{ object, current: read(id) }] : []);
           const after = drawCurtains(steps, read);
+          if (guest) {
+            // Une étape emporte son contenu ; une zone visible emporte aussi une liaison que seul son autre bout cache.
+            const carries = object => before.has(object.id) || object.type === 'frame' && !before.hides(object);
+            const carried = touched.flatMap(({ object, current }) => current && carries(object) ? [{ x: current.x - object.x, y: current.y - object.y }] : []);
+            for (const { object, current } of touched) {
+              if (!current || before.has(object.id) || !before.hides(object) || placeFields.every(field => same(object, current, field))) continue;
+              const [x, y] = [current.x - object.x, current.y - object.y];
+              if (!placeFields.slice(2).every(field => same(object, current, field))
+                || !carried.some(step => Math.abs(step.x - x) <= rounding && Math.abs(step.y - y) <= rounding)) throw covered();
+            }
+          }
           // Ce qui change l’état d’objets que l’on n’a pas touchés : une étape masquée qui a bougé, une zone cachée que l’on a détachée,
           // ou une liaison qui passe sous un rideau ou en sort en restant cachée par son bout, avec d’autres attachées à elle.
           const spreads = touched.some(({ object, current }) => before.has(object.id) || before.hides(object)

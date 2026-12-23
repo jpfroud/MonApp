@@ -96,6 +96,7 @@ import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVers
   visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
 import { createVisitorPresence } from './visitor-presence.mjs';
+import { createVisitorAudience } from './visitor-audience.mjs';
 import { createVisitorCommentLive } from './visitor-comment-live.mjs';
 import { visitorCommentQuery } from './visitor-comment-input.mjs';
 import { visitorCommentInput } from './visitor-comments.mjs';
@@ -420,9 +421,11 @@ export function createMonAppServer({
   const visitorComments = createVisitorCommentLive();
   const withinBudget = createSceneBudget();
   const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: presenceColor, suspended: store.privateWorkshop.isActive,
-    paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId) }) : undefined;
+    paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer,
+    report: error => console.error('MonApp visitor presence:', error.code ?? error.name) }) : undefined;
+  const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides }) : undefined;
   const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
-    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence);
+    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience);
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
   groupCallRuntime?.onAvailable?.(live.groupRelayAvailable);
   const scim = createScimHandler(scimConfig, {
@@ -456,6 +459,7 @@ export function createMonAppServer({
     visitorComments,
     canWatchComments: store.visitorLinks.canWatchComments,
     presence: visitorPresence,
+    audience: visitorAudience,
   }) : null;
   const startDiscovery = () => runOrganizationDiscoverySchedule(store.discoverySchedule, {
     pollMilliseconds: discoveryScheduleOptions?.pollMilliseconds,
@@ -2701,6 +2705,8 @@ export function createMonAppServer({
           const state = store.workshop.change(boardId, user.id, action, principal, pauseSupported);
           if (action.action.startsWith('timer-')) {
             live.broadcastContribution(boardId, { type: 'workshop-timer', timer: store.workshop.liveTimer(boardId) });
+            visitorPresence?.timerChanged(boardId);
+            visitorAudience?.timerChanged(boardId);
           }
           return json(response, 200, state);
         }
@@ -3075,6 +3081,7 @@ export function createMonAppServer({
       visitorComments.close();
       visitorLive?.close();
       visitorPresence?.close();
+      visitorAudience?.close();
       live.close();
       const discoveryShutdown = scheduledDiscovery?.close();
       const versionCaptureShutdown = versionCapture?.close();

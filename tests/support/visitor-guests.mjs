@@ -168,3 +168,23 @@ export async function accepted(response) {
   assert.equal(status, 200, JSON.stringify(data));
   return data;
 }
+
+const outlineFormats = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1', 'X-MonApp-Outline-Objects': '1' };
+
+/** Épingle une étape au plan, puis la masque ou la montre : seule la personne qui anime le peut. */
+export function covers({ server, owner, boardId }) {
+  const outline = `/api/boards/${boardId}/presentation-outline`;
+  const send = (path, body) => accepted(server.call(path, { ...owner, headers: outlineFormats, method: 'PATCH', body }));
+  const steps = async () => (await accepted(server.call(outline, { ...owner, headers: outlineFormats }))).outline;
+  return {
+    async pin(object) {
+      const [{ version }, { revision, draftScope }] = await Promise.all([steps(), server.scene(owner, boardId)]);
+      await send(outline, { action: 'add', kind: object.type, objectId: object.id, observedRevision: revision, expectedVersion: version, draftScope });
+    },
+    async turn(action, object) {
+      const { generation } = (await steps()).steps.find(({ id }) => id === object.id);
+      const { draftScope } = await server.scene(owner, boardId);
+      return send(`${outline}/covers`, { action, objectId: object.id, generation, draftScope });
+    },
+  };
+}
