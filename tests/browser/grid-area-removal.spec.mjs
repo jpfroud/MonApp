@@ -74,14 +74,23 @@ test.describe('sur un écran large', () => {
       await dialog.getByRole('button', { name: choice, exact: true }).click();
       await expect(dialog).toBeHidden();
     };
+    // Le titre et le bord haut de la grille : la zone, revenue après elle, ne doit pas les couvrir.
+    const heading = { x: -410, y: -280, w: 384, h: 44 };
+    const clear = async () => { await page.keyboard.press('Escape'); await page.mouse.move(...await board.point({ x: 0, y: 400 })); };
+    await clear();
+    const drawn = await board.pixels(heading);
     await remove('Zone et son contenu');
     await board.expectContents([]);
     await board.undo();
     await board.expectContents(rows);
+    await clear();
+    await expect.poll(() => board.pixels(heading)).toBe(drawn);
     await remove('Zone seule');
     await board.expectContents(without('Sprint').map(([name, x, y, parent, ...rest]) => [name, x, y, parent === 'Sprint' ? null : parent, ...rest]));
     await board.undo();
     await board.expectContents(rows);
+    await clear();
+    await expect.poll(() => board.pixels(heading)).toBe(drawn);
   });
 
   test('plusieurs grilles et un post-it partent ensemble, mises en forme comprises, et reviennent', async ({ page }) => {

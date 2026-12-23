@@ -70,6 +70,15 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
     const box = await canvas(page).boundingBox();
     return [box.x + box.width / 2 + (x - view.x) * view.zoom, box.y + box.height / 2 + (y - view.y) * view.zoom];
   };
+  /** Les pixels d’un morceau du tableau, pour comparer deux dessins. */
+  const pixels = async ({ x, y, w, h }) => {
+    const corner = await point({ x, y });
+    return canvas(page).evaluate((surface, [left, top, width, height]) => {
+      const box = surface.getBoundingClientRect();
+      const scale = surface.width / box.width;
+      return surface.getContext('2d').getImageData(Math.round((left - box.x) * scale), Math.round((top - box.y) * scale), width * scale, height * scale).data.join();
+    }, [...corner, w * view.zoom, h * view.zoom]);
+  };
   /** Échap d’abord : dans un post-it déjà choisi, le clic placerait le curseur dans son texte. */
   const select = async (...places) => {
     await page.keyboard.press('Escape');
@@ -97,7 +106,7 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
     const change = async operation => expect((await operate(operation)).type, 'Le geste de l’autre personne est accepté.').toBe('op');
     return { close, change };
   };
-  return { id: board.id, headers, archive, contents, point, select, undo, redo, openMenu, expectContents, guest };
+  return { id: board.id, headers, archive, contents, point, pixels, select, undo, redo, openMenu, expectContents, guest };
 }
 
 /** Un serveur d’avant : sa première réponse n’annonce pas ces possibilités. */

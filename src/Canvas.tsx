@@ -8596,7 +8596,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               updateEdit({ ...active, value, rich: { ...active.rich, selection, error: undefined, typing: typed ? undefined : typing,
                 format: typed ? typedFormat(value, rebased.format, typed, typing) : rebased.format } });
               requestDraw();
-            } else updateEdit({ ...active, value: fieldText(active.object, value) });
+            } else {
+              const text = fieldText(active.object, value);
+              if (text !== value) {
+                // Les lignes collées dans un titre se suivent ; le curseur reste derrière elles.
+                const caret = text.length - fieldText(active.object, value.slice(event.currentTarget.selectionEnd)).length;
+                event.currentTarget.value = text;
+                event.currentTarget.setSelectionRange(caret, caret);
+              }
+              updateEdit({ ...active, value: text });
+            }
           }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || richComposition.current) return;
