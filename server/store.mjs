@@ -143,6 +143,7 @@ import { createOrganizationDiscovery, organizationDiscoverySchema } from './orga
 import { createOrganizationDiscoveryReport } from './organization-discovery-report.mjs';
 import { createOrganizationDiscoverySchedule, organizationDiscoveryScheduleSchema } from './organization-discovery-schedule.mjs';
 import { createOrganizationDiscoveryExecutor } from './organization-discovery-worker.mjs';
+import { createOrganizationInvites } from './organization-invites.mjs';
 import { createOrganizationDepartures } from './organization-departures.mjs';
 import { createOrganizations, organizationSchema, organizationLimits } from './organizations.mjs';
 import { createOrganizationOverview } from './organization-overview.mjs';
@@ -3995,6 +3996,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     (boardId, userId) => organizations.archivedBoardSpace(boardId, userId));
   const boardRetention = createBoardRetention(db, { transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
     audit: organizationAudit, now: archiveNow });
+  const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const organizationDepartures = createOrganizationDepartures(db, {
     transaction, organizations, roleLevels, spaceGroupGrants, frameStages, receipts: spaceMoveReceipts, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
     /** Mêmes effets qu’un déplacement : les liens d’invitation en attente expirent. */
@@ -4003,7 +4005,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       recordBoardEvent(board.id, 'board.moved', actorId, { previousSpaceId, createdAt });
     },
     /** Départ d’un propriétaire : le tableau change de mains, sans rien lui laisser, et tout lien vers l’extérieur s’arrête. */
-    transferBoard(boardId, fromId, toId, time) {
+    transferBoard(boardId, fromId, toId, time, actorId = fromId) {
       const { role: previousRole = null } = statement.memberRole.get(boardId, toId) ?? {};
       statement.demoteOwner.run(boardId, fromId);
       projectMember(boardId, fromId, null);
@@ -4018,7 +4020,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       visitorLinks.revokeBoard(boardId);
       activityAudience.revokeBoard(boardId);
       accessRequests.discardBoard(boardId);
-      recordBoardEvent(boardId, 'board.ownership.transferred', fromId, { subjectId: toId, previousRole, role: 'owner', createdAt: time });
+      recordBoardEvent(boardId, 'board.ownership.transferred', actorId, { subjectId: toId, previousRole, role: 'owner', createdAt: time });
     },
   });
   const boardSyncedCopies = createBoardSyncedCopies(db);
@@ -6314,7 +6316,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     frameStages,
     commentFollows,
     cardAssignees: cardAssignees.list,
-    organizations, organizationDepartures,
+    organizations, organizationDepartures, organizationInvites,
     presentationSequences,
     presentationOutline,
     resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {

@@ -16,6 +16,7 @@ function fixture(t) {
     CREATE TABLE boards (id TEXT PRIMARY KEY, name TEXT NOT NULL) STRICT;
     ${organizationSchema}
     ${organizationAuditSchema}
+    CREATE TABLE board_ownership_transfers (id INTEGER PRIMARY KEY, board_id TEXT, actor_id TEXT, target_id TEXT, created_at TEXT) STRICT;
   `);
   function transaction(action, mode = 'IMMEDIATE') {
     db.exec(`BEGIN ${mode}`);

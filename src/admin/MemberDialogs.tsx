@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
+import { usePreview } from '../home/DepartureDialogs';
 import { roomRoleLabels, type Organization, type Room, type RoomRole } from '../home/home-data';
 import { ApiError, organizationsPath, request } from '../home/workspace-api';
 import { Dialog } from '../ui';
 import { useHeldAddress } from './admin-place';
 import type { AdminMember } from './AdminMembers';
-import { Feedback, useAction } from './shared';
+import { accountRequest, Feedback, useAction } from './shared';
 
 const count = (total: number, one: string, many: string) => total === 1 ? one : `${total} ${many}`;
 
@@ -60,40 +61,62 @@ export function RoomAccessDialog({ member, rooms, roomError, refreshRooms, accou
   </Dialog>;
 }
 
-/** Retrait d’une personne, avec ce que deviennent ses accès et ses contenus. */
-export function RemoveMemberDialog({ member, organization, accountId, restoreFocus, refresh, removed, close }: {
-  member: AdminMember; organization: Organization; accountId: string; restoreFocus: HTMLElement; refresh: () => void; removed: () => void; close: () => void;
+type Handover = { active: number; archived: number; prepared: number; notes: number; token: string };
+
+/** Retrait d’une personne : ce que deviennent ses accès, et qui reçoit ses tableaux. Des nombres seulement, jamais un titre. */
+export function RemoveMemberDialog({ member, members, organization, accountId, restoreFocus, refresh, removed, close }: {
+  member: AdminMember; members: readonly AdminMember[]; organization: Organization; accountId: string; restoreFocus: HTMLElement;
+  refresh: () => void; removed: () => void; close: () => void;
 }) {
   const action = useAction();
   useHeldAddress(action.busy);
   const cancel = useRef<HTMLButtonElement>(null);
-  const { active, archived } = member.boards ?? { active: 0, archived: 0 };
-  const latest = useRef(refresh);
-  // La liste peut dater : la relire avant de décider, par exemple après un transfert de propriété.
-  useEffect(() => { latest.current(); }, []);
+  const [heirId, setHeirId] = useState(accountId);
+  const path = `${organizationsPath}/${encodeURIComponent(organization.id)}/members/${encodeURIComponent(member.userId)}`;
+  const preview = usePreview<Handover>(`${path}?heir=${encodeURIComponent(heirId)}`, accountId);
+  // Les nombres restent affichés pendant la lecture d’un autre choix.
+  const latest = useRef<Handover>(undefined);
+  if (preview.data) latest.current = preview.data;
+  const { active = 0, archived = 0, prepared = 0, notes = 0 } = latest.current ?? {};
+  const known = Boolean(latest.current);
+  const token = preview.data?.token;
+  const owned = active + archived;
+  const heirs = members.filter(({ userId, suspended }) => userId !== member.userId && userId !== accountId && !suspended)
+    .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+  const boards = [active && count(active, '1 tableau', 'tableaux'), archived && count(archived, '1 tableau archivé', 'tableaux archivés')].filter(Boolean).join(' et ');
 
   async function remove() {
-    const done = await action.run(signal => request(`${organizationsPath}/${encodeURIComponent(organization.id)}/members/${encodeURIComponent(member.userId)}`,
-      signal, 'DELETE', undefined, { 'X-MonApp-Account': accountId }), removed);
-    if (!done) refresh();
+    if (!token) return;
+    const done = await action.run(signal => accountRequest(accountId)(path, AbortSignal.any([signal, AbortSignal.timeout(20_000)]), 'DELETE', { heirId, token }), removed);
+    if (!done) { refresh(); preview.refresh(); }
   }
 
   return <Dialog title={`Retirer ${member.name} de l’espace\u00a0?`} icon="people" initialFocus={cancel} restoreFocus={restoreFocus} dismissible={!action.busy} onClose={close}>
     <p className="dialog-subtitle"><bdi>{member.email}</bdi></p>
-    {active > 0 ? <div className="admin-consequences">
-      <p>{member.name} possède encore {count(active, 'un tableau actif', 'tableaux actifs')} dans « {organization.name} ».</p>
-      <p>Un tableau a toujours un propriétaire : cette personne doit d’abord en transférer la propriété, depuis « Partager », ou l’archiver.
-        {member.suspended && ' Son compte est suspendu : réactivez-le dans l’annuaire pour qu’elle puisse le faire.'}</p>
-    </div> : <ul className="admin-consequences">
-      <li>Ses accès aux salons et aux tableaux de « {organization.name} » s’arrêtent tout de suite.</li>
-      <li>Ce que cette personne a ajouté dans les tableaux partagés y reste.</li>
-      {archived > 0 && <li>{archived === 1 ? 'Son tableau archivé reste' : `Ses ${archived} tableaux archivés restent`} dans l’espace.
-        Seule cette personne pourra {archived === 1 ? 'le' : 'les'} restaurer, si elle revient avant la fin du délai de 90 jours.</li>}
-      <li>Ses tableaux personnels restent dans son compte.</li>
-      <li>Pour revenir, il lui faudra un lien d’invitation. Un lien déjà créé et encore valable suffit.</li>
-    </ul>}
-    <Feedback error={action.error}/>
-    <div className="dialog-actions"><button ref={cancel} type="button" className="button button-secondary" disabled={action.busy} onClick={close}>{active ? 'Fermer' : 'Annuler'}</button>
-      {!active && <button type="button" className="button button-danger" disabled={action.busy} onClick={() => void remove()}>{action.busy ? 'Retrait…' : 'Retirer de l’espace'}</button>}</div>
+    {!known ? !preview.error && <p className="field-hint" role="status">Lecture de ses tableaux…</p> : <>
+      {owned > 0 && <div className="stack-form">
+        <p>{member.name} possède {boards} dans « {organization.name} ». Aucun ne sera effacé.</p>
+        <label>Qui reçoit ses tableaux ?<select value={heirId} disabled={action.busy} onChange={event => setHeirId(event.currentTarget.value)}>
+          <option value={accountId}>Moi</option>
+          {heirs.map(({ userId, name, email }) => <option key={userId} value={userId}>{name} · {email}</option>)}
+        </select></label>
+      </div>}
+      <ul className="admin-consequences" aria-label="Ce qui change">
+        {owned > 0 && <>
+          <li>{heirId === accountId ? 'Vous en devenez propriétaire et pourrez' : 'La personne choisie en devient propriétaire et pourra'} {owned === 1 ? 'l’ouvrir' : 'les ouvrir'}{archived > 0 && ', ou restaurer les archives'}.</li>
+          <li>{owned === 1 ? 'Ses' : 'Leurs'} invitations en attente, liens visiteurs et jetons de lecture s’arrêtent. L’accès général repasse à « Restreint ».</li>
+        </>}
+        {prepared > 0 && <li>Les notes préparées en privé dans {count(prepared, 'un tableau', 'tableaux')} seront effacées.</li>}
+        {notes > 0 && <li>{count(notes, 'Une note privée non révélée sera effacée', 'notes privées non révélées seront effacées')}.</li>}
+        <li>Les accès de cette personne à « {organization.name} » s’arrêtent tout de suite.</li>
+        <li>Ce que cette personne a ajouté dans les tableaux partagés y reste.</li>
+        <li>Ses tableaux personnels restent dans son compte.</li>
+        <li>Pour revenir, il lui faudra un lien d’invitation. Un lien déjà créé et encore valable suffit : l’onglet « Invitations » permet de le révoquer.</li>
+      </ul>
+    </>}
+    <Feedback error={action.error || preview.error} refresh={preview.error ? preview.refresh : undefined}/>
+    <div className="dialog-actions"><button ref={cancel} type="button" className="button button-secondary" disabled={action.busy} onClick={close}>Annuler</button>
+      <button type="button" className="button button-danger" disabled={action.busy || !token} onClick={() => void remove()}>
+        {action.busy ? 'Retrait…' : owned ? 'Retirer et transmettre' : 'Retirer de l’espace'}</button></div>
   </Dialog>;
 }

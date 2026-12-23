@@ -134,6 +134,8 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
   const storageUsage = db.prepare('SELECT COUNT(*) AS slots FROM board_frame_stages');
   const boardActive = db.prepare('SELECT COUNT(*) AS stages FROM board_frame_stages WHERE board_id = ? AND note_count > 0');
   const storageActive = db.prepare('SELECT COUNT(*) AS stages FROM board_frame_stages WHERE note_count > 0');
+  const clearBoard = db.prepare("UPDATE board_frame_stages SET notes = '[]', note_count = 0, version = ? WHERE board_id = ? AND frame_id = ?");
+  const preparedFrames = db.prepare('SELECT frame_id FROM board_frame_stages WHERE board_id = ? AND note_count > 0');
   const framePrepared = db.prepare('SELECT 1 FROM board_frame_stages WHERE board_id = ? AND frame_id = ? AND note_count > 0');
   const boardPrepared = db.prepare('SELECT 1 FROM board_frame_stages WHERE board_id = ? AND note_count > 0 LIMIT 1');
   const receipt = db.prepare(`SELECT operation_id, frame_id, frame_revision, stage_version, first_revision, last_revision, published_count
@@ -243,6 +245,10 @@ export function createFrameStages(db, { transaction, requireBoard, requireWriteB
         trimStorageReceipts.run();
         return { receipt: { operationId: input.operationId, firstRevision, lastRevision, publishedCount: objects.length }, commits };
       });
+    },
+    /** Transmission après un retrait : les notes préparées en privé ne passent pas à la personne suivante. */
+    clearBoard(boardId) {
+      for (const { frame_id: frameId } of preparedFrames.all(boardId)) clearBoard.run(randomUUID(), boardId, frameId);
     },
     hasPreparedFrame: (boardId, frameId) => Boolean(framePrepared.get(boardId, frameId)),
     hasPreparedBoard: (boardId) => Boolean(boardPrepared.get(boardId)),

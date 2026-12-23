@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import BoardContextMenu from '../BoardContextMenu';
 import { foldText, roomRoleLabels, type Organization, type Room, type RoomRole } from '../home/home-data';
 import { Avatar } from '../ui';
+import AdminInvitations from './AdminInvitations';
 import InviteDialog from './InviteDialog';
 import { RemoveMemberDialog, RoomAccessDialog } from './MemberDialogs';
 import { Feedback } from './shared';
@@ -82,6 +83,8 @@ export default function AdminMembers({ visible, organization, accountId, members
   const [notice, setNotice] = useState('');
   const summary = useRef<HTMLParagraphElement>(null);
   const summaryId = useId();
+  const tabId = useId();
+  const [tab, setTab] = useState<'members' | 'invites'>('members');
   const detailed = members?.every(member => member.rooms) === true;
   const shownColumns = columns.filter(column => detailed || !column.detailed);
   const text = foldText(query.trim());
@@ -93,10 +96,21 @@ export default function AdminMembers({ visible, organization, accountId, members
   useEffect(() => { if (!visible) { setOpened(null); setInviting(null); } }, [visible]);
 
   function dismiss() { setOpened(null); }
+  function chooseTab(next: typeof tab) { setNotice(''); setOpened(null); setInviting(null); setTab(next); }
   function sortBy(key: SortKey) { setSort(current => ({ key, descending: current.key === key && !current.descending })); }
   function open(kind: Opened['kind'], member: AdminMember, trigger: HTMLButtonElement) { setNotice(''); setOpened({ kind, userId: member.userId, trigger }); }
 
-  return <>
+  const tabs = <div className="admin-tabs" role="tablist" aria-label="Membres et invitations" onKeyDown={event => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' || event.key !== 'End' && tab === 'invites' ? 'members' : 'invites';
+    flushSync(() => chooseTab(next));
+    document.getElementById(`${tabId}-${next}`)?.focus();
+  }}>{(['members', 'invites'] as const).map(id => <button key={id} type="button" role="tab" id={`${tabId}-${id}`} aria-selected={tab === id} aria-controls={`${tabId}-panel`}
+    tabIndex={tab === id ? 0 : -1} onClick={() => chooseTab(id)}>{id === 'members' ? 'Membres' : 'Invitations'}</button>)}</div>;
+
+  return <>{tabs}<div className="admin-panel" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>{tab === 'invites'
+    ? visible && <AdminInvitations organization={organization} accountId={accountId}/> : <>
     <div className="admin-toolbar">
       <label className="admin-search"><Search size={17} aria-hidden="true"/><input type="search" value={query} aria-label="Rechercher un membre"
         placeholder="Nom ou adresse" autoComplete="off" onChange={event => setQuery(event.currentTarget.value)}/></label>
@@ -158,7 +172,7 @@ export default function AdminMembers({ visible, organization, accountId, members
       ]}/>}
     {opened?.kind === 'access' && target && <RoomAccessDialog member={target} rooms={rooms} roomError={roomError} refreshRooms={refreshRooms} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
       saved={() => setNotice(`Accès de ${target.name} enregistrés.`)} close={dismiss}/>}
-    {opened?.kind === 'remove' && target && <RemoveMemberDialog member={target} organization={organization} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
+    {opened?.kind === 'remove' && target && <RemoveMemberDialog member={target} members={members ?? []} organization={organization} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
       removed={() => {
         // La boîte ouverte retient le focus, puis le rend au bouton d’une ligne disparue : le résumé le reçoit après leur départ.
         flushSync(() => {
@@ -169,5 +183,5 @@ export default function AdminMembers({ visible, organization, accountId, members
         summary.current?.focus({ preventScroll: true });
       }} close={dismiss}/>}
     {visible && inviting && <InviteDialog organization={organization} accountId={accountId} restoreFocus={inviting} close={() => setInviting(null)}/>}
-  </>;
+  </>}</div></>;
 }

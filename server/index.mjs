@@ -70,7 +70,7 @@ import { createBoardCallSignalGateway } from './board-call-signal-gateway.mjs';
 import { organizationSsoProfileFingerprint } from './organization-sso-proof.mjs';
 import { organizationSsoRuntimeEnabled } from './organization-sso-runtime.mjs';
 import { auditChangesQuery, auditQuery } from './organization-audit.mjs';
-import { spaceRemovalInput } from './organization-departures.mjs';
+import { handoverInput, spaceRemovalInput } from './organization-departures.mjs';
 import { discoveryReportQuery } from './organization-discovery-report.mjs';
 import { runOrganizationDiscoverySchedule } from './organization-discovery-schedule-runner.mjs';
 import { presentationFramesInput, presentationSequenceBodyLimit, presentationSequenceInput } from './presentation-sequence.mjs';
@@ -1301,8 +1301,22 @@ export function createMonAppServer({
       if (section === 'members') {
         const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
         if (!target && method === 'GET') return json(response, 200, { members: store.organizations.members(organizationId, user.id, principal) });
+        if (target && method === 'GET') {
+          const heirs = url.searchParams.getAll('heir');
+          if (url.searchParams.size !== 1 || heirs.length !== 1) throw invalid('Indiquez qui reçoit les tableaux.');
+          return json(response, 200, store.organizationDepartures.previewHandover(organizationId, user.id, segment(target), identifier(heirs[0]), departurePrincipal(request, user, hash)));
+        }
         if (target && method === 'DELETE') {
           const memberId = segment(target);
+          const input = await readJson(request, true, 1024);
+          requirePrincipalSession(request, principal);
+          if (Object.keys(input).length) {
+            const handover = handoverInput(input);
+            const { transferred, ...change } = store.organizationDepartures.handOver(organizationId, user.id, memberId, hash, handover, departurePrincipal(request, user, hash));
+            refreshOrganizationAccess(change, memberId);
+            if (transferred) live.publishOrganizationChange(handover.heirId);
+            return json(response, 200, { ok: true });
+          }
           refreshOrganizationAccess(store.organizations.revokeMember(organizationId, user.id, memberId, principal), memberId);
           return json(response, 200, { ok: true });
         }
@@ -1326,6 +1340,12 @@ export function createMonAppServer({
           const space = store.organizations.createSpace(organizationId, user.id, requiredText(name, 'Le nom du salon', 120), principal);
           return json(response, 201, { space });
         }
+      }
+      if (section === 'invites' && !url.search && (target ? method === 'DELETE' : method === 'GET')) {
+        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
+        if (!target) return json(response, 200, { invites: store.organizationInvites.list(organizationId, user.id, principal) });
+        store.organizationInvites.revoke(organizationId, user.id, segment(target), principal);
+        return json(response, 200, { ok: true });
       }
       if (section === 'invites' && !target && method === 'POST') {
         const principal = administrationPrincipal(request, user, hash);
