@@ -7,6 +7,19 @@
 - Recherche : résultats comptés, ‹ ›, remplacement, filtres par type, couleur, étiquette et dernier éditeur, autres objets estompés.
 - Les fonctions existent déjà en grande partie (`ParticipantsDialog`, `CommentsPanel`, `PresenceBar`) : garder les données et refaire la présentation dans les volets flottants.
 
+## Reprise
+
+État au 23 décembre 2026, 1 h 55 UTC, pause du quota. Tout est poussé : aucun correctif à appliquer.
+
+- **Fait** : les quatre tranches du tableau « Résultat », et les suites d’une première relecture. Pendant une présentation commune, rien ne se publie sous le rideau ; le volet garde le clavier quand le fil ouvert disparaît et ne le reprend pas à la révélation ; l’aperçu, la bulle et les fenêtres de commentaires d’invités partent avec l’étape ; un fil caché suit son étape masquée.
+- **Contrôles** : suite produit entière, 2 491 tests, 0 échec, 61 ignorés, avant la fusion du lot 33 ; ensuite types, construction et 73 tests produit des commentaires et des étapes masquées. Quatorze fichiers de parcours sous les trois moteurs avant la fusion du lot 11 ; ensuite, sous Chromium, les quatre fichiers que ces fusions touchent.
+- **Reste**
+  1. Relecture de ce complément par `enterprise-reviewer`, arrêtée par la pause sans avoir rien rendu : commits postérieurs à `6164124b`, d’abord `displace` et `settle` dans `server/comment-places.mjs`.
+  2. Un point à expliquer : juste après une révélation, un focus posé sur une pastille se perd une fois sur huit environ sous Chromium, et sous WebKit. Vu dans `comment-hidden-step`, dont l’essai passe maintenant par le survol.
+  3. Suite produit, puis Firefox et WebKit, sur la tête fusionnée.
+  4. Compte rendu final à la session parente, en quinze lignes.
+- **Prochaine action** : repartir de la branche à jour, lancer la relecture du point 1 et reproduire le point 2.
+
 ## Relevé des pages publiques, 22 décembre 2026
 
 - **Suivre** : un clic sur l’avatar d’une personne, en bas, la suit ; le survol ouvre un menu qui le propose aussi. Message en bas avec « arrêter ». Faire défiler le canevas arrête le suivi.
