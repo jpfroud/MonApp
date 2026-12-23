@@ -1,12 +1,25 @@
-import { useState, type FormEvent, type RefObject } from 'react';
+import { ExternalLink } from 'lucide-react';
+import { useContext, useState, type FormEvent, type MouseEvent, type RefObject } from 'react';
 import { maxObjectLinkLength, normalizeObjectLink } from '../server/object-link.mjs';
+import { OpenLinkContext } from './links/open-link';
+import { completeWebAddress, siteOf } from './links/web-address.ts';
 
 type Draft = { base: string | undefined; text: string };
 
-export function ObjectDestinationLink({ url, className = '' }: { url?: string | null; className?: string }) {
+/** Lien d’un objet. Avec `objectId`, le bouton rond que le canevas pose sur l’objet ; sinon, le lien écrit du panneau. */
+export function ObjectDestinationLink({ url, objectId, selected }: { url?: string | null; objectId?: string; selected?: boolean }) {
+  const open = useContext(OpenLinkContext);
   const href = normalizeObjectLink(url);
   if (!href) return null;
-  return <a className={`object-destination-link ${className}`} href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
+  const follow = open && { onClick: (event: MouseEvent<HTMLAnchorElement>) => open(href, event),
+    onAuxClick: (event: MouseEvent<HTMLAnchorElement>) => { if (event.button === 1) open(href, event); } };
+  if (objectId) return <a className="object-link-button" data-object-id={objectId} data-selected={selected || undefined} hidden draggable={false}
+    href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" title={`Ouvrir ${siteOf(href)}`} {...follow}>
+    <span className="object-link-button__label">Ouvrir</span>
+    <span className="object-link-button__site">{siteOf(href)}</span>
+    <ExternalLink size={14} aria-hidden="true"/>
+  </a>;
+  return <a className="object-destination-link" href={href} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" {...follow}>
     Ouvrir le lien associé<span className="sr-only"> dans un nouvel onglet</span>
   </a>;
 }
@@ -26,8 +39,8 @@ export default function ObjectDestination({ url, editable, update, inputRef }: {
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!editable || !draft || changed) return;
-    const next = normalizeObjectLink(text.trim());
-    if (!next) { setError('Saisissez une adresse HTTP ou HTTPS complète.'); return; }
+    const next = completeWebAddress(text);
+    if (!next) { setError('Saisissez une adresse HTTP ou HTTPS, par exemple exemple.fr/page.'); return; }
     if (update(next)) { setDraft(null); setError(''); }
   }
 

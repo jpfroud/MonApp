@@ -578,3 +578,18 @@ test('an instruction is typed at once and never replaces another person’s in s
   await expect(draft).toBeEditable();
   await expect(plan.getByText('Chargement de la consigne…', { exact: true })).toHaveCount(0);
 });
+
+test('an address written in a step instruction opens its site in a new window', async ({ page, context }) => {
+  await context.route('https://exemple.fr/**', route => route.fulfill({ contentType: 'text/html', body: '<p>Site</p>' }));
+  await registerByApi(page, 'Iris Consigne');
+  const step = zone('Lecture', 0);
+  const board = await plannedBoard(page, [step], [step]);
+  await board.instruct(step, 'Lisez https://exemple.fr/guide, puis votez.');
+  await open(page, board.id);
+  await presentInWindow(page);
+  const link = page.getByRole('region', { name: 'Consigne de l’étape', exact: true }).getByRole('link', { name: 'https://exemple.fr/guide', exact: true });
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  const opened = context.waitForEvent('page');
+  await link.click();
+  await expect(await opened).toHaveURL('https://exemple.fr/guide');
+});
