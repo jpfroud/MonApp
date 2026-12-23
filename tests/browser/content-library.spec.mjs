@@ -4,8 +4,8 @@ import { portableTableFields } from '../../server/table-field-data.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { fullContent } from '../product/portable-content.mjs';
 import { libraryIcon } from '../support/icons.mjs';
-import { chooseContextCommand, contextCommand, createBoardByApi, expectBoardFocused, grantByApi, openAtStartView,
-  redoReady, registerByApi, showObjectProperties, undoReady } from './support.mjs';
+import { chooseContextCommand, contextCommand, createBoardByApi, expectBoardFocused, grantByApi, openAtStartView, openFacilitation,
+  redoReady, registerByApi, showObjectProperties, slowReceipts, undoReady, writeAs } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
@@ -121,6 +121,20 @@ async function wholeBoard(page, id) {
   expect(response.status()).toBe(200);
   return response.json();
 }
+/** Fonds des textes : seule la liaison en direct les donne. */
+async function backgroundsOf(page, id) {
+  const account = (await headersOf(page))['X-MonApp-Account'];
+  return page.evaluate(path => new Promise((resolve, reject) => {
+    const socket = new WebSocket(`${location.origin.replace('http', 'ws')}${path}`);
+    socket.addEventListener('error', () => reject(new Error('Lecture interrompue')));
+    socket.addEventListener('message', ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.type !== 'snapshot') return;
+      socket.close();
+      resolve(message.textBackgrounds);
+    });
+  }), `${boardPath(id)}/live?account=${account}&textBackgrounds=1`);
+}
 const revisionOf = async (page, id) => (await (await page.request.get(boardPath(id))).json()).revision;
 /** De quoi agir sur un objet du tableau, désigné par son texte ou son type. */
 function hands(page, id, at) {
@@ -150,8 +164,8 @@ function hands(page, id, at) {
 async function replay(page, id, gestures) {
   /** Le tableau sans l’heure ni le numéro de ses écritures. */
   const state = async () => {
-    const { objects, textFormats, tableTextFormats } = await wholeBoard(page, id);
-    return JSON.stringify([objects, textFormats ?? [], tableTextFormats ?? []].map(list => [...list].sort((a, b) => (a.id ?? a.objectId).localeCompare(b.id ?? b.objectId))));
+    const { objects, textFormats = [], tableTextFormats = [] } = await wholeBoard(page, id);
+    return JSON.stringify([objects, textFormats, tableTextFormats, await backgroundsOf(page, id)].map(list => [...list].sort((a, b) => (a.id ?? a.objectId).localeCompare(b.id ?? b.objectId))));
   };
   const step = async gesture => {
     const before = await revisionOf(page, id);
@@ -461,6 +475,40 @@ test('cellules, verrous, niveaux, icône et prototype se rétablissent après le
     'écran suivant': () => adjust(['Continuer'], properties =>
       properties.getByRole('combobox', { name: 'Écran cible du prototype', exact: true }).selectOption({ label: 'Écran 2' })),
   });
+});
+
+test('annuler la couleur d’une carte la rend blanche ; la même, choisie par quelqu’un d’autre, retient le contenu', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const member = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Anne Contenu'), registerByApi(member, 'Mia Membre')]);
+    const id = await createBoardByApi(page, 'Arrivée');
+    await grantByApi(page, id, email, 'editor');
+    await keep(page, id, 'Tâche', { objects: [{ id: randomUUID(), type: 'card', x: 0, y: 0, w: 240, h: 130, text: 'Cadrer', cardStatus: 'todo' }] });
+    const at = await open(page, id);
+    await openLibrary(page);
+    await tile(page, 'Tâche').click();
+    await expect.poll(() => textsOf(page, id)).toEqual(['Cadrer']);
+    await undoReady(page);
+    await page.keyboard.press('Escape');
+    const fill = async () => (await objectsOf(page, id))[0].fill;
+    await hands(page, id, at).click('card');
+    const properties = await showObjectProperties(page, 'Apparence et format du texte');
+    await button(properties.getByRole('group', { name: 'Couleur', exact: true }), 'Menthe').click();
+    await expect.poll(fill).toBe('#bde9e1');
+    await undoReady(page);
+    await page.keyboard.press('Control+z');
+    await expect.poll(fill).toBe('#fff');
+
+    await join(member, id);
+    const [{ id: objectId }] = await objectsOf(page, id);
+    const revision = await writeAs(member, id, { kind: 'update', objectId, patch: { fill: '#bde9e1' } });
+    await expect.poll(() => revisionOf(page, id)).toBe(revision);
+    await undoReady(page);
+    await page.keyboard.press('Control+z');
+    await expect(page.getByRole('status').filter({ hasText: 'Ce contenu a changé depuis sa pose. Il reste sur le tableau.' })).toBeVisible();
+    expect(await fill()).toBe('#bde9e1');
+  } finally { await context.close(); }
 });
 
 test('un fond de texte est gardé, posé et retiré avec son texte', async ({ page }) => {
@@ -890,26 +938,81 @@ test.describe('quand le réseau tombe', () => {
     await expect(naming(page)).toHaveCount(0);
     await expect.poll(() => kept(page)).toEqual([]);
 
-    // Un serveur muet ne retient pas la fenêtre.
+    // Rien n’est encore parti : un clic à côté referme simplement la fenêtre.
+    const abandoned = page.getByRole('status').filter({ hasText: 'Enregistrement abandonné.' });
+    await expect(abandoned).toHaveCount(0);
+    await addFrom(page, at(-420, 0));
+    await page.mouse.click(5, 5);
+    await expect(naming(page)).toHaveCount(0);
+    await expect(abandoned).toHaveCount(0);
+
+    // Pendant l’envoi, il ne jette pas le contenu ; Échap y renonce, même devant un serveur muet, et le dit.
     silent = true;
     await addFrom(page, at(-420, 0));
     await page.keyboard.press('Enter');
     await expect(button(naming(page), 'Enregistrement…')).toBeVisible();
+    await page.mouse.click(5, 5);
+    await expect(button(naming(page), 'Enregistrement…')).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(naming(page)).toHaveCount(0);
+    await expect(abandoned).toBeVisible();
     expect(await kept(page)).toEqual([]);
   });
 
-  /** Coupe et rend les envois de pose, et la liaison en direct avec eux si on le demande. */
+  test('un enregistrement abandonné qui atteint quand même le serveur en est retiré', async ({ page }) => {
+    await registerByApi(page, 'Anne Contenu');
+    const id = await boardWith(page, 'Origine', [note('Une idée', { x: -500 })]);
+    await page.clock.install();
+    const at = await open(page, id);
+    const saving = Promise.withResolvers();
+    await page.route(url => /^\/api\/content-library\/./u.test(url.pathname), route => {
+      if (route.request().method() !== 'PUT') return route.continue();
+      saving.resolve(route.request());
+    });
+    await addFrom(page, at(-420, 0));
+    await page.keyboard.press('Enter');
+    const sent = await saving.promise;
+    const withdrawn = page.waitForResponse(response => response.request().method() === 'DELETE');
+    await page.keyboard.press('Escape');
+    expect((await withdrawn).status()).toBe(404);
+    // Sorti du navigateur avant d’être coupé, l’envoi arrive après ce retrait.
+    const late = await page.request.put(sent.url(), { headers: await headersOf(page), data: sent.postDataJSON() });
+    expect(late.status()).toBe(201);
+    await expect.poll(async () => { await page.clock.fastForward(10_000); return kept(page); }).toEqual([]);
+  });
+
+  /** Coupe et rend les envois de pose, et la liaison en direct avec eux si on le demande. `lost` : la demande arrive au serveur, sa réponse se perd. */
   async function network(page, snapshot = message => message) {
-    const state = { down: false, sockets: [], cut() { state.down = true; state.sockets.splice(0).forEach(socket => socket.close({ code: 1012 })); } };
+    const state = { down: false, lost: false, sockets: [], cut() { state.down = true; state.sockets.splice(0).forEach(socket => socket.close({ code: 1012 })); } };
     await page.routeWebSocket(url => url.pathname.endsWith('/live'), client => {
       if (state.down) { client.close({ code: 1012 }); return; }
       const server = client.connectToServer();
       server.onMessage(message => client.send(snapshot(String(message))));
       state.sockets.push(client);
     });
-    await page.route(url => url.pathname.endsWith('/scene-placements'), route => state.down ? route.abort() : route.continue());
+    await page.route(url => url.pathname.endsWith('/scene-placements'), async route => {
+      if (state.lost) await route.fetch();
+      return state.down || state.lost ? route.abort() : route.continue();
+    });
+    return state;
+  }
+  /**
+   * Annonce des contenus si lourds qu’ils ne restent pas ensemble en mémoire, et les rend l’un après l’autre : le premier lu se relit au
+   * moment de le poser. `answer` répond aux lectures.
+   */
+  async function crowded(page) {
+    const state = { reads: [], async answer(route) { await route.fulfill({ response: await route.fetch() }); } };
+    await page.route(url => url.pathname === '/api/content-library', async route => {
+      const response = await route.fetch();
+      const { items } = await response.json();
+      await route.fulfill({ response, json: { items: items.map(item => ({ ...item, bytes: 40 * 1024 * 1024 })) } });
+    });
+    let last = Promise.resolve();
+    await page.route(url => /^\/api\/content-library\/./u.test(url.pathname), route => {
+      state.reads.push(route.request().url().split('/').at(-1));
+      last = last.then(() => state.answer(route));
+      return last;
+    });
     return state;
   }
   const leaves = page => page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
@@ -947,17 +1050,90 @@ test.describe('quand le réseau tombe', () => {
     await page.keyboard.press('Control+z');
     await expect.poll(() => objectsOf(page, id)).toEqual([]);
 
-    // Un retrait abandonné laisse le contenu en place et quitte l’historique.
+    // Un retrait abandonné reste à refaire, qu’il soit arrivé au serveur ou non : rien ne se retire deux fois.
+    for (const [cut, left] of [['down', ['Premier']], ['lost', []]]) await test.step(`retrait ${cut}`, async () => {
+      await redoReady(page);
+      await page.keyboard.press('Control+Shift+z');
+      await expect.poll(() => textsOf(page, id)).toEqual(['Premier']);
+      await undoReady(page);
+      link[cut] = true;
+      await page.keyboard.press('Control+z');
+      await expect(waiting(page, 'Le serveur n’a pas confirmé le retrait.')).toBeVisible();
+      await button(page, 'Abandonner').click();
+      await expect(waiting(page, 'Retrait abandonné.')).toBeVisible();
+      expect(await textsOf(page, id)).toEqual(left);
+      link[cut] = false;
+      await undoReady(page);
+      await page.keyboard.press('Control+z');
+      await expect.poll(() => objectsOf(page, id)).toEqual([]);
+    });
     await redoReady(page);
     await page.keyboard.press('Control+Shift+z');
     await expect.poll(() => textsOf(page, id)).toEqual(['Premier']);
-    await undoReady(page);
-    link.down = true;
-    await page.keyboard.press('Control+z');
-    await expect(waiting(page, 'Le serveur n’a pas confirmé le retrait.')).toBeVisible();
-    await button(page, 'Abandonner').click();
+  });
+
+  test('la réponse du serveur précède parfois les objets : la pose les attend, et s’annule si l’on n’attend pas', async ({ page }) => {
+    await registerByApi(page, 'Anne Contenu');
+    const id = await createBoardByApi(page, 'Arrivée');
+    await keep(page, id, 'Persona', { objects: [note('Persona')] });
+    const live = await slowReceipts(page);
+    await open(page, id);
+    const answered = async gesture => {
+      const response = page.waitForResponse(reply => reply.url().endsWith('/scene-placements'));
+      await gesture();
+      expect((await response).ok()).toBe(true);
+    };
+    live.hold();
+    await openLibrary(page);
+    await answered(() => tile(page, 'Persona').click());
+    await expect(waiting(page, 'Pose du contenu…')).toBeVisible();
     await expect(button(page, 'Annuler (Ctrl+Z)')).toBeDisabled();
-    expect(await textsOf(page, id)).toEqual(['Premier']);
+    expect(await leaves(page)).toBe(false);
+    await button(page, 'Abandonner').click();
+    await expect(waiting(page, 'Ce contenu est déjà posé. Annulez pour le retirer.')).toBeVisible();
+    expect(await leaves(page)).toBe(true);
+    live.resume();
+    await undoReady(page);
+    live.hold();
+    await answered(() => page.keyboard.press('Control+z'));
+    await expect(waiting(page, 'Retrait du contenu…')).toBeVisible();
+    // Tant que le retrait n’est pas à l’écran, un second geste d’historique ne part pas.
+    await page.keyboard.press('Control+Shift+z');
+    live.resume();
+    await expect(waiting(page, 'Retrait du contenu…')).toHaveCount(0);
+    expect(await objectsOf(page, id)).toEqual([]);
+    await redoReady(page);
+    await page.keyboard.press('Control+Shift+z');
+    await expect.poll(() => textsOf(page, id)).toEqual(['Persona']);
+  });
+
+  test('un retrait attend les modifications encore en route, et le dit', async ({ page }) => {
+    await registerByApi(page, 'Anne Contenu');
+    const id = await createBoardByApi(page, 'Arrivée');
+    await keep(page, id, 'Persona', { objects: [note('Persona')] });
+    const live = await slowReceipts(page);
+    await page.clock.install();
+    const at = await open(page, id);
+    await openLibrary(page);
+    await tile(page, 'Persona').click();
+    await undoReady(page);
+    await page.keyboard.press('Escape');
+    live.hold();
+    const { x, y } = at(-60, -60);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 120, y, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await objectsOf(page, id))[0].x).toBeGreaterThan(0);
+    // Le déplacement s’annule tout de suite ; le retrait attend que le serveur ait confirmé les deux.
+    for (const pressed of [1, 2]) await test.step(`annuler ${pressed}`, () => page.keyboard.press('Control+z'));
+    await expect(waiting(page, 'Retrait du contenu…')).toBeVisible();
+    await page.clock.fastForward(8000);
+    await expect(waiting(page, 'Vos dernières modifications de ce contenu ne sont pas encore enregistrées.')).toBeVisible();
+    expect(await textsOf(page, id)).toEqual(['Persona']);
+    live.resume();
+    await button(page, 'Réessayer').click();
+    await expect.poll(() => objectsOf(page, id)).toEqual([]);
   });
 
   test('un serveur muet n’immobilise pas l’historique : la pose en route s’abandonne', async ({ page }) => {
@@ -978,7 +1154,12 @@ test.describe('quand le réseau tombe', () => {
     expect(await leaves(page)).toBe(false);
     await button(page, 'Abandonner').click();
     await expect(waiting(page, 'Pose abandonnée.')).toBeVisible();
+    await expect(waiting(page, 'Les gestes suivants')).toHaveCount(0);
     expect(await leaves(page)).toBe(true);
+    for (const name of ['Second', 'Premier']) await place(name);
+    await expect(waiting(page, 'Pose du contenu…')).toBeVisible();
+    await button(page, 'Abandonner').click();
+    await expect(waiting(page, 'Pose abandonnée. Si le contenu apparaît quand même, supprimez-le du tableau. Les gestes suivants sont abandonnés aussi.')).toBeVisible();
     silent = false;
     await undoReady(page);
     await page.keyboard.press('Control+z');
@@ -1018,26 +1199,14 @@ test.describe('quand le réseau tombe', () => {
     const id = await createBoardByApi(page, 'Arrivée');
     const names = new Map();
     for (const name of ['Premier', 'Second']) names.set(await keep(page, id, name, { objects: [note(name)] }), name);
-    // Annoncés très lourds, deux contenus ne restent pas ensemble en mémoire : le premier lu se relit à la pose.
-    await page.route(url => url.pathname === '/api/content-library', async route => {
-      const response = await route.fetch();
-      const { items } = await response.json();
-      await route.fulfill({ response, json: { items: items.map(item => ({ ...item, bytes: 40 * 1024 * 1024 })) } });
-    });
-    const reads = [];
-    const held = [];
-    let answer = 'suite';
-    await page.route(url => /^\/api\/content-library\/./u.test(url.pathname), async route => {
-      reads.push(route.request().url().split('/').at(-1));
-      if (answer === 'attente') held.push(route);
-      else if (answer === 'absent') await route.fulfill({ status: 404, json: { code: 'library_item_not_found', message: 'Ce contenu n’est plus dans votre bibliothèque.' } });
-      else await route.continue();
-    });
+    const library = await crowded(page);
+    const { answer, reads } = library;
     await open(page, id);
     await openLibrary(page);
     await expect(tiles(page).locator('img')).toHaveCount(2);
     const [older, newer] = reads.map(read => names.get(read));
-    answer = 'attente';
+    let held;
+    library.answer = route => { held = route; };
     await tile(page, older).click();
     await expect(waiting(page, 'Pose du contenu…')).toBeVisible();
     expect(await leaves(page)).toBe(false);
@@ -1045,16 +1214,16 @@ test.describe('quand le réseau tombe', () => {
     await expect(waiting(page, 'Pose abandonnée.')).toBeVisible();
     expect(await leaves(page)).toBe(true);
     // La lecture finit plus tard : elle sert au prochain clic, sans rien poser d’elle-même.
-    answer = 'suite';
-    const finished = page.waitForResponse(response => response.url().endsWith(held[0].request().url().split('/').at(-1)));
-    await held[0].continue();
+    library.answer = answer;
+    const finished = page.waitForResponse(response => response.url() === held.request().url());
+    await held.continue();
     await (await finished).finished();
     await openLibrary(page);
     await tile(page, older).click();
     await expect.poll(() => textsOf(page, id)).toEqual([older]);
     expect(reads).toHaveLength(3);
 
-    answer = 'absent';
+    library.answer = route => route.fulfill({ status: 404, json: { code: 'library_item_not_found', message: 'Ce contenu n’est plus dans votre bibliothèque.' } });
     await undoReady(page);
     await openLibrary(page);
     await tile(page, newer).click();
@@ -1085,6 +1254,77 @@ test.describe('quand le réseau tombe', () => {
     await button(voting, 'Revenir au tableau').click();
     await expect.poll(() => textsOf(page, id)).toEqual(['Commun', 'Persona']);
     await expect(waiting(page, 'La pose attend')).toHaveCount(0);
+  });
+
+  test('un vote rejoint pendant la lecture ou l’envoi d’un contenu ne perd pas la pose', async ({ page }) => {
+    await registerByApi(page, 'Anne Contenu');
+    const id = await boardWith(page, 'Atelier', [note('Commun', { x: -500 })]);
+    const names = new Map();
+    for (const name of ['Premier', 'Second']) names.set(await keep(page, id, name, { objects: [note(name)] }), name);
+    const library = await crowded(page);
+    const { answer, reads } = library;
+    const [reading, sending] = [Promise.withResolvers(), Promise.withResolvers()];
+    let sent = 0;
+    await page.route(url => url.pathname.endsWith('/scene-placements'), async route => {
+      sent += 1;
+      if (sent > 2) return route.continue();
+      await sending.promise;
+      return route.abort();
+    });
+    await open(page, id);
+    await openLibrary(page);
+    await expect(tiles(page).locator('img')).toHaveCount(2);
+    const older = names.get(reads[0]);
+    library.answer = async route => { await reading.promise; await answer(route); };
+    await tile(page, older).click();
+    await expect(waiting(page, 'Pose du contenu…')).toBeVisible();
+    const vote = await page.request.post(`${boardPath(id)}/voting`, { headers: await headersOf(page),
+      data: { action: 'start', id: randomUUID(), name: 'Que garder ?', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null } });
+    expect(vote.ok(), await vote.text()).toBe(true);
+    const voting = page.getByRole('region', { name: 'Vote en cours', exact: true });
+    await button(voting, 'Participer').click();
+    reading.resolve();
+    await expect(waiting(page, 'La pose attend que le tableau soit de nouveau modifiable.')).toBeVisible();
+    expect(sent).toBe(0);
+    await button(voting, 'Revenir au tableau').click();
+    await expect.poll(() => sent).toBe(1);
+    // De retour pendant l’envoi, la personne n’a pas à réessayer une demande restée sans réponse.
+    await button(voting, 'Participer').click();
+    await button(voting, 'Revenir au tableau').click();
+    sending.resolve();
+    await expect.poll(() => textsOf(page, id)).toEqual(['Commun', older]);
+    expect(sent).toBe(3);
+  });
+
+  test('une pose attend la fin du travail en groupes', async ({ page, browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+    try {
+      const member = await context.newPage();
+      const [, email] = await Promise.all([registerByApi(page, 'Anne Contenu'), registerByApi(member, 'Mia Membre')]);
+      const areas = ['Groupe A', 'Groupe B'].map((text, index) => ({ id: randomUUID(), type: 'frame', x: 700 * index, y: 0, w: 600, h: 400, text }));
+      const id = await boardWith(page, 'Atelier', areas);
+      await grantByApi(page, id, email, 'editor');
+      await keep(member, id, 'Persona', { objects: [note('Persona')] });
+      const link = await network(member);
+      await Promise.all([join(page, id), join(member, id)]);
+      link.down = true;
+      await openLibrary(member);
+      await tile(member, 'Persona').click();
+      await expect(waiting(member, unanswered)).toBeVisible();
+      await openFacilitation(page, 'Groupes d’atelier');
+      const groups = page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
+      for (const { text } of areas) await groups.getByRole('checkbox', { name: text, exact: true }).check();
+      await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
+      await groups.getByRole('combobox', { name: 'Groupe de Mia Membre', exact: true }).selectOption(areas[0].id);
+      await button(groups, 'Démarrer les groupes').click();
+      await expect(waiting(member, 'La pose attend que le tableau soit de nouveau modifiable.')).toBeVisible();
+      await expect(button(member, 'Réessayer')).toHaveCount(0);
+      link.down = false;
+      expect(await textsOf(page, id)).toEqual(['Groupe A', 'Groupe B']);
+      await button(groups, 'Terminer les groupes').click();
+      await expect.poll(() => textsOf(page, id)).toEqual(['Groupe A', 'Groupe B', 'Persona']);
+      await expect(waiting(member, 'La pose attend')).toHaveCount(0);
+    } finally { await context.close(); }
   });
 
   test('une pose coupée en route repart seule au retour de la liaison', async ({ page }) => {
@@ -1194,6 +1434,29 @@ test.describe('quand le réseau tombe', () => {
       await expect(waiting(member, 'Vous ne pouvez plus modifier ce tableau.')).toBeVisible();
       await expect(button(member, 'Abandonner')).toHaveCount(0);
       link.down = false;
+      expect(await textsOf(page, id)).toEqual(['Commun', 'Persona']);
+    } finally { await context.close(); }
+  });
+
+  test('des droits retirés puis rendus pendant une coupure : une pose peut-être écrite ne repart pas', async ({ page, browser, baseURL }) => {
+    const context = await browser.newContext({ baseURL, serviceWorkers: 'block' });
+    try {
+      const member = await context.newPage();
+      const [, email] = await Promise.all([registerByApi(page, 'Anne Contenu'), registerByApi(member, 'Mia Membre')]);
+      const id = await boardWith(page, 'Atelier', [note('Commun', { x: -500 })]);
+      await grantByApi(page, id, email, 'editor');
+      await keep(member, id, 'Persona', { objects: [note('Persona')] });
+      const link = await network(member);
+      await join(member, id);
+      link.lost = true;
+      await openLibrary(member);
+      await tile(member, 'Persona').click();
+      await expect(waiting(member, unanswered)).toBeVisible();
+      link.cut();
+      await expect(waiting(member, 'La pose attend le retour de la connexion.')).toBeVisible();
+      for (const role of ['viewer', 'editor']) await grantByApi(page, id, email, role);
+      Object.assign(link, { down: false, lost: false });
+      await expect(waiting(member, 'Vos droits sur ce tableau ont changé. Regardez si ce geste est déjà fait avant de le recommencer.')).toBeVisible({ timeout: 20_000 });
       expect(await textsOf(page, id)).toEqual(['Commun', 'Persona']);
     } finally { await context.close(); }
   });
