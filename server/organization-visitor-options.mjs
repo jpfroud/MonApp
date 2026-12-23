@@ -3,7 +3,7 @@ import { invalid, requireRecord, RequestError } from './validation.mjs';
 /** Sept jours : ce qu’un propriétaire de tableau pouvait donner avant ce réglage, et tant que personne ne l’a changé. */
 export const standardMaximumHours = 168;
 const longestMaximumHours = 87_600;
-const closed = Object.freeze({ revision: 0, ssoVersion: null, maxHours: standardMaximumHours });
+const closed = Object.freeze({ revision: 0, ssoVersion: null, changedBy: null, maxHours: standardMaximumHours });
 
 /** `maxHours` à 0 permet un lien sans date de fin. */
 export function organizationVisitorOptionsInput(value) {
@@ -20,7 +20,7 @@ export function organizationVisitorOptionsInput(value) {
  * Deux réglages d’un espace pour ses liens visiteurs : les permettre quand la connexion de l’organisation est obligatoire, et leur durée maximale.
  * Contrat facultatif absent, ou réglage jamais touché : fermés sous connexion obligatoire, sept jours au plus.
  */
-export function createOrganizationVisitorOptions(db, { transaction, installed, readSsoPolicy, ownerProblem, authorizeOwner, authorizeReader, retireLinks, recordEvent, now = Date.now }) {
+export function createOrganizationVisitorOptions(db, { transaction, installed, readSsoPolicy, ssoGuarded, ownerProblem, authorizeOwner, authorizeReader, retireLinks, recordEvent, now = Date.now }) {
   const statements = new Map();
   const run = sql => {
     if (!statements.has(sql)) statements.set(sql, db.prepare(sql));
@@ -28,14 +28,16 @@ export function createOrganizationVisitorOptions(db, { transaction, installed, r
   };
   function current(organizationId) {
     if (!installed()) return closed;
-    return run('SELECT revision, sso_version AS ssoVersion, max_hours AS maxHours FROM organization_visitor_options WHERE organization_id = ?').get(organizationId) ?? closed;
+    return run('SELECT revision, sso_version AS ssoVersion, max_hours AS maxHours, changed_by AS changedBy FROM organization_visitor_options WHERE organization_id = ?').get(organizationId) ?? closed;
   }
+  const ownedBy = (organizationId, accountId) => run("SELECT 1 FROM main.organization_members WHERE organization_id = ? AND user_id = ? AND role = 'owner'").get(organizationId, accountId) !== undefined;
   /**
    * La permission vaut pour la version de la connexion en vigueur au moment du geste : la régler de nouveau referme.
+   * Elle vaut aussi pour la personne propriétaire qui l’a donnée : après une cession, la suivante l’accorde à son tour.
    * Un espace fermé à ses membres, faute de propriétaire en règle, l’est aussi à ses visiteurs.
    */
   const permits = (organizationId, policy) => policy.enforced === 1 && Number.isSafeInteger(policy.version) && policy.version > 0
-    && current(organizationId).ssoVersion === policy.version && !ownerProblem(organizationId);
+    && current(organizationId).ssoVersion === policy.version && ownedBy(organizationId, current(organizationId).changedBy) && !ownerProblem(organizationId);
   function state(organizationId) {
     const { revision, maxHours } = current(organizationId);
     const policy = readSsoPolicy?.(organizationId);
@@ -67,15 +69,19 @@ export function createOrganizationVisitorOptions(db, { transaction, installed, r
         if (visitorsUnderSso && !previous.ssoEnforced) {
           throw new RequestError(409, 'visitor_options_sso_inactive', 'La connexion de l’organisation n’est pas obligatoire : il n’y a rien à autoriser.');
         }
+        // Sans le contrôle d’identité, posé au démarrage, rien ne prouverait celle de la personne propriétaire.
+        if (visitorsUnderSso && !ssoGuarded()) {
+          throw new RequestError(409, 'visitor_options_restart_required', 'La connexion obligatoire vient d’être réglée : ce serveur doit d’abord être relancé.');
+        }
         if (visitorsUnderSso === previous.visitorsUnderSso && maxHours === previous.maxHours) return previous;
         run(`INSERT INTO organization_visitor_options (organization_id, revision, sso_version, max_hours, changed_by, changed_at) VALUES (?, ?, ?, ?, ?, ?)
           ON CONFLICT (organization_id) DO UPDATE SET revision = excluded.revision, sso_version = excluded.sso_version, max_hours = excluded.max_hours,
             changed_by = excluded.changed_by, changed_at = excluded.changed_at`)
           .run(organizationId, previous.revision + 1, visitorsUnderSso ? readSsoPolicy(organizationId).version : null, maxHours, principal.accountId, now());
         retireLinks(organizationId);
-        recordEvent(organizationId, { type: visitorsUnderSso !== previous.visitorsUnderSso
-          ? visitorsUnderSso ? 'organization.visitor_sso.allowed' : 'organization.visitor_sso.closed'
-          : 'organization.visitor_links.changed', actorId: principal.accountId });
+        const record = type => recordEvent(organizationId, { type, actorId: principal.accountId });
+        if (visitorsUnderSso !== previous.visitorsUnderSso) record(`organization.visitor_sso.${visitorsUnderSso ? 'allowed' : 'closed'}`);
+        if (maxHours !== previous.maxHours) record(`organization.visitor_duration.${maxHours ? 'limited' : 'unlimited'}`);
         return state(organizationId);
       });
     },

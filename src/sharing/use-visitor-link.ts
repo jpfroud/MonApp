@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { errorText } from '../error-text';
 import type { ApiRequest } from '../model';
-import { endOf, endRequest, standardEnd, type LinkEnd } from './LinkEnd';
+import { allowedEnd, endOf, endRequest, standardEnd, type LinkEnd } from './LinkEnd';
 
 export type VisitorAccess = 'none' | 'read' | 'contribute';
 export type VisitorLinkCapacity = 50 | 120;
@@ -95,12 +95,16 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
         if (current.signal.aborted) return;
         setLink(result.link);
         // Un lien retiré laisse ses réglages : le suivant ne perd pas la phrase secrète sans qu’on l’ait décoché.
-        if (result.link) setSettings(settingsOf(result.link));
+        const maximum = result.maxHours ?? standardMaximum;
+        setSettings(current => {
+          const next = result.link ? settingsOf(result.link) : current;
+          return { ...next, end: allowedEnd(next.end, maximum) };
+        });
         // Le serveur recalcule l’adresse à chaque ouverture ; elle manque si le lien date d’avant, ou si la clé a changé.
         setAddress(result.link && result.token ? visitorAddress(result.token, linkAccess(result.link), boardId) : '');
         setCommentsAvailable(result.noteCommentsAvailable === true);
         setLargeWorkshopAvailable(result.largeWorkshopAvailable === true);
-        setMaxHours(result.maxHours ?? standardMaximum);
+        setMaxHours(maximum);
       }).catch(error => { if (!current.signal.aborted) setFailure(errorText(error, 'Le lien visiteur est momentanément indisponible.')); })
       .finally(() => { if (!current.signal.aborted) setLoading(false); });
     return () => {

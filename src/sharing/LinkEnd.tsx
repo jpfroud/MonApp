@@ -28,6 +28,9 @@ export function endRequest({ choice, day }: LinkEnd, maxHours: number) {
   return { expiresAt: new Date(Math.min(end, latest - 5 * 60_000)).toISOString() };
 }
 
+/** Ramène une fin devenue trop longue à la durée de départ. */
+export const allowedEnd = (end: LinkEnd, maxHours: number) => maxHours && (end.choice === 'never' || Number(end.choice) > maxHours) ? standardEnd : end;
+
 export function endOf(link: { createdAt: string; expiresAt: string; endless?: true }): LinkEnd {
   if (link.endless) return { choice: 'never', day: '' };
   const hours = String(Math.round((Date.parse(link.expiresAt) - Date.parse(link.createdAt)) / hour));
@@ -49,6 +52,6 @@ export function LinkEndField({ label, value, maxHours, current, disabled, onChan
     </select></label>
     {value.choice === 'date' && <label>Dernier jour<input type="date" required value={value.day} min={dayOf(Date.now())} max={dayOf(latest)} disabled={disabled}
       onChange={event => onChange({ choice: 'date', day: event.currentTarget.value })}/></label>}
-    {maxHours > 0 && <p id={hint} className="field-hint">L’organisation limite un lien à {maxHours % 24 ? `${maxHours} heures` : maxHours === 24 ? '1 jour' : `${maxHours / 24} jours`}.</p>}
+    {maxHours > 0 && <p id={hint} className="field-hint">L’organisation limite un lien à {maxHours % 24 ? `${maxHours} heures` : maxHours === 24 ? '1 jour' : `${maxHours / 24} jours`}{current ? ', à partir de sa création' : ''}.</p>}
   </>;
 }

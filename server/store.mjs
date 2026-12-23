@@ -5433,7 +5433,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireRole(organizationId, principal.accountId, principal);
   };
   const organizationVisitorOptions = createOrganizationVisitorOptions(db, {
-    transaction, installed: () => visitorOptionsInstalled, readSsoPolicy: readVisitorSsoPolicy, ownerProblem: readVisitorSsoPolicy && createOrganizationSsoOwnerCheck(db), recordEvent: organizationAudit.record,
+    transaction, installed: () => visitorOptionsInstalled, readSsoPolicy: readVisitorSsoPolicy, ssoGuarded: () => Boolean(ssoRegistry), ownerProblem: readVisitorSsoPolicy && createOrganizationSsoOwnerCheck(db), recordEvent: organizationAudit.record,
     authorizeOwner: (principal, organizationId) => memberOf(principal, organizationId, requireOrganizationOwnerWithSso),
     authorizeReader: (principal, organizationId) => memberOf(principal, organizationId, requireOrganizationAdministratorWithSso),
     retireLinks: organizationId => organizationVisitorPolicy.retireLinks(organizationId),

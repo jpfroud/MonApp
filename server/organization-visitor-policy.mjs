@@ -233,11 +233,12 @@ export function createOrganizationVisitorPolicy(db, {
     // The supported SSO operator can change policy on a stopped copy of the database.
     transaction(() => {
       const issued = db.prepare('SELECT DISTINCT organization_id AS id FROM board_visitor_link_organizations').all();
-      const permitted = issued.map(({ id }) => id).filter(id => ssoVersion(id) !== null);
+      const permitted = Object.fromEntries(issued.filter(({ id }) => ssoVersion(id) !== null).map(({ id }) => [id, options.current(id).revision]));
       db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
         SELECT guard.link_id FROM board_visitor_link_organizations guard
         LEFT JOIN main.organization_sso_policies sso ON sso.organization_id = guard.organization_id
-        WHERE guard.organization_id NOT IN (SELECT value FROM json_each(?))
+        LEFT JOIN json_each(?) permitted ON permitted.key = guard.organization_id
+        WHERE permitted.key IS NULL OR coalesce(json_extract(guard.stamp, '$.optionsRevision'), 0) IS NOT permitted.value
           OR json_extract(guard.stamp, '$.ssoVersion') IS NOT coalesce(sso.version, 0)
       )`).run(JSON.stringify(permitted));
     });

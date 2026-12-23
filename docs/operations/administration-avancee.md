@@ -59,7 +59,8 @@ Quand la connexion de l’organisation est obligatoire, tous ses liens visiteurs
 
 - Un administrateur lit ce réglage sans pouvoir le changer. Chaque changement est inscrit au journal, retire les liens déjà donnés et ferme les visites en cours.
 - L’accord vaut pour la connexion obligatoire telle qu’elle est ce jour-là. La régler de nouveau, ou la rendre obligatoire après coup, referme tout : le propriétaire accorde de nouveau.
-- Durée maximale d’un lien : sept jours tant que personne ne l’a changée ; de 1 jour à 1 an, ou sans limite. « Sans limite » permet un lien sans date de fin. Une visite, elle, se referme après sept jours au plus : le visiteur rouvre le lien.
+- L’accord suit la personne qui l’a donné. Après une cession de l’espace, il tombe et la nouvelle personne propriétaire l’accorde à son tour. Si le propriétaire est suspendu puis réactivé, les liens encore valables rouvrent : fermer le réglage pour les retirer.
+- Durée maximale d’un lien, comptée depuis sa création même s’il est prolongé : sept jours tant que personne ne l’a changée ; de 1 jour à 1 an, ou sans limite. « Sans limite » permet un lien sans date de fin. Une visite, elle, se referme après sept jours au plus : le visiteur rouvre le lien.
 - Un tableau personnel n’a pas de maximum : son propriétaire peut donner un lien sans date de fin.
 - Un tableau archivé, une classification restrictive ou retirée de la liste, un propriétaire d’organisation suspendu : le lien se ferme toujours.
 
@@ -96,7 +97,7 @@ Quand une image antérieure sert la base :
 
 - un administrateur redevient simple membre ;
 - après une cession, le nouveau propriétaire le reste : le rôle est dans la table d’origine ;
-- aucun lien visiteur n’est plus ouvert qu’avant : sous connexion obligatoire, tous se ferment ; ailleurs, ceux donnés après un réglage de l’organisation se ferment, et il faut les redonner ;
+- aucun lien visiteur n’est plus ouvert qu’avant : sous connexion obligatoire, tous se ferment ; ailleurs, ceux donnés après un réglage de l’organisation se ferment, et il faut les redonner. Cette image ne connaît pas la durée maximale choisie : un lien **créé sous elle** peut durer sept jours. Fermer d’abord les liens visiteurs de l’organisation si son maximum est plus court. De retour sur une image à jour, ces liens sont retirés ;
 - un lien sans date de fin d’un tableau personnel continue d’ouvrir, et se retire depuis **Partager** ;
 - une personne désactivée reste dehors, même avec un lien d’invitation valable : la base refuse son entrée, et ses propres tableaux lui restent fermés ;
 - un lien d’invité ne marche plus, il ne fait donc entrer aucun membre ;

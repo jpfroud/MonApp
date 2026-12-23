@@ -42,4 +42,30 @@
 
 **Preuves prévues.** Un refus par essai : réglage fermé, contrat absent, lien d’un autre tableau, SSO rendu obligatoire pendant une visite, administrateur non propriétaire, durée au-dessus du maximum. Retour réel vers `e45dd7c` sur une base qui porte le réglage. Parcours HTTPS avec le faux fournisseur, sous les trois moteurs.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** Points 1 à 6 écrits.
+
+- **Fenêtre « Partager »** : inviter, qui a accès, deux droits par le lien, « Copier le lien ». Le reste est sous « Réglages avancés ». Un lien fermé dit pourquoi, qui peut l’ouvrir et où.
+- **Copier sans question** : le propriétaire du tableau retrouve l’adresse à chaque ouverture. Elle se recalcule avec une clé gardée à côté de la base, hors des sauvegardes. La question reste dans un seul cas : une adresse donnée avant cette version, ou une clé perdue.
+- **Visiteurs sous connexion obligatoire** : réglage dans **Administration › Partage et visiteurs**, fermé au départ, avec confirmation et journal. Il demande un contrat de base facultatif, installé par la commande du lot 18 et jamais au démarrage.
+- **Durées** : de 1 heure à 1 an, une date, ou sans date de fin. L’organisation fixe un maximum, sept jours au départ.
+- **Entrée** : aucun compte, aucune page d’identité, nom facultatif. « Se connecter » pour une personne de l’organisation.
+
+Exploitation : [les trois gestes et leurs conséquences](../../../docs/operations/administration-avancee.md#ouvrir-les-visiteurs-sous-connexion-obligatoire). Menaces : TM-060 et TM-072.
+
+**Preuves.** `tests/product/organization-visitor-options.test.mjs` porte un refus par essai, la durée maximale, l’installation en une commande et le retour vers `e45dd7c` et `21e63d8` : le lien s’y ferme en mode classique, et ces images refusent de démarrer en mode roulant. `tests/browser/organization-visitor-sso.spec.mjs` joue le parcours HTTPS avec le faux fournisseur : propriétaire, membre, invité, visiteur en écriture sur téléphone, visiteur en lecture, sous les trois moteurs.
+
+## Décisions prises en autonomie
+
+- **Le propriétaire de l’organisation seul ouvre les visiteurs ; un administrateur lit.** La fiche disait « un administrateur » : le choix le plus fermé est retenu, comme pour les liens visiteurs jusqu’ici.
+- **L’accord vaut pour la connexion réglée ce jour-là.** La régler de nouveau referme les liens.
+- **Tout changement du réglage retire les liens déjà donnés**, même s’il élargit la durée : une seule règle, facile à annoncer.
+- **Table séparée** : le contrat du lot 18 est déjà publié dans une image, il ne peut plus changer. Une image qui ne connaît que lui refuse ensuite le mode roulant.
+- **Une visite dure sept jours au plus**, même par un lien sans fin : une place abandonnée se libère, et le visiteur rouvre le lien.
+- **Un lien visiteur ne fait plus rejoindre le tableau sans geste.** Une personne connectée mais sans accès choisit « Entrer en visiteur » ou « Entrer avec mon compte ».
+- **Des vues avec « Retour »** plutôt que des onglets ou des volets dans la fenêtre.
+- **Pas de clavier ouvert d’office** au doigt, pour voir la fenêtre entière.
+
+## Réservé au propriétaire
+
+- Accepter les risques de TM-072 : un lien se transmet, et un lien sans fin oublié reste ouvert.
+- Installer l’option, activer `MONAPP_VISITOR_LINKS` et `MONAPP_VISITOR_CONTRIBUTION`, puis ouvrir le réglage. Rien n’est activé.

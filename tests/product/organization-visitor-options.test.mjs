@@ -37,7 +37,7 @@ async function previousStore(commit) {
 }
 
 /** Une organisation en connexion obligatoire : propriétaire, administrateur, membre qui possède un tableau classé « Ouvert ». */
-async function installation(t, { contract = true } = {}) {
+async function installation(t, { contract = true, guarded = true } = {}) {
   const database = await temporaryDatabase();
   let clock = time;
   t.mock.method(Date, 'now', () => clock);
@@ -63,14 +63,14 @@ async function installation(t, { contract = true } = {}) {
       VALUES (?, ?, ?, ?, ?, ?, 3600) ON CONFLICT (organization_id) DO UPDATE SET enforced = excluded.enforced, version = excluded.version`)
       .run(organizationId, Number(enforced), version, issuer, profile.fingerprint, time / 1000);
   }
-  enforce(true, 1);
-  enforce(true, 1, witness.id);
+  enforce(guarded, 1);
+  enforce(guarded, 1, witness.id);
   let store, digit = 0;
   const f = { path: database.path, db, owner, admin, member, organization, enforce, track,
     get store() { return store; },
     advance(delay) { clock += delay; },
     open: (create = createStore, options = {}) => track(create(database.path, undefined, undefined, undefined, { visitorLinksEnabled: true, visitorContributionEnabled: true,
-      organizationSsoProfile: profile, organizationSsoRuntime: true, organizationSsoNow: () => clock, ...options })),
+      organizationSsoProfile: profile, organizationSsoRuntime: guarded, organizationSsoNow: () => clock, ...options })),
     close(resource) { opened.delete(resource); resource.close(); },
     restart() {
       if (store) f.close(store);
@@ -210,7 +210,13 @@ test('the organization limits how long a link lasts; a personal board has no suc
   const { link } = f.issue(board, end({ durationHours: 168 }));
   assert.throws(() => f.store.visitorLinks.change(board.id, f.member.id, link.id, { end: endless }, f.verified(f.member)), tooLong);
 
+  // Prolonger garde l’adresse : le maximum se compte depuis la création.
+  f.advance(6 * day);
+  assert.equal(f.store.visitorLinks.change(board.id, f.member.id, link.id, { end: end({ durationHours: 168 }) }, f.verified(f.member)).expiresAt, new Date(time + 7 * day).toISOString());
+  f.advance(-6 * day);
+
   f.configure({ maxHours: 0 });
+  assert.equal(f.db.prepare("SELECT count(*) AS total FROM organization_audit WHERE type = 'organization.visitor_duration.unlimited'").get().total, 1);
   assert.throws(() => f.store.visitorLinks.redeem('A'.repeat(43)), closedLink);
   const forever = f.issue(board, endless);
   assert.equal(forever.link.endless, true);
@@ -231,6 +237,27 @@ test('the organization limits how long a link lasts; a personal board has no suc
   for (const body of [{}, { durationHours: 0 }, { durationHours: 1.5 }, { durationHours: 87_601 }, { expiresAt: '2027-01-01' }, { durationHours: 1, expiresAt: null }]) {
     assert.throws(() => end(body), { status: 400 });
   }
+});
+
+test('the permission ends with the ownership of the person who gave it', async t => {
+  const f = await installation(t);
+  f.configure({});
+  f.policy('read');
+  const guest = visit(f.store, f.issue(f.boards[0]));
+  assert.ok(guest.read());
+  f.db.exec('BEGIN');
+  f.db.prepare('DELETE FROM organization_admins WHERE organization_id = ?').run(f.organization.id);
+  f.db.prepare("UPDATE organization_members SET role = 'member' WHERE organization_id = ? AND user_id = ?").run(f.organization.id, f.owner.id);
+  f.db.prepare("UPDATE organization_members SET role = 'owner' WHERE organization_id = ? AND user_id = ?").run(f.organization.id, f.admin.id);
+  f.db.exec('COMMIT');
+  assert.throws(() => guest.read(), ended);
+  assert.equal(f.store.organizationVisitorOptions.read(f.organization.id, f.verified(f.admin)).visitorsUnderSso, false);
+});
+
+test('mandatory sign-in set while a server without identity checks runs cannot be opened to visitors before a restart', async t => {
+  const f = await installation(t, { guarded: false });
+  f.enforce(true, 2);
+  assert.throws(() => f.configure({}), { code: 'visitor_options_restart_required' });
 });
 
 test('without the contract nothing opens, and the setting says it has to be installed first', async t => {
@@ -297,7 +324,12 @@ for (const commit of ['21e63d8', 'e45dd7c']) {
     f.enforce(false, 2);
     const relaxed = f.open(previous);
     assert.throws(() => relaxed.visitorLinks.redeem(issued.token), { status: 404 });
+    // Un lien créé par cette image ignore le réglage : l’image à jour le retire au démarrage.
+    const issuedBefore = relaxed.visitorLinks.create(board.id, f.member.id, 168 * oneHour, null, 'read');
     f.close(relaxed);
+    const back = f.restart();
+    assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_visitor_links WHERE id = ?').get(issuedBefore.link.id).total, 0);
+    assert.throws(() => back.visitorLinks.redeem(issuedBefore.token), closedLink);
     assert.equal(inspectVisitorOptionsObjects(f.db), visitorOptionsContract);
   });
 }

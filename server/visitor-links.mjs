@@ -556,13 +556,14 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     return guard;
   }
 
-  function expiryOf(boardId, end, time) {
+  /** Prolongé, un lien garde son adresse : le maximum se compte alors depuis sa création, `since`. */
+  function expiryOf(boardId, end, time, since = time) {
     const { until, endless } = end;
     const maxHours = organizationPolicy.maximumHours(boardId);
     const expiresAt = endless ? endlessDate : until ?? time + end;
     if (expiresAt <= time || !endless && expiresAt > time + longestHours * oneHour) throw invalid('Choisissez une date de fin à venir, dans les dix ans.');
     if (maxHours && expiresAt > time + maxHours * oneHour) throw tooLong(maxHours);
-    return expiresAt;
+    return maxHours ? Math.min(expiresAt, since + maxHours * oneHour) : expiresAt;
   }
 
   function requireVacantLink(boardId, actorId, time, role, principal) {
@@ -843,11 +844,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
       }, 'DEFERRED');
     },
     /** L’adresse du lien en service, pour son propriétaire seul. Rien si elle ne se recalcule plus, ou si le lien ne sert plus. */
-    recall(boardId, actorId, principal) {
+    recall(boardId, actorId, linkId, principal) {
       return transaction(() => {
         const guard = authorizeOwner(boardId, actorId, 'read', principal);
         const row = boardLink.get(boardId, now());
-        if (!row || row.contribution && !eligible(boardId, actorId, 'contribute')) return null;
+        if (row?.id !== linkId || row.contribution && !eligible(boardId, actorId, 'contribute')) return null;
         const token = linkKey.recall(row.id);
         return token && matchesLink(row, token, row.protected, guard) ? token : null;
       }, 'DEFERRED');
@@ -885,7 +886,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     change(boardId, actorId, linkId, { end, secret }, principal) {
       return transaction(() => {
         const row = ownedLink(boardId, actorId, linkId, principal);
-        const expiresAt = end === undefined ? row.expires_at : expiryOf(boardId, end, now());
+        const expiresAt = end === undefined ? row.expires_at : expiryOf(boardId, end, now(), row.created_at);
         if (end !== undefined) setExpiry.run(expiresAt, linkId);
         // L’empreinte de l’adresse dit si le lien est né protégé, et l’adresse n’est pas connue ici.
         if (secret === null) throw new RequestError(409, 'visitor_link_replacement_required', 'Pour retirer la phrase secrète, créez un nouveau lien.');
