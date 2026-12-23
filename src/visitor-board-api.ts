@@ -68,6 +68,8 @@ export interface VisitorSnapshot {
   outlineCovers?: OutlineCover[];
   objects: BoardObject[];
   textFormats?: { objectId: string; format: BoardLabelTextFormat }[];
+  /** Passages surlignés par les membres, que l’invité voit sans pouvoir les changer. */
+  textHighlights?: { objectId: string; marks: { start: number; end: number; highlight: string }[] }[];
   /** Étiquettes en couleur des post-it visibles. */
   tagColors?: BoardTag[];
   role?: 'contribute';

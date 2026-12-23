@@ -258,6 +258,7 @@ function editableRun(run: EditableBoardPresentationParagraph['runs'][number], fo
     + `${run.underline ? ' u="sng"' : ''}${run.strikethrough ? ' strike="sngStrike"' : ''}`;
   const family = run.family && editableTypefaces[run.family];
   const typeface = family ? `<a:latin typeface="${family}"/>` : '';
+  const highlight = run.highlight && /^#[\da-f]{6}$/iu.test(run.highlight) ? `<a:highlight><a:srgbClr val="${run.highlight.slice(1).toUpperCase()}"/></a:highlight>` : '';
   let hyperlink = '';
   if (run.link !== undefined) {
     const target = normalizeObjectLink(run.link);
@@ -269,7 +270,7 @@ function editableRun(run: EditableBoardPresentationParagraph['runs'][number], fo
     }
     hyperlink = `<a:hlinkClick r:id="${id}"/>`;
   }
-  return `<a:r><a:rPr sz="${fontSize}"${marks}>${solidFill(run.color, false)}${typeface}${hyperlink}</a:rPr>`
+  return `<a:r><a:rPr sz="${fontSize}"${marks}>${solidFill(run.color, false)}${highlight}${typeface}${hyperlink}</a:rPr>`
     + `<a:t>${escapeXml(run.text)}</a:t></a:r>`;
 }
 

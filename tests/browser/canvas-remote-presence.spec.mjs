@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi, selectFromSearch, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, leaveFullscreen, registerByApi, selectFromSearch, showBoardOptionsGroup } from './support.mjs';
 
 test.use({ viewport: { width: 1100, height: 800 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
@@ -316,8 +316,7 @@ test('un diagramme ou une présentation retire le curseur des autres écrans, et
     // En plein écran, le navigateur garde Échap pour lui.
     const present = async () => {
       await page.locator('#present-board').press('Enter');
-      await page.getByRole('button', { name: 'Quitter le plein écran', exact: true }).press('Enter');
-      await expect(page.getByRole('button', { name: 'Plein écran', exact: true })).toBeVisible();
+      await leaveFullscreen(page, 'keyboard');
     };
     const activities = [
       { open: () => diagram.press('Enter'), shown: back },

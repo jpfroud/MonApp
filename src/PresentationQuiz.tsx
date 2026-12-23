@@ -33,6 +33,11 @@ export interface PresentationQuizProps {
   canPublishAudienceRanking?: boolean;
   audienceOrganization?: boolean;
   frames: BoardObject[];
+  /** Le menu de la barre demande le panneau. */
+  asked?: boolean;
+  onAsked?: () => void;
+  /** Le menu de la barre rouvre le panneau : son propre bouton ne sert qu’à le fermer, et le clavier revient au menu. */
+  onClose?: () => void;
 }
 
 class QuizRequestError extends Error {
@@ -270,7 +275,7 @@ function Configure({ frames, busy, save, cancel }: { frames: BoardObject[]; busy
   </form>;
 }
 
-export default function PresentationQuiz({ boardId, accountId, presentationId, frameId, step, frames, moderator,
+export default function PresentationQuiz({ boardId, accountId, presentationId, frameId, step, frames, moderator, asked, onAsked, onClose,
   audienceRankingEnabled, canPublishAudienceRanking, audienceOrganization = false }: PresentationQuizProps) {
   const query = new URLSearchParams({ presentation: presentationId, frame: frameId, step: String(step) });
   const api = `/api/boards/${encodeURIComponent(boardId)}`;
@@ -339,6 +344,14 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
   }, [path, accountId]);
 
   useEffect(() => {
+    if (!asked) return;
+    if (show) panel.current?.focus({ preventScroll: true });
+    else wantsFocus.current = true;
+    setExpanded(true);
+    onAsked?.();
+  }, [asked, onAsked, show]);
+
+  useEffect(() => {
     if (show && wantsFocus.current) {
       wantsFocus.current = false;
       panel.current?.focus({ preventScroll: true });
@@ -358,7 +371,8 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
     setConfiguring(false);
     setOpening(false);
     setAbandoning(false);
-    trigger.current?.focus({ preventScroll: true });
+    if (onClose) onClose();
+    else trigger.current?.focus({ preventScroll: true });
   }
 
   function finishOpening() {
@@ -490,7 +504,7 @@ export default function PresentationQuiz({ boardId, accountId, presentationId, f
           onClick={async () => { if (await mutate({ action: 'abandon', id: run.id })) setAbandoning(false); }}>Confirmer l’abandon</button>
       </div> : <button className="workshop-text-button" type="button" disabled={busy} onClick={() => setAbandoning(true)}>Abandonner ce classement</button>)}
     </section>}
-    <button ref={trigger} type="button" className="presentation-quiz-toggle" aria-expanded={show} aria-controls={show ? panelId : undefined}
-      onClick={() => { if (show) close(); else { wantsFocus.current = true; setExpanded(true); } }}>Quiz de la présentation</button>
+    {(show || !onClose) && <button ref={trigger} type="button" className="presentation-quiz-toggle" aria-expanded={show} aria-controls={show ? panelId : undefined}
+      onClick={() => { if (show) close(); else { wantsFocus.current = true; setExpanded(true); } }}>Quiz de la présentation</button>}
   </div>;
 }

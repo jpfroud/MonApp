@@ -127,7 +127,7 @@ export function objectConversionInput(value) {
       : isConversionShapeType(object.type) && (target === 'sticky' || target === 'text'
         || target === object.type && look !== undefined && (look !== null || previousId !== undefined));
   if (!permitted) throw invalid('Ce changement de type est invalide.');
-  const format = normalizeEditableLabelFormat(currentFormat, object.text ?? null, { lists: true, links: true });
+  const format = normalizeEditableLabelFormat(currentFormat, object.text ?? null, { lists: true, links: true, highlights: true });
   return { requestId: identifier(requestId), draftScope: identifier(draftScope), observedRevision, currentObject: object, currentFormat: format, target,
     ...(previousId !== undefined && { previousId: identifier(previousId) }), ...(releases !== undefined && { releases }),
     ...(look !== undefined && { look: conversionLook(look, target) }) };

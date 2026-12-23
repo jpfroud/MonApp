@@ -365,8 +365,35 @@ export function presentationOutlinePanel(page) {
 /** Présente, puis quitte le plein écran ouvert d’office : le navigateur y garde Échap pour lui. */
 export async function presentInWindow(page, from = page) {
   await from.getByRole('button', { name: 'Présenter', exact: true }).click();
-  await page.getByRole('button', { name: 'Quitter le plein écran', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Plein écran', exact: true })).toBeVisible();
+  await leaveFullscreen(page);
+}
+
+const barMenu = page => page.getByRole('button', { name: 'Autres commandes de présentation', exact: true });
+
+/** Commande rangée derrière « … », dans la barre de présentation. Seule de son espèce, elle garde son bouton. */
+export async function chooseBarCommand(page, name, input = 'click') {
+  const direct = page.getByRole('region', { name: 'Commandes de présentation', exact: true }).getByRole('button', { name, exact: true });
+  await expect(barMenu(page).or(direct).first()).toBeVisible();
+  const act = target => input === 'keyboard' ? target.press('Enter') : target.click();
+  if (await direct.count()) return act(direct);
+  await act(barMenu(page));
+  await act(page.getByRole('menu', { name: 'Autres commandes de présentation', exact: true }).getByRole(/^(Notes|Commentaires|Pointeur)/.test(name) ? 'menuitemcheckbox' : 'menuitem', { name, exact: true }));
+}
+
+/** Ouvre le menu de la barre, vérifie ses commandes, puis le referme. */
+export async function inBarMenu(page, check) {
+  await barMenu(page).click();
+  const menu = page.getByRole('menu', { name: 'Autres commandes de présentation', exact: true });
+  await expect(menu).toBeVisible();
+  await check(name => menu.getByRole(/^(Notes|Commentaires|Pointeur)/.test(name) ? 'menuitemcheckbox' : 'menuitem', { name, exact: true }));
+  // En plein écran, Échap appartient au navigateur : le bouton referme aussi.
+  await barMenu(page).click();
+  await expect(menu).toHaveCount(0);
+}
+
+export async function leaveFullscreen(page, input) {
+  await chooseBarCommand(page, 'Quitter le plein écran', input);
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
 }
 
 export async function openOutlineActions(plan, label, input = 'click') {

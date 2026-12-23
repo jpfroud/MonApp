@@ -60,13 +60,13 @@ export function useGeneralAccess({ boardId, accountId, request, supported }: { b
     }
   }
 
-  /** Relit sans rien effacer : un autre onglet a pu changer le réglage depuis l’ouverture. */
-  function refresh() {
+  /** Relit sans rien effacer : un autre onglet a pu changer le réglage depuis l’ouverture. Rend ce qui vient d’être lu, rien si la lecture a échoué. */
+  async function refresh(): Promise<GeneralAccess | undefined> {
     const controller = lifetime.current;
     if (!controller || writing.current) return;
-    void request<GeneralAccess>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': accountId })
-      .then(next => { if (!controller.signal.aborted && !writing.current) { setState(next); setFailed(false); } },
-        () => { if (!controller.signal.aborted && !writing.current) { setState(undefined); setFailed(true); } });
+    return request<GeneralAccess>(path, 'GET', undefined, AbortSignal.any([controller.signal, AbortSignal.timeout(8_000)]), { 'X-MonApp-Account': accountId })
+      .then(next => { if (!controller.signal.aborted && !writing.current) { setState(next); setFailed(false); } return next; },
+        () => { if (!controller.signal.aborted && !writing.current) { setState(undefined); setFailed(true); } return undefined; });
   }
 
   return { supported, state, refresh, failed, busy, error, notice, choose, reload: () => { setError(''); setAttempt(value => value + 1); },

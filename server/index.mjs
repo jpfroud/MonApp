@@ -263,6 +263,12 @@ function nativeArchiveShapeLabels(request, richArchive) {
   return true;
 }
 
+/** Une page d’avant refuserait un format surligné : seule celle qui l’annonce le reçoit. */
+const readsHighlights = request => {
+  const support = request.headersDistinct['x-monapp-text-highlights'];
+  return support?.length === 1 && support[0] === '1';
+};
+
 function nativeArchiveCellFormats(request, richArchive) {
   const support = request.headersDistinct['x-monapp-native-archive-cell-formats'];
   if (!support) return false;
@@ -514,6 +520,9 @@ export function createMonAppServer({
   const reserveLiveEmbedTransfer = liveBoardEmbedsOrigin ? createAttachmentTransfers() : null;
   const limitBoardReadGrants = createVisitorRateLimits();
   const limitPeople = createVisitorRateLimits({ reads: 120 });
+  const limitPeoplePage = createVisitorRateLimits({ reads: 120 });
+  // Une liste de 50 adresses passe d’un trait ; deux dans la même minute attendent.
+  const limitInvitations = createVisitorRateLimits({ reads: 60 });
   const limitStickyReactions = createVisitorRateLimits();
   const limitObjectActivity = createObjectActivityRateLimit();
   const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits() : undefined;
@@ -1146,10 +1155,12 @@ export function createMonAppServer({
     if (path === '/api/organizations') {
       if (method === 'GET') {
         const organizations = store.organizations.list(user.id, libraryPrincipal(request, user, hash));
-        if (!store.administrationInstalled()) return json(response, 200, { organizations });
+        // `boardsInSpace` : un tableau peut naître dans un espace sans salon. Un serveur plus ancien le rangerait dans les tableaux personnels.
+        const boardsInSpace = true;
+        if (!store.administrationInstalled()) return json(response, 200, { organizations, boardsInSpace });
         // Liste à part : une page plus ancienne ne prend pas un espace fermé pour un espace ouvert.
         const suspended = store.organizationSuspensions.mine(libraryPrincipal(request, user, hash));
-        return json(response, 200, { organizations: organizations.map(item => ({ ...item, administrators: true })), ...(suspended.length && { suspended }) });
+        return json(response, 200, { organizations: organizations.map(item => ({ ...item, administrators: true })), boardsInSpace, ...(suspended.length && { suspended }) });
       }
       if (method === 'POST') {
         const { name } = await readJson(request, false, 1024);
@@ -1737,16 +1748,18 @@ export function createMonAppServer({
     if (path === '/api/boards') {
       if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true, boardDeparture: true });
       if (method === 'POST') {
-        const { name, spaceId } = await readJson(request);
+        const principal = libraryPrincipal(request, user, hash);
+        const { name, spaceId, organizationId } = await readJson(request);
         auth.requireSession(request);
         const board = store.createBoard(user.id, nameText(name, 'Le nom du tableau', 120),
-          spaceId == null ? undefined : identifier(spaceId), organizationMemberPrincipal(request, user, hash));
+          spaceId == null ? undefined : identifier(spaceId), principal,
+          organizationId == null ? undefined : identifier(organizationId));
         return json(response, 201, { board });
       }
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|general-access|ownership|facilitators|membership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|attachment-previews|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements|space-colors)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|general-access|ownership|facilitators|membership|people|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|attachment-previews|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements|space-colors)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -1863,7 +1876,8 @@ export function createMonAppServer({
           throw new RequestError(403, 'native_archive_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: version >= 2 });
-        return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats }));
+        return json(response, 200, store.nativeArchiveScene(boardId, user.id, principal, version, { links: Boolean(links), shapeLabels, cellFormats,
+          highlights: readsHighlights(request) }));
       }
       case 'object-lock': {
         const placementV3 = itemId && url.search === '?v3=1';
@@ -1995,7 +2009,10 @@ export function createMonAppServer({
           }
           const principal = { kind: 'member', accountId: user.id, sessionHash: hash, accountPins: [user.id] };
           requirePrincipalSession(request, principal);
-          const projection = store.syncedCopies.read(boardId, user.id, undefined, true, '9', principal, true);
+          // La page prouve ce qu’elle affiche par l’empreinte de sa lecture ; une page d’avant l’a reçue sans surlignage.
+          const seen = highlights => store.syncedCopies.read(boardId, user.id, undefined, true, '9', principal, true, highlights);
+          const current = seen(true);
+          const projection = current.etag === input.witness ? current : seen(false);
           const href = resolveSyncedCellLink(projection, identifier(segment(itemId)), input);
           response.writeHead(303, { Location: href, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
           return response.end();
@@ -2047,9 +2064,9 @@ export function createMonAppServer({
           if (frames && (!formats || frames.length !== 1 || !['1', '2', '3', '4', '5', '6', '7', '8', '9'].includes(frames[0]))) throw invalid('Format d’aperçu de zone invalide.');
           if (richText && (!formats || richText.length !== 1 || richText[0] !== '1')) throw invalid('Format de texte de copie liée invalide.');
           const { etag, copies, materials, ssoLease, textFormatsOmitted } = store.syncedCopies.read(boardId, user.id,
-            validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText));
+            validators?.length === 1 ? validators[0] : undefined, Boolean(formats), frames?.[0], principal, Boolean(richText), readsHighlights(request));
           setSyncedCopyLease(response, ssoLease);
-          response.setHeader('Vary', formats ? 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats' : 'X-MonApp-Projection');
+          response.setHeader('Vary', formats ? 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats, X-MonApp-Text-Highlights' : 'X-MonApp-Projection');
           if (richText) response.setHeader('X-MonApp-Synced-Text-Formats', '1');
           if (etag) response.setHeader('ETag', etag);
           if (copies) return json(response, 200, { copies, ...(materials && { materials }), ...(textFormatsOmitted && { textFormatsOmitted }) });
@@ -2103,7 +2120,7 @@ export function createMonAppServer({
           const includeMembers = !metadataOnly || url.searchParams.get('members') !== '0';
           const snapshot = store.snapshot(boardId, user.id, { metadataOnly, includeMembers },
             organizationMemberPrincipal(request, user, hash));
-          return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberInvitations: true, memberRoleChanges: true, generalAccess: true,
+          return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberInvitations: true, peoplePage: true, memberRoleChanges: true, generalAccess: true,
             ...(store.generalAccess.raises(boardId, user.id, snapshot.board.role) && { generalAccessRaise: true }),
             // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.
             ...(!metadataOnly && { outlineCovers: store.presentationOutline.covers(boardId) }),
@@ -2134,6 +2151,7 @@ export function createMonAppServer({
         const principal = organizationMemberPrincipal(request, user, hash);
         if (method === 'POST' && !itemId) {
           if (secureCookies) throw new RequestError(403, 'invite_required', 'Créez un lien d’invitation pour ajouter une personne.');
+          limitInvitations('read', user.id);
           const { email, role } = await readJson(request);
           requirePrincipalSession(request, principal);
           if (!roles.has(role)) throw invalid('Rôle de partage invalide.');
@@ -2153,6 +2171,8 @@ export function createMonAppServer({
         if (method === 'DELETE' && !itemId) {
           const restrict = url.searchParams.get('restrict');
           if (restrict !== null && restrict !== '1') throw invalid('Retrait invalide.');
+          // Une page qui dit pour quel compte elle agit ne retire rien sous un autre ; les appels anciens, sans cet en-tête, restent admis.
+          if (principal.accountPins !== undefined) requireBoardAccount(principal, user.id);
           const { members, notificationRecipients } = store.revoke(boardId, user.id, emailAddress(url.searchParams.get('email')), principal, { restrict: restrict === '1' });
           live.refreshMembers(boardId);
           live.publishNotifications(notificationRecipients, boardId);
@@ -2160,6 +2180,7 @@ export function createMonAppServer({
         }
         if (itemId === 'members' && method === 'POST' && !url.search) {
           requireBoardAccount(principal, user.id);
+          limitInvitations('read', user.id);
           const { userId: memberId, role, ...rest } = await readJson(request, false, 1_024);
           requirePrincipalSession(request, principal);
           if (Object.keys(rest).length || !roles.has(role)) throw invalid('Rôle de partage invalide.');
@@ -2223,6 +2244,7 @@ export function createMonAppServer({
       case 'invite':
         if (method === 'POST' && !itemId) {
           const principal = organizationMemberPrincipal(request, user, hash);
+          limitInvitations('read', user.id);
           const { role, durationHours } = await readJson(request);
           requirePrincipalSession(request, principal);
           if (!roles.has(role)) throw invalid('Rôle d’invitation invalide.');
@@ -2589,7 +2611,7 @@ export function createMonAppServer({
           if (textFormats) requirePrincipalSession(request, principal);
           heavyReadRate(user.id);
           return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal,
-            { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks) }));
+            { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks), highlights: readsHighlights(request) }));
         }
         if (itemId && method === 'PATCH' && !url.search) {
           requireVersionAccount(request, user.id);
@@ -2717,6 +2739,15 @@ export function createMonAppServer({
         const { members, changed } = store.changeFacilitator(boardId, user.id, identifier(segment(itemId)), facilitator, principal);
         if (changed) live.refreshMembers(boardId);
         return json(response, 200, { members });
+      }
+      case 'people': {
+        if (itemId || url.search || method !== 'GET') break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        if (principal.accountPins.length !== 1 || principal.accountPins[0] !== user.id) {
+          throw new RequestError(403, 'people_account_changed', 'Rouvrez cette page avec le compte actif.');
+        }
+        limitPeoplePage('read', user.id);
+        return json(response, 200, store.boardPeople.list(boardId, user.id, principal));
       }
       case 'membership': {
         if (itemId || url.search || (method !== 'GET' && method !== 'DELETE')) break;
@@ -2915,7 +2946,8 @@ export function createMonAppServer({
             throw invalid('La version des formats du PowerPoint modifiable est invalide.');
           }
           requirePrincipalSession(request, principal);
-          return json(response, 200, store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats) }));
+          return json(response, 200, store.editablePresentationScene(boardId, user.id, principal, { includeTextFormats: Boolean(formats),
+            includeHighlights: readsHighlights(request) }));
         }
         if (!itemId && method === 'GET') return json(response, 200, { sequence: store.presentationSequences.read(boardId, user.id, principal) });
         if (!itemId && method === 'PATCH') {
