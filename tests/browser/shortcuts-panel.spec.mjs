@@ -355,12 +355,11 @@ test('every action the list announces to a reader answers', async ({ page: owner
         await canvas.press('Alt+ArrowLeft');
         await expect(chosen).toHaveText(first);
       },
-      'Type d’objet suivant ou précédent': async () => {
-        const first = await chosen.textContent();
+      'Ne parcourir qu’un type d’objet': async () => {
         await canvas.press('Alt+ArrowDown');
-        await expect(chosen).not.toHaveText(first);
-        await canvas.press('Alt+ArrowUp');
-        await expect(chosen).toHaveText(first);
+        await expect(page.getByTestId('walked-kind')).toBeVisible();
+        await canvas.press('Escape');
+        await expect(page.getByTestId('walked-kind')).toHaveCount(0);
       },
       'Changer l’ordre de lecture': async () => { await canvas.press('Alt+r'); await expect(said).toHaveText(/^Ordre de lecture par/u); },
       'Entrer dans une zone ou un groupe': async () => {
@@ -368,9 +367,9 @@ test('every action the list announces to a reader answers', async ({ page: owner
         await canvas.press('Alt+h');
         await expect(said).toHaveText('Dans la zone « Première ».');
       },
-      'Dire l’objet sélectionné': async () => { await canvas.press('Alt+Home'); await canvas.press('Alt+d'); await expect(said).toHaveText(/^Note · Dedans, (?!.*girafe)/u); },
-      'Résumer le tableau': async () => { await canvas.press('Alt+i'); await expect(said).toHaveText('1 objet accessible dans cette vue. Note (1).'); },
-      'Dire tout son texte': async () => { await canvas.press('Alt+c'); await expect(said).toHaveText(`Note · ${long}`); },
+      'Dire l’objet sélectionné': async () => { await canvas.press('Alt+Home'); await canvas.press('Alt+d'); await expect(said).toHaveText(/^Post-it, couleur jaune\. Dedans, (?!.*girafe)/u); },
+      'Résumer le tableau': async () => { await canvas.press('Alt+i'); await expect(said).toHaveText('1 objet accessible dans cette vue. Post-it (1).'); },
+      'Dire tout son texte': async () => { await canvas.press('Alt+c'); await expect(said).toHaveText(`Post-it. ${long}`); },
       'En sortir': async () => { await canvas.press('Alt+Shift+h'); await expect(said).toHaveText('Retour au niveau précédent.'); },
       'Parcourir à plat ou par niveau': async () => { await canvas.press('Alt+n'); await expect(said).toHaveText(/^Navigation (?:à plat|par niveau)\.$/u); },
     };
@@ -503,7 +502,7 @@ test('someone who votes reads the gestures of the vote, which work', async ({ pa
     await expect(titles(guest)).toHaveText(['Général', 'Voter', 'Se déplacer et zoomer', 'Présenter', 'Au clavier et avec un lecteur d’écran']);
     await expect(await announcedKeys(guest, 'Voter pour un objet')).toHaveText('Clic');
     await expect(await announcedKeys(guest, 'Retirer un vote')).toHaveText('Maj + clic');
-    await expectAbsent(guest, ['Post-it', 'Copier la sélection', 'Tout, sauf ce qui est verrouillé', 'Objet suivant ou précédent']);
+    await expectAbsent(guest, ['Post-it', 'Copier la sélection', 'Tout, sauf ce qui est verrouillé']);
     await expect(await announcedKeys(guest, 'Menu du tableau')).toHaveText(new RegExp(`^${ctrl} \\+ Entrée ou Maj \\+ F10$`, 'u'));
     const menu = guest.getByRole('menu', { name: 'Actions du tableau', exact: true });
     for (const key of ['Control+Enter', 'Shift+F10']) {
@@ -517,6 +516,11 @@ test('someone who votes reads the gestures of the vote, which work', async ({ pa
     await expect(mark).toHaveText('1');
     await canvas.click({ modifiers: ['Shift'] });
     await expect(mark).toHaveCount(0);
+    // Le parcours au clavier marche aussi pendant un vote : la liste le dit, et il ne sélectionne rien.
+    await expect(await announcedKeys(guest, 'Objet suivant ou précédent')).toHaveText('Alt + → ou ←');
+    await canvas.press('Alt+ArrowRight');
+    await expect(guest.getByTestId('canvas-object-announcement')).toHaveText(/^Post-it, couleur jaune\. À départager\./u);
+    await expect(guest.locator('.object-bar')).toHaveCount(0);
   });
 });
 

@@ -7,6 +7,7 @@ import { createCursorChat, cursorChatInput } from './cursor-chat.mjs';
 import { createFollowControl, createFollowRoom, focusRequestInterval, startsCycle } from './follow-control.mjs';
 import { followedView } from './followed-view.mjs';
 import { createLiveSnapshotEncoder } from './live-snapshot.mjs';
+import { originCanvasBounds } from './board-canvas-bounds.mjs';
 import { imageSizeBatchType } from './image-sizing.mjs';
 import { withoutBoardTags } from './board-tags.mjs';
 import { stickyClearBatchInput, stickyClearBatchType } from './sticky-clear.mjs';
@@ -189,7 +190,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       return disconnect(client, 'Board access ended');
     }
     send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableLookEdits: true, tableRowFormulas: true, tableRowRelations: true,
-      ...(client.canvasBounds && { canvasBounds: store.boardCanvasBounds.read(client.boardId) }),
+      ...(client.canvasBounds && { canvasBounds: client.canvasCenter ? store.boardCanvasBounds.read(client.boardId) : originCanvasBounds(store.boardCanvasBounds.read(client.boardId)) }),
+      ...(client.canvasCenter && { canvasCenter: true }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
       nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, connectorStepActions: true, pasteChanges: true,
@@ -1764,6 +1766,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
       const { user } = session;
       const canvasBounds = url.searchParams.getAll('canvasBounds');
+      const canvasCenter = url.searchParams.getAll('canvasCenter');
       const workshopTools = url.searchParams.getAll('workshopTools');
       const workshopShapeTools = url.searchParams.getAll('workshopShapeTools');
       const participantTools = url.searchParams.getAll('participantTools');
@@ -1860,6 +1863,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
         canvasBounds: accounts.length === 1 && canvasBounds.length === 1 && canvasBounds[0] === '1',
+        canvasCenter: canvasBounds.length === 1 && canvasCenter.length === 1 && canvasCenter[0] === '1',
         textBackgrounds: accounts.length === 1 && textBackgrounds.length === 1 && textBackgrounds[0] === '1',
         workshopTools: canUseWorkshopTools,
         workshopShapeTools: canUseWorkshopTools && workshopShapeTools.length === 1 && workshopShapeTools[0] === '1',
@@ -2050,9 +2054,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     publishCanvasBounds(boardId, canvasBounds) {
       const room = rooms.get(boardId);
-      const message = JSON.stringify({ type: 'board-canvas-bounds', canvasBounds });
+      const encode = state => JSON.stringify({ type: 'board-canvas-bounds', canvasBounds: state });
+      const [placed, origin] = [encode(canvasBounds), encode(originCanvasBounds(canvasBounds))];
       for (const client of room?.clients ?? []) {
-        if (client.canvasBounds && canReceiveContribution(client)) send(client, message);
+        if (client.canvasBounds && canReceiveContribution(client)) send(client, client.canvasCenter ? placed : origin);
       }
       if (room) presentations.outlineChanged(room);
     },

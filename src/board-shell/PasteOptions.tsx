@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import type { ExternalBoardPaste, ExternalPasteKind, ExternalPasteMode } from '../external-board-paste';
-import { Dialog } from '../ui';
+import { Dialog, Icon } from '../ui';
 import { navigateChoiceGrid } from './grid-navigation';
 import './tool-panel.css';
 import './paste-options.css';
@@ -57,8 +57,10 @@ function Drawing({ kind, headers }: { kind: ExternalPasteKind; headers: boolean 
 }
 
 /** Choix de la forme d’un texte collé : une carte par format, celles que ce texte dépasse gardent leur place et disent pourquoi. */
-export default function PasteOptions({ plan, error, restoreFocus, choose, close }: {
-  plan: ExternalBoardPaste; error?: string; restoreFocus?: HTMLElement | null; choose: (mode: ExternalPasteMode) => void; close: () => void;
+export default function PasteOptions({ plan, error, restoreFocus, choose, pasteImage, close }: {
+  plan: ExternalBoardPaste; error?: string; restoreFocus?: HTMLElement | null; choose: (mode: ExternalPasteMode) => void;
+  /** Le presse-papiers porte aussi une image de ce contenu. */
+  pasteImage?: () => void; close: () => void;
 }) {
   const id = useId();
   const first = useRef<HTMLButtonElement>(null);
@@ -78,6 +80,7 @@ export default function PasteOptions({ plan, error, restoreFocus, choose, close 
     <div className="paste-options__intro">
       <p>Choisissez la forme de votre texte.</p>
       <p className="paste-options__preview">{plan.preview}</p>
+      {plan.notice && <p className="paste-options__notice" role="note">{plan.notice}</p>}
     </div>
     {error && <p className="form-error" role="alert">{error}</p>}
     <ul className="paste-options" data-cards={shown.length} onKeyDown={navigateChoiceGrid}>
@@ -86,7 +89,8 @@ export default function PasteOptions({ plan, error, restoreFocus, choose, close 
         const { action, detail } = cards[kind];
         return <li key={kind} className={`paste-card${mode ? '' : ' is-refused'}`} data-kind={kind}>
           <Drawing kind={kind} headers={headers}/>
-          <p id={`${id}-${kind}`}>{refused.get(kind) ?? detail}{mode?.kind === 'table' && !unheaded && ' Une ligne d’en-têtes en plus n’y tient pas.'}</p>
+          <p id={`${id}-${kind}`}>{refused.get(kind) ?? detail}{mode?.kind === 'table' && !unheaded && ' Une ligne d’en-têtes en plus n’y tient pas.'}
+            {mode && 'styles' in mode && mode.styles?.some(({ lost }) => lost) && ' Sans la mise en forme, trop riche pour cette forme.'}</p>
           {mode?.kind === 'table' && <label className="tool-panel__switch paste-card__switch">
             <span>Première ligne comme en-têtes</span>
             <input type="checkbox" role="switch" checked={headers || !unheaded} disabled={!unheaded}
@@ -98,5 +102,6 @@ export default function PasteOptions({ plan, error, restoreFocus, choose, close 
         </li>;
       })}
     </ul>
+    {pasteImage && <button type="button" className="button button-secondary paste-options__image" onClick={pasteImage}><Icon name="image"/>Coller comme image</button>}
   </Dialog>;
 }

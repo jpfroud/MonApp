@@ -180,7 +180,7 @@ test.describe('ce que l’appui long laisse en paix', () => {
 
   test('le crayon trace sans ouvrir de menu', async ({ page }) => {
     const { at } = await open(page);
-    await page.keyboard.press('p');
+    await page.keyboard.press('d');
     await expect(page.getByRole('toolbar', { name: 'Outils de dessin', exact: true })).toBeVisible();
     const touch = await finger(page);
     const { x, y } = at(0, 60);

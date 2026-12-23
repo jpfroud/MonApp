@@ -235,6 +235,24 @@ test('pending suggestions stay outside snapshots and an accepted field keeps con
   assert.deepEqual(originalVersion.data.objects, [f.document]);
 });
 
+test('a suggestion waits for the end of a private round, while a pending one can still be withdrawn', { timeout: 14_000 }, async t => {
+  const f = await fixture(t);
+  const socket = await f.open();
+  const { generation } = await expectJson(f.send(f.write), 200);
+  const known = propose(generation, title, initial.title, 'Titre proposé avant');
+  await expectJson(f.send(f.write, known), 201);
+  await socket.next(event => event.type === 'document-suggestions-changed');
+  const round = body => f.call(f.owner, `${f.path}/private-workshop`, 'POST', body);
+  const started = await round({ action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200);
+  const hidden = propose(generation, paragraph, initial.blocks[0].text, 'Avis gardé pour soi');
+  await expectJson(f.send(f.write, hidden), 409, 'text_private_workshop');
+  assert.deepEqual((await expectJson(f.send(f.review), 200)).suggestions.map(({ id }) => id), [known.id]);
+  await expectJson(f.send(f.write, decide('withdraw', known)), 200);
+  assert.equal((await round({ action: 'close', roundId: started.data.round.id })).status, 200);
+  await expectJson(f.send(f.write, hidden), 201);
+});
+
 test('suggestions enforce editor scope and object generation, and resolve without editing when rejected or withdrawn', { timeout: 14_000 }, async t => {
   const f = await fixture(t);
   const { generation } = await expectJson(f.send(f.own), 200);

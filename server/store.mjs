@@ -68,6 +68,7 @@ import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attac
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
+import { centeredOnCanvas, fitsOnCanvas } from './canvas-area.mjs';
 import { clipboardSelectionCenter, isShapeRotationTarget, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
 import { imageSizeWithinCanvas, isImageSizeTarget } from './image-sizing.mjs';
@@ -159,6 +160,7 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranc
   prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
 import { createFacilitation } from './facilitation.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
+import { addedSketch, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
 import { createRoomChat, roomChatSchema } from './room-chat.mjs';
 import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
 import { createScimGroups, scimGroupsSchema } from './scim-groups-directory.mjs';
@@ -184,7 +186,7 @@ const classificationIdentity = level => level && { id: level.id, name: level.nam
 const forbidden = () => new RequestError(403, 'forbidden', 'Cette action requiert une autorisation supplémentaire.');
 const missingBoard = () => new RequestError(404, 'board_not_found', 'Tableau introuvable.');
 const missingObject = () => new RequestError(409, 'object_not_found', 'Cet objet a été supprimé ou n’existe plus.');
-const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'object_locked', 'object_replaced', 'operation_id_conflict', 'invalid_request', 'card_assignee_unavailable', 'text_changed', 'table_fields_changed', 'image_alt_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'frame_stage_protected', 'frame_layout_changed', 'prototype_target_changed', 'prototype_target_unavailable', 'prototype_branch_changed', 'prototype_branch_unavailable', 'prototype_branch_private_workshop', 'prototype_branch_version_required', 'video_attachment_unavailable', 'synced_copy_read_only', 'board_replication_restricted', 'connected_shape_private_workshop', 'diagram_move_private_workshop', 'sticky_private_workshop']);
+const terminalOperationErrors = new Set(['object_not_found', 'object_exists', 'object_locked', 'object_replaced', 'operation_id_conflict', 'invalid_request', 'card_assignee_unavailable', 'text_changed', 'table_fields_changed', 'image_alt_changed', 'tags_changed', 'card_dates_changed', 'card_details_changed', 'frame_stage_protected', 'frame_layout_changed', 'prototype_target_changed', 'prototype_target_unavailable', 'prototype_branch_changed', 'prototype_branch_unavailable', 'prototype_branch_private_workshop', 'prototype_branch_version_required', 'video_attachment_unavailable', 'synced_copy_read_only', 'board_replication_restricted', 'connected_shape_private_workshop', 'diagram_move_private_workshop', 'sticky_private_workshop', 'text_private_workshop']);
 terminalOperationErrors.add('mind_map_style_changed');
 terminalOperationErrors.add('mind_map_rich_style');
 terminalOperationErrors.add('connection_style_changed');
@@ -1058,6 +1060,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       WHERE object.board_id = :boardId AND object.id = touched.value AND object.deleted = 0`,
     liveFrames: `SELECT id, payload, created_revision FROM board_objects
       WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'`,
+    sharedText: 'SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, ?) = ? LIMIT 1',
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
     objectsChangedSince: `WITH targets AS (SELECT value AS id FROM json_each(:ids))
       SELECT 1 FROM board_operations WHERE board_id = :boardId AND revision > :revision
@@ -1433,6 +1436,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'prototype_branch_unavailable') return prototypeBranchUnavailable();
     if (code === 'prototype_branch_private_workshop') return prototypeBranchPrivateWorkshop();
     if (code === 'sticky_private_workshop') return stickyPrivateWorkshop();
+    if (code === 'text_private_workshop') return textPrivateWorkshop();
     if (code === 'prototype_branch_version_required') return prototypeBranchVersionRequired();
     if (code === 'video_attachment_unavailable') return videoAttachmentUnavailable();
     if (code === 'synced_copy_read_only') return syncedCopyReadOnly();
@@ -1585,8 +1589,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         formattedNotes.push(object);
         if (current.created_revision > stickyFormat.observedRevision) throw objectReplaced();
         if (boardSyncedCopies.isLinked(boardId, operation.objectId, current.created_revision)) throw syncedCopyReadOnly();
-        if (object.type !== 'sticky' || object.opacity === 0 || object.w <= 0 || object.h <= 0 || (fixedBounds
-          && (Math.abs(object.x + object.w / 2) > fixedBounds.width / 2 || Math.abs(object.y + object.h / 2) > fixedBounds.height / 2))) {
+        if (object.type !== 'sticky' || object.opacity === 0 || object.w <= 0 || object.h <= 0 || !centeredOnCanvas(fixedBounds, object)) {
           throw frameLayoutChanged();
         }
         if (stickyFormat.guard === 'stickyFill') {
@@ -1647,8 +1650,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (boardSyncedCopies.isLinked(board.id, object.id, current.created_revision)) throw syncedCopyReadOnly();
       if (object.type !== 'rect' || object.mindMapParentId === undefined || object.mindMapParentId !== guard.mindMapParentId
         || (object.groupId ?? null) !== guard.groupId || object.w !== guard.w || object.h !== guard.h
-        || object.opacity === 0 || object.w <= 0 || object.h <= 0 || (bounds
-          && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) {
+        || object.opacity === 0 || object.w <= 0 || object.h <= 0 || !centeredOnCanvas(bounds, object)) {
         throw frameLayoutChanged();
       }
       checkFrameLayout(object, operation.expectedFrameLayout);
@@ -1680,7 +1682,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (incompatible
         || (object.groupId ?? null) !== item.groupId
         || object.w !== item.w || object.h !== item.h || object.opacity === 0 || object.w <= 0 || object.h <= 0
-        || (bounds && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) {
+        || !centeredOnCanvas(bounds, object)) {
         throw frameLayoutChanged();
       }
       checkFrameLayout(object, item);
@@ -1713,6 +1715,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return true;
   }
 
+  /** Pendant une manche privée, un objet neuf ne porte que des textes déjà lisibles sur ce tableau : la copie d’un objet, ou un retrait annulé. */
+  function requireSharedText(boardId, object, previous) {
+    const removal = previous?.deleted ? deletedObjects.latestRevision(boardId, object.id) : undefined;
+    const saved = removal === undefined ? undefined : deletedObjects.find(boardId, removal);
+    const removed = saved && JSON.parse(saved.payload);
+    if (writtenByCreation(object, removed).some(([field, value]) => !statement.sharedText.get(boardId, `$.${field}`, value))
+      || addedSketch(object, removed)) throw textPrivateWorkshop();
+  }
+
   function writeSceneOperation(boardId, userId, operation, revision, time, {
     requireUnlocked = false, followsArea = false, validatedFrameBatch = false, validatedFrameDrop = false,
     validatedConnectionStyle = false,
@@ -1738,6 +1749,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previous && !restoresCells && tableSidecars.hasCells(boardId, object.id, previous.created_revision)) throw objectReplaced();
       // Une page ancienne, ou une création restée en file, montrerait à tous un post-it que son auteur croit privé.
       if (object.type === 'sticky' && !previous && !revealed && privateWorkshop.isActive(boardId)) throw stickyPrivateWorkshop();
+      if (!revealed && !verifiedRecovery && privateWorkshop.isActive(boardId)) requireSharedText(boardId, object, previous);
       if (!verifiedRecovery && object.prototypeBranch) requirePrototypeBranchVersion(operation, object.prototypeBranch);
       if (object.type === 'video' && object.attachmentId && !boardAttachments.isActiveVideo(boardId, object.attachmentId)) {
         const deletionRevision = previous?.deleted ? deletedObjects.latestRevision(boardId, object.id) : undefined;
@@ -1826,6 +1838,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         || zoneAppearance.observedRevision > previousBoardRevision)) throw objectReplaced();
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
+      // Une page qui ignore encore la manche, ou un envoi resté en file, montrerait à tous ce que son auteur croit privé.
+      if (operation.kind === 'update' && writtenByUpdate(object, operation.patch) && privateWorkshop.isActive(boardId)) throw textPrivateWorkshop();
       const branchStyle = operation.expectedFrameLayout?.mindMapBranchStyle;
       if (operation.kind === 'update' && Object.hasOwn(operation.patch, 'mindMapBranchStyle') && !branchStyle) {
         throw invalid('Indiquez le style observé avant de modifier la liaison de carte mentale.');
@@ -2665,7 +2679,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (textFormat === undefined && !operation.expectedFrameLayout) write();
     else boardRichText.withPermit(session.id, objectId, () => {
       write();
-      if (textFormat !== undefined) boardRichText.write(session.id, objectId, createdRevision, textFormat);
+      if (textFormat !== undefined) {
+        if (privateWorkshop.isActive(session.id)) throw textPrivateWorkshop();
+        boardRichText.write(session.id, objectId, createdRevision, textFormat);
+      }
     });
     statement.updateRevision.run(revision, time, session.id);
     const { expectedCreatedRevision, expectedFrameLayout, ...broadcast } = operation;
@@ -2838,12 +2855,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function requireVisitorPenBounds(boardId, { x, y, w, h, points, strokeWidth }) {
     const { bounds } = boardCanvasBounds.read(boardId);
-    if (!bounds) return;
     const inkRadius = strokeWidth / 2;
     // Canvas draws a single point as a short horizontal segment with round caps.
     const inkWidth = points.length === 1 ? 0.1 : w;
-    if (x - inkRadius < -bounds.width / 2 || y - inkRadius < -bounds.height / 2
-      || x + inkWidth + inkRadius > bounds.width / 2 || y + h + inkRadius > bounds.height / 2) {
+    if (!fitsOnCanvas(bounds, { x, y, w: inkWidth, h }, -inkRadius)) {
       throw new RequestError(409, 'visitor_pen_bounds', 'Déposez le trait entièrement dans le canevas.');
     }
   }
@@ -4336,7 +4351,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     coordinate(y);
     coordinate(x + w);
     coordinate(y + h);
-    if (bounds && (x < -bounds.width / 2 || y < -bounds.height / 2 || x + w > bounds.width / 2 || y + h > bounds.height / 2)) {
+    if (!fitsOnCanvas(bounds, { x, y, w, h })) {
       throw invalid('Collez toute la sélection à l’intérieur du canevas.');
     }
   }
@@ -4497,7 +4512,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     coordinate(x + w);
     coordinate(y + h);
     const canvas = boardCanvasBounds.read(boardId).bounds;
-    if (canvas && (x < -canvas.width / 2 || y < -canvas.height / 2 || x + w > canvas.width / 2 || y + h > canvas.height / 2)) {
+    if (!fitsOnCanvas(canvas, { x, y, w, h })) {
       throw imageCropConflict();
     }
   }
@@ -4802,8 +4817,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function requireTableCopyBounds(boardId, object) {
     const { bounds } = boardCanvasBounds.read(boardId);
-    if (bounds && (object.x < -bounds.width / 2 || object.y < -bounds.height / 2
-      || object.x + object.w > bounds.width / 2 || object.y + object.h > bounds.height / 2)) throw tableCopyConflict();
+    if (!fitsOnCanvas(bounds, object)) throw tableCopyConflict();
   }
 
   function requireTableCopyRemovable(board, object, generation, fields) {
@@ -5088,6 +5102,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     ...attachmentAccess, requireVideo: boardAttachments.requireVideo,
   });
   const documentSuggestions = createDocumentSuggestions(db, {
+    // Une suggestion se lit aussitôt chez les autres, avec le nom de son auteur.
+    requireOpenWriting(boardId) { if (privateWorkshop.isActive(boardId)) throw textPrivateWorkshop(); },
     transaction, requireWriteBoard: requireWriteBoardWithSso, readBoardObject: (boardId, objectId) => statement.objectById.get(boardId, objectId),
     writeDocument(board, userId, operation) {
       const revision = board.revision + 1;
@@ -5399,6 +5415,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       let shapeLabel;
       let settled;
       try {
+        // La mise en forme porte aussi des adresses écrites à la main.
+        if (privateWorkshop.isActive(boardId)) throw textPrivateWorkshop();
         const row = statement.objectById.get(boardId, plain.objectId);
         if (!row || row.deleted) throw missingObject();
         if (row.created_revision > observedRevision || observedRevision > board.revision || convertedSinceObservation) throw objectReplaced();
@@ -5789,8 +5807,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (!row || row.deleted || row.created_revision > observedRevision) throw stickyClearChanged();
       const object = JSON.parse(row.payload);
       if (boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)) throw syncedCopyReadOnly();
-      if (object.type !== 'sticky' || object.opacity === 0 || object.w <= 0 || object.h <= 0 || (bounds
-        && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) {
+      if (object.type !== 'sticky' || object.opacity === 0 || object.w <= 0 || object.h <= 0 || !centeredOnCanvas(bounds, object)) {
         throw stickyClearChanged();
       }
       facilitatorLocks.requireMutable(boardId, objectId);
@@ -6004,8 +6021,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const [{ frameParentId, ...shape }, connector] = operations.map(operation => operation.object);
         if (frameParentId !== undefined && !areaHolds(boardId, frameParentId, shape)) throw frameLayoutChanged();
         const bounds = drop && boardCanvasBounds.read(boardId).bounds;
-        if (bounds && (shape.x < -bounds.width / 2 || shape.y < -bounds.height / 2
-          || shape.x + shape.w > bounds.width / 2 || shape.y + shape.h > bounds.height / 2)) {
+        if (bounds && !fitsOnCanvas(bounds, shape)) {
           throw connectorDropOutsideCanvas();
         }
         const expected = connectedShapePair(source, drop ?? direction, shape.id, connector.id);
@@ -6019,6 +6035,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         : mindMapRichFontBatch ? checkSelectionRichFontBatch(board, mindMapRichFontBatch)
           : stickyRichFontBatch ? checkSelectionRichFontBatch(board, stickyRichFontBatch, 'sticky')
             : objectRichFontBatch && checkSelectionRichFontBatch(board, objectRichFontBatch, 'objects');
+      // Le refus d’un branchement dit pourquoi le lot entier attend, avant celui des textes qui l’accompagnent.
+      if (operations.some(({ object }) => object?.prototypeBranch != null) && privateWorkshop.isActive(boardId)) throw prototypeBranchPrivateWorkshop();
       const applyReactionCompensation = reactionCompensation?.prepare(boardId, userId, scope, stickyClearBatch, reactionContentHash);
       if (layerStepBatch) checkLayerStepBatch(board, layerStepBatch);
       if (frameDropBatch) checkFrameDropBatch(board, frameDropBatch);
@@ -6301,12 +6319,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (privateWorkshop.isActive(boardId) || replicationRestricted(board)) return null;
         const source = presentationOutline.pinnedObject(boardId, id, generation, kind);
         if (!source || !Number.isFinite(source.w) || !Number.isFinite(source.h) || source.w <= 0 || source.h <= 0) return null;
-        const limits = boardCanvasBounds.read(boardId).bounds;
-        if (limits) {
-          const box = rotatedShapeBounds(source);
-          const { width, height } = limits;
-          if (box.x < -width / 2 || box.y < -height / 2 || box.x + box.w > width / 2 || box.y + box.h > height / 2) return null;
-        }
+        if (!fitsOnCanvas(boardCanvasBounds.read(boardId).bounds, rotatedShapeBounds(source))) return null;
         return { id, generation, sourceRevision: board.revision, ...(kind !== 'sticky' && { kind }) };
       }, 'DEFERRED');
     },
@@ -8336,7 +8349,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const row = statement.objectById.get(boardId, objectId);
           const object = row && JSON.parse(row.payload);
           return object && (object.type === 'sticky' || (object.opacity !== 0 && !boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
-            && (!bounds || (Math.abs(object.x + object.w / 2) <= bounds.width / 2 && Math.abs(object.y + object.h / 2) <= bounds.height / 2))));
+            && centeredOnCanvas(bounds, object)));
         }) };
       }, 'DEFERRED');
     },
@@ -8357,7 +8370,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (native) {
           const { bounds } = boardCanvasBounds.read(boardId);
           if (!['text', 'rect', 'ellipse'].includes(object.type)
-            || (bounds && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) throw missingObject();
+            || !centeredOnCanvas(bounds, object)) throw missingObject();
           const [editor] = noteLastEditor.read(boardId, board.revision, false, id, true);
           return { scope: 'native-object-information-v1', revision: board.revision,
             object: { id, type: object.type, text: object.text ?? '' }, editor: editor ?? null };
@@ -8402,7 +8415,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const object = JSON.parse(row.payload);
         const { bounds } = boardCanvasBounds.read(boardId);
         if (object.opacity === 0 || object.cardMirrorOf !== undefined || boardSyncedCopies.isLinked(boardId, objectId, row.created_revision)
-          || (bounds && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2))) {
+          || !centeredOnCanvas(bounds, object)) {
           throw missingObject();
         }
         if (row.created_revision > query.observedRevision || query.observedRevision > board.revision

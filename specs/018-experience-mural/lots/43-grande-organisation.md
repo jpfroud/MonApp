@@ -4,6 +4,8 @@
 
 **Précision du propriétaire, même jour :** « C’est pas grave qu’un espace soit plafonné à 200 membres, c’est le nombre d’utilisateurs total dont je parlais. » Les plafonds d’un espace restent donc tels quels : c’est le total de l’installation qui doit grandir, réparti sur beaucoup d’espaces.
 
+**Cible relevée le même jour :** le propriétaire cite l’État de Genève, 45 000 personnes. Mesurer donc aussi à 45 000 comptes et 200 000 tableaux, et chercher le nombre de personnes connectées où une seule instance ne suffit plus : le [lot 44](44-plusieurs-pods.md), plusieurs pods, en dépend. Les chiffres qui suivent sont le premier palier.
+
 **Cible de travail, posée par la session parente, à confirmer par le propriétaire :** 5 000 comptes au total, répartis dans une centaine d’espaces de 200 membres au plus, 500 personnes connectées en même temps sur des tableaux différents, 120 éditeurs sur un même tableau, 20 000 tableaux, 9 h du matin avec 500 connexions SSO en cinq minutes.
 
 ## Point de départ, lu dans le code le 23 décembre

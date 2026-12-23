@@ -22,7 +22,9 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [15 Administration](lots/15-administration.md) | T30 | 04 | `high` | livré, écarts dans la fiche |
 | [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | livré, écarts dans la fiche |
 | [17 Audit des écarts avec Mural](../../docs/project/ecarts-mural.md) | T32 | | `max` | livré, 237 écarts et 21 fiches |
-| [43 Grande organisation en SSO](lots/43-grande-organisation.md) | T58 | 15, 22, 26 | `medium` | à faire, en priorité |
+| [43 Grande organisation en SSO](lots/43-grande-organisation.md) | T58 | 15, 22, 26 | `medium` | en cours |
+| [45 Venir de Mural](lots/45-migration-mural.md) | T60 | tous les lots d’objets ; avant le 12 | `medium` | à faire, dernier lot fonctionnel |
+| [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | après la recette (12) | `medium` | à faire en dernier, demande du propriétaire |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | à faire |
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `medium` | livré, écarts dans la fiche |
 | [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `medium` | livré, écarts dans la fiche |
@@ -32,7 +34,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [33 Zones et grilles](lots/33-zones.md) | T39 |  | `medium` | livré, sauf le canevas borné, en cours |
 | [35 Exports, versions, journal](lots/35-exports-versions-journal.md) | T40 | 09 pour les versions | `medium` | livré, écarts dans la fiche |
 | [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | en cours |
-| [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | en cours |
+| [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | point 1 livré ; points 2 à 8 en cours |
 | [36 Accueil et salons](lots/36-accueil-salons.md) | T43 | 15 | `medium` | livré, écarts dans la fiche |
 | [22 Lien avec niveaux d’accès](lots/22-lien-niveaux-acces.md) | T44 | 14 | `medium` | livré, écarts dans la fiche |
 | [23 Liens en carte](lots/23-liens-en-carte.md) | T45 | 16 | `medium` | livré, écarts dans la fiche |
@@ -40,7 +42,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [29 Déplacer, dupliquer, aligner](lots/29-deplacer.md) | T47 | 16, 20, 33 point 2 | `medium` | livré, écarts dans la fiche |
 | [32 Fenêtre Actions](lots/32-fenetre-actions.md) | T48 | 35 | `medium` | à faire |
 | [27 Téléphone et tablette](lots/27-telephone.md) | T49 | 20 | `medium` | en cours |
-| [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `medium` | en cours |
+| [25 Coller et déposer](lots/25-coller-deposer.md) | T50 | 16, 23 | `medium` | livré, écarts dans la fiche |
 | [41 Cartes mentales](lots/41-cartes-mentales.md) | T51 | 20, 29 | `medium` | en cours |
 | [34 Formes, liaisons, dessin](lots/34-formes-liaisons-dessin.md) | T52 | 29 | `medium` | à faire |
 | [40 Barre d’objet, menus, verrous](lots/40-barre-menus-verrous.md) | T53 | 13, 16, 23 | `medium` | à faire |
@@ -97,8 +99,8 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T35 Taper sur un objet choisi, dans une zone ou un tableau neuf ; glisser un outil ; post-it au téléphone
 - [ ] T36 Icônes et émojis avec leur recherche
 - [ ] T37 Aucune commande perdue sur un réseau lent
-- [ ] T38 Guide de démarrage, aide, mini-carte
-- [ ] T39 Zones et grilles ; reste à centrer le canevas borné
+- [x] T38 Guide de démarrage, aide, mini-carte
+- [x] T39 Zones et grilles
 - [x] T40 Exports complets, versions et journal
 - [ ] T41 Deux personnes dans le même texte sans perte, texte des autres visible pendant la frappe
 - [ ] T42 Mode privé lancé pendant une saisie, compléments du menu Animer
@@ -109,7 +111,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T47 Déplacer, dupliquer, aligner avec repères
 - [ ] T48 Fenêtre Actions
 - [x] T49 Téléphone et tablette
-- [ ] T50 Coller et déposer images et textes
+- [x] T50 Coller et déposer images et textes
 - [ ] T51 Cartes mentales au clavier et à la souris
 - [ ] T52 Formes, liaisons, dessin
 - [ ] T53 Barre d’objet, menus, verrous visibles
@@ -118,6 +120,8 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T56 Objets dans les cellules
 - [ ] T57 Tableau dynamique, planificateur
 - [ ] T58 Grande organisation : milliers de comptes SSO, annuaire, pics de connexion
+- [ ] T59 PostgreSQL dans son propre pod et plusieurs pods Canevif, ajoutés ou retirés à chaud (en dernier)
+- [ ] T60 Migration depuis Mural : extraction par l’API, import en masse, import d’une personne seule
 
 ## Clôture
 

@@ -7,6 +7,7 @@ import type { MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 import type { ReactNode, Ref, RefObject } from 'react';
 import type { BrushPresets } from './brush-settings';
 import type { CardDates, CardDetails, CardFields } from './card-fields';
+import type { WalkedKind } from './keyboard/kind-walk';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
 import type { TimerSound } from './facilitation/timer-sound';
 import type { MindMapRelation } from './mind-map';
@@ -532,7 +533,7 @@ export interface TableIndependentCopyReceipt {
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
-    canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
+    canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
     selectionLockBatches?: true;
@@ -764,6 +765,8 @@ export interface CanvasProps {
   worldObjects?: BoardObject[];
   /** Mode privé : un nouveau post-it reste hors de la scène commune. */
   placePrivateNote?: (note: BoardObject) => boolean;
+  /** Le mode privé commence pendant une saisie : elle quitte l’objet commun. Faux si l’objet n’est pas encore sur le tableau. */
+  carryPrivateWriting?: (object: BoardObject, before: string, value: string) => boolean;
   selectionToolbar?: ReactNode;
   /** Petit bouton posé au coin bas droit de la sélection. */
   selectionCorner?: ReactNode;
@@ -909,7 +912,11 @@ export interface CanvasProps {
   containerNavigationScope?: string;
   onKeyboardNavigationAnnouncement?: (announcement: string) => void;
   onSummarizeCanvas?: (objects: ReadonlyArray<BoardObject>) => void;
-  onAnnounceObject?: (object?: BoardObject, content?: boolean) => void;
+  /** `contents` : objets d’une zone. `rank` : place dans le parcours au clavier. */
+  onAnnounceObject?: (object?: BoardObject, spoken?: { whole?: boolean; selection?: ReadonlyArray<BoardObject>; contents?: ReadonlyArray<BoardObject>; rank?: { at: number; of: number }; outside?: boolean }) => void;
+  /** Type d’objet choisi avec Alt+↑ ou Alt+↓ ; aucun quand le parcours les prend tous. */
+  keyboardKind?: WalkedKind;
+  onKeyboardKind?: (kind?: WalkedKind) => void;
   navigationFrame?: Pick<BoardObject, 'id' | 'x' | 'y' | 'w' | 'h'>;
   canvasBounds?: NonNullable<CameraCommand['bounds']>;
   showOutsideCanvas?: boolean;

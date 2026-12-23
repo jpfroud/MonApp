@@ -68,7 +68,7 @@ test('one cell fits the editable note limit or fails explicitly without truncati
   const full = 'é'.repeat(8192);
   assert.equal(readSpreadsheetPaste(full + '\r\n', excel).text, full);
   assert.throws(() => readSpreadsheetPaste(full + 'a', excel), /8 192/u);
-  assert.throws(() => readSpreadsheetPaste('a'.repeat(65537), excel), /65[ \s]536/u);
+  assert.throws(() => readSpreadsheetPaste('a'.repeat(256 * 1024 + 1), excel), /pèse 257 Ko\. Canevif en accepte 256/u);
 });
 
 test('external tabular paste offers native modes and keeps cells, quotes, and formula text literal', () => {
@@ -99,7 +99,7 @@ test('plain text stays text and unsupported representations keep only safe bound
   const large = prepareExternalBoardPaste(Array.from({ length: 101 }, (_, index) => String(index)).join('\n'));
   assert.deepEqual(large.modes.map(mode => mode.kind), ['block']);
   assert.ok(!option(prepareExternalBoardPaste('A\t' + 'x'.repeat(1_100)), 'table'));
-  assert.throws(() => prepareExternalBoardPaste('a\n'.repeat(40_000)), /65[ \s]?536/u);
+  assert.throws(() => prepareExternalBoardPaste('a\n'.repeat(140_000)), /pèse 274 Ko\. Canevif en accepte 256/u);
   assert.throws(() => prepareExternalBoardPaste('"' + 'a'.repeat(9000) + '\t'), /aucun format/u);
 });
 

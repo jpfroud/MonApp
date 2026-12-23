@@ -3,6 +3,9 @@
 .paste-options__intro { display: grid; gap: 2px; color: var(--muted); font-size: 13px; }
 .paste-options__preview { overflow: hidden; color: #33475a; text-overflow: ellipsis; white-space: nowrap; }
 
+.paste-options__notice { color: #7a4b00; }
+.paste-options__image { justify-self: start; }
+
 .paste-options { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .paste-card { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 13px; background: #fff; transition: border-color .12s ease, box-shadow .12s ease; }
 .paste-card:not(.is-refused):hover { border-color: var(--selection); box-shadow: 0 6px 18px #2f66e81f; }

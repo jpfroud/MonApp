@@ -1,4 +1,5 @@
 import { encodeCanvas } from './encode-canvas.ts';
+import { animatedGif } from './images/gif.ts';
 import { isPhotoType, isVectorType, localImageType, sizedVector, vectorSourceLimit } from './image-formats.ts';
 import type { BoardObject, Point } from './model';
 
@@ -31,7 +32,13 @@ export function downloadFile(blob: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), downloadUrlRetentionMs);
 }
 
-export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 }, encodedLimit = encodedImageLimit): Promise<BoardObject> {
+export const stilledGifNotice = 'Cette image animée est trop lourde pour bouger sur le tableau : seule sa première image est ajoutée.';
+const stilled = new WeakSet<BoardObject>();
+/** Vrai pour un GIF animé dont seule la première image a pu être gardée. */
+export const isStilledGif = (image: BoardObject) => stilled.has(image);
+
+/** `moving` garde l’animation d’un GIF qui tient dans la limite ; sans elle, toute image devient fixe. */
+export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 }, encodedLimit = encodedImageLimit, moving = false): Promise<BoardObject> {
   const type = localImageType(file);
   if (!type || file.size > localImageFileLimit) {
     throw new Error('Choisissez une image PNG, JPEG, GIF, WebP, AVIF, SVG, ICO ou HEIC de 12 Mo maximum.');
@@ -50,14 +57,15 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
     const nativeWidth = vector?.width ?? image.naturalWidth;
     const nativeHeight = vector?.height ?? image.naturalHeight;
     if (!nativeWidth || !nativeHeight) throw new Error('Image vide.');
+    const gif = moving && type === 'image/gif' ? await animatedGif(file, encodedImageDimensionLimit, encodedLimit) : undefined;
     // Un dessin vectoriel est agrandi jusqu’à la limite : il reste net quand on zoome.
     const drawn = vector?.drawn ?? { width: nativeWidth, height: nativeHeight };
     let scale = Math.min(1, encodedImageDimensionLimit / Math.max(drawn.width, drawn.height));
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Traitement d’image indisponible.');
-    let url = '';
-    for (let attempt = 0; attempt < 5; attempt += 1) {
+    let url = gif?.url ?? '';
+    for (let attempt = 0; !gif?.url && attempt < 5; attempt += 1) {
       canvas.width = Math.max(1, Math.round(drawn.width * scale));
       canvas.height = Math.max(1, Math.round(drawn.height * scale));
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
@@ -67,11 +75,13 @@ export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 },
     }
     if (url.length > encodedLimit || url === 'data:,') throw new Error('L’image dépasse la taille disponible pour le tableau.');
     const objectScale = Math.min(1, 360 / Math.max(nativeWidth, nativeHeight));
-    return {
+    const object: BoardObject = {
       id: crypto.randomUUID(), type: 'image', x: point.x, y: point.y,
       w: Math.max(20, Math.round(nativeWidth * objectScale)), h: Math.max(20, Math.round(nativeHeight * objectScale)),
       url,
     };
+    if (gif && !gif.url) stilled.add(object);
+    return object;
   } finally {
     URL.revokeObjectURL(source);
   }

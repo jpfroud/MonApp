@@ -1,6 +1,6 @@
 import { localImageAccept } from '../image-formats';
 import { tableCellActions } from '../table-cells/table-cell-actions';
-import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
+import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Image as ImageIcon, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
   MousePointer2, Pencil, Redo2, Scissors, SquareMousePointer, Spline, StickyNote, Trash2, Type, Undo2, UsersRound, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
@@ -330,6 +330,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       ...(tools?.text ? [{ group: 'Ajout', label: 'Ajouter un titre', icon: <Type size={16}/>, run: () => void gestures.insert(point, 'heading') }] : []),
       ...(tools?.tables ? [{ group: 'Ajout', label: 'Ajouter une zone', icon: <Frame size={16}/>, run: () => void gestures.insert(point, 'frame') }] : []),
       { group: 'Copie', label: 'Coller ici', icon: <ClipboardPaste size={16}/>, run: () => void gestures.pasteHere(point) },
+      ...(tools?.images ? [{ group: 'Copie', label: 'Coller comme image', icon: <ImageIcon size={16}/>, run: () => void gestures.pasteHere(point, true) }] : []),
       ...(touch ? [{ group: 'Copie', label: 'Rétablir', icon: <Redo2 size={16}/>, disabled: !editing.canRedo, run: () => void editing.redo() }] : [])] : []),
     { group: 'Affichage', label: 'Tout afficher', icon: <Maximize size={16}/>, shortcut: 'Alt+1', run: () => command('fit') },
     { group: 'Affichage', label: 'Afficher la grille', icon: <Table2 size={16}/>, checked: grid.style !== 'none', checkType: 'checkbox',
@@ -673,7 +674,8 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       void gestures.importImages(files, viewCenter.current);
     }}/>
     {gestures.externalPaste && canEdit && <PasteOptions plan={gestures.externalPaste.plan} error={gestures.externalPaste.error}
-      restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')} choose={gestures.applyExternalPaste} close={gestures.closeExternalPaste}/>}
+      restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')} choose={gestures.applyExternalPaste}
+      pasteImage={gestures.pasteAsImage} close={gestures.closeExternalPaste}/>}
     {opened && isReadable(opened) && <VisitorReader key={opened.id} object={opened} trigger={reader.trigger} close={() => setReader(undefined)}/>}
     {viewedImage && <ImageViewer key={viewedImage.id} image={viewedImage} close={() => setViewedImageId(undefined)} restoreFocus={focusCanvas}/>}
     {gestures.areaRemoval && <AreaRemovalDialog {...gestures.areaRemoval} onClose={() => { gestures.cancelRemoval(); focusCanvas(); }}

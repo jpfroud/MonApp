@@ -78,7 +78,7 @@ test.describe('au téléphone', () => {
   test('après un trait au stylet, le doigt déplace la vue ; sans stylet, il trace', async ({ page }) => {
     const { objects } = await open(page);
     const strokes = async () => (await objects()).filter(({ type }) => type === 'pen');
-    await button(page, 'Dessiner (P)').tap();
+    await button(page, 'Dessiner (D)').tap();
     await fingerStroke(page, [-100, -100], [0, -100]);
     await expect.poll(async () => (await strokes()).length).toBe(1);
     await fingerStroke(page, [-100, -60], [0, -60], 'pen');
@@ -90,14 +90,14 @@ test.describe('au téléphone', () => {
     const top = Math.min(...(await strokes())[2].points.map(({ y }) => y));
     expect(Math.round(top)).toBe(0);
     await button(drawBar(page), 'Terminer le dessin').tap();
-    await button(page, 'Dessiner (P)').tap();
+    await button(page, 'Dessiner (D)').tap();
     await fingerStroke(page, [-100, -30], [0, -30]);
     await expect.poll(async () => (await strokes()).length).toBe(4);
   });
 
   test('la paume posée avant le stylet n’empêche pas le trait', async ({ page }) => {
     const { objects } = await open(page);
-    await button(page, 'Dessiner (P)').tap();
+    await button(page, 'Dessiner (D)').tap();
     await page.getByTestId('board-canvas').evaluate(surface => {
       const { left, top, width, height } = surface.getBoundingClientRect();
       Object.assign(surface, { setPointerCapture() {}, hasPointerCapture: () => false, releasePointerCapture() {} });
@@ -129,7 +129,7 @@ for (const width of [320, 390, 430]) {
 
     test('pointe, épaisseur, couleur et « Terminer » tiennent dans l’écran', async ({ page }) => {
       await open(page);
-      await button(page, 'Dessiner (P)').tap();
+      await button(page, 'Dessiner (D)').tap();
       const names = ['Annuler (Ctrl+Z)', 'Rétablir (Ctrl+Maj+Z)', 'Couleur du tracé', 'Réglages du dessin', 'Terminer le dessin'];
       const controls = [...names.map(name => button(drawBar(page), name)), drawBar(page).getByRole('button', { name: /^Épaisseur/u })];
       for (const control of [...controls, ...await drawBar(page).getByRole('button').all()]) {

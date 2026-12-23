@@ -82,6 +82,7 @@ import { useVoting } from './facilitation/use-voting';
 import { memberVoting } from './facilitation/voting-api';
 import VotingBar from './facilitation/VotingBar';
 import PrivateBar, { PrivateSetup } from './facilitation/PrivateBar';
+import { addedText, copiedTextTypes, refusedWriting, writesText } from './facilitation/carried-text';
 import PrivateNotes, { privateNoteFrom, privateObjects, PrivateNoteBar } from './facilitation/PrivateNotes';
 import { usePrivateMode } from './facilitation/use-private-mode';
 import VotingResults from './facilitation/VotingResults';
@@ -149,7 +150,7 @@ import type { ClusterMode, NoteClusterInput, NoteClusterPreview, NoteColorCluste
   NoteTagClusterPreview, NoteAuthorClusterInput, NoteAuthorClusterPreview, NoteKeywordClusterInput, NoteKeywordClusterPreview } from './NoteClusterDialog';
 import ObjectDestination from './ObjectDestination';
 import { LinkCardTitle, LinkWarningDialog, ObjectLinkButtons, useCanevifCards } from './links/ObjectLinks';
-import { canevifCardTitle, canevifLink, cardHeight, linkCardAt, linkCardFormat, linkCardText, linkedSentence, readLinkCard, relinkedCardText, withoutSecretLinks } from './links/link-card.ts';
+import { canevifCardTitle, canevifLink, cardHeight, linkCardAt, linkCardFormat, linkCardText, linkedSentence, maskedInvitationNotice, readLinkCard, relinkedCardText, withoutSecretLinks } from './links/link-card.ts';
 import { linkOpening, openHere, OpenLinkContext, openWindow, type LinkWarning } from './links/open-link';
 import { pastedWebAddress } from './links/web-address.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
@@ -174,8 +175,8 @@ import SyncedTableReader from './SyncedTableReader';
 import WireframePicker from './WireframePicker';
 import { availableWireframes, wireframeObjects, type WireframeKind } from './wireframe-components';
 import LiveTimer, { workshopLiveDeadline, type WorkshopLiveDeadline } from './facilitation/LiveTimer';
-import { acceptsLocalImages, downloadFile, encodeImageCrop, imageFromFile, localImageBatchNotice, placeImageDropBatch } from './board-files';
-import { localImageAccept, localImageType, vectorFromText } from './image-formats';
+import { acceptsLocalImages, downloadFile, encodeImageCrop, imageFromFile, isStilledGif, localImageBatchNotice, placeImageDropBatch, stilledGifNotice } from './board-files';
+import { localImageAccept, vectorFromText } from './image-formats';
 import { isImageCropRect, type ImageCropRect } from './image-crop-geometry';
 import { observePictogramCommit, type PictogramSeries } from './pictogram-history';
 import { downloadLibraryNativeArchives, libraryArchiveSelectionLimit } from './library-native-archives';
@@ -186,12 +187,14 @@ import { forgetReplayIntent, rememberReplayIntent, replayFromUrl, replayLink, ta
 import type { ActivityResultAttemptCache } from './ActivityResultActions';
 import { replaceObjectText } from './board-find';
 import { noteEditorName, useNoteLastEditors, type NoteEditor, type NoteEditorSnapshot } from './use-note-last-editors';
-import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
+import { losesStyle, placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from './external-board-paste';
+import { htmlHoldsText, readStyledPaste, styledHtmlLimit, styledParagraph } from './styled-paste';
 import { pasteUntouched, placePastedForm, type PasteChangeStep, type PastedForm } from './paste-change';
 import { followCopies } from './history-copies';
 import { pasteChangeLost, withoutLostForms } from './paste-history';
 import { boardBackgrounds, defaultBoardBackground, isBoardBackground, type BoardBackground } from './board-background';
 import { isBoardCanvasBoundsState, type BoardCanvasBounds, type BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
+import { centeredOnCanvas } from '../server/canvas-area.mjs';
 import { boardCanvasRectangle, canvasBoundsContainCenter, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { isLabelRotationType, isShapeRotationTarget, rotatedShapeBounds, shapeRotationDegrees, type RotatableObject } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor, isTextBackgroundTarget } from '../server/text-background.mjs';
@@ -233,6 +236,10 @@ import { countBoards, filterRooms, homeSections, matchesBoard, openedFirst, open
 import { useFirstSteps } from './first-steps/use-first-steps';
 import { helpAddress, openHelp } from './help/help-address';
 import { isBackToBoard } from './keyboard/back-to-board';
+import { describeObject, describeSelection, listKinds, readWhole, spokenTypes } from './keyboard/describe-object';
+import KindChip from './keyboard/KindChip';
+import type { WalkedKind } from './keyboard/kind-walk';
+import { useFocusReturn } from './keyboard/use-focus-return';
 import HomeSearch from './home/HomeSearch';
 import HomeShell from './home/HomeShell';
 import HomeSidebar, { CreateButtons } from './home/HomeSidebar';
@@ -256,7 +263,7 @@ import { effectiveLabelFamilies, selectionRichFontFits, selectionRichFontIntent,
 import { arrange, arrangementUnitCount, isPackingArrangement, selectionWithGroups, type Arrangement, type PackingArrangement } from './arrange';
 import { canCopyPlainText, clipboardSelectionCenter, containsStickySketch, copyClipboardScene, detachExternalLinks, recreateObjects, matchesClipboardScene,
   readClipboardScene, readableSelectionText, writeClipboardScene, type ClipboardScene, type CopySources } from './clipboard';
-import { clipboardCode, clipboardTags, dressClipboard, readClipboardHtml, writeSystemClipboard } from './clipboard-exchange';
+import { clipboardCode, clipboardImages, clipboardTags, dressClipboard, noClipboardImage, readClipboardHtml, writeSystemClipboard } from './clipboard-exchange';
 import { carriedTagColors } from '../server/board-tag-rules.mjs';
 import { largestImage } from './board-export/largest-image';
 import ExportAreaPicker from './board-export/ExportAreaPicker';
@@ -351,8 +358,7 @@ type BoardContext = CanvasContextRequest & {
   invalidated?: boolean;
 } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
-const maskedInvitationNotice = 'Une invitation Canevif est remplacée par « Tableau Canevif », sans son lien. Collez son adresse seule pour en faire une carte.';
-type ExternalPasteDraft = { masked?: boolean; plan: ExternalBoardPaste; point: Point; session: symbol; scope: string; frame?: BoardObject; error?: string };
+type ExternalPasteDraft = { masked?: boolean; styled?: boolean; images?: readonly File[]; plan: ExternalBoardPaste; point: Point; session: symbol; scope: string; frame?: BoardObject; error?: string };
 type CanvasModule = typeof import('./Canvas');
 
 function isPlacementControl(target: EventTarget | null) {
@@ -2949,7 +2955,7 @@ function isDirectObjectLockTarget(object: BoardObject, bounds: BoardCanvasBounds
     || object.prototypeTargetId != null || object.prototypeBranch != null || object.prototypeControl != null
     || object.cardMirrorOf || object.cardDependency || object.fromId || object.toId || object.opacity === 0
     || (stroke ? object.w <= 0 && object.h <= 0 : object.w <= 0 || object.h <= 0)
-    || bounds && (Math.abs(object.x + object.w / 2) > bounds.width / 2 || Math.abs(object.y + object.h / 2) > bounds.height / 2)) return false;
+    || !centeredOnCanvas(bounds, object)) return false;
   return object.type !== 'card' || !scene.some(item => item.cardMirrorOf === object.id
     || item.cardDependency && (item.fromId === object.id || item.toId === object.id));
 }
@@ -3445,15 +3451,8 @@ function outlineObjectLabel(object: BoardObject) {
 
 function accessibleCanvasSummary(objects: ReadonlyArray<BoardObject>) {
   if (!objects.length) return 'Aucun objet accessible dans cette vue.';
-  const counts = new Map<string, number>();
-  for (const object of objects) {
-    const label = objectLabels[object.type];
-    counts.set(label, (counts.get(label) ?? 0) + 1);
-  }
-  const details = new Intl.ListFormat('fr', { style: 'long', type: 'conjunction' })
-    .format([...counts.entries()].sort(([a], [b]) => a.localeCompare(b, 'fr')).map(([label, count]) => `${label} (${count})`));
   const total = objects.length === 1 ? '1 objet accessible' : `${objects.length} objets accessibles`;
-  return `${total} dans cette vue. ${details}.`;
+  return `${total} dans cette vue. ${listKinds(objects)}.`;
 }
 
 const OutlineRow = memo(function OutlineRow({ object, selected, select, reveal, play, editorLabel, unavailableCopy }: {
@@ -3823,6 +3822,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const confirmedStickySize = useRef<Pick<BoardObject, 'w' | 'h'>>(undefined);
   const [board, setBoard] = useState(initialBoard);
   const [canvasBounds, setCanvasBounds] = useState<BoardCanvasBoundsState>();
+  const [canvasCenter, setCanvasCenter] = useState(false);
   const [revealOutsideCanvas, setRevealOutsideCanvas] = useState(false);
   const declaredCanvasBounds = useMemo(() => canvasBounds?.bounds ? boardCanvasRectangle(canvasBounds.bounds) : undefined, [canvasBounds]);
   const declaredCanvasBoundsRef = useRef(declaredCanvasBounds);
@@ -4386,6 +4386,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const handoffOrigin = useRef<HTMLButtonElement | null>(null);
   const [notice, setNotice] = useState('');
   const [canvasObjectAnnouncement, setCanvasObjectAnnouncement] = useState<{ attempt: number; text: string }>();
+  const [walkedKind, setWalkedKind] = useState<WalkedKind>();
   const [undoHistory, setUndoHistory, undoHistoryShown] = useShownState<HistoryEntry[]>([]);
   const recoveryAttempts = useRef(new Map<string, RecoveryAttempt>());
   const [redoHistory, setRedoHistory, redoHistoryShown] = useShownState<HistoryEntry[]>([]);
@@ -4776,6 +4777,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     reclaimPrivateNotes(kept.map(object => ({ ...privateNoteFrom(object), text: typed.get(object.id) ?? object.text ?? '' })),
       kept.some(object => typed.get(object.id) !== undefined));
   }, [reclaimPrivateNotes, sync]);
+  /** Texte ajouté à un objet commun et refusé par une manche que cette page ignorait. */
+  const keepRefusedWriting = useRef<(operation: BoardOperation & { kind: 'update' }, reason: string, finish: () => void) => void>(() => {});
   const [refusedText, setRefusedText] = useState<{ texts: string[]; reason: string }>();
   /** Outil retiré entre-temps, hors ligne par exemple : l’objet ne reste pas, le texte saisi revient à son auteur. */
   const returnRefusedText = useCallback((operations: readonly BoardOperation[], reason: string, finish: () => void) => {
@@ -5105,7 +5108,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, []);
 
   const readImage = useCallback((file: File, point: Point) => readLocalFile(async () => {
-    const object = await imageFromFile(file, point);
+    const object = await imageFromFile(file, point, undefined, true);
+    if (isStilledGif(object)) setNotice(stilledGifNotice);
     return { ...object, x: point.x - object.w / 2, y: point.y - object.h / 2 };
   }), [readLocalFile]);
   const publishScene = useCallback(() => {
@@ -5762,7 +5766,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setStatus('connecting');
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       const liveQuery = new URLSearchParams({
-        canvasBounds: '1', followControls: '1',
+        canvasBounds: '1', canvasCenter: '1', followControls: '1',
         workshopTools: '1', workshopShapeTools: '1', participantTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
         stickyLockBatches: '1', selectionLockBatches: '1', facilitatorLockBatches: '1', facilitatorLockV3Release: '1', facilitatorLockV3Placement: '1', stickyClearBatches: '1', stickyStyleBatches: '1', parentAreas: '1', parentAreaOutline: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
         tableIndependentCopies: '1', tableIndependentCopyBatches: '1',
@@ -6632,6 +6636,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             noteEditorChange(data.revision);
             backgroundChanges.current++;
             setCanvasBounds(isBoardCanvasBoundsState(data.canvasBounds) ? data.canvasBounds : undefined);
+            setCanvasCenter(data.canvasCenter === true);
             if (data.board.organizationId) {
               classificationChanges.current++;
               setClassificationRevision(value => value + 1);
@@ -7077,7 +7082,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               keepRefusedStickies([refused], () => finishPending(state, refused.id, undefined, data.message, data.code));
               break;
             }
-            if (data.code === 'workshop_tool_restricted' && refused?.kind === 'create') {
+            if (data.code === 'text_private_workshop' && refused?.kind === 'update' && typeof refused.patch.text === 'string') {
+              keepRefusedWriting.current(refused, data.message, () => finishPending(state, refused.id, undefined, data.message, data.code));
+              break;
+            }
+            // Une adresse refusée n’a plus de champ où attendre la fin de la manche.
+            if (data.code === 'text_private_workshop' && refused?.kind === 'update' && refused.patch.linkUrl && !state.pendingCompletions.get(refused.id)?.reject) {
+              const { linkUrl } = refused.patch;
+              setRefusedText(current => ({ reason: data.message, texts: [...current?.texts ?? [], linkUrl] }));
+              finishPending(state, refused.id, undefined, data.message, data.code);
+              break;
+            }
+            if ((data.code === 'workshop_tool_restricted' || data.code === 'text_private_workshop') && refused?.kind === 'create') {
               returnRefusedText([refused], data.message, () => finishPending(state, refused.id, undefined, data.message, data.code));
               break;
             }
@@ -7094,7 +7110,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               && areaRefusals.has(data.code) && recreateOutsideArea.current(refused)) break;
             if (data.opId) finishPending(state, data.opId, undefined, data.message, data.code);
             setNotice(data.opId && !data.code.startsWith('card_dependency_') && !data.code.startsWith('frame_stage_') && !data.code.startsWith('synced_copy_') && !data.code.startsWith('prototype_branch_')
-              && !['card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'board_tags_changed', 'board_tags_full', 'board_tags_private_workshop', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies', 'workshop_tool_restricted', 'presentation_outline_step_hidden', 'presentation_outline_hidden_limit'].includes(data.code) ? 'Une modification n’a pas pu être enregistrée.' : data.message);
+              && !['card_assignee_unavailable', 'object_replaced', 'text_changed', 'tags_changed', 'board_tags_changed', 'board_tags_full', 'board_tags_private_workshop', 'card_dates_changed', 'card_details_changed', 'card_has_dependencies', 'workshop_tool_restricted', 'text_private_workshop', 'presentation_outline_step_hidden', 'presentation_outline_hidden_limit'].includes(data.code) ? 'Une modification n’a pas pu être enregistrée.' : data.message);
             break;
           case 'batch-error': {
             if (data.code === 'write_scope_changed') {
@@ -7126,7 +7142,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               break;
             }
             // Une fenêtre qui attend la réponse garde elle-même ce qui a été saisi.
-            if (data.code === 'workshop_tool_restricted' && refused && !refused.reject) {
+            if ((data.code === 'workshop_tool_restricted' || data.code === 'text_private_workshop') && refused && !refused.reject) {
               returnRefusedText(refused.operations, data.message, () => rejectBatch(state, data.id, data.message, data.code));
               break;
             }
@@ -7922,6 +7938,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const focusBoardSurface = useCallback(() => {
     canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
   }, []);
+  useFocusReturn(focusBoardSurface);
   /** Ferme une fenêtre et rend le focus au tableau dans le même geste : rendu à l’image suivante, il fermerait un menu ouvert entre-temps. */
   const closeToBoard = useCallback((close: () => void) => {
     flushSync(close);
@@ -8016,6 +8033,57 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     selectPrivateNote(note.id, true);
     return true;
   }, [addPrivateNotes, onSelection, selectPrivateNote]);
+  /** La saisie passe dans une note privée. Un post-it neuf, encore vide pour les autres, quitte le tableau ; un texte déjà lu y reste. */
+  const moveWriting = (object: BoardObject, before: string, value: string, typing: boolean) => {
+    const fresh = object.type === 'sticky' && !before.trim() && !object.text?.trim() && !object.locked
+      && undoHistory.some(entry => entry.redo.some(body => body.kind === 'create' && body.object.id === object.id));
+    const note = privateNoteFrom(object);
+    const text = fresh ? value : addedText(before, value);
+    if (!text.trim() && !typing) return;
+    onSelection([]);
+    if (fresh) {
+      const ids = new Set([object.id]);
+      enqueueOperations([newOperation({ kind: 'delete', objectId: object.id })], false);
+      setUndoHistory(historyWithout(ids));
+      setRedoHistory(historyWithout(ids));
+      reclaimPrivateNotes([{ ...note, text }], typing);
+      return;
+    }
+    const size = object.type === 'sticky' ? {} : { w: 160, h: 160, color: defaultStickyColor, round: false };
+    // Un trait n’a pas de place à lui : celle qu’il occupe à l’écran.
+    const box = canvasPlacement.current?.bounds(object.id) ?? object;
+    reclaimPrivateNotes([{ ...note, ...size, text, x: Math.round(box.x + box.w + 16), y: Math.round(box.y) }], typing);
+    setNotice('Le mode privé a commencé : la suite de votre texte est dans un post-it privé, à côté.');
+  };
+  const carryPrivateWriting = (object: BoardObject, before: string, value: string) => {
+    // Création encore en route : le serveur la refusera, et la saisie passera alors avec elle dans une note privée.
+    if ([...sync.pendingByObject.get(object.id)?.values() ?? []].some(({ kind }) => kind === 'create')) return false;
+    moveWriting(getProjectedObject(sync, object.id) ?? object, before, value, true);
+    return true;
+  };
+  keepRefusedWriting.current = (operation, reason, finish) => {
+    const { objectId } = operation;
+    const typed = canvasPlacement.current?.takeText(objectId);
+    const wanted = typed ?? getProjectedObject(sync, objectId)?.text ?? '';
+    // La fenêtre qui attend la réponse garde elle-même ce qui a été saisi.
+    const kept = !sync.typedTexts.has(operation.id) && Boolean(sync.pendingCompletions.get(operation.id)?.reject);
+    finish();
+    for (const [id, later] of [...sync.pendingByObject.get(objectId) ?? []]) {
+      if (later.kind !== 'update' || typeof later.patch.text !== 'string' || sync.batchByOperation.has(id)) continue;
+      sync.withoutObject.add(id);
+      finishPending(sync, id);
+    }
+    refresh();
+    const object = getProjectedObject(sync, objectId);
+    if (!object || kept) { setNotice(reason); return; }
+    const before = object.text ?? '';
+    if (!copiedTextTypes.has(object.type)) moveWriting(object, before, wanted, typed !== undefined);
+    else {
+      const text = refusedWriting(object.type, before, wanted);
+      if (text.trim()) setRefusedText(current => ({ reason, texts: [...current?.texts ?? [], text] }));
+      else setNotice(reason);
+    }
+  };
 
   // Les raccourcis agissent dès l'ouverture du tableau, sans clic préalable.
   const canvasOpen = status === 'live' && Boolean(canvasModule);
@@ -10748,6 +10816,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : revision !== undefined && entry.undo.some(isStickyStyle) ? stickyStyleHistory(entry, revision) : entry;
       if (sync.historyOrder === order) setRedoHistory(history => [...history, restored]);
     };
+    if (cursorChatPrivate.current && entry.undo.some(writesText)) { setNotice('Pendant le mode privé, un texte commun ne change pas. Reprenez quand il sera terminé.'); return; }
     if (restyledSince(entry.redo, id => getProjectedObject(sync, id))) {
       setUndoHistory(history => history.filter(candidate => candidate !== entry));
       setNotice('L’aspect du tableau a changé depuis. Cette modification ne peut plus être annulée.');
@@ -10866,6 +10935,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.richSelection) { changeRichSelectionHistory(entry, 'redo'); return; }
     if (entry.pasteChange) { changePasteHistory(entry, 'redo'); return; }
     if (entry.area && releasesAreas(entry.redo)) { changeAreaReleaseHistory(entry, 'redo'); return; }
+    if (cursorChatPrivate.current && entry.redo.some(writesText)) { setNotice('Pendant le mode privé, un texte commun ne change pas. Reprenez quand il sera terminé.'); return; }
     if (restyledSince(entry.undo, id => getProjectedObject(sync, id))) {
       setRedoHistory(history => history.filter(candidate => candidate !== entry));
       setNotice('L’aspect du tableau a changé depuis. Cette modification ne peut plus être rétablie.');
@@ -11476,6 +11546,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const addPlanningCard = offered('content') ? createPlanningCard : undefined;
 
   const cardLookup = useMemo(() => ({ get: (id: string) => getProjectedObject(sync, id) }), [sync]);
+  /** Pour montrer ou lire une carte : une source placée sous une étape masquée ne livre pas son contenu. */
+  const shownCards = useMemo(() => ({ get: (id: string) => coveredSteps.hidden.has(id) ? undefined : getProjectedObject(sync, id) }), [coveredSteps, sync]);
 
   function placeCardMirror(object: BoardObject) {
     const current = cardLookup.get(object.id);
@@ -12638,11 +12710,28 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return { x: x + step * pasteStep, y: y + step * pasteStep };
   }, [sync]);
 
-  const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean) => {
+  const pasteImages = useCallback((images: readonly File[], point: Point, stillCurrent?: () => boolean) => {
+    if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return; }
+    if (images.length > 1) { addImageBatch.current(images, point); return; }
+    void readImage(images[0], point).then(object => {
+      if (!stillCurrent || stillCurrent()) createObjects([object]);
+    }).catch(error => {
+      if (!stillCurrent || stillCurrent()) setNotice(errorText(error));
+    });
+  }, [createObjects, readImage, workshopToolAllowed]);
+
+  /** `asImage` : l’image du presse-papiers, même quand du texte l’accompagne. */
+  const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean, asImage = false) => {
     const text = data.getData('text/plain');
     const safeText = withoutSecretLinks(text, window.location.origin);
     const reportMasked = () => { if (safeText !== text) setNotice(maskedInvitationNotice); };
     setExternalPaste(undefined);
+    if (asImage) {
+      const images = clipboardImages(data);
+      if (images.length) pasteImages(images, point, stillCurrent);
+      else setNotice(noClipboardImage);
+      return true;
+    }
     try {
       const clipboardOptions = { shapeLabels: supportsShapeLabels(sync) };
       const code = clipboardCode(data);
@@ -12660,18 +12749,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         createObjects(ranged?.objects ?? pasted.objects, pasted.textFormats, pasted.gridAreas, undefined, pasted.sources, pasted.tables, ranged?.places, clipboardTags(data));
         return true;
       }
-      const spreadsheet = readSpreadsheetPaste(text, data.getData('text/html'));
+      const html = data.getData('text/html');
+      const spreadsheet = readSpreadsheetPaste(text, html);
       const drawing = vectorFromText(text);
-      const images = drawing ? [drawing] : Array.from(data.files).filter(file => file.type.startsWith('image/') || localImageType(file));
-      const [image] = images;
-      if (image && !spreadsheet) {
-        if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return true; }
-        if (images.length > 1) { addImageBatch.current(images, point); return true; }
-        void readImage(image, point).then(object => {
-          if (!stillCurrent || stillCurrent()) createObjects([object]);
-        }).catch(error => {
-          if (!stillCurrent || stillCurrent()) setNotice(errorText(error));
-        });
+      const images = drawing ? [drawing] : clipboardImages(data);
+      if (images.length && !spreadsheet && (drawing || !text.trim() || !htmlHoldsText(html))) {
+        pasteImages(images, point, stillCurrent);
         return true;
       }
       const linked = syncedCopyLinkFromClipboard(text);
@@ -12684,7 +12767,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (!text.trim()) return false;
       const address = spreadsheet ? undefined : pastedWebAddress(text);
       if (address && pasteWebAddress(address, point)) return true;
-      const plan = spreadsheet?.kind === 'cell' ? spreadsheet : prepareExternalBoardPaste(text, spreadsheet);
+      const support = sync.richCopyBatches && supportsShapeLabels(sync) && selectionReplicationAccess()
+        ? { lists: Boolean(sync.richTextLists), links: Boolean(sync.richTextLinks) } : undefined;
+      const styled = spreadsheet || cursorChatPrivate.current ? undefined : readStyledPaste(text, html, window.location.origin);
+      const plan = spreadsheet?.kind === 'cell' ? spreadsheet : prepareExternalBoardPaste(text, spreadsheet, undefined, styled, support);
       if (plan) {
         const session = contextWriteSession.current;
         const scope = sync.draftScope;
@@ -12703,7 +12789,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setBoardContext(null);
         setToolPanel(null);
         setMenu(false);
-        setExternalPaste({ plan, point, session, scope, frame, masked: safeText !== text });
+        setExternalPaste({ plan, point, session, scope, frame, masked: safeText !== text, styled: Boolean(styled),
+          images: images.length && workshopToolAllowed('images') ? images : undefined });
         return true;
       }
       if (text.length > 8192) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
@@ -12714,20 +12801,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         reportMasked();
         return true;
       }
+      if (styled && support) {
+        const piece = styledParagraph(styled.lines[0], support);
+        const laid = placeExternalBoardPaste({ kind: 'paragraphs', texts: [piece.text], styles: [piece] }, point, defaultStickyColor, undefined, canvasModule.fittedTextHeight);
+        if (createObjects(laid.objects, laid.formats)) reportMasked();
+        return true;
+      }
       const width = 320;
       const height = Math.max(64, text.split(/\r?\n/).reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 24)), 0) * 32 + 20);
       const linkedText = address ? undefined : linkedSentence(text.replace(/\r\n?/gu, '\n'), window.location.origin);
       const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? safeText, x: point.x - width / 2, y: point.y - height / 2, w: width, h: height };
-      const styled = linkedText && sync.richCopyBatches && sync.richTextLinks && selectionReplicationAccess();
+      const withLinks = linkedText && sync.richCopyBatches && sync.richTextLinks && selectionReplicationAccess();
       const links = new Set(linkedText?.format.label.runs?.flatMap(({ link }) => link ?? []));
-      if (!styled && links.size === 1) pastedText.linkUrl = [...links][0];
-      if (createObjects([pastedText], styled ? [{ objectId: pastedText.id, format: linkedText.format }] : undefined)
-        && !styled && !pastedText.linkUrl) reportMasked();
+      if (!withLinks && links.size === 1) pastedText.linkUrl = [...links][0];
+      if (createObjects([pastedText], withLinks ? [{ objectId: pastedText.id, format: linkedText.format }] : undefined)
+        && !withLinks && !pastedText.linkUrl) reportMasked();
     } catch (error) {
       setNotice(errorText(error));
     }
     return true;
-  }, [canInsertSyncedCopy, createObjects, getSelection, isCurrentPasteFrame, navigationFrame, pasteWebAddress, pasteWorkshopSelection, readImage, selectionReplicationAccess, sync, workshopHidden, workshopToolAllowed]);
+  }, [canInsertSyncedCopy, canvasModule, createObjects, getSelection, isCurrentPasteFrame, navigationFrame, pasteImages, pasteWebAddress, pasteWorkshopSelection, selectionReplicationAccess, sync, workshopHidden, workshopToolAllowed]);
 
   const dropAddress = useCallback((address: string, point: Point) => {
     const data = new DataTransfer();
@@ -12881,7 +12974,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       setNotice(`Terminez la saisie en cours avant d’ajouter ${label}.`);
       return;
     }
-    const spacing = grid.snap && grid.style !== 'none' && variant !== 'frame' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
+    const spacing = grid.snap && variant !== 'frame' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
     let object = canvasModule.createCanvasObjectAt(point, variant, spacing);
     // Au clavier, l’objet se centre dans la vue ; depuis un menu, il part du point choisi.
     if (centered && variant !== 'line') {
@@ -13051,6 +13144,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if ((!desktopOutlineOpen || canvasFocused) && !isPlacementControl(event.target)) removeSelected();
         return;
       }
+      if (event.key === 'Escape' && walkedKind) {
+        setWalkedKind(undefined);
+        setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text: 'Tous les objets.' }));
+        return;
+      }
       if (event.key === 'Escape') { tapSelection.stop(); resumeNavigation(); onSelection([]); setTool('select'); setToolPanel(null); setMenu(false); return; }
       if (event.key === '?') {
         event.preventDefault();
@@ -13081,7 +13179,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [accessLost, applySelectionStyle, canChat, canEdit, canReplicateContent, canReplicateSelection, canvasOnlyActive, closeDiagram, command, copySelectionStyle, coverPicking, cutConfirmed,
     desktopOutlineOpen, dialog, duplicateSelection, executeArrangement, focusBoardSurface, getSelection, getViewCenter, insertCanvasObject, loggingOut, presenting,
     onSelection, openCursorChat, openOutline, openQuickDestination, openShortcuts, panel, performRedo, performUndo, quickDestinationTarget, removeSelected,
-    resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed]);
+    resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed, walkedKind]);
 
   useEffect(() => {
     if (chosenTool === 'laser' ? !canLaser : !canEdit && chosenTool !== 'select' && chosenTool !== 'hand' && chosenTool !== 'comment') setTool('select');
@@ -13539,7 +13637,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (selectionOnly && !chosen.length) return;
     const boardObjects = projectObjects(sync);
     const content = selectionOnly ? withoutCovered(frameContentSelection(boardObjects, chosen.map(object => object.id)), coveredSteps.hidden)
-      .map(object => resolveCardMirror(object, cardLookup)) : boardObjects;
+      .map(object => resolveCardMirror(object, shownCards)) : boardObjects;
     void downloadTextCsv(content, selectionOnly ? 'selection' : undefined);
   }
 
@@ -13875,8 +13973,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           const decoded: BoardObject[] = [];
           for (const file of files) {
             if (!stillCurrent()) return [];
-            decoded.push(await imageFromFile(file, point, encodedLimit));
+            decoded.push(await imageFromFile(file, point, encodedLimit, true));
           }
+          if (decoded.some(isStilledGif)) setNotice(stilledGifNotice);
           return decoded;
         });
         if (!images.length || !stillCurrent()) return;
@@ -16226,7 +16325,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const cutBoardContext = useQueued(commands, commands.track(copyBoardContext), () => selectionRule(true, 'couper'));
 
-  async function pasteBoardContext({ point }: CanvasContextRequest) {
+  async function pasteBoardContext({ point }: CanvasContextRequest, asImage = false) {
     const activeSession = contextWriteSession.current;
     const scope = sync.draftScope;
     if (!activeSession || !sync.writeAllowed) return;
@@ -16240,7 +16339,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (text?.types.includes('text/html')) {
           try {
             const html = await text.getType('text/html');
-            data.setData('text/html', await readClipboardHtml(html, spreadsheetHtmlLimit));
+            data.setData('text/html', await readClipboardHtml(html, styledHtmlLimit));
           } catch {
             // Optional hint. Clipboard permissions may expose only the plain representation.
           }
@@ -16256,7 +16355,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (!stillCurrent()) return;
-    if (!pasteBoardContent(data, point, stillCurrent)) setNotice('Le presse-papiers est vide.');
+    if (!pasteBoardContent(data, point, stillCurrent, asImage)) setNotice('Le presse-papiers est vide.');
   }
 
   function applyExternalPaste(draft: ExternalPasteDraft, mode: ExternalPasteMode) {
@@ -16269,7 +16368,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     try {
-      const { objects: laid, bounds } = placeExternalBoardPaste(mode, draft.point, defaultStickyColor, draft.frame, canvasModule.fittedTextHeight);
+      const placed = placeExternalBoardPaste(mode, draft.point, defaultStickyColor, draft.frame, canvasModule.fittedTextHeight);
+      const { objects: laid, bounds } = placed;
       const objects = mode.kind === 'link-cards' && !draft.frame ? placeInAreas(laid) : laid;
       const operations = objects.map(object => newOperation({ kind: 'create', object }));
       const { origin } = commands;
@@ -16282,7 +16382,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           resumeNavigation();
           if (mode.kind === 'link-cards') replaceSelection(objects.map(object => object.id), origin);
           else if (draft.masked) setNotice(maskedInvitationNotice);
-          if (mode.kind !== 'link-cards') showPasted({ plan: draft.plan, kind: mode.kind, frame: draft.frame }, objects.map(object => object.id), origin);
+          else if (losesStyle(mode, placed)) setNotice('Le texte est collé sans sa mise en forme, trop riche pour cette forme.');
+          // Une forme choisie après coup repart du texte seul : elle perdrait la mise en forme.
+          if (draft.styled && mode.kind !== 'link-cards') replaceSelection(objects.map(object => object.id), origin);
+          else if (mode.kind !== 'link-cards') showPasted({ plan: draft.plan, kind: mode.kind, frame: draft.frame }, objects.map(object => object.id), origin);
           setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
         },
         reject: message => { if (stillCurrent()) setNotice(message || 'Le collage n’a pas été confirmé.'); },
@@ -16290,6 +16393,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richSelection: { kind: 'create' as const, scene: { objects,
             textFormats: objects.map(({ id, text }) => ({ objectId: id, format: linkCardFormat(text ?? '') })) } },
         }),
+        ...(placed.formats && { richSelection: { kind: 'create' as const, scene: { objects, textFormats: placed.formats } } }),
       })) return;
       setExternalPaste({ ...draft, error: 'Le tableau n’est pas prêt à recevoir ce collage. Réessayez après la synchronisation.' });
     } catch (error) {
@@ -16322,7 +16426,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const choosePasted = useQueued(commands, changePasted, () => selectionRule());
 
   function insertContextSticky(point: Point) {
-    const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
+    const spacing = grid.snap ? visibleGridSpacing(viewCenter.current.zoom) : 0;
     const { w, h } = defaultStickyDimensions;
     const note = canvasModule.createCanvasSticky({ x: point.x - w / 2, y: point.y - h / 2 }, undefined, spacing);
     if (!enqueueCanvasOperation(newOperation({ kind: 'create', object: note }))) return;
@@ -16948,7 +17052,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       copies.push(menuItem('Copie', 'Couper', 'edit', cutBoardContext, { shortcut: 'Control+X Meta+X' }));
     }
     if (menuSources && canCopySelectionText(menuSources)) copies.push(menuItem('Copie', 'Copier le texte', 'text', () => void copySelectionText(menuSources)));
-    if (canEdit) copies.push(menuItem('Copie', 'Coller ici', 'paste', () => void pasteBoardContext(context)));
+    if (canEdit) {
+      copies.push(menuItem('Copie', 'Coller ici', 'paste', () => void pasteBoardContext(context)));
+      if (offered('images')) copies.push(menuItem('Copie', 'Coller comme image', 'image', () => void pasteBoardContext(context, true)));
+    }
     if (canReplicateSelection && selectedIds.length === 1 && styleObject(single)) {
       copies.push(menuItem('Style', 'Copier le style', 'copy', copySelectionStyle, { shortcut: 'Control+Alt+C Meta+Alt+C' }));
     }
@@ -17025,14 +17132,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (gridAreaAvailable) actions.push(menuItem('Ajout', 'Ajouter une zone en grille', 'boards', () => addGridArea([], context.point)));
       }
       actions.push(menuItem('Copie', 'Coller ici', 'paste', () => void pasteBoardContext(context)));
+      if (offered('images')) actions.push(menuItem('Copie', 'Coller comme image', 'image', () => void pasteBoardContext(context, true)));
       if (canvasTouchInput) actions.push({ group: 'Copie', label: 'Rétablir', icon: <Redo2 size={16}/>, disabled: redoBlocked, run: performRedo });
     }
     actions.push(menuItem('Affichage', 'Tout afficher', 'expand', () => command('fit'), { shortcut: 'Alt+1' }),
       { group: 'Affichage', label: 'Afficher la grille', checked: gridVisible, checkType: 'checkbox',
         icon: <Icon name={gridVisible ? 'check' : 'boards'} size={16}/>, run: toggleGrid },
-      { group: 'Affichage', label: 'Aligner sur la grille', checked: gridVisible && grid.snap, checkType: 'checkbox',
-        disabled: !gridVisible, icon: <Icon name={gridVisible && grid.snap ? 'check' : 'move'} size={16}/>,
-        run: () => changeGrid({ ...grid, snap: !grid.snap }) });
+      { group: 'Affichage', label: 'Aligner sur la grille', checked: grid.snap, checkType: 'checkbox',
+        icon: <Icon name={grid.snap ? 'check' : 'move'} size={16}/>, run: () => changeGrid({ ...grid, snap: !grid.snap }) });
     if (canReplicateContent) actions.push(menuItem('Export', 'Télécharger', 'download', () => openExport(), { shortcut: 'Control+E Meta+E' }));
     if (resumeUnlockAll || unlockAllScope && objects.some(object => object.type === 'sticky' && object.locked)) {
       actions.push(menuItem('Verrou', resumeUnlockAll ? 'Reprendre le déverrouillage global' : 'Déverrouiller tous les post-it', 'unlock', openStickyUnlockAll));
@@ -18240,9 +18347,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const navigationTools: BoardTool[] = [
     { id: 'select', label: 'Sélection', shortcut: 'V', icon: <MousePointer2 size={20}/>,
       active: tool === 'select' && !toolPanel && !temporaryLaser, run: () => pickTool('select') },
-    { id: 'hand', label: 'Déplacer la vue', shortcut: 'H', icon: <Hand size={20}/>, active: tool === 'hand' && !temporaryLaser, run: () => pickTool('hand') },
+    { id: 'hand', label: 'Déplacer la vue', shortcut: 'H', icon: <Hand size={20}/>, active: tool === 'hand' && !temporaryLaser,
+      run: () => pickTool(tool === 'hand' ? 'select' : 'hand') },
   ];
-  const drawTools: BoardTool[] = workshopDrawingAllowed ? [{ id: 'draw', label: 'Dessiner', shortcut: 'P', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
+  const drawTools: BoardTool[] = workshopDrawingAllowed ? [{ id: 'draw', label: 'Dessiner', shortcut: 'D', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
     disabled: !toolPanelsAvailable, run: () => pickTool(lastDrawingTool.current) }] : [];
   const photoTools: BoardTool[] = workshopImagesAllowed ? [{ id: 'photo', label: 'Photo', icon: <Camera size={20}/>, disabled: !toolPanelsAvailable, expanded: Boolean(photoMenu), run: trigger => {
     setToolPanel(null);
@@ -18404,7 +18512,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             disabled={!outlineAvailable || remoteOutline} onClick={event => desktopOutlineOpen ? closeDesktopOutline() : openPresentationOutline(event.currentTarget)}/>
           {!sharedMode && !navigationFrame && <BarButton id="present-board" ref={presentationButton} label="Présenter" icon={<PresentationIcon size={20} aria-hidden="true"/>}
             onClick={() => void startPresentation()}/>}
-          <BarButton label="Commentaires" icon={<MessageCircle size={20} aria-hidden="true"/>} active={panel === 'comments'} onClick={() => togglePanel('comments')}/>
+          <BarButton label="Commentaires" icon={<MessageCircle size={20} aria-hidden="true"/>} active={panel === 'comments'} expanded={panel === 'comments'} onClick={() => togglePanel('comments')}/>
           <BarButton label="Personnes" icon={<UsersRound size={20} aria-hidden="true"/>} active={panel === 'people'} onClick={() => togglePanel('people')}/>
         </>}
         <BarButton id="share-board" className="bar-button--share" label={accessRequested ? 'Partager (demande d’accès en attente)' : 'Partager'} hint="Partager" text="Partager" icon={<UserRoundPlus size={18} aria-hidden="true"/>}
@@ -18477,7 +18585,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             <OutlineCovers panels={coveredSteps.panels}/>
             {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit}/>}
           </>}
-          worldObjects={worldObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined}
+          worldObjects={worldObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} carryPrivateWriting={carryPrivateWriting}
           commentPins={boardComments.pins} commentCard={boardComments.canvasCard} commentPinFocus={boardComments.pinFocus}
           onOpenCommentPin={boardComments.open} onMoveCommentPin={(id, place) => void boardComments.move(id, place)}
           onPlaceComment={boardComments.canPlace ? addComment : undefined}
@@ -18591,7 +18699,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           onNavigateToObject={(id, scoped) => {
             if (scoped) {
               if (!containerNavigationScope || sync.terminal || !getProjectedObject(sync, id)) return false;
-              onSelection([id]);
+              onSelection(voting.joined ? [] : [id]);
               setTool('select');
               if (scoped.announcement) {
                 const text = scoped.announcement;
@@ -18599,16 +18707,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               }
               return true;
             }
-            if (selectAndCenter(id, panel ?? { frame: navigationFrame })) setTool('select');
+            // Le clavier reste au tableau, même quand les propriétés sont ouvertes.
+            const reached = selectAndCenter(id, panel ?? { frame: navigationFrame }, null);
+            // Pendant un vote, rien ne se sélectionne : l’objet atteint est seulement montré et annoncé.
+            if (reached && voting.joined) onSelection([]);
+            if (reached) setTool('select');
+            return reached;
           }}
           background={board.background} gridStyle={presenting ? 'none' : grid.style} snapToGrid={!presenting && grid.snap} alignObjects={!presenting && grid.align} showCursors={!presenting && showCursors} showMinimap={!presenting && !canvasOnlyActive && showMinimap}
-          onAnnounceObject={(object, content) => {
-            let text = 'Aucun objet accessible sélectionné.';
+          keyboardKind={walkedKind} onKeyboardKind={setWalkedKind}
+          onAnnounceObject={(object, spoken) => {
+            let text = spoken?.selection ? describeSelection(spoken.selection) : 'Aucun objet accessible sélectionné.';
             if (object) {
-              const displayed = resolveCardMirror(object, cardLookup);
-              const type = objectLabel(displayed);
-              const label = outlineObjectLabel(displayed).replace(/\s+/gu, ' ').trim();
-              text = label && label !== type ? `${type} · ${content ? label : label.slice(0, 120)}` : type;
+              const displayed = resolveCardMirror(object, shownCards);
+              const kind = objectLabel(displayed);
+              const type = spokenTypes[kind] ?? kind;
+              const shown = outlineObjectLabel(displayed);
+              // Un titre peut être le nom du type : « Zone ». Sinon, ce nom veut dire qu’il n’y a pas de texte.
+              const label = shown === kind && displayed.text?.trim() !== kind ? undefined : shown;
+              text = linkedCopyIds.has(object.id) && !syncedCopies?.has(object.id) ? 'Copie liée. Contenu indisponible.'
+                : spoken?.whole ? readWhole(displayed, type, label) : describeObject(displayed, { type, label, ...spoken });
             }
             setCanvasObjectAnnouncement(previous => ({ attempt: (previous?.attempt ?? 0) + 1, text }));
           }}
@@ -18649,6 +18767,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         {exportPicking && canReplicateContent && <ExportAreaPicker currentView={() => viewCenter.current} onSelect={reviewExportArea} onCancel={() => reviewExportArea()}/>}
         {following && !presenting && !navigationFrame && <FollowFrame color={peers.find(peer => peer.userId === following.userId)?.color}/>}
         <div className="board-banners">
+          {walkedKind && !presenting && <KindChip walked={walkedKind}/>}
           {activeImageCrop && <div ref={setCropBarHost}>{!imageCropSource && <CropBar status="Chargement de l’image originale…" error={imageCropError}
             cancel={() => closeToBoard(closeImageCrop)}/>}</div>}
           {recoveredScene && canReplicateSelection && !privateRoundActive && <PlaceRecovered count={recoveredScene.scene.objects.length} surface={canvasArea.current}
@@ -18803,10 +18922,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             replace: replaceable.length && !syncingBatch ? replaceMatchingText : undefined, readOnly: searchedText.pattern && replacing ? outlineObjects.length - replaceable.length : 0 } : undefined}
           pages={{ current: currentOutlinePage, count: outlinePageCount, show: setOutlinePage }}>
           {outlineObjects.slice((currentOutlinePage - 1) * outlinePageSize, currentOutlinePage * outlinePageSize).map(object =>
-             <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
+             <OutlineRow key={object.id} object={resolveCardMirror(object, shownCards)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
                editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
         </SearchPanel>}
-        {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
+        {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, shownCards)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
@@ -19276,7 +19395,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       onRemove={content => { setDialog(null); removeSelected(content); focusBoardSurface(); }}/>}
     {externalPaste && contextMenuEnabled && canEdit && !privateRoundActive && <PasteOptions plan={offeredPaste(hiddenFromMe, externalPaste.plan)} error={externalPaste.error}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}
-      choose={mode => applyExternalPaste(externalPaste, mode)} close={() => setExternalPaste(undefined)}/>}
+      choose={mode => applyExternalPaste(externalPaste, mode)}
+      pasteImage={externalPaste.images && (() => { setExternalPaste(undefined); pasteImages(externalPaste.images!, externalPaste.point); })} close={() => setExternalPaste(undefined)}/>}
     {dialog === 'sticky-unlock-all' && unlockAllScope && <Dialog title="Déverrouiller tous les post-it" icon="unlock"
       dismissible={!unlockAllBusy} onClose={() => setDialog(null)}>
       {unlockAllPreview && <div className="stack-form">
@@ -19446,7 +19566,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     </Dialog>}
     {dialog === 'appearance' && <Dialog title="Apparence du tableau" icon="settings" restoreFocus={boardOptionsButton.current} onClose={() => setDialog(null)}>
       {AppearanceView ? <AppearanceView background={background} canSetBackground={canEdit && status === 'live'} grid={grid} onGrid={changeGrid} onBackground={changeBackground}
-        canvasBounds={canvasBounds && { state: canvasBounds, editable: board.role === 'owner' && canEdit && status === 'live', objects: () => projectObjects(sync), save: changeCanvasBounds }}/>
+        canvasBounds={canvasBounds && { state: canvasBounds, centers: canvasCenter, editable: board.role === 'owner' && canEdit && status === 'live', objects: () => projectObjects(sync), save: changeCanvasBounds }}/>
         : appearanceLoadError ? <p className="form-error" role="alert">Les réglages n’ont pas pu être chargés. Rechargez le tableau pour réessayer.</p>
           : <p role="status">Chargement des réglages…</p>}
     </Dialog>}

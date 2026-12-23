@@ -1,0 +1,107 @@
+import { decodeBoardChart } from '../../server/board-chart.mjs';
+import { boardDocumentText, decodeBoardDocument } from '../../server/board-document.mjs';
+import { objectBodyFill } from '../canvas-object-style';
+import { colorGrid } from '../color-grid';
+import type { BoardObject } from '../model';
+import { countKinds, objectKind, objectKindLabels } from '../object-kinds';
+import { parseTableText } from '../table';
+
+const channels = (value: string) => {
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/iu.exec(value.trim());
+  const match = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})(?!00$)/iu.exec(short ? `#${short.slice(1).map(part => part + part).join('')}` : value.trim());
+  return match && match.slice(1, 4).map(part => parseInt(part, 16));
+};
+
+/** Nom de la couleur la plus proche dans la palette : une couleur personnelle se dit aussi avec un mot. Une couleur transparente n’en a pas. */
+export function spokenColor(value: string | undefined) {
+  const color = value && channels(value);
+  if (!color) return undefined;
+  let nearest: { label: string; gap: number } | undefined;
+  for (const { value: known, label } of colorGrid) {
+    const [red, green, blue] = channels(known)!.map((channel, index) => channel - color[index]);
+    // Écart pondéré : l’œil distingue mieux les verts que les bleus.
+    const gap = 2 * red * red + 4 * green * green + 3 * blue * blue;
+    if (!nearest || gap < nearest.gap) nearest = { label, gap };
+  }
+  return nearest?.label.toLocaleLowerCase('fr');
+}
+
+/** Couleur qu’on voit, y compris celle d’origine ; le contour, pour une forme sans fond. */
+function saidColor(object: BoardObject) {
+  const kind = objectKind(object);
+  const said = (value: string | undefined, part = 'couleur') => { const name = spokenColor(value); return name && `${part} ${name}`; };
+  if (kind === 'connector' || kind === 'pen') return said(object.stroke ?? object.color ?? lineInk);
+  // L’encre d’origine d’un texte s’adapte au fond du tableau : seule une couleur choisie se dit.
+  if (kind === 'text') return said(object.textColor ?? object.color);
+  if (['sticky', 'shape', 'mindMap', 'card', 'frame'].includes(kind)) return said(objectBodyFill(object)) ?? said(object.stroke ?? object.color, 'contour');
+  return undefined;
+}
+
+const lineInk = '#8065e9';
+const list = new Intl.ListFormat('fr', { style: 'long', type: 'conjunction' });
+const canHoldText = new Set(['sticky', 'text', 'shape', 'mindMap', 'card']);
+/** Ce qui manque, dit avec le bon mot ; rien pour un dessin, qui n’a pas de texte. */
+const missingText = (object: BoardObject) => canHoldText.has(objectKind(object)) ? 'Sans texte'
+  : object.type === 'image' ? 'Sans description' : object.type === 'document' || object.type === 'chart' || object.type === 'frame' ? 'Sans titre' : '';
+const sized = (count: number, word: string) => `${count} ${word}${count > 1 ? 's' : ''}`;
+function tableRows(object: BoardObject) {
+  try { return object.type === 'table' ? parseTableText(object.text) : undefined; } catch { return undefined; }
+}
+
+/** Types dits avec le mot des outils et des menus, quand la liste des objets en montre un autre. */
+export const spokenTypes: Readonly<Record<string, string | undefined>> = { Note: 'Post-it', Grille: 'Tableau' };
+
+/** « Post-it (2) et Textes (1) ». */
+export const listKinds = (objects: readonly BoardObject[]) =>
+  list.format([...countKinds(objects)].map(([kind, count]) => `${objectKindLabels[kind]} (${count})`));
+
+const contentsOf = (objects: readonly BoardObject[]) => objects.length
+  ? `Contient ${objects.length} ${objects.length > 1 ? 'objets' : 'objet'} : ${listKinds(objects)}` : 'Vide';
+
+/**
+ * Ce qu’un lecteur d’écran dit d’un objet : type, couleur, texte, position ; pour une zone, son titre et son contenu.
+ * `label` est son texte affiché, absent quand il n’en a pas.
+ */
+export function describeObject(object: BoardObject, { type, label, contents, rank, outside }: {
+  type: string;
+  label?: string;
+  /** Objets de la zone, si c’en est une. */
+  contents?: readonly BoardObject[];
+  /** Place dans le parcours en cours. */
+  rank?: { at: number; of: number };
+  /** Sorti du canevas borné. */
+  outside?: boolean;
+}) {
+  const color = saidColor(object);
+  const rows = tableRows(object);
+  const text = label?.replace(/\s+/gu, ' ').trim();
+  return [
+    color ? `${type}, ${color}` : type,
+    text ? text.length > 120 ? `${text.slice(0, 120).trimEnd()}…` : text : missingText(object),
+    rows ? `${sized(rows.length, 'ligne')}, ${sized(rows[0]?.length ?? 0, 'colonne')}` : '',
+    contents ? contentsOf(contents) : '',
+    `Position ${Math.round(object.x)}, ${Math.round(object.y)}`,
+    outside ? 'Hors du canevas' : '',
+    object.locked ? 'Verrouillé' : '',
+    rank ? `${rank.at} sur ${rank.of}` : '',
+  ].filter(Boolean).map(part => /[.!?…;:]$/u.test(part) ? part : `${part}.`).join(' ');
+}
+
+const inOneLine = (text?: string) => text?.trim().replace(/\s*\n\s*/gu, ' ; ').replace(/\s+/gu, ' ');
+function writtenInside(object: BoardObject) {
+  const document = object.type === 'document' && decodeBoardDocument(object.text);
+  if (document) return boardDocumentText(document);
+  const chart = object.type === 'chart' && decodeBoardChart(object.text);
+  return chart ? [chart.title, chart.series, ...chart.rows.map(({ label, value }) => `${label} : ${String(value).replace('.', ',')} ${chart.unit}`.trim())]
+    .filter(Boolean).join('\n') : undefined;
+}
+
+/** Texte entier d’un objet, sans sa description ; un tableau, un document ou un graphique se lit ligne par ligne. */
+export function readWhole(object: BoardObject, type: string, label?: string) {
+  const cells = tableRows(object)?.map(row => row.map(cell => cell.replace(/\s+/gu, ' ').trim() || 'vide').join(', ')).join(' ; ');
+  const text = cells ?? inOneLine(writtenInside(object)) ?? label?.replace(/\s+/gu, ' ').trim();
+  return `${type}. ${text || `${missingText(object) || 'Sans texte'}.`}`;
+}
+
+/** Plusieurs objets choisis ensemble. */
+export const describeSelection = (objects: readonly BoardObject[]) => `${objects.length} objets sélectionnés : ${listKinds(objects)}.`;
