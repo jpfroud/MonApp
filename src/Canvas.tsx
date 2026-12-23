@@ -1712,9 +1712,10 @@ const blankTable = serializeTableText(Array.from({ length: 3 }, () => ['', '', '
 function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: Vector, end: Vector, path: Vector[], click: boolean, shape?: ShapeKind, strokeStyle?: StrokeStyle): BoardObject {
   const type = tool === 'highlight' ? 'pen' : tool;
   const box = dragBox(start, end);
+  // Un tableau neuf a la place de recevoir des post-it : sept de large, quatre de haut, comme dans Mural.
   const dimensions: Record<DrawableObjectType, [number, number]> = {
     sticky: [defaultStickyDimensions.w, defaultStickyDimensions.h], rect: [180, 106], ellipse: [155, 108], text: [260, 36], pen: [1, 1],
-    line: [162, 0], arrow: [162, 0], frame: [750, 635], image: [255, 155], connector: [162, 0], card: [228, 125], table: [450, 240], code: [410, 236], document: [405, 300], chart: [490, 300],
+    line: [162, 0], arrow: [162, 0], frame: [750, 635], image: [255, 155], connector: [162, 0], card: [228, 125], table: [1110, 660], code: [410, 236], document: [405, 300], chart: [490, 300],
   };
   const [width, height] = dimensions[type];
   const object: BoardObject = { id, type, x: box.x, y: box.y, w: Math.max(box.width, 8), h: Math.max(box.height, 8) };

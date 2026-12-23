@@ -96,12 +96,18 @@ test('Add exposes native object tools alongside the vertical dock, above the com
         await expect(page.getByTestId('canvas-text-editor')).toHaveValue('Budget');
       }
       if (type === 'table') await expect(page.getByTestId('table-cell-editor')).toBeFocused();
-      await expect.poll(async () => (await snapshot(reader, boardId)).objects).toHaveLength(index + 1);
+      await expect.poll(async () => (await snapshot(reader, boardId)).objects).toHaveLength(type === 'document' ? 2 : index + 1);
       const placed = (await snapshot(reader, boardId)).objects.find(object => object.type === type);
       expect(placed).toBeTruthy();
       const view = owner.view();
       expect(Math.abs(placed.x + placed.w / 2 - view.x)).toBeLessThanOrEqual(1);
       expect(Math.abs(placed.y + placed.h / 2 - view.y)).toBeLessThanOrEqual(1);
+      // Posé sur ce grand tableau, le document entrerait dans sa cellule : il laisse d’abord la place.
+      if (type === 'table') {
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Delete');
+        await expect.poll(async () => (await snapshot(reader, boardId)).objects).toHaveLength(1);
+      }
     }
     const document = page.getByRole('dialog', { name: 'Document', exact: true });
     await expect(document).toBeVisible();

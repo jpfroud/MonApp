@@ -48,7 +48,7 @@ for (const [tool, size, type, written] of [
   ['Formes et connecteurs', [128, 128], 'ellipse', editor],
   ['Icônes', [72, 72], 'image'],
   ['Carte mentale', [176, 56], 'rect', editor],
-  ['Tableaux et zones', [450, 240], 'table', page => page.getByTestId('table-cell-editor')],
+  ['Tableaux et zones', [1110, 660], 'table', page => page.getByTestId('table-cell-editor')],
 ]) {
   test(`glisser « ${tool} » pose l’objet là où on lâche, prêt à recevoir la frappe`, async ({ page }) => {
     const { objects, at } = await open(page);

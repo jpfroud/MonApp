@@ -159,3 +159,30 @@ test('agrandir ouvre la grille entière, et le téléphone garde tout à portée
   await expect.poll(async () => (await button(page, 'Renommer le tableau Décisions').boundingBox()).x).toBeGreaterThanOrEqual(0);
   await shot(page, 'telephone');
 });
+
+test('des post-it lâchés sur le tableau deviennent ses lignes, et une annulation rend tout', async ({ page }) => {
+  const note = (text, x, y) => ({ id: randomUUID(), type: 'sticky', x, y, w: 120, h: 120, text, color: '#ffe9a8' });
+  const table = { ...followUp([['Déjà là', '', '', ''], ['', '', '', '']]), y: 260 };
+  const notes = [note('Troisième', 0, 125), note('Deuxième', 125, 0), note('Premier', 0, 0)];
+  const id = await openBoard(page, [table, ...notes], { x: 480, y: 250, zoom: 1 });
+  await page.waitForTimeout(500);
+  const box = await layer(page).boundingBox();
+  const place = (x, y) => [box.x + x, box.y + y - 260];
+  await page.mouse.move(...place(-30, -30));
+  await page.mouse.down();
+  await page.mouse.move(...place(250, 248), { steps: 5 });
+  await page.mouse.up();
+  await page.mouse.move(...place(60, 60));
+  await page.mouse.down();
+  await page.mouse.move(...place(460, 330), { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await rows(page, id)).map(row => row[0])).toEqual(['Tâche', 'Déjà là', 'Premier', 'Deuxième', 'Troisième']);
+  expect(await objects(page, id)).toHaveLength(1);
+  await shot(page, 'deposes');
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await objects(page, id)).filter(({ type }) => type === 'sticky').map(({ text, x, y }) => [text, x, y]).sort())
+    .toEqual(notes.map(({ text, x, y }) => [text, x, y]).sort());
+  expect(await rows(page, id)).toEqual([['Tâche', 'État', 'Qui', 'Vu'], ['Déjà là', '', '', ''], ['', '', '', '']]);
+  await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+  await expect.poll(async () => (await objects(page, id)).length).toBe(1);
+});

@@ -26,7 +26,7 @@ import { tableCellActions } from './table-cells/table-cell-actions';
 import { tableCellLinks } from './table-cells/table-cell-links';
 import { scaledTable, type SettledTable } from './table-size';
 import { enteringCells, followCells, followedParents, removedAxis, settleAround } from './table-cell-objects';
-import { carriedPlaces, layersUnderContents, tableContents, withTableContents } from './table-contents';
+import { tablePoint, carriedPlaces, layersUnderContents, tableContents, withTableContents } from './table-contents';
 import { tableObjectPatch } from '../server/table-content-patch.mjs';
 import { tableCopyPoint, type TableContentChange } from './table-structure';
 import { restyledSince } from './table-history';
@@ -370,8 +370,9 @@ import { restingStyle } from './resting-style';
 import { boardTagChoices, boardTagList, choosesTagColor, crowdsNote, editsTag, historicalNoteTagLimit, leadWithBoardTags, pastedTagChanges, projectBoardTags, readBoardTags, registersTag, tagColorsOf,
   type BoardTag, type BoardTagRegistry, type BoardTagsChange } from './board-tags';
 import { maximumSummaryNotes } from './note-summary';
+import { followPlacement } from './content-library/placement-history';
 import { parseTableText, serializeTableText, tableFromCsv, tableFromNotes, tableToCsv, type TableRows } from './table';
-import { dynamicStyleOf, dynamicTableSize, newDynamicTable } from './dynamic-table/dynamic-table';
+import { addTextRows, dynamicStyleOf, dynamicTableSize, newDynamicTable, readingOrder } from './dynamic-table/dynamic-table';
 import { validateTableFieldCells } from '../server/table-field-data.mjs';
 import { applyTableFormulas } from '../server/table-formula.mjs';
 import { projectTableRows } from '../server/table-row-layout.mjs';
@@ -11560,7 +11561,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (entry.area && releasesAreas(entry.redo)) { changeAreaReleaseHistory(entry, 'undo'); return; }
     const order = sync.historyOrder;
     const accept = (revision?: number) => {
-      setUndoHistory(history => history.filter(candidate => candidate !== entry));
+      // Un post-it sorti d’un tableau dynamique vient de renaître : le geste qui l’y avait déposé vise ce retour, sinon le serveur le refuse.
+      const returned = entry.follows ? entry.undo.flatMap(body => body.kind === 'create' ? [body.object] : []) : [];
+      setUndoHistory(history => {
+        const rest = history.filter(candidate => candidate !== entry);
+        return returned.length ? followPlacement(rest, returned, { created: sync.createdRevisions, series: new Map() }, revision ?? sync.revision) : rest;
+      });
       const restored = revision !== undefined && entry.undo.some(isConnectionStyle) ? connectionStyleHistory(entry, revision)
         : revision !== undefined && entry.undo.some(isStickyStyle) ? stickyStyleHistory(entry, revision) : entry;
       if (sync.historyOrder === order) setRedoHistory(history => [...history, restored]);
@@ -12742,9 +12748,30 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return { operations: [...updates.operations.map(newOperation), ...gone.reverse().map(object => newOperation({ kind: 'delete', objectId: object.id }))] };
   }
 
+  /** Post-it lâchés sur un tableau dynamique : chacun laisse son texte dans une ligne, dans l’ordre de lecture, et s’annule avec le geste. */
+  async function takeNotes(id: string, arrived: ReadonlySet<string>, attempts = 3): Promise<void> {
+    if ((await Promise.all([id, ...arrived].map(object => objectSettled(sync, object)))).includes(false)) return;
+    const table = getProjectedObject(sync, id);
+    if (!table || table.locked || linkedCopyIds.has(id) || !dynamicStyleOf(table) || dynamicStyleOf(table)!.asking) return;
+    const written = [...arrived].flatMap(object => getProjectedObject(sync, object) ?? []).filter(object => object.type === 'sticky' && object.text?.trim());
+    const tied = new Set(projectObjects(sync).flatMap(object => [object.fromId, object.toId]));
+    // Une mise en forme, un croquis, une liaison ou un verrou se perdrait dans une cellule : ce post-it reste posé.
+    const notes = readingOrder(written.filter(note => !note.locked && !note.stickySketch && !linkedCopyIds.has(note.id) && !sync.richTextFormats.has(note.id) && !tied.has(note.id)));
+    if (notes.length < written.length) setNotice('Un post-it mis en forme, dessiné, relié ou verrouillé reste posé sur le tableau, sans devenir une ligne.');
+    if (!notes.length) return;
+    await changeTable(id, (current, rows) => addTextRows(current, rows, notes.map(note => note.text!.trim())), message => {
+      if (attempts > 1) void takeNotes(id, arrived, attempts - 1);
+      else setNotice(message);
+    }, 1, commands.begin(), { entering: new Set(), taken: new Set(notes.map(note => note.id)) });
+  }
+
   /** Ajuste la cellule où des objets viennent d’arriver : leur marge, puis la taille de la ligne et de la colonne. */
   async function fitCells(arrivals: ReadonlyMap<string, ReadonlySet<string>>) {
-    for (const [id, entering] of arrivals) {
+    for (const [id, arrived] of arrivals) {
+      const listed = Boolean(dynamicStyleOf(getProjectedObject(sync, id)));
+      if (listed) await takeNotes(id, arrived);
+      const entering = listed ? new Set([...arrived].filter(object => getProjectedObject(sync, object)?.type !== 'sticky')) : arrived;
+      if (!entering.size) continue;
       for (let attempt = 0, waiting = true; waiting && attempt < 5; attempt += 1) {
         waiting = false;
         const settled = await Promise.all([id, ...entering].map(object => objectSettled(sync, object)));
@@ -12768,7 +12795,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!placed.size || !projectObjects(sync).some(object => object.type === 'table')) return;
     const before = currentAreaScene();
     return () => {
-      const arrivals = enteringCells(before, currentAreaScene(), placed, grown, still);
+      const scene = currentAreaScene();
+      const arrivals = enteringCells(before, scene, placed, grown, still);
+      // Des post-it lâchés ensemble au milieu d’un tableau dynamique y entrent tous, même ceux qui en débordent.
+      const notes = [...placed].flatMap(id => scene.objects.get(id) ?? []).filter(object => object.type === 'sticky');
+      for (const [id, entering] of arrivals) {
+        const table = scene.objects.get(id)!;
+        if (notes.length < 2 || !dynamicStyleOf(table)) continue;
+        const left = Math.min(...notes.map(note => note.x)), right = Math.max(...notes.map(note => note.x + note.w));
+        const top = Math.min(...notes.map(note => note.y)), bottom = Math.max(...notes.map(note => note.y + note.h));
+        const { x, y } = tablePoint(table, { x: (left + right) / 2, y: (top + bottom) / 2 });
+        if (x > table.x && x < table.x + table.w && y > table.y && y < table.y + table.h) for (const note of notes) (entering as Set<string>).add(note.id);
+      }
       if (arrivals.size) void fitCells(arrivals);
     };
   };
@@ -12776,7 +12814,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Écrit le contenu d’un tableau depuis le canevas ; `next` est recalculé si quelqu’un a modifié le tableau entre-temps. */
   async function changeTable(id: string, next: (table: BoardObject, rows: TableRows, fields?: TableFieldState['fields']) => TableContentChange | string,
     refused: (message: string) => void = setNotice, attempts = 3, action = commands.begin(),
-    { contents, entering }: { contents?: RemovalChoice; entering?: ReadonlySet<string> } = {}): Promise<void> {
+    { contents, entering, taken: absorbed }: { contents?: RemovalChoice; entering?: ReadonlySet<string>; /** Post-it dont le texte entre dans le tableau, retirés du même envoi. */ taken?: ReadonlySet<string> } = {}): Promise<void> {
     const refuse = (message?: string) => refused(message || 'Le tableau n’a pas pu être modifié. Réessayez.');
     setTableWrites(count => count + 1);
     try {
@@ -12793,7 +12831,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const rows = parseTableText(table.text);
       const asked = next(table, rows, state?.fields);
       if (typeof asked === 'string') return refuse(asked);
-      const units = tableUnits(id);
+      const units = tableUnits(id).filter(unit => !absorbed || !unit.objects.some(object => absorbed.has(object.id)));
       const arrived = new Set(entering ? units.filter(unit => unit.objects.some(object => entering.has(object.id))) : []);
       const change = settleAround(table, asked, units, arrived);
       const points = change.style && writeTableStyle(change.style);
@@ -12820,7 +12858,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (fields && !sync.tableLookEdits) after = restyle;
       }
       if (!operation && !arrived.size) return action.done(true);
-      if (units.length) {
+      if (units.length || absorbed) {
         const followers = tableFollowers(table, change, units, contents, arrived);
         if (typeof followers === 'string') return refuse(followers);
         if (followers.ask) {
@@ -12829,8 +12867,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           setDialog('area-removal');
           return action.done(true);
         }
-        if (followers.operations.length) {
-          const together = [...operation ? [operation] : [], ...followers.operations];
+        const leaving = [...absorbed ?? []].map(objectId => newOperation({ kind: 'delete', objectId }));
+        if (followers.operations.length || leaving.length) {
+          const together = [...operation ? [operation] : [], ...followers.operations, ...leaving];
           // L’ajustement d’une cellule s’annule avec l’objet posé, et attend qu’on ait fini d’écrire.
           if (entering && together.some(item => sync.pendingByObject.has(operationObjectId(item)))) return refuse();
           const sent = action.write(() => enqueueOperations(together, true, { ...(together.length > 1 && { area: true }), ...(entering && { follows: true }), reject: message => {
