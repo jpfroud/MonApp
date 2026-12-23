@@ -41,12 +41,12 @@ async function organizationUnderSso(browser, execute, { contract = true } = {}) 
   const contexts = [];
   const state = { subject: 'proprietaire', attempts: 0 };
   let app, provider;
-  const website = createServer({ key, cert }, (request, response) => app.server.emit('request', request, response));
+  const website = createServer({ key, cert }, (request, response) => app ? app.server.emit('request', request, response) : response.destroy());
   const authority = createServer({ key, cert }, (request, response) => {
     if (request.url.startsWith('/realm/authorize')) state.attempts++;
     void provider.handleRequest(request, response);
   });
-  website.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
+  website.on('upgrade', (request, socket, head) => app ? app.server.emit('upgrade', request, socket, head) : socket.destroy());
   try {
     const [origin, idp] = await Promise.all([listen(website), listen(authority)]);
     const issuer = `${idp}/realm`, clientId = randomUUID(), clientSecret = randomUUID();
@@ -99,9 +99,10 @@ async function organizationUnderSso(browser, execute, { contract = true } = {}) 
     const { board } = await send(owner, 'POST', '/boards', { name: 'Atelier commun', spaceId: space.id }, 201);
     await send(owner, 'PUT', `/boards/${board.id}/start-view`, { x: 0, y: 0, zoom: 1 });
 
-    await owner.page.goto('about:blank');
-    await app.close();
+    await Promise.all([owner, member, guest].map(({ page }) => page.goto('about:blank')));
+    const stopped = app;
     app = undefined;
+    await stopped.close();
     if (contract) await migrateWorkspaceAdministration(database.path, `${database.path}.avant`, { legacyDrained: true, rollbackReady: true });
     const db = new DatabaseSync(database.path);
     try {

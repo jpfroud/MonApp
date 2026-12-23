@@ -30,45 +30,46 @@ test('the owner alone gets the address of the current link back, after a restart
   const { link, token } = f.store.links.create(f.board.id, f.owner.id, oneHour, null, 'contribute');
   assert.match(token, /^[\w-]{43}$/u);
   assert.equal(statSync(f.keyPath).mode & 0o777, 0o600);
-  assert.equal(f.store.links.recall(f.board.id, f.owner.id), token);
-  assert.throws(() => f.store.links.recall(f.board.id, f.other.id), { status: 404 });
+  assert.equal(f.store.links.recall(f.board.id, f.owner.id, link.id), token);
+  assert.throws(() => f.store.links.recall(f.board.id, f.other.id, link.id), { status: 404 });
+  assert.equal(f.store.links.recall(f.board.id, f.owner.id, 'un-autre-lien'), null, 'jamais l’adresse d’un autre lien que celui affiché');
   f.store.close();
 
   const again = f.open();
-  assert.equal(again.links.recall(f.board.id, f.owner.id), token);
+  assert.equal(again.links.recall(f.board.id, f.owner.id, link.id), token);
   // Une phrase ajoutée ensuite ne change pas l’adresse.
   again.links.change(f.board.id, f.owner.id, link.id, { secret: { salt: 'a'.repeat(32), digest: 'b'.repeat(64) } });
-  assert.equal(again.links.recall(f.board.id, f.owner.id), token);
+  assert.equal(again.links.recall(f.board.id, f.owner.id, link.id), token);
   again.links.revoke(f.board.id, f.owner.id, link.id);
-  assert.equal(again.links.recall(f.board.id, f.owner.id), null);
+  assert.equal(again.links.recall(f.board.id, f.owner.id, link.id), null);
   assert.notEqual(again.links.create(f.board.id, f.owner.id, oneHour).token, token);
 });
 
 test('neither the database nor its backup holds the address or its key', async t => {
   const f = await fixture(t);
-  const { token } = f.store.links.create(f.board.id, f.owner.id, oneHour);
+  const { link, token } = f.store.links.create(f.board.id, f.owner.id, oneHour);
   await backupMonApp(f.path, `${f.path}.copie`);
   const key = readFileSync(f.keyPath);
   const copy = readFileSync(`${f.path}.copie`);
   for (const secret of [token, key, key.toString('hex'), key.toString('base64url')]) assert.equal(copy.includes(secret), false);
   assert.equal(existsSync(`${f.path}.copie.visitor-link-key`), false);
   const restored = f.open(`${f.path}.copie`);
-  assert.equal(restored.links.recall(f.board.id, f.owner.id), null);
+  assert.equal(restored.links.recall(f.board.id, f.owner.id, link.id), null);
   assert.equal(existsSync(`${f.path}.copie.visitor-link-key`), false, 'relire ne crée pas de clé');
 });
 
 test('a link issued before the key, or under another one, stays valid without being given back wrongly', async t => {
   const f = await fixture(t);
-  const { token } = f.store.links.create(f.board.id, f.owner.id, oneHour);
+  const { link, token } = f.store.links.create(f.board.id, f.owner.id, oneHour);
   f.store.close();
   writeFileSync(f.keyPath, randomBytes(32));
   const changed = f.open();
-  assert.equal(changed.links.recall(f.board.id, f.owner.id), null);
+  assert.equal(changed.links.recall(f.board.id, f.owner.id, link.id), null);
   assert.ok(changed.links.redeem(token), 'le lien en service ouvre toujours');
   changed.close();
   writeFileSync(f.keyPath, 'tronquée');
   const broken = f.open();
-  assert.equal(broken.links.recall(f.board.id, f.owner.id), null);
+  assert.equal(broken.links.recall(f.board.id, f.owner.id, link.id), null);
 });
 
 test('two processes share one key, and a refused folder still issues links', async t => {

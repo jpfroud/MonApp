@@ -77,7 +77,7 @@ async function installation(t, { contract = true, guarded = true } = {}) {
       store = f.open();
       return store;
     },
-    verified(person) {
+    verified(person, store = f.store) {
       const [plain, proved] = [++digit, ++digit].map(value => value.toString(16).padStart(64, '0'));
       store.replaceSession(null, plain, person.id, clock, clock + day, 'password');
       assert.ok(store.replaceVerifiedOidcSession(plain, proved, person.id, clock, clock + day, { issuer, authTime: clock / 1000, verifiedAt: clock,
@@ -325,9 +325,9 @@ for (const commit of ['21e63d8', 'e45dd7c']) {
     const relaxed = f.open(previous);
     assert.throws(() => relaxed.visitorLinks.redeem(issued.token), { status: 404 });
     // Un lien créé par cette image ignore le réglage : l’image à jour le retire au démarrage.
-    const issuedBefore = relaxed.visitorLinks.create(board.id, f.member.id, 168 * oneHour, null, 'read');
+    const issuedBefore = relaxed.visitorLinks.create(board.id, f.member.id, 168 * oneHour, null, 'read', { principal: f.verified(f.member, relaxed) });
     f.close(relaxed);
-    const back = f.restart();
+    const back = f.open();
     assert.equal(f.db.prepare('SELECT count(*) AS total FROM board_visitor_links WHERE id = ?').get(issuedBefore.link.id).total, 0);
     assert.throws(() => back.visitorLinks.redeem(issuedBefore.token), closedLink);
     assert.equal(inspectVisitorOptionsObjects(f.db), visitorOptionsContract);
