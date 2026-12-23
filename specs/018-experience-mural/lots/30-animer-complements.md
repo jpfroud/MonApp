@@ -105,7 +105,13 @@
 - Un client modifié peut encore faire dériver un dessin commun par très petits pas : il ne dévoile que ce que son auteur choisit d’envoyer. De même pour les couleurs de cellules d’un tableau commun.
 - Annuler pendant la manche un remplacement fait avant elle est refusé, bien que l’ancienne image ait déjà été vue.
 
-**Reprise, images privées (lot 44).** Pour qu’une image naisse privée au lieu d’attendre, il faut la garder hors de la note : la colonne actuelle admet 8 192 caractères, une image jusqu’à 750 000. Proposition, à soumettre avant tout changement de schéma :
+**Résultat, tableaux pendant le mode privé (23 décembre 2026).** Même refus que les images : aucun tableau neuf, vide, rempli ou copié, ne part vers les autres, et la page le garde pour la fin (« Poser mon tableau »). Un tableau retiré puis rétabli tel quel passe ; écrire dans une cellule d’un tableau commun reste refusé, le texte revient à son auteur.
+
+- **Pourquoi pas de tableau privé** : son texte peut remplir à lui seul les 8 192 caractères de la note, description comprise, et une version précédente publierait son code brut dans un post-it.
+- **Retour** : une base de cette version, manche en cours, est relue par `e45dd7c` et `21e63d8`, qui ferment la manche, puis par celle-ci. Aucun changement de schéma. Ces deux versions gardent la fuite.
+- **T42** : la fuite est fermée ; créer une image ou un tableau en privé reste à faire, avec le lot 44.
+
+**Reprise, images privées (lot 44).** Pour qu’une image ou un tableau naisse privé au lieu d’attendre, il faut le garder hors de la note : la colonne actuelle admet 8 192 caractères, une image jusqu’à 750 000. Proposition, à soumettre avant tout changement de schéma :
 
 - table `private_workshop_images (round_id, user_id, note_id, url)`, clé étrangère vers la note, effacée avec elle ; lue par son auteur seul ;
 - objection connue : après un retour, l’ancienne version ignore la table et montre un post-it vide ; si elle ferme la manche, l’image est perdue ;

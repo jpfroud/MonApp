@@ -176,7 +176,7 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranc
 import { createFacilitation } from './facilitation.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
 import { bornPrivate } from './private-object-style.mjs';
-import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
+import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, tablePrivateWorkshop, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
 import { createRoomChat, roomChatSchema } from './room-chat.mjs';
 import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
 import { createScimGroups, scimGroupsSchema } from './scim-groups-directory.mjs';
@@ -1808,6 +1808,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     // Un identifiant retiré ne sert pas à montrer une autre forme ou un autre tracé.
     // Une image retirée revient telle qu’elle était ; toute autre serait neuve.
     if ((object.type === 'image' || object.url) && (removed?.type !== object.type || object.url !== removed.url)) throw imagePrivateWorkshop();
+    if (object.type === 'table' && removed?.type !== 'table') throw tablePrivateWorkshop();
     // Sans trace du dessin retiré, rien ne dit que c’est le même.
     if (!removed && object.type === 'pen') throw drawnPrivateWorkshop();
     if (removed && bornPrivate(object) && (object.type !== removed.type || JSON.stringify(object.points) !== JSON.stringify(removed.points))) throw textPrivateWorkshop();

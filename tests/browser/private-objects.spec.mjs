@@ -247,6 +247,51 @@ for (const [size, name] of [[undefined, 'desktop'], [phone, 'phone']]) {
   });
 }
 
+test('a table copied or placed around the start of a round waits for its end', async ({ browser, baseURL }) => {
+  test.setTimeout(75_000);
+  const { host, member, read, close } = await twoPeople(browser, baseURL);
+  const tables = async () => (await read(host)).objects.filter(({ type }) => type === 'table').length;
+  try {
+    const waiting = [];
+    let slow = false;
+    await member.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+      socket.connectToServer().onMessage(message => { if (slow) waiting.push(() => socket.send(message)); else socket.send(message); });
+    });
+    await member.reload();
+    await expect(member.locator('#connection-status')).toContainText('En direct');
+    const place = async () => {
+      await button(member, 'Tableaux et zones').click();
+      await member.getByRole('button', { name: /^Tableau(?! et)/u }).last().click();
+    };
+    slow = true;
+    await startRound(host);
+    const known = waiting.length;
+    await place();
+    await expect.poll(() => waiting.length).toBeGreaterThan(known);
+    slow = false;
+    for (const send of waiting.splice(0)) send();
+    await expect(member.getByText('Les tableaux se posent après le mode privé.', { exact: false })).toContainText('Le vôtre est gardé');
+    await expect(member.getByText('Votre tableau attend la fin du mode privé.')).toBeVisible();
+    expect(await tables()).toBe(0);
+    await revealAll(host);
+    await button(member, 'Poser mon tableau').click();
+    await expect.poll(tables).toBe(1);
+
+    // Le tableau posé est choisi, copié, puis collé pendant une autre manche.
+    await member.keyboard.press('Escape');
+    await member.keyboard.press('Control+a');
+    await member.keyboard.press('Control+c');
+    await startRound(host);
+    await expect(bar(member)).toBeVisible();
+    await member.keyboard.press('Control+v');
+    await expect(member.getByText('Votre tableau attend la fin du mode privé.')).toBeVisible();
+    expect(await tables()).toBe(1);
+    await revealAll(host);
+    await button(member, 'Poser mon tableau').click();
+    await expect.poll(tables).toBe(2);
+  } finally { await close(); }
+});
+
 for (const [how, names, place] of [['paste', ['colle.png'], 'Poser mon image'], ['drop', ['a.png', 'b.png'], 'Poser mes images']]) test(`${names.length} image(s) sent before the page learns about the round come back to their author`, async ({ browser, baseURL }) => {
   test.setTimeout(60_000);
   const { host, member, read, close } = await twoPeople(browser, baseURL);

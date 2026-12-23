@@ -104,7 +104,7 @@ import PrivateBar, { PrivateSetup } from './facilitation/PrivateBar';
 import { addedText, copiedTextTypes, refusedWriting, writesText } from './facilitation/carried-text';
 import PrivateNotes, { privateObjects, PrivateNoteBar } from './facilitation/PrivateNotes';
 import HeldImages from './facilitation/HeldImages';
-import { holdImages, imagesAfterRound, mixedAfterRound, restAfterRound } from './facilitation/held-images';
+import { afterRound, holdImages, mixedAfterRound, restAfterRound, waitsForRound } from './facilitation/held-images';
 import { canBePrivate, privateFrom, privateNoteFrom, privateTools } from './facilitation/private-object';
 import { opensEmpty, usePrivateMode } from './facilitation/use-private-mode';
 import VotingResults from './facilitation/VotingResults';
@@ -5044,7 +5044,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const posedImages = useRef(new Set<string>());
   const keepImages = useCallback((images: readonly BoardObject[], rest = false) => {
     setHeldImages(held => holdImages(held, images));
-    setNotice(`${imagesAfterRound(images.length)}${rest ? ` ${restAfterRound}` : ''}`);
+    setNotice(`${afterRound(images)}${rest ? ` ${restAfterRound}` : ''}`);
   }, []);
   /** Refusés par une manche que cette page ignorait : ils deviennent des notes privées, et une saisie en cours y continue. */
   const keepRefusedStickies = useCallback((operations: readonly BoardOperation[], finish: () => void) => {
@@ -5068,7 +5068,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const typed = new Map([...ids].map(id => [id, canvasPlacement.current?.takeText(id)]));
     const kept = takeRefusedObjects(sync, ids, finish);
     // Un ajout groupé attend sa réponse avant de paraître : l’image n’est alors que dans la demande.
-    const images = code === 'text_private_workshop' ? [...created.values()].flatMap(({ object }) => object.type === 'image' && object.url
+    const images = code === 'text_private_workshop' ? [...created.values()].flatMap(({ object }) => waitsForRound(object)
       ? [kept.find(({ id }) => id === object.id) ?? object] : []) : [];
     const texts = kept.flatMap(object => {
       if (images.some(({ id }) => id === object.id)) return [];
@@ -7573,12 +7573,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
                 rejectBatch(state, data.id, data.message, data.code);
                 if (stickiesOnly) accept?.(state.revision);
               });
-              const images = operations.flatMap(op => op.kind === 'create' && op.object.type === 'image' ? [op.object] : []);
-              if (images.length) keepImages(images, operations.some(op => op.kind !== 'create' || op.object.type !== 'image' && !canBePrivate(op.object)));
+              const images = operations.flatMap(op => op.kind === 'create' && waitsForRound(op.object) ? [op.object] : []);
+              if (images.length) keepImages(images, operations.some(op => op.kind !== 'create' || !waitsForRound(op.object) && !canBePrivate(op.object)));
               else if (!stickiesOnly) setNotice('Le mode privé a commencé : vos post-it, textes, formes et traits sont gardés, invisibles des autres. Le reste n’a pas été ajouté.');
               break;
             }
-            if (data.code === 'text_private_workshop' && refused?.operations.some(op => op.kind === 'create' && op.object.type === 'image')) {
+            if (data.code === 'text_private_workshop' && refused?.operations.some(op => op.kind === 'create' && waitsForRound(op.object))) {
               returnRefusedText(refused.operations, data.message, () => rejectBatch(state, data.id, data.message, data.code), data.code);
               break;
             }
@@ -7815,7 +7815,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Mode privé : ce qui naît sur le tableau reste à son auteur. Annuler une suppression rétablit en revanche un objet commun.
     if (track && cursorChatPrivate.current && operations.some(op => op.kind === 'create')) {
       const created = operations.flatMap(op => op.kind === 'create' && canBePrivate(op.object) ? [privateFrom(op.object)] : []);
-      const images = operations.flatMap(op => op.kind === 'create' && op.object.type === 'image' ? [op.object] : []);
+      const images = operations.flatMap(op => op.kind === 'create' && waitsForRound(op.object) ? [op.object] : []);
       if (images.length) {
         if (images.length === operations.length) keepImages(images);
         else setNotice(mixedAfterRound);
@@ -14922,7 +14922,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     // Un fichier illisible ne fait pas perdre les autres.
     for (const file of files) try { images.push(await readImage(file, point)); } catch (error) { failure = errorText(error); }
     if (images.length) keepImages(images.length > 1 ? placeImageDropBatch(images, point) : images);
-    if (failure) setNotice(images.length ? `${imagesAfterRound(images.length)} ${failure}` : failure);
+    if (failure) setNotice(images.length ? `${afterRound(images)} ${failure}` : failure);
   }
 
   async function dropLocalImages(files: readonly File[], point: Point) {
@@ -17240,7 +17240,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Pose un objet choisi dans un panneau, puis referme le panneau. */
   function createFromPanel(object: BoardObject, then?: 'type' | 'open') {
     if (cursorChatPrivate.current) {
-      if (canEdit && object.type === 'image') { keepImages([object]); setToolPanel(null); return true; }
+      if (canEdit && waitsForRound(object)) { keepImages([object]); setToolPanel(null); return true; }
       if (!canEdit || sync.terminal || !privateKeepsObjects || !canBePrivate(object) || !createObjects([object])) return false;
       setToolPanel(null);
       return true;
@@ -20194,7 +20194,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           {walkedKind && !presenting && <KindChip walked={walkedKind}/>}
           {activeImageCrop && <div ref={setCropBarHost}>{!imageCropSource && <CropBar status="Chargement de l’image originale…" error={imageCropError}
             cancel={() => closeToBoard(closeImageCrop)}/>}</div>}
-          {heldImages && !presenting && <HeldImages count={heldImages.scene.objects.length} waiting={privateRoundActive}
+          {heldImages && !presenting && <HeldImages objects={heldImages.scene.objects} waiting={privateRoundActive}
             place={canEdit && status === 'live' && !privateRoundActive ? () => placeRecovered(heldImages, undefined, true, posed => {
               for (const { id } of posed) posedImages.current.add(id);
               setHeldImages(undefined);
