@@ -185,6 +185,10 @@ jobs:
       MONAPP_ALL_BROWSERS: '1'
       MONAPP_BROWSER: ${{ matrix.browser }}
       MONAPP_BROWSER_SHARD: ${{ matrix.shard }}/6
+      # Des parties de même durée sous WebKit, le plus lent, au lieu du même nombre d’essais : la plus longue passe de 31 à 20 minutes.
+      # Quels que soient les poids, chaque essai est joué une fois. Playwright ne documente pas cette variable :
+      # si une version l’abandonne, les parties redeviennent égales. À relever de nouveau quand une partie s’allonge.
+      PWTEST_SHARD_WEIGHTS: '198:292:337:254:282:288'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

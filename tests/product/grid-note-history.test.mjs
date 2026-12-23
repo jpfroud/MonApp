@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { followRecreatedNotes, gridOfNote, gridPlaces, orderGridReturns, pendingGridLayout } from '../../src/grid-note-history.ts';
+import { changesWholeGrid, followRecreatedNotes, gridOfNote, gridOrderMessage, gridPlaces, orderGridReturns, pendingGridLayout } from '../../src/grid-note-history.ts';
 
 const grid = { id: 'g', type: 'frame', gridArea: { version: 1, noteIds: ['a', 'b', 'c', 'd'] } };
 const note = id => ({ id, type: 'sticky', frameParentId: 'g' });
@@ -55,4 +55,17 @@ test('the author sees the layout the server will return, before its answer', () 
   // Rien à prévoir pour un post-it libre, une modification, ou une grille qui part avec ses post-it.
   assert.equal(pendingGridLayout([removal('libre'), { id: 'o-u', kind: 'update', objectId: 'a', patch: { color: '#fff' } }], confirmed, [...confirmed.values()]), undefined);
   assert.equal(pendingGridLayout([], confirmed, [...confirmed.values()]), undefined);
+});
+
+test('une grille qui revient voyage comme une zone, avec l’ordre de ses post-it', () => {
+  const grid = { id: 'grille', type: 'frame', text: 'Idées', x: 0, y: 0, w: 300, h: 200, gridArea: { version: 1, noteIds: ['b', 'a'] } };
+  const { gridArea, ...zone } = grid;
+  const creation = object => ({ id: 'op', kind: 'create', object });
+  assert.deepEqual(gridOrderMessage(creation(grid)), { id: 'op', kind: 'create', object: zone, gridOrder: ['b', 'a'] });
+  assert.equal(gridOrderMessage(creation(zone)).gridOrder, undefined);
+  const removal = { id: 'op', kind: 'delete', objectId: 'grille' };
+  assert.equal(gridOrderMessage(removal), removal);
+  const read = id => id === 'grille' ? grid : id === 'zone' ? zone : undefined;
+  assert.deepEqual([creation(grid), creation(zone), removal, { ...removal, objectId: 'zone' }, { ...removal, objectId: 'absent' },
+    { id: 'op', kind: 'update', objectId: 'grille', patch: {} }].map(operation => changesWholeGrid(operation, read)), [true, false, true, false, false, false]);
 });

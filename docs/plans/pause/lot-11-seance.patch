@@ -1,0 +1,540 @@
+diff --git a/server/index.mjs b/server/index.mjs
+index 65efdd7c..d1d4fcc9 100644
+--- a/server/index.mjs
++++ b/server/index.mjs
+@@ -420,7 +420,7 @@ export function createMonAppServer({
+   const visitorComments = createVisitorCommentLive();
+   const withinBudget = createSceneBudget();
+   const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: presenceColor, suspended: store.privateWorkshop.isActive,
+-    paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId) }) : undefined;
++    paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer }) : undefined;
+   const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
+     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence);
+   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
+@@ -2701,6 +2701,7 @@ export function createMonAppServer({
+           const state = store.workshop.change(boardId, user.id, action, principal, pauseSupported);
+           if (action.action.startsWith('timer-')) {
+             live.broadcastContribution(boardId, { type: 'workshop-timer', timer: store.workshop.liveTimer(boardId) });
++            visitorPresence?.timerChanged(boardId);
+           }
+           return json(response, 200, state);
+         }
+diff --git a/server/live-reactions.mjs b/server/live-reactions.mjs
+new file mode 100644
+index 00000000..e480b5d0
+--- /dev/null
++++ b/server/live-reactions.mjs
+@@ -0,0 +1,9 @@
++import { invalid } from './validation.mjs';
++
++const kinds = new Set(['approve', 'love', 'laugh', 'surprise', 'think', 'celebrate']);
++/** Une personne réagit au plus une fois par intervalle ; une salle garde au plus ce nombre entre deux envois groupés. */
++export const liveReactionLimits = { interval: 800, waiting: 300 };
++
++export function requireLiveReaction(kind) {
++  if (!kinds.has(kind)) throw invalid('Réaction inconnue.');
++}
+diff --git a/server/live.mjs b/server/live.mjs
+index 4688b481..430c2936 100644
+--- a/server/live.mjs
++++ b/server/live.mjs
+@@ -20,6 +20,7 @@ import { noteDragBatchType } from './note-drag.mjs';
+ import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
+ import { visitorNoteTextStyleField } from './visitor-note-operations.mjs';
+ import { scenePlacementRuns } from './scene-placement.mjs';
++import { liveReactionLimits, requireLiveReaction } from './live-reactions.mjs';
+ import { createSharedPresentations, sharedPresentationTypes } from './shared-presentation.mjs';
+ import { stickyReactionCountsInput, stickyReactionCountsMessageLimit } from './sticky-reactions.mjs';
+ import { canComment, canEdit, maximumTableCopies } from './store.mjs';
+@@ -37,9 +38,7 @@ const cursorChatBusyInterval = 1000;
+ const cursorChatBusyNotice = JSON.stringify({
+   type: 'error', code: 'cursor_chat_busy', message: 'Le chat du curseur est ouvert dans un autre onglet.',
+ });
+-const reactionInterval = 800;
+ const reactionCountReadsPerSecond = 8;
+-const reactionKinds = new Set(['approve', 'love', 'laugh', 'surprise', 'think', 'celebrate']);
+ const laserInterval = 50;
+ const laserLifetime = 900;
+ const laserPointLimit = 24;
+@@ -304,6 +303,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
+     readDeck: store.presentationSequences.sharedDeck,
+     isLiveRootFrame: store.presentationSequences.isLiveRootFrame,
+     requireFreeView: client => followControl.requireFreeView(client),
++    announce: ({ boardId }) => visitorPresence?.presentationChanged(boardId),
+     canReceiveOutlineTarget(client) {
+       return client.presentationOutlineFocus && !client.room.privateRoundActive && !client.room.breakoutSession
+         && hasPresentationSession(client) && Boolean(workshopRights(client));
+@@ -706,13 +706,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
+ 
+   function receiveReaction(client, kind, time) {
+     if (!canComment(client.role)) throw new RequestError(403, 'forbidden', 'Ce rôle permet de voir les réactions du tableau.');
+-    if (!reactionKinds.has(kind)) throw invalid('Réaction inconnue.');
++    requireLiveReaction(kind);
+     const { room, session: { user } } = client;
+     const previous = room.reactionTimes.get(user.id);
+-    if (previous !== undefined && time - previous < reactionInterval) {
++    if (previous !== undefined && time - previous < liveReactionLimits.interval) {
+       throw new RequestError(429, 'reaction_rate_limited', 'Patientez avant de réagir de nouveau.');
+     }
+-    if (room.reactions.size >= 300) throw new RequestError(429, 'reaction_rate_limited', 'Les réactions sont nombreuses. Réessayez dans un instant.');
++    if (room.reactions.size >= liveReactionLimits.waiting) throw new RequestError(429, 'reaction_rate_limited', 'Les réactions sont nombreuses. Réessayez dans un instant.');
+     room.reactionTimes.set(user.id, time);
+     room.reactions.set(user.id, { id: randomUUID(), userId: user.id, name: user.name, kind });
+   }
+@@ -801,6 +801,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
+       const ids = Array.from(laser.cleared);
+       laser.cleared.clear();
+       broadcast(room, { type: 'laser-clear', ids }, true);
++      visitorPresence?.laserCleared(room.boardId, ids);
+     }
+     const time = Date.now();
+     pruneLaserStreams(laser, time);
+@@ -819,7 +820,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
+         trails.push({ id, userId, color: client.presence.color, points: frame.points });
+       }
+     }
+-    if (trails.length) broadcast(room, { type: 'laser', trails }, true);
++    if (!trails.length) return;
++    broadcast(room, { type: 'laser', trails }, true);
++    visitorPresence?.laser(room.boardId, trails);
+   }
+ 
+   function flushViews(room) {
+@@ -1016,6 +1019,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
+     moved: (boardId, id) => forGuests(boardId, room => { if (room.followers.has(id)) room.dirtyViews.add(id); }),
+     followersOf: (boardId, id) => forGuests(boardId, room => [...new Set([...room.followers.get(id) ?? []].map(({ session }) => session.user.id))]) ?? [],
+     left: (boardId, id, reason) => forGuests(boardId, room => endFollowing(room, id, reason)),
++    reacted: (boardId, reaction) => forGuests(boardId, ({ reactions }) => { if (reactions.size < liveReactionLimits.waiting) reactions.set(reaction.userId, reaction); }),
++    presentation: boardId => forGuests(boardId, presentations.audience),
+   });
+ 
+   const cursorChatAllowed = client => canEdit(client.role) && !client.room.privateRoundActive && !followControl.cursorHidden(client);
+@@ -1086,6 +1091,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
+         const reactions = Array.from(room.reactions.values());
+         room.reactions.clear();
+         broadcast(room, { type: 'reactions', reactions }, true);
++        visitorPresence?.reacted(room.boardId, reactions);
+       }
+       const dirty = room.presenceDirty;
+       if (!dirty && !room.presencePending.size) continue;
+diff --git a/server/shared-presentation.mjs b/server/shared-presentation.mjs
+index 7cbca291..2e81faee 100644
+--- a/server/shared-presentation.mjs
++++ b/server/shared-presentation.mjs
+@@ -71,7 +71,7 @@ function touchesOutlineTarget(state, operation) {
+ }
+ 
+ export function createSharedPresentations({ send, distribute, verifyEditor, editorScope, flushOperations, readDeck, isLiveRootFrame,
+-  requireFreeView, resolveOutlineTarget = () => null, canReceiveOutlineTarget = () => false },
++  requireFreeView, resolveOutlineTarget = () => null, canReceiveOutlineTarget = () => false, announce = () => {} },
+   { now = () => performance.now() } = {}) {
+   function verifyCommentAuthority(state) {
+     if (!commentsAvailable(state)) return true;
+@@ -140,6 +140,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
+   }
+ 
+   function publish(room, includeFrames = false) {
++    announce(room);
+     const state = room.sharedPresentation;
+     if (!state || !verifyCommentAuthority(state)) return;
+     if (state.outlineTarget) flushOperations(room);
+@@ -257,6 +258,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
+     const state = room.sharedPresentation;
+     if (!state) return;
+     room.sharedPresentation = undefined;
++    announce(room);
+     clearOffer(state);
+     if (!state.veiled) return distribute(room, stopped);
+     for (const client of room.clients) {
+@@ -461,6 +463,8 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
+       if (invitedScope && (!canEdit || invitedScope !== client.draftScope)) forgetRecipient(state, client, true);
+       if (state.outlineTarget && client.presentationOutlineFocus === true) sendState(client, state);
+     },
++    /** Ce que suit un public sans commande : l’étape en cours, et l’objet montré quand on présente depuis le plan. */
++    audience({ sharedPresentation: state }) { return state && project(state, false, false, state.outlineTarget); },
+     pause(room) { if (room.privateRoundActive) stop(room); },
+     stop,
+     outlineChanged(room) {
+diff --git a/server/visitor-live.mjs b/server/visitor-live.mjs
+index 3f0803ba..481b5ed5 100644
+--- a/server/visitor-live.mjs
++++ b/server/visitor-live.mjs
+@@ -302,7 +302,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
+       const ready = previous === undefined;
+       if (ready && visitorComments) client.commentIdentity = { boardId: state.boardId, scope };
+       // Un lien en lecture ne montre ni ne voit personne : qui l’a ouvert ne l’a pas dit aux membres présents.
+-      if (ready && isContributionVisitorSession(client.sessionHash)) presence?.attach(client, { boardId: state.boardId, sessionHash: client.sessionHash,
++      if (ready && isContributionVisitorSession(client.sessionHash)) presence?.attach(client, { boardId: state.boardId, sessionHash: client.sessionHash, writes: () => Boolean(client.lastNotice?.writable),
+         offer: message => offer(client, message), tell: message => send(client, JSON.stringify(message)) });
+       if (ready && offersProjection) {
+         const channel = projectionToken();
+diff --git a/server/visitor-presence.mjs b/server/visitor-presence.mjs
+index a5361c9c..967a516d 100644
+--- a/server/visitor-presence.mjs
++++ b/server/visitor-presence.mjs
+@@ -1,5 +1,6 @@
+-import { createHmac, randomBytes } from 'node:crypto';
++import { createHmac, randomBytes, randomUUID } from 'node:crypto';
+ import { startsCycle } from './follow-control.mjs';
++import { liveReactionLimits, requireLiveReaction } from './live-reactions.mjs';
+ import { coordinate, invalid } from './validation.mjs';
+ import { cleanVisitorName, visitorAnimals, visitorName, withoutAddress } from './visitor-identity.mjs';
+ 
+@@ -7,25 +8,27 @@ const flushInterval = 100;
+ /** Un nouveau nom part à tout le tableau : au plus un toutes les deux secondes, le dernier choisi l’emporte. */
+ const renameInterval = 2_000;
+ const cursorSilence = 30_000;
++const guestPrefix = 'visiteur-';
+ /** Les membres voient les 120 visiteurs qu’admet un lien. La liste d’un visiteur tient dans la mémoire d’envoi de sa liaison. */
+-export const visitorPresenceLimits = { guests: 120, cursors: 60, followers: 20, rosterBytes: 12 * 1024 };
+-const messageTypes = new Set(['visitor-identity', 'visitor-cursor', 'visitor-view', 'visitor-follow', 'visitor-release']);
++export const visitorPresenceLimits = { guests: 120, cursors: 60, followers: 20, reactions: 60, rosterBytes: 12 * 1024 };
++const messageTypes = new Set(['visitor-identity', 'visitor-cursor', 'visitor-view', 'visitor-follow', 'visitor-release', 'visitor-reaction']);
+ 
+ export const isVisitorPresence = message => messageTypes.has(message?.type);
+ 
+ const rounded = value => Math.round(value * 10) / 10;
+ /** Ce que la salle des membres dit d’elle et ce dont elle est prévenue ; sans elle, les visiteurs sont seuls. */
+ const none = { view: () => undefined, following: () => [], followersOf: () => [], holding: () => undefined, cursorsHidden: () => false,
+-  refresh() {}, changed() {}, moved() {}, followed() {}, left() {} };
++  presentation: () => undefined, refresh() {}, changed() {}, moved() {}, followed() {}, left() {}, reacted() {} };
+ 
+ /**
+  * Présence des visiteurs : la seule passerelle entre leur salle et celle des membres.
+  *
+- * Elle ne laisse passer qu’un nom affiché, un dessin ou une couleur, une place et une vue. Les identifiants qu’elle donne
+- * ne valent que pour ce tableau et ce démarrage du serveur : ni compte, ni session, ni adresse ne s’en déduisent.
++ * Elle ne laisse passer qu’un nom affiché, un dessin ou une couleur, une place et une vue, puis ce que la séance montre à tous :
++ * minuteur, pointeur laser, réactions en direct et étape présentée. Les identifiants qu’elle donne ne valent que pour ce tableau
++ * et ce démarrage du serveur : ni compte, ni session, ni adresse ne s’en déduisent.
+  * Rien n’est enregistré. `suspended` : une manche privée cache les curseurs ; `paused` : elle ou un vote arrête le suivi.
+  */
+-export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
++export function createVisitorPresence({ colorOf, timer: timerOf = () => null, now = Date.now, ...reads }) {
+   // Une lecture de la base qui échoue cache les curseurs et arrête le suivi : la minuterie, elle, continue.
+   const closed = read => boardId => { try { return read(boardId); } catch { return true; } };
+   const [suspended, paused] = [closed(reads.suspended), closed(reads.paused)];
+@@ -42,7 +45,7 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
+   function boardOf(boardId) {
+     let board = boards.get(boardId);
+     if (!board) {
+-      board = { guests: new Map(), clients: new Set(), people: new Map(), byUser: new Map(), followers: new Map(), views: new Set(), roster: true, cursors: true, hidden: cursorsHidden(boardId) };
++      board = { guests: new Map(), clients: new Set(), people: new Map(), byUser: new Map(), followers: new Map(), views: new Set(), reactions: new Map(), roster: true, cursors: true, hidden: cursorsHidden(boardId) };
+       boards.set(boardId, board);
+       timer ??= setInterval(flush, flushInterval).unref();
+       members.refresh(boardId);
+@@ -108,13 +111,13 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
+     const { presence, presence: { boardId } } = client;
+     const identity = { name: withoutAddress(cleanVisitorName(name)), animal };
+     const board = boardOf(boardId);
+-    const id = `visiteur-${digest('visiteur', boardId, presence.sessionHash)}`;
++    const id = guestPrefix + digest('visiteur', boardId, presence.sessionHash);
+     let guest = board.guests.get(id);
+     if (guest) {
+       // Le nom se garde par onglet : en ouvrir un second, encore sans nom, ne rebaptise pas la personne.
+       if (presence.guest || identity.name || !guest.identity.name) guest.next = identity;
+     } else {
+-      guest = { id, identity, color: colorOf(id.slice(9)), clients: new Set(), renamedAt: now(), cursor: { x: 0, y: 0, active: false, changedAt: 0 } };
++      guest = { id, identity, color: colorOf(id.slice(guestPrefix.length)), clients: new Set(), renamedAt: now(), cursor: { x: 0, y: 0, active: false, changedAt: 0 } };
+       board.guests.set(id, guest);
+       board.roster = true;
+       members.changed(boardId);
+@@ -124,7 +127,7 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
+     guest.clients.add(client);
+     board.clients.add(client);
+     // Un second onglet, ou une liaison revenue avant que l’ancienne soit oubliée, apprend aussi qui le suit déjà.
+-    presence.late = { roster: true, cursors: true, followers: true };
++    presence.late = { roster: true, cursors: true, followers: true, timer: true, presentation: true };
+     presence.tell({ type: 'visitor-self', id, color: guest.color });
+     // Une personne qui guide le groupe accueille aussi qui arrive.
+     const guide = board.people.get(board.byUser.get(members.holding(boardId)));
+@@ -172,6 +175,19 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
+     if (id === board.byUser.get(members.holding(boardId))) presence.tell({ type: 'visitor-follow-hold', id, active: true });
+   }
+ 
++  /** Comme chez les membres, un lien en lecture voit les réactions sans en envoyer. Une réaction trop rapprochée se perd. */
++  function react({ presence: { guest, boardId, writes } }, kind) {
++    requireLiveReaction(kind);
++    if (!writes()) return;
++    const board = boards.get(boardId);
++    const time = now();
++    if (time - (guest.reactedAt ?? -Infinity) < liveReactionLimits.interval || board.reactions.size >= liveReactionLimits.waiting) return;
++    guest.reactedAt = time;
++    const reaction = { id: randomUUID(), name: visitorName(guest.identity), kind };
++    board.reactions.set(guest.id, { ...reaction, person: guest.id });
++    members.reacted(boardId, { ...reaction, userId: guest.id });
++  }
++
+   const person = ({ id, name, color }) => ({ id, name: withoutAddress(name), color });
+   const stranger = ({ id, identity, color }) => ({ id, name: visitorName(identity), color, animal: identity.animal });
+ 
+@@ -194,6 +210,28 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
+     return { type: 'visitor-cursors', cursors: cursors.slice(0, visitorPresenceLimits.cursors).map(({ id, x, y }) => [id, rounded(x), rounded(y)]) };
+   }
+ 
++  /** L’étape que suit un public : sa zone ou son objet, son rang, et le nom de qui présente. */
++  function presentationMessage(boardId, board) {
++    const shown = members.presentation(boardId);
++    if (!shown) return { type: 'visitor-presentation', presentation: null };
++    const { id, step, index, count, frameId, canvas, veiled, outlineTarget, host } = shown;
++    return { type: 'visitor-presentation', presentation: { id, step, index, count, frameId, ...(canvas && { canvas }), ...(veiled && { veiled }),
++      ...(outlineTarget && { target: outlineTarget.id }), host: { id: board.byUser.get(host.id) ?? null, name: withoutAddress(host.name) } } };
++  }
++
++  /** Un tracé ou une réaction ne dure qu’un instant : une liaison encombrée le manque, sans le recevoir plus tard. */
++  function stream(board, message) {
++    const payload = JSON.stringify(message);
++    for (const { presence } of board.clients) presence.offer(payload);
++  }
++
++  function publishReactions(board) {
++    if (!board.reactions.size) return;
++    const reactions = [...board.reactions.values()].slice(-visitorPresenceLimits.reactions);
++    board.reactions.clear();
++    stream(board, { type: 'visitor-reactions', reactions });
++  }
++
+   /** `offer` rend faux tant que la liaison n’a pas tout envoyé : l’état le plus récent repart alors au passage suivant. */
+   function publish(board, kind, message) {
+     const changed = board[kind];
+@@ -251,6 +289,9 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
+       publishFollowers(boardId, board);
+       publish(board, 'roster', () => rosterMessage(board));
+       publish(board, 'cursors', () => cursorsMessage(board));
++      publish(board, 'timer', () => ({ type: 'visitor-timer', timer: timerOf(boardId) ?? null }));
++      publish(board, 'presentation', () => presentationMessage(boardId, board));
++      publishReactions(board);
+     }
+   }
+ 
+@@ -266,8 +307,8 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
+     connect(room) { members = { ...none, ...room }; },
+ 
+     // Côté visiteurs : une liaison admise peut se présenter ; avant cela, elle ne reçoit rien et personne ne la voit.
+-    attach(client, { boardId, sessionHash, offer, tell }) {
+-      client.presence = { client, boardId, sessionHash, offer, tell, following: null, late: {} };
++    attach(client, { boardId, sessionHash, writes, offer, tell }) {
++      client.presence = { client, boardId, sessionHash, writes, offer, tell, following: null, late: {} };
+     },
+     receive(client, message) {
+       const { presence } = client;
+@@ -280,6 +321,7 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
+       if (type === 'visitor-view' && fields === 4) return look(client, message);
+       if (type === 'visitor-follow' && fields === 2) return follow(client, message.id);
+       if (type === 'visitor-release' && fields === 1) return release(presence.boardId, presence.guest.id, 'released');
++      if (type === 'visitor-reaction' && fields === 2) return react(client, message.kind);
+       throw invalid('Message de présence invalide.');
+     },
+     detach(client) {
+@@ -364,6 +406,30 @@ export function createVisitorPresence({ colorOf, now = Date.now, ...reads }) {
+       if (!guide) return;
+       for (const { presence } of target === undefined ? board.clients : board.guests.get(target)?.clients ?? []) invitation(presence, guide, mode);
+     },
++    /** Le minuteur change, ou l’étape présentée : chaque visiteur reçoit l’état du moment au passage suivant. */
++    timerChanged(boardId) {
++      const board = boards.get(boardId);
++      if (board) board.timer = true;
++    },
++    presentationChanged(boardId) {
++      const board = boards.get(boardId);
++      if (board) board.presentation = true;
++    },
++    /** Réactions des membres ; celles des visiteurs sont déjà dans leur propre envoi. */
++    reacted(boardId, reactions) {
++      const board = boards.get(boardId);
++      for (const { id, userId, name, kind } of board ? reactions : []) {
++        if (!userId.startsWith(guestPrefix)) board.reactions.set(userId, { id, person: board.byUser.get(userId) ?? null, name: withoutAddress(name), kind });
++      }
++    },
++    laser(boardId, trails) {
++      const board = boards.get(boardId);
++      if (board) stream(board, { type: 'visitor-laser', trails: trails.map(({ id, userId, color, points }) => ({ id, person: board.byUser.get(userId) ?? null, color, points })) });
++    },
++    laserCleared(boardId, ids) {
++      const board = boards.get(boardId);
++      if (board) stream(board, { type: 'visitor-laser-clear', ids });
++    },
+     has: (boardId, id) => Boolean(boards.get(boardId)?.guests.has(id)),
+     view: (boardId, id) => boards.get(boardId)?.guests.get(id)?.view,
+     /** Personnes que suit ce visiteur, avec l’identifiant qu’emploie la salle des membres. */
+diff --git a/tests/product/visitor-stage.test.mjs b/tests/product/visitor-stage.test.mjs
+new file mode 100644
+index 00000000..ac5f6cde
+--- /dev/null
++++ b/tests/product/visitor-stage.test.mjs
+@@ -0,0 +1,175 @@
++import assert from 'node:assert/strict';
++import { randomUUID } from 'node:crypto';
++import { once } from 'node:events';
++import test from 'node:test';
++import { visitorServer } from '../support/visitor-guests.mjs';
++
++const frame = (text, x) => ({ id: randomUUID(), type: 'frame', text, x, y: 0, w: 440, h: 280 });
++const slides = [frame('Contexte', 0), frame('Décision', 600)];
++
++/** Une séance : la personne qui anime, en direct, et des invités présentés. */
++async function stage(t, { role } = {}) {
++  const server = await visitorServer(t);
++  const owner = await server.account('Lou Atelier');
++  const boardId = await server.board(owner, 'Séance', slides);
++  const link = await server.link(owner, boardId, role);
++  const enter = async name => {
++    const guest = await server.guest(link, { contributes: role !== 'read' });
++    const live = await guest.live();
++    live.send({ type: 'visitor-identity', name, animal: 'cat' });
++    const { id } = await live.next(({ type }) => type === 'visitor-self');
++    return { ...live, guest, id };
++  };
++  const timer = async body => {
++    const response = await server.call(`/api/boards/${boardId}/workshop?timerPause=1`, { ...owner, method: 'POST', body });
++    assert.equal(response.status, 200, JSON.stringify(response.data));
++    return response.data.timer;
++  };
++  return { server, owner, boardId, enter, timer, host: () => server.member(owner, boardId, '&presentationVeil=1') };
++}
++
++/** Attend, parmi ce qui est déjà arrivé ou ce qui suit, un message qui convienne. */
++async function heard(live, type, found = () => true) {
++  const signal = AbortSignal.timeout(4000);
++  for (;;) {
++    const message = live.frames.findLast(received => received.type === type && found(received));
++    if (message) return message;
++    await once(live.ws, 'message', { signal });
++  }
++}
++
++test('a guest reads the workshop timer, on arrival too, without the keys that drive it', async t => {
++  const { enter, timer, owner } = await stage(t);
++  const ana = await enter('Ana');
++  await heard(ana, 'visitor-timer', ({ timer: shown }) => shown.endsAt === null);
++  const started = await timer({ action: 'timer-start', durationSeconds: 300 });
++  const { timer: running } = await heard(ana, 'visitor-timer', ({ timer: shown }) => shown.endsAt !== null);
++  assert.equal(running.endsAt, started.endsAt);
++  assert.equal(running.durationSeconds, 300);
++
++  const late = await enter('Nour');
++  assert.equal((await heard(late, 'visitor-timer')).timer.endsAt, started.endsAt);
++  await timer({ action: 'timer-pause', expectedEndsAt: started.endsAt, expectedTimerToken: started.timerToken });
++  const { timer: paused } = await heard(ana, 'visitor-timer', ({ timer: shown }) => shown.pausedRemainingMs > 0);
++  assert.equal(paused.endsAt, null);
++  for (const live of [ana, late]) for (const { timer: shown } of live.frames.filter(({ type }) => type === 'visitor-timer')) {
++    assert.deepEqual(Object.keys(shown).filter(key => !['endsAt', 'durationSeconds', 'serverNow', 'pausedRemainingMs', 'sound'].includes(key)), []);
++  }
++  assert.ok(!JSON.stringify(ana.frames).includes(owner.account));
++});
++
++test('a guest sees the laser of whoever facilitates, and cannot hold one', async t => {
++  const { enter, host, owner } = await stage(t);
++  const ana = await enter('Ana');
++  const lou = await host();
++  const { people } = await heard(ana, 'visitor-people', ({ total }) => total === 2);
++  lou.send({ type: 'laser', points: [{ x: 10, y: 20 }, { x: 14, y: 26 }] });
++  const { trails: [trail] } = await heard(ana, 'visitor-laser');
++  assert.deepEqual(Object.keys(trail).sort(), ['color', 'id', 'person', 'points']);
++  assert.equal(trail.person, people.find(({ name }) => name === 'Lou Atelier').id);
++  assert.deepEqual(trail.points, [{ x: 10, y: 20 }, { x: 14, y: 26 }]);
++  lou.send({ type: 'laser', points: null });
++  assert.ok(!JSON.stringify(ana.frames).includes(owner.account));
++
++  const closed = once(ana.ws, 'close');
++  ana.send({ type: 'laser', points: [{ x: 0, y: 0 }, { x: 5, y: 5 }] });
++  await closed;
++  assert.ok(!lou.frames.some(({ type, trails }) => type === 'laser' && trails.some(({ userId }) => userId !== owner.account)));
++});
++
++test('live reactions cross between members and guests, once each, at the pace of one person', async t => {
++  const { enter, host, owner } = await stage(t);
++  const [ana, nour] = [await enter('Ana'), await enter('Nour')];
++  // Sans membre en ligne, les visiteurs se voient déjà réagir.
++  ana.send({ type: 'visitor-reaction', kind: 'love' });
++  for (const live of [ana, nour]) {
++    const { reactions } = await heard(live, 'visitor-reactions');
++    assert.deepEqual(reactions.map(({ person, name, kind }) => ({ person, name, kind })), [{ person: ana.id, name: 'Ana', kind: 'love' }]);
++  }
++
++  const lou = await host();
++  nour.send({ type: 'visitor-reaction', kind: 'celebrate' });
++  nour.send({ type: 'visitor-reaction', kind: 'approve' });
++  const { reactions } = await heard(lou, 'reactions');
++  assert.deepEqual(reactions.map(({ userId, name, kind }) => ({ userId, name, kind })), [{ userId: nour.id, name: 'Nour', kind: 'celebrate' }]);
++  lou.send({ type: 'reaction', kind: 'think' });
++  const { reactions: [answer] } = await heard(ana, 'visitor-reactions', ({ reactions: list }) => list.some(({ kind }) => kind === 'think'));
++  assert.deepEqual([answer.name, answer.kind, Object.keys(answer).sort()], ['Lou Atelier', 'think', ['id', 'kind', 'name', 'person']]);
++  const shown = ana.frames.filter(({ type }) => type === 'visitor-reactions').flatMap(({ reactions: list }) => list);
++  assert.deepEqual(shown.map(({ kind }) => kind), ['love', 'celebrate', 'think']);
++  assert.ok(!JSON.stringify([ana.frames, nour.frames]).includes(owner.account));
++
++  const closed = once(nour.ws, 'close');
++  nour.send({ type: 'visitor-reaction', kind: 'inconnue' });
++  await closed;
++});
++
++test('a guest follows the shared presentation step by step, joins it late and never drives it', async t => {
++  const { enter, host, owner } = await stage(t);
++  const ana = await enter('Ana');
++  assert.equal((await heard(ana, 'visitor-presentation')).presentation, null);
++  const lou = await host();
++  await heard(ana, 'visitor-people', ({ total }) => total === 2);
++  lou.send({ type: 'shared-presentation-start', draftScope: lou.draftScope });
++  const { presentation: first } = await heard(ana, 'visitor-presentation', ({ presentation }) => presentation);
++  const { people } = await heard(ana, 'visitor-people');
++  assert.deepEqual(first, { id: first.id, step: 0, index: 0, count: 2, frameId: slides[0].id,
++    host: { id: people.find(({ name }) => name === 'Lou Atelier').id, name: 'Lou Atelier' } });
++
++  lou.send({ type: 'shared-presentation-frame', id: first.id, step: 0, draftScope: lou.draftScope, frameId: slides[1].id });
++  const { presentation: second } = await heard(ana, 'visitor-presentation', ({ presentation }) => presentation?.index === 1);
++  assert.equal(second.frameId, slides[1].id);
++  const late = await enter('Nour');
++  assert.equal((await heard(late, 'visitor-presentation')).presentation.index, 1);
++  lou.send({ type: 'shared-presentation-veil', id: first.id, step: second.step, draftScope: lou.draftScope, veiled: true });
++  const { presentation: veiled } = await heard(late, 'visitor-presentation', ({ presentation }) => presentation?.veiled);
++  assert.equal(veiled.frameId, slides[1].id);
++  assert.ok(!JSON.stringify([ana.frames, late.frames]).includes(owner.account));
++
++  // Une liaison coupée chez l’hôte arrête la présentation de chacun.
++  const before = late.frames.length;
++  lou.ws.close();
++  await heard({ ...late, frames: late.frames }, 'visitor-presentation', message => late.frames.indexOf(message) >= before && message.presentation === null);
++  const closed = once(ana.ws, 'close');
++  ana.send({ type: 'shared-presentation-stop', id: first.id, draftScope: lou.draftScope });
++  await closed;
++});
++
++test('a reading guest watches the session without reacting', async t => {
++  const { enter, host } = await stage(t, { role: 'read' });
++  const [reader, witness] = [await enter('Ana'), await enter('Nour')];
++  const lou = await host();
++  await heard(reader, 'visitor-people', ({ total }) => total === 3);
++  reader.send({ type: 'visitor-reaction', kind: 'love' });
++  reader.send({ type: 'visitor-cursor', x: 4, y: 4 });
++  // Le curseur envoyé après la réaction est arrivé : celle-ci a donc été lue, puis écartée.
++  await heard(lou, 'presence', ({ peers }) => peers.some(({ name, active }) => name === 'Ana' && active));
++  lou.send({ type: 'reaction', kind: 'think' });
++  await heard(reader, 'visitor-reactions');
++  for (const { frames } of [reader, witness]) {
++    const kinds = frames.filter(({ type }) => type === 'visitor-reactions').flatMap(({ reactions }) => reactions.map(({ kind }) => kind));
++    assert.ok(kinds.every(kind => kind === 'think'), kinds.join());
++  }
++  assert.ok(!lou.frames.some(({ type, reactions }) => type === 'reactions' && reactions.some(({ name }) => name === 'Ana')));
++});
++
++test('a private round keeps a guest from reacting and stops what was presented', async t => {
++  const { enter, host, server, owner, boardId } = await stage(t);
++  const ana = await enter('Ana');
++  const lou = await host();
++  await heard(ana, 'visitor-people', ({ total }) => total === 2);
++  lou.send({ type: 'shared-presentation-start', draftScope: lou.draftScope });
++  await heard(ana, 'visitor-presentation', ({ presentation }) => presentation);
++  const before = ana.frames.length;
++  const opened = await server.call(`/api/boards/${boardId}/private-workshop`, { ...owner, method: 'POST',
++    body: { action: 'start', anonymous: false, allowOthersToClose: false } });
++  assert.equal(opened.status, 200, JSON.stringify(opened.data));
++  await heard(ana, 'visitor-presentation', message => ana.frames.indexOf(message) >= before && message.presentation === null);
++  await heard(ana, 'board-changed', ({ writable }) => writable === false);
++  ana.send({ type: 'visitor-reaction', kind: 'love' });
++  lou.send({ type: 'laser', points: [{ x: 1, y: 1 }, { x: 9, y: 9 }] });
++  lou.send({ type: 'reaction', kind: 'think' });
++  await heard(ana, 'visitor-reactions', ({ reactions }) => reactions.some(({ kind }) => kind === 'think'));
++  assert.ok(!lou.frames.some(({ type, reactions }) => type === 'reactions' && reactions.some(({ name }) => name === 'Ana')));
++  assert.ok(!ana.frames.some(({ type }) => type === 'visitor-laser'));
++});

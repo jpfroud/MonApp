@@ -1,6 +1,6 @@
 import type { BoardObject, BoardOperation } from './model';
 import { settleGridArea, type GridPlace } from '../server/grid-area-settle.mjs';
-import { isGridArea, type GridAreaObject, type GridAreaPlan, type GridAreaPreview } from './grid-area.ts';
+import { isGridArea, staticGridArea, type GridAreaObject, type GridAreaPlan, type GridAreaPreview } from './grid-area.ts';
 
 type ReadObject = (id: string) => BoardObject | undefined;
 
@@ -25,6 +25,19 @@ export function gridPlaces(ids: Iterable<string>, read: ReadObject): ReadonlyMap
   return places;
 }
 
+type AreaChange = { kind: 'create'; object: BoardObject } | { kind: 'delete'; objectId: string } | { kind: 'update' };
+
+/** Une grille entière part ou revient par des opérations ordinaires. */
+export function changesWholeGrid(change: AreaChange, read: ReadObject) {
+  return change.kind === 'create' ? isGridArea(change.object) : change.kind === 'delete' && isGridArea(read(change.objectId));
+}
+
+/** Pour le serveur, une grille qui revient est une zone, accompagnée de l’ordre de ses post-it. */
+export function gridOrderMessage(operation: BoardOperation) {
+  return operation.kind === 'create' && isGridArea(operation.object)
+    ? { ...operation, object: staticGridArea(operation.object), gridOrder: operation.object.gridArea.noteIds } : operation;
+}
+
 /** Ce lot retire des objets sans toucher à une zone : refusé en bloc, il peut repartir objet par objet. */
 export function removesLooseObjects(undo: readonly ({ kind: 'create'; object: BoardObject } | { kind: 'update' | 'delete' })[]) {
   return undo.every(body => body.kind === 'create' && body.object.type !== 'frame');
@@ -34,6 +47,14 @@ export function removesLooseObjects(undo: readonly ({ kind: 'create'; object: Bo
 export function orderGridReturns(operations: readonly BoardOperation[]): BoardOperation[] {
   const rank = (operation: BoardOperation) => operation.kind === 'create' ? operation.gridPlace?.index ?? -1 : -1;
   return [...operations].sort((left, right) => rank(left) - rank(right));
+}
+
+/** Places demandées par des créations refaites sous d’autres identifiants : `ids` donne, pour chaque objet, celui qui le remplace. */
+export function recreatedGridPlaces(created: readonly ({ kind: 'create'; object: BoardObject; gridPlace?: GridPlace } | { kind: 'update' | 'delete' })[],
+  ids: ReadonlyMap<string, string>): ReadonlyMap<string, GridPlace> {
+  const renamed = (id: string) => ids.get(id) ?? id;
+  return new Map(created.flatMap(body => body.kind === 'create' && body.gridPlace ? [[renamed(body.object.id),
+    { ...body.gridPlace, after: body.gridPlace.after === null ? null : renamed(body.gridPlace.after) }] as const] : []));
 }
 
 /**

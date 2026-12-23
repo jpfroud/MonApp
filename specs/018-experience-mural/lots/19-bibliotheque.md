@@ -71,17 +71,46 @@ Développé le 22 décembre 2026. Code : `server/content-library.mjs` et `server
 - Une vidéo et une copie liée restent sur leur tableau.
 - Un tableau de plus de 8 Mio ne s’ouvre plus en direct, quelle que soit la façon dont il a grossi. La pose ne peut plus l’y conduire ; les collages et imports ordinaires, si. À reprendre hors de ce lot (`durableBufferLimit`, `server/live.mjs`).
 
+**Relevé au passage, hors de ce lot**
+
+- Lot 24 : dans l’historique ordinaire, annuler puis rétablir une création et les gestes qui l’ont suivie échoue souvent (couleur, taille, gras, étiquette…). `followPlacement` (`src/content-library/placement-history.ts`) règle ce cas pour un contenu posé et peut servir à toute création.
+- Recadrer une image, la déplacer, puis annuler deux fois : le recadrage ne s’annule plus.
+- Première modification de structure d’un tableau sans repères de lignes : une étape d’annulation invisible en plus.
+- Collage : contrôler le vote après les écritures, comme la pose (`checkPasteChange`, `server/store.mjs`).
+- Supprimer une zone ne consulte pas un classement de quiz en cours.
+
 ## Contrôles réellement passés
 
-22 décembre 2026, sur la version fusionnée avec la branche commune `9c5e23df`, sauf mention contraire.
+23 décembre 2026. Chaque ligne dit la version contrôlée : la dernière fusion, avec les lots 11 et 33, n’a eu que les types, la syntaxe et la construction.
 
-| Contrôle | Résultat |
-|---|---|
-| 31 scénarios de la bibliothèque | 31 sur 31 sous Chromium, sous Firefox et sous WebKit |
-| Suite produit | 2 317 essais : 2 256 réussis, aucun échec, 61 laissés de côté par leur propre condition (ancien serveur ou certificats absents ici) |
-| 34 parcours voisins sous Chromium : collage, copie, glisser, historique, icônes, étiquettes, tableaux, vote, mode privé, outils des participants, visiteurs | 257 sur 257 |
-| Types, syntaxe et structure du dépôt, comme la CI | conformes |
-| Retour à `856a63a`, à la main, sur une base jetable avant les dernières corrections, qui ne changent rien au stockage | l’ancienne version démarre, ouvre et modifie les tableaux ; les contenus restent intacts et invisibles, et reviennent avec la version actuelle |
-| Écrans à 1440 et 390 px | regardés : panneau, enregistrement, pose, attentes, vote, contenu tenu au doigt |
+| Contrôle | Version | Résultat |
+|---|---|---|
+| 42 scénarios de la bibliothèque | `e4d14779` | 42 sur 42 sous Chromium et sous Firefox ; sous WebKit, 15 réussis, puis passe coupée par un redémarrage du conteneur |
+| 41 scénarios précédents | `f91b518d` | 41 sur 41 sous les trois moteurs |
+| Essais produit du lot, des étapes masquées et du plan | `bac1403b` | 169 essais : 165 réussis, aucun échec, 4 laissés de côté par leur propre condition |
+| Suite produit complète | avant `f91b518d` | 2 399 essais : 2 337 réussis, 61 laissés de côté, 1 échec (images Visio, venu de la branche, corrigé et rejoué) |
+| 63 parcours voisins sous Chromium | `f91b518d` | 387 réussis, aucun échec, 1 ignoré |
+| Preuves par retrait des dernières corrections | `1d7f79db` | chacune des cinq fait échouer son essai quand on l’enlève |
+| Types, syntaxe et construction | dernière fusion | conformes |
+| Retour à `856a63a`, à la main, sur une base jetable | avant les dernières corrections | l’ancienne version démarre, ouvre et modifie les tableaux ; les contenus restent intacts et invisibles, et reviennent avec la version actuelle |
+| Écrans à 1440 et 390 px | avant les dernières corrections | regardés : panneau, enregistrement, pose, attentes, vote, contenu tenu au doigt |
+| Relectures indépendantes | jusqu’à `f91b518d` | trois du code, trois de la sécurité, constats corrigés |
 
-Pas rejoué ici : la suite navigateur complète et les parcours voisins sous Firefox et WebKit, joués par la CI ; un vrai téléphone, une vraie tablette et un vrai réseau lent, que les scénarios simulent.
+Pas rejoué ici : la suite navigateur complète, jouée par la CI ; un vrai téléphone, une vraie tablette et un vrai réseau lent, que les scénarios simulent.
+
+## Reprise
+
+Pause du 23 décembre 2026, quota.
+
+**Fait.** Toute la fiche est sur la branche, sans correctif à part. Dernières corrections : un geste commun à un contenu et à un objet resté en place se rétablit, comme une suppression, une icône déplacée ou une carte synchronisée ; un contenu se glisse avant l’arrivée de son dessin.
+
+**Reste : des contrôles, aucun code connu.**
+
+1. WebKit en entier, puis les trois moteurs sur la version fusionnée avec les lots 11 et 33.
+2. Suite produit complète et parcours voisins : `canvas-image-crop`, collage, copie, glisser, historique, icônes, étiquettes, tableaux, grilles, vote, mode privé, étapes masquées.
+3. Relectures ciblées de ce qui a changé depuis `f91b518d`. `enterprise-reviewer` : `src/content-library/placement-history.ts`, `LibraryPanel.tsx`, taille gardée par `server/content-library.mjs`. `enterprise-security-reviewer` : dans `server/scene-placement.mjs`, `returning` transmis à `writeAll` comme `verifiedRecovery`, qui laisse revenir une carte synchronisée.
+4. Mettre à jour le tableau ci-dessus, puis dire à l’intégration que T04 et T34 peuvent être cochées, et lui transmettre les points relevés hors du lot.
+
+**Prochaine action exacte** : partir de la branche à jour, `node_modules/.bin/vite build`, puis `BROWSERS=all scripts/agent/browser-suite.sh content-library outline-covers`.
+
+**Commit de base du correctif** : sans objet, il n’y a pas de correctif.
