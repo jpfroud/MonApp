@@ -1,7 +1,7 @@
 # Plan actif et passage de relais
-## 23 décembre 2026, 2 h UTC · Pause du quota, tout est sur GitHub
+## 23 décembre 2026, 2 h 30 UTC · Reprise jusqu’à 98 % du quota
 
-**Pause demandée par le propriétaire à 95 % du quota.** « PAUSE » est parti à 1 h 43 et 1 h 46 UTC, à 92 puis 93 %. Rien ne reprend avant la réinitialisation. À la reprise : sept sessions au plus, les plus proches de la fin d’abord, chacune depuis la section « Reprise » de sa fiche.
+**Pause de 1 h 43 à 2 h 31 UTC, à 93 % ; tout était sur GitHub.** Le propriétaire a ensuite écrit : « Continue jusqu’à 98 % ». Repris : 08, 19, 09, 24 et 33. Au repos : 20 (contrôlé par la CI), 11, 28 et l’intégration. « PAUSE » repartira à 97 %. Après la réinitialisation : sept sessions au plus, les plus proches de la fin d’abord, chacune depuis la section « Reprise » de sa fiche.
 
 **Livrés, rejoués par la session parente sous Chromium puis archivés.** 13 étiquettes (26 scénarios), 14 droits et animation (53 ; 95 tests du serveur), 15 administration et miniatures (22 ; 24), 16 collage (70), 21 icônes (30), 17 audit ; point 1 du 35, export de tout le tableau (4).
 

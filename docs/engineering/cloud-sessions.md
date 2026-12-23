@@ -48,9 +48,9 @@ Une préversion sert à la recette du propriétaire : la publier souvent, avec s
 
 ## Pause du quota
 
-Consigne du propriétaire, 22 décembre 2026 : à 95 % du quota de la semaine, mettre le travail en pause proprement, sans rien perdre. Il fait lui-même la réinitialisation.
+Consigne du propriétaire, 23 décembre 2026 : continuer jusqu’à 98 % du quota de la semaine (95 % auparavant), puis mettre le travail en pause proprement, sans rien perdre. Il fait lui-même la réinitialisation.
 
-1. La session parente lit le pourcentage (`list_events` sur elle-même, `kinds: ["rate_limit_event"]`, champ `unifiedWindows.seven_day.utilization`) et envoie « PAUSE » à 93 %, avec `priority: "now"`. Une session en plein tour ne lit `next` qu’à la fin de ce tour, parfois des heures plus tard ; `now` l’interrompt aussitôt (constaté le 23 décembre 2026). Commencer par les sessions qui ont le plus de travail non poussé. Ce message est le seul signal : l’avertissement automatique affiché au-dessus de 75 % n’arrête rien.
+1. La session parente lit le pourcentage (`list_events` sur elle-même, `kinds: ["rate_limit_event"]`, champ `unifiedWindows.seven_day.utilization`) et envoie « PAUSE » à 97 %, avec `priority: "now"`. La première pause a pris treize minutes pour neuf sessions, pour moins d’un point de quota. Une session en plein tour ne lit `next` qu’à la fin de ce tour, parfois des heures plus tard ; `now` l’interrompt aussitôt (constaté le 23 décembre 2026). Commencer par les sessions qui ont le plus de travail non poussé. Ce message est le seul signal : l’avertissement automatique affiché au-dessus de 75 % n’arrête rien.
 2. Chaque sous-session, en dix minutes au plus : arrête tests, tâches de fond, sous-agents et rappels ; pousse ce qui compile et passe ses tests ; range le reste, fichiers nouveaux compris, dans `docs/plans/pause/lot-NN.patch`, vérifié par `git apply --check` ; écrit une section « Reprise » dans sa fiche ; envoie une ligne avec le commit et termine.
 3. La session parente vérifie sur GitHub que tout est arrivé et que plus rien ne tourne, puis prévient le propriétaire.
 4. À « REPRISE » : repartir de la branche à jour, appliquer le correctif, le supprimer dans le même commit, continuer. Sept sessions au plus, les plus proches de la fin d’abord.
