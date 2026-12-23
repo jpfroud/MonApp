@@ -17,12 +17,13 @@ export function splitColor(value: string) {
 }
 
 function withOpacity(base: string, opacity: number) {
-  return opacity >= 100 ? base : `${base}${Math.round(opacity * 2.55).toString(16).padStart(2, '0')}`;
+  return opacity >= 100 ? base : `${base}${Math.round(opacity * 255 / 100).toString(16).padStart(2, '0')}`;
 }
 
 /** Nouvelle teinte d’un objet, avec l’opacité déjà réglée sur lui. « Transparent » et le fond d’origine d’une zone n’en sont pas une. */
 export function keptOpacity(next: string, previous: string) {
-  return previous !== transparentColor && previous !== plainAreaFill && /^#[\da-f]{6}$/iu.test(next) ? withOpacity(next, splitColor(previous).opacity) : next;
+  return previous !== transparentColor && previous !== plainAreaFill && /^#[\da-f]{6}$/iu.test(next) && /^#[\da-f]{8}$/iu.test(previous)
+    ? `${next}${previous.slice(7)}` : next;
 }
 
 /** Transparence de la couleur : la valeur part quand le geste se termine, pour ne faire qu’une étape à annuler. */
