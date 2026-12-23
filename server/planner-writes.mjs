@@ -10,7 +10,7 @@ const releasedGap = 40;
  * Suite d’une écriture sur un planificateur : étiquettes des post-it, rang, largeur et hauteur des colonnes, taille de la zone.
  * `watch` relève ce que les écritures d’une transaction changent, `settle` écrit la suite dans la même transaction.
  */
-export function createPlannerWrites(db, { readMembers, withPermits }) {
+export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) {
   const row = db.prepare('SELECT payload, deleted FROM board_objects WHERE board_id = ? AND id = ?');
   const marked = db.prepare(`SELECT payload FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'
     AND json_extract(payload, '$.points[0].x') IN (${plannerMarks.join(', ')})`);
@@ -39,6 +39,13 @@ export function createPlannerWrites(db, { readMembers, withPermits }) {
     if (!changes.size) return [];
     const seen = changes;
     changes = new Map();
+    // Un post-it rangé dans une zone ordinaire n’a rien à faire suivre : le tableau n’est pas relu.
+    const held = [...seen].some(([id, before]) => {
+      const { object } = parse(boardId, id) ?? {};
+      return isMarked(before) || isMarked(object) || [before, object].some(item => isMarked(parse(boardId, item?.frameParentId)?.object)
+        || seen.has(item?.frameParentId) && isMarked(seen.get(item.frameParentId)));
+    });
+    if (!held) return [];
     const written = [];
     const save = (objectId, patch) => { if (Object.keys(patch).length) written.push(write({ objectId, patch })); };
     const planners = plannersOf(marked.all(boardId).map(({ payload }) => JSON.parse(payload)));
@@ -115,6 +122,8 @@ export function createPlannerWrites(db, { readMembers, withPermits }) {
       for (const { id, x, y } of placements) steps.push([id, { x, y }]);
     }
     if (tagged) for (const [id, { note, remove, add }] of labels) {
+      // Une note verrouillée garde ses étiquettes : elle ne doit pas empêcher de renommer sa colonne.
+      if (isLocked(boardId, note)) continue;
       const tags = movedTags(note.tags, remove, add, stickyTagLimit);
       if (tags) steps.push([id, { tags }]);
     }

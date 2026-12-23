@@ -986,6 +986,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     });
     plannerWrites = createPlannerWrites(db, {
       readMembers: (boardId, column) => frameHierarchy.gridContents(boardId, column.id), withPermits: gridAreas.withPermits,
+      isLocked(boardId, { id, locked }) {
+        if (locked) return true;
+        try { facilitatorLocks.requireMutable(boardId, id); return false; }
+        catch (error) { if (error instanceof RequestError) return true; throw error; }
+      },
     });
     if (rolling) db.exec('PRAGMA query_only = OFF');
   } catch (error) {

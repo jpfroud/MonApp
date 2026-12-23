@@ -122,9 +122,12 @@ test('une ligne masquée quitte le tableau et revient, au menu comme au bouton',
   await expect.poll(async () => (await read(page, id)).h).toBe(320);
   expect((await cells(page, id)).length).toBe(5);
   // Chez l’autre personne aussi, la ligne suivante a pris la place.
-  await click(second, { x: 100, y: 200 }, view);
-  await click(second, { x: 100, y: 200 }, view);
-  await expect(field(second)).toHaveAccessibleName('Cellule A4');
+  await expect(async () => {
+    await second.keyboard.press('Escape');
+    await click(second, { x: 100, y: 200 }, view);
+    await click(second, { x: 100, y: 200 }, view);
+    await expect(field(second)).toHaveAccessibleName('Cellule A4', { timeout: 1500 });
+  }).toPass();
   await other.close();
   await click(page, { x: 100, y: 200 }, view);
   await shot(page, 'masque-1440');

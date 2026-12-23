@@ -183,3 +183,37 @@ test('two people fill the same planner at once, and a deleted note closes its ro
   assert.equal((await live.operate({ kind: 'create', object: before.byId.get('p3'), gridPlace: { after: null, index: 0 } })).code, undefined);
   assert.deepEqual((await expectArranged()).byId.get('p3').tags, ['À faire']);
 });
+
+test('a locked note keeps its column and its tags, without stopping a rename', { timeout: 30_000 }, async t => {
+  const { columns: [todo, doing], expectArranged, move, done, open, owner } = await plannerBoard(t);
+  for (const id of ['p1', 'p2']) done(await move(id, todo.id));
+  const live = await open(owner);
+  assert.equal((await live.operate({ kind: 'update', objectId: 'p1', patch: { locked: true } })).code, undefined);
+  await assert.rejects(async () => done(await move('p1', doing.id)), 'une note verrouillée ne change pas de colonne');
+  assert.deepEqual((await expectArranged()).byId.get('p1').tags, ['À faire']);
+  assert.equal((await live.operate({ kind: 'update', objectId: todo.id, patch: { text: 'Prêt' } })).code, undefined);
+  const { byId, titles, held } = await expectArranged();
+  assert.deepEqual([byId.get('p1').tags, byId.get('p2').tags, titles[0], [...held[0]].sort()], [['À faire'], ['Prêt'], 'Prêt', ['p1', 'p2']]);
+});
+
+test('a note changes column during a vote without touching its ballots', { timeout: 30_000 }, async t => {
+  const { columns: [todo, doing], expectArranged, move, done, call, path, owner, editor } = await plannerBoard(t);
+  done(await move('p1', todo.id));
+  const vote = { action: 'start', id: randomUUID(), name: 'Priorités', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null };
+  assert.equal((await call(owner, `${path}/voting`, 'POST', vote)).status, 200);
+  assert.equal((await call(editor, `${path}/voting`, 'POST', { action: 'vote', id: vote.id, expectedVersion: 0, votes: ['p1'] })).status, 200);
+  done(await move('p1', doing.id));
+  assert.deepEqual((await expectArranged()).byId.get('p1').tags, ['En cours']);
+  assert.equal((await call(owner, `${path}/voting`, 'POST', { action: 'close', id: vote.id })).status, 200);
+  assert.match(JSON.stringify((await call(owner, `${path}/voting/${vote.id}`)).data), /"p1"/u);
+});
+
+test('during a private round, a rename leaves the tags of the notes alone', { timeout: 30_000 }, async t => {
+  const { columns: [todo], state, move, done, call, path, owner, open } = await plannerBoard(t);
+  done(await move('p1', todo.id));
+  const live = await open(owner);
+  const started = await call(owner, `${path}/private-workshop`, 'POST', { action: 'start', anonymous: true, allowOthersToClose: false });
+  assert.equal(started.status, 200, JSON.stringify(started.data));
+  await live.operate({ kind: 'update', objectId: todo.id, patch: { text: 'Prêt' } });
+  assert.deepEqual((await state()).byId.get('p1').tags, ['À faire']);
+});
