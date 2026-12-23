@@ -144,7 +144,16 @@ Livré le 23 décembre 2026.
 
 ### Contrôles
 
-@@CONTROLES@@
+| Contrôle, sur le code livré | Résultat |
+|---|---|
+| Types, construction | Réussis |
+| Suite produit complète | @@PRODUIT@@ |
+| Chromium sans retard, 29 fichiers du lot et voisins | 242 réussis, 1 échec qui existe aussi sans ce lot : `frame-appearance:215` (taille du titre, zones neuves) |
+| Chromium, Firefox et WebKit à 250 ms, les quatre `slow-*` et `commands-after-move` | @@TROIS@@ |
+
+Juste avant la dernière fusion : 171 sur 171 sans retard dans 29 fichiers (tableaux, grilles, étiquettes, groupes) ; 160 sur 161 à 250 ms dans 16 fichiers, l'échec étant corrigé depuis et rejoué ; bibliothèque entière sans retard.
+
+**Pas rejoué :** la suite navigateur entière sur le code livré (la CI la joue), 800 ms, les 72 scénarios d'origine un par un.
 
 ### Scénarios existants modifiés
 
@@ -197,31 +206,33 @@ Retour en arrière commun : `git revert` des commits « Lot 24 ». La dernière 
 
 ## Reprise
 
-Le code est sur la branche. Reste une seconde tranche : les échecs à 250 ms ci-dessous. Aucun ne vient de ce lot, sauf la limite de `object-destination:145`.
+Le code est sur la branche. Reste une seconde tranche : les échecs à 250 ms et les constats de relecture ci-dessous.
 
 ### Échecs restants à 250 ms
 
-Mesurés sur la suite Chromium entière à `3dad4675`, avant la dernière fusion : 1 659 réussis, 29 échecs, 4 non applicables. Trois sont corrigés depuis : `canvas-shape-proportions:19`, `sticky-clear:132`, `canvas-text-background-exports:68`.
+Mesure du 23 décembre dans 18 fichiers, juste avant la dernière fusion : 128 réussis, 16 échecs, 1 fichier interrompu. **Aucun ne vient de ce lot :** quinze échouent aussi sur la branche sans lui, avec le même retard ; le seizième, `mind-map-branch-style:9`, échoue au hasard dans les deux cas.
 
 | Scénarios | Ce que j'en sais |
 |---|---|
-| `table-copies:97`, `external-board-paste:498` | Tracés. Le parcours lit le serveur, puis clique sur un objet que la page ne montre pas encore : aucune application ne peut passer. Réussis avec `SLOW_HTTP=250`. |
-| `content-library:228`, `:282`, `:352`, `:415`, `:441`, `:646`, `search-panel:51`, `participant-tools:53`, `board-facilitators:391`, `replication-exports:43`, `tag-colors-network:147`, `:321`, `auto-grid-next:248`, `canvas-rich-text-shape-copy:27`, `canvas-sticky-resize:121`, `connection-labels:22`, `mind-map-branch-style:9` | Réussis avec `SLOW_HTTP=250`. Même cause, vérifiée pour les cinq derniers, supposée pour les autres. Les lignes de `content-library` datent de `3dad4675`. |
-| `object-destination:145` | Tracé. Une autre page supprime l'objet avant d'avoir reçu le retrait du lien ; son annulation ramène le lien. Réussi avec `SLOW_HTTP=250`, mais la limite est réelle. |
-| `sticky-selection-text-size:227` | Réussi seul à 250 ms. Instable sous charge, à confirmer. |
-| `tag-colors-network:92` | **À analyser** (lot 13). Échoue aussi avec `SLOW_HTTP=250` : sans connexion, le bouton « Client » manque. |
-| `facilitator-v3-placement:50`, `voting:374`, `workshop-tools:454` | Pas rejoués depuis `3dad4675`. Avant, ils passaient avec `SLOW_HTTP=250`. |
-| `visitor-tags-history:206` | Pas rejoué. Le lot 11 a refait ce tableau depuis. |
+| `content-library:357`, `:590`, `:616`, `:821`, `external-board-paste:498`, `search-panel:51`, `participant-tools:53`, `board-facilitators:391`, `auto-grid-next:248`, `canvas-rich-text-shape-copy:27`, `canvas-sticky-resize:121`, `connection-labels:22`, `mind-map-branch-style:9` | Le parcours lit le serveur, puis agit dans une page qui n'a pas encore reçu l'information : aucune application ne peut passer. Vérifié pour `external-board-paste` et les cinq derniers, supposé pour les autres. |
+| `facilitator-v3-placement:50`, `voting:374`, `workshop-tools:460` | Pas analysés. `auto-grid-next:248` et `canvas-rich-text-shape-copy:27` font partie des 72 du lot 02 ; ces trois-là sont à comparer à sa liste. |
+| `visitor-tags-history` | Interrompu, à rejouer. |
 
-En plus de ces 29, `content-library:937` échouait avec `SLOW_HTTP=250` seulement (réponses attendues 201, 200, 200).
+### Constats de relecture laissés au relais
+
+La relecture indépendante de la fusion a donné dix constats. Les six premiers sont corrigés : écriture d'un tableau suivie par la file, texte en cours de frappe rendu au lancement des groupes, étiquette nouvelle qui retenait tout, zone dessinée à l'ancienne place d'une autre, retrait d'un contenu qui doublait l'écriture précédente, zone en grille qui prenait la sélection. Les deux premiers ont un essai navigateur, qui échoue sans la correction. Restent :
+
+1. Pose de bibliothèque, collage choisi dans sa fenêtre, dépôt de plusieurs images et vidéo passent devant la file : un `Suppr` retenu est alors abandonné, avec un message.
+2. Un post-it écrit dans une zone qu'une autre personne vient de supprimer est recréé, et « Texte non ajouté » s'ouvre quand même : risque de doublon.
+3. « Disposition en grille » refuse encore si un objet de la zone s'enregistre.
+4. La page d'un PDF et un regroupement se choisissent à leur arrivée, même si la personne a choisi autre chose entre-temps. `still(origin)` manque.
 
 ### Prochaine action exacte
 
-1. Jouer les fichiers du tableau avec `SLOW=250 SLOW_HTTP=250 scripts/agent/browser-suite.sh …` : c'est la mesure la plus proche d'un serveur distant, où toutes les réponses tardent. Traiter ce qui échoue encore, en commençant par `tag-colors-network:92` et `content-library:937`.
-2. `object-destination:145` : pendant qu'une suppression attend sa réponse, reporter dans son annulation le changement reçu d'une autre personne.
-3. Rejouer les 42 fichiers des 72 scénarios à 800 ms.
-
-@@RELECTURE@@
+1. `SLOW=250 SLOW_HTTP=250 scripts/agent/browser-suite.sh` sur les fichiers du tableau : c'est la mesure la plus proche d'un serveur distant, où toutes les réponses tardent. Traiter ce qui échoue encore.
+2. Les quatre constats ci-dessus.
+3. `object-destination:145` (« Limites connues ») : pendant qu'une suppression attend sa réponse, reporter dans son annulation le changement reçu d'une autre personne.
+4. Les 42 fichiers des 72 scénarios à 800 ms.
 
 Suppression et historique sont touchés : une validation humaine reste requise avant la fusion de la PR.
 
