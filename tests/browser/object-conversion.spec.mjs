@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, grantByApi, registerByApi } from './support.mjs';
+import { contextCommand, grantByApi, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const objectBar = page => page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -82,8 +82,12 @@ test('a paragraph becomes a sticky in place with its styling and conversation in
 
     await ownerView.canvas.click({ button: 'right', position: ownerView.point });
     const ownerMenu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    await chooseContextCommand(ownerMenu, 'Commentaire');
-    await expect(page.getByText('Commentaire conservé', { exact: true })).toBeVisible();
+    await expect(await contextCommand(ownerMenu, 'Ajouter un commentaire')).toBeVisible();
+    for (let level = 0; level < 2; level++) await page.keyboard.press('Escape');
+    await expect(ownerMenu).toHaveCount(0);
+    // Le fil reste sur l’objet converti : sa pastille l’ouvre.
+    await page.getByTestId('canvas-comment-pin').and(page.locator(`[data-object-id="${object.id}"]`)).click();
+    await expect(page.getByRole('dialog', { name: /^Fil de / }).getByText('Commentaire conservé', { exact: true })).toBeVisible();
 
     const undo = button(member, 'Annuler (Ctrl+Z)');
     const redo = button(member, 'Rétablir (Ctrl+Maj+Z)');

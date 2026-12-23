@@ -34,7 +34,7 @@ import type { FollowControlMessage } from './board-panels/follow-state';
 export type ApiRequest = <T>(path: string, method?: string, body?: unknown, signal?: AbortSignal,
   headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void) => Promise<T>;
 
-export type Tool = 'select' | 'hand' | 'highlight' | 'eraser' | 'laser' | Exclude<ObjectType, 'video'>;
+export type Tool = 'select' | 'hand' | 'highlight' | 'eraser' | 'laser' | 'comment' | Exclude<ObjectType, 'video'>;
 export type CanvasPlacementKind = 'heading' | 'paragraph' | 'rect' | 'ellipse' | 'line' | 'frame';
 export type CanvasCreationShortcut = 'line' | 'connector' | 'image';
 export type ShapeKind = BpmnShapeKind | 'rectangle' | 'rounded-rectangle' | 'ellipse' | 'triangle' | 'diamond' | 'hexagon' | 'star'
@@ -218,10 +218,15 @@ export interface CursorOverlay {
   repaint?: () => void;
 }
 
+/** Un commentaire se pose sur un objet ou à un point libre du tableau. */
+export type CommentPlace = { objectId: string } | { position: Point };
+
 export interface Comment {
   id: string;
   boardId: string;
   objectId: string | null;
+  /** Point libre ; `objectId` est alors vide. */
+  position?: Point;
   parentId: string | null;
   userId: string;
   authorName: string;
@@ -242,7 +247,7 @@ export type InboxNotification = {
   createdAt: string;
   read: boolean;
 } & (
-  | { kind: 'mention' | 'board-mention' | 'thread-reply' | 'board-comment'; commentId: string; objectId: string | null }
+  | { kind: 'mention' | 'board-mention' | 'thread-reply' | 'board-comment'; commentId: string; objectId: string | null; position?: Point }
   | { kind: 'card-assignment'; commentId: null; objectId: string }
 );
 
@@ -525,6 +530,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     followControls?: true;
     stickyClearBatches?: true;
     stickyTagBatches?: true;
+    commentPlaces?: true;
     boardTags?: BoardTagRegistry;
     stickyAppearanceBatches?: true;
     tableIndependentCopies?: true; tableIndependentCopyBatches?: true;
@@ -629,12 +635,18 @@ export interface ConnectorDropDraft {
   commit: (drop: ConnectorDrop) => boolean;
 }
 
+/** Pastille d’un fil ouvert. */
 export type CanvasCommentPin = {
-  objectId: string;
-  commentId: string;
+  /** Premier commentaire du fil, ou `new` pour celui qui s’écrit. */
+  id: string;
+  place: CommentPlace;
   count: number;
   authorName: string;
+  color: string;
+  /** Premier message lisible : sa date et son début. */
+  createdAt?: string;
   preview?: string;
+  movable: boolean;
 };
 
 /** Objet proposé par un panneau d’outil : cliqué, il arrive au centre ; glissé, à l’endroit du dépôt. */
@@ -659,6 +671,10 @@ export type CanvasPlacementSurface = {
   writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
+  /** Rectangle de l’objet sur le tableau, liaison comprise. */
+  bounds: (id: string) => NonNullable<CameraCommand['bounds']> | undefined;
+  /** Place où poser un commentaire à l’envoi : un point, là où est sa pastille, si son objet vient de disparaître. */
+  commentPlace: (id: string, place: CommentPlace) => CommentPlace;
   /** Écrit cette touche dans l’objet sélectionné ; faux si elle n’est pas un caractère ou si rien ne peut la recevoir. */
   write: (event: KeyboardEvent) => boolean;
 };
@@ -667,7 +683,13 @@ export interface CanvasProps {
   /** Cellules ouvertes à la saisie dans un tableau. */
   tableCells?: TableCellsControl;
   commentPins?: readonly CanvasCommentPin[];
-  onOpenCommentPin?: (pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) => void;
+  onOpenCommentPin?: (id: string) => void;
+  onMoveCommentPin?: (id: string, place: CommentPlace) => void;
+  /** Fil en cours de lecture ou de saisie, et sa carte, que le canevas garde à côté de la pastille. */
+  commentCard?: { id: string; place?: CommentPlace; element: HTMLElement | null };
+  /** Pastille qui recevra le clavier dès qu’elle sera affichée. */
+  commentPinFocus?: RefObject<string | null>;
+  onPlaceComment?: (place: CommentPlace) => void;
   stickyReactionCounts?: StickyReactionCounts;
   stickyReactionAction?: { observedRevision: number; activate: (objectId: string, kind: ReactionKind, observedRevision: number) => void };
   /** Reçoit la réaction survolée, puis `null` quand le pointeur la quitte. */

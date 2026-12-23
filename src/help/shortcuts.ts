@@ -50,7 +50,7 @@ const listed = (entries: readonly Entry[]) => entries.filter((entry): entry is S
 
 const toolWords: Record<string, string> = {
   select: 'flèche pointeur', hand: 'main', sticky: 'note', rect: 'forme carré', ellipse: 'forme cercle rond', connector: 'flèche lien relier',
-  pen: 'dessiner stylo', eraser: 'effacer', frame: 'cadre', text: 'écrire',
+  pen: 'dessiner stylo', eraser: 'effacer', frame: 'cadre', text: 'écrire', comment: 'bulle discuter remarque',
 };
 
 /** `tools` sont les outils que cette personne peut armer, dans l’ordre de la barre. */

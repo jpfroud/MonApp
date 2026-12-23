@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { forgetBoardDrafts } from './board-outbox';
+import { forgetCommentDrafts } from './board-panels/comment-drafts';
 import { getApiError } from './model';
 import { forgetTableViews } from './table-saved-view-storage';
 import { Dialog } from './ui';
@@ -22,6 +23,7 @@ async function callMembership(boardId: string, accountId: string, method: 'GET' 
 
 /** Le départ est acquis : un stockage bloqué laisse au pire des brouillons chiffrés, que plus rien ne peut envoyer. */
 function forgetLocally(accountId: string, boardId: string) {
+  forgetCommentDrafts(accountId, boardId);
   void forgetBoardDrafts(accountId, boardId).catch(() => {});
   void forgetTableViews(accountId, boardId).catch(() => {});
 }
