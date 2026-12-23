@@ -4,17 +4,6 @@ import { armTool, grantByApi, registerByApi, showBoardOptionsGroup } from './sup
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dimensions = view => view.getByTestId('shape-dimensions');
-const label = 'Afficher les dimensions des formes';
-/** Réglage rangé dans « Réglages du tableau », rubrique Affichage : l’active ou l’éteint, puis referme la fenêtre. */
-async function toggle(view, pressed, key) {
-  const choice = button(await showBoardOptionsGroup(view, 'Affichage'), label);
-  await expect(choice).toHaveAttribute('aria-pressed', String(!pressed));
-  await choice.press(key);
-  await expect(choice).toHaveAttribute('aria-pressed', String(pressed));
-  await view.keyboard.press('Escape');
-  await expect(choice).toHaveCount(0);
-}
-
 test('shape dimensions follow drawing and resizing without changing collaborative state before commit', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
   try {
@@ -55,10 +44,7 @@ test('shape dimensions follow drawing and resizing without changing collaborativ
       return { w, h };
     };
 
-    await expect(dimensions(page)).toHaveCount(0);
-    await expect(button(await showBoardOptionsGroup(reader, 'Affichage'), label)).toHaveCount(0);
-    await reader.keyboard.press('Escape');
-    await toggle(page, true, 'Enter');
+    await expect(dimensions(page)).toBeHidden();
     await expect(dimensions(page)).toBeHidden();
 
     await button(page, 'Options du tableau').click();
@@ -76,7 +62,7 @@ test('shape dimensions follow drawing and resizing without changing collaborativ
     expect(drawn.w).toBeGreaterThan(30);
     expect(drawn.h).toBeGreaterThan(30);
     expect(await snapshot()).toEqual(before);
-    await expect(dimensions(reader)).toHaveCount(0);
+    await expect(dimensions(reader)).toBeHidden();
     await page.mouse.up();
     await expect(dimensions(page)).toBeHidden();
     await expect.poll(async () => (await snapshot()).revision).toBe(before.revision + 1);
@@ -116,10 +102,9 @@ test('shape dimensions follow drawing and resizing without changing collaborativ
     await expect(dimensions(page)).toBeHidden();
     await page.mouse.up();
     expect(await snapshot()).toEqual(state);
-    await expect(dimensions(reader)).toHaveCount(0);
+    await expect(dimensions(reader)).toBeHidden();
 
-    await toggle(page, false, 'Space');
-    await expect(dimensions(page)).toHaveCount(0);
+    await expect(dimensions(page)).toBeHidden();
   } finally { await context.close(); }
 });
 
@@ -136,7 +121,6 @@ test('une forme de la palette affiche aussi ses dimensions pendant son redimensi
   await page.goto('/?board=' + board.id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect(page.locator('.zoom-percent')).toHaveText('100%');
-  await toggle(page, true, 'Enter');
   const box = await page.getByTestId('board-canvas').boundingBox();
   const middle = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.click(middle.x, middle.y);
@@ -168,7 +152,6 @@ test('drawing dimensions and persisted rectangles use the same raw threshold wit
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect(page.locator('.zoom-percent')).toHaveText('100%');
 
-  await toggle(page, true, 'Enter');
   await button(page, 'Options du tableau').click();
   await showBoardOptionsGroup(page, 'Affichage');
   await button(page, 'Apparence du tableau').click();

@@ -39,6 +39,10 @@
 .comment-pin-preview { display: grid; place-items: center; border-radius: 50% 50% 50% 5px; background: #fff; color: var(--selection); box-shadow: 0 0 0 2px var(--selection), 0 10px 24px #20324459; }
 .comment-drop-target { position: absolute; inset: 0 auto auto 0; border-radius: 4px; background: #2f66e81a; outline: 2px solid var(--selection); outline-offset: 2px; pointer-events: none; }
 .comment-pin[hidden], .comment-drop-target[hidden] { display: none; }
+/* Un message pas encore lu : un point, à l’opposé du compte. */
+.comment-pin[data-unread]::before { position: absolute; top: -3px; left: -3px; width: 12px; height: 12px; border: 2px solid #fff; border-radius: 50%; background: var(--selection); content: ''; }
+.comment-thread__unread { display: inline-flex; align-items: center; gap: 6px; color: var(--selection); font-size: 12px; font-weight: 700; }
+.comment-thread__unread::before { width: 8px; height: 8px; border-radius: 50%; background: currentColor; content: ''; }
 /* Un fil au milieu d’un tableau sans objet : l’invitation à écrire ne passe pas dessous. */
 .canvas-area:has(.comment-pin, .comment-card) .canvas-empty { visibility: hidden; }
 
