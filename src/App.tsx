@@ -324,7 +324,7 @@ import { sideMiddle } from './connector-route';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasDragPans, readCanvasWheelMode, readConnectionPoints, saveCanvasDragPans, saveCanvasWheelMode, saveConnectionPoints } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
-import { canonicalFillColor, canvasInk, colorInput, creationInk, hasAutomaticInk, labelInkAppearance, memberShapeStyle, objectBodyFill, paintedAreas, paperUnder, textStyle } from './canvas-object-style';
+import { canonicalFillColor, canvasInk, colorInput, creationInk, hasAutomaticInk, labelInkAppearance, memberShapeStyle, objectBodyFill, paintedAreas, paperUnder, roomForText, textStyle } from './canvas-object-style';
 import { type AreaUnit, areaAround, areaContents, areaMemberLimit, areaUpdates, createArea, joinAreas, placedMembers, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
 import { AreaRemovalDialog, type AreaRemoval } from './board-shell/AreaRemovalDialog';
@@ -14021,12 +14021,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     const spacing = grid.snap && variant !== 'frame' ? visibleGridSpacing(viewCenter.current.zoom) : 0;
-    let object = canvasModule.createCanvasObjectAt(point, variant, spacing);
+    const textWidth = roomForText(phoneView());
+    let object = canvasModule.createCanvasObjectAt(point, variant, spacing, textWidth);
     // Au clavier, l’objet se centre dans la vue ; depuis un menu, il part du point choisi.
     if (variant === 'connector') Object.assign(object, connectorChoice.style);
     if (centered && variant !== 'line') {
-      object = canvasModule.createCanvasObjectAt({ x: point.x - object.w / 2, y: point.y - object.h / 2 }, variant, spacing);
+      object = canvasModule.createCanvasObjectAt({ x: point.x - object.w / 2, y: point.y - object.h / 2 }, variant, spacing, textWidth);
     }
+    // En mode privé, un texte s’ouvre à la frappe parce qu’il est vide.
+    if (object.type === 'text' && cursorChatPrivate.current) object.text = '';
     if (variant === 'frame') {
       const view = phoneView();
       object = keepInView({ ...object, ...fitToView(object, view, navigationFrame ?? declaredCanvasBounds) }, view);

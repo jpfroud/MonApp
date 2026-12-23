@@ -27,7 +27,7 @@ import { defaultEraser } from './drawing/eraser-settings';
 import { cutStroke, pieceGeometry, sameTrace } from './drawing/stroke-cut';
 import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption';
-import { canvasInk as INK, hasAutomaticInk, inkOnFill, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, objectBodyFill, orderObjects, overlaidColor, ownInk, paintedAreas, paperUnder, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
+import { canvasInk as INK, hasAutomaticInk, inkOnFill, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, newTexts, objectBodyFill, orderObjects, overlaidColor, ownInk, paintedAreas, paperUnder, renderedLabelColor, roomForText, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
@@ -43,6 +43,7 @@ import { underCoverNotice } from './outline/covers';
 import { boardAreaScene, placedBoardMembers } from './board-areas';
 import { coveredByGrid } from './grid-cover';
 import { fitToView } from './view-fit';
+import { isCompactBoard } from './use-compact-board';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { carriedOthers, gridAreaLimit, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
 import { othersOf } from './grid-others';
@@ -1777,7 +1778,8 @@ export function createCanvasSticky(point: Point, color?: string, spacing = 0): B
   return color ? { ...note, color } : note;
 }
 
-export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind, spacing = 0): BoardObject {
+/** `textWidth` : place laissée à un titre ou à un paragraphe, voir `roomForText`. */
+export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind, spacing = 0, textWidth = roomForText()): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
   if (variant === 'rect' || variant === 'ellipse' || variant === 'frame') {
     return { ...makeObject(variant, crypto.randomUUID(), origin, origin, [], true, variant === 'rect' ? 'rectangle' : undefined),
@@ -1788,10 +1790,8 @@ export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind,
     const start = { x: point.x - line.w / 2, y: point.y };
     return { ...line, ...(spacing > 0 ? snapGridPoint(start, spacing) : start) };
   }
-  const textBox = makeObject('text', crypto.randomUUID(), origin, origin, [], true);
-  if (variant !== 'heading') return textBox;
-  const heading: BoardObject = { ...textBox, fontSize: 30, fontWeight: 'bold' };
-  return { ...heading, h: textBoxHeight(heading, 1) };
+  const text: BoardObject = { ...makeObject('text', crypto.randomUUID(), origin, origin, [], true), w: textWidth, ...newTexts[variant] };
+  return { ...text, h: textBoxHeight(text, 1) };
 }
 
 export type PanelObjectKind = 'table' | 'card' | 'code' | 'document' | 'chart' | 'frame';
@@ -6023,7 +6023,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const camera = viewport.current;
     const { width, height } = dimensions.current;
     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
-    const size = createCanvasObjectAt(point, choice);
+    const size = createCanvasObjectAt(point, choice, 0, roomForText(isCompactBoard() ? { width, zoom: camera.zoom } : undefined));
     const origin = { x: point.x - size.w / 2, y: point.y - size.h / 2 };
     const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
