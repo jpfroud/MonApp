@@ -177,7 +177,7 @@ test('a member follows a guest, who can let them go', async ({ browser }) => {
     await expect(face(guest, 'Lou Atelier')).toBeVisible();
     await button(people(guest), 'Fermer le volet').click();
 
-    await button(guest, 'Libérer les personnes qui suivent votre vue').click();
+    await button(guest, 'Arrêter le suivi').click();
     await expect(owner.getByText(`${ana} vous a rendu votre navigation.`, { exact: true })).toBeVisible();
     await expect(status(owner, 'Vous suivez')).toHaveCount(0);
     await expect(status(guest, 'suit votre vue')).toHaveCount(0);
@@ -190,7 +190,7 @@ test('gathering everyone brings the guests, holds their view, then gives it back
     await button(owner, 'Personnes').click();
     await button(people(owner), 'Rassembler tout le monde ici').click();
     await expect(status(guest, 'Vous suivez Lou Atelier')).toBeVisible();
-    await button(owner, 'Prendre la main').click();
+    await button(owner, 'Garder les vues avec moi').click();
     await expect(status(guest, 'Lou Atelier guide votre vue')).toBeVisible();
     await pan(guest, mine, -300);
     await button(guest, 'Augmenter le zoom').click();
@@ -209,7 +209,7 @@ test('gathering everyone brings the guests, holds their view, then gives it back
     await interrupt({ board, guest, socket }, () => expect(guest.locator('.follow-frame')).toHaveCount(0));
     await expect(status(guest, 'Lou Atelier guide votre vue')).toBeVisible();
 
-    await button(owner, 'Rendre la main').click();
+    await button(owner, 'Les libérer').click();
     await expect(status(guest, 'Vous suivez Lou Atelier')).toBeVisible();
     await pan(guest, mine, -300);
     await expect(status(guest, 'Vous suivez')).toHaveCount(0);

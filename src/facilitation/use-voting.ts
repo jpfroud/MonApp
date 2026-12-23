@@ -45,6 +45,8 @@ export function useVoting(access: VotingAccess | null) {
 
   const joined = useRef(joinedId);
   joined.current = joinedId;
+  /** Vote dont un objet exclu a déjà été signalé : une fois suffit. */
+  const refusedIn = useRef<string>(undefined);
   const lastActive = useRef<{ id: string; name: string } | undefined>(undefined);
 
   /** Une relecture sans changement ne redessine pas le tableau. */
@@ -217,6 +219,13 @@ export function useVoting(access: VotingAccess | null) {
     }
   }
 
+  function refuse() {
+    const id = state?.active?.id;
+    if (!id || joinedId !== id || refusedIn.current === id) return;
+    refusedIn.current = id;
+    setError('Cet objet ne fait pas partie du vote.');
+  }
+
   async function perform(action: Exclude<VotingAction, { action: 'vote' }>) {
     if (busy) return false;
     setBusy(true);
@@ -244,7 +253,7 @@ export function useVoting(access: VotingAccess | null) {
     available: Boolean(path && state), state, round, mine, ended, closed, error, busy,
     joined: Boolean(round && joinedId === round.id),
     join: () => { setError(''); setJoinedId(round?.id); }, leave: () => setJoinedId(undefined),
-    dismissEnded: () => { setEnded(undefined); setClosed(null); }, clearError: () => setError(''), press, perform,
+    dismissEnded: () => { setEnded(undefined); setClosed(null); }, clearError: () => setError(''), press, refuse, perform,
   };
 }
 export type Voting = ReturnType<typeof useVoting>;

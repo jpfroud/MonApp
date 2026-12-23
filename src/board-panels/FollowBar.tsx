@@ -7,12 +7,14 @@ import './people.css';
 type Followed = AvatarPerson & { held: boolean };
 
 /** Bandeaux du suivi, en bas au centre : proposition reçue, personne suivie, personnes qui me suivent. */
-export default function FollowBar({ offer, accept, dismiss, followed, stop, followers, count, holding, hold, release, showPeople }: {
+export default function FollowBar({ offer, accept, dismiss, followed, stop, leave, followers, count, holding, hold, release, showPeople }: {
   offer?: AvatarPerson | null;
   accept: () => void;
   dismiss: () => void;
   followed?: Followed;
   stop: () => void;
+  /** Quitte une vue retenue ; la première demande prévient, la seconde l’exécute. */
+  leave: () => void;
   followers: readonly Follower[];
   count: number;
   holding: boolean;
@@ -29,7 +31,7 @@ export default function FollowBar({ offer, accept, dismiss, followed, stop, foll
     </div>}
     {followed && <div className="board-attention follow-banner" data-held={followed.held || undefined}>
       <PersonAvatar name={followed.name} color={followed.color} animal={followed.animal} small/>
-      {followed.held ? <span role="status"><strong>{followed.name} guide votre vue</strong><small>La navigation vous revient quand cette personne rend la main.</small></span>
+      {followed.held ? <><span role="status"><strong>{followed.name} guide votre vue</strong><small>Vous pourrez vous déplacer quand les vues seront libérées.</small></span><button type="button" className="button button-secondary" onClick={leave}>Quitter</button></>
         : <><span role="status">Vous suivez {markedName(followed, 40)}</span>
           <button type="button" className="button button-secondary" aria-label={`Arrêter de suivre ${markedName(followed)}`} onClick={stop}>Arrêter</button></>}
     </div>}
@@ -39,8 +41,8 @@ export default function FollowBar({ offer, accept, dismiss, followed, stop, foll
       <span role="status">{followersLabel(followers, count)}</span>
       {hold && <button type="button" className={`button ${holding ? 'button-primary' : 'button-secondary'}`}
         title={holding ? 'Chacun retrouve sa navigation, sans cesser de vous suivre' : 'Personne ne quitte votre vue tant que vous guidez'}
-        onClick={() => hold(!holding)}>{holding ? 'Rendre la main' : 'Prendre la main'}</button>}
-      <button type="button" className="button button-secondary" aria-label="Libérer les personnes qui suivent votre vue" onClick={release}>Libérer</button>
+        onClick={() => hold(!holding)}>{holding ? 'Les libérer' : 'Garder les vues avec moi'}</button>}
+      <button type="button" className="button button-secondary" title="Plus personne ne suit votre vue" onClick={release}>Arrêter le suivi</button>
     </div>}
   </>;
 }

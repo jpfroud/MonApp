@@ -1367,7 +1367,7 @@ test.describe('quand le réseau tombe', () => {
       data: { action: 'start', id: randomUUID(), name: 'Que garder ?', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null } });
     expect(vote.ok(), await vote.text()).toBe(true);
     const voting = page.getByRole('region', { name: 'Vote en cours', exact: true });
-    await button(voting, 'Participer').click();
+    await button(page, 'Commencer à voter').click();
     await expect(waiting(page, 'La pose attend que le tableau soit de nouveau modifiable.')).toBeVisible();
     await expect(button(page, 'Réessayer')).toHaveCount(0);
     link.down = false;
@@ -1403,7 +1403,7 @@ test.describe('quand le réseau tombe', () => {
       data: { action: 'start', id: randomUUID(), name: 'Que garder ?', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null } });
     expect(vote.ok(), await vote.text()).toBe(true);
     const voting = page.getByRole('region', { name: 'Vote en cours', exact: true });
-    await button(voting, 'Participer').click();
+    await button(page, 'Commencer à voter').click();
     reading.resolve();
     await expect(waiting(page, 'La pose attend que le tableau soit de nouveau modifiable.')).toBeVisible();
     expect(sent).toBe(0);

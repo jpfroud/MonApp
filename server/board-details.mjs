@@ -1,4 +1,4 @@
-import { invalid, requiredText } from './validation.mjs';
+import { invalid, nameText } from './validation.mjs';
 
 const statuses = ['draft', 'in-review', 'approved', 'done', 'outdated'];
 const descriptionLimit = 2_000;
@@ -30,7 +30,7 @@ export function boardDetailsInput(input) {
 
 export function boardUpdateInput(input) {
   const update = boardDetailsInput(input);
-  if (Object.hasOwn(input, 'name')) update.name = requiredText(input.name, 'Le nom du tableau', 120);
+  if (Object.hasOwn(input, 'name')) update.name = nameText(input.name, 'Le nom du tableau', 120);
   if (!Object.keys(update).length) throw invalid('Indiquez un nom, une description ou un statut.');
   return update;
 }

@@ -25,13 +25,16 @@ export interface VoteState {
 export interface WorkshopState {
   timer: TimerState;
   timerPauseSupported?: true;
+  /** Le serveur ajoute la durée voulue, même en pause. */
+  timerExtensionSupported?: true;
   vote: VoteState | null;
 }
 
 export type WorkshopAction =
   | { action: 'timer-start'; durationSeconds: number; expectedPhaseToken?: string | null }
   | { action: 'timer-sound'; sound: TimerSound }
-  | { action: 'timer-extend'; expectedEndsAt: number; expectedTimerToken?: string }
+  | { action: 'timer-extend'; expectedEndsAt: number; expectedTimerToken?: string; seconds?: number }
+  | { action: 'timer-extend'; expectedPauseToken: string; seconds: number }
   | { action: 'timer-pause'; expectedEndsAt: number; expectedTimerToken: string }
   | { action: 'timer-resume'; expectedPauseToken: string }
   | { action: 'timer-stop'; expectedPhaseToken?: string | null }

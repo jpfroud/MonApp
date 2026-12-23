@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ListChecks, Minus, Plus, Vote as VoteIcon, X } from 'lucide-react';
 import { acceptsVote, votableKind, voteText } from '../../server/voting-objects.mjs';
 import type { BoardObject } from '../model';
 import FacilitationWindow from './FacilitationWindow';
 import type { Voting } from './use-voting';
-import { fewVoters, fewVotersWarning, voteCount, voteKindLabels, voterCount } from './voting-text';
+import { fewVoters, fewVotersWarning, stillVoting, voteCount, voteKindLabels, voterCount } from './voting-text';
+import VotingInvitation from './VotingInvitation';
 import './voting.css';
 
 const listLimit = 200;
@@ -36,10 +37,12 @@ function VotingList({ objects, voting }: { objects: readonly BoardObject[]; voti
 }
 
 /** Barre du vote, visible de tous : invitation, session en cours, puis résultat posé sur le tableau. */
-export default function VotingBar({ voting, objects, touch, shown, openResults, hideResults }: {
+export default function VotingBar({ voting, objects, touch, shown, steps, openResults, hideResults }: {
   voting: Voting; objects: readonly BoardObject[]; touch: boolean;
   /** Résultat affiché sur le tableau. */
   shown?: { id: string; name: string; voters: number; withheld?: boolean };
+  /** Passage d’une session terminée à l’autre. */
+  steps?: ReactNode;
   openResults?: (id?: string) => void; hideResults: () => void;
 }) {
   const [listAnchor, setListAnchor] = useState<HTMLElement | null>(null);
@@ -56,6 +59,10 @@ export default function VotingBar({ voting, objects, touch, shown, openResults, 
     if (moveFocus.current) bar.current?.focus({ preventScroll: true });
     moveFocus.current = false;
   }, [round?.id, joined]);
+  const [postponed, setPostponed] = useState<string>();
+  const participate = () => { moveFocus.current = true; hideResults(); voting.join(); };
+  // Qui a déjà voté ou répondu garde la barre, sans revoir la fenêtre.
+  useEffect(() => { if (round && joined) setPostponed(round.id); }, [round?.id, joined]);
   const left = round ? round.votes - mine.length : 0;
   const closing = closeAnchor && round && <FacilitationWindow anchor={closeAnchor} title="Terminer le vote ?" align="center" close={restore => { setCloseAnchor(null); if (restore) closeAnchor.focus(); }}>
     <p className="field-hint">{round.voters ? `${voterCount(round.voters)} jusqu’ici.` : 'Personne n’a encore voté.'} Il ne sera plus possible de voter ensuite.</p>
@@ -75,21 +82,22 @@ export default function VotingBar({ voting, objects, touch, shown, openResults, 
   if (round && !joined) return <section key="invitation" ref={bar} tabIndex={-1} className="voting-bar" data-wide={round.canClose || undefined} aria-label="Vote en cours">
     <VoteIcon size={20} aria-hidden="true"/>
     <p role="status"><strong>{round.name}</strong><span>{voteCount(round.votes)} par personne</span></p>
-    <div>{closeButton}<button type="button" className="voting-bar__main" aria-describedby="voting-bar-warning" onClick={() => { moveFocus.current = true; hideResults(); voting.join(); }}>{mine.length ? 'Reprendre' : 'Participer'}</button></div>
+    <div>{closeButton}<button type="button" className="voting-bar__main" aria-describedby="voting-bar-warning" onClick={participate}>{mine.length ? 'Reprendre' : 'Participer'}</button></div>
     <p id="voting-bar-warning" className="voting-bar__hint">Vote anonyme. {fewVotersWarning}</p>
     {closing}
+    {!mine.length && postponed !== round.id && !busy && <VotingInvitation key={round.id} round={round} touch={touch} start={participate} later={() => { moveFocus.current = true; setPostponed(round.id); bar.current?.focus({ preventScroll: true }); }}/>}
   </section>;
   if (round) return <section key="session" ref={bar} tabIndex={-1} className="voting-bar" data-joined data-wide aria-label="Vote en cours">
     <VoteIcon size={20} aria-hidden="true"/>
     <p><strong>{round.name}</strong>
-      <span role="status">{left ? `${left} vote${left > 1 ? 's' : ''} restant${left > 1 ? 's' : ''}` : 'Tous vos votes sont placés'} · {voterCount(round.voters)}</span></p>
+      <span role="status">{left ? `${left} vote${left > 1 ? 's' : ''} restant${left > 1 ? 's' : ''}` : 'Tous vos votes sont placés'} · {voterCount(round.voters)}{round.remaining !== undefined && ` · ${stillVoting(round.remaining)}`}</span></p>
     <div>
       <button type="button" className="voting-bar__quiet voting-bar__icon" aria-label="Voter depuis une liste" title="Voter depuis une liste" aria-haspopup="dialog" onClick={event => setListAnchor(event.currentTarget)}><ListChecks size={18} aria-hidden="true"/></button>
       {closeButton}
       <button type="button" className="voting-bar__main" onClick={() => { moveFocus.current = true; voting.leave(); }}>Revenir au tableau</button>
     </div>
     {error && !closeAnchor ? <p className="voting-bar__hint" role="alert">{error}</p>
-      : <p className="voting-bar__hint">{touch ? 'Touchez un objet pour voter, appuyez longuement pour retirer un vote.' : 'Cliquez un objet pour voter, Maj+clic pour retirer un vote.'}
+      : <p className="voting-bar__hint">{touch ? 'Touchez un objet pour voter, appuyez longuement pour retirer un vote.' : 'Cliquez un objet pour voter, sa pastille pour retirer un vote.'}
         {fewVoters(round.voters) && ` ${fewVotersWarning}`}</p>}
     {closing}
     {listAnchor && <FacilitationWindow anchor={listAnchor} title="Mes votes" align="center" close={restore => { setListAnchor(null); if (restore) listAnchor.focus(); }}><VotingList objects={objects} voting={voting}/></FacilitationWindow>}
@@ -98,7 +106,7 @@ export default function VotingBar({ voting, objects, touch, shown, openResults, 
   if (shown) return <section key="shown" ref={bar} tabIndex={-1} className="voting-bar" data-wide={(openResults || shown.withheld) && true} aria-label="Résultat du vote">
     <VoteIcon size={20} aria-hidden="true"/>
     <p role="status"><strong>{shown.name}</strong><span>Vote terminé · {voterCount(shown.voters)}{shown.withheld && ' : trop peu pour un résultat anonyme'}{unconfirmed}</span></p>
-    <div>{openResults && <button type="button" className="voting-bar__quiet" onClick={() => openResults(shown.id)}>Résultats</button>}
+    <div>{steps}{openResults && <button type="button" className="voting-bar__quiet" onClick={() => openResults(shown.id)}>Résultats</button>}
       <button type="button" className="voting-bar__main" onClick={hideResults}>Masquer les votes</button></div>
   </section>;
   if (ended && openResults) return <section key="ended" ref={bar} tabIndex={-1} className="voting-bar" aria-label="Vote terminé">

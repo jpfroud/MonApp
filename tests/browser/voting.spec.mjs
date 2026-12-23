@@ -12,6 +12,7 @@ import { makeVisitorApp } from './visitor-app.mjs';
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const bar = page => page.getByRole('region', { name: 'Vote en cours', exact: true });
+const invitation = page => page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Commencer à voter', exact: true }) });
 const mark = (page, object) => page.locator(`[data-testid="canvas-vote-mark"][data-object-id="${object.id}"]`);
 const warning = 'À un ou deux votants, le résultat peut révéler le choix de chacun.';
 
@@ -140,12 +141,20 @@ for (const size of Object.keys(sizes)) {
 
       // Chacun est prévenu avant de voter, visiteur compris.
       for (const view of [member, visitor]) {
-        await expect(bar(view)).toContainText('2 votes par personne');
-        await expect(bar(view)).toContainText(warning);
-        await expect(button(bar(view), 'Participer')).toHaveAccessibleDescription(`Vote anonyme. ${warning}`);
-        await expect(button(bar(view), 'Terminer')).toHaveCount(0);
+        await expect(invitation(view)).toContainText('Vous avez 2 votes');
+        await expect(invitation(view)).toHaveAccessibleDescription(new RegExp(warning.replaceAll('.', '\\.'), 'u'));
       }
-      for (const view of [member, visitor]) await button(bar(view), 'Participer').click();
+      // Une frappe en cours n’accepte rien à la place de la personne ; « Plus tard » garde la barre.
+      await member.keyboard.press('Enter');
+      await expect(invitation(member)).toBeVisible();
+      await button(invitation(member), 'Plus tard').click();
+      await expect(invitation(member)).toHaveCount(0);
+      await expect(bar(member)).toContainText('2 votes par personne');
+      await expect(button(bar(member), 'Participer')).toHaveAccessibleDescription(`Vote anonyme. ${warning}`);
+      await expect(button(bar(member), 'Terminer')).toHaveCount(0);
+      await button(bar(member), 'Participer').click();
+      await button(invitation(visitor), 'Commencer à voter').click();
+      await expect(bar(owner)).toContainText('3 personnes votent encore');
 
       await expect(bar(member)).toContainText('2 votes restants');
       const joinedAt = sent.length;
@@ -249,11 +258,14 @@ test('a vote limited to a selection is replayed, shows the totals of a single vo
     await expect(setup.getByLabel('La sélection (2)')).toBeChecked();
     await button(setup, 'Lancer le vote').click();
     await expect(bar(owner)).toContainText('3 votes restants');
-    await button(bar(member), 'Participer').click();
+    await button(invitation(member), 'Commencer à voter').click();
+    // Un objet hors du vote le dit une fois.
     await press(member, pdf);
+    await expect(bar(member).getByRole('alert')).toContainText('ne fait pas partie du vote');
     await press(member, offline);
     await expect(mark(member, offline)).toHaveText('1');
     await expect(mark(member, pdf)).toHaveCount(0);
+    await expect(bar(member).getByRole('alert')).toHaveCount(0);
 
     // Revenir au tableau garde le bulletin ; recharger aussi.
     await button(bar(member), 'Revenir au tableau').click();
@@ -365,8 +377,7 @@ test('the launcher votes as soon as the bar shows, even when a reading answers b
     };
     await owner.route('**/voting', loseAnswer);
     await button(again, 'Lancer le vote').click();
-    await expect(button(bar(member), 'Participer')).toBeVisible();
-    await expect(button(bar(owner), 'Participer')).toBeVisible();
+    for (const view of [member, owner]) await expect(button(invitation(view), 'Commencer à voter')).toBeVisible();
     await owner.unroute('**/voting', loseAnswer);
   } finally { for (const step of cleanup.reverse()) await step(); }
 });
@@ -392,7 +403,7 @@ test('a locked area under a text receives votes, an interrupted vote leaves late
     await expect(bar(owner)).toBeFocused();
     await expect(owner.getByRole('dialog')).toHaveCount(0);
 
-    await button(bar(member), 'Participer').click();
+    await button(invitation(member), 'Commencer à voter').click();
     await press(member, area);
     await expect(mark(member, area)).toHaveText('1');
     await expect(bar(owner)).toContainText('1 votant');
@@ -461,5 +472,84 @@ test('a locked area under a text receives votes, an interrupted vote leaves late
     expect((await act({ action: 'start', id: randomUUID(), name: 'Second tour', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null })).status()).toBe(200);
     await expect(bar(owner)).toContainText('Second tour');
     await expect(closing).toHaveCount(0);
+  } finally { for (const step of cleanup.reverse()) await step(); }
+});
+
+test('a traced part limits the vote, a click on its own mark gives a vote back, and past sessions follow each other', async ({ browser }) => {
+  test.skip(!certificates, 'Exécuté par le parcours TLS isolé.');
+  test.setTimeout(90_000);
+  const cleanup = [];
+  try {
+    const { owner, member, visitor, objects, press, openSetup, path, account } = await openVote(browser, '1440', cleanup);
+    const [home, offline, pdf] = objects;
+    await press(owner, home);
+    const setup = await openSetup();
+    await setup.getByLabel('Nom du vote').fill('Colonne de gauche');
+    await setup.getByLabel('Une partie du tableau').click();
+    const picker = owner.getByRole('region', { name: 'Partie du tableau où voter', exact: true });
+    const box = await owner.getByTestId('board-canvas').boundingBox();
+    const at = (x, y) => [box.x + box.width / 2 + x, box.y + box.height / 2 + y];
+    await owner.mouse.move(...at(-170, -170));
+    await owner.mouse.down();
+    await owner.mouse.move(...at(0, 170), { steps: 4 });
+    await owner.mouse.up();
+    // Pendant le tracé, les touches du tableau attendent : rien ne s’efface.
+    await owner.keyboard.press('Delete');
+    await button(picker, 'Garder ce cadre').click();
+    // Le réglage revient avec son nom et les objets de la partie tracée.
+    await expect(setup.getByLabel('Nom du vote')).toHaveValue('Colonne de gauche');
+    await expect(setup.getByLabel('Une partie du tableau (2)')).toBeChecked();
+    await button(setup, 'Lancer le vote').click();
+    await expect(bar(owner)).toContainText('3 personnes votent encore');
+
+    for (const view of [member, visitor]) await button(invitation(view), 'Commencer à voter').click();
+    const opacity = (view, object) => view.getByTestId('board-canvas').evaluate((canvas, { x, y }) => {
+      const ratio = canvas.width / canvas.clientWidth;
+      return [...canvas.getContext('2d').getImageData((canvas.clientWidth / 2 + x) * ratio, (canvas.clientHeight / 2 + y) * ratio, 1, 1).data].at(-1);
+    }, { x: object.x + 12, y: object.y + object.h - 24 });
+    // Le reste du tableau s’estompe ; la partie soumise au vote reste nette.
+    await expect.poll(() => opacity(member, offline)).toBeLessThan(120);
+    expect(await opacity(member, pdf)).toBe(255);
+    for (let count = 1; count <= 3; count += 1) {
+      await press(member, home);
+      await expect(mark(member, home)).toHaveText(String(count));
+    }
+    await expect(bar(owner)).toContainText('2 personnes votent encore');
+    const place = await mark(member, home).boundingBox();
+    await member.mouse.click(place.x + place.width / 2, place.y + place.height / 2);
+    await expect(mark(member, home)).toHaveText('2');
+    await expect(bar(owner)).toContainText('3 personnes votent encore');
+    await button(bar(owner), 'Terminer').click();
+    await button(owner.getByRole('dialog', { name: 'Terminer le vote ?', exact: true }), 'Terminer').click();
+
+    const change = async data => {
+      const response = await owner.request.post(`${path}/voting`, { headers: account, data });
+      expect(response.status(), await response.text()).toBe(200);
+      return response.json();
+    };
+    const id = randomUUID();
+    await change({ action: 'start', id, name: 'Deuxième tour', votes: 1, closers: 'owner', kinds: ['sticky'], objectIds: null });
+    await change({ action: 'vote', id, expectedVersion: 0, votes: [offline.id] });
+    await change({ action: 'close', id });
+
+    const results = owner.getByRole('dialog', { name: 'Résultats des votes', exact: true });
+    await button(results, 'Fermer').click();
+    await button(owner, 'Animer').click();
+    await owner.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
+    await owner.getByRole('menuitem', { name: 'Résultats des votes', exact: true }).click();
+    await button(results, 'Afficher sur le tableau').click();
+    const shown = owner.getByRole('region', { name: 'Résultat du vote', exact: true });
+    await expect(shown).toContainText('Deuxième tour');
+    await expect(mark(owner, offline)).toHaveText('1');
+    await button(shown, 'Vote précédent').click();
+    await expect(shown).toContainText('Colonne de gauche');
+    await expect(mark(owner, home)).toHaveText('2');
+    await expect(button(shown, 'Vote précédent')).toBeDisabled();
+
+    await button(shown, 'Résultats').click();
+    for (const name of ['Colonne de gauche', 'Deuxième tour']) await results.getByLabel(`Cocher « ${name} »`).check();
+    await button(results, 'Supprimer 2 votes').click();
+    await button(results.getByRole('group', { name: 'Supprimer 2 votes ?', exact: true }), 'Supprimer 2 votes').click();
+    await expect(results).toContainText('Aucun vote terminé');
   } finally { for (const step of cleanup.reverse()) await step(); }
 });
