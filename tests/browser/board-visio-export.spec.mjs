@@ -172,7 +172,7 @@ test.describe('Visio module loading', () => {
       expect(await outcome).toBe('refused');
       expect(downloads).toHaveLength(0);
 
-      await button(page, 'Quitter la présentation').click();
+      await button(page, 'Terminer la présentation').click();
       await expect(page.getByRole('main')).toHaveAccessibleName('Tableau ' + name);
       await page.evaluate(id => { location.hash = 'object=' + id; }, shape.id);
       await expect((await showObjectProperties(page))

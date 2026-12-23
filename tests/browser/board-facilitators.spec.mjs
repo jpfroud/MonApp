@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, marimba, openBoardMenu, openFacilitation, playedNotes, recordNotes, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { armTool, marimba, openBoardMenu, openBoardSettings, openFacilitation, playedNotes, recordNotes, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const check = (scope, name) => scope.getByRole('checkbox', { name, exact: true });
@@ -55,14 +55,21 @@ async function commands(view) {
   return names.map(name => name.split('\n')[0]);
 }
 
-/** Entrées « Atelier » du menu du titre, pour qui n’anime pas. */
+/** Commandes « Atelier » des réglages du tableau, pour qui n’anime pas. */
 async function entries(view) {
-  const menu = await showBoardOptionsGroup(view, 'Atelier');
-  const names = await menu.locator('.board-menu__flyout button:not([data-back])').allInnerTexts();
+  const section = await showBoardOptionsGroup(view, 'Atelier');
+  const names = await section.getByRole('button').allInnerTexts();
   await view.keyboard.press('Escape');
-  await view.keyboard.press('Escape');
-  await expect(menu).toHaveCount(0);
+  await expect(section).toHaveCount(0);
   return names.map(name => name.split('\n')[0]);
+}
+
+/** Qui anime a tout dans « Animer » : les réglages n’ont pas de rubrique « Atelier ». */
+async function noWorkshopSection(view) {
+  const section = await openBoardSettings(view);
+  await expect(view.getByRole('navigation', { name: 'Rubriques des réglages', exact: true }).getByRole('button', { name: 'Atelier', exact: true })).toHaveCount(0);
+  await view.keyboard.press('Escape');
+  await expect(section).toHaveCount(0);
 }
 
 /** Tient la connexion d’une page au tableau : elle permet d’y envoyer la commande qu’un ancien onglet enverrait. */
@@ -90,14 +97,13 @@ test('the owner designates a facilitator who runs the workshop until the role is
   const lines = new Map();
   await workshop({ browser, baseURL, page }, { width: 1440, height: 900 }, async ({ owner, guide, guest, path, ids, as, note, objects, tools }) => {
     await expect(star(owner, 'Dominique')).toHaveCount(0);
-    // Sans le rôle, pas de menu « Animer » : les résultats et les activités restent dans le menu du titre.
+    // Sans le rôle, pas de menu « Animer » : les résultats et les activités restent dans les réglages du tableau.
     for (const view of [guide, guest]) {
       await expect(button(view, 'Partager')).toBeVisible();
       await expect(button(view, 'Animer')).toHaveCount(0);
     }
     expect(await entries(guide)).toEqual(expect.arrayContaining(['Résultats des votes', 'Question à choix', 'Activités']));
-    await expect(button(await openBoardMenu(owner), 'Atelier')).toHaveCount(0);
-    await owner.keyboard.press('Escape');
+    await noWorkshopSection(owner);
 
     // Seul le propriétaire voit la case, et seulement pour un éditeur.
     const options = (view, name) => button(presence(view), name).click({ button: 'right' });
@@ -115,8 +121,7 @@ test('the owner designates a facilitator who runs the workshop until the role is
     // Le menu suit sans recharger la page ; le participant n’y gagne rien.
     await expect(button(guide, 'Animer')).toBeVisible();
     expect(await commands(guide)).toEqual(expect.arrayContaining(['Minuteur', 'Vote', 'Mode privé', 'Outils des participants', 'Verrouillage', 'Groupes d’atelier']));
-    await expect(button(await openBoardMenu(guide), 'Atelier')).toHaveCount(0);
-    await guide.keyboard.press('Escape');
+    await noWorkshopSection(guide);
     await expect(button(guest, 'Animer')).toHaveCount(0);
 
     await openFacilitation(guide, 'Outils des participants');

@@ -376,7 +376,7 @@ function readStickyGeometryReceipt(patch) {
 
 export function createVisitorLinks(db, { transaction, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
   iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, requireCurrentSession,
-  visitorComments, requireCommentTarget, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, now = Date.now }) {
+  visitorComments, requireCommentTarget, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, readAvatars = () => 'animals', now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -599,6 +599,9 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const { id, name, revision, link_id: linkId, expires_at: expiry } = session;
     const background = readBackground(id);
     const startView = readStartView(id);
+    // Le thème d’origine ne s’écrit pas : l’état d’un tableau qui n’en a pas choisi reste celui des versions précédentes.
+    const avatars = session.contribution ? readAvatars(id) : 'animals';
+    const themed = avatars !== 'animals' && { avatars };
     const outlineCovers = readOutlineCovers(id);
     const history = session.contribution
       ? noteHistory.state(id, readAuthor.get(sessionHash)?.author_id ?? null, supportsFreeText, supportsBasicShapes,
@@ -635,6 +638,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const boardEdits = history?.edits ? { writable, appearance: historyV13StylesEnabled, ...(canvasBounds && { canvasBounds }), objects: [], history: history.edits } : null;
     const scope = liveScope(session, sessionHash);
     const version = hash('snapshot', JSON.stringify([snapshotProjectionVersion, linkId, id, name, revision, background, startView,
+      ...(themed ? [['avatars', avatars]] : []),
       ...(outlineCovers.length ? [['outlineCovers', outlineCovers]] : []),
       ...(contribution ? [scope, contribution] : []), ...(freeText ? [freeText.history] : []),
       ...(freeTextStyle ? [['freeTextStyle', freeTextStyle.history]] : []),
@@ -647,7 +651,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
       ...(stickyShapeHistory ? [['stickyShapeHistory', stickyShapeHistory.history]] : []),
       ...(boardEdits ? [['edits', boardEdits]] : [])]));
     const visit = { linkId, version, expiresAt: isoDate(expiry), ...contributionRole(session) };
-    return { visit, board: { id, name, background }, startView, outlineCovers, revision, scope, contribution, freeText, freeTextStyle, basicShapes, shapeColors,
+    return { visit, board: { id, name, background, ...themed }, startView, outlineCovers, revision, scope, contribution, freeText, freeTextStyle, basicShapes, shapeColors,
       connectors, connectorStyles, noteRemoval, pen, stickyTagsHistory, stickyStrokeHistory, stickyStrokeWidthHistory, stickyShapeHistory, boardEdits };
   }
 

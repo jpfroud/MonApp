@@ -76,7 +76,7 @@ test('a guest follows the presentation without touching the board, leaves it and
     expect((await board.scene()).objects).toEqual(before);
     expect((await new AxeBuilder({ page: guest }).include('.presentation').analyze()).violations).toEqual([]);
 
-    await button(guest, 'Quitter la présentation').click();
+    await button(guest, 'Terminer la présentation').click();
     await expect(guest.locator('.board-header')).toBeVisible();
     // L’invitation écartée se retrouve dans la barre du haut.
     await expect(invitation(guest)).toHaveCount(0);
@@ -185,7 +185,7 @@ test('at 390 px, the invitation, the timer and the presentation leave each other
     expect(invited.y >= counted.y + counted.height || counted.y >= invited.y + invited.height).toBe(true);
     await button(guest, 'Rejoindre la présentation').tap();
     await expect(guest.getByText('Zone 1 sur 2 · Contexte')).toBeAttached();
-    await expect(button(guest, 'Quitter la présentation')).toBeInViewport();
+    await expect(button(guest, 'Terminer la présentation')).toBeInViewport();
     expect(await guest.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   }, { context: phoneContext });
 });

@@ -37,7 +37,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un salon réunit les tableaux d’une équipe et leurs accès. « Accès et réglages », en haut du salon, y ajoute les membres de l’organisation.',
           'Le menu … d’un tableau sert à le renommer, le dupliquer, gérer ses accès ou l’archiver. Un tableau d’organisation peut aussi changer de salon.',
           '`Mod` + clic sélectionne plusieurs tableaux, `Maj` + clic prend tout l’intervalle. Vous pouvez alors les mettre en favoris ou télécharger leurs sauvegardes. `Échap` quitte la sélection.',
-          'Sur le tableau, « Options du tableau » donne aussi « Informations du tableau », pour le décrire, et « Couverture du tableau », dans « Affichage », pour choisir son image.',
+          'Sur le tableau, « Options du tableau » donne « Informations » : qui, quand et où. « Informations du tableau », au même endroit, permet de le décrire. « Couverture du tableau », dans les « Réglages du tableau », rubrique « Affichage », choisit son image.',
         ] },
         { title: 'Plusieurs espaces de travail', lines: [
           'Le nom de l’espace, à gauche, ouvre un menu pour en changer. « Voir mes espaces » les liste tous, avec votre rôle, et de quoi les ouvrir, les gérer ou les quitter.',
@@ -330,7 +330,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '« Copie liée » : un objet d’un autre tableau, tenu à jour. Seules les personnes qui ont accès à l’original la voient.',
         ] },
         { title: 'Voir les cartes autrement', lines: [
-          'Dans « Options du tableau », « Vues et présentation » : « Vue Kanban » les range par état, « Chronologie du tableau » par date et « Table des cartes » en liste.',
+          'Dans les « Réglages du tableau », rubrique « Vues et présentation » : « Vue Kanban » les range par état, « Chronologie du tableau » par date et « Table des cartes » en liste.',
         ] },
       ],
       see: ['lignes-colonnes', 'texte'],
@@ -538,7 +538,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Quand on vous suit et que vous animez, « Garder les vues avec moi » retient tout le monde sur votre vue. « Les libérer » laisse de nouveau chacun se déplacer.',
         ] },
         { title: 'Les curseurs', lines: [
-          'Dans « Options du tableau », « Affichage » : « Afficher les curseurs » pour ceux des autres, « Partager mon curseur » pour le vôtre.',
+          'Dans les « Réglages du tableau », rubrique « Affichage » : « Afficher les curseurs » pour ceux des autres, « Partager mon curseur » pour le vôtre.',
           'Sans rien de sélectionné, `,` ouvre une bulle à côté de votre curseur : écrivez, tout le monde la lit.',
         ] },
       ],
@@ -558,7 +558,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Suivre les échanges', lines: [
           'Survolez une pastille pour lire le début, cliquez-la pour répondre sur place. Les flèches mènent au fil voisin.',
           'La coche résout un fil et retire sa pastille. L’onglet « Résolus » de « Commentaires » le garde et permet de le rouvrir. Un commentateur ne résout que les fils qu’il a ouverts.',
-          'Le menu … d’un message modifie ou supprime le vôtre et copie son lien. « Suivre le fil », au même endroit, vous prévient des réponses. « Notifications du tableau », dans « Options du tableau » puis « Accès et collaboration », vous fait suivre tous les fils.',
+          'Le menu … d’un message modifie ou supprime le vôtre et copie son lien. « Suivre le fil », au même endroit, vous prévient des réponses. « Notifications du tableau », dans les « Réglages du tableau », rubrique « Accès et collaboration », vous fait suivre tous les fils.',
           '« Activité », sous « Mon compte », réunit ce qui vous concerne sur tous vos tableaux.',
         ] },
         { title: 'Parler à tout le monde', lines: [
@@ -589,12 +589,12 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Qui anime', lines: [
           'Le propriétaire du tableau anime toujours. Il peut donner ce rôle à des éditeurs : dans « Personnes », il clique un nom, puis coche « Peut animer ».',
           'Une étoile signale les personnes qui animent.',
-          'Les autres n’ont pas le menu « Animer ». « Atelier », dans « Options du tableau », leur donne les activités et les résultats des votes.',
+          'Les autres n’ont pas le menu « Animer ». La rubrique « Atelier » des « Réglages du tableau » leur donne les activités et les résultats des votes.',
         ] },
         { title: 'Avant de commencer', lines: [
           '« Verrouillage » fixe le décor pour que personne ne le déplace.',
           '« Outils des participants » retire aux autres les outils que vous décochez. Dupliquer un objet déjà posé reste possible.',
-          '« Vue de départ », dans « Options du tableau » puis « Affichage », permet au propriétaire de choisir ce que l’on voit en arrivant.',
+          '« Vue de départ », dans les « Réglages du tableau », rubrique « Affichage », permet au propriétaire de choisir ce que l’on voit en arrivant.',
         ] },
         { title: 'Pendant', lines: [
           '« Minuteur », « Vote », « Mode privé » et « Activités » se lancent quand vous en avez besoin.',
@@ -634,10 +634,10 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Le vote est anonyme. À la fin, « Voir les résultats » ouvre le classement, et « Afficher sur le tableau » pose les totaux sur les objets, pour vous seul.',
           'À un ou deux votants, le résultat peut révéler le choix de chacun : attendez d’être au moins trois.',
           'Les flèches de la barre passent d’un vote terminé à l’autre. Dans les résultats, cochez plusieurs votes pour les supprimer ensemble.',
-          '« Résultats des votes » retrouve les votes précédents, à côté de « Lancer un vote », ou dans « Options du tableau » puis « Atelier ».',
+          '« Résultats des votes » retrouve les votes précédents, à côté de « Lancer un vote », ou dans les « Réglages du tableau », rubrique « Atelier ».',
         ] },
         { title: 'Poser une question', lines: [
-          '« Question à choix », dans « Animer » puis « Vote », demande de choisir une des réponses que vous proposez, sans passer par les objets. Les autres y répondent dans « Options du tableau » puis « Atelier ».',
+          '« Question à choix », dans « Animer » puis « Vote », demande de choisir une des réponses que vous proposez, sans passer par les objets. Les autres y répondent dans les « Réglages du tableau », rubrique « Atelier ».',
         ] },
       ],
       who: 'Une personne qui anime lance le vote et le termine. Elle peut aussi laisser les éditeurs le terminer. Tout le monde peut voter, lecteurs compris.',
@@ -670,7 +670,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Posez une question à tout le monde, puis comparez les réponses.',
       parts: [
         { title: 'En ouvrir une', lines: [
-          'Ouvrez « Activités » : dans « Animer » si vous animez, sinon dans « Options du tableau » puis « Atelier ».',
+          'Ouvrez « Activités » : dans « Animer » si vous animez, sinon dans les « Réglages du tableau », rubrique « Atelier ».',
           '« Créer une activité » propose un sondage, un quiz, un nuage de mots, une échelle, un classement, une matrice ou un texte libre.',
           '« Démarrer l’activité » l’ouvre aux participants, une seule à la fois.',
         ] },
@@ -693,7 +693,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Présenter à tous', lines: [
           '« Présenter » ne change que votre écran. « Lancer une présentation commune » propose à toutes les personnes présentes de vous suivre, de zone en zone.',
-          'La commande se trouve dans « Animer », ou dans « Options du tableau » puis « Atelier ». Il faut au moins une zone.',
+          'La commande se trouve dans « Animer », ou dans les « Réglages du tableau », rubrique « Atelier ». Il faut au moins une zone.',
         ] },
         { title: 'Préparer le plan', lines: [
           'Au clic droit sur un objet, « Ajouter à », puis « Plan de présentation » : il devient une étape. Plusieurs objets sélectionnés donnent une zone autour d’eux.',
@@ -702,7 +702,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'L’œil cache une étape et ses commentaires à tout le monde, jusqu’à ce qu’une personne qui anime la révèle. C’est un rideau, pas une protection : n’y laissez rien de confidentiel.',
         ] },
         { title: 'Préparer les zones', lines: [
-          '« Ordre de présentation », dans « Options du tableau » puis « Vues et présentation », classe les zones pour la présentation commune et les exports PDF et PowerPoint. Il retire aussi celles à ne pas montrer.',
+          '« Ordre de présentation », dans les « Réglages du tableau », rubrique « Vues et présentation », classe les zones pour la présentation commune et les exports PDF et PowerPoint. Il retire aussi celles à ne pas montrer.',
           '« Notes du présentateur », pendant la présentation, garde un texte pour chaque zone, que vous seul voyez.',
         ] },
       ],
@@ -747,7 +747,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Le fond est commun à toute l’équipe. La grille, les traits d’alignement et la souris ne concernent que vous.',
       parts: [
         { title: 'Le tableau', lines: [
-          'Dans « Options du tableau », « Affichage » puis « Apparence du tableau » : le fond, les limites de l’espace de travail et la grille.',
+          'Ouvrez « Options du tableau », « Options », puis « Réglages du tableau ». « Général » réunit le nom, la couleur et la taille du canevas, le son du minuteur, les avatars des visiteurs et les liens collés. « Enregistrer » les applique ensemble.',
+          'Les autres rubriques rangent les commandes moins courantes. « Affichage » contient « Apparence du tableau », pour la grille et les guides. « Actions » les retrouve toutes par leur nom.',
           'Au même endroit, « Aligner sur les autres objets » montre des traits quand un objet s’aligne avec ses voisins.',
           '« Afficher la grille » et « Aligner sur la grille » se trouvent aussi au clic droit dans le vide. L’alignement marche même grille masquée.',
         ] },

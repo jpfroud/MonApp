@@ -72,6 +72,7 @@ import { attachmentTranscriptSchema, createAttachmentTranscripts } from './attac
 import { boardAppearanceSchema, createBoardAppearance, defaultBoardBackground } from './board-appearance.mjs';
 import { boardTagsRejection, createBoardTags, isBoardTagsRejection, withoutBoardTags } from './board-tags.mjs';
 import { boardCanvasBoundsSchema, createBoardCanvasBounds } from './board-canvas-bounds.mjs';
+import { createBoardSettings } from './board-settings.mjs';
 import { centeredOnCanvas, fitsOnCanvas } from './canvas-area.mjs';
 import { clipboardSelectionCenter, isShapeRotationTarget, isValidTurn, shapeRotationDegrees, rotatedShapeBounds, shapeRotationPermitRequired, shapeRotationSchema } from './shape-rotation.mjs';
 import { isTextBackgroundTarget } from './text-background.mjs';
@@ -3249,6 +3250,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardDetails = createBoardDetails(db);
   const boardAppearance = createBoardAppearance(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const boardTags = createBoardTags(db, boardId => privateWorkshop.isActive(boardId));
+  const boardSettings = createBoardSettings(db, { transaction, requireWriteBoard: requireWriteBoardWithSso });
   const boardCanvasBounds = createBoardCanvasBounds(db, { transaction, requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso });
   const stickyUnlockAll = createStickyUnlockAll(db, {
     canvasBounds: boardCanvasBounds.read, linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
@@ -5405,6 +5407,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
     readOutlineCovers: presentationOutline.covers, readCanvasBounds: boardId => boardCanvasBounds.read(boardId).bounds,
+    readAvatars: boardId => boardSettings.read(boardId).avatars,
     historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
     accountActive, privateRound: privateWorkshop.isActive,
     breakoutActive: visitorBreakoutActive,
@@ -6409,10 +6412,16 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return notifications.discardBoard(boardId);
   }
 
+  /** La dernière écriture date le tableau : un nouveau nom, un visiteur ou une manche anonyme ne désigne aucun auteur. */
+  function lastEditorOf(board) {
+    const author = statement.revisionAuthor.get(board.id, board.revision, board.updated_at);
+    return author && { lastEditor: { id: author.id, name: author.name } };
+  }
+
   function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
     const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId, userId);
     return {
-      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }), ...(organizationColorPalette.offered(boardId) && { spaceColors: true }) }, revision: board.revision,
+      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(metadataOnly && lastEditorOf(board)), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }), ...(organizationColorPalette.offered(boardId) && { spaceColors: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
       visitorNoteComments: true,
@@ -6560,6 +6569,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     accessRequests,
     boardAppearance,
     boardCanvasBounds,
+    boardSettings,
     workshopTools,
     duplicateWorkshopShape,
     prepareWorkshopShapePaste,
@@ -8071,6 +8081,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         });
         presentationSequences.copy(boardId, copy.id);
         timelineMilestones.copy(boardId, copy.id);
+        boardSettings.copy(boardId, copy.id);
         requireOrganizationSso(source.organization_id, userId, principal);
         return copy;
       });

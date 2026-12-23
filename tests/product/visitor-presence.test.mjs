@@ -68,6 +68,22 @@ const people = (live, found) => latest(live, 'visitor-people', frame => found(fr
 const cursors = (live, found) => latest(live, 'visitor-cursors', frame => found(frame.cursors));
 const presence = (live, found) => latest(live, 'presence', frame => found(frame.peers));
 
+test('the avatar theme renames unnamed guests at once, for guests and members', t => {
+  let theme;
+  const { module, enter, pass, guests } = bridge(t, { reads: { theme: () => theme } });
+  const ana = enter('Ana', { animal: 'cat' });
+  enter('', { visit: 'sans nom', animal: 'bird' });
+  pass();
+  const names = () => ana.last('visitor-people').people.map(({ name, animal }) => [name, animal]);
+  assert.deepEqual(names(), [['Ana', 'cat'], ['Merle de passage', 'bird']]);
+  theme = 'music';
+  module.themeChanged('tableau');
+  module.themeChanged('tableau sans visiteur');
+  pass();
+  assert.deepEqual(names(), [['Ana', 'cat'], ['Guitare de passage', 'bird']]);
+  assert.deepEqual(guests().map(({ name }) => name), ['Ana', 'Guitare de passage']);
+});
+
 test('guests and members see each other, with a displayed name and nothing that names an account', async t => {
   const { server, owner, boardId, enter } = await room(t, { ownerName: 'lou.atelier@example.test' });
   const member = await server.member(owner, boardId);

@@ -103,7 +103,7 @@ test('an owner closes a type of file, and an open board closes it to its guest a
     await guest.page.keyboard.press('Escape');
     await guest.page.reload();
     await expect(guest.page.locator('#connection-status')).toContainText('En direct');
-    await button(guest.page, 'Options du tableau').click();
+    await showBoardOptionsGroup(guest.page, 'Accès et collaboration');
     await button(guest.page, 'Classification du tableau').click();
     const level = guest.page.getByRole('dialog', { name: 'Classification du tableau', exact: true });
     await expect(level.getByRole('combobox', { name: 'Niveau', exact: true })).toBeDisabled();

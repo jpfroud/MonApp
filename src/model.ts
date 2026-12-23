@@ -13,6 +13,7 @@ import type { CardDates, CardDetails, CardFields } from './card-fields';
 import type { WalkedKind } from './keyboard/kind-walk';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
 import type { TimerSound } from './facilitation/timer-sound';
+import type { BoardSettings } from '../server/board-settings.mjs';
 import type { MindMapRelation } from './mind-map';
 import type { MindMapSide } from './mind-map-tools/branch-layout';
 import type { MindMapToolsControl } from './mind-map-tools/MindMapTools';
@@ -558,7 +559,7 @@ export interface TableIndependentCopyReceipt {
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
   | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; typingPreviews?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
-    canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
+    canvasBounds?: BoardCanvasBoundsState; canvasCenter?: true; boardSettings?: BoardSettings; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
     selectionLockBatches?: true;
@@ -583,6 +584,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-tags'; version: number; tags: BoardTag[] }
   | { type: 'board-canvas-bounds'; canvasBounds: BoardCanvasBoundsState }
+  | { type: 'board-settings'; settings: BoardSettings }
   | { type: 'board-cover-changed'; tag: string | null }
   | { type: 'board-classification-changed'; label: ClassificationLabel | null }
   | { type: 'board-classification-invalidated'; label: ClassificationLabel | null }

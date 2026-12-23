@@ -70,7 +70,7 @@ import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { fadeLongText } from './note-overflow';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
-import { isPinch, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
+import { isPinch, noteWheelDevice, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
 import TextPalette, { type TextChoice } from './TextPalette';
@@ -4422,6 +4422,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
       gesture = wheelGesture(event, gesture, window.devicePixelRatio);
+      noteWheelDevice(gesture.device);
       if (activePointer.current !== null || stickySketchDraft.current?.gesture || touchGesture.current.navigating
         || (!event.deltaX && !event.deltaY)) return;
       manualNavigation();

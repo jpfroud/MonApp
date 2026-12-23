@@ -22,7 +22,7 @@ async function openBoard(page, id) {
 
 async function openClassification(page) {
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Gérer le tableau');
+  await showBoardOptionsGroup(page, 'Accès et collaboration');
   await button(page, classificationTitle).click();
   return page.getByRole('dialog', { name: classificationTitle, exact: true });
 }

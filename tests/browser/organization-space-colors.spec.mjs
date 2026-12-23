@@ -5,7 +5,7 @@ import { createStore } from '../../server/store.mjs';
 import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
 import { manageOrganization } from './home-support.mjs';
-import { openAtStartView, registerByApi, writeAs } from './support.mjs';
+import { openAtStartView, openBoardSettings, registerByApi, writeAs } from './support.mjs';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -192,7 +192,7 @@ test('a guest who writes in a board finds the colours of its space in every sele
     const { board: moving } = await s.owner.send('POST', '/api/boards', { name: 'À déplacer' });
     await owner.goto(`/?board=${moving.id}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
-    await button(owner, 'Options du tableau').click();
+    await openBoardSettings(owner, 'Accès et collaboration');
     await button(owner, 'Déplacer vers un salon').click();
     const move = owner.getByRole('dialog', { name: 'Déplacer vers un salon', exact: true });
     await move.getByLabel('Salon de destination').selectOption(space.id);

@@ -44,8 +44,7 @@ test('les fenêtres du tableau s’ouvrent sur leur champ, même rouvertes', asy
     ['Importer un organigramme CSV', 'Importer un organigramme CSV', area],
     ['Insérer une copie liée', 'Insérer une copie liée', dialog => dialog.getByLabel('Lien vers l’objet')],
   ]) for (const pass of [1, 2]) await test.step(`${title}, passage ${pass}`, async () => {
-    await showBoardOptionsGroup(page, 'Insérer et importer');
-    await page.locator('#board-options-panel').getByRole('button', { name: command, exact: true }).click();
+    await (await showBoardOptionsGroup(page, 'Insérer et importer')).getByRole('button', { name: command, exact: true }).click();
     await expectFirstField(page, title, field);
   });
 });

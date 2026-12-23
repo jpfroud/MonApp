@@ -22,6 +22,7 @@ import { createAuth, passwordRegistrationOpen, publicSessionId, sessionQuery } f
 import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
 import { boardTagsInput } from './board-tags.mjs';
 import { boardCanvasBoundsInput } from './board-canvas-bounds.mjs';
+import { boardSettingsInput } from './board-settings.mjs';
 import { archiveQuery } from './board-archive.mjs';
 import { boardRetentionHoldInput, boardRetentionQuery } from './board-retention.mjs';
 import { attachmentPagesBodyLimit, attachmentPagesInput } from './attachment-pages.mjs';
@@ -452,7 +453,7 @@ export function createMonAppServer({
   const visitorComments = createVisitorCommentLive();
   const withinBudget = createSceneBudget();
   const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: presenceColor, suspended: store.privateWorkshop.isActive,
-    paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer,
+    paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer, theme: boardId => store.boardSettings.read(boardId).avatars,
     report: error => console.error('MonApp visitor presence:', error.code ?? error.name) }) : undefined;
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
     report: error => console.error('MonApp visitor audience:', error.code ?? error.name) }) : undefined;
@@ -2726,6 +2727,20 @@ export function createMonAppServer({
           const { state, changed } = store.boardCanvasBounds.update(boardId, user.id, input, principal);
           if (changed) live.publishCanvasBounds(boardId, state);
           return json(response, 200, { canvasBounds: state });
+        }
+        if (itemId === 'settings' && !url.search && method === 'PATCH') {
+          if (principal.accountPins?.length !== 1 || principal.accountPins[0] !== user.id) {
+            throw new RequestError(403, 'board_settings_account_changed', 'Rouvrez le tableau avec le compte actif.');
+          }
+          const input = boardSettingsInput(await readJson(request, false, 512));
+          requirePrincipalSession(request, principal);
+          const { settings, changed, avatarsChanged } = store.boardSettings.update(boardId, user.id, input, principal);
+          if (changed) live.publishBoardSettings(boardId, settings);
+          if (avatarsChanged) {
+            visitorPresence?.themeChanged(boardId);
+            visitorLive?.invalidate();
+          }
+          return json(response, 200, { settings });
         }
         if (!itemId && method === 'GET') return json(response, 200, { background: store.boardAppearance.get(boardId, user.id, principal) });
         if (!itemId && method === 'PATCH') {

@@ -152,7 +152,7 @@ test('a presentation keeps its place when the plan changes, and shows the whole 
   await shown(page, 'Un');
   await chooseOutlineAction(plan, 'Un', 'Retirer du plan');
   await expect(bar(page)).toContainText('Tableau entier');
-  await button(page, 'Quitter la présentation').click();
+  await button(page, 'Terminer la présentation').click();
 
   await button(plan, 'Présenter').click();
   await expect(bar(page)).toContainText('Tableau entier');
@@ -185,7 +185,7 @@ test('on a phone the plan closes when the presentation starts, and opens again f
   await button(plan, 'Présenter Ouverture').click();
   await shown(page, 'Ouverture');
   await expect(plan).toHaveCount(0);
-  await button(page, 'Quitter la présentation').click();
+  await button(page, 'Terminer la présentation').click();
   await expect(bar(page)).toHaveCount(0);
   await expect(plan).toHaveCount(0);
 });
