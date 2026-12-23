@@ -391,3 +391,17 @@ L’ancienne invitation d’invité tient. Deux défauts importants, corrigés a
 - **Journal.** Nommer et retirer un administrateur en boucle chassait les retraits et les cessions. Cessions, retraits et nominations ont chacun leur réserve. Retraits, nominations et désactivations sont limités à 500 par personne et 2 000 par espace et par 24 heures ; le propriétaire échappe au second plafond. Ces limites valent aussi pour un départ volontaire, et sans le contrat pour les retraits.
 
 Mineurs, laissés : la classification automatique garde un niveau restreint même quand elle devrait monter vers un niveau supérieur sans restriction, ou quand le texte détecté a été corrigé, jusqu’au choix du propriétaire du tableau ; un administrateur peut choisir un niveau par défaut sans restriction ; un brouillon préparé par un administrateur et publié par le propriétaire peut lever une restriction.
+
+### Contrôles de la troisième session
+
+Sur la branche fusionnée : `tsc` et `vite build` ; 268 essais serveur des fichiers touchés et voisins, aucun échec, 1 ignoré ; `organization-suspensions`, `administrators` et `my-spaces` sous trois moteurs. Avant la fusion : `administration`, `admin-invitations`, `home`, `workspace` et `home-departures` sous trois moteurs, avec le seul échec déjà connu, l’analyse axe qui plante le Firefox du conteneur. Suite produit entière : laissée à la CI.
+
+Les corrections issues de la relecture n’ont pas été relues à leur tour.
+
+### Reprise
+
+Restent, dans l’ordre, **7, 9 et 10**. Leurs tables existent déjà : ne pas toucher au contrat. Écrire la matrice des droits avant le code.
+
+- **Point 7, invités.** Ne jamais écrire une invitation d’invité dans `organization_invites` : une image antérieure en ferait un membre. Refuser par défaut. L’héritier d’un retrait ne peut pas être un invité. Compter les deux sortes d’invitations dans la limite de 50. La désactivation garde et rend déjà le type invité (`access.guest`) : l’essayer dès que les invités existent.
+- **Point 9, fichiers.** Rien de commencé.
+- **Point 10, couleurs.** S’accorder d’abord avec la session du lot 40, qui tient les sélecteurs de couleur. Aucun échange n’a eu lieu.
