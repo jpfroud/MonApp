@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
-import { chooseBarCommand, chooseOutlineAction, createBoardByApi, facilitateByApi, grantByApi, leaveFullscreen, openFacilitation, presentationOutlinePanel, presentInWindow, presentTogether, registerByApi, setTimerDuration } from './support.mjs';
+import { acknowledgePrivateMode, chooseBarCommand, chooseOutlineAction, createBoardByApi, facilitateByApi, grantByApi, leaveFullscreen, openFacilitation, presentationOutlinePanel, presentInWindow, presentTogether, registerByApi, setTimerDuration } from './support.mjs';
 
 // Un travailleur de service actif répondrait à la place des attentes posées sur le réseau.
 test.use({ serviceWorkers: 'block' });
@@ -380,6 +380,7 @@ test('a board that changes while its plan is being read says so, and nothing sta
 
 test('a guided view and a common show come before one’s own presentation, and a private round or groups leave the plan aside', async ({ page: owner, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL, reducedMotion: 'reduce', serviceWorkers: 'block' });
+  await acknowledgePrivateMode(context);
   try {
     const page = await context.newPage();
     const [, email] = await Promise.all([registerByApi(owner, 'Lou Animation'), registerByApi(page, 'Ari Équipe')]);

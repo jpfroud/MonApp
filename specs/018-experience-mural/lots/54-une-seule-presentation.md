@@ -60,6 +60,13 @@ Aucun point bloquant, aucune fuite vers un lien en lecture, aucun droit contourn
 - une étape sortie du canevas quitte la présentation ; les commentaires ne se rouvrent pas seuls ; la page qui prend la main suit aussitôt le plan ; un message propre dit que la page de l’autre personne est trop ancienne ;
 - nom de qui présente gardé sur téléphone, clavier rendu après « Replier », bouton « Faire suivre » qui ne se grise plus avec son propre nom.
 
+## Preuves (23 décembre 2026)
+
+- Suite produit après la dernière fusion : 3208 réussis, 0 échec, 67 ignorés.
+- 39 fichiers de parcours sur la version relue : Chromium 258 sur 258, Firefox 252 et WebKit 251, 6 ignorés sur chacun (réservés à Chromium). Un échec WebKit, « les gestes faits sur un contenu se rétablissent après lui » (`content-library`), non reproduit en trois rejeux et non expliqué.
+- Après la dernière fusion : 10 fichiers sur Chromium, 122 sur 122 ; 5 fichiers sur Firefox, 46 sur 46, et sur WebKit, 45 sur 46. L’explication du mode privé, arrivée avec un autre lot, couvrait parfois le bouton suivant : l’essai la valide désormais.
+- Rejoués seulement en partie après cette fusion : les 34 autres fichiers sur Firefox et WebKit.
+
 ## Limites
 
 - L’aide publique de Mural refuse la lecture automatique : la comparaison suit le relevé du dépôt.
