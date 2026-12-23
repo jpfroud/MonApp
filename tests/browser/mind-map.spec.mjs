@@ -95,13 +95,19 @@ test('keyboard-built mind-map branches stay attached when a node moves and throu
       return readFile(destination, 'utf8');
     }
 
-    const branches = svg => [...svg.matchAll(/<path d="([^"]+)" fill="none" stroke="#438b87" stroke-width="2\.5"/g)].map(match => match[1]);
+    const branches = svg => [...svg.matchAll(/<path d="([^"]+)" fill="none" stroke="#[\da-f]{6}" stroke-width="2\.5"/g)].map(match => match[1]);
     const ownerBranches = branches(await svgFrom(page, 'carte-editeur.svg'));
     expect(ownerBranches).toHaveLength(2);
-    const point = (x, y) => `${Number(x.toFixed(4))} ${Number(y.toFixed(4))}`;
-    const rootCenter = point(root.x + root.w / 2, root.y + root.h / 2);
-    const movedCenter = point(child.x + 45 + child.w / 2, child.y + 30 + child.h / 2);
-    expect(ownerBranches).toContain(`M ${rootCenter} L ${movedCenter}`);
+    // Le trait va d’un bord à l’autre, sur la droite qui joint les centres ; la pointe suit dans le même tracé.
+    const from = { x: root.x + root.w / 2, y: root.y + root.h / 2 };
+    const to = { x: child.x + 45 + child.w / 2, y: child.y + 30 + child.h / 2 };
+    const reaches = path => {
+      const [x1, y1, x2, y2] = path.match(/^M (\S+) (\S+) L (\S+) (\S+)/).slice(1).map(Number);
+      const off = (x, y) => Math.abs((to.x - from.x) * (y - from.y) - (to.y - from.y) * (x - from.x)) / Math.hypot(to.x - from.x, to.y - from.y);
+      const onEdge = ({ x, y }, left, top, box) => Math.abs(Math.max(Math.abs(left - x) / (box.w / 2), Math.abs(top - y) / (box.h / 2)) - 1) < .02;
+      return off(x1, y1) < .1 && off(x2, y2) < .1 && onEdge(from, x1, y1, root) && onEdge(to, x2, y2, child);
+    };
+    expect(ownerBranches.filter(reaches)).toHaveLength(1);
     await selectFromSearch(reader, /Retours équipe Besoins/, { properties: true });
     await expect(reader.getByLabel('Position horizontale', { exact: true })).toHaveValue(String(Math.round((child.x + 45) * 10) / 10));
     expect(branches(await svgFrom(reader, 'carte-lecteur.svg'))).toEqual(ownerBranches);

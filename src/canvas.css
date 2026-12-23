@@ -521,3 +521,7 @@
 @media (max-width: 839px) {
   .monapp-minimap { right: 8px; bottom: 122px; width: min(152px, 43vw); max-height: calc(100% - 190px); }
 }
+
+/* Texte d’attente d’un nœud de carte mentale, montré choisi : la première lettre le remplace. Rien n’est enregistré. */
+/* La teinte ne couvre que le mot. */
+.monapp-canvas__editor::placeholder { background: linear-gradient(#1d6bff40, #1d6bff40) no-repeat 0 / 2.7em 100%; color: #5b6b78; opacity: 1; }

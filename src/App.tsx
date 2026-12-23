@@ -424,7 +424,7 @@ import { defaultStickyColor, defaultStickyDimensions, nextStickyX, stickyBorderE
 import { StickySketchEditor } from './StickySketchEditor';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
 import { frameAppearance, frameAppearanceProperties, frameBox, newFrameTitleRoom, shownFrame, type FrameAppearance as FrameStyle } from '../server/frame-appearance.mjs';
-import { mindMapBranchStyle, sameMindMapBranchStyle, type MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
+import { defaultMindMapBranchStyle, mindMapBranchStyles, sameMindMapBranchStyle, type MindMapBranchStyle } from '../server/mind-map-branch-style.mjs';
 import { normalizeNativeGridAreas } from '../server/board-native-grid-areas.mjs';
 
 type PrototypeLinkSession = PrototypeCanvasLink & { connection: WebSocket; draftScope: string; role: Role };
@@ -8638,6 +8638,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setDialog('attachments');
   }, [canReadBoardFiles, status]);
 
+  const [mindMapArmed, setMindMapArmed] = useState(false);
   const [mindMapBranchRequest, setMindMapBranchRequest] = useState<{ id: string; sequence: number }>();
   const mindMapBranchRequestSequence = useRef(0);
   const showSelection = useCallback((ids: string[]) => {
@@ -18977,12 +18978,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     && (sync.mindMapBranchStyles || sync.shapeLinkChoices) && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer
     ? selected : undefined;
   const branchParent = branchNode && getProjectedObject(sync, branchNode.mindMapParentId!);
+  const branchStyle = useMemo(() => branchNode && mindMapBranchStyles(objects).get(branchNode.id), [branchNode, objects]) ?? defaultMindMapBranchStyle;
   const branchScope = sync.draftScope;
   const branchRevision = scene.observedRevision ?? sync.revision;
   const mindMapBranchFormatting = branchNode && isMindMapNode(branchParent) && !branchParent.locked && !linkedCopyIds.has(branchParent.id)
     && !mindMapView.hidden.has(branchParent.id) ? {
       line: { id: `mind-map-branch:${branchNode.id}`, type: 'line' as const, x: 0, y: 0, w: 0, h: 0,
-        fromId: branchParent.id, toId: branchNode.id, ...mindMapBranchStyle(branchNode), ...branchNode.mindMapBranchLabel },
+        fromId: branchParent.id, toId: branchNode.id, lineAnchors: 'outline' as const, ...branchStyle, ...branchNode.mindMapBranchLabel },
       key: JSON.stringify([board.id, branchScope, branchNode.id, branchParent.id, connectionSelectionEpoch.current]),
       request: mindMapBranchRequest?.id === branchNode.id ? mindMapBranchRequest.sequence : undefined,
       pending: sync.pendingByObject.has(branchNode.id),
@@ -19004,9 +19006,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           || !sameMindMapBranchStyle(current.mindMapBranchStyle, branchNode.mindMapBranchStyle)) {
           setNotice('La liaison de carte mentale a changé. Vérifiez le réglage avant de réessayer.'); return false;
         }
-        const next = patch === null ? null : { ...mindMapBranchStyle(branchNode), ...patch };
+        const next = patch === null ? null : { ...branchStyle, ...patch };
         const previous = branchNode.mindMapBranchStyle ?? null;
-        if (sameMindMapBranchStyle(next, previous) || next !== null && previous === null && sameMindMapBranchStyle(next, mindMapBranchStyle(branchNode))) return true;
+        if (sameMindMapBranchStyle(next, previous) || next !== null && previous === null && sameMindMapBranchStyle(next, branchStyle)) return true;
         return enqueue(newOperation({ kind: 'update', objectId: branchNode.id, patch: { mindMapBranchStyle: next },
           expectedFrameLayout: { ...frameLayoutGuard(branchNode), mindMapBranchStyle: { observedRevision: branchRevision,
             mindMapParentId: branchParent.id, style: previous } } }));
@@ -20439,6 +20441,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     { id: 'hand', label: 'Déplacer la vue', shortcut: 'H', icon: <Hand size={20}/>, active: tool === 'hand' && !temporaryLaser,
       run: () => pickTool(tool === 'hand' ? 'select' : 'hand') },
   ];
+  // L’outil ne reste pas armé derrière un autre outil, un panneau ou un dialogue.
+  if (mindMapArmed && (tool !== 'select' || toolPanel || dialog || boardContext || compactBoard || !toolPanelsAvailable || !offered('mindMaps'))) setMindMapArmed(false);
   const drawTools: BoardTool[] = workshopDrawingAllowed ? [{ id: 'draw', label: 'Dessiner', shortcut: 'D', icon: <PencilLine size={20}/>, active: drawingTool || undefined,
     disabled: !toolPanelsAvailable, run: () => { pickTool('pen'); inkTools.resume(); } }] : [];
   const photoTools: BoardTool[] = workshopImagesAllowed ? [{ id: 'photo', label: 'Photo', icon: <Camera size={20}/>, disabled: !toolPanelsAvailable, expanded: Boolean(photoMenu), run: trigger => {
@@ -20465,9 +20469,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ...(workshopShapesAllowed ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && (temporaryConnector || !toolPanel) || undefined })] : []),
     ...(offered('icons') ? [panelTool('icons', 'Icônes', <Smile size={20}/>)] : []),
     ...(workshopImagesAllowed ? [panelTool('images', 'Images', <ImageIcon size={20}/>)] : []),
-    ...(offered('mindMaps') ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !toolPanelsAvailable, drag: toolDrags['mind-map'], run: () => {
+    ...(offered('mindMaps') ? [{ id: 'mind-map', label: 'Carte mentale', icon: <Network size={20}/>, disabled: !toolPanelsAvailable, drag: toolDrags['mind-map'],
+      active: mindMapArmed || undefined, disarm: mindMapArmed ? () => setMindMapArmed(false) : undefined, run: (_trigger: HTMLButtonElement, keyboard: boolean) => {
       setToolPanel(null);
-      addMindMap(getViewCenter());
+      // Au clavier et au téléphone, aucun pointeur ne suit : le nœud se pose au milieu.
+      if (keyboard || compactBoard) { addMindMap(getViewCenter()); return; }
+      if (!mindMapArmed) pickTool('select');
+      setMindMapArmed(!mindMapArmed);
     } }] : []),
     ...(offered('tables') ? [panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>, { active: (tool === 'frame' || tool === 'table') && !toolPanel || undefined })] : []),
     ...(compactBoard ? [] : drawTools),

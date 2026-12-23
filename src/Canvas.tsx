@@ -2225,7 +2225,9 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
     width: Math.max(bpmn || matchCanvas ? 1 : 80, (title?.width ?? box.width) * viewport.zoom),
     height: Math.max(bpmn || matchCanvas ? 1 : 30, (title?.height ?? box.height) * viewport.zoom),
     ...(bpmn || matchCanvas ? { minWidth: 0, minHeight: 0 } : {}),
-    padding: title ? 0 : matchCanvas ? inset * viewport.zoom : clamp(inset * viewport.zoom, bpmn ? 0 : 3, 35),
+    // Le texte d’attente d’un nœud vide se lit au milieu, là où le texte sera peint.
+    padding: matchCanvas && !draft && isMindMapNode(object) ? `${Math.max(0, (box.height - fontSize * 1.35) / 2) * viewport.zoom}px ${inset * viewport.zoom}px 0`
+      : title ? 0 : matchCanvas ? inset * viewport.zoom : clamp(inset * viewport.zoom, bpmn ? 0 : 3, 35),
     fontFamily: BOARD_FONT,
     fontSize: matchCanvas ? Math.max(1, fontSize * viewport.zoom) : clamp(fontSize * viewport.zoom, 11, 72),
     ...(matchCanvas && { lineHeight: `${Math.max(1, (title?.height ?? fontSize * 1.35) * viewport.zoom)}px` }),
@@ -10887,6 +10889,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           aria-label={!edit ? 'Écrire dans l’objet sélectionné' : lineObject(edit.object) ? 'Libellé de la ligne' : 'Texte de l’objet'}
           aria-describedby={edit && isMindMapNode(edit.object) ? 'mind-map-editor-keys' : stickySequence ? 'sticky-editor-keys' : listKeys ? 'list-editor-keys' : undefined}
           className="monapp-canvas__editor"
+          placeholder={edit && isMindMapNode(edit.object) ? edit.object.mindMapParentId === null ? 'Sujet' : 'Idée' : undefined}
           enterKeyHint={field.object.type === 'frame' ? 'done' : undefined}
           data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}
           maxLength={8192}

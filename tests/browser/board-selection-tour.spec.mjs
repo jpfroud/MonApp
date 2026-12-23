@@ -141,8 +141,10 @@ test('un post-it naît carré et jaune, Échap garde son texte et Tab enchaîne'
 });
 
 test('« Carte mentale » pose un sujet, Tab ajoute une branche et Entrée une voisine', async ({ page }) => {
-  const { scene } = await setup(page);
+  const { at, scene } = await setup(page);
   await button(page, 'Carte mentale').click();
+  const place = at(-120, 40);
+  await page.mouse.click(place.x, place.y);
   const nodes = async () => (await scene()).objects.map(({ text, mindMapParentId }) => ({ text, mindMapParentId }));
   await expect(editor(page)).toBeFocused();
   await expect.poll(nodes).toEqual([{ text: '', mindMapParentId: null }]);

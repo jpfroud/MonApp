@@ -3,7 +3,7 @@ import { packPreview } from './board-preview-format.mjs';
 import { carriedTagColors } from './board-tag-rules.mjs';
 import { lineLookFields } from './drawing-looks.mjs';
 import { frameAppearance, frameTitleText, shownFrame } from './frame-appearance.mjs';
-import { mindMapBranchStyle } from './mind-map-branch-style.mjs';
+import { mindMapBranchStyles } from './mind-map-branch-style.mjs';
 import { concealCovered } from './outline-covered-view.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from './shape-rotation.mjs';
 import { parseTableText, serializeTableText, tableColumnLimit, tableRowLimit } from './table-text.mjs';
@@ -225,6 +225,8 @@ export function boardPreviewObjects(content) {
   /** Un trait fin s’épaissit un peu pour rester visible, sans noircir un tableau chargé ; un trait supprimé le reste. */
   const outline = (width, most = width * 2) => Math.max(width, Math.min(most, visible.stroke / scale));
 
+  const branches = mindMapBranchStyles(objects);
+
   return kept.map(object => {
     const { type } = object;
     const label = texts.get(object);
@@ -257,7 +259,7 @@ export function boardPreviewObjects(content) {
       }
       case 'rect': case 'ellipse': {
         const node = object.mindMapParentId !== undefined && { mindMapParentId: names.get(object.mindMapParentId) ?? null };
-        const branch = node.mindMapParentId && mindMapBranchStyle(object);
+        const branch = node.mindMapParentId && branches.get(object.id);
         return { ...drawn, strokeWidth: outline(object.strokeWidth ?? 1.8), ...node,
           ...(branch && { mindMapBranchStyle: { ...branch, strokeWidth: outline(branch.strokeWidth) } }) };
       }
