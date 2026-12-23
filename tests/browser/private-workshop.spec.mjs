@@ -204,7 +204,7 @@ test('each person writes on the board while the others only receive an outline u
     const reveal = button(owner.page, 'Tout révéler');
     await reveal.click();
     const dialog = owner.page.getByRole('dialog', { name: 'Tout révéler ?' });
-    await expect(button(dialog, 'Continuer')).toBeFocused();
+    await expect(button(dialog, 'Annuler')).toBeFocused();
     await owner.page.keyboard.press('Enter');
     await expect(dialog).toHaveCount(0);
     await expect(reveal).toBeFocused();

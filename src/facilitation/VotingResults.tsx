@@ -67,7 +67,7 @@ export default function VotingResults({ access, initialId, canManage, voteOpen, 
   }
   const removeLabel = several ? `Supprimer ${doomed.length} votes` : checked.size ? 'Supprimer le vote coché' : 'Supprimer ce vote';
   const confirmation = <span className="voting-results__confirm" role="group" aria-label={`${removeLabel} ?`}>
-    <button type="button" className="button button-secondary" disabled={busy} onClick={() => setConfirming(false)}>Garder</button>
+    <button type="button" className="button button-secondary" disabled={busy} onClick={() => setConfirming(false)}>Annuler</button>
     <button type="button" className="button button-danger" disabled={busy} autoFocus onClick={() => void removeSelected()}>{removeLabel}</button></span>;
 
   const entries = results?.entries ? ranked(results.entries) : [];
