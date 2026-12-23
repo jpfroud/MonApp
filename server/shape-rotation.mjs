@@ -51,6 +51,14 @@ export function rotatedShapeBounds(object, box = object) {
   return { x: center.x - w / 2, y: center.y - h / 2, w, h };
 }
 
+/** Position et taille de tout un contenu, formes tournées comprises. */
+export function sceneBounds(objects) {
+  const boxes = objects.map(object => rotatedShapeBounds(object));
+  const x = Math.min(...boxes.map(box => box.x));
+  const y = Math.min(...boxes.map(box => box.y));
+  return { x, y, w: Math.max(...boxes.map(box => box.x + box.w)) - x, h: Math.max(...boxes.map(box => box.y + box.h)) - y };
+}
+
 const guardedFields = ['rotation', 'rotationActive', 'type', 'shape', 'frameParentId', 'groupId', 'mindMapParentId',
   'prototypeTargetId', 'prototypeBranch', 'prototypeControl'];
 

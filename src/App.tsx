@@ -191,8 +191,8 @@ import AdminSidebar from './admin/AdminSidebar';
 import InviteDialog from './admin/InviteDialog';
 import BoardTile from './home/BoardTile';
 import { clearBoardPreviews } from './home/board-previews';
-import { clearContentLibrary, readLibraryScene } from './content-library/library-data';
-import LibraryPanel, { type LibraryChoice } from './content-library/LibraryPanel';
+import { clearContentLibrary, readLibraryScene, type LibraryItem } from './content-library/library-data';
+import LibraryPanel from './content-library/LibraryPanel';
 import { captureScene, copyLibraryScene, librarySelection, restoredDefaults, suggestedName } from './content-library/library-scene';
 import SaveToLibrary from './content-library/SaveToLibrary';
 import { useScenePlacement, type PlacedScene } from './content-library/use-scene-placement';
@@ -14966,7 +14966,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   };
 
   /** Un contenu de la bibliothèque arrive au-dessus du tableau et entre dans la zone où il tombe. */
-  const placeLibraryChoice: PlaceChoice<LibraryChoice> = (choice, position, commit) => canvasPlacement.current?.place({ w: choice.w, h: choice.h,
+  const placeLibraryChoice: PlaceChoice<LibraryItem> = (choice, position, commit) => canvasPlacement.current?.place({ w: choice.w, h: choice.h,
     refusal: 'Déposez le contenu à l’intérieur du canevas.',
     create: ({ x, y }) => {
       if (!canPlaceFromPanel || sync.terminal || !checkOrganizationProof.current() || cursorChatPrivate.current) return false;

@@ -1,5 +1,5 @@
 import { carriedTagColors, type BoardTag } from '../../server/board-tag-rules.mjs';
-import { clipboardSelectionCenter, rotatedShapeBounds } from '../../server/shape-rotation.mjs';
+import { clipboardSelectionCenter } from '../../server/shape-rotation.mjs';
 import type { BoardCellTextFormat, BoardLabelTextFormat } from '../../server/board-rich-text.mjs';
 import { portableTableFields, type PortableTableFieldArchive, type TableFieldState } from '../../server/table-field-data.mjs';
 import { parseTableText } from '../../server/table-text.mjs';
@@ -34,14 +34,6 @@ export function librarySelection(objects: BoardObject[], ids: readonly string[],
     if (line && isConnectionLine(line) && [line.fromId, line.toId].every(end => !end || whole.has(end))) folded.add(id);
   }
   return frameContentSelection(objects, [...chosen, ...folded]);
-}
-
-/** Position et taille de tout le contenu, formes tournées comprises. */
-export function sceneBounds(objects: readonly BoardObject[]) {
-  const boxes = objects.map(object => rotatedShapeBounds(object));
-  const x = Math.min(...boxes.map(box => box.x));
-  const y = Math.min(...boxes.map(box => box.y));
-  return { x, y, w: Math.max(...boxes.map(box => box.x + box.w)) - x, h: Math.max(...boxes.map(box => box.y + box.h)) - y };
 }
 
 function readableText(object: BoardObject) {

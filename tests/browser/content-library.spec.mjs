@@ -1448,10 +1448,10 @@ test.describe('quand le réseau tombe', () => {
     expect(await textsOf(page, id)).toEqual(['Persona']);
   });
 
-  test('un clic avant la lecture du contenu l’attend ; un refus passager garde la liste', async ({ page }) => {
+  test('un contenu se clique ou se glisse avant d’être lu ; un refus passager le garde dans la liste', async ({ page }) => {
     await registerByApi(page, 'Anne Contenu');
     const id = await createBoardByApi(page, 'Arrivée');
-    await keep(page, id, 'Persona', { objects: [note('Persona')] });
+    for (const name of ['Cliqué', 'Glissé']) await keep(page, id, name, { objects: [note(name, { w: 200, h: 120 })] });
     const reading = Promise.withResolvers();
     let refusal;
     await page.route(url => /^\/api\/content-library\/./u.test(url.pathname), async route => {
@@ -1459,22 +1459,34 @@ test.describe('quand le réseau tombe', () => {
       if (refusal) await route.fulfill({ status: 403, json: refusal });
       else await route.continue();
     });
-    await open(page, id);
+    const at = await open(page, id);
     await openLibrary(page);
-    await tile(page, 'Persona').click();
-    await expect(tile(page, 'Persona')).toHaveAttribute('aria-busy', 'true');
-    await expect(panel(page).getByRole('status')).toHaveText('Lecture du contenu…');
+    const box = await tile(page, 'Glissé').boundingBox();
+    const target = at(210, 40);
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
+    await page.mouse.down();
+    await page.mouse.move(target.x, target.y, { steps: 6 });
+    // Le dessin manque encore, pas la taille.
+    await expect.poll(async () => { const { width, height } = await preview(page).boundingBox(); return [width, height]; }).toEqual([200, 120]);
+    await expect(preview(page).locator('img')).toHaveCount(0);
+    await page.mouse.up();
+    await expect(waiting(page, 'Pose du contenu…')).toBeVisible();
+    await openLibrary(page);
+    await tile(page, 'Cliqué').click();
     expect(await objectsOf(page, id)).toEqual([]);
     reading.resolve();
-    await expect.poll(() => textsOf(page, id)).toEqual(['Persona']);
+    await expect.poll(() => textsOf(page, id)).toEqual(['Cliqué', 'Glissé']);
+    const places = (await objectsOf(page, id)).map(object => [object.text, middle(object)]);
+    expect(Object.fromEntries(places)).toEqual({ Glissé: { x: 210, y: 40 }, Cliqué: { x: 0, y: 0 } });
 
     // Le compte a changé dans un autre onglet : ce contenu existe toujours, il n’est que refusé.
-    await keep(page, id, 'Jamais lu', { objects: [note('Jamais lu')] });
+    await keep(page, id, 'Refusé', { objects: [note('Refusé')] });
     refusal = { code: 'library_account_changed', message: 'Le compte actif a changé. Rouvrez la bibliothèque avec ce compte.' };
     await openLibrary(page);
-    await tile(page, 'Jamais lu').click();
-    await expect(panel(page).getByRole('alert')).toHaveText(refusal.message);
-    await expect(tiles(page)).toHaveText(['Jamais lu', 'Persona']);
+    await tile(page, 'Refusé').click();
+    await expect(waiting(page, refusal.message)).toBeVisible();
+    await openLibrary(page);
+    await expect(tiles(page)).toHaveText(['Refusé', 'Glissé', 'Cliqué']);
   });
 
   test('le mode privé retient une pose et masque la bibliothèque ; des droits retirés l’effacent', async ({ page, browser, baseURL }) => {
