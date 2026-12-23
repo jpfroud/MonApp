@@ -27,7 +27,7 @@ import { defaultEraser } from './drawing/eraser-settings';
 import { cutStroke, pieceGeometry, sameTrace } from './drawing/stroke-cut';
 import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption';
-import { canvasInk as INK, hasAutomaticInk, inkOnFill, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, objectBodyFill, orderObjects, overlaidColor, ownInk, paintedAreas, paperUnder, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
+import { canvasInk as INK, hasAutomaticInk, inkOnFill, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, newTexts, objectBodyFill, orderObjects, overlaidColor, ownInk, paintedAreas, paperUnder, renderedLabelColor, roomForText, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type AlignmentTargets, type GuideBox } from './alignment-guides';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
@@ -43,6 +43,7 @@ import { underCoverNotice } from './outline/covers';
 import { boardAreaScene, placedBoardMembers } from './board-areas';
 import { coveredByGrid } from './grid-cover';
 import { fitToView } from './view-fit';
+import { isCompactBoard } from './use-compact-board';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { carriedOthers, gridAreaLimit, layoutGridArea, widthOfOthers } from '../server/grid-area-layout.mjs';
 import { othersOf } from './grid-others';
@@ -1778,7 +1779,8 @@ export function createCanvasSticky(point: Point, color?: string, spacing = 0): B
   return color ? { ...note, color } : note;
 }
 
-export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind, spacing = 0): BoardObject {
+/** `textWidth` : place laissée à un titre ou à un paragraphe, voir `roomForText`. */
+export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind, spacing = 0, textWidth = roomForText()): BoardObject {
   const origin = spacing > 0 ? snapGridPoint(point, spacing) : point;
   if (variant === 'rect' || variant === 'ellipse' || variant === 'frame') {
     return { ...makeObject(variant, crypto.randomUUID(), origin, origin, [], true, variant === 'rect' ? 'rectangle' : undefined),
@@ -1789,10 +1791,8 @@ export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind,
     const start = { x: point.x - line.w / 2, y: point.y };
     return { ...line, ...(spacing > 0 ? snapGridPoint(start, spacing) : start) };
   }
-  const textBox = makeObject('text', crypto.randomUUID(), origin, origin, [], true);
-  if (variant !== 'heading') return textBox;
-  const heading: BoardObject = { ...textBox, fontSize: 30, fontWeight: 'bold' };
-  return { ...heading, h: textBoxHeight(heading, 1) };
+  const text: BoardObject = { ...makeObject('text', crypto.randomUUID(), origin, origin, [], true), w: textWidth, ...newTexts[variant] };
+  return { ...text, h: textBoxHeight(text, 1) };
 }
 
 export type PanelObjectKind = 'table' | 'card' | 'code' | 'document' | 'chart' | 'frame';
@@ -1902,6 +1902,9 @@ function drawnPaletteSticky({ id, start, end }: Extract<Interaction, { kind: 'cr
     x: end.x < start.x ? start.x - side : start.x, y: end.y < start.y ? start.y - side : start.y };
 }
 
+/** Sous ce zoom, un objet à peine posé n’est pas lisible : la vue s’en rapproche. */
+const farZoom = .3;
+const readableZoom = .4;
 const contextDragThreshold = 4;
 const keyboardResizeScale = 1.1;
 const memberCreationShortcuts = new Map<string, CanvasCreationShortcut>([
@@ -4263,6 +4266,19 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   }
 
   function centerObject(target: FrameBounds, animate = true) {
+    const camera = centeredView(target, Math.max(1, viewport.current.zoom));
+    if (camera) setCamera(camera, animate ? 'command' : undefined);
+  }
+
+  /** Un objet posé dans une vue très éloignée se rapproche jusqu’à être lisible. */
+  function approachPlaced(target: FrameBounds) {
+    if (viewport.current.zoom >= farZoom) return;
+    const camera = centeredView(target, readableZoom);
+    if (camera && camera.zoom > viewport.current.zoom) setCamera(camera, 'command');
+  }
+
+  /** Vue centrée sur un cadre, sans dépasser `limit` ni couper ce qui tient dans la surface libre. */
+  function centeredView(target: FrameBounds, limit: number): Viewport | undefined {
     const { width, height } = dimensions.current;
     if (!width || !height) return;
     const frame = dragBox(target, { x: target.x + target.w, y: target.y + target.h });
@@ -4270,12 +4286,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const horizontalSpace = area.framed ? 32 : Math.min(80, width * 0.12);
     const verticalSpace = area.framed ? 32 : Math.min(70, height * 0.12);
     const fitScale = Math.min((area.width - horizontalSpace * 2) / Math.max(1, frame.width), (area.height - verticalSpace * 2) / Math.max(1, frame.height));
-    const zoom = clamp(Math.min(fitScale, Math.max(1, viewport.current.zoom)), MIN_FRAME_ZOOM, MAX_ZOOM);
-    setCamera({
+    const zoom = clamp(Math.min(fitScale, limit), MIN_FRAME_ZOOM, MAX_ZOOM);
+    return {
       x: area.x + area.width / 2 - (frame.x + frame.width / 2) * zoom,
       y: area.y + area.height / 2 - (frame.y + frame.height / 2) * zoom,
       zoom,
-    }, animate ? 'command' : undefined);
+    };
   }
 
   function followView(target: BoardView, animate: boolean) {
@@ -6051,8 +6067,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Un premier objet ne doit pas recentrer la vue sous le pointeur qui vient de le déposer.
     const viewed = initialViewEstablished.current;
     initialViewEstablished.current = true;
-    if (create(corner)) manualNavigation();
-    else initialViewEstablished.current = viewed;
+    if (create(corner)) {
+      manualNavigation();
+      approachPlaced({ ...corner, w, h });
+    } else initialViewEstablished.current = viewed;
   }
 
   function placePaletteText(choice: TextChoice, position: PlacementPointer | undefined, commit: boolean, direct = false) {
@@ -6065,7 +6083,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const camera = viewport.current;
     const { width, height } = dimensions.current;
     const point = toWorld(position ? localPoint(position, canvas) : { x: width / 2, y: height / 2 }, camera);
-    const size = createCanvasObjectAt(point, choice);
+    const size = createCanvasObjectAt(point, choice, 0, roomForText(isCompactBoard() ? { width, zoom: camera.zoom } : undefined));
     const origin = { x: point.x - size.w / 2, y: point.y - size.h / 2 };
     const spacing = snapToGrid ? visibleGridSpacing(camera.zoom) : 0;
     const aligned = spacing ? snapGridPoint(origin, spacing) : origin;
@@ -6079,7 +6097,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       manualNavigation();
       onPaletteChoice?.({ text: choice });
       // Comme les autres panneaux, celui du texte ne revient pas après la saisie.
-      if (onPlaceText(corner, choice)) onToolPanelClose?.();
+      if (onPlaceText(corner, choice)) {
+        onToolPanelClose?.();
+        approachPlaced({ ...corner, w: size.w, h: size.h });
+      }
       return;
     }
     return { ...toScreen(corner, camera), width: size.w * camera.zoom, height: size.h * camera.zoom };
@@ -6138,6 +6159,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (area) canvas.focus({ preventScroll: true });
         else if (tool !== 'select') onToolChange('select');
         onToolPanelClose?.();
+        approachPlaced({ ...corner, w: choice.w, h: choice.h });
       }
       return;
     }

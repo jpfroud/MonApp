@@ -14,7 +14,7 @@ export default function ObjectThumb({ object }: { object: BoardObject }) {
 function drawing(object: BoardObject) {
   const lines = <path d="M11 11h14M11 15h14M11 19h8"/>;
   switch (objectKind(object)) {
-    case 'sticky': return <><rect x="7" y="4" width="22" height="22" rx="2" fill={safe(object.color ?? object.fill, '#fff1a5')} stroke="#0000001f"/>{lines}</>;
+    case 'sticky': return <><rect x="7" y="4" width="22" height="22" rx="2" fill={safe(object.fill ?? object.color, '#fff1a5')} stroke="#0000001f"/>{lines}</>;
     case 'text': return <path d="M10 9V7h16v2M18 7v16m-3 0h6"/>;
     case 'shape': return shape(object);
     case 'connector': return <path d="M6 23 28 8m-7-1 7 1-2 7" stroke={safe(object.stroke ?? object.color, ink)} strokeWidth="1.8"/>;

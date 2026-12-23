@@ -17,7 +17,7 @@ import './visitor-board.css';
 export default function VisitorBoard({ initialToken, boardId = null, invalidLink, contributionHint = false }:
 { initialToken: string | null; boardId?: string | null; invalidLink: boolean; contributionHint?: boolean }) {
   const sharedBoard = visitedBoard(boardId);
-  const asking = useMemberEntry(sharedBoard);
+  const { asking, account } = useMemberEntry(sharedBoard);
   const visit = useVisitorVisit({ initialToken, invalidLink });
   const { snapshot, canvasModule } = visit;
   const fit = useCallback((edits: readonly VisitorEdit[], { objects, formats }: VisitorScene) => canvasModule
@@ -35,7 +35,7 @@ export default function VisitorBoard({ initialToken, boardId = null, invalidLink
   }
 
   const messages = <VisitorMessages visit={visit} editing={editing} commentDraft={commentDraft} clearComment={() => setCommentDraft(undefined)} open={snapshot !== null}/>;
-  if (!snapshot || !canvasModule) return <VisitorEntry key={String(asking)} visit={asking ? { ...visit, token: null, state: 'checking' } : visit} signIn={memberAddress(sharedBoard)} contributes={contributionHint} identity={identity} rename={rename}>{messages}</VisitorEntry>;
+  if (!snapshot || !canvasModule) return <VisitorEntry key={String(asking)} visit={asking ? { ...visit, token: null, state: 'checking' } : visit} signIn={memberAddress(sharedBoard)} account={account} contributes={contributionHint} identity={identity} rename={rename}>{messages}</VisitorEntry>;
   return <VisitorThemeContext value={knownTheme(snapshot.board.avatars)}>
     <VisitorWorkspace visit={visit} snapshot={snapshot} module={canvasModule} editing={editing} identity={identity} rename={rename}
       commentDraft={commentDraft} setCommentDraft={setCommentDraft}/>
