@@ -11,7 +11,12 @@
 .draw-popover .checkbox-field { margin-bottom: 12px; font-size: 13px; }
 
 @media (max-width: 560px) {
-  .draw-bar .board-bar__divider { margin-inline: 1px; }
-  .draw-bar .bar-button { min-width: 32px; padding-inline: 4px; }
-  .draw-bar .button { padding-inline: 9px; font-size: 12px; }
+  /* Deux rangées : l’historique et la fin en haut, les réglages du trait dessous. Chaque bouton garde la taille d’un doigt. */
+  .draw-bar { display: grid; height: auto; grid-template-columns: repeat(7, auto); justify-content: center; align-items: center; gap: 4px 0; padding: 4px; }
+  .draw-bar > * { grid-row: 2; }
+  .draw-bar > .bar-button:nth-child(-n+2), .draw-bar .draw-bar__done { grid-row: 1; }
+  .draw-bar .draw-bar__done { min-height: 44px; grid-column: 4 / -1; justify-self: end; }
+  .draw-bar .bar-button { min-width: 44px; height: 44px; }
+  .draw-bar .board-bar__divider { margin-inline: 3px; }
+  .draw-bar :is(.draw-bar__break, .draw-bar__end), .draw-bar__long { display: none; }
 }

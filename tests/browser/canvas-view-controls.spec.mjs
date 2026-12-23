@@ -146,7 +146,8 @@ test('les repères du menu du fond sont personnels et persistent après recharge
     await grid(reader).click();
     await openGround(reader);
     await expect(grid(reader)).toHaveAttribute('aria-checked', 'false');
-    await expect(snap(reader)).toBeDisabled();
+    await expect(snap(reader)).toBeEnabled();
+    await expect(snap(reader)).toHaveAttribute('aria-checked', 'true');
     await grid(reader).click();
 
     await reader.reload();

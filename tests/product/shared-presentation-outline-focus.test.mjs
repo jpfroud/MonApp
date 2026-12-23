@@ -421,6 +421,14 @@ test('area focus expires on loss of visibility, unpinning, deletion and reuse of
   await cleared();
   await setBounds(1, null);
   await present();
+  // Le cadre peut être ailleurs qu’à l’origine : seule compte la place de la zone dedans.
+  const size = { width: 1000, height: 900 };
+  await setBounds(2, { ...size, x: -9000, y: 9000 });
+  await cleared();
+  const { x, y, w, h } = (await scene()).objects.find(object => object.id === target.id);
+  await setBounds(3, { ...size, x: Math.round(x + w / 2), y: Math.round(y + h / 2) });
+  await present();
+  await setBounds(4, null);
   await edit('remove');
   await cleared();
   await edit('add');

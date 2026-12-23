@@ -68,10 +68,13 @@
 - Un groupe entre entier ou pas du tout. Un objet verrouillé suit sa grille, mais n’y entre pas et n’en sort pas. Le changement de type reste refusé dans une grille.
 - **« Mettre au premier plan » explique la règle** au lieu d’être grisée : la commande passe quand même la zone devant ses autres voisines. Retour en arrière : `src/frame-order.ts`.
 - **Un objet verrouillé ne change de zone que si celle-ci change de taille** dans le même geste, et ne bouge qu’avec elle. Une zone créée ou glissée autour de lui ne le prend pas : la fiche ne parle que d’agrandir. Une zone réduite le rend. Retour en arrière : retirer `areaLockedContent` de `server/live.mjs`.
+- **Le cadre du canevas borné se place quand on l’enregistre**, au milieu du contenu visible, puis ne bouge plus. Si le contenu a changé depuis, « Recentrer le cadre » le replace. Un contenu plus grand que le cadre garde le plus d’objets possible : centrer sur l’ensemble pouvait ne montrer que le vide entre deux groupes. Écarté : un cadre qui suit le contenu, il bougerait sous les yeux des autres. Les canevas déjà bornés ne changent pas.
+- Le centre est dans une ligne masquée `:canvas` de `board_objects`, comme les étiquettes, et ne vaut que pour la version des dimensions écrite avec lui. Une page ouverte avant la mise à jour ne montre pas de cadre s’il est ailleurs qu’à l’origine ; l’image d’avant le montre à l’origine. Retour en arrière : retirer `canvasCenter` de `server/live.mjs`.
+- Avec l’outil Sélection, un objet sorti du cadre se choisit, se déplace et se supprime comme les autres ; un clic dans le vide hors du cadre lâche la sélection. Créer hors du cadre reste impossible.
 
 **Vérifier.** Grille de 1, 2, 12 et 60 post-it : supprimer le premier, un du milieu, le dernier, cinq d’un coup ; annuler, rétablir, recharger ; post-it verrouillé, privé, commenté, voté. L’une supprime pendant que l’autre déplace. Dupliquer : tableau seul, avec post-it, zone avec tableau, zone dans une zone ; types de colonnes et cellules mises en forme gardés. Titre : Entrée, Maj+Entrée, Échap, clic dehors, exports. Page ancienne ouverte. 1440 et 390 px. Relecture par `enterprise-reviewer`.
 
-**Résultat.** Livrés les 22 et 23 décembre 2026 : les points 1 à 7 et, au point 8, les objets verrouillés et le nombre d’objets hors du canevas. Reste le centrage du canevas borné.
+**Résultat.** Livré les 22 et 23 décembre 2026, les huit points.
 
 | Point | Ce qu’on voit |
 |---|---|
@@ -93,7 +96,8 @@
 | Lâcher un texte ou une forme dans une grille | Il se pose sous les post-it, entre les bords, et la zone s’agrandit. Il s’y déplace et en sort librement ; il suit les post-it qui arrivent ou partent. Plus large que la grille, il reste sur le tableau et un message le dit. |
 | Mettre une grande zone au premier plan | Si une petite zone ou une grille reste devant, un message le dit. De même à l’arrière-plan et d’un niveau à l’autre. |
 | Agrandir une zone sur un objet verrouillé | Il y entre, et la suit quand elle bouge. Seul, il reste fixe. |
-| Borner le canevas | La fenêtre dit combien d’objets sont hors des dimensions saisies. |
+| Borner le canevas | Le cadre se place au milieu du contenu. La fenêtre dit combien d’objets resteraient dehors. |
+| Objet sorti du cadre | Il reste grisé, mais se choisit, se déplace et se supprime sans « Voir hors limites ». |
 
 **Contrôles du point 2**, 23 décembre 2026 : suite produit complète, 2 280 essais réussis, aucun échec, 61 ignorés faute de réglage ; neuf fichiers de parcours sous Chromium, Firefox et WebKit, aucun échec ; relectures `enterprise-reviewer` et `enterprise-security-reviewer`. Les corrections faites après ces relectures seront relues avec la tranche suivante. Pas essayé : une session expirée pendant l’envoi d’un tableau, et la réserve commune de 2 048 tableaux mis en forme pleine.
 
@@ -114,18 +118,13 @@
 
 **Constats mineurs de cette relecture, laissés au relais.**
 - Un texte mis en forme, supprimé d’une grille puis rétabli, revient à ses anciennes coordonnées si quelqu’un a déplacé la grille entre-temps (`src/App.tsx`, retour d’une sélection mise en forme, qui n’appelle pas `carryGridLines`).
-- Le nombre d’objets hors du canevas lit la place enregistrée d’une ligne attachée, pas celle des objets qu’elle relie.
 - Une requête fabriquée peut sortir un objet verrouillé d’une zone en la réduisant d’un rien. Sans gain : un éditeur peut déjà lever ce verrou. Le verrou réservé aux animateurs tient.
 
-Reste : centrer le canevas borné.
+**Contrôles du canevas borné**, 23 décembre 2026 : 382 essais produit des fichiers concernés, aucun échec, 30 ignorés faute de réglage ; sous Chromium, Firefox et WebKit, cinq fichiers de parcours, aucun échec ; douze autres sous Chromium, aucun échec. Pas essayé : une vraie version précédente. Constat laissé : « Tout sélectionner » et le parcours au clavier restent sur le canevas ; un objet sorti se choisit au clic ou par un cadre de sélection tant qu’on le voit, sinon par « Voir hors limites » ou la recherche.
 
-## Reprise
+**Relecture de sécurité du canevas borné** (`enterprise-security-reviewer`, lecture seule) : rien de bloquant. Corrigés avec leur essai : montrer une étape du plan pendant une présentation ne tenait pas compte de la place du cadre ; le centre calculé pouvait dépasser la limite du serveur. Notés :
 
-**À faire : centrer le canevas borné** (point 8). Le reste du lot est livré.
-- Aujourd’hui, le cadre est toujours centré sur l’origine. Il doit se centrer sur le contenu, avant que la fenêtre compte les objets restés dehors (`objectsOutsideCanvas`, `src/canvas-bounds.ts`).
-- `board_canvas_bounds` ne garde que la taille. Pour ne pas changer le schéma, le centre irait dans une ligne masquée de `board_objects`, comme les étiquettes du lot 13, annoncé par un second paramètre de connexion ; une page ancienne recevrait `bounds: null`.
-- Côté serveur, une vingtaine de lectures de `boardCanvasBounds.read(…).bounds` (`server/store.mjs`, `server/visitor-board-edits.mjs`, `server/facilitator-lock-batches.mjs`, `server/sticky-unlock-all.mjs`) comparent une position à la moitié de la taille. Les faire d’abord passer par une seule fonction, sans changer leur résultat, puis y ajouter le centre.
-- Côté page : `boardCanvasRectangle`, `isSelectionLockTarget`, `imageSizeWithinCanvas`, `isDirectObjectLockTarget`, et `src/CanvasBoundsSettings.tsx`.
-- Un objet hors du cadre se choisit aujourd’hui par « Voir hors limites » ou la recherche. Vérifier s’il doit l’être sans cette option.
+- Une page ouverte avant la mise à jour, qui ne montre pas un cadre placé ailleurs, peut le remplacer par un cadre à l’origine sans conflit. Seul le propriétaire du tableau le peut, et cela se refait en un geste. La refuser demanderait un marqueur dans la requête.
+- Par HTTP, cette ancienne page reçoit quand même le centre ; elle peut alors annoncer un échec au lieu d’un conflit. Pas essayé avec une vraie version précédente.
 
-**À dire dans le guide de la préversion.** La version `856a63a` ne sait ni déplacer ni copier une grille qui tient autre chose que des post-it.
+**À dire dans le guide de la préversion.** La version `856a63a` ne sait ni déplacer ni copier une grille qui tient autre chose que des post-it, et montre à l’origine un canevas borné placé ailleurs.

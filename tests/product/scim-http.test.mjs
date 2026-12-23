@@ -113,7 +113,7 @@ test('SCIM admits only a single canonical bearer credential and canonical ingres
 
 test('SCIM routes scope identity lookups, format response metadata and invalidate sessions after PATCH', async () => {
   const f = fixture();
-  const scope = { id: directoryId, organizationId, oidcIssuer: null };
+  const scope = { id: directoryId, organizationId, oidcIssuer: null, enrollMembers: true };
   const created = await f.call('POST', '/Users', { body: user });
   assert.equal(created.status, 201);
   const location = `${origin}/scim/v2/Users/${id}`;

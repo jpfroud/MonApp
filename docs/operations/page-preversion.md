@@ -1,32 +1,33 @@
 Préversion pour essayer la nouvelle interface, proche de celle de Mural. **Elle n’est pas prête pour la production.** À essayer avec Chrome, Edge ou Firefox, sur un projet OpenShift de recette.
 
-**[Guide : installer, essayer dans l’ordre, revenir en arrière](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-21e63d8/GUIDE-ESSAI-BASCULE.md)**
+**[Guide : installer, essayer dans l’ordre, revenir en arrière](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-@COURT@/GUIDE-ESSAI-BASCULE.md)**
 
 ## À savoir avant un atelier
 
-**Le menu « Animer » est réservé au propriétaire du tableau et aux animateurs qu’il désigne.** Un éditeur non désigné ne peut plus lancer le mode privé, rassembler les participants, utiliser le laser ni modifier le plan. Pour désigner quelqu’un : **Personnes**, son nom, **Peut animer**.
+- **Un visiteur dont le lien dit « Peut modifier » a presque les mêmes outils qu’un membre** : il modifie et supprime tout objet non verrouillé. Avant la mise à jour, retirer les liens déjà donnés qui permettent d’écrire.
+- **Le menu « Animer » est réservé au propriétaire du tableau et aux animateurs qu’il désigne** : **Personnes**, son nom, **Peut animer**.
 
-## Changements depuis f71e6d6
+## Changements depuis 21e63d8
 
-- **Écrire directement** sur un objet choisi, avec le curseur là où l’on clique.
-- **Coller du texte** en plusieurs post-it, en tableau ou en paragraphes.
-- **Étiquettes** en couleur. **Icônes** : 2 605, avec une recherche en français. **Bibliothèque** d’objets à réutiliser.
-- **Animation** : plusieurs animateurs, onze outils à masquer un par un, un son de minuteur commun.
-- **Personnes, recherche, accueil, administration** refaits. Guide de démarrage et vue d’ensemble.
-- **Export** PDF et PowerPoint de tout le tableau, même hors des zones.
+- **Visiteurs** : même écran que les membres, nom et animal au choix, travail en direct.
+- **Liens** collés transformés en cartes. **Accueil et salons** : déplacer, renommer, quitter, chercher.
+- **Zones, grilles et tableaux de cellules** : supprimer et dupliquer dans une grille, tailles à la souris, mise en forme par cellule.
+- **Déplacer** avec des repères, copier avec `Alt`. **Coller et déposer** plusieurs images, des GIF, du texte mis en forme.
+- **Partage** : accès pour les membres de l’espace, invitation par nom, demandes d’accès. Aucun courriel n’est envoyé.
+- **Exports** dans une seule fenêtre. **Versions** en chronologie, avec récupération d’objets choisis.
+- **Réseau lent** : une commande attend son tour au lieu d’être refusée.
+- **Mode privé** : le texte écrit après le lancement reste à son auteur. **À deux dans le même post-it** : les deux textes sont réunis.
 
 ## Défauts connus
 
-- **Mode privé** lancé pendant qu’une personne écrit : sa note reste commune, et tous peuvent la lire. Attendre que chacun ait fini d’écrire.
-- **Deux personnes dans le même post-it** : la dernière qui termine efface le texte de l’autre, sans message.
 - **Page rechargée pendant une saisie** : le texte en cours de frappe est perdu.
-- **Tableau de salon dupliqué, rétabli ou rouvert depuis une version** : il quitte son salon.
+- **Pages d’un PDF posées sur le tableau** : `Ctrl+Z` ne les retire pas.
 
 Le guide donne la liste entière, ce qu’on peut faire en attendant, et ce qui n’est pas encore comme Mural.
 
 ## OpenShift
 
-L’archive ZIP contient l’image Linux amd64 et les fichiers de déploiement. Depuis `f71e6d6` ou `856a63a`, aucune migration n’est demandée : conserver le volume, le nœud, l’adresse, les cookies et le SSO. **Terminer les votes et le mode privé avant la mise à jour, et avant un retour.** Aucune option désactivée n’est activée.
+L’archive ZIP contient l’image Linux amd64 et les fichiers de déploiement. Depuis `21e63d8` ou `856a63a`, aucune migration n’est demandée : conserver le volume, le nœud, l’adresse, les cookies et le SSO. **Terminer les votes et le mode privé avant la mise à jour, et avant un retour.** Au retour, couper aussi les liens visiteurs : l’ancienne version leur montre le contenu des étapes masquées. Le guide dit comment. Aucune option désactivée n’est activée.
 
 ## Vérifications
 

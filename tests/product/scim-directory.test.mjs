@@ -102,7 +102,8 @@ test('SCIM provisions a new account, scopes lookups and rejects identity adoptio
   assert.throws(() => scim.create({ ...another, id: 'collision', oidcIssuer: issuer }, account('duplicate@example.invalid', 'Subject-Case')), conflict);
   assert.equal(db.prepare('SELECT 1 FROM users WHERE email = ?').get('duplicate@example.invalid'), undefined);
 
-  assert.deepEqual(scim.list(directory, { ...take, count: 1, startIndex: 2 }), { totalResults: 2, rows: [z] });
+  assert.deepEqual(scim.list(directory, { ...take, count: 1, startIndex: 2 }),
+    { totalResults: 2, rows: [[a, z].sort((left, right) => left.id < right.id ? -1 : 1)[1]] });
   assert.deepEqual(scim.list(directory, { ...take, count: 0 }), { totalResults: 2, rows: [] });
   assert.deepEqual(scim.list(directory, { ...take, filter: { attribute: 'externalId', value: 'subject-case' } }), { totalResults: 1, rows: [a] });
   assert.deepEqual(scim.list(another, { ...take, filter: { attribute: 'userName', value: 'zeta@example.invalid' } }), { totalResults: 0, rows: [] });

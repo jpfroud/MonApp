@@ -12,7 +12,7 @@ export default function BoardAppearance({ background, canSetBackground, grid, on
   grid: GridPreferences;
   onBackground: (background: BoardBackground) => Promise<void>;
   onGrid: (grid: GridPreferences) => void;
-  canvasBounds?: { state: BoardCanvasBoundsState; editable: boolean; objects: () => readonly BoardObject[]; save: (bounds: BoardCanvasBounds | null, expectedVersion: number) => Promise<void> };
+  canvasBounds?: { state: BoardCanvasBoundsState; centers: boolean; editable: boolean; objects: () => readonly BoardObject[]; save: (bounds: BoardCanvasBounds | null, expectedVersion: number) => Promise<void> };
 }) {
   const [pending, setPending] = useState<BoardBackground | null>(null);
   const [failure, setFailure] = useState('');
@@ -46,7 +46,7 @@ export default function BoardAppearance({ background, canSetBackground, grid, on
       <label>Motif de la grille<select value={grid.style} onChange={event => onGrid({ ...grid, style: event.currentTarget.value as GridStyle })}>
         <option value="dots">Points</option><option value="lines">Lignes</option><option value="none">Aucune</option>
       </select></label>
-      <label className="checkbox-field"><input type="checkbox" checked={grid.snap && grid.style !== 'none'} disabled={grid.style === 'none'}
+      <label className="checkbox-field"><input type="checkbox" checked={grid.snap}
         onChange={event => onGrid({ ...grid, snap: event.currentTarget.checked })}/> Aligner les gestes sur la grille</label>
     </fieldset>
     <fieldset className="appearance-section"><legend>Guides d’alignement</legend>

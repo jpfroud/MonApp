@@ -62,6 +62,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
   const heldRef = useRef(held);
   const quiet = useRef({ cursor: false, view: false });
   const view = useRef<BoardView>(undefined);
+  const sendsSize = useRef(false);
   const navigatedAt = useRef(-Infinity);
   const followedView = useFollowedView(Boolean(following), showView);
   useEffect(() => { heldRef.current = held; }, [held]);
@@ -79,6 +80,7 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
     live.current?.send({ type: 'visitor-follow', id: person?.id ?? null });
   }, [settle]);
 
+  const resend = useRef<() => void>(undefined);
   const receive = useRef<(message: VisitorPresenceMessage) => void>(undefined);
   useEffect(() => {
     receive.current = message => {
@@ -124,6 +126,8 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
     const stop = observe(message => {
       if (message.type === 'visitor-self') {
         self = message.id;
+        sendsSize.current = message.viewSize === true;
+        if (sendsSize.current && view.current) resend.current?.();
         setRoom(current => ({ ...current, ownColor: message.color }));
       } else if (message.type === 'visitor-people') {
         people = message.people;
@@ -138,6 +142,8 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
     return () => {
       stop();
       live.current = undefined;
+      // Le serveur ne le redit qu’à la liaison suivante, pas après un changement de nom.
+      sendsSize.current = false;
       cursorPace.cancel();
       viewPace.cancel();
       cursors = [];
@@ -149,8 +155,12 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
 
   const shareView = useCallback((next: BoardView, immediate = false) => {
     view.current = next;
-    if (live.current && !quiet.current.view) viewPace.send(live.current, { type: 'visitor-view', ...next }, immediate);
+    const { width, height, ...place } = next;
+    if (live.current && !quiet.current.view) {
+      viewPace.send(live.current, { type: 'visitor-view', ...place, ...(sendsSize.current && width && height && { width, height }) }, immediate);
+    }
   }, [viewPace]);
+  useEffect(() => { resend.current = () => { if (view.current) shareView(view.current, true); }; }, [shareView]);
   const sharePointer = useCallback((point: Point | null) => {
     if (!live.current || point && quiet.current.cursor) return;
     cursorPace.send(live.current, point ? { type: 'visitor-cursor', x: point.x, y: point.y } : { type: 'visitor-cursor' }, !point);

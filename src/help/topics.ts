@@ -86,7 +86,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'Se déplacer', lines: [
           'Maintenez `Espace` et glissez. Le bouton droit et celui du milieu font la même chose.',
-          '« Déplacer la vue », ou `H` : chaque glisser déplace alors la vue. « Sélection », ou `V`, revient à la flèche.',
+          '« Déplacer la vue », ou `H` : chaque glisser déplace alors la vue. Un second clic, ou `V`, revient à la flèche.',
           'Sur un pavé tactile, glissez avec deux doigts. Sur un téléphone, un seul suffit.',
           'Sans rien de sélectionné, les flèches du clavier déplacent aussi la vue.',
         ] },
@@ -718,7 +718,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Le tableau', lines: [
           'Dans « Options du tableau », « Affichage » puis « Apparence du tableau » : le fond, les limites de l’espace de travail et la grille.',
           'Au même endroit, « Aligner sur les autres objets » montre des traits quand un objet s’aligne avec ses voisins.',
-          '« Afficher la grille » et « Aligner sur la grille » se trouvent aussi au clic droit dans le vide. L’alignement demande une grille affichée.',
+          '« Afficher la grille » et « Aligner sur la grille » se trouvent aussi au clic droit dans le vide. L’alignement marche même grille masquée.',
         ] },
         { title: 'La souris et le pavé tactile', lines: [
           'Dans « Options du tableau », « Navigation » choisit ce que font la molette et le glisser dans le vide.',
@@ -749,17 +749,17 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
     },
     {
       id: 'accessibilite', title: 'Au clavier et avec un lecteur d’écran', icon: 'access', also: 'accessibilité aveugle malvoyant nvda voiceover jaws annonce contraste description',
-      summary: 'Un tableau se parcourt et se modifie sans souris.',
+      summary: 'Un tableau se parcourt et se modifie sans souris. Chaque objet atteint est annoncé.',
       parts: [
         { title: 'Parcourir', lines: [
           '`Alt` + `=` ramène le clavier sur le tableau.',
-          '`Alt` + `→` ou `←` sélectionne l’objet suivant ou précédent. `Alt` + `D` dit alors lequel c’est.',
-          '`Alt` + `↓` ou `↑` va au premier objet d’un autre type : du premier post-it au premier texte, par exemple.',
+          '`Alt` + `→` ou `←` sélectionne l’objet suivant ou précédent et annonce son type, sa couleur, son texte et sa position. Pour une zone, l’annonce donne son titre et ce qu’elle contient.',
+          '`Alt` + `↓` ou `↑` choisit un type : les flèches ne s’arrêtent plus que sur lui. `Échap` revient à tous les objets.',
           '`Alt` + `H` entre dans une zone ou un groupe, `Alt` + `Maj` + `H` en sort.',
           '`Alt` + `R` change l’ordre de lecture : selon ce qui passe devant, selon la position ou selon la date de création.',
         ] },
         { title: 'Écouter', lines: [
-          '`Alt` + `I` compte les objets du tableau, type par type. `Alt` + `D` annonce le type et le début du texte de l’objet sélectionné, `Alt` + `C` le texte entier.',
+          '`Alt` + `I` résume le tableau. `Alt` + `D` décrit l’objet sélectionné, `Alt` + `C` lit son texte en entier.',
         ] },
         { title: 'Agir', lines: [
           '`Mod` + `Entrée` ouvre le menu de l’objet, `Entrée` écrit dedans, les flèches le déplacent.',
@@ -778,12 +778,16 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Les gestes', lines: [
           'Glissez avec un doigt pour vous déplacer, pincez avec deux pour zoomer.',
           'Touchez un objet pour le sélectionner, touchez-le deux fois pour écrire dedans.',
-          'Le bouton …, au bout de la barre de l’objet, remplace le clic droit.',
+          'Un appui long ouvre le menu de l’objet, ou celui du tableau : il remplace le clic droit. Le bouton …, au bout de la barre de l’objet, ouvre le même menu.',
+          '« Choisir plusieurs », dans ce menu : touchez chaque objet, puis « Terminé ».',
+          'Un appui long sur un endroit libre propose aussi « Coller ici » et « Rétablir ».',
+          'Pendant un vote, l’appui long retire un vote.',
         ] },
         { title: 'Les commandes', lines: [
           'En bas : « Post-it », « Dessiner », « Photo », « Texte » et « Commentaire ». « Plus d’outils » contient le reste.',
           '« Post-it » en pose un, prêt à écrire. Un appui long sur ce bouton propose les couleurs et les formats.',
-          '« Photo » prend une photo ou en choisit une, et la pose sur le tableau.',
+          '« Photo » prend une photo ou en choisit plusieurs, et les pose sur le tableau.',
+          'Quand vous dessinez au stylet, un doigt déplace la vue.',
           '« Plus de commandes », en haut à droite, réunit la présentation, les commentaires, les personnes et l’aide, avec l’animation si vous animez.',
         ] },
         { title: 'Sur une grande tablette', lines: [
