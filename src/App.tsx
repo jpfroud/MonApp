@@ -17791,8 +17791,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (started) setToolPanel(null);
         return started;
       } }, position, commit);
-    if (kind === 'dynamic') return canvasPlacement.current?.place({ ...dynamicTableSize, refusal: 'Déposez le tableau à l’intérieur du canevas.',
-      create: origin => createFromPanel({ ...canvasModule.createPanelObject('table', origin), ...dynamicTableSize, ...newDynamicTable() }) }, position, commit);
+    // Sur téléphone, un tableau neuf tient dans l’écran.
+    const dynamicSize = fitToView(dynamicTableSize, phoneView());
+    if (kind === 'dynamic') return canvasPlacement.current?.place({ ...dynamicSize, refusal: 'Déposez le tableau à l’intérieur du canevas.',
+      create: origin => createFromPanel({ ...canvasModule.createPanelObject('table', origin), ...dynamicSize, ...newDynamicTable() }) }, position, commit);
     const size = kind === 'grid' ? canvasModule.panelObjectSize('grid') : fitToView(canvasModule.panelObjectSize(kind === 'table' ? 'table' : 'frame'), phoneView(),
       kind === 'table' ? undefined : navigationFrame ?? declaredCanvasBounds);
     if (kind === 'table') return canvasPlacement.current?.place({ ...size,
