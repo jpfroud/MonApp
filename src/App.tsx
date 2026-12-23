@@ -291,7 +291,9 @@ import { orderGridCutObjects } from '../server/board-grid-cut-order.mjs';
 import { clearLaserTrails, updateLaserTrails, type LaserOverlay } from './laser-trail';
 import { connectedShapeBatchType, connectedShapePair, isConnectedShapeSource, isConnectorDropSource,
   type ConnectedShapeDirection, type ConnectedShapeGuard, type ConnectorDrop } from '../server/connected-shape.mjs';
-import { createMindMapBranch, createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
+import { createMindMapRoot, isMindMapNode, mindMapAncestors, mindMapDescendantCount, mindMapNodeSize, projectMindMapView, type MindMapNode, type MindMapRelation } from './mind-map';
+import { arrangeMindMap, mindMapBranchIds, mindMapDirection, placeMindMapBranch, resizeMindMapNode, type MindMapDirection, type MindMapMoves, type MindMapSide } from './mind-map-tools/branch-layout';
+import { readFoldedBranches, rememberFoldedBranches } from './mind-map-tools/folded-branches';
 import { orderedPresentationFrames, projectPresentationFrames, type PresentationSequence } from './presentation-sequence';
 import PresentationOutline, { type PresentationOutlineState } from './PresentationOutline';
 import ActivityLog from './activity-log/ActivityLog';
@@ -3776,6 +3778,8 @@ function remainingDeletions(bodies: readonly OperationBody[], state: SyncState) 
 }
 
 /** Ce changement peut modifier le nombre de lignes d’un texte sans avoir fixé sa hauteur. */
+const lockedMindMapBranchNotice = 'Déverrouillez les nœuds de la branche avant de la supprimer.';
+
 function reflowsText(operation: BoardOperation) {
   if (operation.kind === 'create') return operation.object.type === 'text' && Boolean(operation.object.text);
   if (operation.kind !== 'update' || operation.patch.h !== undefined) return false;
@@ -3875,7 +3879,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const richTextView = useRef<{ scope?: string; epoch: number }>({ epoch: 0 });
   const richCellHistoryRetry = useRef<{ entry: HistoryEntry; direction: 'undo' | 'redo'; id: string }>(null);
   const { objects } = scene;
-  const [collapsedMindMapBranches, setCollapsedMindMapBranches] = useState<ReadonlySet<string>>(() => new Set());
+  const [collapsedMindMapBranches, setCollapsedMindMapBranches] = useState<ReadonlySet<string>>(() => readFoldedBranches(user.id, board.id));
+  const foldsCleared = useRef(false);
   const unfoldedView = useMemo(() => projectMindMapView(objects, collapsedMindMapBranches), [objects, collapsedMindMapBranches]);
   const [outlineCovers, setOutlineCovers] = useState<OutlineCover[] | undefined>(initialSnapshot.outlineCovers);
   const [pendingCount, setPendingCount] = useState(0);
@@ -7211,7 +7216,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const recreateOutsideArea = useRef<(operation: Extract<BoardOperation, { kind: 'create' }>) => boolean>(() => false);
   /** Un bloc de texte montre toujours tout son contenu : sa hauteur est recalculée après chaque changement confirmé. */
   const keepTextFitted = useCallback((id: string) => {
-    if (textFits.current.has(id) || getProjectedObject(sync, id)?.type !== 'text') return;
+    const object = getProjectedObject(sync, id);
+    if (textFits.current.has(id) || object?.type !== 'text' && !isMindMapNode(object)) return;
     textFits.current.add(id);
     void Promise.resolve().then(() => objectSettled(sync, id)).then(ready => {
       textFits.current.delete(id);
@@ -7273,7 +7279,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Objets qu’une commande de sélection peut toucher, groupes et contenus compris. */
   const wholeObjects = (ids: readonly string[]) => {
     const objects = projectObjects(sync);
-    return frameContentSelection(objects, selectionWithGroups(objects, [...ids]).map(({ id }) => id));
+    return frameContentSelection(objects, selectionWithGroups(objects, [...mindMapBranchIds(objects, ids)]).map(({ id }) => id));
   };
   /** Une création en route va changer la sélection. */
   const selectionSettling = () => requestInFlight()
@@ -7710,7 +7716,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } else dispatchPending();
     refresh();
     if (kind !== 'create' || operations.length === 1) {
-      for (const operation of operations) if (selectionRichFont || reflowsText(operation)) keepTextFitted(operationObjectId(operation));
+      for (const operation of operations) {
+        const id = operationObjectId(operation);
+        // Un nœud suit son texte, pas un changement de style : une mise en forme commune garde les tailles qu’elle a lues.
+        if (isMindMapNode(getProjectedObject(sync, id)) ? operation.kind === 'update' && operation.patch.text !== undefined : selectionRichFont || reflowsText(operation)) keepTextFitted(id);
+      }
     }
     if (covering) setNotice(sentUnderCoverNotice);
     return true;
@@ -7734,8 +7744,23 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     completion?.reject?.();
     return false;
   };
+  /** Taille que chaque nœud tient de son texte ; une autre a été choisie à la main, et le nœud ne rétrécit pas en dessous. */
+  const mindMapFits = useRef(new Map<string, { w: number; h: number }>());
+  const mindMapNodeFixed = useCallback((node: MindMapNode) => Boolean(node.locked || node.groupId || linkedCopyIds.has(node.id) || awaitsBatch(sync, node.id)), [linkedCopyIds, sync]);
+  const moveMindMapNodes = (moves: MindMapMoves) => [...moves].map(([objectId, { x, y }]) => newOperation({ kind: 'update', objectId, patch: { x, y } }));
+  const fitMindMapNode = useCallback((id: string) => {
+    const node = getProjectedObject(sync, id);
+    if (!isMindMapNode(node) || node.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive || awaitsBatch(sync, id)) return;
+    const fitted = mindMapFits.current.get(id) ?? mindMapNodeSize;
+    const size = canvasModule.fittedMindMapNode(node, sync.richTextFormats.get(id),
+      node.w === fitted.w && node.h === fitted.h ? mindMapNodeSize : node);
+    if (Math.abs(size.w - node.w) <= 1 && Math.abs(size.h - node.h) <= 1) return;
+    const next = resizeMindMapNode(projectObjects(sync), id, size, mindMapNodeFixed);
+    if (next && enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: next.box }), ...moveMindMapNodes(next.moves)], false)) mindMapFits.current.set(id, size);
+  }, [canEdit, canvasModule, enqueueOperations, linkedCopyIds, mindMapNodeFixed, privateRoundActive, sync]);
   fitTextBox.current = id => {
     const object = sync.objects.get(id);
+    if (isMindMapNode(object)) { fitMindMapNode(id); return; }
     if (object?.type !== 'text' || !object.text || object.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive) return;
     const height = canvasModule.fittedTextHeight(object, sync.richTextFormats.get(id));
     // Un agrandissement par un coin laisse moins d’une unité d’écart.
@@ -7885,32 +7910,42 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     });
   }, [sync]);
 
-  const addMindMapNode = useCallback((node: MindMapNode) => {
-    if (!enqueue(newOperation({ kind: 'create', object: node }))) return false;
+  const addMindMapNode = useCallback((node: MindMapNode, moves: MindMapMoves = new Map()) => {
+    const [object] = placeInAreas([node]);
+    if (!enqueueOperations([newOperation({ kind: 'create', object }), ...moveMindMapNodes(moves)])) return false;
     revealMindMapObject(node);
     onSelection([node.id]);
     setTool('select');
     publishScene();
     setNodeToEdit(node.id);
     return true;
-  }, [enqueue, onSelection, publishScene, revealMindMapObject]);
+  }, [enqueueOperations, onSelection, placeInAreas, publishScene, revealMindMapObject]);
 
-  const addMindMapBranch = useCallback((nodeId: string, relation: MindMapRelation) => {
+  const addMindMapBranch = useCallback((nodeId: string, relation: MindMapRelation, side?: MindMapSide) => {
     const selected = getProjectedObject(sync, nodeId);
     if (!canEdit || !isMindMapNode(selected) || selected.locked) return false;
-    const node = createMindMapBranch(crypto.randomUUID(), projectObjects(sync), nodeId, relation);
-    if (node) return addMindMapNode(node);
+    // Le texte qui vient d’être écrit donne d’abord sa taille au nœud : la place du suivant en dépend.
+    fitMindMapNode(nodeId);
+    const placed = placeMindMapBranch(crypto.randomUUID(), projectObjects(sync), nodeId, relation, { side, fixed: mindMapNodeFixed });
+    if (placed) return addMindMapNode(placed.node, placed.moves);
     setNotice('Ce nœud ne peut pas être ajouté à cet emplacement.');
     return false;
-  }, [addMindMapNode, canEdit, sync]);
+  }, [addMindMapNode, canEdit, fitMindMapNode, mindMapNodeFixed, sync]);
 
   useEffect(() => {
     if (accessLost || loggingOut || renewingSession) {
+      foldsCleared.current = true;
       setCollapsedMindMapBranches(current => current.size ? new Set() : current);
+    } else if (!contentReady) {
+      // Avant l’arrivée du contenu, aucune branche n’existe encore : le repli gardé attend.
+      return;
+    } else if (foldsCleared.current) {
+      foldsCleared.current = false;
+      setCollapsedMindMapBranches(readFoldedBranches(user.id, board.id));
     } else if (mindMapView.collapsed !== collapsedMindMapBranches) {
       setCollapsedMindMapBranches(current => current === collapsedMindMapBranches ? mindMapView.collapsed : current);
-    }
-  }, [accessLost, collapsedMindMapBranches, loggingOut, mindMapView.collapsed, renewingSession]);
+    } else rememberFoldedBranches(user.id, board.id, collapsedMindMapBranches);
+  }, [accessLost, board.id, collapsedMindMapBranches, contentReady, loggingOut, mindMapView.collapsed, renewingSession, user.id]);
 
   useEffect(() => {
     if (!selectedIds.length) return;
@@ -12326,10 +12361,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return send(1);
   }, [commands, enqueueOperations, sync]);
 
+  /** Un nœud de carte mentale part avec tous ses descendants, repliés compris ; chaque parent vient avant ses enfants. */
+  const withMindMapBranches = useCallback((selection: BoardObject[]) => {
+    if (!selection.some(isMindMapNode)) return selection;
+    const whole = new Map(projectObjects(sync).map(object => [object.id, object]));
+    return [...mindMapBranchIds([...whole.values()], selection.map(({ id }) => id))].flatMap(id => whole.get(id) ?? []);
+  }, [sync]);
+
   const removeNow = useCallback((content?: 'keep' | 'remove') => {
     if (!canEdit) return;
     const { origin } = commands;
-    let removed = getSelection().filter(object => !object.locked);
+    let removed = withMindMapBranches(getSelection().filter(object => !object.locked));
+    if (removed.some(object => object.locked)) {
+      setNotice(lockedMindMapBranchNotice);
+      return;
+    }
     let withContent = false;
     // Un serveur plus ancien ne retire une grille que seule, en gardant ses post-it.
     if (!sync.gridAreaRemovals && removed.length === 1 && isGridArea(removed[0])) {
@@ -12418,6 +12464,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (withContent) removed = orderGridCutObjects(removed, { allowExternalFrames: true }).reverse();
+    // L’annulation remet les objets dans l’ordre inverse : le parent d’un nœud doit revenir avant lui.
+    else if (removed.some(isMindMapNode)) removed = [...removed].reverse();
     // Les lignes partent d’abord : le commentaire de l’une d’elles reste au milieu des objets qu’elle reliait.
     const rank = (object: BoardObject) => isConnectionLine(object) ? 0 : isCardMirror(object) ? 1 : 2;
     removed.sort((left, right) => rank(left) - rank(right));
@@ -12432,7 +12480,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       removed.sort((left, right) => rank(left) - rank(right) || (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
     }
     if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) replaceSelection([]);
-  }, [canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, sync]);
+  }, [canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, sync, withMindMapBranches]);
   const removeSelected = useQueued(commands, removeNow, (content?: 'keep' | 'remove') => {
     // Supprimer une zone peut ouvrir une fenêtre : elle ne remplace pas celle que la personne a ouverte entre-temps.
     const opened = shownDialog.current;
@@ -12625,11 +12673,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   /** Une zone en grille, un croquis ou un texte mis en forme se coupe d’après l’état confirmé. */
   const cutConfirmed = useQueued(commands, useCallback(() => {
-    const selection = getSelection();
+    const selection = withMindMapBranches(getSelection());
     if (selection.some(isGridArea)) void cutGridSelection(selection);
     else void cutRichSelection(hasSelectedFrameContents(selection, sync) && areaGestures.current
       ? frameContentSelection(projectObjects(sync), selection.map(object => object.id)) : selection);
-  }, [cutGridSelection, cutRichSelection, getSelection, sync]), () => selectionRule(true, 'couper'));
+  }, [cutGridSelection, cutRichSelection, getSelection, sync, withMindMapBranches]), () => selectionRule(true, 'couper'));
 
   const pasteWorkshopSelection = useMemo(() => commands.track(async (action, data: DataTransfer, point: Point) => {
     if (!sync.workshopShapePaste) {
@@ -12873,13 +12921,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (outsideClipboardContext(event)) return;
       workshopClipboard.current = undefined;
       if (editingField(event) || !event.clipboardData || event.isTrusted && document.getSelection()?.isCollapsed === false) return;
-      const selection = getSelection();
+      const cut = event.type === 'cut';
+      const selection = cut ? withMindMapBranches(getSelection()) : getSelection();
       if (!selection.length) return;
       if (!authorizeTextClipboardCopy()) {
         event.preventDefault();
         return;
       }
-      const cut = event.type === 'cut';
       if (cut && (!canEdit || selection.some(object => object.locked))) {
         if (canEdit) setNotice('Déverrouillez les objets pour couper la sélection.');
         return;
@@ -12944,7 +12992,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       window.removeEventListener('auxclick', keepSelectedText, true);
     };
   }, [authorizeTextClipboardCopy, canEdit, copiedContent, coverPicking, cutConfirmed, desktopOutlineOpen, dialog, getSelection, nextPastePoint, pasteBoardContent,
-    presenting, removeSelected, sync, workshopToolAllowed, writeBoardSelection]);
+    presenting, removeSelected, sync, withMindMapBranches, workshopToolAllowed, writeBoardSelection]);
 
   const insertCanvasObject = useCallback((point: Point, variant: CanvasPlacementKind, centered = false) => {
     if (!canEdit || sharedCanvas || prototypeLink || accessLost || loggingOut) return;
@@ -14087,6 +14135,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return next;
     });
   }
+  function arrangeMindMapFrom(rootId: string, direction: MindMapDirection) {
+    const moves = arrangeMindMap(projectObjects(sync), rootId, direction);
+    if (!canEdit || !moves.size) return;
+    if ([...moves.keys()].some(id => getProjectedObject(sync, id)?.locked)) {
+      setNotice('Déverrouillez les nœuds de la carte avant de changer sa disposition.');
+      return;
+    }
+    enqueueSeparately(moveMindMapNodes(moves));
+  }
+  const mindMapWritable = canEdit && offered('mindMaps') && !presentationOffer;
+  const mindMapTools = useMemo(() => ({ collapsed: collapsedMindMapBranches, objects, toggle: toggleMindMapBranch,
+    ...(mindMapWritable && { writable: (node: MindMapNode) => !node.locked && !linkedCopyIds.has(node.id) }) }), [collapsedMindMapBranches, linkedCopyIds, mindMapWritable, objects]);
   const mindMapFold = mindMapBranchId && mindMapBranchSize > 0 && !presenting && contentReady
     && !accessLost && !loggingOut && !renewingSession
     ? <button type="button" className="button button-secondary" aria-expanded={!mindMapBranchCollapsed}
@@ -16269,7 +16329,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   async function copyBoardContext(cut?: OpenAction) {
     const { origin } = commands;
     workshopClipboard.current = undefined;
-    const selection = getSelection();
+    const selection = cut ? withMindMapBranches(getSelection()) : getSelection();
     if (!selection.length || !replication.current.allowed) return;
     if (cut && selection.some(isGridArea)) { cutConfirmed(); return; }
     const activeSession = contextWriteSession.current;
@@ -17517,6 +17577,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   function branchControls(node: MindMapNode) {
     const busy = sync.pendingByObject.has(node.id);
+    const direction = node.mindMapParentId === null && mindMapBranchSize > 0 ? mindMapDirection(objects, node.id) : undefined;
     return <BarGroup>
       {offered('mindMaps') && <BarAction label="Ajouter un nœud enfant" icon={<GitBranchPlus size={17} aria-hidden="true"/>} endsText busy={busy}
         run={() => { addMindMapBranch(node.id, 'child'); }}/>}
@@ -17525,6 +17586,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       {mindMapBranchSize > 0 && <BarAction label={mindMapBranchCollapsed ? `Afficher les nœuds enfants (${mindMapBranchSize})` : 'Masquer les nœuds enfants'}
         icon={mindMapBranchCollapsed ? <ListTree size={17} aria-hidden="true"/> : <ListCollapse size={17} aria-hidden="true"/>} endsText aside
         run={() => toggleMindMapBranch(node.id)}/>}
+      {offered('mindMaps') && node.mindMapParentId === null && mindMapBranchSize > 0 && <>
+        <BarAction label="Disposition horizontale" icon={<Network size={17} className="mind-map-horizontal" aria-hidden="true"/>} pressed={direction === 'horizontal'}
+          endsText busy={busy} run={() => arrangeMindMapFrom(node.id, 'horizontal')}/>
+        <BarAction label="Disposition verticale" icon={<Network size={17} aria-hidden="true"/>} pressed={direction === 'vertical'}
+          endsText busy={busy} run={() => arrangeMindMapFrom(node.id, 'vertical')}/>
+      </>}
     </BarGroup>;
   }
 
@@ -18573,7 +18640,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           richTextEditRequest={richTextScope ? richTextEditRequest : undefined}
           connectionLabelEditRequest={toolbarConnection && connectionLabelEditRequest?.epoch === connectionEpoch ? connectionLabelEditRequest : undefined}
           onRichTextDraftChange={onRichTextDraftChange}
-          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onSelection={onSelection}
+          positionChanges={canvasObjects === objects ? scene.positionChanges : undefined} syncedCopies={drawnCopies} linkedCopyIds={linkedCopyIds} awaitsRemoval={id => awaitsRemoval(sync, id) || withdrawsScene(id)} selectedIds={presenting || voting.joined || activeImageCrop ? [] : selectedIds} tool={presenting && tool !== 'laser' ? 'hand' : tool} cursorOverlay={cursorOverlay.current} canEdit={canEdit && !presenting} canLaser={canLaser} laserOverlay={laserOverlay.current} onLaser={shareLaser} brushPresets={brushPresets} assistedDrawing={assistedDrawing && workshopShapesAllowed} shape={shape} nodeToEdit={nodeToEdit} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} mindMapTools={presenting || !contentReady ? undefined : mindMapTools} onSelection={onSelection}
           onMindMapBranchSelection={sync.mindMapBranchStyles && canPlaceNote && status === 'live' && !breakoutSession && !presentationOpen && !sharedPresentation && !presentationOffer ? selectMindMapBranch : undefined}
           selectedMindMapBranchId={mindMapBranchFormatting?.request !== undefined ? branchNode?.id : undefined}
           onToolChange={setTool} onOperation={enqueueCanvasOperation} onOperations={enqueueAtomic} onSeparateOperations={enqueueSeparately} ownWrites={ownWrites} onEraseStrokes={eraseStrokes} onDeleteSelection={() => removeSelected()} onImageRequest={workshopImagesAllowed ? chooseLocalImage : undefined} onOpenImage={openImage} onEditCaption={contextMenuEnabled ? editImageCaption : undefined}

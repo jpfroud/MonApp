@@ -2,7 +2,7 @@ import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardObject } from './model';
 import { textStyle } from './canvas-object-style.ts';
 import { isBpmnShape } from './bpmn-shape.ts';
-import { centersShapeLabel } from './shape-geometry.ts';
+import { centersShapeLabel, shapeLabelArea, shapeLabelInset } from './shape-geometry.ts';
 import { boardRichTextFontFamily, loadBoardRichTextFont, type BoardRichTextFontFamily } from './board-rich-text-fonts.ts';
 import { boardRichTextLinks } from './board-rich-text-links.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList,
@@ -452,4 +452,32 @@ export function drawRichCanvasText(context: CanvasRenderingContext2D, object: Bo
   });
   context.restore();
   return true;
+}
+
+/** Au-delà de cette largeur, un nœud de carte mentale grandit en hauteur. */
+const mindMapTextWidth = 320;
+
+/** Taille qui montre tout le texte d’un nœud, jamais sous `least` : il s’élargit d’abord, puis passe à la ligne. */
+export function fittedMindMapNode(object: BoardObject, format: BoardLabelTextFormat | null | undefined, least: Pick<BoardObject, 'w' | 'h'>) {
+  const source = normalizeBoardRichTextLines(object.text ?? '');
+  const label = format?.label.basis === source ? format : plainLabelFormat(source);
+  const widest = Math.max(least.w, mindMapTextWidth);
+  let { w, h } = least;
+  if (!source.trim()) return { w, h };
+  // La marge d’une forme dépend de sa taille : deux ou trois passages suffisent à la fixer.
+  for (let pass = 0; pass < 4; pass++) {
+    const measured = { ...object, id: `${object.id}:taille`, x: 0, y: 0, w, h };
+    const area = shapeLabelArea(measured);
+    const inset = shapeLabelInset(area, textStyle(measured).padding) * 2;
+    const [across, down] = [area.box.w / w, area.box.h / h];
+    const layout = (width: number) => richCanvasLayout(measured, source, label, { x: 0, y: 0, width: width * across - inset, height: Infinity }, '#000000');
+    const longest = Math.max(...layout(widest).lines.map(line => line.width));
+    const width = Math.min(widest, Math.max(w, Math.ceil((longest + inset) / across) + 1));
+    const { lines, leading } = layout(width);
+    const height = Math.max(h, Math.ceil((lines.length * leading + inset) / down));
+    if (width === w && height === h) break;
+    w = width;
+    h = height;
+  }
+  return { w, h };
 }

@@ -286,12 +286,15 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'La faire pousser', lines: [
           'Cliquez « Carte mentale » et écrivez l’idée centrale.',
-          'Pendant que vous écrivez, `Tab` ajoute une sous-idée et `Entrée` une idée au même niveau. Sur l’idée centrale, `Entrée` termine.',
-          'À la souris, la barre de l’idée a « Ajouter un nœud enfant », pour une sous-idée, et « Ajouter un nœud voisin », pour une idée au même niveau.',
+          '`Tab` ajoute une sous-idée et `Entrée` une idée au même niveau, pendant que vous écrivez ou sur l’idée choisie. Sur l’idée centrale, `Entrée` ajoute une sous-idée. `Maj` + `Entrée` va à la ligne.',
+          'À la souris, survolez une idée : un « + » de chaque côté ajoute une sous-idée, et le petit « + » dessous une idée au même niveau.',
+          'Sur une idée choisie, les flèches mènent à l’idée voisine.',
         ] },
         { title: 'La réorganiser', lines: [
-          'Déplacez une idée où vous voulez : ses liens la suivent.',
-          '« Masquer les nœuds enfants » replie une branche, pour vous seul.',
+          'Déplacez une idée où vous voulez : ses sous-idées la suivent. `Maj` + une flèche la déplace au clavier.',
+          'Sur l’idée centrale, « Disposition horizontale » et « Disposition verticale » rangent toute la carte.',
+          'Le « − » sous une idée replie sa branche, pour vous seul et jusqu’à votre prochaine visite. Cliquez le nombre pour la rouvrir.',
+          'Supprimer une idée supprime aussi ses sous-idées. Une seule annulation les rend.',
         ] },
       ],
       see: ['formes', 'fleches'],

@@ -7,7 +7,8 @@ import { acceptsLocalImages, imageFromFile, isStilledGif, localImageBatchNotice,
 import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
 import { creationAllowed, offeredPaste, workshopToolUnavailable } from '../facilitation/participant-limits';
 import { maskedInvitationNotice, withoutSecretLinks } from '../links/link-card';
-import { createMindMapBranch, type MindMapRelation } from '../mind-map';
+import type { MindMapRelation } from '../mind-map';
+import { createMindMapBranch } from '../mind-map-tools/branch-layout';
 import type { BoardObject, BoardOperation, CanvasProps, Point } from '../model';
 import { htmlHoldsText, readStyledPaste, styledHtmlLimit, styledParagraph } from '../styled-paste';
 import { slipsUnderCover, underCover, underCoverNotice, withoutCovered, type CoveredView } from '../outline/covers';

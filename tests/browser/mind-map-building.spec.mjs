@@ -1,0 +1,341 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { grantByApi, registerByApi, withoutGuides } from './support.mjs';
+
+test.beforeEach(({ page }) => withoutGuides(page));
+
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+const field = page => page.getByTestId('canvas-text-editor');
+const canvasOf = page => page.getByTestId('board-canvas');
+const node = (text, x, y, parent = null, more = {}) => ({ id: randomUUID(), type: 'rect', shape: 'rounded-rectangle', x, y, w: 176, h: 56, text,
+  mindMapParentId: parent?.id ?? null, ...more });
+
+/** Un tableau importé, vu à 100 % autour de l’origine. */
+async function openBoard(page, objects, { zoom = 1, x = 0, y = 0 } = {}) {
+  await registerByApi(page, 'Camille Racine');
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Carte mentale', objects } });
+  expect(imported.status()).toBe(201);
+  const { board: { id } } = await imported.json();
+  await page.request.put(`/api/boards/${id}/start-view`, { data: { x, y, zoom } });
+  return { id, ...await openView(page, id, { zoom, x, y }) };
+}
+
+async function openView(page, id, { zoom, x, y }) {
+  const views = [];
+  page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+    const frame = String(payload).startsWith('{') ? JSON.parse(String(payload)) : {};
+    if (frame.type === 'view') views.push(frame.view);
+  }));
+  await page.goto(`/?board=${id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await expect.poll(() => views.at(-1)).toMatchObject({ x, y, zoom });
+  const read = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects;
+  /** Point du tableau à l’écran, d’après la vue du moment. */
+  const at = async (left, top) => {
+    const box = await canvasOf(page).boundingBox();
+    const view = views.at(-1);
+    return [box.x + box.width / 2 + (left - view.x) * view.zoom, box.y + box.height / 2 + (top - view.y) * view.zoom];
+  };
+  const named = async text => (await read()).find(object => object.text === text);
+  return {
+    read, at, named,
+    /** Un coin du nœud, à l’écart de son texte. */
+    spot: async text => { const { x, y } = await named(text); return at(x + 12, y + 12); },
+  };
+}
+
+const overlapping = objects => objects.flatMap((a, index) => objects.slice(index + 1)
+  .filter(b => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).map(b => `${a.text} × ${b.text}`));
+const places = objects => Object.fromEntries(objects.map(({ text, x, y }) => [text, [Math.round(x), Math.round(y)]]).sort());
+
+/** La saisie en cours est entièrement visible, sous les barres de l’écran. */
+async function expectFieldInView(page) {
+  await expect.poll(async () => {
+    const [box, surface] = [await field(page).boundingBox(), await canvasOf(page).boundingBox()];
+    return Boolean(box && box.x >= surface.x && box.y >= surface.y && box.x + box.width <= surface.x + surface.width && box.y + box.height <= surface.y + surface.height);
+  }).toBe(true);
+}
+
+test('forty nodes grow from the keyboard without ever overlapping or leaving the view', async ({ page }) => {
+  test.slow();
+  const { read, spot } = await openBoard(page, [node('Centre', -88, -28)]);
+  await page.mouse.click(...await spot('Centre'));
+  // Neuf branches de trois idées, plus la dernière : Tab descend, Entrée ajoute à côté, les flèches remontent.
+  const add = async (key, text) => {
+    await page.keyboard.press(key);
+    await expect(field(page)).toHaveValue('');
+    await expectFieldInView(page);
+    await page.keyboard.insertText(text);
+  };
+  await add('Tab', 'B1');
+  for (let branch = 1; branch <= 10; branch++) {
+    await add('Tab', `B${branch}.1`);
+    await add('Enter', `B${branch}.2 avec un texte assez long pour passer à la ligne plusieurs fois dans le nœud`);
+    await add('Enter', `B${branch}.3`);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ArrowLeft');
+    if (branch < 10) await add('Enter', `B${branch + 1}`);
+  }
+  await expect.poll(async () => (await read()).filter(object => object.text).length, { timeout: 15_000 }).toBe(41);
+  // Le dernier texte donne sa taille au nœud juste après son enregistrement.
+  await expect.poll(async () => (await read()).filter(object => object.w === 320 && object.h > 56).length).toBe(10);
+  const objects = await read();
+  expect(overlapping(objects)).toEqual([]);
+  const root = objects.find(object => object.text === 'Centre');
+  expect(objects.filter(object => object.mindMapParentId === root.id)).toHaveLength(10);
+  expect(objects.every(object => object.id === root.id || object.x > root.x + root.w)).toBe(true);
+});
+
+const sides = { top: 'Ajouter un nœud enfant au-dessus', right: 'Ajouter un nœud enfant à droite', bottom: 'Ajouter un nœud enfant en dessous', left: 'Ajouter un nœud enfant à gauche' };
+
+/** Flèche qui ramène au parent. */
+const back = { top: 'ArrowDown', bottom: 'ArrowUp', left: 'ArrowRight', right: 'ArrowLeft' };
+
+test('forty nodes grow from the buttons of the four sides, and the small one adds a neighbour', async ({ page }) => {
+  test.slow();
+  const { read, spot, named } = await openBoard(page, [node('Centre', -88, -28)]);
+  const write = async text => {
+    await expect(field(page)).toHaveValue('');
+    await expectFieldInView(page);
+    await page.keyboard.insertText(text);
+    await page.keyboard.press('Escape');
+    await expect(field(page)).toHaveCount(0);
+    await expect.poll(async () => Boolean(await named(text))).toBe(true);
+  };
+  await page.mouse.click(...await spot('Centre'));
+  for (const [side, label] of Object.entries(sides)) {
+    await expect(button(page, 'Ajouter un nœud au même niveau')).toHaveCount(0);
+    await button(page, label).click();
+    await write(`${side} 1`);
+    for (const branch of [1, 2, 3]) {
+      if (branch > 1) { await button(page, 'Ajouter un nœud au même niveau').click(); await write(`${side} ${branch}`); }
+      await button(page, label).click();
+      await write(`${side} ${branch}.1`);
+      await button(page, 'Ajouter un nœud au même niveau').click();
+      await write(`${side} ${branch}.2`);
+      await page.keyboard.press(back[side]);
+    }
+    await page.keyboard.press(back[side]);
+  }
+  const objects = await read();
+  expect(objects).toHaveLength(37);
+  expect(overlapping(objects)).toEqual([]);
+  const by = text => objects.find(object => object.text === text);
+  const centre = by('Centre');
+  for (const rank of [1, 2, 3]) {
+    expect(by(`top ${rank}`).y + by(`top ${rank}`).h).toBeLessThan(centre.y);
+    expect(by(`bottom ${rank}`).y).toBeGreaterThan(centre.y + centre.h);
+    expect(by(`left ${rank}`).x + by(`left ${rank}`).w).toBeLessThan(centre.x);
+    expect(by(`right ${rank}`).x).toBeGreaterThan(centre.x + centre.w);
+  }
+});
+
+const family = () => {
+  const root = node('Centre', -300, -28);
+  const middle = node('Milieu', -56, -68, root);
+  const other = node('Autre', -56, 12, root);
+  const leaf = node('Feuille', 188, -108, middle);
+  const second = node('Seconde', 188, -28, middle);
+  return { root, middle, other, leaf, second, all: [root, middle, other, leaf, second] };
+};
+const moved = (before, names, dx, dy) => Object.fromEntries(Object.entries(before).map(([text, [x, y]]) => [text, names.includes(text) ? [x + dx, y + dy] : [x, y]]));
+
+test('a node takes its descendants when it moves or goes, in one undo', async ({ page }) => {
+  const { read, spot } = await openBoard(page, family().all);
+  const now = async () => places(await read());
+  const before = await now();
+  const drag = async (text, dx, dy) => {
+    const [x, y] = await spot(text);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.keyboard.down('Alt');
+    await page.mouse.move(x + dx, y + dy, { steps: 6 });
+    await page.mouse.up();
+    await page.keyboard.up('Alt');
+  };
+  const everyone = Object.keys(before);
+  const branch = ['Milieu', 'Feuille', 'Seconde'];
+  await drag('Milieu', 40, -90);
+  await expect.poll(now).toEqual(moved(before, branch, 40, -90));
+  await page.keyboard.press('Control+z');
+  await expect.poll(now).toEqual(before);
+  await drag('Centre', 30, 60);
+  await expect.poll(now).toEqual(moved(before, everyone, 30, 60));
+  await page.keyboard.press('Control+z');
+  await expect.poll(now).toEqual(before);
+
+  // Repliée, la branche suit de la même façon.
+  await page.mouse.click(...await spot('Milieu'));
+  await button(page, 'Replier cette branche').click();
+  await expect(button(page, 'Afficher 2 nœuds cachés')).toBeVisible();
+  await drag('Milieu', 20, 30);
+  await expect.poll(now).toEqual(moved(before, branch, 20, 30));
+  await page.keyboard.press('Control+z');
+  await expect.poll(now).toEqual(before);
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect.poll(now).toEqual(moved(before, branch, 0, -10));
+  await page.keyboard.press('Control+z');
+  await expect.poll(now).toEqual(before);
+
+  await page.keyboard.press('Delete');
+  await expect.poll(now).toEqual({ Autre: before.Autre, Centre: before.Centre });
+  await page.keyboard.press('Control+z');
+  await expect.poll(now).toEqual(before);
+  const parents = Object.fromEntries((await read()).map(({ id, text }) => [id, text]));
+  expect((await read()).filter(({ mindMapParentId }) => parents[mindMapParentId] === 'Milieu').map(({ text }) => text).sort()).toEqual(['Feuille', 'Seconde']);
+
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...await spot('Centre'));
+  await page.keyboard.press('Delete');
+  await expect.poll(now).toEqual({});
+  await page.keyboard.press('Control+z');
+  await expect.poll(now).toEqual(before);
+});
+
+test('cutting a formatted branch takes it whole, and one undo brings it back', async ({ page }) => {
+  const { read, spot } = await openBoard(page, family().all);
+  const now = async () => places(await read());
+  const before = await now();
+  await page.mouse.dblclick(...await spot('Feuille'));
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+b');
+  await page.keyboard.press('Control+Enter');
+  await expect(field(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...await spot('Milieu'));
+  await page.keyboard.press('Delete');
+  await expect.poll(async () => Object.keys(await now())).toEqual(['Autre', 'Centre']);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => Object.keys(await now())).toEqual(Object.keys(before));
+});
+
+test('a locked descendant stays where it is and keeps its branch from being deleted', async ({ page }) => {
+  const { root, middle, other, leaf, second } = family();
+  const { read, spot } = await openBoard(page, [root, middle, other, { ...leaf, locked: true }, second]);
+  const now = async () => places(await read());
+  const before = await now();
+  await page.mouse.click(...await spot('Milieu'));
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect.poll(now).toEqual(moved(before, ['Milieu', 'Seconde'], 0, 10));
+  await page.keyboard.press('Control+z');
+  await expect.poll(now).toEqual(before);
+  await page.keyboard.press('Delete');
+  await expect(page.getByText('Déverrouillez les nœuds de la branche avant de la supprimer.')).toBeVisible();
+  expect(await now()).toEqual(before);
+});
+
+test('two buttons lay the whole map out, and arrows walk through it', async ({ page }) => {
+  const { read, spot } = await openBoard(page, family().all);
+  const now = async () => places(await read());
+  const before = await now();
+  await page.mouse.click(...await spot('Centre'));
+  await expect(button(page, 'Disposition horizontale')).toHaveAttribute('aria-pressed', 'true');
+  await button(page, 'Disposition verticale').click();
+  await expect(button(page, 'Disposition verticale')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(async () => (await read()).filter(({ text }) => ['Milieu', 'Autre'].includes(text)).every(({ y }) => y === 96)).toBe(true);
+  const objects = await read();
+  expect(overlapping(objects)).toEqual([]);
+  expect(places(objects).Centre).toEqual(before.Centre);
+  await canvasOf(page).press('ArrowDown');
+  await page.keyboard.press('Shift+ArrowRight');
+  await expect.poll(async () => Object.entries(await now()).filter(([text, [x]]) => x !== places(objects)[text][0]).length).toBeGreaterThan(0);
+  await page.keyboard.press('Control+z');
+  await expect.poll(now).toEqual(places(objects));
+  await page.keyboard.press('Control+z');
+  await expect.poll(now).toEqual(before);
+});
+
+test('double-clicking a branch line leaves no sticky behind', async ({ page }) => {
+  const { read, at } = await openBoard(page, family().all);
+  // Milieu de la liaison entre « Centre » et « Autre », entre les deux nœuds.
+  await page.mouse.dblclick(...await at(-90, 16));
+  await page.waitForTimeout(400);
+  await expect(field(page)).toHaveCount(0);
+  expect(await read()).toHaveLength(5);
+});
+
+test('the bar of a chosen node never covers another node', async ({ page }) => {
+  const { all } = family();
+  const { spot, at } = await openBoard(page, all);
+  for (const { text } of all) {
+    await page.keyboard.press('Escape');
+    await page.mouse.click(...await spot(text));
+    await expect(button(page, 'Ajouter un nœud enfant')).toBeVisible();
+    await expect.poll(async () => {
+      const bar = await page.locator('.monapp-canvas__selection-toolbar').boundingBox();
+      const covered = [];
+      for (const other of all) {
+        const [x, y] = await at(other.x, other.y);
+        if (bar.x < x + other.w && x < bar.x + bar.width && bar.y < y + other.h && y < bar.y + bar.height) covered.push(other.text);
+      }
+      return covered;
+    }, { message: text }).toEqual([]);
+  }
+});
+
+test('a node grows with its text, first in width and then in height', async ({ page }) => {
+  const { named, spot, read } = await openBoard(page, family().all);
+  await page.mouse.dblclick(...await spot('Autre'));
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText('Une idée un peu plus longue');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(async () => (await named('Une idée un peu plus longue'))?.w ?? 0).toBeGreaterThan(176);
+  const wide = await named('Une idée un peu plus longue');
+  expect(wide.w).toBeLessThanOrEqual(320);
+  expect(wide).toMatchObject({ x: -56, h: 56 });
+  const long = 'Une idée bien plus longue, qui demande plusieurs lignes pour tenir dans la largeur du nœud sans être coupée';
+  await page.mouse.dblclick(...await spot('Une idée un peu plus longue'));
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(long);
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(async () => (await named(long))?.h ?? 0).toBeGreaterThan(56);
+  expect((await named(long)).w).toBeGreaterThan(280);
+  expect((await named(long)).w).toBeLessThanOrEqual(320);
+  expect(overlapping(await read())).toEqual([]);
+});
+
+test('a folded branch survives a reload, for this person only, and readers and visitors get no buttons to add', async ({ page, browser, baseURL }) => {
+  const readerContext = await browser.newContext({ baseURL });
+  try {
+    const { id, spot, at } = await openBoard(page, family().all);
+    await page.mouse.click(...await spot('Milieu'));
+    await button(page, 'Replier cette branche').click();
+    await page.reload();
+    await expect(button(page, 'Afficher 2 nœuds cachés')).toBeVisible();
+
+    const reader = await readerContext.newPage();
+    await withoutGuides(reader);
+    const email = await registerByApi(reader, 'Lou Lecture');
+    await grantByApi(page, id, email, 'viewer');
+    await openView(reader, id, { x: 0, y: 0, zoom: 1 });
+    await reader.mouse.move(...await at(0, -40));
+    await reader.mouse.click(...await at(0, -40));
+    await expect(reader.locator('.mind-map-tools__add')).toHaveCount(0);
+    await expect(button(reader, 'Afficher 2 nœuds cachés')).toHaveCount(0);
+
+    await button(page, 'Afficher 2 nœuds cachés').click();
+    await expect(button(page, 'Afficher 2 nœuds cachés')).toHaveCount(0);
+  } finally { await readerContext.close(); }
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test('buttons around the chosen node stay reachable', async ({ page }) => {
+    const { spot, read } = await openBoard(page, [node('Centre', -88, -28)]);
+    await page.mouse.click(...await spot('Centre'));
+    await button(page, sides.bottom).click();
+    await expect(field(page)).toBeFocused();
+    await expectFieldInView(page);
+    await page.keyboard.insertText('Dessous');
+    await button(page, 'Ajouter un nœud au même niveau').click();
+    await expect(field(page)).toHaveValue('');
+    await expectFieldInView(page);
+    await page.keyboard.insertText('À côté');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await read()).filter(({ text }) => text).length).toBe(3);
+    expect(overlapping(await read())).toEqual([]);
+  });
+});

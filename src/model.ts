@@ -11,6 +11,8 @@ import type { WalkedKind } from './keyboard/kind-walk';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
 import type { TimerSound } from './facilitation/timer-sound';
 import type { MindMapRelation } from './mind-map';
+import type { MindMapSide } from './mind-map-tools/branch-layout';
+import type { MindMapToolsControl } from './mind-map-tools/MindMapTools';
 import type { BoardBackground } from './board-background';
 import type { BoardTag, BoardTagRegistry, BoardTagsChange } from './board-tags';
 import type { BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
@@ -856,7 +858,9 @@ export interface CanvasProps {
   laserOverlay?: LaserOverlay;
   onLaser?: (points: Point[] | null) => void;
   nodeToEdit?: string | null;
-  onMindMapBranch?: (nodeId: string, relation: MindMapRelation) => boolean;
+  onMindMapBranch?: (nodeId: string, relation: MindMapRelation, side?: MindMapSide) => boolean;
+  /** Boutons autour des nœuds de carte mentale. Absent : aucun. */
+  mindMapTools?: MindMapToolsControl;
   onDeleteSelection?: () => void;
   onClearStickyContent?: () => void;
   onImageRequest?: (object: BoardObject) => void;
