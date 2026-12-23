@@ -148,6 +148,7 @@ import { createOrganizationDiscoveryReport } from './organization-discovery-repo
 import { createOrganizationDiscoverySchedule, organizationDiscoveryScheduleSchema } from './organization-discovery-schedule.mjs';
 import { createOrganizationDiscoveryExecutor } from './organization-discovery-worker.mjs';
 import { createOrganizationInvites } from './organization-invites.mjs';
+import { createOrganizationSuspensions, createSuspensionRegister } from './organization-suspensions.mjs';
 import { createOrganizationDepartures } from './organization-departures.mjs';
 import { createOrganizations, organizationSchema, organizationLimits } from './organizations.mjs';
 import { createOrganizationOverview } from './organization-overview.mjs';
@@ -3168,6 +3169,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     publish: (boardId, ids) => publishComments(boardId, ids.map(id => commentSummary(statement.commentById.get(id, boardId)))),
   });
   const administrators = createAdministratorRegister(db, () => administrationInstalled);
+  const suspended = createSuspensionRegister(db, () => administrationInstalled);
   const organizationAudit = createOrganizationAudit(db, { transaction, administrators, requireOrganizationSso });
 
   function members(boardId, userId, role) {
@@ -3239,7 +3241,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const boardCovers = createBoardCovers(db);
   const boardPreviews = createBoardPreviews(db, { readTags: boardId => boardTags.read(boardId).tags, readCovers: boardId => presentationOutline.covers(boardId) });
   const organizationDiscovery = createOrganizationDiscovery(db);
-  const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences });
+  const boardClassification = createBoardClassification(db, { archiveNow, discoveryLevelReferences: organizationDiscovery.levelReferences,
+    keepsRestriction: () => administrationInstalled });
   const boardReadGrants = createBoardReadGrants(db, {
     access, requireBoard: requireBoardWithSso, requireCurrentSession, accountActive, transaction, recordBoardEvent, now: boardReadGrantNow,
     readDetails: boardDetails.read,
@@ -3669,7 +3672,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const spaceGroupGrants = createSpaceGroupGrants(db, { roleLevels });
   const organizations = createOrganizations(db, {
     transaction, roleLevels, projectMember, projectGroupRevocations,
-    audit: organizationAudit, boardGroupGrants, spaceGroupGrants, administrators,
+    audit: organizationAudit, boardGroupGrants, spaceGroupGrants, administrators, suspended,
     ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso, now: archiveNow,
   });
   const generalAccess = createGeneralAccess(db, {
@@ -4095,6 +4098,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     ownerReady: (organizationId, userId) => organizationSsoOwnerReady(db, readGrantSsoPolicies, organizationId, userId),
   });
   const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
+  const expirePersonalInvites = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
+  const organizationSuspensions = createOrganizationSuspensions(db, {
+    transaction, installed: () => administrationInstalled, suspended, organizations, audit: organizationAudit, requireCurrentSession, receipts: spaceMoveReceipts, projectMember, now: archiveNow,
+    organizationVisible: (organizationId, principal) => organizationSsoDecision(organizationId, principal.accountId, principal)?.allowed !== false,
+    /** Le tableau reste à la personne ; la ligne qui le lui ouvre et tout ce qu’elle a ouvert vers l’extérieur partent. */
+    closeOwnedBoard(boardId, ownerId) {
+      statement.demoteOwner.run(boardId, ownerId);
+      projectMember(boardId, ownerId, null);
+      expirePersonalInvites.run(boardId);
+      revokeBoardReadGrants.run(boardId);
+      visitorLinks.revokeBoard(boardId);
+      activityAudience.revokeBoard(boardId);
+      accessRequests.discardBoard(boardId);
+    },
+  });
   const organizationDepartures = createOrganizationDepartures(db, {
     transaction, organizations, roleLevels, spaceGroupGrants, frameStages, receipts: spaceMoveReceipts, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
     /** Mêmes effets qu’un déplacement : les liens d’invitation en attente expirent. */
@@ -6377,7 +6395,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
     contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso, recordBoardEvent }),
     scenePlacements,
-    administrationInstalled: () => administrationInstalled, organizationAdministrators,
+    administrationInstalled: () => administrationInstalled, organizationAdministrators, organizationSuspensions,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {

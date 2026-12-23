@@ -45,7 +45,8 @@ export function createGeneralAccess(db, {
     const board = statement.board.get(boardId);
     const general = board && stored(boardId);
     if (!general || !available(general.audience, boardScope(boardId)) || !canJoinBoard(boardId, userId)
-      || !accountActive(userId) || !accountActive(board.owner_id)) return null;
+      // Un propriétaire désactivé dans l’espace n’en est plus membre : l’entrée se ferme avec lui, comme sous une suspension d’annuaire.
+      || !canJoinBoard(boardId, board.owner_id) || !accountActive(userId) || !accountActive(board.owner_id)) return null;
     return general.role;
   }
 

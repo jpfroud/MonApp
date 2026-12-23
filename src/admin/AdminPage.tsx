@@ -45,8 +45,8 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
     <Kept open={section === 'membres'}>
       <AdminMembers visible={section === 'membres'} organization={organization} accountId={accountId} members={members.items} error={members.error} rooms={rooms} roomError={roomError}
         refreshRooms={refreshRooms} refresh={members.refresh}
-        removed={userId => {
-          members.update(items => items.filter(member => member.userId !== userId));
+        removed={userIds => {
+          members.update(items => items.filter(member => !userIds.includes(member.userId)));
           members.refresh();
         }}/>
     </Kept>
