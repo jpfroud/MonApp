@@ -12,13 +12,14 @@ Cette préversion sert à essayer la nouvelle interface, proche de celle de Mura
 
 ## Ce qui change pour les participants
 
-Par rapport à `63cd282`, cinq points à dire au début d’un atelier :
+Par rapport à `63cd282`, six points à dire au début d’un atelier :
 
 - **On voit bouger les objets des autres** pendant qu’ils les déplacent, et plus seulement quand ils les lâchent. Rien ne s’enregistre avant le lâcher. Un visiteur dont le lien dit **Peut voir** ne voit pas ces gestes, ni personne pendant un mode privé.
 - **Un post-it de texte simple glissé sur un tableau dynamique devient une ligne de ce tableau.** Un seul `Ctrl+Z` le rend. Un post-it vide, verrouillé, relié, étiqueté ou mis en forme reste un post-it.
 - **Présenter suit le plan, seul ou à plusieurs.** Quand quelqu’un choisit **Faire suivre**, chacun reçoit **Rejoindre la présentation** et peut quitter à tout moment.
 - **Le lien visiteur reste le même** quand le propriétaire change son droit. Un visiteur qui passe à **Peut voir** garde le tableau ouvert et perd ses outils.
 - **Un lien visiteur peut durer plus longtemps.** Sur un tableau personnel : un mois si l’on ne choisit rien, un an au plus. Dans une organisation : sept jours au plus, tant que son propriétaire n’a pas relevé ce maximum. Vérifier la date dans **Partager**.
+- **Des points paraissent autour d’un objet choisi**, même pendant qu’on y écrit. En tirer un relie l’objet à un autre ; `Ctrl+Z` retire la liaison et garde le texte. Pour ne plus les voir, aller dans le panneau **Formes**.
 
 ## Si vos participants viennent d’une version plus ancienne
 
@@ -178,6 +179,35 @@ Pour un volume neuf, appliquer `"$BASE"` à la place de `canevif-roulant.json`. 
 
 **Demander ensuite à tout le monde de recharger la page.** Un onglet déjà ouvert garde l’ancienne interface : il montre droit un objet tourné, et peut défaire un réglage qu’il ne connaît pas, comme une ligne figée.
 
+### Mesurer l’interruption
+
+En mode roulant, le nouveau pod démarre avant que l’ancien s’arrête. **Cela reste à vérifier sur votre cluster**, une fois, pendant l’étape 5. Il faut deux personnes et cinq minutes.
+
+1. Dans un second terminal, lancer cette boucle avant d’appliquer le manifeste. Elle interroge Canevif deux fois par seconde et n’écrit que les refus :
+
+   ```bash
+   while sleep 0.5; do
+     CODE="$(curl --silent --output /dev/null --max-time 5 --write-out '%{http_code}' "https://${ROUTE_HOST:?}/api/ready")"
+     [ "$CODE" = 200 ] || echo "$(date +%T) $CODE"
+   done | tee interruption.txt
+   ```
+
+2. Ouvrir le même tableau d’essai dans deux navigateurs, avec deux comptes. Chacun écrit dans son post-it, sans s’arrêter, pendant le remplacement.
+3. Quand `rollout status` a fini, arrêter la boucle avec `Ctrl+C`.
+
+| À noter | Attendu |
+|---|---|
+| Lignes dans `interruption.txt` | Aucune, ou quelques-unes à la suite. Noter la première et la dernière heure |
+| Durée de la perte du direct dans chaque navigateur | Quelques secondes, puis **En direct** revient seul |
+| Textes écrits pendant le remplacement | Présents des deux côtés après rechargement |
+
+Ce que ce mode ne couvre pas :
+
+- les deux pods tournent sur le même nœud, celui du volume : une panne ou une maintenance de ce nœud arrête Canevif ;
+- un appel audio ou vidéo en cours est coupé ;
+- un changement de structure de la base demande un arrêt, comme l’installation de l’administration générale ;
+- le premier passage au mode roulant demande une courte maintenance.
+
 ## Quoi essayer, dans l’ordre
 
 Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes.
@@ -200,6 +230,8 @@ Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre 
 16. **Carte mentale.** Écrire l’idée centrale, `Tab` pour une sous-idée, `Entrée` pour une idée voisine. Glisser une branche sur une autre idée. La supprimer, puis annuler.
 17. **Actions, aide et clavier.** Ouvrir la fenêtre des actions (l’éclair, en haut à gauche) et écrire « ajouter 10 post-it ». Ouvrir l’aide, puis la liste des raccourcis. Parcourir les objets avec `Alt+→`.
 18. **Téléphone.** Refaire les étapes 2, 7 et 13 sur un vrai téléphone : aucun n’a servi pendant nos essais. Laisser le doigt appuyé sur un objet, puis choisir **Choisir plusieurs**. Ajouter une photo.
+19. **Relier en écrivant.** Écrire dans un post-it et, sans en sortir, tirer un des points qui l’entourent vers un autre objet. Le texte reste, la liaison se pose.
+20. **Administration générale**, si l’exploitation l’a installée : [les étapes](#administration-générale).
 
 Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce qui s’est passé. Une capture suffit souvent.
 
@@ -221,6 +253,10 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 - **Personnes** : une page entière pour le propriétaire, avec recherche, droits et retraits en lot, export CSV. **Partager › Réglages avancés** lit une liste d’adresses en CSV.
 - **Mon compte** : une page avec profil, navigation, notifications, espaces et sessions. Un nouveau tableau naît dans l’espace choisi.
 - **Zones** : posées ou agrandies sur des post-it, elles les prennent, grilles comprises.
+- **Points de liaison** : visibles autour de l’objet choisi, aussi pendant la saisie. L’interrupteur est dans le panneau **Formes** ; il est rallumé pour tout le monde.
+- **Texte gardé** : après un rechargement, un membre retrouve pendant deux heures le texte qu’il écrivait.
+- **Administration générale**, éteinte au départ : une page pour les personnes désignées par l’exploitation, avec la règle des liens visiteurs, les espaces, les comptes et un journal. [Comment l’ouvrir](#administration-générale).
+- **Visiteurs sous connexion obligatoire** : c’est nouveau, et il faut d’abord [une commande de l’exploitation](#ouvrir-un-lien-visiteur-quand-la-connexion-est-obligatoire).
 
 **Déjà dans `63cd282`, nouveau si vous venez de `e45dd7c`**
 
@@ -272,16 +308,67 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 
 Sur les tableaux venus de `856a63a`, les textes courts des post-it en taille automatique s’affichent plus petits. Rien n’est changé dans le contenu.
 
+## Ouvrir un lien visiteur quand la connexion est obligatoire
+
+**Nouveau dans cette préversion.** Ces étapes ne servent que si un espace impose la connexion d’entreprise. Sans cela, un tableau personnel n’a besoin que de l’étape 5. À faire dans cet ordre :
+
+| | Qui | Où | Quoi |
+|---|---|---|---|
+| 1 | Exploitation | Manifeste, étape 3 de la mise à jour | `MONAPP_VISITOR_LINKS` et `MONAPP_VISITOR_CONTRIBUTION` à 1, avec HTTPS |
+| 2 | Exploitation | Terminal, instance arrêtée | La commande ci-dessous |
+| 3 | Propriétaire de l’espace, connecté par l’entreprise | **Administration › Partage et visiteurs** | Cocher **Visiteurs et connexion obligatoire**, puis choisir les classifications dans **Liens visiteurs de l’organisation** |
+| 4 | Propriétaire du tableau | Le tableau | Lui donner une des classifications ouvertes, si l’espace en publie |
+| 5 | Propriétaire du tableau | **Partager** | Choisir un droit pour **Toute autre personne avec le lien**, puis **Copier le lien** |
+
+```sh
+node scripts/migrate-workspace-administration.mjs --db "$MONAPP_DB" --backup <fichier nouveau> --legacy-drained --rollback-ready
+```
+
+**Conséquence de cette commande : le retour se complique.** Ensuite, une version d’avant refuse de démarrer en mode roulant ; elle ne démarre qu’en mode classique, et ferme alors ces liens. Préparation et retour : [administration à plusieurs](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-avancee.md).
+
+Qui tient le lien entre alors sans passer par la connexion d’entreprise, sur ce seul tableau.
+
+## Administration générale
+
+Il y a deux administrations :
+
+- **celle d’un espace**, pour son propriétaire : ouvrir l’espace depuis l’accueil, puis **Administration** ;
+- **l’administration générale**, pour toute l’installation. Elle n’existe pas tant que l’exploitation ne l’a pas installée.
+
+Pour installer la seconde, arrêter l’instance et sauvegarder la base (étape 4 de la mise à jour), puis :
+
+1. Installer le contrat. Sans `--application`, rien de cette page n’est installé.
+
+   ```sh
+   node scripts/migrate-workspace-administration.mjs --db "$MONAPP_DB" --backup <fichier nouveau> --legacy-drained --rollback-ready --application
+   ```
+
+2. Désigner une personne qui a déjà un compte, puis redémarrer. **Elle verra le nom et l’adresse de tous les comptes**, mais aucun tableau.
+
+   ```sh
+   node server/manage-accounts.mjs administrator --email <adresse> --add
+   ```
+
+3. Cette personne recharge la page, puis ouvre **Administration générale** depuis le menu de son compte ou celui des espaces.
+4. Essayer : limiter les liens visiteurs à la lecture, suspendre un compte d’essai, le réactiver, lire le journal.
+
+Si un démarrage annonce un contrat abîmé, arrêter l’instance, sauvegarder, lancer `node server/manage-accounts.mjs administrator --repair`, puis redémarrer. Une table perdue demande une sauvegarde saine.
+
+**Le retour se complique ici aussi.** Une version d’avant démarre en mode classique : la page disparaît, les suspensions et les limites des liens tiennent, mais chacun peut de nouveau créer un espace. En mode roulant, elle refuse de démarrer. [Détail](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-generale.md).
+
 ## Défauts connus
 
 Il n’est pas utile de les signaler. Ceux qui portent une étoile ont été rejoués sur la version de ce paquet [à confirmer].
 
 **Un contenu se perd**
 
-- **Page rechargée pendant une saisie** ★ : le navigateur demande de confirmer. Si l’on confirme, le texte en cours de frappe est perdu, comme un commentaire pas encore envoyé. *En attendant* : cliquer à côté de l’objet avant de recharger.
+- **Page rechargée pendant une saisie** : un membre retrouve son texte pendant deux heures, dans le même navigateur. Ce n’est pas le cas d’un visiteur, d’un tableau protégé par l’organisation, ni d’un commentaire pas encore envoyé. *En attendant* : cliquer à côté de l’objet avant de recharger.
 
 **Une commande surprend**
 
+- **Vote** : son début et sa fin arrivent chez les autres après deux à trois secondes.
+- **Long texte d’un visiteur** : au-delà d’environ 1 000 caractères, moins avec beaucoup d’accents ou d’émojis, les autres ne le voient qu’une fois enregistré, pas pendant la frappe.
+- **Couleur d’un visiteur** : celle de l’écran d’entrée peut différer de celle du tableau.
 - **Paragraphe neuf** : sur un poste sans la police Inter, il peut paraître aussi gras qu’un titre, et **Gras** n’y change alors rien de visible.
 - **Tableau dynamique au téléphone** : avec deux vues, **Agrandir** et le menu du tableau peuvent sortir de l’écran. *En attendant* : zoomer ou déplacer la vue.
 - **Mode privé lancé pendant qu’une personne écrit** : son texte passe dans un objet privé. Dans un mode privé sans auteurs, il est posé ailleurs, et la vue le suit : sa place aurait dit qui l’a écrit. C’est voulu. Raccourcir un texte commun ou trier un tableau de cellules est refusé jusqu’à la fin de la manche.
@@ -422,6 +509,6 @@ Un espace de travail accepte 200 membres, 200 tableaux actifs et 20 salons ; l�
 
 Cette préversion n’active rien de nouveau dans la base. Restent désactivés jusqu’à votre décision : l’entrée d’une personne extérieure à l’espace par l’accès général (« Toute personne ayant un compte »), et quatre réglages techniques, à laisser tels quels : l’historique visiteur V13, le verrou d’animation V3, le nouveau compteur des réactions et le style des liaisons de carte mentale. Conditions et commandes : [mises à jour](rolling.md).
 
-Reste aussi éteinte l’**administration à plusieurs** : administrateurs, invités, désactivation d’un membre, fichiers fermés aux invités, couleurs de l’espace. **Ne pas l’activer pour un essai** : ensuite, une installation en mode roulant ne peut plus revenir à une version d’avant, qui refuse de démarrer. À lire avant de décider : [administration à plusieurs](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-avancee.md).
+Restent aussi éteintes l’[administration générale](#administration-générale) et l’**administration à plusieurs** : administrateurs, invités, désactivation d’un membre, fichiers fermés aux invités, couleurs de l’espace. **Ne pas les activer pour un simple essai** : ensuite, une installation en mode roulant ne peut plus revenir à une version d’avant, qui refuse de démarrer. À lire avant de décider : [administration à plusieurs](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/administration-avancee.md).
 
 @CONTROLES@

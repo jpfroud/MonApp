@@ -3,6 +3,8 @@ Préversion pour essayer la nouvelle interface, proche de celle de Mural. **Elle
 
 **[Guide : installer, essayer dans l’ordre, revenir en arrière](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-@COURT@/GUIDE-ESSAI-BASCULE.md)**
 
+**[Parcours de recette, à suivre pas à pas](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/quality/recette-proprietaire.md)**
+
 ## Pourquoi mettre à jour
 
 Les préversions `e45dd7c`, `21e63d8` et `856a63a` ont des **défauts de sécurité corrigés ici** : une personne connectée peut y ralentir le serveur pour tous, une image piégée peut ralentir les pages, et une image peut se montrer à tous pendant un mode privé. Mettre à jour dès que possible. En attendant, **pas de mode privé sensible, et pas de lien visiteur qui permet d’écrire**. Détail dans le guide.
@@ -13,6 +15,7 @@ Les préversions `e45dd7c`, `21e63d8` et `856a63a` ont des **défauts de sécuri
 - **Un post-it de texte simple glissé sur un tableau dynamique devient une ligne.** `Ctrl+Z` le rend.
 - **Présenter suit le plan** ; **Faire suivre** invite chacun à rejoindre, et chacun peut quitter.
 - **Le lien visiteur garde la même adresse** quand son droit change. Sur un tableau personnel, il dure un mois si l’on ne choisit rien ; dans une organisation, sept jours au plus sauf réglage de son propriétaire.
+- **Des points de liaison** entourent l’objet choisi, même pendant qu’on y écrit.
 
 ## À savoir avant un atelier
 
@@ -32,6 +35,9 @@ Les préversions `e45dd7c`, `21e63d8` et `856a63a` ont des **défauts de sécuri
 - **Liaison vers une cellule** d’un tableau.
 - **Personnes** : une page entière, et l’invitation d’une liste en CSV. **Mon compte** en page entière.
 - **Mode privé** : grilles liées, sous-titres et zones préparées attendent la fin de la manche.
+- **Texte gardé** : un membre retrouve pendant deux heures ce qu’il écrivait avant un rechargement.
+- **Administration générale**, éteinte au départ : règle des liens visiteurs, espaces, comptes et journal de toute l’installation. L’exploitation l’installe par une commande.
+- **Lien visiteur sous connexion obligatoire** : nouveau. Il demande d’abord une commande de l’exploitation, qui complique le retour à une version d’avant, puis un réglage de l’espace.
 
 ## Changements depuis e45dd7c
 
@@ -48,13 +54,16 @@ Les préversions `e45dd7c`, `21e63d8` et `856a63a` ont des **défauts de sécuri
 
 ## Défauts connus
 
-- **Page rechargée pendant une saisie** : le navigateur demande de confirmer ; si l’on confirme, le texte en cours de frappe est perdu.
+- **Page rechargée pendant une saisie** : le texte est perdu pour un visiteur, et sur un tableau protégé par l’organisation.
+- **Vote** : son début et sa fin arrivent chez les autres après deux à trois secondes.
 
 Le guide donne la liste entière, ce qu’on peut faire en attendant, et ce qui n’est pas encore comme Mural.
 
 ## OpenShift
 
 L’archive ZIP contient l’image Linux amd64 et les fichiers de déploiement. Depuis `63cd282`, `e45dd7c`, `21e63d8` ou `856a63a`, aucune migration n’est demandée : conserver le volume, le nœud, l’adresse, les cookies et le SSO. **Terminer les votes et le mode privé avant la mise à jour, et avant un retour.** Pour revenir à `21e63d8` ou à `856a63a`, couper aussi les liens visiteurs : ces versions leur montrent le contenu des étapes masquées. Le guide dit comment. Aucune option désactivée n’est activée.
+
+La mise à jour sans interruption reste à vérifier sur votre cluster ; le guide donne un essai de cinq minutes.
 
 ## Vérifications
 
