@@ -247,9 +247,9 @@ test('a clipboard read started on the canvas is discarded after leaving that edi
   await page.evaluate(() => window.deferredBoardPaste.started);
 
   await page.getByRole('button', { name: 'Partager', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Partager le tableau' });
+  const dialog = page.getByRole('dialog', { name: /^Partager « /u });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Terminé', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await page.evaluate(async () => {
     window.deferredBoardPaste.release();

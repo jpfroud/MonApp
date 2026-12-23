@@ -5,10 +5,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import {
-  armTool, chooseContextCommand, chooseLibraryImport, chooseVersionAction, closeVersionHistory, grantByApi, makeBoard, openBoardSearch, openFacilitation,
-  openVersionHistory, openWorkshopEntry, presentInWindow, register, registerByApi, selectFromSearch, setTimerDuration, share, openExport, showBoardOptionsGroup, showObjectProperties,
-} from './support.mjs';
+import { armTool, chooseContextCommand, chooseLibraryImport, chooseVersionAction, closeVersionHistory, grantByApi, makeBoard, openBoardSearch, openFacilitation, openVersionHistory, openWorkshopEntry, presentInWindow, register, registerByApi, selectFromSearch, setTimerDuration, share, openExport, showBoardOptionsGroup, showObjectProperties, sharingView } from './support.mjs';
 
 async function boardObjects(page, id) {
   const response = await page.request.get(`/api/boards/${id}`);
@@ -210,8 +207,8 @@ test('an invitation opens a private board for a newly authenticated viewer', asy
   await register(page, 'Alix');
   const id = await makeBoard(page, 'Espace de revue');
   await page.locator('#share-board').click();
-  const shareDialog = page.getByRole('dialog', { name: 'Partager le tableau' });
-  await shareDialog.getByText('Réglages avancés', { exact: true }).click();
+  const shareDialog = page.getByRole('dialog', { name: /^Partager « /u });
+  await sharingView(shareDialog, 'advanced');
   await shareDialog.getByLabel('Rôle de l’invitation').selectOption('viewer');
   await shareDialog.getByRole('button', { name: 'Créer un lien d’invitation' }).click();
   const output = page.getByTestId('invite-link-output');
@@ -230,7 +227,7 @@ test('an invitation opens a private board for a newly authenticated viewer', asy
     const response = await guest.request.get(`/api/boards/${id}`);
     expect((await response.json()).board.role).toBe('viewer');
     await guest.locator('#share-board').click();
-    const guestSharing = guest.getByRole('dialog', { name: 'Partager le tableau' });
+    const guestSharing = guest.getByRole('dialog', { name: /^Partager « /u });
     await expect(guestSharing.getByText('Votre rôle Lecteur', { exact: true })).toBeVisible();
     await expect(guestSharing.getByText('Réglages avancés', { exact: true })).toHaveCount(0);
   } finally {

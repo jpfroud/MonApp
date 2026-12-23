@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { canvasStage, enterVisit, newId, visitorBoard, visitorCertificates, visitorTool } from './visitor-board.mjs';
+import { visitorAddress } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const visitorBoardPath = '/api/visitors/board';
@@ -19,16 +20,17 @@ test('a contribution link from the share dialog opens one visit on one live chan
     await owner.goto(`/?board=${board.boardId}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
     await owner.locator('#share-board').click();
-    const links = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true }).getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+    const share = owner.getByRole('dialog', { name: /^Partager « /u });
+    const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
     const access = links.getByRole('combobox');
     await expect(access).toHaveValue('none');
     await access.selectOption({ label: 'Peut modifier' });
-    const link = links.getByRole('textbox', { name: 'Lien de contribution', exact: true });
+    const link = visitorAddress(share, 'Lien de contribution');
     await expect(link).not.toBeEditable();
     const address = await link.inputValue();
     const { origin: destination, pathname, search, hash } = new URL(address);
     expect({ destination, pathname, search }).toEqual({ destination: origin, pathname: '/visiteur', search: '' });
-    expect(hash).toMatch(/^#visiteur=[\w-]{43}&contribution=1$/u);
+    expect(hash).toMatch(/^#visiteur=[\w-]{43}&contribution=1&tableau=[\da-f-]{36}$/u);
 
     const guest = await board.open();
     const sockets = [];

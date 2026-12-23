@@ -84,3 +84,29 @@
 - Les réactions en direct des membres passent pendant une manche privée, sans place ni auteur en trop. Supprimer plusieurs votes envoie une demande par vote.
 - Une image plus ancienne (`21e63d8`) ouvre la base et montre un objet privé comme un post-it : terminer les manches avant un retour.
 - Écriture à la main, couleur ou épaisseur habituelles : reconnaissables même sans auteurs. La lecture de la manche n’a pas de limite de débit propre.
+
+**Résultat, images pendant le mode privé (23 décembre 2026).** Faille fermée. Avant, une page en retard sur l’annonce de la manche, ou un client modifié, pouvait montrer une image à tous : l’essai le constate sur `e45dd7c` et `21e63d8`, tous deux touchés.
+
+- **Ce qu’une personne pouvait voir** : l’image, son texte alternatif et le nom de qui l’a posée ; une image remplacée ; un dessin refait. Dans les mêmes conditions, un fichier, une couverture ou une vignette de PDF n’étaient pas contrôlés non plus.
+- **Le serveur refuse** toute image neuve ou remplacée, seule ou en lot, sous n’importe quel type d’objet, ainsi qu’un dessin refait, un fichier, une couverture et une vignette. La révision ne bouge pas et rien ne part vers les autres.
+- **Restent permis** : agrandir un dessin, rétablir telle quelle une image retirée depuis moins de trente minutes, retirer une couverture.
+- **La personne garde ses images** : collées, déposées, choisies ou refusées par le serveur, elles attendent dans la page. À la fin, un bandeau propose « Poser mes images » ou « Abandonner » ; un clic sur le tableau n’en pose aucune, quitter la page avertit, et une image que le tableau refuse retourne attendre.
+
+**Décisions prises en autonomie, images.**
+
+- Un ajout qui mêle images et autres objets est refusé en entier, avec un message : le poser à moitié séparerait ce qui va ensemble.
+- Les icônes suivent la même règle : leur image est une adresse comme une autre.
+- Les images gardées ne reprennent ni zone, ni groupe, ni nom de lien : la manche a pu les changer.
+
+**Limites, images.**
+
+- Les images gardées ne vivent que dans l’onglet : une fermeture forcée ou un accès retiré les perd.
+- Pendant la manche, tourner un dessin commun est refusé, comme tourner tout autre objet ; un dessin de moins d’une unité ne s’agrandit pas.
+- Un client modifié peut encore faire dériver un dessin commun par très petits pas : il ne dévoile que ce que son auteur choisit d’envoyer. De même pour les couleurs de cellules d’un tableau commun.
+- Annuler pendant la manche un remplacement fait avant elle est refusé, bien que l’ancienne image ait déjà été vue.
+
+**Reprise, images privées (lot 44).** Pour qu’une image naisse privée au lieu d’attendre, il faut la garder hors de la note : la colonne actuelle admet 8 192 caractères, une image jusqu’à 750 000. Proposition, à soumettre avant tout changement de schéma :
+
+- table `private_workshop_images (round_id, user_id, note_id, url)`, clé étrangère vers la note, effacée avec elle ; lue par son auteur seul ;
+- objection connue : après un retour, l’ancienne version ignore la table et montre un post-it vide ; si elle ferme la manche, l’image est perdue ;
+- écarté : `board_attachments`, dont l’ancienne version montre la liste à tous.
