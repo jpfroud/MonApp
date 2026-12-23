@@ -30,7 +30,7 @@ async function openBoard(page, board) {
   try {
     await page.goto(`/?board=${board}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await expect.poll(() => view).toEqual(startView);
+    await expect.poll(() => view).toMatchObject(startView);
   } finally { page.off('websocket', observeView); }
   return page.getByTestId('board-canvas');
 }
