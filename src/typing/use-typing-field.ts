@@ -12,8 +12,8 @@ type TypingSurface = {
   target: () => string | undefined;
   /** Saisie ouverte. `saving` : le serveur ne l’a pas encore confirmée, ou la note suivante va s’ouvrir. */
   edited: () => { id: string; saving: boolean } | undefined;
-  /** Objet choisi pendant que cette saisie est encore ouverte ; absent si la suite s’ouvre d’elle-même. */
-  next: () => string | undefined;
+  /** Objet choisi pendant que cette saisie est encore ouverte ; `null` si aucun, absent si la suite s’ouvre d’elle-même. */
+  next: () => string | null | undefined;
   /** Ouvre la saisie ; faux si l’objet la refuse. */
   open: () => boolean;
   /** Dit que la saisie précédente reste ouverte, ou que la frappe gardée est perdue. */
@@ -26,7 +26,7 @@ type TypingSurface = {
 type Ahead = { from: string; to?: string; text?: string; open?: () => boolean };
 
 /** Touches gardées avec la frappe, puis rejouées dans la saisie qui suit. */
-const replayedKeys = new Map([['\t', 'Tab'], ['\n', 'Enter'], ['\x1b', 'Escape'], [' ', 'Space']]);
+const replayedKeys = new Map([['\t', 'Tab'], ['\v', 'Tab'], ['\n', 'Enter'], ['\x1b', 'Escape'], [' ', 'Space']]);
 
 type TypingControl = {
   rest: () => void;
@@ -102,12 +102,12 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       ahead = undefined;
     };
     /** Garde la touche pour la saisie suivante ; faux si c’est une commande. */
-    const keep = (event: KeyboardEvent, to?: string) => {
+    const keep = (event: KeyboardEvent, to?: string | null) => {
       const edited = latest.current.edited();
       if (!edited) return false;
       // Une note demandée entre-temps passe avant l’objet sélectionné.
       const started = ahead?.from === edited.id && (ahead.to === to || ahead.open && !ahead.to) ? ahead : undefined;
-      const text = typedAhead(started?.text, event, started ? !started.to : to === undefined);
+      const text = started || to !== null ? typedAhead(started?.text, event, started ? !started.to : to === undefined) : undefined;
       if (text === undefined) {
         if (event.key === 'Escape') ahead = undefined;
         return false;
@@ -119,7 +119,7 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       }
       if (!started) lose();
       // Un texte tout effacé reste gardé : un Retour arrière de trop supprimerait l’objet choisi.
-      ahead = { ...(started ?? { from: edited.id, to, open: to ? reopen(to) : undefined }), text };
+      ahead = { ...(started ?? { from: edited.id, ...(to && { to, open: reopen(to) }) }), text };
       return true;
     };
     const insert = (text: string) => {
@@ -132,22 +132,23 @@ export function useTypingField(surface: TypingSurface, ready: string | undefined
       }
       // L’espace après un tiret ou « 1. » est une touche à rejouer aussi : c’est elle qui commence une liste.
       const marker = /^(?:[-*]|1\.) /u.exec(text)?.[0];
-      const end = marker ? marker.length - 1 : text.search(/[\t\n\x1b]/u);
+      const end = marker ? marker.length - 1 : text.search(/[\t\v\n\x1b]/u);
       const now = end < 0 ? text : text.slice(0, end);
       // La saisie garde ainsi sa mise en forme, et « Annuler » efface ce texte d’un coup.
       if (now) document.execCommand('insertText', false, now);
       if (end < 0) return;
       const code = replayedKeys.get(text[end]);
-      const replayed = new KeyboardEvent('keydown', { key: code === 'Space' ? ' ' : code, code, bubbles: true, cancelable: true });
+      const replayed = new KeyboardEvent('keydown', { key: code === 'Space' ? ' ' : code, code, shiftKey: text[end] === '\v',
+        bubbles: true, cancelable: true });
       copies.add(replayed);
       // Un texte refermé doit être à jour partout avant de se rouvrir : le rendu suit aussitôt.
       flushSync(() => { input.dispatchEvent(replayed); });
-      const writes = code === 'Enter' || code === 'Space';
-      if (writes && !replayed.defaultPrevented) document.execCommand('insertText', false, text[end]);
+      if ((code === 'Enter' || code === 'Space') && !replayed.defaultPrevented) document.execCommand('insertText', false, text[end]);
       const later = text.slice(end + 1);
       if (!later) return;
       const still = edited();
-      if (writes && still?.id === id && !still.saving) {
+      // Même texte, encore ouvert : une ligne de plus, ou un Tab qui n’a changé qu’un niveau de liste.
+      if (code !== 'Escape' && still?.id === id && !still.saving) {
         insert(later);
         return;
       }

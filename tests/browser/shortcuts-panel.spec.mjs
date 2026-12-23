@@ -128,7 +128,7 @@ test('every announced tool key arms its tool', async ({ page }) => {
   const rows = await shortcutsPanel(page).locator('section').filter({ has: page.getByRole('heading', { name: 'Outils', exact: true }) }).locator('dl > div')
     .evaluateAll(all => all.map(row => [row.querySelector('dt').textContent, row.querySelector('dd').textContent]));
   const keys = Object.fromEntries(rows.filter(([, key]) => /^[A-Z]$/u.test(key)).map(([label, key]) => [key, label]));
-  const armed = { V: 'Sélection (V)', H: 'Déplacer la vue (H)', N: 'Post-it (N)', T: 'Texte (T)', R: 'Formes et connecteurs', O: 'Formes et connecteurs',
+  const armed = { V: 'Sélection (V)', H: 'Déplacer la vue (H)', N: 'Post-it (N)', T: 'Texte (T)', C: 'Commentaire (C)', R: 'Formes et connecteurs', O: 'Formes et connecteurs',
     L: 'Formes et connecteurs', F: 'Tableaux et zones', P: 'Crayon', E: 'Gomme', D: 'Crayon' };
   expect(Object.keys(keys).sort()).toEqual(Object.keys(armed).sort());
   for (const [key, tool] of Object.entries(armed)) {

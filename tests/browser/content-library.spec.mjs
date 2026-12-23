@@ -251,9 +251,10 @@ test('un schéma de quarante formes et trois photos lourdes se pose, se retire e
   const origin = await createBoardByApi(page, 'Origine');
   const id = await createBoardByApi(page, 'Arrivée');
   await open(page, id);
+  // 390 pixels : à 400, ce bruit dépasse parfois sous WebKit les 750 000 caractères admis pour une image.
   const photos = await page.evaluate(() => Array.from({ length: 3 }, () => {
-    const context = Object.assign(document.createElement('canvas'), { width: 400, height: 400 }).getContext('2d');
-    const noise = context.createImageData(400, 400);
+    const context = Object.assign(document.createElement('canvas'), { width: 390, height: 390 }).getContext('2d');
+    const noise = context.createImageData(390, 390);
     for (let start = 0; start < noise.data.length; start += 65_536) crypto.getRandomValues(noise.data.subarray(start, start + 65_536));
     for (let alpha = 3; alpha < noise.data.length; alpha += 4) noise.data[alpha] = 255;
     context.putImageData(noise, 0, 0);
@@ -978,6 +979,8 @@ test.describe('quand le réseau tombe', () => {
     let answer = 'suite';
     await page.route(url => /^\/api\/content-library\/./u.test(url.pathname), async route => {
       reads.push(route.request().url().split('/').at(-1));
+      // La bibliothèque oublie le premier arrivé, pas le premier demandé : les deux lectures ne doivent pas se croiser.
+      if (reads.length === 2) await expect(tiles(page).locator('img')).toHaveCount(1);
       if (answer === 'attente') held.push(route);
       else if (answer === 'absent') await route.fulfill({ status: 404, json: { code: 'library_item_not_found', message: 'Ce contenu n’est plus dans votre bibliothèque.' } });
       else await route.continue();

@@ -138,7 +138,7 @@ test('a touch reader opens contextual properties without acquiring editing actio
     await expectSelected(reader, text);
     await openSelectionMenu(reader);
     await expect(await contextCommand(menu(reader), 'Propriétés')).toBeEnabled();
-    for (const name of ['Dupliquer', 'Supprimer', 'Couper', 'Coller ici', 'Mettre au premier plan', 'Lien associé', 'Commentaire']) {
+    for (const name of ['Dupliquer', 'Supprimer', 'Couper', 'Coller ici', 'Mettre au premier plan', 'Lien associé', 'Ajouter un commentaire']) {
       await expect(await contextCommand(menu(reader), name)).toHaveCount(0);
     }
     // Le premier Échap referme le sous-menu, le second le menu.
