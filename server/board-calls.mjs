@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 const callLimit = 32;
+/** Appels qu’une même personne tient ouverts : un seul compte ne prend pas toutes les places du service. */
+const hostedLimit = 3;
 const participantLimit = 4;
 const recentAccountsLimit = 12;
 const accountRetention = 10_000;
@@ -27,6 +29,7 @@ const messages = {
   call_account_joined: 'Ce compte participe déjà à l’appel dans un autre onglet.',
   call_full: 'L’appel a atteint le nombre maximum de participants.',
   call_capacity: 'Le service a atteint sa capacité d’appels simultanés.',
+  call_host_limit: 'Vous tenez déjà trois appels ouverts. Terminez-en un pour en lancer un autre.',
   call_rate_limited: 'Trop de demandes d’appel. Réessayez dans un instant.',
   call_screen_invalid: 'La commande de partage d’écran est invalide.',
   call_screen_unavailable: 'Rejoignez un appel actif pour partager votre écran.',
@@ -513,11 +516,18 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     }
   }
 
-  function useControl(room, time) {
+  /** Débit du tableau. Une personne qui n’anime pas l’appel n’en prend qu’une part : ses commandes répétées n’arrêtent pas celles des autres. */
+  function useControl(room, time, accountId) {
     let rate = controls.get(room);
     if (!rate) {
-      rate = createGroupAdmissions ? bucket(groupControlBurst, groupControlPerSecond, time) : bucket(12, 4, time);
+      rate = { ...(createGroupAdmissions ? bucket(groupControlBurst, groupControlPerSecond, time) : bucket(12, 4, time)), shares: new Map() };
       controls.set(room, rate);
+    }
+    if (accountId !== calls.get(callKey(room))?.host?.accountId) {
+      for (const [account, share] of rate.shares) if (time - share.time >= accountRetention) rate.shares.delete(account);
+      let share = rate.shares.get(accountId);
+      if (!share) rate.shares.set(accountId, share = bucket(rate.capacity / 2, rate.perSecond / 4, time));
+      if (!useBucket(share, time, 1)) return false;
     }
     return useBucket(rate, time, 1);
   }
@@ -544,7 +554,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
     const reserved = call.admissions.reserve({ accountId, sessionId: client.session.hash, socket: client });
     if (reserved.status !== 'reserved') return error(client, reserved.status);
     const { admission } = reserved;
-    if (!useControl(call.room, time)) {
+    if (!useControl(call.room, time, accountId)) {
       call.admissions.fence(admission);
       call.admissions.confirmRemoval(admission);
       return error(client, 'call_rate_limited');
@@ -612,7 +622,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
         return error(client, starts ? 'call_unavailable' : 'call_not_active');
       }
       if (existing?.client === client && (!starts || existing === call.host)) {
-        if (!useControl(room, time)) return error(client, 'call_rate_limited');
+        if (!useControl(room, time, client.session.user.id)) return error(client, 'call_rate_limited');
         return roster(call, existing);
       }
       if (existing) return error(client, 'call_account_joined');
@@ -623,12 +633,13 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
         return;
       }
       if (call.peers.size >= participantLimit) return error(client, 'call_full');
-      if (!useControl(room, time) || !addPeer(call, client, time)) return error(client, 'call_rate_limited');
+      if (!useControl(room, time, client.session.user.id) || !addPeer(call, client, time)) return error(client, 'call_rate_limited');
       return roster(call);
     }
     if (!starts) return error(client, 'call_not_active');
     if (calls.size + generationCutoffs.size >= callLimit) return error(client, 'call_capacity');
-    if (!createGroupAdmissions && !useControl(room, time)) return error(client, 'call_rate_limited');
+    if ([...calls.values()].filter(({ host }) => host?.accountId === client.session.user.id).length >= hostedLimit) return error(client, 'call_host_limit');
+    if (!createGroupAdmissions && !useControl(room, time, client.session.user.id)) return error(client, 'call_rate_limited');
     const callId = randomUUID();
     call = { id: callId, key, room, peers: new Map(), screenPeerId: null, nextLease: time + leaseInterval, host: null };
     if (createGroupAdmissions) {
@@ -669,7 +680,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
 
   function screen(call, peer, active) {
     if (!active && call.screenPeerId !== peer.peerId) return;
-    if (active && !useControl(call.room, now())) return error(peer.client, 'call_screen_rate_limited');
+    if (active && !useControl(call.room, now(), peer.accountId)) return error(peer.client, 'call_screen_rate_limited');
     if (pruneMembers(call)) roster(call);
     if (!current(call) || peerFor(call, peer.client) !== peer) return;
     if (active && call.screenPeerId && call.screenPeerId !== peer.peerId) return error(peer.client, 'call_screen_busy');
@@ -746,7 +757,7 @@ export function createBoardCalls({ send, broadcast, eligible, issueTurnCredentia
       }
       return;
     }
-    if (!useControl(call.room, now())) return error(peer.client, 'call_screen_rate_limited', requestId);
+    if (!useControl(call.room, now(), peer.accountId)) return error(peer.client, 'call_screen_rate_limited', requestId);
     if (reservation) {
       if (!matches) return error(peer.client, 'call_screen_busy', requestId);
       if (reservation.phase === 'sharing') notifyScreen(call, reservation, true);

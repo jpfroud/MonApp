@@ -1,6 +1,6 @@
 import type { BoardObject, Point } from './model';
 import { linkCardRows, withoutSecretLinks } from './links/link-card.ts';
-import { pastedWebAddress } from './links/web-address.ts';
+import { addressEnd, pastedWebAddress } from './links/web-address.ts';
 import { kilobytes, pasteSize, pasteWarning } from './paste-size.ts';
 import { stickyBatchLimits, stickyBatchPlacement, stickyCellBatchPlacement } from './sticky-batch.ts';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -29,6 +29,7 @@ export type ExternalBoardPaste = { modes: ExternalPasteMode[]; refused: External
   notice?: string };
 
 const lineBreak = /\r\n|[\r\n\u2028\u2029]/u;
+const lineEnds = new Set('\r\n\u2028\u2029');
 const maxCaption = 120;
 
 export const spreadsheetHtmlLimit = 1024 * 1024;
@@ -178,7 +179,7 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
   }
   // Le retour à la ligne qui termine une copie n’ajoute pas de ligne vide au bloc.
   const whole = styled && styledPiece(styled.lines, support);
-  const block = whole?.text ?? text.replace(/[\r\n\u2028\u2029]+$/u, '');
+  const block = whole?.text ?? text.slice(0, addressEnd(text, lineEnds));
   offer(block.length > tableTextLimit ? { kind: 'block', reason: `${count(tableTextLimit)} caractères au plus` } : { kind: 'block', text: block, ...(whole && { styles: [whole] }) });
   if (!modes.length) throw new Error('Le contenu ne tient dans aucun format de collage. Choisissez une plage plus petite.');
   const sample = text.trim().split(lineBreak).map(line => line.trim().replace(/\s+/gu, ' ')).filter(Boolean).join(' · ');

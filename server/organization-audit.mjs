@@ -44,6 +44,7 @@ export const eventTypes = new Set([
   'board.details_changed', 'board.start_view_changed', 'board.outline_step.hidden', 'board.outline_step.revealed', 'board.retention_hold.placed', 'board.retention_hold.released',
   'board.replay.published', 'board.replay.revoked',
   'board.read_grant.created', 'board.read_grant.revoked',
+  'board.visitor_link.created', 'board.visitor_link.role_changed', 'board.visitor_link.revoked',
   'board.ownership.transferred', 'board.invite.created', 'board.invite.redeemed', 'board.invite.cancelled', 'board.general_access.changed', 'board.general_access.joined', 'board.member.role_changed', 'board.group.role_changed',
   'board.facilitator.added', 'board.facilitator.removed', 'board.voting.deleted',
 ]);
@@ -69,7 +70,7 @@ const ownReserve = 50;
 /** Partir ne se refuse jamais ; revenir après autant de départs dans la journée, si. */
 const departuresPerDay = 5;
 const administrationEvents = [...eventTypes].filter(type => /^(?:organization|space|board\.retention_hold)\./u.test(type) && !responsibilityEvents.includes(type));
-const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|replay|activity_audience)\.|^board\.moved$/u.test(type));
+const sharingEvents = [...eventTypes].filter(type => /^board\.(?:ownership|invite|general_access|member|group|facilitator|read_grant|visitor_link|replay|activity_audience)\.|^board\.moved$/u.test(type));
 const classificationEvents = ['board.classification.changed', 'board.classification.automatic_changed'];
 const auditReserveTypes = [ownershipEvents, removalEvents, reversibleEvents, administrationEvents, sharingEvents, classificationEvents];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

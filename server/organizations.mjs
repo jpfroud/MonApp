@@ -305,6 +305,13 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     return refreshMember(boards, userId);
   }
 
+  /** L’annuaire suspend un compte : ses invitations d’espace ne servent plus à y revenir sous un autre nom. */
+  function closeInvitesOf(userId) {
+    for (const { organization_id: organizationId } of db.prepare('SELECT organization_id FROM organization_members WHERE user_id = ?').all(userId)) {
+      revokeInvitesFrom(db, { organizationId, authorId: userId, actorId: userId, guests: guestInvites(organizationId), audit, unknownAuthor: false });
+    }
+  }
+
   /** Retrait décidé par quelqu’un d’autre : la personne ne garde pas de lien pour revenir. */
   function expelMember(organizationId, userId, actorId) {
     const change = removeMembership(organizationId, userId);
@@ -313,6 +320,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
   }
 
   return {
+    closeInvitesOf,
     requireAdministeredSpace: requireAdministeredSpaceWithSso,
     requireVisibleSpace(id, userId, principal) {
       const space = requireSpace(id, userId);

@@ -1280,8 +1280,12 @@ test('the screen holder can always release the grant and repeated off messages d
   assert.equal(count(host, 'call-roster'), rosters + 1);
   for (let index = 0; index < 12; index++) capture(sharer, false);
   assert.equal(count(host, 'call-roster'), rosters + 1);
+  const refused = count(sharer, 'call-error');
+  capture(sharer, true);
+  assert.equal(count(sharer, 'call-error'), refused + 1, 'rendre l’écran ne rend pas de débit');
+  assert.equal(last(sharer, 'call-error').code, 'call_screen_rate_limited');
   capture(host, true);
-  assert.equal(last(host, 'call-error').code, 'call_screen_rate_limited');
+  assert.equal(last(host, 'call-roster').screenPeerId, last(host, 'call-roster').selfPeerId, 'le débit épuisé d’une personne n’arrête pas l’animation');
 });
 
 test('signal budgets survive an account rejoin and process capacity is released on the host leaving', () => {
@@ -1373,4 +1377,33 @@ test('call credentials are private to the admitted peer, expire with proof and r
   assert.equal(count(viewer, 'call-lease'), priorViewerRenewals);
   assert.equal(last(viewer, 'call-ended').callId, last(host, 'call-lease').callId);
   assert.equal(observer.received.some(message => message.turn), false);
+});
+
+test('one account cannot take every call of the service', () => {
+  const f = fixture();
+  const tabs = Array.from({ length: 4 }, () => f.client(f.room(), 'greedy', 'owner'));
+  const calls = tabs.slice(0, 3).map(tab => start(f, tab));
+  assert.ok(calls.every(Boolean));
+  assert.equal(start(f, tabs[3]), undefined);
+  assert.equal(last(tabs[3], 'call-error').code, 'call_host_limit');
+  assert.ok(start(f, f.client(f.room(), 'other', 'editor')), 'une autre personne lance le sien');
+  f.sendInput(tabs[0], { type: 'call-leave', callId: calls[0].callId });
+  assert.ok(start(f, tabs[3]));
+  f.api.close();
+});
+
+test('a reader who repeats a command does not keep the others out of the call', () => {
+  for (const options of [{}, { createGroupAdmissions: createBoardCallAdmissions }]) {
+    const f = fixture(undefined, options);
+    const room = f.room();
+    const host = f.client(room, 'host', 'owner');
+    const [noisy, second, other] = [f.client(room, 'noisy'), f.client(room, 'noisy'), f.client(room, 'other')];
+    f.sendInput(host, { type: 'call-start' });
+    for (let index = 0; index < 60; index++) f.sendInput(noisy, { type: 'call-join' });
+    assert.equal(last(noisy, 'call-error').code, 'call_rate_limited');
+    for (let index = 0; index < 60; index++) f.sendInput(second, { type: 'call-join' });
+    f.sendInput(other, { type: 'call-join' });
+    assert.equal(last(other, options.createGroupAdmissions ? 'call-group-roster' : 'call-roster')?.peers.length, 3);
+    f.api.close();
+  }
 });

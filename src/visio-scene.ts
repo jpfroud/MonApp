@@ -86,13 +86,19 @@ function idOf(node: Element, key = 'ID') {
   return unsigned(node.getAttribute(key)) ?? invalid('Un identifiant Visio est invalide.');
 }
 
+/** Cellules déjà lues : un maître sert à des milliers de formes. */
+const knownCells = new WeakMap<Element, Cells>();
+
 function sheetCells(sheet: Element | undefined): Cells {
+  const known = sheet && knownCells.get(sheet);
+  if (known) return known;
   const cells = new Map<string, Element>();
   for (const cell of children(sheet, 'Cell')) {
     const key = cell.getAttribute('N');
     if (!key || cells.has(key)) invalid('Une cellule Visio est sans nom ou en double.');
     cells.set(key, cell);
   }
+  if (sheet) knownCells.set(sheet, cells);
   return cells;
 }
 
@@ -448,6 +454,8 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal, ma
   const pagePaths = new Set<string>();
   let omitted = 0;
   let objectCount = 0;
+  // La page reste utilisable, et « Annuler » répond, pendant la lecture d’un grand dessin.
+  let resumedAt = performance.now();
 
   for (const [position, entry] of children(index, 'Page').entries()) {
     signal.throwIfAborted();
@@ -471,6 +479,11 @@ export async function readVisioImport(bytes: Uint8Array, signal: AbortSignal, ma
     const ids = new Set<number>();
     const layers = layerVisibility(pageSheet);
     for (const [layer, element] of children(child(root, 'Shapes'), 'Shape').entries()) {
+      if (performance.now() - resumedAt > 50) {
+        await new Promise(resolve => { setTimeout(resolve); });
+        signal.throwIfAborted();
+        resumedAt = performance.now();
+      }
       const shapeId = idOf(element);
       if (ids.has(shapeId)) invalid('Une page Visio contient des identifiants de forme en double.');
       ids.add(shapeId);

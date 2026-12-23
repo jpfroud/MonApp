@@ -1094,7 +1094,10 @@ export default function App() {
           { 'X-MonApp-Account': accountId });
         if (!controller.signal.aborted && reading === version) setInboxUnread(result);
       } catch (failure) {
-        if (!controller.signal.aborted && reading === version && notificationAccountUnavailable(failure)) setUnread(0);
+        if (!controller.signal.aborted && reading === version && notificationAccountUnavailable(failure)) {
+          setUnread(0);
+          window.dispatchEvent(new Event(accountUnavailable));
+        }
       }
     }
     void readUnread();
@@ -1546,8 +1549,14 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   }, [loadAttempt, user.id]);
   useEffect(() => {
     const refresh = () => { if (!document.hidden) setLoadAttempt(value => value + 1); };
+    // Déconnexion dans une autre fenêtre : la liste relue une fois vide l’écran, sans attendre que la personne revienne ici.
+    const leave = () => { if (listed.current) setLoadAttempt(value => value + 1); };
     window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
+    window.addEventListener(accountUnavailable, leave);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener(accountUnavailable, leave);
+    };
   }, []);
 
   const closeCardMenu = useCallback((restoreFocus: boolean) => {
@@ -21697,6 +21706,8 @@ const inboxDescriptions: Record<InboxNotification['kind'], string> = {
   mention: 'vous a mentionné', 'board-mention': 'a mentionné le tableau', 'thread-reply': 'a répondu à un fil que vous suivez',
   'board-comment': 'a ouvert un fil sur un tableau que vous suivez', 'card-assignment': 'vous a attribué une carte',
 };
+
+const accountUnavailable = 'canevif:account-unavailable';
 
 function notificationAccountUnavailable(failure: unknown) {
   return failure instanceof ApiRequestError && (failure.status === 401 || failure.status === 403);

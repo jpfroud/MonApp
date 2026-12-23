@@ -89,7 +89,7 @@ function dateFormat(id: number, custom: string | undefined): DateFormat | undefi
   if (custom !== undefined) {
     const format = custom.replace(/"(?:[^"]|"")*"|\\.|[_*]./gu, '').split(';', 1)[0].toLowerCase();
     if (/\[(?:h+|m+|s+)\]/u.test(format)) return 'elapsed';
-    const tokens = format.replace(/\[[^\]]*\]/gu, '');
+    const tokens = format.replace(/\[[^[\]]*\]/gu, '');
     const hasTime = /[hs]|am\/pm|a\/p/u.test(tokens);
     const hasDate = /[yd]/u.test(tokens) || (!hasTime && /m/u.test(tokens));
     if (hasTime) return hasDate ? 'datetime' : 'time';
@@ -113,9 +113,11 @@ function readStyles(archive: Archive, path: string | undefined, namespace: strin
     customFormats.set(id, code);
   }
   const formats = child(root, 'cellXfs');
+  const known = new Map<number, DateFormat | undefined>();
   return formats ? children(formats, 'xf').map(format => {
     const id = integer(format.getAttribute('numFmtId') ?? '0', 0xffffffff);
-    return dateFormat(id, customFormats.get(id));
+    if (!known.has(id)) known.set(id, dateFormat(id, customFormats.get(id)));
+    return known.get(id);
   }) : [];
 }
 
