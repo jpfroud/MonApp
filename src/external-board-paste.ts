@@ -1,5 +1,5 @@
 import type { BoardObject, Point } from './model';
-import { canevifCardTitle, canevifLink, linkCardRows } from './links/link-card.ts';
+import { linkCardRows, withoutSecretLinks } from './links/link-card.ts';
 import { pastedWebAddress } from './links/web-address.ts';
 import { stickyBatchLimits, stickyBatchPlacement, stickyCellBatchPlacement } from './sticky-batch.ts';
 import { stickyCellLayoutFromRows, stickyCellLimits, type StickyCellIssue, type StickyCellLayout } from './sticky-cell-batch.ts';
@@ -135,10 +135,7 @@ export function prepareExternalBoardPaste(raw: string, spreadsheet?: { kind: 'ra
   if (raw.length > stickyBatchLimits.inputLength) throw new Error('Le collage dépasse 65 536 caractères. Choisissez une plage plus petite.');
   const links = spreadsheet ? undefined : addressLines(raw);
   // Hors d’une carte, une invitation montrerait son jeton à tout lecteur du tableau.
-  const text = links ? raw.replace(/^\uFEFF/u, '').split(lineBreak).map(line => {
-    const link = pastedWebAddress(line);
-    return link && canevifLink(link, origin)?.kind === 'other' ? canevifCardTitle : line;
-  }).join('\n') : raw.replace(/^\uFEFF/u, '');
+  const text = withoutSecretLinks(raw.replace(/^\uFEFF/u, ''), origin);
   // A single column is still TSV. Quoted newlines belong to the cell, even without any tabs.
   const tabular = spreadsheet?.kind === 'range' || text.includes('\t');
   const rows = tabular ? readDelimitedRows(text, '\t') : text.split(lineBreak).map(line => [line]);

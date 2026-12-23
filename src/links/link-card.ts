@@ -29,6 +29,26 @@ export function canevifLink(href: string, origin: string): CanevifLink | undefin
     ? { kind: 'board', boardId } : { kind: 'other' };
 }
 
+/** Lien vers cette page de Canevif qui peut porter un jeton. */
+export const secretLink = (href: string) => canevifLink(href, window.location.origin)?.kind === 'other';
+
+/**
+ * Remplace par « Tableau Canevif » toute adresse de ce site qui peut porter un jeton, avec ou sans `https://`.
+ * Le texte d’un objet part aux lecteurs, aux visiteurs, à la recherche et aux exports.
+ */
+export function withoutSecretLinks(text: string, origin: string) {
+  if (!origin || origin === 'null') return text;
+  const site = new URL(origin).host.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  return text.replace(new RegExp(`(?<![\\p{L}\\p{N}.@-])(?:https?://)?${site}(?=[/?#])[^\\s<>"«»“”]*`, 'giu'), found => {
+    const address = found.replace(/[.,;:!?…'’*)\]]+$/u, '');
+    const rest = address.replace(/^https?:\/\//iu, '').replace(/^[^/?#]*/u, '');
+    if (!rest || rest === '/') return found;
+    let secret = true;
+    try { secret = canevifLink(new URL(rest, origin).href, origin)?.kind !== 'board'; } catch { /* Illisible : on la masque. */ }
+    return secret ? canevifCardTitle + found.slice(address.length) : found;
+  });
+}
+
 /** Une longue suite de lettres et de chiffres peut être un jeton : elle ne sert pas de titre. */
 function opaque(name: string) {
   if (/[=&]|\S@\S+\.\S/u.test(name)) return true;
@@ -125,7 +145,7 @@ export function linkedSentence(raw: string, origin: string): { text: string; for
   const runs: { start: number; end: number; link: string }[] = [];
   for (const part of splitWebAddresses(raw)) {
     const start = text.length;
-    text += part.href && canevifLink(part.href, origin)?.kind === 'other' ? canevifCardTitle : part.text;
+    text += withoutSecretLinks(part.text, origin);
     if (part.href) runs.push({ start, end: text.length, link: part.href });
   }
   if (!runs.length || new Set(runs.map(({ link }) => link)).size > 32 || runs.length > 128) return;

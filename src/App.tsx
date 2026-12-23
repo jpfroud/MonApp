@@ -128,7 +128,7 @@ import type { ClusterMode, NoteClusterInput, NoteClusterPreview, NoteColorCluste
   NoteTagClusterPreview, NoteAuthorClusterInput, NoteAuthorClusterPreview, NoteKeywordClusterInput, NoteKeywordClusterPreview } from './NoteClusterDialog';
 import ObjectDestination from './ObjectDestination';
 import { LinkCardTitle, LinkWarningDialog, ObjectLinkButtons, useCanevifCards } from './links/ObjectLinks';
-import { canevifCardTitle, canevifLink, cardHeight, linkCardAt, linkCardFormat, linkCardText, linkedSentence, readLinkCard, relinkedCardText } from './links/link-card.ts';
+import { canevifCardTitle, canevifLink, cardHeight, linkCardAt, linkCardFormat, linkCardText, linkedSentence, readLinkCard, relinkedCardText, withoutSecretLinks } from './links/link-card.ts';
 import { linkOpening, openHere, OpenLinkContext, openWindow, type LinkWarning } from './links/open-link';
 import { pastedWebAddress } from './links/web-address.ts';
 import { normalizeObjectLink } from '../server/object-link.mjs';
@@ -309,7 +309,8 @@ type BoardContext = CanvasContextRequest & {
   invalidated?: boolean;
 } & ({ anchor?: undefined }
   | { anchor: HTMLButtonElement; selectedIds: readonly string[]; scope?: string; frameId?: string });
-type ExternalPasteDraft = { plan: ExternalBoardPaste; point: Point; session: symbol; scope: string; frame?: BoardObject; error?: string };
+const maskedInvitationNotice = 'Une invitation Canevif est remplacée par « Tableau Canevif », sans son lien. Collez son adresse seule pour en faire une carte.';
+type ExternalPasteDraft = { masked?: boolean; plan: ExternalBoardPaste; point: Point; session: symbol; scope: string; frame?: BoardObject; error?: string };
 type CanvasModule = typeof import('./Canvas');
 
 function isPlacementControl(target: EventTarget | null) {
@@ -8451,10 +8452,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const drawnCopies = useCanevifCards(canvasObjects, syncedCopies, !accessLost, readBoardNames);
   const objectLinks = useMemo(() => {
     const linked = voting.joined ? [] : canvasObjects.filter(object => object.linkUrl);
-    return linked.length ? <OpenLinkContext value={followLinkClick}>
-      <ObjectLinkButtons objects={linked} selectedIds={selectedIds} hidden={object => underCover(coveredSteps.panels, object)}/>
-    </OpenLinkContext> : undefined;
-  }, [canvasObjects, coveredSteps.panels, followLinkClick, selectedIds, voting.joined]);
+    return linked.length ? <ObjectLinkButtons objects={linked} selectedIds={selectedIds} hidden={object => underCover(coveredSteps.panels, object)}/> : undefined;
+  }, [canvasObjects, coveredSteps.panels, selectedIds, voting.joined]);
   const visibleSlides = useMemo(() => {
     if (!activeShared) return slideFrames;
     const visible = new Map(presentationFrames.map(frame => [frame.id, frame]));
@@ -12126,6 +12125,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean) => {
     const text = data.getData('text/plain');
+    const safeText = withoutSecretLinks(text, window.location.origin);
+    const reportMasked = () => { if (safeText !== text) setNotice(maskedInvitationNotice); };
     setExternalPaste(undefined);
     try {
       const clipboardOptions = { shapeLabels: supportsShapeLabels(sync) };
@@ -12175,30 +12176,34 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const frame = navigationFrame;
         if (!isCurrentPasteFrame(frame)) throw new Error('La zone d’atelier ne peut pas recevoir ce collage.');
         if ('kind' in plan) {
-          const note = placeExternalBoardPaste({ kind: 'row-notes', texts: [plan.text] }, point, defaultStickyColor, frame);
-          createObjects(note.objects);
+          const note = placeExternalBoardPaste({ kind: 'row-notes', texts: [withoutSecretLinks(plan.text, window.location.origin)] }, point, defaultStickyColor, frame);
+          if (createObjects(note.objects)) reportMasked();
           return true;
         }
         if (!offeredPaste(workshopHidden(), plan).modes.length) throw new Error(workshopToolUnavailable);
         setBoardContext(null);
         setToolPanel(null);
         setMenu(false);
-        setExternalPaste({ plan, point, session, scope, frame });
+        setExternalPaste({ plan, point, session, scope, frame, masked: safeText !== text });
         return true;
       }
       if (text.length > 8192) throw new Error('Le texte dépasse les 8 192 caractères disponibles par objet.');
       if (cursorChatPrivate.current) {
         // Un bloc de texte serait visible de tous : le texte collé devient un post-it privé.
         const { w, h } = defaultStickyDimensions;
-        createObjects([{ id: crypto.randomUUID(), type: 'sticky', text, x: point.x - w / 2, y: point.y - h / 2, w, h, color: defaultStickyColor }]);
+        createObjects([{ id: crypto.randomUUID(), type: 'sticky', text: safeText, x: point.x - w / 2, y: point.y - h / 2, w, h, color: defaultStickyColor }]);
+        reportMasked();
         return true;
       }
       const width = 320;
       const height = Math.max(64, text.split(/\r?\n/).reduce((lines, line) => lines + Math.max(1, Math.ceil(line.length / 24)), 0) * 32 + 20);
       const linkedText = address ? undefined : linkedSentence(text.replace(/\r\n?/gu, '\n'), window.location.origin);
-      const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? text, x: point.x - width / 2, y: point.y - height / 2, w: width, h: height };
+      const pastedText: BoardObject = { id: crypto.randomUUID(), type: 'text', text: linkedText?.text ?? safeText, x: point.x - width / 2, y: point.y - height / 2, w: width, h: height };
       const styled = linkedText && sync.richCopyBatches && sync.richTextLinks && selectionReplicationAccess();
-      createObjects([pastedText], styled ? [{ objectId: pastedText.id, format: linkedText.format }] : undefined);
+      const links = new Set(linkedText?.format.label.runs?.flatMap(({ link }) => link ?? []));
+      if (!styled && links.size === 1) pastedText.linkUrl = [...links][0];
+      if (createObjects([pastedText], styled ? [{ objectId: pastedText.id, format: linkedText.format }] : undefined)
+        && !styled && !pastedText.linkUrl) reportMasked();
     } catch (error) {
       setNotice(errorText(error));
     }
@@ -15576,7 +15581,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (!stillCurrent() || selectionContext.current !== selectionScope) return;
           resumeNavigation();
           if (mode.kind === 'link-cards') onSelection(objects.map(object => object.id));
-          else showPasted({ plan: draft.plan, kind: mode.kind, frame: draft.frame }, objects.map(object => object.id));
+          else if (draft.masked) setNotice(maskedInvitationNotice);
+          if (mode.kind !== 'link-cards') showPasted({ plan: draft.plan, kind: mode.kind, frame: draft.frame }, objects.map(object => object.id));
           setCameraCommand(current => ({ action: 'center', bounds, token: (current?.token ?? 0) + 1 }));
         },
         reject: message => { if (stillCurrent()) setNotice(message || 'Le collage n’a pas été confirmé.'); },
@@ -17537,7 +17543,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setBarMenu(barMenu?.id === id ? undefined : { id, anchor: event.currentTarget });
   };
 
-  return <div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}${drawing ? ' is-drawing' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
+  return <OpenLinkContext value={followLinkClick}><div className={`board-app${showBoardPanel ? ' has-panel' : ''}${presenting ? ' is-presenting' : ''}${canvasOnlyActive ? ' is-canvas-only' : ''}${drawing ? ' is-drawing' : ''}`} id="board-app" data-panel={showBoardPanel ? panel : undefined}>
     <header className="board-header" ref={headerBars}>
       <div className="board-bar board-identity">
         <button type="button" className="home-mark" data-tooltip="Mes tableaux" aria-label="Mes tableaux" onClick={openLibrary}><Mark/></button>
@@ -17969,7 +17975,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
              <OutlineRow key={object.id} object={resolveCardMirror(object, cardLookup)} selected={outlineSelection.has(object.id)} select={replacing ? id => selectAndCenter(id, 'outline') : selectAndCenter} reveal={revealOutlineResult} play={openVideo}
                editorLabel={noteEditorLabels?.get(object.id)} unavailableCopy={searchedScene.unavailable.has(object.id)}/>)}
         </SearchPanel>}
-        {panel === 'properties' && <OpenLinkContext value={followLinkClick}><ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
+        {panel === 'properties' && <ObjectProperties object={selected && resolveCardMirror(selected, cardLookup)} paragraphInk={selectedParagraphInk} connectionColorAction={propertyConnectionColor} members={members} selectionCount={selectedIds.length} canEdit={canEdit} update={updateObject} remove={() => removeSelected()} duplicate={duplicateSelection}
           stickyFontSize={stickyFontSize} hasRichTextFormat={Boolean(selected && scene.richTextFormats?.has(selected.id))}
           onRichTextEdit={canFormatObjectText(selected) ? () => setRichTextEditRequest({ id: selected.id }) : undefined}
           canReplicateContent={canReplicateContent} mindMapFold={mindMapFold}
@@ -18116,7 +18122,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         } : undefined} onEditCard={object => openCardTable(object.id)} onOpenFormat={openTextFormat} onOpenVideo={openVideo} onChartGrid={offered('content') ? openChartGrid : undefined} onMindMapBranch={offered('mindMaps') ? addMindMapBranch : undefined} onReplaceImage={workshopImagesAllowed ? chooseLocalImage : undefined} onLink={object => {
           setObjectLinkId(object.id);
           setDialog('object-link');
-        }}/></OpenLinkContext>}
+        }}/>}
         {panel === 'comments' && <CommentsPanel comments={boardComments} members={members} link={linkedComment === coveredComment ? null : linkedComment}
           onlySelection={commentsOnlySelection} setOnlySelection={setCommentsOnlySelection}
           composeRequest={commentComposeRequest} onComposeFocused={clearCommentComposeRequest}/>}
@@ -18820,7 +18826,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       ...(!presenting ? [{ icon: 'keyboard' as const, label: 'Raccourcis clavier', action: openShortcuts }] : []),
       ]),
     ]}/>}
-  </div>;
+  </div></OpenLinkContext>;
 }
 
 function InboxButton({ unread, open }: { unread: number; open: () => void }) {

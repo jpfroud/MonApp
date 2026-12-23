@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, createBoardByApi, grantByApi, registerByApi, undoReady, writeAs } from './support.mjs';
+import { chooseContextCommand, createBoardByApi, grantByApi, openFacilitation, registerByApi, undoReady, writeAs } from './support.mjs';
 
 const canvasOf = page => page.getByTestId('board-canvas');
 const openButton = (page, id) => page.locator(`.object-link-button[data-object-id="${id}"]`);
@@ -299,4 +299,62 @@ test('the button follows every kind of object, turned, locked, in a zone, for re
     for (let step = 0; step < 14; step += 1) await page.getByRole('button', { name: 'Réduire le zoom', exact: true }).click();
     await expect(openButton(page, objects[2].id)).toBeHidden();
   } finally { await context.close(); }
+});
+
+test('with shapes withdrawn an address stays a text, and an invitation keeps its token out of it', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const member = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(page, 'Hana Hôte'), registerByApi(member, 'Mia Membre')]);
+    const id = await openBoard(page, 'Outils limités');
+    await grantByApi(page, id, email, 'editor');
+    await openFacilitation(page, 'Outils des participants');
+    await page.getByRole('switch', { name: 'Limiter les outils', exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Formes et cartes mentales', exact: true }).uncheck();
+    await member.goto(`/?board=${id}`);
+    await expect(member.locator('#connection-status')).toContainText('En direct');
+    await expect(member.getByRole('button', { name: 'Formes', exact: true })).toHaveCount(0);
+    await paste(member, 'https://exemple.fr/page');
+    await expect.poll(async () => (await objectsOf(page, id)).map(({ type, text }) => [type, text])).toEqual([['text', 'https://exemple.fr/page']]);
+    const invitation = `${new URL(baseURL).origin}/#invite=JETON-secret-123`;
+    await paste(member, invitation);
+    await expect.poll(async () => (await objectsOf(page, id)).find(({ linkUrl }) => linkUrl)).toMatchObject({ type: 'text', text: 'Tableau Canevif', linkUrl: invitation });
+  } finally { await context.close(); }
+});
+
+test('an invitation pasted among lines or in private mode never leaves its token in a text', async ({ page, baseURL }) => {
+  await registerByApi(page, 'Inès Invitation');
+  const id = await openBoard(page, 'Invitations');
+  const invitation = `${new URL(baseURL).origin}/#invite=JETON-secret-123`;
+  await paste(page, `Rejoignez-nous :\n${invitation}`);
+  const dialog = page.getByRole('dialog', { name: 'Options de collage' });
+  await expect(dialog).not.toContainText('JETON');
+  await dialog.getByRole('button', { name: 'Coller en un paragraphe' }).click();
+  await expect.poll(async () => (await objectsOf(page, id)).map(({ text }) => text)).toEqual(['Rejoignez-nous :\nTableau Canevif']);
+  await expect(page.locator('body')).toContainText('Collez son adresse seule');
+  await openFacilitation(page, 'Mode privé');
+  await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Tout révéler', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await paste(page, `Venez ici ${invitation}`);
+  await expect(page.locator('body')).toContainText('Venez ici Tableau Canevif');
+  await expect(page.locator('body')).not.toContainText('JETON');
+});
+
+test('a text link to an invitation hides its address and warns before opening', async ({ page, context, baseURL }) => {
+  await registerByApi(page, 'Théo Texte');
+  const id = await openBoard(page, 'Invitation dans une phrase');
+  await paste(page, `Venez ici ${new URL(baseURL).origin}/#invite=JETON-secret-123`);
+  await expect.poll(async () => (await objectsOf(page, id)).map(({ text }) => text)).toEqual(['Venez ici Tableau Canevif']);
+  const reader = await context.newPage();
+  await reader.goto(`/?board=${id}`);
+  await expect(reader.locator('#connection-status')).toContainText('En direct');
+  const box = await canvasOf(reader).boundingBox();
+  await canvasOf(reader).click({ position: { x: box.width / 2 - 140, y: box.height / 2 - 20 } });
+  await reader.getByRole('button', { name: 'Liens du texte', exact: true }).click();
+  await expect(reader.locator('body')).not.toContainText('JETON');
+  const pages = context.pages().length;
+  await reader.locator('.monapp-text-links a').click();
+  await expect(warningOf(reader)).toBeVisible();
+  expect(context.pages()).toHaveLength(pages);
 });

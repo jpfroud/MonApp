@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { canevifLink, linkCardAt, linkCardFormat, linkCardText, linkedSentence, readLinkCard, relinkedCardText } from '../../src/links/link-card.ts';
+import { canevifLink, linkCardAt, linkCardFormat, linkCardText, linkedSentence, readLinkCard, relinkedCardText, withoutSecretLinks } from '../../src/links/link-card.ts';
 import { completeWebAddress, pastedWebAddress, splitWebAddresses } from '../../src/links/web-address.ts';
 import { prepareExternalBoardPaste } from '../../src/external-board-paste.ts';
 import { normalizeEditableLabelFormat } from '../../server/board-rich-text.mjs';
@@ -73,4 +73,19 @@ test('addresses inside a text are split without the punctuation around them', ()
     { text: 'Voir (' }, { text: 'https://exemple.fr/a_(b)', href: 'https://exemple.fr/a_(b)' }, { text: '), puis ' },
     { text: 'https://exemple.org', href: 'https://exemple.org/' }, { text: '.' }]);
   assert.deepEqual(splitWebAddresses('javascript:alert(1)'), [{ text: 'javascript:alert(1)' }]);
+});
+
+test('no pasted form keeps an invitation token, with or without its protocol', () => {
+  const token = 'JETON-tres-secret';
+  const invitation = `${origin}/#invite=${token}`;
+  const bare = invitation.replace('https://', '');
+  for (const raw of [`Rejoignez-nous :\n${invitation}`, `Rejoignez-nous :\n${bare}, merci`, `Nom\tLien\nAtelier\t${invitation}`, `a\n${invitation.toUpperCase()}`]) {
+    assert.equal(JSON.stringify(prepareExternalBoardPaste(raw, undefined, origin)).toLowerCase().includes(token.toLowerCase()), false, raw);
+  }
+  assert.equal(withoutSecretLinks(`Voir ${bare}.`, origin), 'Voir Tableau Canevif.');
+  assert.equal(withoutSecretLinks(`(${origin}/%zz?x=${token})`, origin).includes(token), false);
+  assert.equal(linkedSentence(`Voir ${bare} et https://exemple.fr`, origin).text, 'Voir Tableau Canevif et https://exemple.fr');
+  for (const kept of [`${origin}/?board=a1`, origin, `${origin}/`, `https://autre-canevif.example.test/#invite=x`, `https://exemple.fr/?u=${origin.slice(8)}`]) {
+    assert.equal(withoutSecretLinks(kept, origin), kept);
+  }
 });

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import type { BoardObject, SyncedCopyContent } from '../model';
 import { normalizeObjectLink } from '../../server/object-link.mjs';
 import { Dialog } from '../ui';
-import { canevifLink, linkCardFormat, linkCardText, linkCardTitleLimit, readLinkCard } from './link-card.ts';
-import { rememberSite, type LinkWarning } from './open-link';
+import { canevifCardTitle, canevifLink, linkCardFormat, secretLink, linkCardText, linkCardTitleLimit, readLinkCard } from './link-card.ts';
+import { OpenLinkContext, rememberSite, type LinkWarning } from './open-link';
 import { siteOf, splitWebAddresses } from './web-address.ts';
 import { ObjectDestinationLink } from '../ObjectDestination';
 import './object-links.css';
@@ -73,8 +73,16 @@ export function LinkCardTitle({ title, save, close }: { title: string; save: (ti
 
 /** Texte lu, dont les adresses se cliquent. */
 export function LinkedText({ text }: { text: string }) {
-  return splitWebAddresses(text).map(({ text: part, href }, index) => href
-    ? <a key={index} href={href} title={siteOf(href)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">{part}</a> : part);
+  const open = useContext(OpenLinkContext);
+  return splitWebAddresses(text).map(({ text: part, href }, index) => {
+    if (!href) return part;
+    const secret = secretLink(href);
+    // L’adresse entière est sous les yeux : seul un lien Canevif, qu’ouvrir peut consommer, avertit.
+    const follow = secret && open && { onClick: (event: MouseEvent<HTMLElement>) => open(href, event),
+      onAuxClick: (event: MouseEvent<HTMLElement>) => { if (event.button === 1) open(href, event); } };
+    return <a key={index} href={href} title={siteOf(href)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer" {...follow}>
+      {secret ? canevifCardTitle : part}</a>;
+  });
 }
 
 /** Liens d’un texte en cours d’écriture, sous son champ. */
@@ -104,8 +112,15 @@ export function useCanevifCards(objects: readonly BoardObject[], copies: Readonl
     setNames(undefined);
     if (!cited) return;
     const controller = new AbortController();
-    void readNames(controller.signal).then(found => { if (!controller.signal.aborted) setNames(found); }, () => {});
-    return () => controller.abort();
+    const read = () => void readNames(controller.signal).then(found => { if (!controller.signal.aborted) setNames(found); }, () => {});
+    // Un accès retiré entre-temps retire aussi le nom.
+    const returned = () => { if (document.visibilityState === 'visible') read(); };
+    read();
+    document.addEventListener('visibilitychange', returned);
+    return () => {
+      controller.abort();
+      document.removeEventListener('visibilitychange', returned);
+    };
   }, [cited, readNames]);
   return useMemo(() => {
     const named = cards.flatMap(({ object, href, boardId }) => {
