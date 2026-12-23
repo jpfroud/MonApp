@@ -1,5 +1,5 @@
 .snow { position: absolute; z-index: 2; inset: 0; overflow: hidden; contain: strict; pointer-events: none; }
-.snow i { position: absolute; top: -12px; border-radius: 50%; background: #fff; box-shadow: 0 0 2px #46647e8c; animation: snow-fall 14s linear infinite; }
+.snow i { position: absolute; top: -12px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px #7fa8cc99, 0 1px 4px #3f6d9880; animation: snow-fall 14s linear infinite; }
 
 @keyframes snow-fall {
   50% { transform: translate(var(--sway), 52vh); }

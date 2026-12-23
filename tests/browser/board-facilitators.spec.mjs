@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, marimba, openBoardMenu, openBoardSettings, openFacilitation, playedNotes, recordNotes, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { armTool, marimba, openBoardMenu, openBoardSettings, openFacilitation, playedNotes, recordNotes, registerByApi, sharingView, showBoardOptionsGroup } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const check = (scope, name) => scope.getByRole('checkbox', { name, exact: true });
@@ -58,7 +58,7 @@ async function commands(view) {
 /** Commandes « Atelier » des réglages du tableau, pour qui n’anime pas. */
 async function entries(view) {
   const section = await showBoardOptionsGroup(view, 'Atelier');
-  const names = await section.getByRole('button').allInnerTexts();
+  const names = await section.locator('button').allInnerTexts();
   await view.keyboard.press('Escape');
   await expect(section).toHaveCount(0);
   return names.map(name => name.split('\n')[0]);
@@ -396,6 +396,7 @@ test('an access withdrawn while someone hesitates to leave is not told as their 
 test('on a phone the owner designates from sharing and the facilitator limits the tools', async ({ browser, baseURL, page }) => {
   await workshop({ browser, baseURL, page }, { width: 390, height: 844 }, async ({ owner, guide, guest, tools }) => {
     await button(owner, 'Partager').click();
+    await sharingView(owner.getByRole('dialog', { name: /^Partager « / }), 'people');
     const right = owner.getByRole('combobox', { name: 'Droit de Dominique Relais', exact: true });
     await right.selectOption({ label: 'Peut animer' });
     await expect(owner.getByText('Droit de Dominique Relais modifié.', { exact: true })).toBeVisible();

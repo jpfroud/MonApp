@@ -14,7 +14,10 @@ const paste = (page, text) => page.getByTestId('board-canvas').evaluate((canvas,
   const clipboardData = new DataTransfer();
   clipboardData.setData('text/plain', value);
   canvas.focus();
-  canvas.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+  // Firefox vide les données confiées au constructeur.
+  const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+  canvas.dispatchEvent(event);
 }, text);
 
 for (const width of [390, 1440]) {
@@ -99,8 +102,9 @@ test('every command of the settings window is also in the actions window', async
   await open(page, await createBoardByApi(page, 'Commandes'));
   await openBoardSettings(page);
   const names = [];
-  const tabs = settings(page).getByRole('navigation').getByRole('button');
-  for (const label of (await tabs.allTextContents()).filter(label => label !== 'Général')) names.push(...await (await openBoardSettings(page, label)).getByRole('button').allTextContents());
+  const tabs = settings(page).locator('nav button');
+  // Par balise : la recherche par rôle fait planter Firefox sur cette suite de rubriques.
+  for (const label of (await tabs.allTextContents()).filter(label => label !== 'Général')) names.push(...await (await openBoardSettings(page, label)).locator('button').allTextContents());
   expect(names.length).toBeGreaterThan(20);
   await button(settings(page), 'Fermer').click();
   const palette = await openCommandPalette(page);
@@ -176,4 +180,13 @@ test('le journal montre la vignette de l’objet et déplie un lot, qui se récu
   await expect(batch.getByRole('listitem').locator('.object-thumb rect[fill="#ffb3c1"]')).toHaveCount(1);
   await batch.getByRole('button', { name: 'Récupérer les 3 objets', exact: true }).click();
   await expect.poll(objects).toEqual(['Deux', 'Trois', 'Un']);
+});
+
+test('« Gérer les personnes » ouvre tout de suite la liste des accès', async ({ page }) => {
+  await registerByApi(page, 'Lou Accès');
+  await open(page, await createBoardByApi(page, 'Équipe'));
+  await button(await showBoardOptionsGroup(page, 'Options'), 'Gérer les personnes').click();
+  const dialog = page.getByRole('dialog', { name: 'Partager « Équipe »', exact: true });
+  await expect(button(dialog, 'Retour')).toBeVisible();
+  await expect(dialog.getByText('Lou Accès').filter({ visible: true }).first()).toBeVisible();
 });

@@ -4,13 +4,13 @@ import './snow.css';
 const flakeCount = 42;
 // Trajets fixes : le navigateur anime seul des calques prêts, sans calcul à chaque image ni travail pour le canevas.
 const flakes = Array.from({ length: flakeCount }, (_, index) => {
-  const size = 3 + (index * 5) % 5;
+  const size = 5 + (index * 5) % 7;
   const fall = 11 + (index * 7) % 10;
   return {
     left: `${(index * 61 + 7) % 100}%`,
     width: size,
     height: size,
-    opacity: .5 + (index % 4) * .12,
+    opacity: .7 + (index % 4) * .1,
     // Un départ négatif : il neige déjà partout quand on coche la case.
     animationDelay: `${-((index * 37) % (fall * 10)) / 10}s`,
     animationDuration: `${fall}s`,
