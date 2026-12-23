@@ -12,7 +12,7 @@ Préversion pour essayer la nouvelle interface, proche de celle de Mural. **Elle
 
 ## Changements depuis e45dd7c
 
-- **Lire de loin** : les textes restent visibles quand on dézoome.
+- **Lire de loin** : les textes restent visibles quand on dézoome, puis deviennent des traits. Au-delà de quelques milliers d’objets, le tableau est un peu moins fluide.
 - **À plusieurs** : réactions en direct, vote annoncé à chacun, vues retenues par l’animateur.
 - **Documents** en tuiles, avec la première page des PDF.
 - **Dessin** en un seul objet, gomme précise. **Tourner** toute forme, image ou groupe.
