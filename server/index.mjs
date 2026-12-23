@@ -50,6 +50,7 @@ import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
 import { commentMoveInput, commentPlaceInput } from './comment-places.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { answerContentLibrary, isContentLibraryPath } from './content-library-http.mjs';
+import { createMutationRate } from './mutation-rate.mjs';
 import { createSceneBudget } from './scene-budget.mjs';
 import { scenePlacementBodyLimit, scenePlacementInput } from './scene-placement.mjs';
 import { deletedObjectRestoreInput, historyBefore, historyFilter } from './deleted-objects.mjs';
@@ -60,6 +61,7 @@ import { facilitatorLockBatchInput } from './facilitator-lock-batches.mjs';
 import { stickyLockBatchInput } from './sticky-lock-batch.mjs';
 import { stickyUnlockAllInput } from './sticky-unlock-all.mjs';
 import { frameStageBodyLimit, frameStageRevealInput, frameStageSaveInput } from './frame-stages.mjs';
+import { iconPathsAnswer } from './icons/http.mjs';
 import { createLive, presenceColor, publicOperation } from './live.mjs';
 import { commentMentions, notificationQuery } from './notifications.mjs';
 import { noteClusterBodyLimit, noteClusterInput } from './note-clusters.mjs';
@@ -452,13 +454,16 @@ export function createMonAppServer({
   const oidc = createOidc(oidcConfig, auth, store);
   const visitorComments = createVisitorCommentLive();
   const withinBudget = createSceneBudget();
+  // Chaque commentaire part à toute la salle et revient à chaque ouverture ; une version ou un contenu gardé se relit en entier.
+  const commentRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de commentaires en peu de temps. Réessayez dans une minute.' });
+  const heavyReadRate = createMutationRate({ limit: 120, window: 60_000, maxUsers: 10_000, message: 'Trop de lectures en peu de temps. Réessayez dans une minute.' });
   const visitorPresence = visitorContributionEnabled ? createVisitorPresence({ colorOf: presenceColor, suspended: store.privateWorkshop.isActive,
     paused: boardId => store.privateWorkshop.isActive(boardId) || store.voting.isOpen(boardId), timer: store.workshop.liveTimer,
     report: error => console.error('MonApp visitor presence:', error.code ?? error.name) }) : undefined;
   const visitorAudience = visitorContributionEnabled ? createVisitorAudience({ timer: store.workshop.liveTimer, hides: store.presentationOutline.hides,
     report: error => console.error('MonApp visitor audience:', error.code ?? error.name) }) : undefined;
   const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
-    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience);
+    sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments, visitorPresence, visitorAudience, commentRate);
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
   groupCallRuntime?.onAvailable?.(live.groupRelayAvailable);
   const scim = createScimHandler(scimConfig, {
@@ -711,6 +716,13 @@ export function createMonAppServer({
       return response.end();
     }
     if (!ingress.allowsOrigin(request)) throw new RequestError(403, 'invalid_origin', 'Origine de requête refusée.');
+
+    if (path === '/api/icons') {
+      const answer = method === 'GET' && iconPathsAnswer(url);
+      if (!answer) return failNotFound();
+      response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(answer.body), 'Cache-Control': answer.cache });
+      return response.end(answer.body);
+    }
 
     if (path.startsWith('/api/v1/')) {
       const route = /^\/api\/v1\/boards(?:\/([^/]+)(?:\/(?:(items)(?:\/([^/]+))?|(changes)))?)?$/u.exec(path);
@@ -1079,7 +1091,7 @@ export function createMonAppServer({
       return json(response, 200, store.accountColorPalette.replace(user.id, hash, input));
     }
     if (isContentLibraryPath(path)) {
-      return answerContentLibrary({ request, response, url, user, hash, library: store.contentLibrary, withinBudget, json, readJson, segment,
+      return answerContentLibrary({ request, response, url, user, hash, library: store.contentLibrary, withinBudget, heavyReadRate, json, readJson, segment,
         principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
     }
     if (path === '/api/auth/sessions' && method === 'GET') {
@@ -2306,6 +2318,7 @@ export function createMonAppServer({
       }
       case 'comments': {
         const principal = organizationMemberPrincipal(request, user, hash);
+        if (method === 'POST' || method === 'PATCH') commentRate(user.id);
         if (method === 'POST' && !itemId) {
           const input = await readJson(request);
           requirePrincipalSession(request, principal);
@@ -2552,6 +2565,7 @@ export function createMonAppServer({
             throw new RequestError(403, 'version_account_changed', 'Le compte actif a changé. Rouvrez la version.');
           }
           if (textFormats) requirePrincipalSession(request, principal);
+          heavyReadRate(user.id);
           return json(response, 200, store.versions.preview(boardId, user.id, segment(itemId), principal,
             { textFormats, shapeLabels: Boolean(shapes), tableTextFormats: Boolean(cells), tableTextLinks: Boolean(cellLinks) }));
         }

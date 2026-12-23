@@ -40,13 +40,26 @@ export function readDrawioLinkedShape(wrapper: Element) {
   return { element, label: wrapper.getAttribute('label'), linkUrl };
 }
 
+/** Une expression rationnelle relirait tout le fichier pour chaque commentaire jamais fermé. */
+function withoutComments(source: string) {
+  let kept = '';
+  let from = 0;
+  for (let start = source.indexOf('<!--'); start >= 0; start = source.indexOf('<!--', from)) {
+    const end = source.indexOf('-->', start + 4);
+    if (end < 0) throw new Error('Le XML du fichier Draw.io est invalide.');
+    kept += source.slice(from, start);
+    from = end + 3;
+  }
+  return kept + source.slice(from);
+}
+
 export function checkDrawioXml(source: string) {
   const body = source.replace(/^\s*<\?xml\s[^?]*\?>/u, '');
   if (/<!\s*(?:doctype|entity)\b|<\?|<!\[CDATA\[/iu.test(body)) {
     throw new Error('Les déclarations XML actives et les sections CDATA sont refusées.');
   }
   let elements = 0;
-  for (const [tag, name] of body.replace(/<[!]--[\s\S]*?-->/gu, '').matchAll(/<\/?([A-Za-z_][\w.:-]*)(?=[\s/>])/gu)) {
+  for (const [tag, name] of withoutComments(body).matchAll(/<\/?([A-Za-z_][\w.:-]*)(?=[\s/>])/gu)) {
     if (!xmlElements.has(name)) throw new Error('Le fichier Draw.io contient un élément, une image ou un groupe non pris en charge.');
     if (tag[1] !== '/' && ++elements > xmlElementLimit) throw new Error('Le XML du fichier Draw.io contient trop d’éléments.');
   }

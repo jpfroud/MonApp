@@ -7,11 +7,18 @@ type AreaPlacement = NonNullable<GridAreaPlan['areas'][number]['next']>;
 
 /**
  * Le même geste sur les grilles à jour, ou rien s’il n’a plus de sens : quelqu’un a déplacé, redimensionné, renommé ou verrouillé
- * ce qu’il vise. Une grille ou un post-it à recréer se compare à sa suppression et ne se reporte pas.
+ * ce qu’il vise. Un post-it que la grille prenait en passant et qui a changé entre-temps reste dehors. Une grille ou un post-it à recréer se compare à sa suppression et ne se reporte pas.
  */
 export function carriedGridPlan(plan: GridAreaPlan, objects: ReadonlyMap<string, BoardObject>, observedRevision: number): GridAreaPlan | undefined {
   const areas: GridAreaPlan['areas'] = [];
   let changes = false;
+  const before = new Set(plan.areas.flatMap(({ expected }) => expected?.noteIds ?? []));
+  const moves = plan.areas.some(({ expected, next }) => expected && next && (next.x !== expected.x || next.y !== expected.y || next.w !== expected.w));
+  const lost = new Set(moves ? plan.notes.flatMap(({ id, expected, create }) => {
+    const note = objects.get(id);
+    const same = note && canOrganizeGridNote(note) && JSON.stringify(expectNote(note)) === JSON.stringify(expected);
+    return create || same || before.has(id) ? [] : [id];
+  }) : []);
   for (const { id, expected, next } of plan.areas) {
     const area = objects.get(id);
     if (!expected || !isGridArea(area) || area.locked) return undefined;
@@ -24,7 +31,7 @@ export function carriedGridPlan(plan: GridAreaPlan, objects: ReadonlyMap<string,
       changes = true;
     }
     if (next) {
-      placement.noteIds = carriedOrder(expected.noteIds, next.noteIds, now.noteIds);
+      placement.noteIds = carriedOrder(expected.noteIds, next.noteIds.filter(noteId => !lost.has(noteId)), now.noteIds);
       if (placement.noteIds.length > gridAreaLimit) return undefined;
       changes ||= placement.noteIds.length !== now.noteIds.length || placement.noteIds.some((noteId, index) => noteId !== now.noteIds[index]);
     }

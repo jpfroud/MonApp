@@ -7,6 +7,10 @@ import { stickyTagLimit } from './sticky-tags.mjs';
 
 const near = (left, right) => typeof left === 'number' && typeof right === 'number' ? Math.abs(left - right) <= 1e-6 : JSON.stringify(left) === JSON.stringify(right);
 const releasedGap = 40;
+/** Au-delà, une pile d’obstacles ne se contourne plus : le bloc se pose sous tout le contenu. */
+const releaseTries = 50;
+/** Planificateurs déplacés d’un seul geste : chacun se compare à tous les autres. */
+const movedPlannerLimit = 50;
 const placeFields = ['x', 'y', 'w'];
 /** Ce qu’un visiteur ne change pas sur un planificateur : la suite toucherait des post-it qui ne sont pas les siens. */
 const managedFields = ['x', 'y', 'w', 'h', 'text', 'fontSize', 'frameTitleHidden', 'frameParentId', 'points'];
@@ -55,7 +59,10 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
     if (!held) return [];
     const written = [];
     const save = (objectId, patch) => { if (Object.keys(patch).length) written.push(write({ objectId, patch })); };
-    const planners = plannersOf(marked.all(boardId).map(({ payload }) => JSON.parse(payload)));
+    const frames = marked.all(boardId).map(({ payload }) => JSON.parse(payload));
+    const planners = plannersOf(frames);
+    const loners = frames.filter(frame => isPlannerColumn(frame) && !seen.has(frame.id));
+    let movedPlanners = 0;
     const plannerOf = new Map(planners.flatMap(planner => [planner.zone, ...planner.columns].map(({ id }) => [id, planner])));
     const contents = new Map();
     const membersOf = column => {
@@ -66,11 +73,12 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
     for (const planner of planners) {
       const before = seen.get(planner.zone.id);
       if (!before || before.x === planner.zone.x && before.y === planner.zone.y) continue;
+      if (++movedPlanners > movedPlannerLimit) {
+        throw new RequestError(409, 'grid_area_limit', `Un geste déplace au plus ${movedPlannerLimit} planificateurs.`);
+      }
       const known = new Set(planner.columns);
-      const columns = planners.flatMap(other => other.columns).concat(marked.all(boardId).map(({ payload }) => JSON.parse(payload)).filter(isPlannerColumn))
-        .filter((column, index, all) => all.findIndex(({ id }) => id === column.id) === index && !seen.has(column.id));
       const others = planners.filter(other => other !== planner).map(({ zone }) => seen.get(zone.id) ?? zone);
-      const left = plannersOf([before, ...others, ...columns]).find(({ zone }) => zone === before).columns;
+      const left = plannersOf([before, ...others, ...loners]).find(({ zone }) => zone === before).columns;
       for (const column of left) {
         if ([...known].some(({ id }) => id === column.id)) continue;
         for (const other of planners) other.columns = other.columns.filter(({ id }) => id !== column.id);
@@ -169,11 +177,13 @@ export function createPlannerWrites(db, { readMembers, withPermits, isLocked }) 
         };
         let y = zone.y + (heights.get(zone.id) ?? zone.h) + releasedGap;
         let placed = at(y);
-        for (let tries = taken.length; tries > 0; tries--) {
-          const met = taken.filter(box => placed.map(otherBox).some(next => next.x < box.x + box.w && box.x < next.x + next.w && next.y < box.y + box.h && box.y < next.y + next.h));
+        for (let tries = 0; ; tries++) {
+          const boxes = placed.map(otherBox);
+          const met = taken.filter(box => boxes.some(next => next.x < box.x + box.w && box.x < next.x + next.w && next.y < box.y + box.h && box.y < next.y + next.h));
           if (!met.length) break;
-          y = Math.max(...met.map(box => box.y + box.h)) + 20;
+          y = (tries < releaseTries ? met : taken).reduce((bottom, box) => Math.max(bottom, box.y + box.h), y) + 20;
           placed = at(y);
+          if (tries >= releaseTries) break;
         }
         taken.push(...placed.map(otherBox));
         for (const { id, x, y } of placed) steps.push([id, { x, y }]);

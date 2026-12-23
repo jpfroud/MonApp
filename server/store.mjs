@@ -177,7 +177,7 @@ import { createFacilitation } from './facilitation.mjs';
 import { omitEmptyLooks } from './drawing-looks.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
 import { bornPrivate } from './private-object-style.mjs';
-import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, tablePrivateWorkshop, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
+import { addedSketch, coverPrivateWorkshop, createWritingVisibility, drawnPrivateWorkshop, filePrivateWorkshop, imagePrivateWorkshop, picturedByUpdate, preparedPrivateWorkshop, tablePrivateWorkshop, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
 import { createRoomChat, roomChatSchema } from './room-chat.mjs';
 import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
 import { createScimGroups, scimGroupsSchema } from './scim-groups-directory.mjs';
@@ -1913,7 +1913,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       validateMindMapCreation(object, (parentId) => {
         const parent = statement.objectById.get(boardId, parentId);
         return parent && !parent.deleted ? JSON.parse(parent.payload) : undefined;
-      });
+      }, { parentOf: id => statement.mindMapParent.get(boardId, id)?.parentId, restored: returnsToParent(boardId, object, previous) });
       const stored = assignment === undefined ? object : stripCardAssignee(object);
       coverGuard?.watch(null, stored);
       if (previous) {
@@ -3254,6 +3254,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const frameStages = createFrameStages(db, {
     requireBoard, requireWriteBoard, requireOrganizationSso, transaction,
     readBoardObject: (boardId, frameId) => statement.objectById.get(boardId, frameId),
+    requireOpenWriting(boardId) { if (!writingVisibility.open(boardId)) throw preparedPrivateWorkshop(); },
     publish: (board, userId, objects) => publishNotes(board, objects.map(object => ({ userId, object })), false, revisionTime()),
   });
   const cardAssignees = createCardAssignees(db);
@@ -5367,6 +5368,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireOpenRound: boardId => { if (privateWorkshop.isActive(boardId)) throw filePrivateWorkshop(); } });
   const attachmentTranscripts = createAttachmentTranscripts(db, {
     ...attachmentAccess, requireVideo: boardAttachments.requireVideo,
+    requireOpenWriting(boardId) { if (!writingVisibility.open(boardId)) throw textPrivateWorkshop(); },
   });
   const documentSuggestions = createDocumentSuggestions(db, {
     // Une suggestion se lit aussitôt chez les autres, avec le nom de son auteur.
@@ -5541,6 +5543,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const groupedPatchFields = new Set(['x', 'y', 'text']);
   const groupedOperationFields = new Set(['kind', 'id', 'objectId', 'patch', 'expectedText']);
+
+  /** Un nœud supprimé qui revient sous le même parent. Son identifiant seul ne dit rien : il pourrait servir à allonger une branche. */
+  function returnsToParent(boardId, object, previous) {
+    if (!previous || !object.mindMapParentId) return false;
+    const deletedRevision = deletedObjects.latestRevision(boardId, object.id);
+    const kept = deletedRevision !== undefined && deletedObjects.find(boardId, deletedRevision);
+    return Boolean(kept) && JSON.parse(kept.payload).mindMapParentId === object.mindMapParentId;
+  }
 
   function canGroupCanvasOperation(boardId, operation) {
     if (operation.kind !== 'update' || Object.keys(operation).some(key => !groupedOperationFields.has(key))) return false;
@@ -5874,7 +5884,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       try {
         if (object.prototypeTargetId) validatePrototypeTarget(object, currentObject(object.prototypeTargetId));
         if (object.prototypeBranch && !prototypeBranchAvailable(object.prototypeBranch, currentObject)) throw unavailable();
-        validateMindMapCreation(object, currentObject);
+        validateMindMapCreation(object, currentObject, { restored: true });
         if (object.cardMirrorOf !== undefined) cardMirrors.create(boardId, object, { deleted: 1, created_revision: generation });
       } catch (error) {
         if (error instanceof RequestError) throw unavailable();
@@ -7618,6 +7628,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (receipt.digest !== digest) throw conflict();
             return { table, revision: receipt.revision, ssoLease };
           }
+          // La manche est celle du tableau qui montre la copie : l’origine, elle, contrôle la sienne à l’écriture.
+          if (!writingVisibility.open(boardId)) throw textPrivateWorkshop();
 
           if (table.text !== expectedText) throw textChanged();
           if (!sameTableFieldState(table.columnFields, expectedTableFields)) throw tableFieldsChanged();
@@ -8194,12 +8206,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const member = statement.userByEmail.get(email);
         if (member?.id === userId) throw forbidden();
         if (restrict) generalAccess.restrict(boardId, userId);
+        if (member) organizations.forgetSuspendedAccess(boardId, member.id);
         const notified = member && organizations.canJoinBoard(boardId, member.id)
           && updateMembership(boardId, member.id, null, { auditActorId: userId }).notificationsChanged;
         return { members: members(boardId, userId, 'owner'), notificationRecipients: notified ? [member.id] : [] };
       });
     },
     canGroupCanvasOperation,
+    /** Une modification dont la suite range les colonnes d’un planificateur et ce qu’elles contiennent. */
+    movesPlanner: (boardId, operation) => plannerWrites.concerns(boardId, operation),
     mindMapBranchStyles,
     setCanvasWriteBarrier(flush) { flushCanvasWritesBeforeTransaction = flush; },
     commitCanvasOperations(requests) {

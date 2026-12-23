@@ -20,7 +20,7 @@ export function canvasBoundsContainCenter(bounds: Rectangle, target: Rectangle):
 }
 
 /** Place de chaque objet telle qu’on la voit : une ligne attachée suit les objets qu’elle relie. */
-function places(objects: readonly BoardObject[]): Rectangle[] {
+export function places(objects: readonly BoardObject[]): Rectangle[] {
   const indexed = new Map(objects.map(object => [object.id, object]));
   return objects.map(object => isConnectionLine(object) ? connectionLineBounds(object, indexed) : rotatedShapeBounds(object));
 }

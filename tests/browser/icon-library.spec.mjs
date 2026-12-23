@@ -733,8 +733,10 @@ test('le visiteur en lecture voit les mêmes icônes que le membre, sur ordinate
     const { token } = await issued.json();
     const visit = async viewport => {
       const visitor = await view(viewport);
+      const tracings = visitor.waitForResponse('**/api/icons?*');
       await visitor.goto('/visiteur#visiteur=' + token);
       await button(visitor, 'Ouvrir en lecture seule').click();
+      expect((await tracings).status()).toBe(200);
       return visitor;
     };
     for (const viewport of [{ width: 1100, height: 820 }, { width: 390, height: 844 }]) {

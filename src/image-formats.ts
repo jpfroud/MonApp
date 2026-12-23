@@ -45,11 +45,25 @@ function drawnElements(root: Element) {
   return count(root);
 }
 
+/** Début de la première balise, une fois passés la déclaration et les commentaires. En une passe : un dessin piégé figerait la page. */
+function rootStart(source: string) {
+  let at = source.indexOf('<');
+  while (source[at + 1] === '!' || source[at + 1] === '?') {
+    const close = source.startsWith('<!--', at) ? '-->' : source[at + 1] === '?' ? '?>' : '>';
+    at = source.indexOf('<', source.indexOf(close, at) + close.length);
+  }
+  return at;
+}
+
 function svgRoot(source: string) {
-  // Copié d’une page web, un dessin a souvent perdu son espace de noms.
-  source = source.replace(/<svg(?=[\s>])(?![^>]*\sxmlns\s*=)/u, `<svg xmlns="${svgNamespace}"`);
   // Ce document reste inerte : ni script, ni ressource chargée.
-  const parsed = new DOMParser().parseFromString(source, vectorType);
+  const read = (text: string) => new DOMParser().parseFromString(text, vectorType);
+  let parsed = read(source);
+  // Copié d’une page web, un dessin a souvent perdu son espace de noms.
+  if (parsed.documentElement.localName === 'svg' && !parsed.documentElement.namespaceURI) {
+    const start = rootStart(source);
+    parsed = read(`${source.slice(0, start)}<svg xmlns="${svgNamespace}"${source.slice(start + 4)}`);
+  }
   const root = parsed.documentElement;
   return root.namespaceURI === svgNamespace && root.localName === 'svg' && !parsed.querySelector('parsererror') ? root : undefined;
 }
