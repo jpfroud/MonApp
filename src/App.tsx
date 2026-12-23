@@ -55,7 +55,7 @@ import { foldSearch } from './board-panels/fold-search';
 import { followEndedNotice, noFollowControls, updateFollowControls, type FollowControlRequest } from './board-panels/follow-state';
 import FollowBar, { FollowFrame } from './board-panels/FollowBar';
 import PeoplePanel, { type PanelPerson } from './board-panels/PeoplePanel';
-import { useFollowedView } from './board-panels/use-followed-view';
+import { useFollowedView, useScreenChange } from './board-panels/use-followed-view';
 import { visitorAbility } from './visitor/identity';
 import PresenceBar, { type PresencePerson } from './board-shell/PresenceBar';
 import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from './board-shell/quick-place';
@@ -5447,9 +5447,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }, Math.max(25, delay));
       return;
     }
-    connection.send(JSON.stringify({ type: 'view', view }));
+    const { clientWidth: width = 0, clientHeight: height = 0 } = canvasArea.current ?? {};
+    connection.send(JSON.stringify({ type: 'view', view: { ...view, ...(width && height && { width, height }) } }));
     lastViewSent.current = { view, connection, time: now };
   }, [sync]);
+
+  // Un écran tourné garde son centre et son zoom, mais ne montre plus le même cadre.
+  useScreenChange(useCallback(() => {
+    viewCenter.current = { ...viewCenter.current };
+    publishView();
+  }, [publishView]));
 
   const changeFollowing = useCallback((participant: BoardParticipant | null) => {
     if (participant && (breakoutNavigation.current || activeDiagram.current)) return;

@@ -49,6 +49,7 @@ import { visitorAbility, VisitorAvatar, visitorName, type VisitorIdentity } from
 import { visitorView } from './scene';
 import type { VisitorEditing } from './use-visitor-edits';
 import { useVisitorGestures } from './use-visitor-gestures';
+import { useScreenChange } from '../board-panels/use-followed-view';
 import { useVisitorPresence } from './use-visitor-presence';
 import { useVisitorStage } from './use-visitor-stage';
 import type { VisitorVisit } from './use-visitor-visit';
@@ -174,6 +175,13 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const dockBoundary = useMemo(() => dock && { current: dock }, [dock]);
   const presence = useVisitorPresence({ connection, identity, silent: voting.joined || presenting, suspended: paused || Boolean(voting.round), showView, say });
+  const shownView = useRef<BoardView>(undefined);
+  const { shareView } = presence;
+  const shareShownView = useCallback(() => {
+    const { clientWidth: width = 0, clientHeight: height = 0 } = canvasArea.current ?? {};
+    if (shownView.current) shareView({ ...shownView.current, ...(width && height && { width, height }) });
+  }, [shareView]);
+  useScreenChange(shareShownView);
   const { following, follow } = presence;
   const followBlocked = following?.held ? `${following.name} guide votre vue.` : paused ? 'Le suivi reprend à la fin du mode privé.'
     : voting.round ? 'Le suivi reprend à la fin du vote.' : presence.connected ? undefined : 'Le suivi reprend avec la connexion au tableau.';
@@ -581,7 +589,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           toolPanel={panel === 'sticky' || panel === 'text' ? panel : undefined} toolPanelHost={panelHost}
           onToolPanelClose={restoreFocus => { setTool(current => current === 'sticky' || current === 'text' ? 'select' : current); closePanel(restoreFocus); }}
           placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
-          cameraCommand={cameraCommand} onZoomChange={setZoom} onViewCenter={(point, level) => { viewCenter.current = point; presence.shareView({ ...point, zoom: level }); }}
+          cameraCommand={cameraCommand} onZoomChange={setZoom} onViewCenter={(point, level) => { viewCenter.current = point; shownView.current = { ...point, zoom: level }; shareShownView(); }}
           onManualNavigate={presence.navigate} viewLocked={following?.held}
           gridStyle={presenting ? 'none' : grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={showCursors && !presenting} cursorOverlay={presence.overlay} laserOverlay={stage.laser}
           showMinimap={minimap && !presenting}

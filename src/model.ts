@@ -85,7 +85,8 @@ export interface Member {
 }
 
 export interface Point { x: number; y: number }
-export interface BoardView extends Point { zoom: number }
+/** `width` et `height` : écran de la personne qui montre sa vue, en pixels. Absents d’une vue enregistrée ou d’une version précédente. */
+export interface BoardView extends Point { zoom: number; width?: number; height?: number }
 export interface PresenterNote { text: string | null; version: string | null; frameRevision: number }
 export type ReactionKind = 'approve' | 'love' | 'laugh' | 'surprise' | 'think' | 'celebrate';
 export type StickyReactionCount = { kind: ReactionKind; count: number };

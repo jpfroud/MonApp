@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent } from 'react';
 import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, CommentPlace, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
-  ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview, Tool } from './model';
+  ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview, Tool, BoardView } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
@@ -3495,10 +3495,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }, animate ? 'command' : undefined);
   }
 
-  function followView(target: Viewport, animate: boolean) {
+  function followView(target: BoardView, animate: boolean) {
     if (current.current.navigationFrame) return false;
     const { width, height } = dimensions.current;
-    const { x, y, zoom } = target;
+    const { x, y } = target;
+    // Le cadre de la personne suivie tient entier dans cet écran, même s’il n’a pas la même forme.
+    const zoom = target.width && target.height
+      ? clamp(target.zoom * Math.min(width / target.width, height / target.height), MIN_FRAME_ZOOM, MAX_ZOOM) : target.zoom;
     if (!width || !height || activePointer.current !== null || touchGesture.current.navigating || stickySketchDraft.current?.gesture
       || !Number.isFinite(x) || !Number.isFinite(y)
       || !Number.isFinite(zoom) || zoom < MIN_FRAME_ZOOM || zoom > MAX_ZOOM) return false;
