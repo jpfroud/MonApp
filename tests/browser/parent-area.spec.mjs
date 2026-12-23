@@ -9,6 +9,8 @@ const item = page => contextCommand(page.getByRole('menu', { name: 'Actions de l
 const dialog = page => page.getByRole('dialog', { name: label, exact: true });
 const canvas = page => page.getByTestId('board-canvas');
 const field = page => page.getByTestId('canvas-text-editor');
+// Une marge de 32 autour des trois objets, et la place du titre au-dessus.
+const around = { x: -407, y: -154, w: 731, h: 336 };
 
 async function load(page, id) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -51,13 +53,12 @@ async function begin(page) {
   return form;
 }
 
-/** Le titre s’ouvre juste au-dessus de la zone, là où la vue de départ la montre : rien n’a bougé. */
-async function titleInPlace(page, x, y) {
+/** Le titre s’ouvre en haut de la zone, à l’intérieur, là où la vue de départ la montre : rien n’a bougé. */
+async function titleInPlace(page, { x, y }) {
   const surface = await canvas(page).boundingBox();
   const title = await field(page).boundingBox();
-  expect(Math.abs(title.x - (surface.x + surface.width / 2 + x + 8))).toBeLessThan(4);
-  expect(surface.y + surface.height / 2 + y - (title.y + title.height)).toBeGreaterThan(0);
-  expect(surface.y + surface.height / 2 + y - (title.y + title.height)).toBeLessThan(12);
+  expect(Math.abs(title.x - (surface.x + surface.width / 2 + x + 20))).toBeLessThan(4);
+  expect(Math.abs(title.y - (surface.y + surface.height / 2 + y + 16))).toBeLessThan(4);
 }
 
 test('entourer plusieurs objets et une zone sans fenêtre ni déplacement, annuler, rétablir et rouvrir', async ({ page, browser, baseURL }) => {
@@ -70,12 +71,12 @@ test('entourer plusieurs objets et une zone sans fenêtre ni déplacement, annul
     await (await item(page)).press('Enter');
     await expect(field(page)).toBeFocused();
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await titleInPlace(page, -407, -102);
+    await titleInPlace(page, around);
     await field(page).fill('Atelier complet');
     await field(page).press('Enter');
     await expect(field(page)).toHaveCount(0);
     const parent = async () => (await scene()).objects.find(object => object.text === 'Atelier complet');
-    await expect.poll(parent).toMatchObject({ type: 'frame', x: -407, y: -102, w: 731, h: 284 });
+    await expect.poll(parent).toMatchObject({ type: 'frame', ...around });
     const first = await parent();
     const check = async parentId => {
       const current = await scene();
@@ -97,7 +98,7 @@ test('entourer plusieurs objets et une zone sans fenêtre ni déplacement, annul
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
     await expect.poll(async () => (await scene()).objects.filter(object => object.type === 'frame').length).toBe(2);
     await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
-    await expect.poll(parent).toMatchObject({ type: 'frame', x: -407, y: -102, w: 731, h: 284 });
+    await expect.poll(parent).toMatchObject({ type: 'frame', ...around });
     const restored = await parent();
     await check(restored.id);
     await load(page, id);
@@ -154,7 +155,7 @@ test('un serveur sans lots de zone garde la fenêtre et crée la même zone', as
   expect(await scene()).toEqual(before);
   await button(form, 'Créer la zone').click();
   await expect(form).toHaveCount(0);
-  await expect.poll(async () => (await scene()).objects.find(object => object.text === 'Atelier complet')).toMatchObject({ x: -407, y: -102, w: 731, h: 284 });
+  await expect.poll(async () => (await scene()).objects.find(object => object.text === 'Atelier complet')).toMatchObject(around);
 });
 
 test('un enfant déplacé par un collègue pendant l’aperçu protège toute la sélection', async ({ page, browser, baseURL }) => {
