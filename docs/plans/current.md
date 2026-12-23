@@ -4,7 +4,7 @@
 
 **Où on en est.** L’[expérience Mural](../../specs/018-experience-mural/spec.md) est développée. Le [tableau des lots](../../specs/018-experience-mural/tasks.md) dit ce qui est livré, lot par lot. Derniers livrés : [56](../../specs/018-experience-mural/lots/56-saisie-visible-et-gardee.md), saisie d’un visiteur en direct et saisie gardée au rechargement ; [57](../../specs/018-experience-mural/lots/57-carte-mentale-et-cellules.md), carte mentale, cellules et barre de vote ; [58](../../specs/018-experience-mural/lots/58-administration-generale.md), administration générale, éteinte. Tout est sur `codex/canevif-suite-v3`, PR nº 5, ouverte et non fusionnée. Rien n’est en production.
 
-**La suite appartient au propriétaire.** Il joue la [recette](../quality/recette-proprietaire.md), puis tranche les options éteintes, les limites et les risques qu’elle liste. Aucun risque n’est accepté, aucun validateur n’est rempli.
+**Consigne du propriétaire, 23 décembre au soir :** « Là je vais plus faire de recette, à toi de tester et continuer ». Les lots [60](../../specs/018-experience-mural/lots/60-recette-tableau.md) à [63](../../specs/018-experience-mural/lots/63-tenue-en-charge.md) jouent la recette à sa place et corrigent ; le [lot 44](../../specs/018-experience-mural/lots/44-plusieurs-pods.md) suit. Les options éteintes, les limites et les risques listés dans la [recette](../quality/recette-proprietaire.md) attendent toujours sa décision : aucun n’est accepté à sa place.
 
 ## Ce qui reste
 
