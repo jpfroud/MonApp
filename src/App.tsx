@@ -320,6 +320,7 @@ import { facilitatorLockV1, facilitatorLockV2, facilitatorLockV3, isFacilitatorL
 import { SelectionLockHistory } from './selection-lock-history';
 import type { CommandQueue, OpenAction, Origin, OwnWrites, QueuedCommand } from './command-queue';
 import { ForeignChanges } from './foreign-changes';
+import { mergeTextEdits } from './text-edit-merge';
 import { dropNotices, refusedTextNotice, unsavedTextNotice, useCommandQueue, useQueued, useShownState } from './use-command-queue';
 import { useSelectionName } from './use-selection-name';
 import { isSelectionLockTarget, stickyLockBatchLimit, type StickyLockBatchInput, type StickyLockBatchReceipt } from '../server/sticky-lock-batch.mjs';
@@ -2614,8 +2615,10 @@ interface SyncState {
   recovered: Set<string>;
   /** Changements partis pour un post-it que le mode privé a refusé. */
   withoutObject: Set<string>;
-  /** Textes saisis sur le tableau, encore en route : refusés, ils reviennent à leur auteur. */
-  typedTexts: Set<string>;
+  /** Textes saisis sur le tableau, encore en route, avec le nombre de réunions déjà tentées : refusés, ils reviennent à leur auteur. */
+  typedTexts: Map<string, number>;
+  /** Étape d’historique inscrite avant la réponse du serveur, pour chaque texte simple en route : un refus la retire. */
+  textSteps: Map<string, number>;
   formulaDrafts: Set<string>;
   relationDrafts: Set<string>;
   outbox: BoardOutbox | null;
@@ -3176,6 +3179,8 @@ const areaRefusals = new Set(['frame_parent_unavailable', 'frame_hierarchy_limit
 const refusedAreaCodes = new Set(['grid_area_managed', 'grid_area_full', 'grid_area_too_large', 'object_exists', 'invalid_request', 'presentation_outline_step_hidden']);
 /** Quelqu’un a changé un objet de la zone pendant l’envoi : le même geste repart du tableau à jour. */
 const changedMemberCodes = new Set(['frame_layout_changed', 'object_not_found', 'frame_has_children', 'grid_area_managed', 'object_locked']);
+/** Une réunion refusée repart du texte relu ; au-delà, la personne reprend son texte. */
+const textMergeAttempts = 3;
 /** Refus d’un retour en bloc : ce que le serveur garde encore revient objet par objet. */
 const recoverableCodes = new Set([...areaRefusals, 'object_exists', 'object_replaced', 'rich_text_changed']);
 const gridReturnUnavailable = 'Reconnectez le tableau pour rendre sa place à ce post-it dans la grille.';
@@ -3238,6 +3243,7 @@ function finishPending(state: SyncState, opId: string, revision?: number, messag
   state.draftStatus.delete(opId);
   state.recovered.delete(opId);
   state.typedTexts.delete(opId);
+  state.textSteps.delete(opId);
   state.formulaDrafts.delete(opId);
   state.relationDrafts.delete(opId);
   if (operation.kind === 'update') markProjectionChanged(state, existing, getProjectedObject(state, id), positionOnly(operation));
@@ -3355,6 +3361,7 @@ function clearPending(state: SyncState) {
   state.recovered.clear();
   state.withoutObject.clear();
   state.typedTexts.clear();
+  state.textSteps.clear();
   state.formulaDrafts.clear();
   state.relationDrafts.clear();
   noticeSettled(state);
@@ -3722,11 +3729,52 @@ function newOperation(body: OperationBody): BoardOperation {
   return { id, ...body };
 }
 
+/** Texte simple d’un post-it ou d’un bloc de texte : s’annule aussitôt, même hors ligne, et sans attendre la réponse du serveur. */
+function isPlainNoteText(operation: BoardOperation, object?: BoardObject) {
+  return operation.kind === 'update' && (object?.type === 'sticky' || object?.type === 'text')
+    && operation.patch.text !== undefined && Object.keys(operation.patch).length === 1;
+}
+
+/** Un texte saisi vient de partir. Son étape d’historique existe déjà, sauf si elle attend la réponse du serveur. */
+function followTypedText(state: SyncState, id: string, attempts = 0) {
+  state.typedTexts.set(id, attempts);
+  if (!state.pendingCompletions.has(id)) state.textSteps.set(id, state.historyOrder);
+}
+
+/** Post-it, bloc de texte ou forme : deux textes simples peuvent s’y réunir. */
+const holdsPlainText = (object: BoardObject | undefined) => object !== undefined
+  && ['sticky', 'text', 'rect', 'ellipse'].includes(object.type);
+
+/** Texte saisi que la page peut réunir avec celui d’une autre personne, ou rendre à son auteur s’il est refusé. */
+function returnsTypedText(state: SyncState, operation: BoardOperation | undefined) {
+  if (operation?.kind !== 'update' || operation.patch.text === undefined || state.batchByOperation.has(operation.id)) return false;
+  if (state.typedTexts.has(operation.id)) return true;
+  // Fermé hors ligne puis rouvert : la page ne sait plus qui a tapé ce texte, mais il n’appartient qu’à cette personne.
+  const object = state.objects.get(operation.objectId);
+  return state.recovered.has(operation.id) && operation.expectedTableFields === undefined
+    && (!object || holdsPlainText(object));
+}
+
+/** Annuler ou rétablir un seul texte simple, gardé par le texte attendu : refusé, il laisse celui de l’autre personne. */
+function replaysText(state: SyncState, [operation, ...others]: readonly BoardOperation[]) {
+  return !others.length && operation?.kind === 'update' && operation.patch.text !== undefined && operation.expectedText !== undefined
+    && holdsPlainText(state.objects.get(operation.objectId));
+}
+
+/** Dernier texte saisi sur chaque objet et encore en route : à rendre avant de vider la file. */
+function unsavedTexts(state: SyncState) {
+  const texts = new Map<string, string>();
+  for (const operation of state.pending.values()) {
+    if (operation.kind === 'update' && returnsTypedText(state, operation)) texts.set(operation.objectId, operation.patch.text ?? '');
+  }
+  return [...texts].flatMap(([id, text]) => text.trim() && text !== state.objects.get(id)?.text ? [text] : []);
+}
+
 function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObject) {
   if (operation.kind === 'create') return isCardDependency(operation.object) || isCardMirror(operation.object) || usesCompoundPrototype(operation);
   if (operation.kind === 'delete') return isCardDependency(previous) || isCard(previous) || previous?.type === 'frame';
   return operation.patch.cardAssigneeId !== undefined || operation.expectedTags !== undefined || operation.expectedPrototypeBranch !== undefined
-    || operation.expectedText !== undefined || operation.expectedImageAlt !== undefined || operation.expectedCardDates !== undefined || operation.expectedCardDetails !== undefined
+    || (operation.expectedText !== undefined && !isPlainNoteText(operation, previous)) || operation.expectedImageAlt !== undefined || operation.expectedCardDates !== undefined || operation.expectedCardDetails !== undefined
     || (previous?.type === 'sticky' && operation.patch.fontSize !== undefined)
     || isDiagramMove(operation)
     || isFrameDrop(operation)
@@ -4573,7 +4621,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
     createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), gridNoteEdits: false, gridAreaRemovals: false, gridAreaOthers: false, areaLockedContent: false,
-    sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
+    sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
   }));
@@ -5593,6 +5641,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       pendingGridStickyFollowers.current.clear();
       if (scope) void (previous ? previous.clear() : clearBoardDrafts(user.id, initialBoard.id, scope)).catch(() => {});
       if (!state.pending.size) return;
+      for (const text of unsavedTexts(state)) returnTypedText(text, unsavedTextNotice('context'));
       clearPending(state);
       invalidateProjection(state);
     }
@@ -5684,6 +5733,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.boardTags = undefined;
       state.richTextLocalCreations.clear();
       pendingGridStickyFollowers.current.clear();
+      // Session expirée : les brouillons gardés sur l’appareil repartiront. Accès supprimé : ils s’effacent, et le texte revient d’abord à son auteur.
+      if (revoked) for (const text of unsavedTexts(state)) returnTypedText(text, unsavedTextNotice('context'));
       state.objects.clear();
       presenterDrafts.current.clear();
       clearPending(state);
@@ -7084,10 +7135,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             }
             if (data.opId && state.withoutObject.delete(data.opId)) break;
             // Une autre personne vient de supprimer, de verrouiller ou de réécrire l’objet, et la page ne le savait pas encore.
-            if (refused?.kind === 'update' && refused.patch.text?.trim() && state.typedTexts.has(refused.id)) {
-              const { text } = refused.patch;
-              finishPending(state, refused.id, undefined, data.message, data.code);
-              returnTypedText(text, refusedTextNotice(data.message, data.code));
+            if (refused?.kind === 'update' && (returnsTypedText(state, refused) || state.textSteps.has(refused.id))) {
+              reviseText.current(refused, data.message, data.code);
               break;
             }
             // La zone a disparu ou s’est fermée entre-temps : l’objet reste sur le tableau, sans zone.
@@ -7208,6 +7257,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const textFits = useRef(new Set<string>());
   const fitTextBox = useRef<(id: string) => void>(() => {});
+  type TextRefusal = [refused: Extract<BoardOperation, { kind: 'update' }>, message: string, code: string];
+  const reviseText = useRef<(...refusal: TextRefusal) => void>(() => {});
+  const textsToRevise = useRef<TextRefusal[]>([]);
   const recreateOutsideArea = useRef<(operation: Extract<BoardOperation, { kind: 'create' }>) => boolean>(() => false);
   /** Un bloc de texte montre toujours tout son contenu : sa hauteur est recalculée après chaque changement confirmé. */
   const keepTextFitted = useCallback((id: string) => {
@@ -7717,6 +7769,59 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [addPrivateNotes, selectPrivateNote, background, breakoutSession, canEdit, dispatchPending, keepTextFitted, linkedCopyIds, presentationOffer, presentationOpen, privateRoundActive, refresh, retireSyncedObject, sharedPresentation, sync, warnDraftStorage, workshopCreationAllowed, workshopToolAllowed]);
 
   const enqueue = useCallback((operation: BoardOperation, track = true) => enqueueOperations([operation], track), [enqueueOperations]);
+  /** L’écriture n’est pas encore ouverte, mais va l’être : contenu en cours de lecture, session renouvelée. */
+  const editingOpens = !canEdit && editorRole && !accessLost && !loggingOut && !voting.joined;
+  /** Un texte refusé se réunit avec celui qu’une autre personne vient d’enregistrer, ou revient à son auteur. Jamais il ne disparaît. */
+  reviseText.current = (refused, message, code) => {
+    // La réponse à un brouillon repris peut devancer l’ouverture de l’écriture sur cette page : le texte reste en route jusque-là.
+    if (editingOpens) {
+      textsToRevise.current.push([refused, message, code]);
+      return;
+    }
+    const { objectId } = refused;
+    const typed = returnsTypedText(sync, refused);
+    const attempts = sync.typedTexts.get(refused.id) ?? 0;
+    // Tout ce que la personne a tapé, ou annulé, sur ce texte se suit : la chaîne entière est reprise, du premier départ au dernier état.
+    const writes = code === 'text_changed' ? Array.from(sync.pendingByObject.get(objectId)?.values() ?? []).flatMap(operation =>
+      operation.kind === 'update' && operation.patch.text !== undefined && operation.expectedText !== undefined
+      && !sync.batchByOperation.has(operation.id) ? [operation] : []) : [refused];
+    const base = writes[0].expectedText;
+    const text = writes.at(-1)!.patch.text ?? '';
+    const wrote = typed || writes.some(operation => returnsTypedText(sync, operation));
+    const steps = new Set(writes.flatMap(({ id }) => sync.textSteps.get(id) ?? []));
+    const step = sync.textSteps.get(refused.id);
+    for (const { id } of writes) if (id !== refused.id && sync.sent.has(id)) sync.withoutObject.add(id);
+    for (const { id } of writes) finishPending(sync, id, undefined, message, code);
+    if (steps.size) {
+      const kept = (history: HistoryEntry[]) => history.filter(({ order }) => !steps.has(order));
+      setUndoHistory(kept);
+      setRedoHistory(kept);
+    }
+    const confirmed = sync.objects.get(objectId);
+    const mergeable = code === 'text_changed' && wrote && base !== undefined && !sync.richTextFormats.has(objectId)
+      && confirmed !== undefined && holdsPlainText(confirmed);
+    const merged = mergeable ? mergeTextEdits(base ?? '', text, confirmed.text ?? '') : null;
+    if (merged !== null && merged === (confirmed?.text ?? '')) return;
+    if (merged !== null && attempts < textMergeAttempts) {
+      const operation = newOperation({ kind: 'update', objectId, patch: { text: merged }, expectedText: confirmed?.text ?? null });
+      const write = () => enqueueOperations([operation]);
+      if (step === undefined ? write() : commands.retry(step, write)) {
+        followTypedText(sync, operation.id, attempts + 1);
+        if (merged !== text) setNotice('Une autre personne écrivait aussi ici : vos deux textes sont réunis.');
+        return;
+      }
+    }
+    for (const order of steps) commands.refuse(order);
+    if (wrote && text.trim()) returnTypedText(text, refusedTextNotice(message, code));
+    else setNotice(code === 'text_changed' ? 'Une autre personne a changé ce texte entre-temps : le sien est gardé.' : message);
+  };
+  useEffect(() => {
+    if (editingOpens) return;
+    // Déjà repris avec un autre, ou retiré avec les droits du tableau : il n’est plus en route.
+    const refusals = textsToRevise.current.splice(0);
+    for (const refusal of refusals) if (sync.pending.has(refusal[0].id)) reviseText.current(...refusal);
+    if (refusals.length) refresh();
+  }, [editingOpens, refresh, sync]);
   recreateOutsideArea.current = operation => {
     // Les modifications déjà saisies sur l’objet repartent avec lui.
     const { frameParentId, ...object } = getProjectedObject(sync, operation.object.id) ?? operation.object;
@@ -10860,6 +10965,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return true;
     };
     const queued = enqueueOperations(atomic ? operations : orderGridReturns(operations), false, atomic ? completion : undefined, guarded ? completion : undefined);
+    if (queued && !atomic && replaysText(sync, operations)) sync.textSteps.set(operations[0].id, entry.order);
     if (queued && !atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
@@ -11008,6 +11114,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return true;
     };
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
+    if (queued && !entry.atomic && replaysText(sync, operations)) sync.textSteps.set(operations[0].id, redone.order);
     if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
@@ -11588,7 +11695,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         typed = { ...operation, objectId: source.id };
       }
       if (!enqueue(typed)) return false;
-      sync.typedTexts.add(operation.id);
+      followTypedText(sync, operation.id);
       return true;
     }
     if (operation.kind === 'create' && operation.object.type === 'frame' && !operation.object.gridArea && areaGestures.current) return enqueueArea(operation);
@@ -17807,8 +17914,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
     owner={JSON.stringify([board.id, sync.draftScope, selectionName, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type} locked={allLocked}>{barControls}</ObjectBar>;
   // Le tableau se ferme parfois avant la réponse au départ : ce n’est alors pas un accès perdu.
+  const refusedTextDialog = refusedText && !loggingOut && <RefusedText {...refusedText} close={() => setRefusedText(undefined)}/>;
   if (accessLost && dialog === 'leave' && leaveSent) return <main className="loading-page"><Mark large/><p role="status">Vous avez quitté ce tableau.</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
-  if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
+  if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button>{refusedTextDialog}</main>;
 
   if (diagramProjection) {
     const moves: DiagramMoveControls | undefined = canEdit && sync.diagramMoves && sync.writeAllowed && !!sync.draftScope
@@ -19304,7 +19412,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : coverLoadError ? <p className="form-error" role="alert">Le gestionnaire de couverture n’a pas pu être chargé.</p>
           : <p className="field-hint" role="status">Chargement de la couverture…</p>}
     </Dialog>}
-    {refusedText && !loggingOut && <RefusedText {...refusedText} close={() => setRefusedText(undefined)}/>}
+    {refusedTextDialog}
     {dialog === 'leave' && !loggingOut && <LeaveBoardDialog board={board} accountId={user.id} restoreFocus={boardOptionsButton.current} obstacle={leaveObstacle}
       close={() => setDialog(null)} onSent={setLeaveSent} onLeft={() => {
         homeNotice = `Vous avez quitté « ${board.name} ».`;

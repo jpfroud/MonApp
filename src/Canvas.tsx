@@ -2364,6 +2364,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const editing = useRef<Edit | null>(null);
   const stickyContinuation = useRef<AbortController | null>(null);
   const paletteGeometry = useRef<StickyGeometry>(null);
+  const interruptedSaves = useRef(new Set<object>());
   const shapeRichTextSave = useRef<AbortController | null>(null);
   const stickyToOpen = useRef<{ id: string; from: string; receipt?: { revision: number; consume: () => boolean } } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -4043,7 +4044,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!active || !draft || props.richTextScope === active.session.scope) return;
     // Le mode privé suspend la mise en forme, pas la frappe : un texte simple continue dans le même champ, un texte mis en forme reste à copier.
     if (!props.placePrivateNote || !props.canEdit || active.saving) {
-      if (!active.saving) keepDraft(draft);
+      if (active.saving) interruptedSaves.current.add(active.session);
+      else keepDraft(draft);
       stopEditing(false);
     } else if (!active.format && !active.session.expectedFormat && !props.richTextFormats?.has(draft.object.id)) updateEdit({ ...draft, rich: undefined });
     else if (!richDraftChanged(draft, active)) stopEditing(false);
@@ -6371,6 +6373,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     else props.ownWrites?.returnText(value, 'context');
   }
 
+  // Le tableau disparaît avec l’accès de la personne : ce qu’elle écrivait lui revient.
+  const leaveField = useRef(() => {});
+  leaveField.current = () => {
+    const active = editing.current;
+    if (!active) return;
+    if (active.rich?.saving) interruptedSaves.current.add(active.rich.session);
+    else keepDraft(active);
+  };
+  useEffect(() => () => leaveField.current(), []);
+
   function stopEditing(save: boolean, { explicit = false, afterSave }: { explicit?: boolean; afterSave?: () => void } = {}) {
     const active = editing.current;
     if (!active) return;
@@ -6413,6 +6425,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (task) shapeRichTextSave.current = task;
         updateRichEdit({ saving: true, error: undefined });
         const settle = (result: Awaited<ReturnType<typeof session.submit>>) => {
+          // Le champ s’est fermé avec les droits, pendant l’envoi : sans enregistrement confirmé, le texte revient à son auteur.
+          if (interruptedSaves.current.delete(session)) {
+            if (result !== true) keepDraft({ object, value });
+            return;
+          }
           if (task?.signal.aborted || editing.current?.rich?.session !== session || current.current.richTextScope !== session.scope) return;
           if (task) shapeRichTextSave.current = null;
           if (result === true) flushSync(() => {
@@ -6442,14 +6459,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (!sameScope || !save) return;
     if (fieldText(object) === value) { afterSave?.(); return; }
     const { canEdit, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
-    if (!canEdit) { onDraftKept?.(value); return; }
-    const guarded = lineObject(object) || object.type === 'card' || isRichShapeEdit(active);
-    if (guarded && !hasEditableTextTarget(object)) { onDraftKept?.(value); return; }
-    const patch = { text: value };
-    const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
-      // Une page qui sait garder un brouillon refuse aussi d’écraser un texte écrit entre-temps par quelqu’un d’autre.
-      ...(guarded || onDraftKept ? { expectedText: object.text ?? null } : {}),
+    /** Ce qui ne peut pas s’enregistrer revient toujours à son auteur, par le brouillon de la page ou par la fenêtre du tableau. */
+    const giveBack = (reason: DropReason) => {
+      if (onDraftKept) onDraftKept(value);
+      else if (value.trim()) current.current.ownWrites?.returnText(value, reason);
     };
+    if (!canEdit) { giveBack('context'); return; }
+    const guarded = lineObject(object) || object.type === 'card' || isRichShapeEdit(active);
+    if (guarded && !hasEditableTextTarget(object)) { giveBack('unable'); return; }
+    const patch = { text: value };
+    // Le texte d’une autre personne, enregistré pendant la saisie, n’est jamais écrasé : le serveur refuse, et la page réunit ou rend le texte.
+    const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch, expectedText: object.text ?? null };
     const returnText = (reason: DropReason) => current.current.ownWrites?.returnText(value, reason);
     const [before, since] = [receivedText(object.id), current.current.ownWrites?.revision()];
     let waited = false;
@@ -6465,8 +6485,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       const accepted = notePermissions ? notePermissions.commit(operation, active.noteObservation) : current.current.onOperation(operation);
       if (accepted === false) {
-        onDraftKept?.(value);
-        if (waited) returnText('unable');
+        giveBack('unable');
       // Le champ se ferme : sans le nouveau texte dans la même image, l’objet se vide et sa barre bouge un instant.
       } else current.current.onTextFinished?.();
     }, () => ({ changes: new Map([[object.id, patch]]), ghosts: [] }));
