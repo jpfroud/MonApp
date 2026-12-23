@@ -55,30 +55,42 @@ test('une demande légère paie le contenu lourd qu’elle fait relire', async (
 });
 
 test('un envoi muet est coupé et rend sa place ; un envoi lent va à son terme', async t => {
-  const withinBudget = createSceneBudget({ open: 1, silence: 1000 });
+  // Assez long pour qu’une machine chargée écrive chaque morceau à temps.
+  const silence = 3000;
+  const withinBudget = createSceneBudget({ open: 1, silence });
   const server = createServer(async (request, response) => {
-    try { response.end(await withinBudget('anne', request, 1000, async () => String(Buffer.concat(await request.toArray())))); }
+    try { response.end(await withinBudget(request.url, request, 1000, async () => String(Buffer.concat(await request.toArray())))); }
     catch (error) { if (!response.destroyed) response.writeHead(error.status).end(); }
   });
   t.after(() => server.close());
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  async function open(length) {
+  /** Commence un envoi de ce compte ; rendu une fois reçu par le serveur. */
+  async function open(account, length) {
+    const received = once(server, 'request');
     const socket = connect(server.address().port, '127.0.0.1');
     t.after(() => socket.destroy());
     await once(socket, 'connect');
-    socket.write(`POST / HTTP/1.1\r\nHost: recette\r\nConnection: close\r\nContent-Length: ${length}\r\n\r\nx`);
+    socket.write(`POST /${account} HTTP/1.1\r\nHost: recette\r\nConnection: close\r\nContent-Length: ${length}\r\n\r\nx`);
+    await received;
     return socket;
   }
   const answerOf = async socket => String(Buffer.concat(await socket.toArray()));
-  const mute = await open(1000);
-  assert.match(await answerOf(await open(1)), /^HTTP\/1\.1 429/u);
-  assert.equal(await answerOf(mute), '');
-  // Plus long que le silence admis, mais jamais muet.
-  const slow = await open(6);
-  for (let part = 0; part < 5; part++) {
-    await delay(300);
-    slow.write('x');
-  }
-  assert.match(await answerOf(slow), /^HTTP\/1\.1 200[^]*xxxxxx$/u);
+  const slow = await open('bob', 6);
+  const mute = await open('anne', 1000);
+  assert.match(await answerOf(await open('anne', 1)), /^HTTP\/1\.1 429/u);
+  await Promise.all([
+    // Plus long que le silence admis, mais jamais muet.
+    (async () => {
+      for (let part = 0; part < 5; part++) {
+        await delay(silence / 4);
+        slow.write('x');
+      }
+      assert.match(await answerOf(slow), /^HTTP\/1\.1 200[^]*xxxxxx$/u);
+    })(),
+    (async () => {
+      assert.equal(await answerOf(mute), '');
+      assert.match(await answerOf(await open('anne', 1)), /^HTTP\/1\.1 200[^]*x$/u);
+    })(),
+  ]);
 });

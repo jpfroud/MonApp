@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { growText } from '../../src/text-resize.ts';
 import { copiedContent, fullContent, picture } from './portable-content.mjs';
@@ -442,8 +443,12 @@ test('un compte envoie quatre contenus à la fois, et un envoi coupé rend sa pl
   denied(await f.ask(f.owner, item(), 'PUT', kept), 429, 'rate_limited');
   assert.equal((await placing(f, f.board, command('Ailleurs', other), other)).status, 201);
   open.shift().abandon();
-  let next;
-  do next = await placing(f, f.board, command('Suivant')); while (next.status === 429);
+  // Le serveur apprend la coupure un peu après elle.
+  let next = await placing(f, f.board, command('Suivant'));
+  for (let turn = 0; next.status === 429 && turn < 100; turn++) {
+    await delay(50);
+    next = await placing(f, f.board, command('Suivant'));
+  }
   assert.equal(next.status, 201, JSON.stringify(next.data));
   assert.deepEqual((await Promise.all(open.map(one => one.finish()))).map(({ status }) => status), [201, 201, 201]);
   assert.deepEqual(await texts(f), ['Ailleurs', 'Posé', 'Suivant']);

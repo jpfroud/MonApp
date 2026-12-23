@@ -6,6 +6,7 @@ import { portableScene } from '../../server/portable-scene.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { captureScene, copyLibraryScene, librarySceneLimits, librarySelection, repeatedLibraryScene, restoredDefaults, sceneBounds, suggestedName } from '../../src/content-library/library-scene.ts';
 import { followPlacement } from '../../src/content-library/placement-history.ts';
+import { restingStyle } from '../../src/resting-style.ts';
 import { fullContent, picture } from './portable-content.mjs';
 
 const make = (type, more) => ({ id: randomUUID(), type, x: 0, y: 0, w: 160, h: 160, ...more });
@@ -229,6 +230,11 @@ test('seules les valeurs laissées par un geste annulé sont déclarées au serv
   current.set(plain.id, { ...current.get(plain.id), textColor: '#ffffff' });
   assert.deepEqual(left(), [{ objectId: plain.id, fields: { layer: 0, opacity: 1, textColor: '#ffffff', tags: [] } }]);
   assert.deepEqual(restoredDefaults([plain], () => plain, () => [0]), []);
+  // Une carte sans couleur est blanche : la voir en menthe, c’est qu’une personne l’a choisie.
+  const card = make('card');
+  const colored = fill => restoredDefaults([card], () => ({ ...card, fill }), (object, field) => [restingStyle(object)[field]]);
+  assert.deepEqual(colored('#fff'), [{ objectId: card.id, fields: { fill: '#fff' } }]);
+  assert.deepEqual(colored('#bde9e1'), []);
 });
 
 test('l’enregistrement attend un contenu confirmé et refuse ce qui ne tiendrait pas', async () => {
