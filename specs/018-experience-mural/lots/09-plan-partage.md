@@ -107,7 +107,7 @@ Livré : T19 en entier et la moitié « plan et présentation » de T18. T18 res
 
 Réellement passés, le 23 décembre 2026 :
 
-- **Après la dernière fusion** : types, construction, 52 essais produit du plan, du rideau et des grilles ; Chromium, 3 fichiers de parcours, 23 réussis et 1 échec, celui du visiteur, adapté au nouvel écran du lot 11 puis réussi.
+- **Après la dernière fusion** : types, construction, 143 essais produit sur le plan, le rideau, les grilles, les commentaires et les visiteurs, 140 réussis et 3 ignorés ; Chromium, 3 fichiers de parcours, 23 réussis et 1 échec, celui du visiteur, adapté au nouvel écran du lot 11 puis réussi.
 - **Avant la fusion, sur `e81d56fa`**, 20 fichiers de parcours : Chromium 184 réussis et 1 échec corrigé (23 fichiers) ; Firefox 167 réussis, aucun échec ; WebKit 162 réussis et 5 échecs. Rejoués seuls, quatre des cinq passent, dont un essai corrigé ; `visitor-contribution:644` dépasse encore son délai à la fermeture des pages.
 - **Suite produit complète** : 2 340 réussis sur 2 402 au premier envoi, 61 ignorés, 1 échec d’un autre lot corrigé depuis. Sur `bc2bc59a`, elle a été arrêtée par la pause à 1 577 réussis et aucun échec.
 - **Écrans regardés** : Partager à 1440 et 390 px, présentation à 1440, 1200 et 390, plan à 1440 et 390, versions, journal et rideau du visiteur à 1440.
@@ -162,7 +162,7 @@ Pause du 23 décembre 2026. Tout le code est poussé : aucun correctif à appliq
 
 1. Suite produit complète sur la tête de la branche.
 2. Firefox et WebKit : `outline-covers`, `presentation-bar`, `board-sharing-dialog`, `presentation-outline`, `presentation-plan`, puis `visitor-contribution:644` sous WebKit s’il existe encore.
-3. Relecture par `enterprise-security-reviewer` de la garde réécrite : `server/outline-covers.mjs`, `server/outline-covered-view.mjs` et leurs appels dans `server/store.mjs`, à côté de `objectThreads` du lot 08. Elle a été arrêtée avant tout résultat.
+3. Relecture par `enterprise-security-reviewer` de la garde réécrite : `server/outline-covers.mjs`, `server/outline-covered-view.mjs` et leurs appels dans `server/store.mjs`, à côté de `objectThreads` du lot 08. Elle a été arrêtée avant tout résultat. À trancher avec elle : le nouvel écran du lot 11 appelle la garde sans identifiant (`behindCurtain` dans `server/visitor-board-edits.mjs`), donc tous les visiteurs partagent le même crédit de lecture (`credits` dans `outline-covers.mjs`) et l’un peut faire patienter les autres. Une clé par visite suffirait.
 4. Un essai à ajouter : dans la bibliothèque, « Le contenu que le plan masque n’est pas enregistré. » reste affiché quand le premier envoi échoue et que l’étape est révélée avant le second (`src/content-library/SaveToLibrary.tsx`).
 5. Écran à regarder à 1440 et 390 px : la ligne d’état du volet Plan, avec « Masquée ici. Un jeton ou une version publiée plus tôt la montre encore. ».
 6. Compléter « Contrôles » et « Relectures » ci-dessus, puis envoyer le compte rendu à la session parente. T18 reste ouverte pour la moitié du lot 08.
