@@ -108,6 +108,7 @@ import { AccountColorPaletteProvider } from './AccountColorPalette';
 import CommentCard from './board-panels/CommentCard';
 import CommentsPanel from './board-panels/CommentsPanel';
 import { confirmCommentLoss, forgetCommentDrafts, holdsRevision, keptCommentDrafts } from './board-panels/comment-drafts';
+import { commentCovers, removalUncoversComments } from './board-panels/comment-covers';
 import { commentPlace, commentPoint } from './board-panels/comment-threads';
 import { useBoardComments } from './board-panels/use-board-comments';
 import MemberVisitorNoteComments from './MemberVisitorNoteComments';
@@ -3616,8 +3617,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     commentCache.current = next;
     setComments(next);
   }, []);
+  const commentHidden = useRef<(place: CommentPlace) => boolean>(() => false);
+  /** Fils cachés que le serveur vient de déplacer avec leur étape : ils attendent la scène, sinon ils paraîtraient entre les deux. */
+  const movingComments = useRef<Comment[]>([]);
   const acceptComment = useCallback((comment: Comment) => {
-    publishComments(mergeComment(commentCache.current, comment));
+    const known = commentCache.current.find(({ id }) => id === comment.id);
+    const [from, to] = [known && commentPlace(known), commentPlace(comment)];
+    if (from && to && commentHidden.current(from) && !commentHidden.current(to)) movingComments.current.push(comment);
+    else publishComments(mergeComment(commentCache.current, comment));
   }, [publishComments]);
   const [presentationCommentResult, setPresentationCommentResult] = useState<PresentationCommentResult>();
   const presentationCommentAttempt = useRef<PresentationCommentAttempt | undefined>(undefined);
@@ -3657,17 +3664,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [collapsedMindMapBranches, setCollapsedMindMapBranches] = useState<ReadonlySet<string>>(() => new Set());
   const unfoldedView = useMemo(() => projectMindMapView(objects, collapsedMindMapBranches), [objects, collapsedMindMapBranches]);
   const [outlineCovers, setOutlineCovers] = useState<OutlineCover[] | undefined>(initialSnapshot.outlineCovers);
+  const [pendingCount, setPendingCount] = useState(0);
   const coveredIds = useMemo(() => new Set(outlineCovers?.map(step => step.id)), [outlineCovers]);
   const coveredSteps = useMemo(() => coveredView(objects, outlineCovers), [objects, outlineCovers]);
   const coverPanels = useRef(coveredSteps.panels);
   coverPanels.current = coveredSteps.panels;
-  const commentUnderCover = useCallback((place: CommentPlace) => 'objectId' in place ? coveredSteps.hidden.has(place.objectId)
-    : underCover(coveredSteps.panels, { ...place.position, w: 0, h: 0 }), [coveredSteps]);
-  /** Une étape masquée cache aussi ses commentaires. */
-  const uncoveredComments = useMemo(() => coveredSteps.panels.length ? comments.filter(comment => {
-    const place = commentPlace(comment);
-    return !place || !commentUnderCover(place);
-  }) : comments, [commentUnderCover, comments, coveredSteps]);
+  const commentUnderCover = useMemo(() => commentCovers(objects, outlineCovers, coveredSteps) ?? (() => false), [coveredSteps, objects, outlineCovers]);
+  useLayoutEffect(() => {
+    commentHidden.current = commentUnderCover;
+    const moved = movingComments.current.splice(0);
+    if (moved.length) publishComments(moved.reduce(mergeComment, commentCache.current));
+  }, [commentUnderCover, publishComments]);
   /** Vue du canevas : sans les branches repliées ni les étapes masquées. Les exports gardent tout le tableau. */
   const mindMapView = useMemo(() => coveredSteps.hidden.size ? { ...unfoldedView,
     objects: withoutCovered(unfoldedView.objects, coveredSteps.hidden),
@@ -3730,7 +3737,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [privateWorkshopRevision, setPrivateWorkshopRevision] = useState(0);
   const [accessRequestRevision, setAccessRequestRevision] = useState(0);
   const [revision, setRevision] = useState(initialSnapshot.revision);
-  const [pendingCount, setPendingCount] = useState(0);
   const [processingFiles, setProcessingFiles] = useState(0);
   const [status, setStatus] = useState<LocaleStatus>('connecting');
   const [renewingSession, setRenewingSession] = useState(false);
@@ -3776,7 +3782,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [tableCopyBusy, setTableCopyBusy] = useState(false);
   const tableCopyReply = useRef<(result: TableIndependentCopyReceipt | TableIndependentCopyGroupReceipt | { code: string; message: string }) => void>(() => {});
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
-  const [areaRemoval, setAreaRemoval] = useState({ title: '', count: 1, mixed: false });
+  const [areaRemoval, setAreaRemoval] = useState({ title: '', count: 1, mixed: false, uncovers: false });
   const [librarySave, setLibrarySave] = useState<{ ids: string[]; suggestion: string }>();
   const [librarySaved, setLibrarySaved] = useState('');
   const [dialog, setDialog] = useState<DialogMode | 'area-removal' | 'library-save' | 'sticky-unlock-all' | 'facilitator-batch' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
@@ -4320,6 +4326,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
   }));
+  /** Une étape masquée cache aussi ses commentaires. Déplacée ici, elle les couvre encore à sa place d’avant jusqu’à la réponse du serveur. */
+  const uncoveredComments = useMemo(() => {
+    if (!coveredSteps.hidden.size) return comments;
+    const confirmed = sync.pending.size ? Array.from(sync.objects.values()) : undefined;
+    const before = confirmed && commentCovers(confirmed, outlineCovers, coveredView(confirmed, outlineCovers));
+    return comments.filter(comment => {
+      const place = commentPlace(comment);
+      return !place || !commentUnderCover(place) && !before?.(place);
+    });
+    // `objects` et `pendingCount` disent quand relire la scène confirmée.
+  }, [commentUnderCover, comments, coveredSteps, objects, outlineCovers, pendingCount, sync]);
   const onRichTextDraftChange = useCallback((dirty: boolean) => {
     const scope = richTextView.current.scope;
     if (!dirty && richTextDraftDirty.current && sync.richTextAttempt?.intent === 'draft') sync.richTextAttempt = undefined;
@@ -11713,7 +11730,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       if (content === 'keep') { if (removeAreasAlone(areas)) onSelection([]); return; }
       if (content !== 'remove' && whole.some(object => !selected.has(object.id))) {
         setAreaRemoval({ title: areas.size === 1 ? scene.find(object => areas.has(object.id))?.text?.trim() ?? '' : '', count: areas.size,
-          mixed: removed.some(object => !areas.has(object.id)) });
+          mixed: removed.some(object => !areas.has(object.id)),
+          uncovers: facilitates() && removalUncoversComments(commentCache.current, scene, outlineCovers, new Set(whole.map(object => object.id))) });
         setDialog('area-removal');
         return;
       }
@@ -11786,7 +11804,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       removed.sort((left, right) => rank(left) - rank(right) || (places.get(right.id)?.index ?? 0) - (places.get(left.id)?.index ?? 0));
     }
     if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) onSelection([]);
-  }, [canEdit, editGridArea, enqueueAtomic, enqueueOperations, getSelection, onSelection, removeAreasAlone, sync]);
+  }, [canEdit, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, onSelection, outlineCovers, removeAreasAlone, sync]);
 
   const eraseStrokes = useCallback((ids: string[]) => {
     if (!canEdit || ids.length > 200) return false;
