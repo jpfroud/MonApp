@@ -2291,6 +2291,9 @@ interface HistoryEntry {
 type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; destination?: ConversionObject['type'];
   /** La personne accepte de perdre les réactions du post-it. */
   dropReactions?: boolean };
+/** Refus qui retirent une conversion de l’historique : une étape refusée bloquerait les précédentes. */
+const obsoleteConversionCodes = new Set(['object_conversion_changed', 'object_conversion_unavailable', 'workshop_tool_restricted',
+  'object_conversion_note_dependencies', 'object_conversion_note_reactions', 'object_conversion_voting_open']);
 /** Refus définitifs d’une étape de verrou : l’objet ou son verrou n’est plus celui de l’étape. */
 const obsoleteLockCodes = new Set(['facilitator_lock_changed', 'facilitator_lock_target_unavailable', 'facilitator_lock_v3_target_unavailable',
   'sticky_lock_changed', 'object_locked']);
@@ -10322,7 +10325,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               return;
             }
             // Sans cela, une étape refusée resterait en haut de la pile et bloquerait les précédentes.
-            if (history && (code === 'object_conversion_changed' || code === 'object_conversion_unavailable' || code === 'workshop_tool_restricted')) {
+            if (history && typeof code === 'string' && obsoleteConversionCodes.has(code)) {
               moveFrom(entries => entries.filter(item => item !== history));
             }
             setNotice(errorText(error));
@@ -12585,6 +12588,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       refuseLocked(kept, kept.length === 1 ? 'Cet objet est verrouillé : il n’a pas été supprimé.' : 'Ces objets sont verrouillés : ils n’ont pas été supprimés.');
       return;
     }
+    const tellKept = () => {
+      if (kept.length) refuseLocked(kept, kept.length === 1 ? 'Un objet verrouillé est resté.' : `${kept.length} objets verrouillés sont restés.`);
+    };
     const { origin } = commands;
     let removed = withMindMapBranches(getSelection().filter(object => !object.locked));
     if (removed.some(object => object.locked)) {
@@ -12675,7 +12681,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const scene = selectionWithTextFormats(ordered, sync);
         enqueueOperations(richSelectionDeleteOperations(richSelectionDeletionOrder(ordered, !cutsAreas)), true, {
           richSelection: { kind: 'delete', scene, observedRevision: sync.revision, requireRecovery: true, ...(!cutsAreas && { localRecovery: true }) },
-          accept: () => leaveSelection(new Set(removed.map(object => object.id)), origin),
+          accept: () => { leaveSelection(new Set(removed.map(object => object.id)), origin); tellKept(); },
         });
       } catch (error) { setNotice(errorText(error)); }
       return;
@@ -12688,7 +12694,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     removed.sort((left, right) => rank(left) - rank(right));
     // La zone et son contenu partent ensemble ou restent ensemble ; les post-it d’une grille la resserrent en une fois.
     if ((withContent || grids.length > 0 && removed.length > 1) && sync.areaRemovals && areaGestures.current) {
-      if (enqueueAtomic(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })), true)) replaceSelection([]);
+      if (enqueueAtomic(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })), true)) { replaceSelection([]); tellKept(); }
       return;
     }
     // Séparées, les suppressions partent du dernier rang : chaque départ ne déplace alors aucun post-it encore promis au retrait.
@@ -12698,7 +12704,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (enqueueOperations(removed.map(object => newOperation({ kind: 'delete', objectId: object.id })))) {
       replaceSelection([]);
-      if (kept.length) refuseLocked(kept, kept.length === 1 ? 'Un objet verrouillé est resté.' : `${kept.length} objets verrouillés sont restés.`);
+      tellKept();
     }
   }, [refuseLocked, canEdit, commands, editGridArea, enqueueAtomic, enqueueOperations, facilitates, getSelection, leaveSelection, outlineCovers, removeAreasAlone, replaceSelection, sync, withMindMapBranches]);
   const removeSelected = useQueued(commands, removeNow, (content?: 'keep' | 'remove') => {
@@ -16125,9 +16131,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (lockReportSettled) {
       const done = lockReportCount.current;
-      const left = ids.length - done;
+      const left = ids.filter(id => sync.objects.get(id)?.locked).length;
       setLockReport(undefined);
-      setNotice(`${done ? `${lockQuantity(done)} déverrouillé${done > 1 ? 's' : ''}. ` : ''}${left === 1 ? 'Un verrou reste : seule une personne qui anime' : `${left} verrous restent : seules les personnes qui animent`} le tableau ${left === 1 ? 'peut' : 'peuvent'} le${left === 1 ? '' : 's'} lever.`);
+      setNotice(`${done ? `${lockQuantity(done)} déverrouillé${done > 1 ? 's' : ''}. ` : ''}${!left ? '' : left === 1 ? 'Un verrou reste. S’il est réservé aux animateurs, eux seuls peuvent le lever.' : `${left} verrous restent. S’ils sont réservés aux animateurs, eux seuls peuvent les lever.`}`.trim());
       return;
     }
     const expiry = window.setTimeout(() => {

@@ -298,6 +298,13 @@ export function createVoting(db, { requireBoard, canFacilitate, transaction, aut
     withRemaining: (boardId, state, present) => state.active
       ? { ...state, active: { ...state.active, remaining: transaction(() => countRemaining(boardId, present), 'DEFERRED') } } : state,
     /** Le vote ouvert porte sur l’un de ces objets, ou quelqu’un a déjà voté pour lui. */
+    /** Vrai si l’objet fait partie du vote ouvert et n’en ferait plus partie ainsi modifié : ses voix seraient perdues. */
+    leaves(boardId, before, after) {
+      const row = active(boardId);
+      if (!row) return false;
+      const scope = scopeOf(row);
+      return acceptsVote(scope, before) && !acceptsVote(scope, after);
+    },
     concerns(boardId, ids) {
       const row = active(boardId);
       if (!row) return false;

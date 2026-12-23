@@ -2649,7 +2649,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
           if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
         }
-        if (placed.locked && canEdit && !hideLocks && !selected.has(placed.id)) {
+        if (placed.locked && placed.opacity !== 0 && canEdit && !hideLocks && !selected.has(placed.id)) {
           drawRestingLock(context, placed, camera.zoom, lineObject(placed) ? toWorld(lineScreenEnds(placed, objects, camera)[1], camera) : undefined);
         }
         const reactions = reactionNote && editingId !== placed.id && stickyReactionCounts?.get(placed.id);

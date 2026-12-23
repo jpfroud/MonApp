@@ -628,3 +628,20 @@ test('a note gives up its tags and reactions only when the command says so', asy
     assert.equal((await f.convert(f.owner, intent(await f.scene(), sketched.object, null, { target: 'text', releases }))).status, 400);
   }
 });
+
+test('an object under vote keeps its type until the vote ends', async t => {
+  const f = await fixture(t);
+  const owner = await f.open(f.owner);
+  const note = await f.add(owner, { type: 'sticky' });
+  const id = randomUUID();
+  const vote = body => f.call(f.owner, f.path + '/voting', 'POST', body);
+  const started = await vote({ action: 'start', id, name: 'Priorités', votes: 3, closers: 'owner', kinds: ['sticky'], objectIds: null });
+  assert.ok(started.status < 300, JSON.stringify(started.data));
+  const before = await f.scene();
+  const refused = await f.convert(f.owner, intent(before, note.object, null, { target: 'text' }));
+  assert.deepEqual([refused.status, refused.data.code], [409, 'object_conversion_voting_open']);
+  assert.equal((await f.scene()).revision, before.revision);
+  const ended = await vote({ action: 'close', id });
+  assert.ok(ended.status < 300, JSON.stringify(ended.data));
+  await appliedConversion(f, f.owner, intent(await f.scene(), note.object, null, { target: 'text' }));
+});

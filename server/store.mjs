@@ -4206,6 +4206,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (next[field] === null || (target !== 'sticky' && field === 'tags')) delete next[field];
       }
       const approved = boardObjectInput(next);
+      if (voting.leaves(boardId, original, approved)) {
+        throw new RequestError(409, 'object_conversion_voting_open', 'Cet objet fait partie du vote en cours. Terminez le vote avant de changer son type.');
+      }
       const op = { id: requestId, kind: 'update', objectId, patch };
       // Older binaries check afterDigest. They must reject inverses with the new style reset rules.
       const digestField = shapeParagraphConversion ? 'shapeParagraphDigest' : 'afterDigest';

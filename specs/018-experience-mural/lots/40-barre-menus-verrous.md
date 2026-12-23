@@ -30,6 +30,8 @@
 - Une personne qui n’anime pas envoie chaque déverrouillage à part : le serveur refuse les verrous réservés aux animateurs et libère les autres. Écarté : un lot, refusé en entier pour un seul verrou réservé.
 - Cadenas masqué pour qui ne peut pas modifier, pendant une présentation, et sur un objet de moins de 44 px à l’écran.
 - Réactions : la confirmation vient avant, puisqu’elles ne reviennent pas. Étiquettes : un message après, puisque l’annulation les rend.
+- Un objet du vote en cours ne prend pas un type que ce vote exclut : ses voix seraient perdues. Le serveur refuse (`object_conversion_voting_open`) et le message dit de terminer le vote.
+- Annuler un changement de type que le serveur refuse retire cette étape de l’historique. Écarté : la garder, ce qui bloquait les étapes précédentes.
 
 **Résultat (première tranche).** Points 1 et 5 livrés, point 6 vérifié. Restent les points 2, 3, 4, 7 et 8.
 
@@ -37,8 +39,9 @@
 - **Verrous.** Cadenas gris sur tout objet verrouillé ; « Tout déverrouiller » au clic droit, sur un objet verrouillé ou sur le fond ; glisser, supprimer ou ouvrir pour écrire dit que l’objet est verrouillé et propose « Déverrouiller » ; le cadenas reprend le dernier niveau. Essai : `tests/browser/locked-objects.spec.mjs`.
 - **Changer de type.** Un post-it étiqueté ou qui porte des réactions change de type. Champ `releases` de la conversion, drapeau `noteConversionReleases` ; sans ce champ, le serveur refuse comme avant. Essais : `tests/browser/note-type-change.spec.mjs`, `tests/product/object-conversion.test.mjs`.
 - **« Dissocier »** était déjà présent après un déplacement ; un essai le garde. « Télécharger » mène déjà à la fenêtre du lot 35 : sur le fond directement, sur une sélection par « Autres formats ».
+- **Relecture de sécurité** (`enterprise-security-reviewer`) : aucun point bloquant, deux importants (vote en cours, annulation bloquée) et cinq mineurs. Les deux importants et trois mineurs sont corrigés, avec un essai pour chacun des deux importants ; ces corrections n’ont pas été relues à leur tour.
 
-**Limites.** Un post-it avec un croquis, une conversation d’invités, le badge du dernier éditeur, un jeton de notes actif ou une liaison d’invité ne change toujours pas de type ; le message dit lequel. Annuler un tel changement d’étiquettes demande ce serveur : la version précédente le refuse, sans rien perdre. Les flèches sur un objet verrouillé déplacent la vue, sans message.
+**Limites.** Un post-it avec un croquis, une conversation d’invités, le badge du dernier éditeur, un jeton de notes actif ou une liaison d’invité ne change toujours pas de type ; le message dit lequel. Annuler un tel changement d’étiquettes demande ce serveur : la version précédente le refuse, sans rien perdre. Les flèches sur un objet verrouillé déplacent la vue, sans message. Le cadenas pose « Tout membre » sans le dire quand l’objet n’accepte pas le niveau réservé aux animateurs. Au-delà de 200 objets déverrouillés à part, il faut plusieurs annulations. La session du lot 32, prévenue des changements de verrous, n’a pas répondu.
 
 **Reprise.**
 - Point 4 : `server/sticky-clear.mjs` exige exactement trois champs par opération et cinq par post-it. Ajouter la taille et le style demande un champ facultatif du lot, gardé pour la restauration, et un drapeau. Une note d’une zone en grille garde sa taille.

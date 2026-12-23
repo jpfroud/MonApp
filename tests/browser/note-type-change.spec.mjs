@@ -42,3 +42,30 @@ test('un post-it étiqueté change de type, ses étiquettes reviennent ; ses ré
   await expect.poll(object).toEqual({ type: 'text', tags: [] });
   await expect(page.locator('.toast')).toContainText('mais pas les réactions');
 });
+
+test('annuler un changement de type refusé ne bloque pas les étapes précédentes', async ({ page }) => {
+  await registerByApi(page, 'Camille');
+  const item = { id: randomUUID(), type: 'text', text: 'Idée', x: -60, y: -20, w: 120, h: 40 };
+  const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Annuler', objects: [item] } })).json();
+  const path = `/api/boards/${board.id}`;
+  const scene = async () => (await page.request.get(path)).json();
+  await page.goto(`/?board=${board.id}`);
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  const canvas = page.getByTestId('board-canvas');
+  const box = await canvas.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await canvas.press('Shift+ArrowDown');
+  await expect.poll(async () => (await scene()).objects[0].y).toBe(-10);
+  await page.getByRole('button', { name: 'Changer de type', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Post-it', exact: true }).or(page.getByRole('menuitem', { name: 'Post-it', exact: true })).click();
+  await expect.poll(async () => (await scene()).objects[0].type).toBe('sticky');
+
+  const { user } = await (await page.request.get('/api/auth/me')).json();
+  const react = await page.request.patch(`${path}/sticky-reactions/${item.id}`, { headers: { 'X-MonApp-Account': user.id },
+    data: { kind: 'love', observedRevision: (await scene()).revision } });
+  expect(react.status(), await react.text()).toBe(200);
+  await canvas.press('Control+z');
+  await expect(page.locator('.toast')).toContainText('Ce post-it contient des réactions.');
+  await canvas.press('Control+z');
+  await expect.poll(async () => { const { type, y } = (await scene()).objects[0]; return { type, y }; }).toEqual({ type: 'sticky', y: -20 });
+});

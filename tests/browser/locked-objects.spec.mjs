@@ -111,7 +111,7 @@ test('« Tout déverrouiller » libère tous les types ; un membre laisse les ve
     await member.mouse.click(...there(60, 0), { button: 'right' });
     await member.getByRole('menuitem', { name: 'Tout déverrouiller', exact: true }).click();
     await expect.poll(() => locks(page, id)).toEqual({ Rectangle: false, Zone: false, Note: false, Réservé: true });
-    await expect(toast(member)).toContainText('3 objets déverrouillés. Un verrou reste');
+    await expect(toast(member)).toContainText('3 objets déverrouillés. Un verrou reste.');
   } finally { await context.close(); }
 
   await page.mouse.click(...at(0, 200), { button: 'right' });
