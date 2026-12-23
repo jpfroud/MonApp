@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { portableTableFields } from '../../server/table-field-data.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { grantByApi, registerByApi } from './support.mjs';
+import { chooseCellCommand, grantByApi, registerByApi } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -93,7 +93,7 @@ test('duplicates a typed grid from the menu and keyboard and restores the copy i
     await expect(undo).toBeDisabled();
     await pickSource('right');
     const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
-    await menu.getByRole('menuitem', { name: 'Dupliquer', exact: true }).click();
+    await chooseCellCommand(page, 'Dupliquer');
     await expect.poll(() => receipts.map(({ action }) => action)).toEqual(['copy']);
     const [created] = receipts;
     expect(created.objectId).not.toBe(source.id);

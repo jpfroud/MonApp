@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react';
 import type { BoardObject } from '../model';
-import { csvFileByteLimit, parseTableText, readDelimitedRows, tableCellLimit, type TableRows } from '../table';
+import { parseTableText, tableCellLimit, type TableRows } from '../table';
 import { previewTable, settleTable } from '../table-size';
 import { duplicateTableLine, pastedRanks, pasteTableRange, removeTableLines, tableAxisFull } from '../table-structure';
 import { followCell, layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
 import { frozenPlace } from '../table-view';
 import { cellFontFamily } from '../table-cell-format';
+import { pastedRows, pasteRows } from './cell-clipboard';
 import { toggleCellMark } from './table-text-format';
 import { searchesFromBoardText } from '../typing/typed-keys';
 import { selectedRanges, type TableCellSelection, type TableCellsControl } from './table-cells-model';
@@ -16,7 +17,7 @@ const range = ({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) => 
 });
 
 /** Saisie en place dans un tableau : la couche suit le tableau peint, en unités du canevas. */
-export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, preview, typing, keys, leave }: {
+export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, preview, typing, keys, menu, leave }: {
   layer: Ref<HTMLDivElement>;
   object: BoardObject;
   control: TableCellsControl;
@@ -32,6 +33,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   typing?: (cell: TableCell | null, text?: string) => void;
   /** Touche déjà prise par une colonne typée. */
   keys?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  /** Ouvre le menu de la cellule choisie, sous elle. */
+  menu?: (field: HTMLElement) => void;
   leave: () => void;
 }) {
   const { selection, change, write } = control;
@@ -193,24 +196,17 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   /** Une plage copiée d’un tableur se répartit à partir de la cellule ; un simple texte se colle dans la cellule. */
   function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
     if (!cell) return;
-    const text = event.clipboardData.getData('text/plain');
-    if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(event.clipboardData.getData('text/html')))) return;
-    const block = text.length > csvFileByteLimit ? null : readDelimitedRows(text.replace(/^\uFEFF/u, ''), '\t');
-    if (block?.length === 1 && block[0].length === 1) return;
+    const found = pastedRows(event.clipboardData.getData('text/plain'), event.clipboardData.getData('text/html'));
+    if (!found) return;
     event.preventDefault();
     const { row, column } = cell;
-    const usable = block?.length && block.every(cells => cells.length === block[0].length) ? block : undefined;
+    const usable = 'rows' in found ? found.rows : undefined;
     // Un refus prévisible laisse la saisie en cours dans sa cellule.
-    const planned = usable ? pasteTableRange(object, row, column, usable) : 'La plage à coller est trop grande ou mal formée.';
-    if (typeof planned === 'string') { void control.edit(object.id, () => planned); return; }
+    const planned = usable ? pasteTableRange(object, row, column, usable) : 'refused' in found && found.refused;
+    if (typeof planned === 'string' || !planned) { void control.edit(object.id, () => planned || 'Réessayez.'); return; }
     // Ce qui était déjà tapé s’enregistre d’abord : rien ne se perd si le collage est refusé.
     const ranks = pastedRanks(object, row, column, usable!);
-    editSame((current, _, fields) => {
-      if (row + usable!.length > 1 && ranks.columns.some(rank => fields?.[rank]?.formula)) {
-        return 'La plage recouvre une colonne calculée. Collez-la dans des colonnes à saisir.';
-      }
-      return pasteTableRange(current, row, column, usable!);
-    }, save());
+    editSame((current, _, fields) => pasteRows(current, { row, column }, usable!, fields), save());
     const pasted: TableCellSelection = { id: object.id, chosen: true, anchor: { row, column }, focus: { row, column } };
     awaited.current = { selection: pasted, arrived: rows => usable!.every((cells, down) => cells.every((text, right) => rows[ranks.rows[down]]?.[ranks.columns[right]] === text)) };
     change(pasted);
@@ -221,6 +217,12 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     event.stopPropagation();
     if (event.nativeEvent.isComposing || !selection || !chosen || !cell || keys?.(event)) return;
     const { key, shiftKey } = event;
+    // En cours de saisie, le menu du navigateur garde la correction et le collage du texte.
+    if (menu && resting && (key === 'ContextMenu' || key === 'F10' && shiftKey)) {
+      event.preventDefault();
+      menu(event.currentTarget);
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'd') {
       event.preventDefault();
       if (event.repeat) return;
@@ -327,6 +329,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       onBlur={() => { if (draft.current?.refused === undefined || draft.current.text !== draft.current.refused) void save(); }}
       onKeyDown={press}
       onPaste={paste}
+      onContextMenu={event => { if (menu && resting) event.preventDefault(); }}
       onKeyUp={event => event.stopPropagation()}
       onPointerDown={event => {
         event.stopPropagation();

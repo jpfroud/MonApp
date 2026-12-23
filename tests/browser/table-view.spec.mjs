@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { registerByApi, withoutGuides } from './support.mjs';
+import { chooseCellCommand, registerByApi, withoutGuides } from './support.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -45,7 +45,7 @@ async function click(page, place, view, options) {
 /** Clic droit dans une cellule, puis commande du menu. */
 async function command(page, place, view, name) {
   await click(page, place, view, { button: 'right' });
-  await item(page, name).click();
+  await chooseCellCommand(page, name);
   await expect(item(page, name)).toHaveCount(0);
 }
 

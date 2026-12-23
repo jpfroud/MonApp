@@ -22,6 +22,7 @@ import { lastLockLevel, rememberLockLevel } from './object-bar/last-lock-level';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, noteIcon, typeIcon, writtenTypes } from './object-bar/SelectionControls';
 import TableControls from './object-bar/TableControls';
+import { pasteInCell } from './table-cells/cell-clipboard';
 import { tableCellActions } from './table-cells/table-cell-actions';
 import { tableCellLinks } from './table-cells/table-cell-links';
 import { scaledTable, type SettledTable } from './table-size';
@@ -18076,7 +18077,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const cutBoardContext = useQueued(commands, commands.track(copyBoardContext), () => selectionRule(true, 'couper'));
 
-  async function pasteBoardContext({ point }: CanvasContextRequest, asImage = false) {
+  async function pasteBoardContext({ point }: CanvasContextRequest, asImage = false, cell?: (text: string, html: string) => void) {
     const activeSession = contextWriteSession.current;
     const scope = sync.draftScope;
     if (!activeSession || !sync.writeAllowed) return;
@@ -18106,6 +18107,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return;
     }
     if (!stillCurrent()) return;
+    // Dans une cellule, le texte s’y écrit ; une image s’y pose comme n’importe quel objet.
+    const text = data.getData('text/plain');
+    if (cell && text) { cell(text, data.getData('text/html')); return; }
     if (!pasteBoardContent(data, point, stillCurrent, asImage)) setNotice('Le presse-papiers est vide.');
   }
 
@@ -18716,10 +18720,24 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setDialog('expanded-grid');
   } };
 
+  async function copyCells(text: string) {
+    workshopClipboard.current = undefined;
+    try { await navigator.clipboard.writeText(text); }
+    catch { setNotice('Copie impossible. Ouvrez la cellule, puis utilisez Ctrl+C ou ⌘C.'); }
+  }
+
   function contextActions(context: BoardContext): BoardContextAction[] {
     if (!context.objectId) return canvasContextActions(context);
-    const cells = context.anchor ? [] : tableCellActions(getSelection().find(object => object.id === context.objectId), tableCells, canReplicateContent ? exportTableCsv : undefined);
-    return [...cells, ...selectionContextActions(context)];
+    const whole = selectionContextActions(context);
+    const table = context.anchor ? undefined : getSelection().find(object => object.id === context.objectId);
+    if (table?.type !== 'table') return whole;
+    return tableCellActions(table, tableCells, { whole, exportCsv: canReplicateContent ? exportTableCsv : undefined,
+      copy: canReplicateContent ? text => void copyCells(text) : undefined,
+      paste: ({ id, text: seen, points }, cell) => void pasteBoardContext(context, false, (text, html) => {
+        setOpenedCells({ id, anchor: cell, focus: cell, chosen: true });
+        void changeTable(id, (current, _, fields) => current.text === seen && JSON.stringify(current.points) === JSON.stringify(points)
+          ? pasteInCell(current, cell, text, html, fields) : 'Le tableau vient de changer. Réessayez.');
+      }) });
   }
 
   function selectionContextActions(context: BoardContext): BoardContextAction[] {

@@ -10529,6 +10529,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   // Le même champ attend la première touche, puis reçoit la suite : une saisie composée ne change pas d’élément en route.
   const field: Edit | null = edit ?? (typing.armed && typedObject ? { object: typedObject, value: typedObject.text ?? '' } : null);
   const objectBar = Boolean(props.selectionToolbar && props.selectionToolbarEditsText);
+  /** Menu du tableau, ouvert sous un bouton ou sous une cellule plutôt que sous le pointeur. */
+  const tableMenu = props.onContextMenu && ((id: string, element: HTMLElement) => {
+    const { left, bottom } = element.getBoundingClientRect(), table = objectsById.current.get(id);
+    if (table) props.onContextMenu!({ clientX: left, clientY: bottom + 4, point: { x: table.x, y: table.y }, objectId: id });
+  });
   const focusedCell = props.tableCells?.selection;
   useLayoutEffect(uncoverCell, [focusedCell?.id, focusedCell?.focus.row, focusedCell?.focus.column]);
   const cellTable = props.tableCells?.selection && props.canEdit
@@ -10869,14 +10874,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         writable={table => !table.locked && !props.linkedCopyIds?.has(table.id)} zoom={() => viewport.current.zoom} selectedIds={props.selectedIds} laneViews={laneViews}
         showLanes={(id, shown) => { const next = new Set(lanesOf.current); if (shown) next.add(id); else next.delete(id); setLaneViews(next); }}
         select={id => { if (current.current.selectedIds.length !== 1 || current.current.selectedIds[0] !== id) props.onSelection([id]); }}
-        menu={props.onContextMenu && ((id, button) => { const { left, bottom } = button.getBoundingClientRect(), table = objectsById.current.get(id); if (table) props.onContextMenu!({ clientX: left, clientY: bottom + 4, point: { x: table.x, y: table.y }, objectId: id }); })}
+        menu={tableMenu}
         placed={requestDraw} leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {props.tableCells && props.canEdit && props.tool === 'select' && !props.voting && !props.stickySketchMode && !props.prototypeLink && !props.notePlacement
         && <TableTools handle={tableTools} layer={tableToolsLayer} objects={props.objects} selectedIds={props.selectedIds} control={props.tableCells}
           zoom={() => viewport.current.zoom} writable={canWriteCells} preview={previewTableObject} placed={requestDraw}
-          select={id => { props.onSelection([id]); surface.current?.focus({ preventScroll: true }); }}/>}
+          select={id => { props.onSelection([id]); surface.current?.focus({ preventScroll: true }); }} menu={tableMenu}/>}
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK}
-        backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} preview={previewTableObject} keys={pickerKeys}
+        backdrop={paperUnder(cellTable, paintedAreas(props.objects), boardBackgrounds[props.background ?? defaultBoardBackground]).surface} undo={props.onUndo} preview={previewTableObject} keys={pickerKeys} menu={tableMenu && (field => tableMenu(cellTable.id, field))}
         typing={(cell, text) => cell ? props.typing?.write({ objectId: cellTable.id, cell, text: text ?? '' }) : props.typing?.finish()}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>

@@ -1,7 +1,7 @@
 import type { BoardObject } from '../model';
 import type { TableRows } from '../table';
 import type { TableAxis, TableContentChange } from '../table-structure';
-import { rangesMeet, tableRange, type TableCell, type TableRange, type TableStyle } from '../table-style';
+import { rangesMeet, tableRange, type TableCell, type TableRange, type TableStyle } from '../table-style.ts';
 
 export interface TableCellSelection {
   id: string;
