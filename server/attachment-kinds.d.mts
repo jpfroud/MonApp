@@ -1,5 +1,6 @@
 export type AttachmentKind = 'pdf' | 'image' | 'word' | 'sheet' | 'slides' | 'text' | 'archive' | 'audio' | 'video';
 export type AttachmentFormat = { mediaType: string; kind: AttachmentKind; label: string };
+export const attachmentKinds: readonly AttachmentKind[];
 export const attachmentNameLimit: number;
 export const attachmentAccept: string;
 export const acceptedAttachments: string;

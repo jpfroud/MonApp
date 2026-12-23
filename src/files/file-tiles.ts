@@ -5,7 +5,10 @@ import type { BoardObject } from '../model';
  * Tuile d’un fichier du tableau. Dans les données, c’est l’objet `video` : le seul à porter un `attachmentId`, et le seul que la
  * version précédente sait relire. Son texte est le nom du fichier.
  */
-export type BoardFile = { id: string; name: string; byteLength: number; mediaType: string; version: number; preview?: boolean };
+export type BoardFile = { id: string; name: string; byteLength: number; mediaType: string; version: number; preview?: boolean;
+  /** L’espace ferme ce type de fichier à ses invités, dont cette personne fait partie. */
+  blocked?: boolean };
+export const blockedFileMessage = 'L’espace de travail ne permet pas aux invités d’ouvrir ce type de fichier. Demandez-le à un membre.';
 type Known = {
   files?: ReadonlyMap<string, BoardFile>;
   /** Demandés à la dernière lecture de la liste, et absents : un fichier tout juste arrivé n’y est pas encore. */
@@ -21,7 +24,10 @@ export function knowFiles(files: readonly BoardFile[] | undefined, asked: readon
   known.files = files && new Map(files.map(file => [file.id, file]));
   known.missing = new Set(files && asked.filter(id => !known.files?.has(id)));
   if (!files) { known.pictures.clear(); known.tiles.clear(); }
-  else for (const id of known.pictures.keys()) if (!known.files?.has(id)) known.pictures.delete(id);
+  else for (const id of known.pictures.keys()) {
+    const file = known.files?.get(id);
+    if (!file || file.blocked) known.pictures.delete(id);
+  }
 }
 export const knownFile = (id: string | null | undefined) => id ? known.files?.get(id) : undefined;
 export const knowPicture = (id: string, picture: HTMLImageElement) => { known.pictures.set(id, picture); };

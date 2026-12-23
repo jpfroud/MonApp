@@ -2,7 +2,7 @@
 
 Un contrat de base de données facultatif, `sqlite-workspace-administration-v1`, permet à plusieurs personnes d’administrer un espace, à son propriétaire de le céder, et à qui l’administre de désactiver puis réactiver un membre. **Il est absent par défaut.** Aucun démarrage ne l’installe, dans aucun mode. Sans lui, l’interface ne montre aucune de ces commandes et le serveur répond 404.
 
-Il permet aussi d’inviter une personne comme « invité ». Il contient d’avance les tables des fichiers autorisés et des couleurs de l’espace. Elles restent vides tant que ces fonctions ne sont pas livrées. Aucune table existante n’est modifiée.
+Il permet aussi d’inviter une personne comme « invité ». Il permet de fermer des types de fichiers aux invités. Il contient d’avance la table des couleurs de l’espace, vide tant que cette fonction n’est pas livrée. Aucune table existante n’est modifiée.
 
 ## Activer
 
@@ -38,6 +38,15 @@ Dans **Administration › Membres**, « Désactiver » retire à la personne tou
 
 Dans **Administration › Membres**, ⋮ convertit un membre en invité, ou l’inverse. Une personne qui possède un tableau de l’espace le transmet d’abord ; un compte géré par l’annuaire reste membre.
 
+## Fermer des fichiers aux invités
+
+**Administration › Partage et visiteurs › Fichiers ouverts aux invités** : tous, tous sauf certains types, seulement certains types, ou aucun. Un fichier fermé garde son nom dans la liste ; un invité ne peut ni l’ouvrir, ni le télécharger, ni en voir la vignette ou les sous-titres, ni le retirer. La règle vaut aussi pour les fichiers qu’il a ajoutés. Un membre n’est jamais concerné, et un visiteur par lien n’a accès à aucun fichier.
+
+- Un administrateur ferme des types ; seul le propriétaire en rouvre pour les invités. Un administrateur peut toujours convertir un invité en membre : le journal le garde.
+- Le changement vaut tout de suite. Un fichier déjà téléchargé ne se reprend pas.
+- Ce qui est posé sur le tableau reste visible, pages extraites d’un PDF et images collées comprises. Une couverture de tableau prise sur un PDF en montre la première page. Pour le protéger, utiliser la classification.
+- Une archive ZIP peut contenir n’importe quel document : fermer aussi « Archives ZIP » pour fermer vraiment un type.
+
 ## Remplacer un propriétaire parti pour de bon
 
 Un propriétaire présent cède lui-même son espace. S’il est parti et ne peut plus le faire, l’exploitant confie l’espace à une personne active qui en est déjà membre. La commande marche avec ou sans le contrat, serveur en marche ou arrêté. Rien dans l’application ne la propose.
@@ -59,8 +68,9 @@ La première ligne montre le propriétaire et les membres, avec ce qui empêche 
 
 | Image de retour | Résultat |
 |---|---|
-| Connaît le contrat et les invités | Tout continue. |
-| Connaît le contrat, mais pas les invités (`43a657c5` à la livraison des invités) | Elle démarre. Administrateurs et désactivations tiennent ; les invités redeviennent membres tant qu’elle sert. |
+| Connaît le contrat, les invités et les fichiers fermés | Tout continue. |
+| Connaît les invités, mais pas les fichiers fermés | Elle démarre et les invités le restent, mais **elle leur rouvre tous les fichiers**. |
+| Connaît le contrat, mais pas les invités (`43a657c5` à la livraison des invités) | Elle démarre. Administrateurs et désactivations tiennent ; les invités redeviennent membres tant qu’elle sert, et les fichiers fermés leur sont rouverts. |
 | Antérieure, mode classique, aucun autre contrat facultatif (verrous V3, visiteurs V13, compteurs ou compensation de réactions) | Elle démarre et ignore ces tables. |
 | Antérieure, mode roulant, ou autre contrat facultatif présent | Elle refuse de démarrer, sans rien écrire. |
 
@@ -70,7 +80,7 @@ Quand une image antérieure sert la base :
 - après une cession, le nouveau propriétaire le reste : le rôle est dans la table d’origine ;
 - une personne désactivée reste dehors, même avec un lien d’invitation valable : la base refuse son entrée, et ses propres tableaux lui restent fermés ;
 - un lien d’invité ne marche plus, il ne fait donc entrer aucun membre ;
-- **un invité déjà entré redevient membre.** Avant ce retour, retirer les invités qui ne doivent pas le devenir. De retour sur une image à jour, il est de nouveau invité, mais garde les tableaux qu’il a créés entre-temps : il y écrit, sans pouvoir les partager. Les transmettre en le retirant, ou le convertir en membre.
+- **un invité déjà entré redevient membre.** Avant ce retour, retirer les invités qui ne doivent pas le devenir. De retour sur une image à jour, il est de nouveau invité, mais garde les tableaux qu’il a créés entre-temps : il y écrit, sans pouvoir les partager ; les liens et jetons qu’il en avait donnés ne marchent plus. Les transmettre en le retirant, ou le convertir en membre.
 
 De retour sur une image à jour, administrateurs, invités et désactivations sont inchangés.
 

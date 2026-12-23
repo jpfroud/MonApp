@@ -14,6 +14,7 @@ import type { AdminSection } from './admin-place';
 import AdminMembers, { type AdminMember } from './AdminMembers';
 import AdminOverview, { type Overview } from './AdminOverview';
 import AuditLog from './AuditLog';
+import GuestFiles from './GuestFiles';
 import { accountRequest, useRead } from './shared';
 import '../workspace-library.css';
 import './admin.css';
@@ -57,7 +58,8 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
       <OrganizationSsoPreflight path={`${path}/sso/preflight`} request={request} onVerifyIdentity={onVerifyIdentity}/>
     </Kept>
     <Kept open={section === 'partage'}>
-      {organization.role !== 'owner' && <p className="field-hint">Seul le propriétaire de l’espace modifie ces réglages.</p>}
+      {organization.administrators && <GuestFiles path={`${path}/file-policy`} accountId={accountId} open={section === 'partage'}/>}
+      {organization.role !== 'owner' && <p className="field-hint">Seul le propriétaire de l’espace modifie les réglages suivants.</p>}
       <fieldset className="admin-reserved" disabled={organization.role !== 'owner'}>
       <OrganizationVisitorLinkPolicy path={`${path}/visitor-link-policy`} open={section === 'partage'} request={request}/>
       <OrganizationActivityAudience path={`${path}/activity-audience-policy`} open={section === 'partage'} request={request}/>

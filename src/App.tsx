@@ -5100,7 +5100,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const wireframeChoices = useMemo(() => workshopShapesAllowed ? availableWireframes(part => creationAllowed(hiddenFromMe, part)) : [], [hiddenFromMe, workshopShapesAllowed]);
   const canInsertWordDocument = canImportDocument && offered('content');
   const canInsertDiagram = canImportDocument && workshopShapesAllowed;
-  const canInsertSyncedCopy = canEdit && status === 'live' && !presenting && Boolean(sync.draftScope);
+  const canInsertSyncedCopy = canEdit && !board.guest && status === 'live' && !presenting && Boolean(sync.draftScope);
   const allowSyncedCopy = useCallback((id: string) => {
     if (!sync.objects.has(id)) return false;
     const pending = sync.pendingByObject.get(id);
@@ -13410,7 +13410,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       const linked = syncedCopyLinkFromClipboard(text);
       if (linked) {
-        if (!canInsertSyncedCopy) throw new Error('Reconnectez-vous au tableau pour insérer une copie liée.');
+        if (!canInsertSyncedCopy) throw new Error(board.guest ? 'Un invité de l’espace ne pose pas de copie liée.' : 'Reconnectez-vous au tableau pour insérer une copie liée.');
         setSyncedPrefill(linked);
         setDialog('synced-copy');
         return true;
@@ -18563,7 +18563,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const open = () => openVideo(tile, canvasArea.current?.querySelector<HTMLCanvasElement>('canvas.monapp-canvas__surface') ?? null);
     return <BarGroup>
       <BarAction label={kind === 'video' ? 'Lire la vidéo' : 'Ouvrir le fichier'} icon={kind === 'video' ? <Icon name="play" size={17}/> : <Eye size={17} aria-hidden="true"/>} expanded={openedFile?.id === tile.id} run={open}/>
-      {kind === 'pdf' && canPlacePdfPages && <BarAction label="Extraire les pages" icon={<CopyPlus size={17} aria-hidden="true"/>} expanded={dialog === 'attachments'} run={() => extractPages(tile)}/>}
+      {kind === 'pdf' && canPlacePdfPages && !boardFiles.find(tile.attachmentId)?.blocked && <BarAction label="Extraire les pages" icon={<CopyPlus size={17} aria-hidden="true"/>} expanded={dialog === 'attachments'} run={() => extractPages(tile)}/>}
     </BarGroup>;
   }
 
@@ -20356,7 +20356,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       restoreFocus={boardOptionsButton.current} dismissible={!classificationSaving} onClose={() => setDialog(null)}>
       {BoardClassificationDialog ? <BoardClassificationDialog load={loadBoardClassification} save={changeBoardClassification}
         scan={scanBoardDiscovery} loadScheduled={loadScheduledBoardDiscovery} scanScope={sync.draftScope} boardRevision={revision}
-        revision={classificationRevision} editorRole={editorRole} canWrite={canEdit && status === 'live'}
+        revision={classificationRevision} editorRole={editorRole && !board.guest} canWrite={canEdit && !board.guest && status === 'live'}
         canLiftReplicationRestriction={board.role === 'owner'} onClose={() => setDialog(null)}/>
         : classificationLoadError ? <p className="form-error" role="alert">La classification n’a pas pu être chargée.</p>
           : <p className="field-hint" role="status">Chargement de la classification…</p>}

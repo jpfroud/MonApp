@@ -3,7 +3,7 @@ import { downloadFile } from './board-files';
 import { AttachmentError, attachmentRequest, sendBoardAttachment } from './board-attachment-request';
 import { attachmentAccept, attachmentFormatOf, refusedAttachmentName, tidyAttachmentName } from '../server/attachment-kinds.mjs';
 import AttachmentPdfPages, { type AttachmentPageAnchor, type PlacePdfPages } from './AttachmentPdfPages';
-import { byteSize } from './files/file-tiles';
+import { blockedFileMessage, byteSize } from './files/file-tiles';
 import AttachmentVideo from './AttachmentVideo';
 import type { AttachmentTranscript, PublishedTranscript, TranscriptAccess, TranscriptCue } from './attachment-transcript';
 import './board-attachments.css';
@@ -23,6 +23,8 @@ type BoardAttachment = {
   version: number;
   deletedAt: string | null;
   undoUntil: string | null;
+  /** Type que l’espace ferme à ses invités : ni lecture, ni retrait. */
+  blocked?: boolean;
 };
 
 type AttachmentList = {
@@ -50,7 +52,7 @@ function errorText(error: unknown, fallback: string) {
 }
 
 function stillAvailable(list: AttachmentList | null, file: BoardAttachment) {
-  return list?.files.some(candidate => candidate.id === file.id && candidate.version === file.version);
+  return list?.files.some(candidate => candidate.id === file.id && candidate.version === file.version && !candidate.blocked);
 }
 
 export default function BoardAttachments(props: Props) {
@@ -232,6 +234,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     pendingPdf.current = undefined;
     const file = list.files.find(candidate => candidate.id === wanted.id && candidate.mediaType === 'application/pdf');
     if (!file) setActionError('Ce PDF a été retiré des fichiers du tableau.');
+    else if (file.blocked) setActionError(blockedFileMessage);
     else if (wanted.authorize()) {
       setPdfAnchor(wanted);
       setPdf(file);
@@ -343,7 +346,8 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     if (!list || !connected || !canRetrieveFiles || !id) return;
     initialPreview.current = undefined;
     const file = list.files.find(candidate => candidate.id === id && videoTypes.has(candidate.mediaType));
-    if (file) void perform({ kind: 'preview', file });
+    if (file?.blocked) setActionError(blockedFileMessage);
+    else if (file) void perform({ kind: 'preview', file });
     else setActionError('Cette vidéo a été retirée des fichiers du tableau.');
   }, [canRetrieveFiles, connected, list, perform]);
 
@@ -394,21 +398,22 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
     <section className="board-attachments-section" aria-labelledby={filesId}>
       <h3 ref={listTitle} id={filesId} tabIndex={-1}>Fichiers disponibles</h3>
       {!canRetrieveFiles && <p className="board-attachments-meta" role="status">La classification réserve la lecture et le téléchargement des fichiers au propriétaire du tableau.</p>}
+      {list?.files.some(({ blocked }) => blocked) && <p className="board-attachments-meta">L’espace de travail ferme certains types de fichiers à ses invités : seul un membre peut les ouvrir ou les retirer.</p>}
       {list?.files.length === 0 && <p className="board-attachments-meta">Aucun fichier sur ce tableau.</p>}
       {!!list?.files.length && <ul>{list.files.map(file => <li key={file.id}>
         <div className="board-attachments-file">
           <strong><bdi>{file.name}</bdi></strong>
-          <small>{attachmentFormatOf(file.mediaType)?.label ?? 'Fichier'} · {byteSize(file.byteLength)} · <time dateTime={file.createdAt}>{date.format(new Date(file.createdAt))}</time>{placedIds.has(file.id) && ' · Posé sur le tableau'}</small>
+          <small>{attachmentFormatOf(file.mediaType)?.label ?? 'Fichier'} · {byteSize(file.byteLength)} · <time dateTime={file.createdAt}>{date.format(new Date(file.createdAt))}</time>{placedIds.has(file.id) && ' · Posé sur le tableau'}{file.blocked && ' · Bloqué pour les invités'}</small>
         </div>
         <div className="board-attachments-actions">
-          {videoTypes.has(file.mediaType) && <button type="button" className="button button-secondary"
+          {!file.blocked && videoTypes.has(file.mediaType) && <button type="button" className="button button-secondary"
             disabled={locked || !canRetrieveFiles || !connected || (preview?.file.id === file.id && preview.file.version === file.version)}
             aria-label={`Lire ${file.name}`} onClick={() => void perform({ kind: 'preview', file })}>Lire</button>}
-          {writable && !file.mediaType.startsWith('image/') && <button type="button" className="button button-secondary" disabled={locked} aria-label={`Placer ${file.name} sur le tableau`} onClick={() => onPlaceFile(file.id, file.name)}>Placer sur le tableau</button>}
-          {canExtractPdf && file.mediaType === 'application/pdf' && <button type="button" className="button button-secondary" disabled={locked}
+          {writable && !file.mediaType.startsWith('image/') && <button type="button" className="button button-secondary" disabled={locked} aria-label={`Placer sur le tableau ${file.name}`} onClick={() => onPlaceFile(file.id, file.name)}>Placer sur le tableau</button>}
+          {canExtractPdf && !file.blocked && file.mediaType === 'application/pdf' && <button type="button" className="button button-secondary" disabled={locked}
             aria-label={`Extraire les pages de ${file.name}`} onClick={() => setPdf(file)}>Extraire les pages</button>}
-          <button type="button" className="button button-secondary" disabled={locked || !canRetrieveFiles} aria-label={`Télécharger ${file.name}`} onClick={() => void perform({ kind: 'download', file })}>Télécharger</button>
-          {writable && <button type="button" className="button button-secondary" disabled={locked} aria-label={`Retirer ${file.name}`} onClick={event => {
+          {!file.blocked && <button type="button" className="button button-secondary" disabled={locked || !canRetrieveFiles} aria-label={`Télécharger ${file.name}`} onClick={() => void perform({ kind: 'download', file })}>Télécharger</button>}
+          {writable && !file.blocked && <button type="button" className="button button-secondary" disabled={locked} aria-label={`Retirer ${file.name}`} onClick={event => {
             removeTrigger.current = event.currentTarget;
             setNotice('');
             setActionError('');
@@ -439,7 +444,7 @@ function AttachmentSession({ boardId, accountId, draftScope, canEdit, canRetriev
           <strong><bdi>{file.name}</bdi></strong>
           <small>{byteSize(file.byteLength)}{file.undoUntil && <> · Restaurable jusqu’au <time dateTime={file.undoUntil}>{date.format(new Date(file.undoUntil))}</time></>}</small>
         </div>
-        <button type="button" className="button button-secondary" disabled={locked || !writable} aria-label={`Restaurer ${file.name}`} onClick={() => void perform({ kind: 'restore', file })}>Restaurer</button>
+        {!file.blocked && <button type="button" className="button button-secondary" disabled={locked || !writable} aria-label={`Restaurer ${file.name}`} onClick={() => void perform({ kind: 'restore', file })}>Restaurer</button>}
       </li>)}</ul>}
     </section>}
   </div>;
