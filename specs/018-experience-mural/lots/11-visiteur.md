@@ -22,7 +22,13 @@
 - **Animation** : les outils que l’animateur retire aux participants disparaissent aussi chez les visiteurs, un par un et sans recharger la page, volet ouvert compris.
 - **Étapes masquées** (lot 09) : le visiteur voit le même rideau que les membres. Ce qu’il cache ne se choisit pas, ne se copie pas et ne se découvre pas, même en annulant ; rien n’y entre ; la zone se déplace avec ce qu’elle cache. Un lien en lecture seule ne reçoit pas ce contenu, ni au chargement ni en direct. Un lien « Peut modifier » le reçoit, sans que la page le montre : le plan le dit à qui masque une étape.
 
-@@CONTROLES@@
+**Contrôles du 23 décembre 2026.**
+
+- Types et construction sans erreur. Suite serveur complète après la dernière fusion : 2 486 tests, 2 423 passés, aucun échec, 63 ignorés faute de service externe dans le conteneur.
+- Parcours sous Chromium, Firefox et WebKit : 22 fichiers, dont tous ceux des visiteurs. Deux attentes suivaient l’ancien libellé d’entrée ; corrigées, elles passent. Sous WebKit, `visitor-note-comments` a dépassé une fois le délai d’un clic, machine chargée ; rejoué seul après la fusion, il passe.
+- Après la dernière fusion, sous Chromium seulement : 24 fichiers et 211 parcours, visiteurs et voisins, aucun échec. Les autres fichiers de parcours n’ont pas été rejoués.
+- Écrans regardés à 1440 et 390 px.
+- Relectures de code et de sécurité par des agents : plus rien de bloquant tant que la contribution des visiteurs reste fermée par défaut. Les dernières corrections, sur les étapes masquées, ont leurs tests mais n’ont pas été relues. Aucune validation humaine.
 
 ## Décisions prises en autonomie
 
