@@ -432,3 +432,89 @@ test('undoing a long text gives the neighbours their place back, and a grown nod
   await expect.poll(async () => { const { w, h } = await named('Court') ?? {}; return [w, h]; }).toEqual([176, 56]);
   expect(overlapping(await read())).toEqual([]);
 });
+
+test('a branch dropped on another node joins it with its descendants, in one undo', async ({ page }) => {
+  const { all } = family();
+  const { id, read, spot, named } = await openBoard(page, all);
+  const revision = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).revision;
+  const parents = async () => {
+    const nodes = await read(), names = new Map(nodes.map(({ id, text }) => [id, text]));
+    return Object.fromEntries(nodes.map(({ text, mindMapParentId }) => [text, names.get(mindMapParentId) ?? null]).sort());
+  };
+  const before = { places: places(await read()), parents: await parents() };
+  const drag = async (from, to, key) => {
+    await page.mouse.move(...await spot(from));
+    await page.mouse.down();
+    if (key) await page.keyboard.down(key);
+    await page.mouse.move(...await spot(to), { steps: 8 });
+    await page.mouse.up();
+    if (key) await page.keyboard.up(key);
+  };
+  await drag('Milieu', 'Autre');
+  await expect.poll(parents).toEqual({ ...before.parents, Milieu: 'Autre' });
+  await expect.poll(async () => overlapping(await read())).toEqual([]);
+  const [middle, other, leaf] = [await named('Milieu'), await named('Autre'), await named('Feuille')];
+  expect(middle.x).toBeGreaterThan(other.x + other.w);
+  expect(leaf.x - middle.x).toBe(244);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => ({ places: places(await read()), parents: await parents() })).toEqual(before);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(parents).toEqual({ ...before.parents, Milieu: 'Autre' });
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => ({ places: places(await read()), parents: await parents() })).toEqual(before);
+
+  // Annuler sans attendre la réponse du serveur.
+  const written = await revision();
+  await drag('Milieu', 'Autre');
+  await page.keyboard.press('Control+z');
+  // La liaison et trois places, puis leur retour.
+  await expect.poll(revision).toBe(written + 8);
+  await expect.poll(async () => ({ places: places(await read()), parents: await parents() })).toEqual(before);
+
+  // Avec Ctrl, la branche se déplace seulement.
+  await drag('Feuille', 'Autre', 'Control');
+  await expect.poll(async () => places(await read()).Feuille).not.toEqual(before.places.Feuille);
+  expect(await parents()).toEqual(before.parents);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => places(await read())).toEqual(before.places);
+
+  // Sans glisser : la branche, puis le nœud qui la reçoit.
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...await spot('Seconde'));
+  await page.keyboard.down('Shift');
+  await page.mouse.click(...await spot('Autre'));
+  await page.keyboard.up('Shift');
+  await page.mouse.click(...await spot('Autre'), { button: 'right' });
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Rattacher à « Autre »');
+  await expect.poll(parents).toEqual({ ...before.parents, Seconde: 'Autre' });
+  await expect.poll(async () => overlapping(await read())).toEqual([]);
+});
+
+test('a refused attachment puts the branch and its neighbours back', async ({ page }) => {
+  let refused = 0;
+  await page.routeWebSocket(/./u, socket => {
+    const server = socket.connectToServer();
+    socket.onMessage(message => {
+      const frame = String(message).startsWith('{') ? JSON.parse(String(message)) : {};
+      // Comme si quelqu’un avait changé cette liaison juste avant.
+      if (frame.op?.expectedMindMapLink) {
+        frame.op.expectedMindMapLink.parentId = null;
+        refused++;
+        server.send(JSON.stringify(frame));
+      } else server.send(message);
+    });
+  });
+  const { id, read, spot } = await openBoard(page, family().all);
+  const revision = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).revision;
+  const before = places(await read()), written = await revision();
+  await page.mouse.move(...await spot('Milieu'));
+  await page.mouse.down();
+  await page.mouse.move(...await spot('Autre'), { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByText('La liaison de carte mentale a changé. Vérifiez-la avant de réessayer.')).toBeVisible();
+  // Trois places écrites, puis rendues.
+  await expect.poll(revision).toBe(written + 6);
+  expect(places(await read())).toEqual(before);
+  expect(refused).toBe(1);
+  await expect(page.getByRole('button', { name: /^Annuler/u })).toBeDisabled();
+});

@@ -5,10 +5,13 @@ import { layoutTree, mindMapColumnGap, mindMapRowGap, type TreeNode } from './tr
 export type MindMapSide = 'right' | 'left' | 'bottom' | 'top';
 export type MindMapDirection = 'horizontal' | 'vertical';
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
+type Size = Pick<Box, 'w' | 'h'>;
 /** Nouvelle place des nœuds qui ont bougé, par identifiant. */
 export type MindMapMoves = Map<string, Point>;
 
 const coordinateLimit = 1e8;
+/** Places essayées pour une branche entière : au-delà, la carte est trop serrée et la page attendrait. */
+const placeAttempts = 200;
 const within = ({ x, y }: Point) => Math.abs(x) <= coordinateLimit && Math.abs(y) <= coordinateLimit;
 const isSideways = (side: MindMapSide) => side === 'right' || side === 'left';
 const opposite: Record<MindMapSide, MindMapSide> = { right: 'left', left: 'right', bottom: 'top', top: 'bottom' };
@@ -157,8 +160,7 @@ class MindMapScene {
   }
 }
 
-function beside(parent: Box, side: MindMapSide, neighbour?: Box): Point {
-  const { w, h } = mindMapNodeSize;
+function beside(parent: Box, side: MindMapSide, neighbour?: Box, { w, h }: Size = mindMapNodeSize): Point {
   if (isSideways(side)) {
     return { x: side === 'right' ? neighbour?.x ?? parent.x + parent.w + mindMapColumnGap
       : neighbour ? neighbour.x + neighbour.w - w : parent.x - mindMapColumnGap - w,
@@ -226,6 +228,54 @@ export function createMindMapBranch(id: string, objects: readonly BoardObject[],
 }
 
 /**
+ * Rattache une branche au bout des enfants d’un autre nœud : ses descendants la suivent, retournés si elle change de côté, et les
+ * voisines s’écartent. Si l’une d’elles ne peut pas bouger, la branche entière prend la première place libre. Rien si aucune ne convient.
+ */
+export function attachedMindMapMoves(objects: readonly BoardObject[], nodeId: string, parentId: string, fixed?: (node: MindMapNode) => boolean): MindMapMoves | null {
+  const before = new MindMapScene(objects, fixed);
+  const node = before.nodes.get(nodeId), parent = before.nodes.get(parentId);
+  if (!node || !parent || before.branch(nodeId).some(({ id }) => id === parentId)) return null;
+  const side = nextMindMapSide(objects, parentId);
+  const turned = node.mindMapParentId !== null && before.side(node) === opposite[side];
+  const inside = new Set(before.branch(nodeId).map(({ id }) => id));
+  const place = () => {
+    const scene = new MindMapScene(objects.map(object => object.id === nodeId ? { ...object, mindMapParentId: parentId } : object), fixed);
+    if (turned) for (const id of inside) {
+      const { x, y, w, h } = scene.nodes.get(id)!;
+      if (id !== nodeId) scene.nodes.set(id, { ...scene.nodes.get(id)!, ...isSideways(side) ? { x: 2 * node.x + node.w - x - w } : { y: 2 * node.y + node.h - y - h } });
+    }
+    return scene;
+  };
+  const scene = place();
+  const previous = scene.row(parentId, side).filter(({ id }) => id !== nodeId).at(-1);
+  const target = beside(parent, side, previous, node);
+  if (previous) {
+    // Le haut de la branche entière, et pas seulement celui de son premier nœud, passe sous la voisine.
+    const above = scene.bounds(previous.id), own = scene.bounds(nodeId);
+    if (isSideways(side)) target.y = above.y + above.h + mindMapRowGap + node.y - own.y;
+    else target.x = above.x + above.w + mindMapRowGap + node.x - own.x;
+  }
+  if (!scene.shift(nodeId, target.x - node.x, target.y - node.y)) return null;
+  if (scene.spread(nodeId, new Map([[nodeId, side]]), previous?.id) && scene.clear(before)) return scene.moves(before);
+  const free = place();
+  const others = [...free.nodes.values()].filter(({ id }) => !inside.has(id));
+  let { x, y } = target;
+  for (let step = 0; step < placeAttempts; step++) {
+    const [dx, dy] = [x - node.x, y - node.y];
+    let by = 0;
+    for (const id of inside) {
+      const own = free.nodes.get(id)!;
+      const box = { ...own, x: own.x + dx, y: own.y + dy };
+      for (const other of others) if (overlap(box, other)) by = Math.max(by, isSideways(side) ? other.y + other.h + mindMapRowGap - box.y : other.x + other.w + mindMapRowGap - box.x);
+    }
+    if (!by) return free.shift(nodeId, dx, dy) ? free.moves(before) : null;
+    if (isSideways(side)) y += by;
+    else x += by;
+  }
+  return null;
+}
+
+/**
  * Donne sa nouvelle taille à un nœud : le bord tourné vers son parent reste en place, ses enfants gardent leur écart. Si l’un de ceux qui
  * devraient s’écarter ne peut pas bouger, aucun ne bouge.
  */
@@ -274,7 +324,6 @@ export function pullBackMindMap(objects: readonly BoardObject[], nodeId: string,
   return all;
 }
 
-type Size = Pick<Box, 'w' | 'h'>;
 /** La taille d’un nœud vient-elle de son texte ? Sinon elle a été choisie à la main, et le nœud ne rétrécit pas en dessous. */
 export const sizedByText = (node: Size, fitted: Size) => Math.abs(fitted.w - node.w) <= 1 && Math.abs(fitted.h - node.h) <= 1;
 

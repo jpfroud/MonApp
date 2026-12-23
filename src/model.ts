@@ -813,6 +813,8 @@ export interface CanvasProps {
   /** `write` : ouvre aussi son étiquette. */
   onMindMapBranchSelection?: (childId: string, write?: boolean) => void;
   selectedMindMapBranchId?: string;
+  /** Une branche tirée se rattache au nœud où elle est lâchée. */
+  onMindMapAttach?: (nodeId: string, parentId: string) => unknown;
   onContextMenu?: (request: CanvasContextRequest) => void;
   onToolChange: (tool: Tool) => void;
   onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize' | { keyboardShapeResize: BoardObject }) => boolean | void;

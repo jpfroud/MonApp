@@ -1002,6 +1002,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       VALUES (?, '', ?, ?, ?, ?, 2)`,
     activateStagedBoard: `UPDATE boards SET name = ?, created_at = ?, updated_at = ?, archived = 0
       WHERE id = ? AND owner_id = ? AND archived = 2 AND revision = 0`,
+    mindMapParent: "SELECT json_extract(payload, '$.mindMapParentId') AS parentId FROM board_objects WHERE board_id = ? AND id = ? AND deleted = 0",
     readBoardImport: 'SELECT board_id, request_digest FROM board_import_requests WHERE user_id = ? AND request_id = ?',
     recordBoardImport: 'INSERT INTO board_import_requests (user_id, request_id, request_digest, board_id) VALUES (?, ?, ?, ?)',
     readBoardBatchImport: 'SELECT board_ids, request_digest FROM board_batch_import_requests WHERE user_id = ? AND request_id = ?',
@@ -1871,6 +1872,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const row = statement.objectById.get(boardId, id);
           return row && !row.deleted ? { object: JSON.parse(row.payload), createdRevision: row.created_revision } : undefined;
         },
+        parentOf: id => statement.mindMapParent.get(boardId, id)?.parentId ?? null,
         requireMutable: id => facilitatorLocks.requireMutable(boardId, id),
         isLinked: (id, revision) => boardSyncedCopies.isLinked(boardId, id, revision),
         privateRound: privateWorkshop.isActive(boardId),
