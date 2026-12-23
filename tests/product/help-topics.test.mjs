@@ -109,7 +109,7 @@ test('the search answers a question, whatever its accents, plurals and small wor
   for (const [query, first] of Object.entries({
     'post-it': 'post-it', 'relier deux post-it': 'fleches', 'comment voter ?': 'vote', 'commentaire': 'commentaires', 'Étiquettes': 'etiquettes', 'etiquette': 'etiquettes',
     'zoom': 'vue', 'mini-carte': 'vue', 'inviter quelqu’un': 'partage', 'gomme': 'dessin', 'organigramme': 'formes', 'lecteur d’écran': 'accessibilite',
-    'annuler': 'historique', 'photo': 'images', 'mobile': 'telephone', 'minuteur': 'minuteur', 'sondage': 'activites', 'son': 'minuteur', 'réutiliser un modèle': 'bibliotheque', 'cadenas': 'verrou',
+    'annuler': 'historique', 'photo': 'images', 'mobile': 'telephone', 'minuteur': 'minuteur', 'sondage': 'activites', 'son': 'minuteur', 'réutiliser un modèle': 'modeles', 'réutiliser un bloc': 'bibliotheque', 'cadenas': 'verrou',
     'comment supprimer un objet ?': 'selection', 'je suis perdu': 'vue', 'postit': 'post-it', 'sauvegarder': 'historique', 'déverrouiller': 'verrou', 'chat': 'commentaires',
     'noeud': 'carte-mentale', 'coeur': 'reactions', 'cœur': 'reactions', 'voix': 'vote', 'choix': 'vote', 'où sont mes tableaux ?': 'tableaux', 'supprimer un tableau': 'tableaux',
     'quitter un tableau': 'tableaux', 'se déconnecter': 'tableaux', 'envoyer un lien': 'partage', 'par e-mail': 'partage', 'changer de propriétaire': 'partage', 'qui peut animer ?': 'atelier',
@@ -159,5 +159,5 @@ test('a result shows the words found, accents and plural included', () => {
     { text: 'Un ', hit: false }, { text: 'cœur', hit: true }, { text: ', un ', hit: false }, { text: 'pouce', hit: true }]);
   assert.match(findTopics(helpTopics, 'loupe')[0].excerpt, /^Maintenez `X` et survolez/u);
   assert.match(findTopics(helpTopics, 'rétablit un geste')[0].excerpt, /^`Mod` \+ `Z` annule/u);
-  for (const { title } of helpTopics) for (const { excerpt, words } of findTopics(helpTopics, title)) assert.doesNotMatch(shown(excerpt, words), /`|\bMod\b/u);
+  for (const { title } of helpTopics) for (const { excerpt, words } of findTopics(helpTopics, title)) assert.doesNotMatch(shown(excerpt, words), /`|(?<!\p{L})Mod(?!\p{L})/u);
 });

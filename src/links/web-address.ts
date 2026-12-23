@@ -27,6 +27,11 @@ export function siteOf(href: string) {
   return new URL(href).host;
 }
 
+/** Nom de site dont l’écriture lue peut en imiter une autre. */
+export function mayImitateSite(href: string) {
+  return siteOf(href).includes('xn--');
+}
+
 const closingMarks = new Set('.,;:!?…\'’*');
 /** Fin d’une adresse sans la ponctuation qui la suit. Lu à rebours : une longue suite de signes ne coûte qu’un passage. */
 export function addressEnd(text: string, marks: ReadonlySet<string> = closingMarks, end = text.length) {

@@ -20,8 +20,22 @@ const sceneVersion = 1;
 const missing = () => new RequestError(404, 'library_item_not_found', 'Ce contenu n’est plus dans votre bibliothèque.');
 const megabytes = bytes => Math.round(bytes / (1024 * 1024));
 
+/** Un contenu vérifié, sans ses listes vides, surlignages compris. */
+export function wholeScene(input) {
+  const { objects, textFormats, gridAreas, tableFields, tableTextFormats, stickyTags, textBackgrounds } = portableScene(input);
+  return {
+    version: sceneVersion, objects,
+    ...(textFormats.length && { textFormats }),
+    ...(gridAreas.length && { gridAreas }),
+    ...(tableFields.length && portableTableFields(tableFields)),
+    ...(tableTextFormats.length && { tableTextFormats }),
+    ...(stickyTags.length && { stickyTags }),
+    ...(textBackgrounds.length && { textBackgrounds }),
+  };
+}
+
 function storedScene(input) {
-  const { objects, textFormats: formats, gridAreas, tableFields, tableTextFormats, stickyTags, textBackgrounds } = portableScene(input);
+  const { textFormats: formats = [], ...whole } = wholeScene(input);
   const textFormats = formats.flatMap(({ objectId, format }) => {
     const base = projectEditableLabelFormat(format);
     return base ? [{ objectId, format: base }] : [];
@@ -31,15 +45,8 @@ function storedScene(input) {
     const marks = richTextHighlights(format);
     return marks.length ? [{ objectId, marks }] : [];
   });
-  const scene = {
-    version: sceneVersion, objects,
-    ...(textFormats.length && { textFormats }),
-    ...(gridAreas.length && { gridAreas }),
-    ...(tableFields.length && portableTableFields(tableFields)),
-    ...(tableTextFormats.length && { tableTextFormats }),
-    ...(stickyTags.length && { stickyTags }),
-    ...(textBackgrounds.length && { textBackgrounds }),
-  };
+  const { version, objects, ...rest } = whole;
+  const scene = { version, objects, ...(textFormats.length && { textFormats }), ...rest };
   return { scene, highlights: highlights.length ? JSON.stringify(highlights) : null };
 }
 

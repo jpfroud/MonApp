@@ -51,7 +51,9 @@ export default function BoardToolbar({ navigation, tools, more, focused, horizon
   ref: RefObject<HTMLDivElement | null>;
 }) {
   const [room, setRoom] = useState(Infinity);
-  const kept = focused && more ? tools.filter(({ id }) => focusTools.includes(id)) : tools;
+  const offered = focused && more ? tools.filter(({ id }) => focusTools.includes(id)) : tools;
+  // Une barre très courte garde ses places pour écrire et dessiner : « Modèles » passe après.
+  const kept = room < 6 ? [...offered.filter(({ id }) => id !== 'templates'), ...offered.filter(({ id }) => id === 'templates')] : offered;
   const visible = kept.length > room ? kept.slice(0, Math.max(0, room)) : kept;
   const hiddenIds = tools.filter(tool => !visible.includes(tool)).map(tool => tool.id).join(' ');
   const onOverflow = more?.onOverflow;

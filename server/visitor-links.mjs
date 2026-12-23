@@ -403,9 +403,11 @@ function readStickyGeometryReceipt(patch) {
   return patch;
 }
 
+const auditRole = contribution => contribution ? 'editor' : 'viewer';
+
 export function createVisitorLinks(db, { transaction, linkKey, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
   iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, requireCurrentSession,
-  visitorComments, requireCommentTarget, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, readAvatars = () => 'animals', now = Date.now }) {
+  visitorComments, requireCommentTarget, recordEvent = () => {}, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, readAvatars = () => 'animals', now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
     LEFT JOIN board_visitor_link_organizations g ON g.link_id = l.id`;
@@ -908,6 +910,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
         if (maxSessions === largeWorkshopSessionLimit) insertCapacity.run(link.id, maxSessions);
         if (noteComments) visitorComments.permit(link.id);
         if (guard) organizationPolicy.bind(link.id, guard);
+        // L’identifiant suit le lien dans le journal ; il ne permet pas de retrouver son adresse.
+        recordEvent(boardId, 'board.visitor_link.created', actorId, { subjectId: link.id, role: auditRole(contribution) });
         return { link: linkSummary(link), token };
       });
     },
@@ -951,6 +955,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
           else deleteContribution.run(linkId);
           if (noteComments) visitorComments.permit(linkId);
           if (guard) organizationPolicy.rebind(linkId, guard);
+          recordEvent(boardId, 'board.visitor_link.role_changed', actorId, { subjectId: linkId, previousRole: auditRole(row.contribution), role: auditRole(contribution) });
         }
         return linkSummary({ ...row, contribution, noteComments: contribution && visitorComments.permitted(linkId) });
       });
@@ -958,7 +963,11 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
     revoke(boardId, actorId, linkId, principal) {
       return transaction(() => {
         authorizeOwner(boardId, actorId, 'read', principal);
-        return deleteLink.run(boardId, linkId).changes > 0;
+        const row = boardLink.get(boardId, now());
+        const revoked = deleteLink.run(boardId, linkId).changes > 0;
+        // Un lien déjà expiré était coupé avant ce geste.
+        if (revoked && row?.id === linkId) recordEvent(boardId, 'board.visitor_link.revoked', actorId, { subjectId: linkId, previousRole: auditRole(row.contribution) });
+        return revoked;
       });
     },
     revokeBoard(boardId) { return deleteBoard.run(boardId).changes > 0; },

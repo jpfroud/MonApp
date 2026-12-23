@@ -447,3 +447,55 @@ test('un mode privé arrête les suivis, et le volet dit pourquoi', async ({ pag
     await expect(row).not.toContainText('mode privé');
   } finally { await room.close(); }
 });
+
+for (const [size, viewport] of [['grand écran', { width: 1440, height: 900 }], ['téléphone', { width: 390, height: 844 }]]) {
+  test(`son propre avatar rappelle le rôle, réunit les commandes de Mural et coupe les réactions pour soi, sur ${size}`, async ({ page, browser, baseURL }, testInfo) => {
+    const room = await openTogether({ page, browser, baseURL }, [['Émile Relecteur', 'editor'], ['Zoé Lecture', 'commenter']]);
+    try {
+      const [emile, zoe] = room.views;
+      await page.setViewportSize(viewport);
+      const own = button(page, 'Anne Pilote (vous)');
+      await own.press('ArrowUp');
+      const menu = ownMenu(page);
+      await expect(menu).toContainText('Propriétaire · vous animez');
+      expect(await menu.locator('button').evaluateAll(all => all.map(item => item.getAttribute('aria-label')))).toEqual([
+        'Demander à être suivi', 'Rassembler les participants ici', 'Couper les réactions', 'Lancer des confettis', 'Partager mon curseur',
+        'Afficher les curseurs', 'Masquer les curseurs des participants', 'Réagir', 'Chat du curseur']);
+      const box = await menu.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath('avatar.png') });
+
+      const mute = menu.getByRole('menuitemcheckbox', { name: 'Couper les réactions', exact: true });
+      await expect(mute).not.toBeChecked();
+      await mute.press('Enter');
+      await expect(menu).toHaveCount(0);
+      await expect(own).toBeFocused();
+
+      // Une réaction reçue ne paraît plus ici ; les autres la voient, et celles d’Anne partent toujours.
+      const shown = (view, kind) => view.locator(`[data-reaction-kind="${kind}"]`).first();
+      const react = async (view, name) => {
+        await button(view, 'Réagir').click();
+        await view.getByRole('button', { name, exact: true }).click();
+        await view.keyboard.press('Escape');
+      };
+      await react(emile, 'Applaudir');
+      await expect(shown(zoe, 'applaud')).toBeVisible();
+      await expect(page.locator('[data-reaction-kind]')).toHaveCount(0);
+      await react(page, 'Rire');
+      await expect(shown(zoe, 'laugh')).toBeVisible();
+      await expect(page.locator('[data-reaction-kind="applaud"]')).toHaveCount(0);
+
+      await chooseOwn(page, 'Anne Pilote', 'Couper les réactions', 'menuitemcheckbox');
+      await react(emile, 'Surprise');
+      await expect(shown(page, 'surprise')).toBeVisible();
+
+      // Qui n’anime pas garde son rôle et n’a pas les commandes d’animation.
+      await button(emile, 'Émile Relecteur (vous)').press('ArrowUp');
+      await expect(ownMenu(emile)).not.toContainText('vous animez');
+      await expect(ownMenu(emile).getByRole('menuitemcheckbox', { name: 'Couper les réactions', exact: true })).toBeVisible();
+      await expect(ownMenu(emile).getByRole('menuitem', { name: 'Lancer des confettis', exact: true })).toHaveCount(0);
+    } finally { await room.close(); }
+  });
+}

@@ -224,6 +224,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       stickyAppearanceBatches: true,
       connectorAttachmentActions: true, diagramMoves: true, documentMerges: true,
       contentLibrary: true,
+      templates: true,
       fileTiles: true,
       imageCropActions: true,
       ...(client.pictogramColorPrincipal && { pictogramColors: true, iconLibrary: true }),
@@ -906,6 +907,15 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     }
   }
 
+  /** La modification est déjà enregistrée : une relecture qui échoue arrête la présentation, sans la faire passer pour refusée. */
+  function refreshSharedOutline(room) {
+    try { presentations.outlineChanged(room); }
+    catch (error) {
+      console.error('MonApp shared presentation:', error.code ?? error.name);
+      presentations.stop(room);
+    }
+  }
+
   function refreshBreakouts(room, commits) {
     try { breakouts.sceneChanged(room, commits); }
     catch (error) {
@@ -920,7 +930,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     for (const client of room?.clients ?? []) {
       if (client.presentationOutline && canDeliver(client) && canReceiveContribution(client)) send(client, message);
     }
-    if (room && !metadata) presentations.outlineChanged(room);
+    if (room && !metadata) refreshSharedOutline(room);
   }
 
   function publishOutlineCovers(boardId, covers) {
@@ -937,15 +947,16 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (!client || !operations.some(({ op }) => op.kind === 'create')) return;
     const covers = store.presentationOutline.takeRestoredCovers(client.boardId);
     if (!covers) return;
+    presentations.stepRestored(room);
     // Une suppression encore en file ôterait le rideau que l’on annonce : elle part d’abord.
     flushOperations(room);
     publishOutlineCovers(client.boardId, covers);
   }
 
   function commitOperation(room, commit, textFormat, shapeLabel = richTextShapeLabelTypes.includes(commit.op.object?.type), richCell) {
+    announceRestoredCovers(room, [commit]);
     const affectsPresentation = room.sharedPresentation && presentations.affects(room, commit.op);
     const affectsBreakout = room.breakoutSession && breakouts.affects(room, commit.op);
-    announceRestoredCovers(room, [commit]);
     if (textFormat !== undefined || richCell) {
       flushOperations(room);
       const applied = { type: 'op', ...publicCommit(commit) };
@@ -2253,7 +2264,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     broadcast(boardId, message) {
       const room = rooms.get(boardId);
       broadcast(room, message);
-      if (room && message.type === 'board-classification-changed') presentations.outlineChanged(room);
+      if (room && message.type === 'board-classification-changed') refreshSharedOutline(room);
     },
     publishBoardSettings(boardId, settings) {
       const message = JSON.stringify({ type: 'board-settings', settings });
@@ -2266,7 +2277,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       for (const client of room?.clients ?? []) {
         if (client.canvasBounds && canReceiveContribution(client)) send(client, client.canvasCenter ? placed : origin);
       }
-      if (room) presentations.outlineChanged(room);
+      if (room) refreshSharedOutline(room);
     },
     broadcastContribution(boardId, message) { broadcastContribution(rooms.get(boardId), message); },
     publishWorkshopTools(boardId, workshopTools) {
@@ -2393,7 +2404,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       for (const { boardId, label } of store.classifications.forOpenBoards(organizationId, rooms.keys())) {
         const room = rooms.get(boardId);
         broadcast(room, { type: 'board-classification-invalidated', label });
-        if (room) presentations.outlineChanged(room);
+        if (room) refreshSharedOutline(room);
       }
     },
     refreshVisitorLinks(organizationId) {

@@ -38,7 +38,7 @@ export interface MermaidErDiagram {
 const identifier = String.raw`[\p{L}\p{N}_][\p{L}\p{N}\p{M}_.-]*`;
 const entityToken = String.raw`(?:"[^"]*"|${identifier})`;
 const declaration = new RegExp(String.raw`^(?<id>${entityToken})(?:[ \t]*\[(?<alias>${entityToken})\])?[ \t]*(?<block>\{(?:[ \t]*\})?)?$`, 'u');
-const relationship = new RegExp(String.raw`^(?<from>${entityToken})[ \t]*(?<left>\|o|\|\||\}o|\}\|)[ \t]*(?<operator>--|\.\.)[ \t]*(?<right>o\||\|\||o\{|\|\{)[ \t]*(?<to>${entityToken})[ \t]*:[ \t]*(?<role>"[^"]*"|[^"]+)$`, 'u');
+const relationship = new RegExp(String.raw`^(?<from>${entityToken})[ \t]*(?<left>\|o|\|\||\}o|\}\|)[ \t]*(?<operator>--|\.\.)[ \t]*(?<right>o\||\|\||o\{|\|\{)[ \t]*(?<to>${entityToken})[ \t]*:[ \t]*(?<role>"[^"]*"|[^" \t][^"]*)$`, 'u');
 const attributeName = String.raw`[\p{L}_][\p{L}\p{N}\p{M}_()[\]-]*`;
 const attribute = new RegExp(String.raw`^(?<type>\p{L}[\p{L}\p{N}\p{M}_()[\]-]*\??)[ \t]+(?<name>\*?${attributeName})(?:[ \t]+(?<keys>(?:PK|FK|UK)(?:[ \t]*,[ \t]*(?:PK|FK|UK))*))?(?:[ \t]+"(?<comment>[^"]*)")?$`, 'u');
 const unsupported = new Set(['subgraph', 'end', 'style', 'class', 'classDef', 'click', 'accTitle', 'accDescr', 'direction', 'erDiagram']);

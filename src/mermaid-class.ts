@@ -22,8 +22,8 @@ export type MermaidClassDiagram = { direction: MermaidDirection; classes: ClassE
 const identifier = String.raw`[\p{L}\p{N}_][\p{L}\p{N}\p{M}_]*(?:-[\p{L}\p{N}_][\p{L}\p{N}\p{M}_]*)*`;
 const quoted = String.raw`"[^"]*"`;
 const declaration = new RegExp(String.raw`^class[ \t]+(?<id>${identifier})(?:[ \t]*\[(?<label>${quoted})\])?[ \t]*(?<body>\{(?:[ \t]*\})?)?$`, 'u');
-const individualMember = new RegExp(String.raw`^(?<id>${identifier})[ \t]*:[ \t]*(?<member>.+)$`, 'u');
-const relation = new RegExp(String.raw`^(?<from>${identifier})[ \t]*(?:(?<one>${quoted})[ \t]*)?(?<left><\||<|\*|o)?(?<line>--|\.\.)(?<right>\|>|\*|>|o(?=[ \t"]))?[ \t]*(?:(?<two>${quoted})[ \t]*)?(?<to>${identifier})(?:[ \t]*:[ \t]*(?<role>.+))?$`, 'u');
+const individualMember = new RegExp(String.raw`^(?<id>${identifier})[ \t]*:(?<member>.+)$`, 'u');
+const relation = new RegExp(String.raw`^(?<from>${identifier})[ \t]*(?:(?<one>${quoted})[ \t]*)?(?<left><\||<|\*|o)?(?<line>--|\.\.)(?<right>\|>|\*|>|o(?=[ \t"]))?[ \t]*(?:(?<two>${quoted})[ \t]*)?(?<to>${identifier})(?:[ \t]*:(?<role>.+))?$`, 'u');
 const ends: Readonly<Record<string, RelationEnd>> = {
   '<|': 'triangle', '|>': 'triangle', '*': 'composition', o: 'aggregation', '<': 'arrow', '>': 'arrow',
 };

@@ -39,7 +39,18 @@ export const presentsRootFrame = ({ plan, frames, index }) => !plan || (frames[i
 const commentsAvailable = state => state.commentsOpen && state.mode === 'frames' && !state.veiled && presentsRootFrame(state);
 // Ce qu’une modification d’objet peut changer dans le plan : la présence de l’étape, sa nature ou sa place parmi les zones.
 const planFields = ['type', 'opacity', 'groupId', 'gridArea', 'frameParentId', 'mindMapParentId', 'prototypeTargetId', 'prototypeBranch', 'prototypeControl'];
-const reshapesPlan = operation => operation.kind !== 'update' || planFields.some(field => Object.hasOwn(operation.patch, field));
+const placeFields = ['x', 'y', 'w', 'h'];
+/** Le plan n’est relu que si l’objet y est inscrit, ou s’il s’agit d’un trait de croquis ou d’une grille, qui comptent pour d’autres. */
+function reshapesPlan(state, operation) {
+  if (state.stale) return true;
+  if (operation.kind === 'create') return state.sketches && operation.object.type === 'pen';
+  if (operation.kind === 'delete') return state.sketches || state.watched.has(operation.objectId);
+  const changes = field => Object.hasOwn(operation.patch, field);
+  return changes('gridArea') || (state.sketches && changes('groupId'))
+    || (state.watched.has(operation.objectId) && (planFields.some(changes) || (state.bounded && placeFields.some(changes))));
+}
+/** Un plan rempli zone par zone prend le relais des zones quand l’ajout s’arrête, pour ne pas déplacer tout le monde à la première. */
+const planSettles = 1_000;
 
 function supportsOutlineFocus(client, kind) {
   if (client.presentationOutlineFocus !== true) return false;
@@ -81,7 +92,7 @@ function touchesOutlineTarget(state, operation) {
   return Boolean(outlineTarget && (operation.kind === 'create' ? operation.object.id : operation.objectId) === outlineTarget.id);
 }
 
-export function createSharedPresentations({ send, distribute, verifyEditor, editorScope, flushOperations, readDeck, readPlan = () => [], isLiveRootFrame,
+export function createSharedPresentations({ send, distribute, verifyEditor, editorScope, flushOperations, readDeck, readPlan = () => ({ steps: [] }), isLiveRootFrame,
   requireFreeView, resolveOutlineTarget = () => null, canReceiveOutlineTarget = () => false, announce = () => {} },
   { now = () => performance.now() } = {}) {
   function verifyCommentAuthority(state) {
@@ -130,8 +141,10 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     return readOutlineTarget(state.host, id, generation, kind) ?? undefined;
   }
 
-  function outlineForClient(client, state) {
-    const target = state.outlineTarget ?? (client.presentationPlan || presentsRootFrame(state) ? undefined : stepAsTarget(state));
+  /** `shared` garde, le temps d’une publication, la cible commune aux pages anciennes. */
+  function outlineForClient(client, state, shared = {}) {
+    if (!state.outlineTarget && !client.presentationPlan && !presentsRootFrame(state) && !('target' in shared)) shared.target = stepAsTarget(state);
+    const target = state.outlineTarget ?? (client.presentationPlan ? undefined : shared.target);
     return target && supportsOutlineFocus(client, target.kind ?? 'sticky') && canReceiveOutlineTarget(client) ? target : undefined;
   }
 
@@ -169,9 +182,10 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     if (room.sharedPresentation !== state) return;
     // Une seule écriture par sorte de page, quel que soit le nombre de personnes.
     const payloads = new Map();
+    const shared = {};
     for (const client of room.clients) {
       if (client !== state.host && canReceiveState(client, state)) {
-        const target = outlineForClient(client, state);
+        const target = outlineForClient(client, state, shared);
         if (room.sharedPresentation !== state) return;
         const comments = !target && Boolean(client.presentationComments || client.presentationCommentPosting);
         const posting = !target && Boolean(client.presentationCommentPosting);
@@ -231,6 +245,9 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
         if (scope) recipients.set(client, scope);
       }
     }
+    if (!recipients.size && targetUserId !== state.host.session.user.id && [...room.clientsByUser.get(targetUserId) ?? []].some(client => !canDrive(client, state) && editorScope(client))) {
+      throw new RequestError(409, 'shared_presentation_target_unavailable', 'La page de cette personne est trop ancienne pour conduire le plan. Demandez-lui de la recharger.');
+    }
     if (!recipients.size) {
       throw new RequestError(409, 'shared_presentation_target_unavailable', 'La personne choisie doit être connectée et pouvoir modifier ce tableau.');
     }
@@ -270,13 +287,17 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     if (!client.presentationComments) state.commentsOpen = false;
     state.step++;
     clearOffer(state, offerHost);
-    if (room.sharedPresentation === state) publish(room, true);
+    const { step } = state;
+    // Une page ancienne présentait les zones ; celle qui prend la main connaît le plan.
+    if (room.sharedPresentation === state && !state.plan) refreshPlan(room, true);
+    if (room.sharedPresentation === state && state.step === step) publish(room, true);
   }
 
   function stop(room) {
     const state = room.sharedPresentation;
     if (!state) return;
     room.sharedPresentation = undefined;
+    clearTimeout(state.settling);
     announce(room);
     clearOffer(state);
     if (!state.veiled) return distribute(room, stopped);
@@ -307,13 +328,27 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
   }
 
   /** Relit l’ordre : le plan s’il a des étapes, sinon les zones. L’étape présentée reste, ou laisse la place à la suivante. */
-  function refreshPlan(room) {
+  function refreshPlan(room, settled = false) {
     const state = room.sharedPresentation;
     if (!state || (!state.plan && !state.host.presentationPlan)) return;
     const { boardId } = state.host;
-    const steps = readPlan(boardId);
+    const { steps, ...reading } = readPlan(boardId);
+    state.stale = false;
     const plan = steps.length > 0;
+    clearTimeout(state.settling);
     if (!plan && !state.plan) return;
+    if (!state.plan && !settled) {
+      state.settling = setTimeout(() => {
+        if (room.sharedPresentation !== state) return;
+        try { refreshPlan(room, true); }
+        catch (error) {
+          console.error('MonApp shared presentation:', error.code ?? error.name);
+          stop(room);
+        }
+      }, planSettles).unref();
+      return;
+    }
+    Object.assign(state, { watched: new Set(), sketches: false, bounded: false }, reading);
     const frames = plan ? steps : readDeck(boardId);
     if (!frames.length) return stop(room);
     const same = plan === state.plan && frames.length === state.frames.length && frames.every((frame, index) => {
@@ -330,6 +365,7 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
     state.byId = new Map(frames.map(frame => [frame.id, frame]));
     state.index = places.get(nearest?.id) ?? 0;
     if (state.outlineTarget?.kind === 'frame' && !state.byId.has(state.outlineTarget.id)) state.outlineTarget = undefined;
+    if (!presentsRootFrame(state)) state.commentsOpen = false;
     state.step++;
     publish(room, true);
   }
@@ -349,13 +385,13 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       throw new RequestError(429, 'shared_presentation_rate_limited', 'Attendez un instant avant de lancer une autre présentation.');
     }
     room.sharedPresentationBudget.attempts++;
-    const steps = client.presentationPlan ? readPlan(boardId) : [];
+    const { steps, ...reading } = client.presentationPlan ? readPlan(boardId) : { steps: [] };
     const plan = steps.length > 0;
     const frames = plan ? steps : readDeck(boardId);
     if (!frames.length) throw new RequestError(409, 'shared_presentation_empty', 'Ajoutez une étape au plan, ou une zone au tableau, pour présenter à plusieurs.');
     const index = Math.max(0, frames.findIndex(frame => frame.id === firstId));
     room.sharedPresentation = { id: randomUUID(), step: 0, index, plan, mode: 'frames', veiled: false, commentsOpen: false, host: client, scope, frames,
-      byId: new Map(frames.map(frame => [frame.id, frame])) };
+      byId: new Map(frames.map(frame => [frame.id, frame])), watched: new Set(), ...reading };
     publish(room, true);
   }
 
@@ -529,16 +565,18 @@ export function createSharedPresentations({ send, distribute, verifyEditor, edit
       if (room?.sharedPresentation) refreshPlan(room);
       if (room?.sharedPresentation?.outlineTarget) publish(room);
     },
+    /** Une étape masquée revient avec l’objet qui va être annoncé : le plan se relira juste après. */
+    stepRestored({ sharedPresentation: state }) { if (state) state.stale = true; },
     affects(room, operation) {
       const state = room.sharedPresentation;
-      return Boolean(state && (state.plan && reshapesPlan(operation) || state.byId.has(affectedId(operation)) || touchesOutlineTarget(state, operation)));
+      return Boolean(state && (state.plan && reshapesPlan(state, operation) || state.byId.has(affectedId(operation)) || touchesOutlineTarget(state, operation)));
     },
     sceneChanged(room, commits) {
       const state = room.sharedPresentation;
       if (!state) return;
       if (state.plan) {
         const { step } = state;
-        if (commits.some(({ op }) => reshapesPlan(op))) refreshPlan(room);
+        if (commits.some(({ op }) => reshapesPlan(state, op))) refreshPlan(room);
         if (room.sharedPresentation === state && state.step === step && commits.some(({ op }) => touchesOutlineTarget(state, op))) publish(room);
         return;
       }
