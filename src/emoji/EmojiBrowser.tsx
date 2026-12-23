@@ -1,9 +1,11 @@
 import { ArrowRight, ChevronDown } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import type { usePlacementDrag } from '../use-placement-drag';
 import type { ImagePanelChoice } from '../board-shell/ImagesPanel';
 import type { EmojiPreferences } from './emoji-preferences';
+import { prepareEmoji } from './emoji-image';
+import EmojiSign, { loadEmojiSigns } from './EmojiSign';
 import { emojiFamilies, findEmojis, type Emoji } from './emojis';
 import { skinToneLabels, skinTones, tonedEmoji } from './skin-tone';
 import './emoji-browser.css';
@@ -18,12 +20,15 @@ type Handlers = ReturnType<typeof usePlacementDrag<ImagePanelChoice>>['handlers'
 function EmojiGrid({ emojis, tone, handlers, label }: { emojis: readonly Emoji[]; tone: number; handlers: Handlers; label: string }) {
   const [stop, setStop] = useState('');
   const first = emojis.some(({ emoji }) => emoji === stop) ? stop : emojis[0]?.emoji;
+  const signs = emojis.map(entry => entry.toned ? tonedEmoji(entry.emoji, tone) : entry.emoji);
+  const wanted = signs.join(' ');
+  useEffect(() => loadEmojiSigns(wanted.split(' ')), [wanted]);
   return <div className="tool-panel__grid tool-panel__grid--emoji" role="group" aria-label={label} onKeyDown={navigateChoiceGrid}>
-    {emojis.map(entry => {
-      const emoji = entry.toned ? tonedEmoji(entry.emoji, tone) : entry.emoji;
+    {emojis.map((entry, index) => {
+      const emoji = signs[index];
       return <button key={entry.emoji} type="button" aria-label={entry.label} title={entry.label} tabIndex={entry.emoji === first ? 0 : -1}
-        onFocus={() => setStop(entry.emoji)} {...handlers({ kind: 'emoji', emoji, plain: entry.emoji, label: entry.label, w: emojiSize, h: emojiSize })}>
-        <span aria-hidden="true">{emoji}</span></button>;
+        onFocus={() => { setStop(entry.emoji); void prepareEmoji(emoji); }} onPointerEnter={() => void prepareEmoji(emoji)} {...handlers({ kind: 'emoji', emoji, plain: entry.emoji, label: entry.label, w: emojiSize, h: emojiSize })}>
+        <EmojiSign emoji={emoji}/></button>;
     })}
   </div>;
 }
@@ -42,6 +47,8 @@ export default function EmojiBrowser({ query, extract, preferences, changeTone, 
   const byEmoji = useMemo(() => new Map(families.flatMap(({ emojis }) => emojis.map(entry => [entry.emoji, entry] as const))), [families]);
   const found = useMemo(() => query.trim() ? findEmojis(query) : undefined, [query]);
   const pick = (emojis: readonly string[]) => emojis.flatMap(emoji => byEmoji.get(emoji) ?? []);
+
+  useEffect(() => { if (!extract) loadEmojiSigns(skinTones.map(choice => tonedEmoji('✋', choice))); }, [extract]);
 
   if (extract) {
     const shown = found?.slice(0, 12) ?? pick([...new Set([...recent, ...popular])]).slice(0, 12);
@@ -77,7 +84,7 @@ export default function EmojiBrowser({ query, extract, preferences, changeTone, 
     </div>
     <div className="emoji-tones" role="group" aria-label="Teinte de peau">
       {skinTones.map(choice => <button key={choice} type="button" aria-label={skinToneLabels[choice]} title={skinToneLabels[choice]}
-        aria-pressed={choice === tone} onClick={() => changeTone(choice)}><span aria-hidden="true">{tonedEmoji('✋', choice)}</span></button>)}
+        aria-pressed={choice === tone} onClick={() => changeTone(choice)}><EmojiSign emoji={tonedEmoji('✋', choice)}/></button>)}
     </div>
   </>;
 }

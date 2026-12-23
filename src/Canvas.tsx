@@ -54,6 +54,7 @@ import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock'
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { createCanvasImages } from './canvas-images';
 import type { PageIcon } from './icon-library/pdf-icons';
+import { drawPlacedEmoji, placedEmoji } from './emoji/placed-emojis';
 import { loadPlacedIcons, onPlacedIcons, placedIcon, strokePlacedIcon } from './icon-library/placed-icons';
 import { isGifUrl, stillImage } from './images/gif';
 import { createMovingImages, type MovingImages } from './images/moving-images';
@@ -1379,8 +1380,9 @@ function drawObject(
         const width = picture.naturalWidth * scale;
         const height = picture.naturalHeight * scale;
         const left = box.x + (box.width - width) / 2, top = box.y + (box.height - height) / 2;
-        const icon = placedIcon(object.url);
+        const icon = placedIcon(object.url), emoji = icon ? undefined : placedEmoji(object.url);
         if (icon) strokePlacedIcon(context, icon, left, top, width);
+        else if (emoji) drawPlacedEmoji(context, emoji, left, top, width);
         else context.drawImage(picture, left, top, width, height);
         drawImageCaption(context, object, zoom);
       }

@@ -9,7 +9,10 @@ const families = [
   ['travel', 'Voyages et lieux'], ['activities', 'Activités'], ['objects', 'Objets'], ['symbols', 'Symboles'], ['flags', 'Drapeaux'],
 ] as const;
 
-/** Un émoji n’est montré que si ce poste sait le dessiner ; sans cela, on ne verrait qu’un carré vide. */
+/** Dernière version d’Unicode dont tous les émojis ont leur dessin sur le serveur (scripts/generate-emoji-drawings.mjs). */
+const drawnVersion = 17;
+
+/** Un émoji sans dessin n’est montré que si la police de ce poste le connaît ; sans cela, on ne verrait qu’un carré vide. */
 function drawing() {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 32;
@@ -35,15 +38,14 @@ export const emojiFamilies = () => known ??= readEmojiFamilies(drawing());
 export function readEmojiFamilies(draws: (emoji: string) => boolean): readonly EmojiFamily[] {
   // Un essai par version suffit : un poste les reçoit toutes à la fois.
   const versions = new Map<number, boolean>();
-  const country = draws('🇫🇷');
   return families.map(([id, label], index) => ({ id, label, emojis: lines[index].split('\n').map(line => {
     const [emoji, name, words, notes] = line.split('|');
     return { emoji, label: name.charAt(0).toLocaleUpperCase('fr') + name.slice(1), words: plainWords(`${name} ${words} ${label}`),
       toned: notes.endsWith('t'), version: Number.parseFloat(notes) || 0 };
   }).filter(({ emoji, version }) => {
-    if (!country && /^\p{Regional_Indicator}/u.test(emoji)) return false;
-    if (version && !versions.has(version)) versions.set(version, draws(emoji));
-    return !version || versions.get(version);
+    if (version <= drawnVersion) return true;
+    if (!versions.has(version)) versions.set(version, draws(emoji));
+    return versions.get(version);
   }) }));
 }
 
