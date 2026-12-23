@@ -1,9 +1,9 @@
+import { drawnAgain } from './private-object-style.mjs';
 import { RequestError } from './validation.mjs';
 
 /** Champs où une personne écrit. Une place, une taille, une couleur ou un rangement ne disent rien de ce qu’elle pense ; une étiquette simple reste permise, règle du registre d’étiquettes. */
 const writtenFields = ['text', 'cardDescription', 'imageAlt', 'linkUrl', 'tableFields'];
-/** À la création, le texte alternatif d’une image vient de son fichier et non d’une saisie. */
-const createdFields = ['text', 'cardDescription', 'linkUrl'];
+const createdFields = ['text', 'cardDescription', 'imageAlt', 'linkUrl'];
 
 const filled = value => value !== undefined && value !== null && value !== '';
 const same = (left, right) => left === right || JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
@@ -12,6 +12,13 @@ const same = (left, right) => left === right || JSON.stringify(left ?? null) ===
 export function writtenByUpdate(object, patch) {
   return writtenFields.some(field => Object.hasOwn(patch, field) && filled(patch[field]) && !same(patch[field], object[field]));
 }
+
+/** Image remplacée, ou dessin refait : ce que les autres verraient de nouveau. Un dessin agrandi reste le même. */
+export const picturedByUpdate = (object, patch) => filled(patch.url) && patch.url !== object.url
+  || Array.isArray(patch.points) && drawnAgain(object, { ...object, ...patch });
+
+export const drawnPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
+  'Le mode privé est en cours : ce dessin ne change pas de tracé avant la fin. Le changement n’a pas été montré aux autres.');
 
 /** Croquis que l’objet retiré n’avait pas. */
 export const addedSketch = (object, removed) => filled(object.stickySketch) && !same(object.stickySketch, removed?.stickySketch);
@@ -25,6 +32,14 @@ export function writtenByCreation(object, removed) {
 
 export const textPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
   'Le mode privé est en cours : ce texte n’a pas été montré aux autres. Enregistrez-le quand le mode privé sera terminé.');
+
+export const imagePrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
+  'Les images se posent après le mode privé. Celle-ci n’a pas été montrée aux autres.');
+
+export const coverPrivateWorkshop = () => new RequestError(409, 'cover_private_workshop', 'La couverture se choisit après le mode privé.');
+
+export const filePrivateWorkshop = () => new RequestError(409, 'file_private_workshop',
+  'Les fichiers s’ajoutent après le mode privé. Celui-ci n’a pas été montré aux autres.');
 
 /** Seule règle qui dit si un texte non révélé peut se lire chez les autres. */
 export const createWritingVisibility = ({ privateRound, hides }) => ({
