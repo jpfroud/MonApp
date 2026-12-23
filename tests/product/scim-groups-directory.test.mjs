@@ -133,7 +133,7 @@ test('direct SCIM memberships are idempotent and atomic even for suspended accou
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
 });
 
-test('SCIM Groups enforce both 2000 ceilings and retain only 10000 scoped audit records', t => {
+test('SCIM Groups enforce both 2000 ceilings and keep group creations out of reach of repeated updates', t => {
   const { db, groups, user, transaction } = fixture(t);
   const group = groups.create(primary, { displayName: 'Complet' });
   const users = transaction(() => Array.from({ length: 2001 }, () => user(primary)));
@@ -165,8 +165,11 @@ test('SCIM Groups enforce both 2000 ceilings and retain only 10000 scoped audit 
     INSERT INTO scim_group_audit (directory_id, group_id, type, created_at)
       SELECT ?, ?, 'scim.group.updated', '2026-01-01' FROM n`).run(primary.id, group.id);
   groups.patch(primary, group.id, [{ kind: 'set-name', value: 'Renommé après rétention' }]);
-  const auditCount = db.prepare('SELECT count(*) AS count FROM scim_group_audit WHERE directory_id = ?');
-  assert.equal(auditCount.get(primary.id).count, 10_000);
-  assert.equal(auditCount.get(secondary.id).count, 1);
+  for (let index = 0; index < 100; index++) groups.patch(primary, group.id, [{ kind: 'set-name', value: `Renommé ${index}` }]);
+  const auditCount = db.prepare('SELECT count(*) AS count FROM scim_group_audit WHERE directory_id = ? AND type = ?');
+  assert.equal(auditCount.get(primary.id, 'scim.group.created').count, 2000);
+  const { count: updates } = auditCount.get(primary.id, 'scim.group.updated');
+  assert.ok(updates >= 10_000 && updates <= 10_100, `${updates} modifications gardées`);
+  assert.equal(auditCount.get(secondary.id, 'scim.group.created').count, 1);
   assert.deepEqual(groups.read(secondary, independent.id), independent);
 });

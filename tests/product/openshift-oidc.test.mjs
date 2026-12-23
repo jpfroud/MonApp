@@ -73,7 +73,7 @@ test('rejects invalid provider profiles, Kubernetes substitutions and ambiguous 
       'https://id.test/.well-known/openid-configuration', 'https://id.test/$(HOST)'].map(issuer => ({ issuer })),
     ...[undefined, '', '  ', 'a\nb', 'x'.repeat(513), '$(HOST)', 'a$$b'].map(clientId => ({ clientId })),
     ...[undefined, '', '../x', 'project/name', 'a..b', 'Name', 'a'.repeat(254)].map(secretName => ({ secretName })),
-    { requireOrganizationSso: 'true' }, { autoLogin: 'false' }, { autoLogin: 1 }, { autoLogin: null },
+    { requireOrganizationSso: 'true' }, { closeRegistration: 'true' }, { autoLogin: 'false' }, { autoLogin: 1 }, { autoLogin: null },
   ]) assert.throws(() => renderOidc(base(), { ...oidc, ...patch }));
   assert.throws(() => renderOidc(renderOidc(base(), oidc), oidc));
 });
@@ -139,6 +139,9 @@ test('CLI opts into automatic login and required organization SSO independently 
   const both = JSON.parse(run(text, [...flags, '--auto-login', '--require-organization-sso']).stdout);
   assert.deepEqual(app(both).env.pop(), { name: 'MONAPP_ORGANIZATION_SSO_RUNTIME', value: '1' });
   assert.deepEqual(both, automatic);
+  const closed = JSON.parse(run(text, [...flags, '--auto-login', '--close-registration']).stdout);
+  assert.deepEqual(app(closed).env.pop(), { name: 'MONAPP_PASSWORD_REGISTRATION', value: '0' });
+  assert.deepEqual(closed, automatic);
   const marker = 'diagnostic-synthetique';
   for (const failure of [
     run(text, flags.slice(0, -2)), run(text, [...flags, '--issuer', marker]),

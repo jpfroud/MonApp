@@ -43,6 +43,18 @@ export function requiredText(value, label, maxLength) {
   return value.trim();
 }
 
+// Contrôles et inversions du sens de lecture. Les marques U+200E, U+200F et U+061C, utiles en arabe et en hébreu, restent admises.
+const misleadingCharacters = /[\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]/u;
+
+/** Nom d’une personne, d’un espace, d’un salon, d’un tableau : ce qu’on lit est ce qui est écrit. */
+export function nameText(value, label, maxLength) {
+  const name = requiredText(value, label, maxLength);
+  if (misleadingCharacters.test(name)) throw invalid(`${label} contient des caractères invisibles qui peuvent tromper. Retapez-le.`);
+  return name;
+}
+
+export const personName = value => nameText(value, 'Le nom', 100);
+
 export function emailAddress(value) {
   const email = requiredText(value, 'L’adresse e-mail', 254).toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(email)) throw invalid('Adresse e-mail invalide.');

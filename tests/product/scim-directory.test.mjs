@@ -170,3 +170,16 @@ test('SCIM suspension revokes credentials without removing ownership, then renew
   ]);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
 });
+
+test('importing thousands of accounts never pushes a suspension out of the directory audit', t => {
+  const { db, scim } = fixture(t);
+  const person = scim.create(directory, account('partie@example.invalid', 'Partie'));
+  scim.patch(directory, person.id, { active: false });
+  const fill = db.prepare(`WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM rows WHERE n < 20000)
+    INSERT INTO scim_directory_audit (directory_id, subject_user_id, type, created_at) SELECT ?, ?, 'scim.user.created', '2026-01-01' FROM rows`);
+  fill.run(directory.id, person.id);
+  for (let index = 0; index < 100; index++) scim.create(directory, account(`import-${index}@example.invalid`, `Import-${index}`));
+  const count = type => db.prepare('SELECT count(*) AS count FROM scim_directory_audit WHERE type = ?').get(type).count;
+  assert.equal(count('scim.user.suspended'), 1);
+  assert.ok(count('scim.user.created') >= 10_000 && count('scim.user.created') <= 10_100);
+});

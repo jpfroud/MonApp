@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi } from './support.mjs';
+import { grantByApi, registerByApi, undoReady } from './support.mjs';
 
 const fileName = 'Plan déposé.pdf';
 const filesDialog = page => page.getByRole('dialog', { name: 'Fichiers du tableau', exact: true });
@@ -105,7 +105,7 @@ function isResponse(response, method, path) {
   return response.request().method() === method && new URL(response.url()).pathname.startsWith(path);
 }
 
-test('confirms a dropped PDF before upload and centers its extracted page at the drop point', async ({ page }) => {
+test('a dropped PDF becomes a tile where it falls, and its page is extracted beside it', async ({ page }) => {
   await registerByApi(page, 'Membre PDF déposé');
   const startView = { x: 310, y: -235, zoom: 1.65 };
   const fixture = await board(page, 'PDF déposé sous le pointeur', startView);
@@ -113,84 +113,45 @@ test('confirms a dropped PDF before upload and centers its extracted page at the
   const canvas = await open(page, fixture);
   await expect.poll(view).toMatchObject(startView);
   const before = await fixture.scene();
-  const dialog = filesDialog(page);
-  const upload = button(dialog, 'Ajouter le fichier');
 
   expect((await drag(canvas, { type: 'dragover' })).handled).toBe(true);
-  await expect(dialog).toBeHidden();
-  expect(await fixture.files()).toEqual([]);
-  expect(writes).toEqual([]);
-
-  async function dropPdf(fraction) {
-    const result = await drag(canvas, { fraction });
-    expect(result.handled).toBe(true);
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByText(fileName, { exact: true })).toBeVisible();
-    await expect(upload).toBeEnabled();
-    expect(await fixture.files()).toEqual([]);
-    expect(await fixture.scene()).toEqual(before);
-    expect(writes).toEqual([]);
-    return result;
-  }
-
-  await dropPdf({ x: 0.38, y: 0.45 });
-  await button(dialog, 'Annuler la sélection').click();
-  await expect(upload).toBeHidden();
-  expect(await fixture.files()).toEqual([]);
-  expect(writes).toEqual([]);
-  await button(dialog, 'Fermer').click();
-  await expect(dialog).toBeHidden();
-  await expect(canvas).toBeFocused();
-
-  await dropPdf({ x: 0.43, y: 0.72 });
-  await page.keyboard.press('Escape');
-  await expect(dialog).toBeHidden();
-  await expect(canvas).toBeFocused();
   expect(await fixture.files()).toEqual([]);
   expect(writes).toEqual([]);
 
   const camera = view();
-  const drop = await dropPdf();
+  const drop = await drag(canvas);
+  expect(drop.handled).toBe(true);
   const center = { x: camera.x + drop.offsetX / camera.zoom, y: camera.y + drop.offsetY / camera.zoom };
   expect(Math.hypot(center.x - camera.x, center.y - camera.y)).toBeGreaterThan(50);
-  const [uploaded] = await Promise.all([
-    page.waitForResponse(response => isResponse(response, 'PUT', fixture.path + '/attachments/')),
-    upload.click(),
-  ]);
-  expect(uploaded.status()).toBe(201);
-  const files = await fixture.files();
-  expect(files).toHaveLength(1);
-  const [file] = files;
+  await expect.poll(async () => (await fixture.scene()).objects.length).toBe(before.objects.length + 1);
+  const [file, ...others] = await fixture.files();
+  expect(others).toEqual([]);
   expect(file).toMatchObject({ name: fileName, mediaType: 'application/pdf', byteLength: pdfBytes().length });
-  expect(new URL(uploaded.url()).pathname).toBe(fixture.path + '/attachments/' + file.id);
-  expect(await fixture.scene()).toEqual(before);
+  const tile = (await fixture.scene()).objects[1];
+  expect(tile).toMatchObject({ type: 'video', attachmentId: file.id, text: fileName });
+  expect(Math.abs(tile.x + tile.w / 2 - center.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(tile.y + tile.h / 2 - center.y)).toBeLessThanOrEqual(1);
   expect(writes).toEqual(['PUT']);
 
-  await button(dialog, 'Extraire les pages de ' + fileName).click();
-  const place = button(page, 'Placer les pages');
+  await button(page, 'Extraire les pages').click();
   await expect(page.getByLabel('Pages à placer', { exact: true })).toHaveValue('1');
-  await expect(place).toBeEnabled();
-  expect(writes).toEqual(['PUT']);
-  expect(await fixture.scene()).toEqual(before);
-
-  const [placed] = await Promise.all([
-    page.waitForResponse(response => isResponse(response, 'POST', fixture.path + '/attachment-pages/' + file.id)),
-    place.click(),
-  ]);
-  expect(placed.status()).toBe(201);
+  await button(page, 'Placer les pages').click();
+  await expect.poll(async () => (await fixture.scene()).objects.length).toBe(before.objects.length + 3);
   const after = await fixture.scene();
-  expect(after.revision).toBe(before.revision + 2);
-  expect(after.objects).toHaveLength(before.objects.length + 2);
-  expect(after.objects.slice(0, 1)).toEqual(before.objects);
-  const [frame, pageImage] = after.objects.slice(1);
+  expect(after.objects.slice(0, 2)).toEqual([...before.objects, tile]);
+  const [frame, pageImage] = after.objects.slice(2);
   expect(frame.type).toBe('frame');
   expect(pageImage).toMatchObject({ type: 'image', frameParentId: frame.id, url: expect.stringMatching(/^data:image\/jpeg;base64,/u) });
-  expect(Math.abs(pageImage.x + pageImage.w / 2 - center.x)).toBeLessThanOrEqual(1);
-  expect(Math.abs(pageImage.y + pageImage.h / 2 - center.y)).toBeLessThanOrEqual(1);
-  expect(writes).toEqual(['PUT', 'POST']);
+  expect(frame.x).toBeGreaterThanOrEqual(tile.x + tile.w);
+  expect(writes).toEqual(['PUT']);
+
+  // La tuile est ici : une seule annulation ne retire que les pages.
+  await undoReady(page);
+  await button(page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await fixture.scene()).objects).toEqual([...before.objects, tile]);
 });
 
-test('rejects URL or multiple-file PDF drops, readers and bounded boards without writing', async ({ page: owner, browser, baseURL }) => {
+test('several PDFs sit side by side, an address stays a card, readers and drops off the canvas write nothing', async ({ page: owner, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL });
   try {
     const reader = await readerContext.newPage();
@@ -205,8 +166,6 @@ test('rejects URL or multiple-file PDF drops, readers and bounded boards without
     await expect.poll(ownerEvents.view).toMatchObject(startView);
     await expect.poll(readerEvents.view).toBeTruthy();
 
-    expect((await drag(ownerCanvas, { kind: 'multiple' })).handled).toBe(true);
-    await expect(filesDialog(owner)).toBeHidden();
     for (const kind of ['pdf', 'url']) expect((await drag(readerCanvas, { kind })).handled).toBe(true);
     await expect(filesDialog(reader)).toBeHidden();
     expect(await fixture.files()).toEqual([]);
@@ -224,17 +183,24 @@ test('rejects URL or multiple-file PDF drops, readers and bounded boards without
     expect(await fixture.files()).toEqual([]);
     expect(outside).toEqual([]);
 
+    expect((await drag(ownerCanvas, { kind: 'multiple', fraction: { x: 0.5, y: 0.7 } })).handled).toBe(true);
+    await expect.poll(async () => (await fixture.scene()).objects.length).toBe(4);
+    const [first, second] = (await fixture.scene()).objects.slice(2).sort((a, b) => a.x - b.x);
+    expect(first.x + first.w).toBeLessThanOrEqual(second.x);
+    expect([first.text, second.text]).toEqual([fileName, 'Deuxième plan.pdf']);
+    expect(ownerEvents.writes).toEqual(['PUT', 'PUT']);
+
     expect((await owner.request.patch(fixture.path + '/appearance/canvas-bounds', {
       headers: fixture.headers,
       data: { draftScope: before.draftScope, expectedVersion: 0, bounds: { width: 460, height: 620 } },
     })).status()).toBe(200);
     await open(owner, fixture);
     const bounded = await fixture.scene();
-    expect((await drag(ownerCanvas, { fraction: { x: 0.5, y: 0.5 } })).handled).toBe(true);
+    expect((await drag(ownerCanvas, { fraction: { x: 0.02, y: 0.5 } })).handled).toBe(true);
     await expect(filesDialog(owner)).toBeHidden();
-    expect(await fixture.files()).toEqual([]);
+    await expect(owner.getByText('Déposez à l’intérieur du canevas', { exact: false })).toBeVisible();
     expect(await fixture.scene()).toEqual(bounded);
-    expect(ownerEvents.writes).toEqual([]);
+    expect(ownerEvents.writes).toEqual(['PUT', 'PUT']);
     expect(readerEvents.writes).toEqual([]);
     await expect(owner).toHaveURL(new RegExp('[?&]board=' + fixture.id + '(?:&|$)', 'u'));
   } finally { await readerContext.close(); }

@@ -83,6 +83,7 @@ import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShape
 import { isDragCopySource } from './note-drag.mjs';
 import { archiveRecoveryWindow, boardArchiveSchema, createBoardArchive } from './board-archive.mjs';
 import { boardRetentionSchema, boardUnderRetentionHold, createBoardRetention } from './board-retention.mjs';
+import { createAttachmentPreviews, createAttachmentPreviewStore } from './attachment-previews.mjs';
 import { boardAttachmentsSchema, createBoardAttachments } from './board-attachments.mjs';
 import { boardBatchImportDigest } from './board-batch-import-plan.mjs';
 import { boardBatchImportStagingSchema, createBoardBatchImportStaging, importedObjectChunkBytes, importedObjectChunkSize, importChunkEnd, importStagingBusy,
@@ -142,6 +143,7 @@ import { createOrganizationDiscovery, organizationDiscoverySchema } from './orga
 import { createOrganizationDiscoveryReport } from './organization-discovery-report.mjs';
 import { createOrganizationDiscoverySchedule, organizationDiscoveryScheduleSchema } from './organization-discovery-schedule.mjs';
 import { createOrganizationDiscoveryExecutor } from './organization-discovery-worker.mjs';
+import { createOrganizationInvites } from './organization-invites.mjs';
 import { createOrganizationDepartures } from './organization-departures.mjs';
 import { createOrganizations, organizationSchema, organizationLimits } from './organizations.mjs';
 import { createOrganizationOverview } from './organization-overview.mjs';
@@ -239,7 +241,7 @@ const prototypeBranchChanged = () => new RequestError(409, 'prototype_branch_cha
 const stickyPrivateWorkshop = () => new RequestError(409, 'sticky_private_workshop', 'Le mode privé est en cours : ce post-it n’a pas été montré aux autres. Rechargez la page pour l’écrire en privé.');
 const prototypeBranchPrivateWorkshop = () => new RequestError(409, 'prototype_branch_private_workshop', 'Terminez l’atelier privé avant de modifier cette navigation conditionnelle.');
 const prototypeBranchVersionRequired = () => new RequestError(409, 'prototype_branch_version_required', 'Rouvrez le tableau dans une version qui prend en charge les conditions composées.');
-const videoAttachmentUnavailable = () => new RequestError(409, 'video_attachment_unavailable', 'Cette pièce jointe vidéo est indisponible sur ce tableau.');
+const videoAttachmentUnavailable = () => new RequestError(409, 'video_attachment_unavailable', 'Ce fichier est indisponible sur ce tableau.');
 const frameGeometryFields = ['x', 'y', 'w', 'h', 'rotation', 'groupId', 'frameParentId'];
 const syncedCopyLayoutFields = new Set([...frameGeometryFields, 'layer', 'locked']);
 const maximumSyncedCopies = 200;
@@ -1751,7 +1753,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (object.type === 'sticky' && !previous && !revealed && privateWorkshop.isActive(boardId)) throw stickyPrivateWorkshop();
       if (!revealed && !verifiedRecovery && privateWorkshop.isActive(boardId)) requireSharedText(boardId, object, previous);
       if (!verifiedRecovery && object.prototypeBranch) requirePrototypeBranchVersion(operation, object.prototypeBranch);
-      if (object.type === 'video' && object.attachmentId && !boardAttachments.isActiveVideo(boardId, object.attachmentId)) {
+      if (object.type === 'video' && object.attachmentId && !boardAttachments.isActive(boardId, object.attachmentId)) {
         const deletionRevision = previous?.deleted ? deletedObjects.latestRevision(boardId, object.id) : undefined;
         const saved = deletionRevision === undefined ? undefined : deletedObjects.find(boardId, deletionRevision);
         const deleted = saved ? JSON.parse(saved.payload) : undefined;
@@ -3997,6 +3999,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     (boardId, userId) => organizations.archivedBoardSpace(boardId, userId));
   const boardRetention = createBoardRetention(db, { transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
     audit: organizationAudit, now: archiveNow });
+  const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const organizationDepartures = createOrganizationDepartures(db, {
     transaction, organizations, roleLevels, spaceGroupGrants, frameStages, receipts: spaceMoveReceipts, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
     /** Mêmes effets qu’un déplacement : les liens d’invitation en attente expirent. */
@@ -4005,7 +4008,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       recordBoardEvent(board.id, 'board.moved', actorId, { previousSpaceId, createdAt });
     },
     /** Départ d’un propriétaire : le tableau change de mains, sans rien lui laisser, et tout lien vers l’extérieur s’arrête. */
-    transferBoard(boardId, fromId, toId, time) {
+    transferBoard(boardId, fromId, toId, time, actorId = fromId) {
       const { role: previousRole = null } = statement.memberRole.get(boardId, toId) ?? {};
       statement.demoteOwner.run(boardId, fromId);
       projectMember(boardId, fromId, null);
@@ -4020,7 +4023,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       visitorLinks.revokeBoard(boardId);
       activityAudience.revokeBoard(boardId);
       accessRequests.discardBoard(boardId);
-      recordBoardEvent(boardId, 'board.ownership.transferred', fromId, { subjectId: toId, previousRole, role: 'owner', createdAt: time });
+      recordBoardEvent(boardId, 'board.ownership.transferred', actorId, { subjectId: toId, previousRole, role: 'owner', createdAt: time });
     },
   });
   const boardSyncedCopies = createBoardSyncedCopies(db);
@@ -5093,7 +5096,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   const attachmentAccess = { requireBoard: requireBoardWithSso, requireWriteBoard: requireWriteBoardWithSso, requireReplication, transaction };
-  const boardAttachments = createBoardAttachments(db, { ...attachmentAccess, boardUnderRetentionHold,
+  const attachmentPreviewStore = createAttachmentPreviewStore(db);
+  const boardAttachments = createBoardAttachments(db, { ...attachmentAccess, boardUnderRetentionHold, previews: attachmentPreviewStore,
     requireUpload: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'import') });
   function requireAttachmentPageSource(boardId, userId, scope, fileId, fileVersion, principal) {
     const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
@@ -5101,6 +5105,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     boardAttachments.requirePdf(boardId, fileId, fileVersion);
     return board;
   }
+  const attachmentPreviews = createAttachmentPreviews(attachmentPreviewStore, { ...attachmentAccess,
+    requirePdf: boardAttachments.requirePdf, requireActive: boardAttachments.requireActive });
   const attachmentTranscripts = createAttachmentTranscripts(db, {
     ...attachmentAccess, requireVideo: boardAttachments.requireVideo,
   });
@@ -6313,7 +6319,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     frameStages,
     commentFollows,
     cardAssignees: cardAssignees.list,
-    organizations, organizationDepartures,
+    organizations, organizationDepartures, organizationInvites,
     presentationSequences,
     presentationOutline,
     resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {
@@ -6590,6 +6596,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       },
       pruneExpired: () => boardAttachments.pruneExpired({ limit: 4, archivedBefore: archiveNow() - archiveRecoveryWindow }),
     },
+    attachmentPreviews,
     attachmentTranscripts,
     documentSuggestions,
     privateWorkshop,

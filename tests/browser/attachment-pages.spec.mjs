@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApi, showBoardOptionsGroup, undoReady } from './support.mjs';
 
 const fileName = 'Pages de recette.pdf';
 const filesTitle = 'Fichiers du tableau';
@@ -47,7 +47,7 @@ async function seed(page, name) {
   const writeHeaders = { ...accountHeaders, 'X-MonApp-Draft-Scope': before.draftScope };
   const attachmentId = randomUUID();
   const filePath = `${path}/attachments/${attachmentId}`;
-  const extractPath = `${path}/attachment-pages/${attachmentId}`;
+  const extractPath = `${path}/scene-placements`;
   const bytes = pdfBytes();
   const { file } = await json(page.request.put(filePath, { data: bytes, headers: {
     ...writeHeaders, 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
@@ -152,26 +152,22 @@ test('chosen pages from a board attachment are placed atomically and survive rem
     ]);
     expect(written.status()).toBe(201);
     const sent = written.request();
-    const headers = await sent.allHeaders();
-    expect(headers).toMatchObject({ 'x-monapp-account': accountHeaders['X-MonApp-Account'],
-      'x-monapp-draft-scope': writeHeaders['X-MonApp-Draft-Scope'], 'if-match': tag });
+    expect((await sent.allHeaders())['x-monapp-account']).toBe(accountHeaders['X-MonApp-Account']);
     const command = sent.postDataJSON();
-    expect(command.requestId).toMatch(/^[a-f0-9-]{36}$/u);
-    expect(command.pages.map(item => item.number)).toEqual([1, 3]);
-    const receipt = await written.json();
-    expect(receipt).toMatchObject({ firstRevision: before.revision + 1, lastRevision: before.revision + 4 });
-    expect(receipt.objectIds).toHaveLength(4);
-    expect(new Set(receipt.objectIds).size).toBe(4);
+    expect(command).toMatchObject({ action: 'place', id: expect.stringMatching(/^[a-f0-9-]{36}$/u), draftScope: writeHeaders['X-MonApp-Draft-Scope'] });
+    const objectIds = command.scene.objects.map(item => item.id);
+    expect(new Set(objectIds).size).toBe(4);
+    const lastRevision = before.revision + 4;
     await expect.poll(() => readerBatches).toHaveLength(1);
     expect(readerBatches[0].map(item => item.revision)).toEqual([1, 2, 3, 4].map(delta => before.revision + delta));
-    expect(readerBatches[0].map(item => item.op.object.id)).toEqual(receipt.objectIds);
+    expect(readerBatches[0].map(item => item.op.object.id)).toEqual(objectIds);
 
     const after = await json(member.request.get(path));
     expect(after.board.role).toBe('viewer');
-    expect(after.revision).toBe(receipt.lastRevision);
+    expect(after.revision).toBe(lastRevision);
     expect(after.objects[0]).toEqual(marker);
     const added = after.objects.slice(1);
-    expect(added.map(object => object.id)).toEqual(receipt.objectIds);
+    expect(added.map(object => object.id)).toEqual(objectIds);
     expect(added.map(object => object.type)).toEqual(['frame', 'image', 'frame', 'image']);
     expect([added[0].text, added[2].text]).toEqual([expect.stringMatching(/\bPage 1\b/u), expect.stringMatching(/\bPage 3\b/u)]);
     const images = [added[1], added[3]];
@@ -197,7 +193,7 @@ test('chosen pages from a board attachment are placed atomically and survive rem
     await expect(button(reopened, `Restaurer ${fileName}`)).toBeVisible();
     expect((await page.request.get(filePath, { headers: accountHeaders })).status()).toBe(404);
     expect((await json(member.request.get(path))).objects).toEqual(after.objects);
-    expect((await json(page.request.get(path))).revision).toBe(receipt.lastRevision);
+    expect((await json(page.request.get(path))).revision).toBe(lastRevision);
     expect(posts).toHaveLength(1);
   } finally { await memberContext.close(); }
 });
@@ -225,82 +221,32 @@ test('cancelling and removing an attachment during preview publish no pages', as
 test.describe('attachment page recovery after a connection loss', () => {
   test.use({ serviceWorkers: 'block' });
 
-  test('an explicit retry on the reconnected board recovers the exact committed placement', async ({ page }) => {
+  test('a placement whose answer was lost is sent again by itself, once on the board and in the history', async ({ page }) => {
     await registerByApi(page, 'Jules');
-    const fixture = await seed(page, 'Extraction dont le reçu a été perdu');
-    const { board, path, before, extractPath, writeHeaders, tag } = fixture;
-    const scope = writeHeaders['X-MonApp-Draft-Scope'];
-    const snapshots = [];
-    const withheldBatches = [];
-    let sockets = 0;
-    let initialClient;
-    await page.routeWebSocket(url => url.pathname === path + '/live', client => {
-      const connection = ++sockets;
-      const upstream = client.connectToServer();
-      if (connection === 1) initialClient = client;
-      upstream.onMessage(wire => {
-        const message = JSON.parse(String(wire));
-        if (message.type === 'snapshot') snapshots.push({ connection, scope: message.draftScope, revision: message.revision });
-        if (connection === 1 && message.type === 'ops') {
-          withheldBatches.push(message.operations);
-          return;
-        }
-        client.send(wire);
-      });
-    });
-
+    const fixture = await seed(page, 'Extraction dont la réponse a été perdue');
+    const { board, path, before, extractPath } = fixture;
     const requests = [];
-    let lostReceipt;
     await page.route(`**${extractPath}`, async route => {
-      const sent = route.request();
-      if (sent.method() !== 'POST') return route.continue();
-      const headers = await sent.allHeaders();
-      requests.push({ body: sent.postDataJSON(), account: headers['x-monapp-account'], scope: headers['x-monapp-draft-scope'], version: headers['if-match'] });
-      if (requests.length !== 1) return route.continue();
-      const committed = await route.fetch();
-      const received = { status: committed.status(), body: await committed.json() };
-      await route.abort('failed');
-      lostReceipt = received;
+      requests.push(route.request().postDataJSON());
+      if (requests.length > 1) return route.continue();
+      expect((await route.fetch()).ok()).toBe(true);
+      return route.abort('failed');
     });
-
     await openBoard(page, board.id);
-    expect(snapshots[0]).toEqual({ connection: 1, scope, revision: before.revision });
-    const first = await openPlacement(page, await openFiles(page), fixture);
-    await first.getByLabel('Pages à placer', { exact: true }).fill('3,1');
-    await button(first, 'Placer les pages').click();
-    await expect.poll(() => lostReceipt?.status).toBe(201);
-    const receipt = lostReceipt.body;
-    expect(receipt).toMatchObject({ firstRevision: before.revision + 1, lastRevision: before.revision + 4 });
-    expect(receipt.objectIds).toHaveLength(4);
-    await expect.poll(() => withheldBatches).toHaveLength(1);
-    expect(withheldBatches[0].map(item => item.op.object.id)).toEqual(receipt.objectIds);
-    const committed = await json(page.request.get(path));
-    expect(committed.revision).toBe(receipt.lastRevision);
+    const panel = await openPlacement(page, await openFiles(page), fixture);
+    await panel.getByLabel('Pages à placer', { exact: true }).fill('3,1');
+    await button(panel, 'Placer les pages').click();
+    await expect.poll(() => requests.length).toBe(2);
+    expect(requests[1]).toEqual(requests[0]);
+    await expect(panel).toBeHidden();
+    const placed = await json(page.request.get(path));
+    expect(placed.revision).toBe(before.revision + 4);
+    expect(placed.objects).toHaveLength(before.objects.length + 4);
 
-    await initialClient.close({ code: 4001, reason: 'Interruption de recette' });
-    await expect(first).toBeHidden();
-    await expect.poll(() => snapshots.length).toBeGreaterThanOrEqual(2);
-    expect(snapshots[1]).toEqual({ connection: 2, scope, revision: receipt.lastRevision });
-    await expect(page.locator('#connection-status')).toContainText('En direct');
-    const retry = await openPlacement(page, await openFiles(page), fixture);
-    await retry.getByLabel('Pages à placer', { exact: true }).fill('1, 3');
-    expect(requests).toHaveLength(1);
-
-    const [confirmed] = await Promise.all([
-      page.waitForResponse(response => matches(response, 'POST', extractPath)), button(retry, 'Placer les pages').click(),
-    ]);
-    expect(confirmed.status()).toBe(200);
-    expect(await confirmed.json()).toEqual(receipt);
-    expect(requests).toHaveLength(2);
-    expect(requests[1].body).toEqual(requests[0].body);
-    expect(requests[1]).toMatchObject({ account: writeHeaders['X-MonApp-Account'], scope, version: tag });
-    expect(requests[1].body).toMatchObject({ requestId: expect.stringMatching(/^[a-f0-9-]{36}$/u),
-      x: expect.any(Number), y: expect.any(Number), pages: [{ number: 1 }, { number: 3 }] });
-    const after = await json(page.request.get(path));
-    expect(after.revision).toBe(committed.revision);
-    expect(after.objects).toEqual(committed.objects);
-    await expect(retry).toBeHidden();
-    const properties = await showObjectProperties(page);
-    await expect(properties.getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue('Page 1');
+    await undoReady(page);
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect.poll(async () => (await json(page.request.get(path))).objects).toEqual(before.objects);
+    await button(page, 'Rétablir (Ctrl+Maj+Z)').click();
+    await expect.poll(async () => (await json(page.request.get(path))).objects.map(item => item.type)).toEqual(['sticky', 'frame', 'image', 'frame', 'image']);
   });
 });

@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { createAuditReserves } from './audit-reserves.mjs';
 import { ScimError } from './scim-protocol.mjs';
 
 export const scimDirectorySchema = `
@@ -34,7 +35,7 @@ export const scimDirectorySchema = `
   CREATE INDEX IF NOT EXISTS scim_directory_audit_by_directory ON scim_directory_audit(directory_id, ordinal DESC);
 `;
 
-const auditRetention = 10_000;
+
 const missingUser = () => new ScimError(404, undefined, 'Utilisateur d’annuaire introuvable.');
 const missingOrganization = () => new ScimError(404, undefined, 'Organisation d’annuaire introuvable.');
 const duplicateIdentity = () => new ScimError(409, 'uniqueness', 'Un identifiant de cet utilisateur est déjà utilisé.');
@@ -68,6 +69,11 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
       VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (directory_id, external_id) DO NOTHING`,
     addIdentity: `INSERT INTO oidc_identities (issuer, subject, user_id, linked_at) VALUES (?, ?, ?, ?)
       ON CONFLICT (issuer, subject) DO NOTHING`,
+    // Un compte né avant l’import se reconnaît à l’identité qu’un jeton vérifié lui a liée, jamais à son adresse.
+    attachable: `SELECT u.id, u.name, u.email, i.subject, u.password_hash NOT LIKE '!%' AS localPassword,
+        EXISTS (SELECT 1 FROM organization_members m WHERE m.user_id = u.id AND m.role = 'owner') AS ownsOrganization
+      FROM oidc_identities i JOIN users u ON u.id = i.user_id
+      WHERE i.issuer = ? AND NOT EXISTS (SELECT 1 FROM scim_directory_users s WHERE s.user_id = u.id) ORDER BY u.name COLLATE NOCASE, u.id`,
     rename: 'UPDATE users SET name = ? WHERE id = ?',
     update: 'UPDATE scim_directory_users SET active = ?, last_modified = ? WHERE user_id = ?',
     endSessions: 'DELETE FROM sessions WHERE user_id = ? RETURNING token_hash',
@@ -77,11 +83,11 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
       SELECT m.board_id, m.user_id, lower(hex(randomblob(16))) FROM board_members m JOIN boards b ON b.id = m.board_id
       WHERE m.user_id = ? AND m.role IN ('owner', 'editor') AND b.archived = 0`,
     audit: 'INSERT INTO scim_directory_audit (directory_id, subject_user_id, type, created_at) VALUES (?, ?, ?, ?)',
-    trimAudit: `DELETE FROM scim_directory_audit WHERE directory_id = ? AND ordinal < (
-      SELECT ordinal FROM scim_directory_audit WHERE directory_id = ? ORDER BY ordinal DESC LIMIT 1 OFFSET ?
-    )`,
+
   }).map(([name, sql]) => [name, db.prepare(sql)]));
 
+  // Importer ou renommer des milliers de comptes ne chasse aucune suspension.
+  const auditReserves = createAuditReserves(db, { table: 'scim_directory_audit', scope: 'directory_id', reserves: [['scim.user.suspended', 'scim.user.reactivated']] });
   const scope = ({ id, organizationId, oidcIssuer }) => ({ directoryId: id, organizationId, issuer: oidcIssuer });
 
   function user(directory, id) {
@@ -92,7 +98,7 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
 
   function record(directoryId, userId, type, time) {
     statement.audit.run(directoryId, userId, type, time);
-    statement.trimAudit.run(directoryId, directoryId, auditRetention - 1);
+    auditReserves.trim(directoryId, type);
   }
 
   function ensure(directory) {
@@ -101,9 +107,36 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
     if (!statement.directory.get(scope(directory))) throw duplicateIdentity();
   }
 
+  const attachable = directory => statement.attachable.all(directory.oidcIssuer).filter(row => subject.test(row.subject));
+
   return {
     ensure,
     read: user,
+    attachable(directory) {
+      return attachable(directory).map(({ localPassword, ownsOrganization, id, name, email }) => ({
+        id, name, email, localPassword: Boolean(localPassword), ownsOrganization: Boolean(ownsOrganization) }));
+    },
+    /**
+     * Rattachement décidé par l’exploitant : l’annuaire retrouve ces comptes par leur `externalId` et peut les suspendre. Aucun droit n’est donné.
+     * Sans liste, ceux qui gardent un mot de passe local restent dehors : le compte de secours en fait partie.
+     */
+    attach(directory, accountIds) {
+      if (!directory.oidcIssuer) throw new Error('Directory attachment requires a bound OIDC issuer');
+      return transaction(() => {
+        ensure(directory);
+        const rows = attachable(directory);
+        const chosen = accountIds ? rows.filter(({ id }) => accountIds.includes(id)) : rows.filter(row => !row.localPassword);
+        if (accountIds && chosen.length !== new Set(accountIds).size) {
+          throw new Error('Un compte désigné n’a pas d’identité SSO chez cet émetteur, ou il est déjà géré. Rien n’a été rattaché.');
+        }
+        const time = new Date().toISOString();
+        for (const { id, subject } of chosen) {
+          if (!statement.addManaged.run(id, directory.id, subject, 1, time, time).changes) throw duplicateIdentity();
+          record(directory.id, id, 'scim.user.created', time);
+        }
+        return { attached: chosen.map(({ id }) => id), kept: rows.length - chosen.length };
+      });
+    },
     list(directory, { startIndex, count, filter }) {
       return transaction(() => {
         if (!statement.directory.get(scope(directory))) return { totalResults: 0, rows: [] };
