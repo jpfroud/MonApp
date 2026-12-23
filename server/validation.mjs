@@ -999,7 +999,7 @@ export function atomicUpdateOperations(input) {
       objects.add(operation.objectId);
     } else if (operation.expectedText !== undefined || !keys.length || keys.some(key => !arrangementFields.has(key)
       && !(turningFields.has(key) && keys.includes('turned'))
-      && !((key === 'points' || key === 'handRoute' && keys.includes('points')) && ['x', 'y', 'w', 'h'].every(field => keys.includes(field)))
+      && !((key === 'points' || key === 'fontSize' || key === 'handRoute' && keys.includes('points')) && ['x', 'y', 'w', 'h'].every(field => keys.includes(field)))
       && !(key === 'frameParentId' && operation.expectedFrameLayout))) {
       throw invalid('Propriété de disposition invalide.');
     }

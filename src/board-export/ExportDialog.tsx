@@ -3,7 +3,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { laidOverText, linkedCopiesText, outsidePagesText } from '../export-coverage';
 import type { PageArea } from '../pdf-page-tiles';
 import { Dialog } from '../ui';
-import { exportCommand, filledFormat, formatHint, formatLabel, imageSizes, keepExportChoice, lostSelection, offeredContents, offeredFormats, openingChoice, possibleChoice,
+import { exportCommand, filledFormat, formatHint, formatLabel, imageSize, keepExportChoice, lostSelection, offeredContents, offeredFormats, openingChoice, possibleChoice,
   rasterSize, readExportChoice, sizedFormat, type ExportChoice, type ExportContent, type ExportOffer, type ImageFill, type ImageSize } from './export-choice';
 import './export-dialog.css';
 
@@ -88,8 +88,8 @@ export default function ExportDialog({ refusal, offer, framesOnly, gaps, busy, a
       </fieldset>}
       {sizedFormat(format) && <fieldset className="export-choices">
         <legend>Taille</legend>
-        {(Object.keys(imageSizes) as ImageSize[]).map(name => {
-          const pixels = box && rasterSize(box, imageSizes[name].side, imageSizes[name].scale);
+        {(Object.keys(sizeNames) as ImageSize[]).map(name => {
+          const pixels = box && rasterSize(box, imageSize(name).side, imageSize(name).scale);
           return <label key={name}><input type="radio" name="export-size" value={name} checked={name === size} onChange={() => change({ size: name })}/>
             <span>{sizeNames[name]}{pixels && <small>{count.format(pixels.width)} × {count.format(pixels.height)} pixels</small>}</span></label>;
         })}

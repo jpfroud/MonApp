@@ -271,13 +271,42 @@ test('the keyboard stops at the edge of a bounded canvas', async ({ page }) => {
   await expectObjects(page, board, stopped.map(scaledFrom(-20, 0, 1 / keyStep)));
 });
 
-test('an area or a locked object in the selection leaves no shared handle', async ({ page }) => {
+test('an area scales with its content and what is chosen beside it, undone in one step', async ({ page }) => {
+  await registerByApi(page, 'Anne Zone');
+  const area = make('frame', 'Zone', -300, -100, 300, 200);
+  const inner = make('frame', 'Dedans', -160, -80, 140, 120, { frameParentId: area.id });
+  const inside = [make('sticky', 'Post-it', -280, -60, 80, 80, { frameParentId: area.id }),
+    make('text', 'Titre', -140, -40, 80, 28, { fontSize: 20, frameParentId: inner.id }),
+    make('pen', '', -280, 40, 60, 40, { points: [{ x: 0, y: 0 }, { x: 60, y: 40 }], frameParentId: area.id })];
+  const beside = make('rect', 'Voisine', 40, -60, 60, 60);
+  const objects = [area, inner, ...inside, beside];
+  const board = await boardWith(page, objects);
+  const canvas = await openBoard(page, board);
+  await canvas.press('Control+a');
+  await expect(several(page)).toBeVisible();
+  await pullCorner(page, canvas, { x: 100, y: 100 }, 100, 50);
+  const larger = objects.map(scaledFrom(-300, -100, 1.25));
+  await expectObjects(page, board, larger);
+  // Réduite, la sélection laisse la forme voisine hors de la zone, même là où la zone s’étendait avant.
+  await pullCorner(page, canvas, { x: 200, y: 150 }, -300, -150);
+  const smaller = larger.map(scaledFrom(-300, -100, 0.4));
+  await expectObjects(page, board, smaller);
+  await undoReady(page);
+  await canvas.press('Control+z');
+  await expectObjects(page, board, larger);
+  await undoReady(page);
+  await canvas.press('Control+z');
+  await expectObjects(page, board, objects);
+});
+
+test('an area with locked content or a locked object in the selection leaves no shared handle', async ({ page }) => {
   await registerByApi(page, 'Anne Limite');
   const note = make('sticky', 'Post-it', -300, -100, 120, 100);
   const locked = make('rect', 'Fixe', -100, -100, 120, 100, { locked: true });
   const area = make('frame', 'Zone', 120, -100, 200, 160);
+  const held = make('rect', 'Tenu', 160, -60, 60, 40, { locked: true, frameParentId: area.id });
   const shape = make('rect', 'Libre', -300, 120, 120, 100);
-  const board = await boardWith(page, [note, locked, area, shape]);
+  const board = await boardWith(page, [note, locked, area, held, shape]);
   const canvas = await openBoard(page, board);
   // En haut à gauche de l’objet ; pour la zone, sur son titre.
   const choose = async object => {

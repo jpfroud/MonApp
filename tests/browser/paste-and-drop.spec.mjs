@@ -134,9 +134,9 @@ test('un dessin SVG, en fichier ou en code collé, devient une image nette et n�
     canvas.height = image.naturalHeight;
     const context = canvas.getContext('2d');
     context.drawImage(image, 0, 0);
-    return { width: canvas.width, height: canvas.height, middle: context.getImageData(700, 350, 1, 1).data[0], corner: context.getImageData(1390, 10, 1, 1).data[3], piege: window.piege };
+    return { width: canvas.width, height: canvas.height, middle: context.getImageData(1440, 720, 1, 1).data[0], corner: context.getImageData(2860, 20, 1, 1).data[3], piege: window.piege };
   }, file.url);
-  expect(drawn).toMatchObject({ width: 1400, height: 700, corner: 0 });
+  expect(drawn).toMatchObject({ width: 2880, height: 1440, corner: 0 });
   expect(drawn.middle).toBeGreaterThan(240);
   expect(drawn.piege).toBeUndefined();
   expect(outside).toEqual([]);
@@ -151,6 +151,34 @@ test('un dessin SVG, en fichier ou en code collé, devient une image nette et n�
   await expect.poll(async () => (await objectsOf(page, id)).at(-1)?.type).toBe('text');
   await send(page, 'drop', { files: [['photo.heic', '', 'illisible']], at: { x: 0.3, y: 0.3 } });
   await expect(page.getByText('Ce navigateur ne lit pas les photos HEIC. Enregistrez la photo en JPEG, puis ajoutez-la.', { exact: true })).toBeVisible();
+});
+
+test('un dessin SVG se recadre sans perdre sa netteté, et l’annulation rend l’image entière', async ({ page }) => {
+  await registerByApi(page, 'Lou Recadrage');
+  const id = await createBoardByApi(page, 'Dessin recadré');
+  await openAtStartView(page, id);
+  await send(page, 'drop', { files: [['dessin.svg', 'image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100"><rect width="100" height="100" fill="red"/><rect x="100" width="100" height="100" fill="blue"/></svg>']], at: { x: 0.5, y: 0.5 } });
+  await expect.poll(async () => (await objectsOf(page, id)).length).toBe(1);
+  const [whole] = await objectsOf(page, id);
+  await undoReady(page);
+  await page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }).getByRole('button', { name: /^Recadrer/u }).click();
+  const cropper = page.getByTestId('image-cropper');
+  const bar = page.getByRole('group', { name: 'Recadrage', exact: true });
+  await expect(bar.getByText('2880 × 1440 px')).toBeVisible();
+  const box = await cropper.boundingBox();
+  await page.mouse.move(box.x, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(bar.getByText('1440 × 1440 px')).toBeVisible();
+  await bar.getByRole('button', { name: 'Valider', exact: true }).click();
+  await expect(cropper).toHaveCount(0);
+  await expect.poll(async () => (await objectsOf(page, id))[0]).toMatchObject({ x: whole.x + whole.w / 2, y: whole.y, w: whole.w / 2, h: whole.h });
+  const [cropped] = await objectsOf(page, id);
+  expect(await page.evaluate(async url => { const image = new Image(); image.src = url; await image.decode(); return [image.naturalWidth, image.naturalHeight]; }, cropped.url)).toEqual([1440, 1440]);
+  await undoReady(page);
+  await canvasOf(page).press('Control+z');
+  await expect.poll(async () => (await objectsOf(page, id))[0]).toMatchObject({ x: whole.x, w: whole.w, url: whole.url });
 });
 
 test('Ctrl+C donne du texte aux autres logiciels ; dans un autre tableau, les post-it gardent la couleur de leurs étiquettes', async ({ page }) => {

@@ -103,6 +103,8 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const [version, setVersion] = useState(0);
   const [notice, setNotice] = useState<Notice>();
   const [drafts, setDrafts] = useState<string[]>([]);
+  /** Objet d’où vient un brouillon, et le texte qu’il portait. */
+  const draftOrigins = useRef(new Map<string, { objectId: string; base: string }>());
   const runtime = useRef<Runtime>({ entries: [] });
   const live = useRef({ snapshot, reads, connection, refresh, confirmed, closeVisit, fit });
   const drainRef = useRef<() => void>(() => undefined);
@@ -441,6 +443,22 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     resume();
   }, [discard, resume]);
 
+  const dropDraft = useCallback((text: string) => {
+    draftOrigins.current.delete(text);
+    setDrafts(current => current.filter(draft => draft !== text));
+  }, []);
+  /** L’objet du brouillon, tant qu’il porte encore le texte d’avant la coupure : y remettre le brouillon n’efface le travail de personne. */
+  const draftTarget = (text: string) => {
+    const origin = draftOrigins.current.get(text);
+    if (!origin || scope === null || !editable.has(origin.objectId) || linkedTexts.has(origin.objectId) || shownFormats.has(origin.objectId)) return;
+    return scene.objects.find(object => object.id === origin.objectId && !object.locked && (object.type === 'sticky' || object.type === 'text')
+      && (object.text ?? '') === origin.base);
+  };
+  const restoreDraft = (text: string) => {
+    const target = draftTarget(text);
+    if (target && submit([{ id: crypto.randomUUID(), kind: 'update', objectId: target.id, patch: { text }, expectedText: target.text ?? null }])) dropDraft(text);
+  };
+
   const { undo, redo } = heads();
   const waiting = runtime.current.entries.some(({ kind, receipt }) => kind === 'edit' && !receipt);
   const blocked = runtime.current.entries.find(({ receipt }) => !receipt);
@@ -454,10 +472,12 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     /** Un geste n’est pas encore enregistré ; `stalled` : son envoi a échoué, `abandonable` : plusieurs fois. */
     saving: blocked !== undefined, stalled: Boolean(blocked?.attempts), abandonable: (blocked?.attempts ?? 0) > automaticRetries,
     drafting, notice, setNotice, dismissNotice: useCallback(() => setNotice(undefined), []), retry: resume, abandon,
-    drafts, dropDraft: useCallback((text: string) => setDrafts(current => current.filter(draft => draft !== text)), []),
+    drafts, dropDraft, canRestoreDraft: (text: string) => draftTarget(text) !== undefined, restoreDraft,
     /** Texte que le canevas referme sans pouvoir l’enregistrer. */
-    keepDraft: useCallback((text: string) => {
+    keepDraft: useCallback((text: string, object?: BoardObject) => {
       if (!text.trim()) return;
+      if (object) draftOrigins.current.set(text, { objectId: object.id, base: object.text ?? '' });
+      else draftOrigins.current.delete(text);
       setDrafts(current => current.includes(text) ? current : [...current, text].slice(-20));
       setNotice({ text: 'Votre texte n’est pas enregistré. Copiez-le avant de fermer le brouillon.' });
     }, []),

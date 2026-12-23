@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ApiRequest, CanvasCommentPin, Comment, CommentPlace, Point } from '../model';
 import { underCoverNotice } from '../outline/covers';
 import { holdsRevision, refusal, unconfirmed, type CommentDraft, type CommentDrafts } from './comment-drafts';
-import { commentPlace, commentThreads, memberColor, neighbourThread, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
+import { commentPlace, commentThreads, neighbourThread, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
 import { useCommentFollows } from './use-comment-follows';
 import { useCommentReads } from './comment-reads';
 
@@ -24,6 +24,8 @@ function shownPin(id: string) {
 export interface BoardCommentsOptions {
   boardId: string;
   user: { id: string; name: string };
+  /** Couleur portée en direct par une personne présente, sinon la sienne. */
+  colorOf: (userId: string) => string;
   comments: readonly Comment[];
   /** Tous les commentaires, y compris sous une étape masquée : leur lecture se garde. */
   known: readonly Comment[];
@@ -69,7 +71,7 @@ export interface BoardCommentsOptions {
 }
 
 /** État et commandes des commentaires, partagés par les pastilles, la carte et le volet. */
-export function useBoardComments({ boardId, user, comments, known, drafts, linkedId, hiddenObjects, underCover, onCanvas, covered, live, places, privateRound, canComment, canEdit, selectedId,
+export function useBoardComments({ boardId, user, colorOf, comments, known, drafts, linkedId, hiddenObjects, underCover, onCanvas, covered, live, places, privateRound, canComment, canEdit, selectedId,
   compact, panelOpen, closePanel, followRevision, request, accept, notify, link, allowed, viewCenter, show, landing, focusCanvas }: BoardCommentsOptions) {
   const [card, setCard] = useState<OpenCard | null>(null);
   const shownCard = useRef(card);
@@ -114,13 +116,13 @@ export function useBoardComments({ boardId, user, comments, known, drafts, linke
       const place = moving?.id === root.id ? moving.place : commentPlace(root);
       const messages = threadMessages(thread);
       if (root.resolved || !place || !messages.length || (hidden || !live) && root.id !== cardId) return [];
-      return [{ id: root.id, place, count: messages.length, authorName: messages[0].authorName, color: memberColor(messages[0].userId),
+      return [{ id: root.id, place, count: messages.length, authorName: messages[0].authorName, color: colorOf(messages[0].userId),
         createdAt: messages[0].createdAt, preview: messages[0].text.replace(/\s+/gu, ' ').trim().slice(0, 280), movable: canMove(thread),
         ...(unread.has(root.id) && { unread: true }) }];
     });
-    if (draftPlace) shown.push({ id: newComment, place: draftPlace, count: 0, authorName: user.name, color: memberColor(user.id), movable: places });
+    if (draftPlace) shown.push({ id: newComment, place: draftPlace, count: 0, authorName: user.name, color: colorOf(user.id), movable: places });
     return shown;
-  }, [canMove, cardId, draftPlace, hidden, live, moving, places, threads, unread, user.id, user.name, visible]);
+  }, [canMove, cardId, colorOf, draftPlace, hidden, live, moving, places, threads, unread, user.id, user.name, visible]);
 
   const cardPlace = useMemo(() => draftPlace ?? (openThread && commentPlace(openThread.root)), [draftPlace, openThread]);
   const canvasCard = useMemo(() => cardId ? { id: cardId, place: cardPlace, element: cardElement }
@@ -338,7 +340,7 @@ export function useBoardComments({ boardId, user, comments, known, drafts, linke
     setMoving(undefined);
   }
 
-  return { threads, openThread, card: shown, pins, canvasCard, pinFocus, setCardElement, active, activate, deactivate, drafts, keepDraft, follows, user, canComment, canEdit, places, privateRound, selectedId,
+  return { threads, openThread, card: shown, pins, canvasCard, pinFocus, setCardElement, active, activate, deactivate, drafts, keepDraft, follows, user, colorOf, canComment, canEdit, places, privateRound, selectedId,
     unread, markRead: read, markUnread, hidden, canHide, toggleHidden, pinMenu, openPinMenu, closePinMenu,
     canPlace, canResolve, canMove, open, neighbours, step, compose, closeCard, send, sendFromPanel, sendNew, resolve, move, accept, notify, request, link, viewCenter };
 }
