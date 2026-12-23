@@ -97,7 +97,6 @@ async function drag(canvas, type, kind, fraction) {
       generatedImage('recette-depot-c.png', 24, 40, 'image/png');
     }
     if (payload.kind === 'corrupt') addPng(new Uint8Array([0x42, 0x41, 0x44]), 'corrompue');
-    if (payload.kind === 'mixed') dataTransfer.items.add(new File(['%PDF-1.4'], 'recette-depot-note.pdf', { type: 'application/pdf' }));
     if (payload.kind === 'tooMany') {
       for (let index = 1; index < 7; index += 1) addPng(pngBytes, String(index));
     }
@@ -277,7 +276,7 @@ test('rejects unsupported, unauthorized and out of bounds drops without decoding
     const [ownerCanvas, editorCanvas, readerCanvas] = await Promise.all(pages.map((page, index) => open(page, fixture.url, cameras[index])));
 
     const center = { x: 0.5, y: 0.5 };
-    for (const kind of ['tooMany', 'mixed', 'oversize']) {
+    for (const kind of ['tooMany', 'oversize']) {
       const result = await drag(ownerCanvas, 'drop', kind, center);
       expect(result.handled).toBe(true);
       expect(result.decodes).toBe(0);

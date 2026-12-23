@@ -3,6 +3,7 @@ import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotati
 import { chartStyle } from './board-chart-geometry';
 import { boardBackgrounds, defaultBoardBackground, type BoardBackground } from './board-background';
 import { videoTileColors } from './board-video-tile';
+import { fileTileColors, isFileTile } from './files/file-tiles.ts';
 import { bpmnObjectGeometry } from './bpmn-shape';
 import { objectBodyFill, orderObjects, textStyle } from './canvas-object-style';
 import { codeBlockColors } from './code-block';
@@ -95,7 +96,7 @@ function drawWords(context: CanvasRenderingContext2D, object: BoardObject, ink: 
 function body(object: BoardObject): { fill: string; stroke?: string } {
   const { type, fill, stroke } = object;
   if (type === 'image') return { fill: fill && !/^#[\da-f]{6}00$/iu.test(fill) ? fill : pictureTint, stroke };
-  if (type === 'video') return { fill: fill ?? videoTileColors.surface, stroke };
+  if (type === 'video') return isFileTile(object) ? { fill: fill ?? fileTileColors.surface, stroke: stroke ?? fileTileColors.border } : { fill: fill ?? videoTileColors.surface, stroke };
   if (type === 'code') return { fill: codeBlockColors.surface };
   if (type === 'sticky') return { fill: objectBodyFill(object), stroke };
   if (type === 'frame') return { fill: objectBodyFill(object), stroke: stroke ?? (object.gridArea ? frameAppearance(object).stroke : areaInk) };

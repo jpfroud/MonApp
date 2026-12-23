@@ -60,7 +60,7 @@ test('each name quoted by the help is the whole text of a control or a title of 
 test('the limits given by the help are those of the application', () => {
   const says = (id, words) => assert.ok(textOf(helpTopics.find(topic => topic.id === id)).join('\n').includes(words), `${id} doit dire « ${words} »`);
   const megabytes = bytes => `${bytes / 1024 / 1024} Mo`;
-  says('images', `${megabytes(attachmentLimits.fileBytes)} au plus chacun`);
+  says('images', `${megabytes(attachmentLimits.fileBytes)} au plus par fichier, ${attachmentLimits.boardFiles} fichiers et ${megabytes(attachmentLimits.boardBytes)} par tableau`);
   says('images', `Une image pèse ${megabytes(localImageFileLimit)} au plus`);
   says('tableaux', `attend ${archiveRecoveryWindow / 86_400_000} jours`);
   says('historique', `depuis moins de ${deletedObjectRecoveryWindowMs / 60_000} minutes`);

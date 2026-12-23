@@ -26,6 +26,7 @@ import { projectStickySketch, stickySketchInk, stickySketchStrokeWidth } from '.
 import { layoutTable } from './table-style.ts';
 import { cellFontFamily, cellRules, tableFontFormats, type CellLook } from './table-cell-format.ts';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
+import { badgePaths, fileTileColors, fileTileLayout, isFileTile } from './files/file-tiles.ts';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type Label = { size: number; weight: number; color: string; leading: number; align?: BoardObject['textAlign']; centered?: boolean;
@@ -345,6 +346,20 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
     content = documentPreview(scene, object);
   } else if (type === 'chart') {
     content = chartPreview(scene, object);
+  } else if (isFileTile(object) && object.w > 0 && object.h > 0) {
+    const { radius, surface, border, badge, page, lines } = fileTileLayout(object, (text, size) => {
+      if (scene.measure) scene.measure.font = `600 ${size}px ${fontFamily}`;
+      return scene.measure?.measureText(text).width ?? Array.from(text).length * size * 0.56;
+    });
+    const paths = badgePaths(badge);
+    const line = (text: string, x: number, y: number, size: number, weight: number, ink: string, anchor = 'start') =>
+      `<text x="${n(x)}" y="${n(y)}" text-anchor="${anchor}" font-family="${fontFamily}" font-size="${n(size)}" font-weight="${weight}" fill="${ink}">${xml(text)}</text>`;
+    const clip = scene.clip({ x: object.x, y: object.y, w: object.w, h: object.h });
+    content = `<rect ${rect(object, radius)} fill="${paint(object.fill, surface)}"${width ? ` stroke="${paint(object.stroke, border)}" stroke-width="${width}"` : ''}/><g clip-path="${clip}">`
+      + (page ? `<rect ${rect(page, 0)} fill="${fileTileColors.page}"/>` : '')
+      + `<path d="${pathData([paths.page])} Z" fill="${badge.color}"/><path d="${pathData([paths.fold])} Z" fill="#ffffff" fill-opacity=".4"/>`
+      + line(badge.text, badge.x + badge.w / 2, badge.y + badge.h * 0.72, badge.fontSize, 700, '#ffffff', 'middle')
+      + lines.map(({ text, x, y, size, bold, color }) => line(text, x, y, size, bold ? 600 : 400, paint(object.textColor, color))).join('') + '</g>';
   } else if (type === 'video' && object.w > 0 && object.h > 0) {
     const { radius, fontSize, disc, center, play, label, labelBaseline, labelWidth } = videoTileLayout(object);
     const outline = width ? ` stroke="${paint(object.stroke, videoTileColors.border)}" stroke-width="${width}"` : '';

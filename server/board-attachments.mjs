@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { acceptedAttachments, attachmentFormat, attachmentNameLimit, refusedAttachmentName } from './attachment-kinds.mjs';
+import { inspectAttachment } from './attachment-signatures.mjs';
 import { attachmentId, invalid, RequestError } from './validation.mjs';
 
 export { attachmentId } from './validation.mjs';
@@ -47,26 +49,13 @@ export const boardAttachmentsSchema = `
   END;
 `;
 
-const types = new Map([
-  ['pdf', 'application/pdf'], ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'],
-  ['webp', 'image/webp'], ['txt', 'text/plain'], ['csv', 'text/csv'], ['webm', 'video/webm'], ['mp4', 'video/mp4'],
-]);
 const invalidName = () => invalid('Le nom du fichier est invalide.');
-const unsupportedType = () => new RequestError(415, 'unsupported_attachment_type', 'Choisissez un PDF, une image PNG, JPEG ou WebP, un texte TXT ou CSV, ou une vidéo WebM ou MP4.');
+const unsupportedType = message => new RequestError(415, 'unsupported_attachment_type', message);
+const wrongContent = 'Le contenu de ce fichier ne correspond pas à son type. Il est peut-être abîmé, protégé par un mot de passe ou renommé.';
 const missing = () => new RequestError(404, 'attachment_not_found', 'Fichier introuvable.');
 const conflict = (code, message) => new RequestError(409, code, message);
 const quotaExceeded = () => conflict('attachment_quota', 'La limite de stockage des fichiers a été atteinte.');
 const expired = () => conflict('attachment_expired', 'Le délai de rétablissement de ce fichier est dépassé.');
-const pdfSignature = Buffer.from('%PDF-');
-const pngSignature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const jpegSignature = Buffer.from([0xff, 0xd8, 0xff]);
-const webpRiffSignature = Buffer.from('RIFF');
-const webpFormat = Buffer.from('WEBP');
-const webmSignature = Buffer.from([0x1a, 0x45, 0xdf, 0xa3]);
-const mp4Brands = new Set(['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'iso7', 'iso8', 'iso9', 'mp41', 'mp42', 'avc1', 'dash', 'M4V ', 'msdh', 'cmfc', 'cmfs']);
-const utf8 = new TextDecoder('utf-8', { fatal: true });
-
-const mediaType = name => types.get(name.slice(name.lastIndexOf('.') + 1).toLowerCase());
 const videoType = (type) => type === 'video/webm' || type === 'video/mp4';
 
 export function attachmentName(value) {
@@ -75,9 +64,9 @@ export function attachmentName(value) {
   }
   const name = value.trim().normalize('NFC');
   const leading = name.split('.')[0].trimEnd();
-  if (!leading || name.length > 160 || Buffer.byteLength(name) > 255
+  if (!leading || name.length > attachmentNameLimit || Buffer.byteLength(name) > 255
     || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])$/iu.test(leading)) throw invalidName();
-  if (!name.includes('.') || !mediaType(name)) throw unsupportedType();
+  if (!attachmentFormat(name)) throw unsupportedType(refusedAttachmentName(name) ?? `Choisissez un fichier ${acceptedAttachments}.`);
   return name;
 }
 
@@ -86,63 +75,15 @@ export function attachmentVersion(value) {
   return value;
 }
 
-function ebmlInteger(data, offset, end, keepMarker = false) {
-  const first = data[offset];
-  let marker = 0x80;
-  let width = 1;
-  while (marker && (first & marker) === 0) { marker >>>= 1; width += 1; }
-  if (!marker || width > 4 || offset + width > end) return undefined;
-  let value = keepMarker ? first : first & (marker - 1);
-  for (let index = 1; index < width; index += 1) value = value * 256 + data[offset + index];
-  if (!keepMarker && value === 2 ** (7 * width) - 1) return undefined;
-  return { value, end: offset + width };
-}
-
-function isWebm(data) {
-  if (!data.subarray(0, 4).equals(webmSignature)) return false;
-  const header = ebmlInteger(data, 4, data.length);
-  if (!header || header.value > 4096 || header.end + header.value > data.length) return false;
-  const end = header.end + header.value;
-  let offset = header.end;
-  while (offset < end) {
-    const id = ebmlInteger(data, offset, end, true);
-    const size = id && ebmlInteger(data, id.end, end);
-    if (!size || size.end + size.value > end) return false;
-    if (id.value === 0x4282) return size.value === 4 && data.toString('latin1', size.end, size.end + 4) === 'webm';
-    offset = size.end + size.value;
-  }
-  return false;
-}
-
-function isMp4(data) {
-  if (data.length < 16 || data.toString('latin1', 4, 8) !== 'ftyp') return false;
-  const end = data.readUInt32BE(0);
-  if (end < 16 || end > data.length || end > 4096 || end % 4 !== 0) return false;
-  if (mp4Brands.has(data.toString('latin1', 8, 12))) return true;
-  for (let offset = 16; offset < end; offset += 4) if (mp4Brands.has(data.toString('latin1', offset, offset + 4))) return true;
-  return false;
-}
-
 function validateBytes(bytes, type) {
   if (!(bytes instanceof Uint8Array) || !bytes.byteLength) throw invalid('Le fichier est vide ou invalide.');
   if (bytes.byteLength > attachmentLimits.fileBytes) {
     throw new RequestError(413, 'attachment_too_large', 'Un fichier peut contenir au plus 8 Mio.');
   }
   const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const startsWith = signature => data.subarray(0, signature.length).equals(signature);
-  let valid;
-  switch (type) {
-    case 'application/pdf': valid = startsWith(pdfSignature); break;
-    case 'image/png': valid = startsWith(pngSignature); break;
-    case 'image/jpeg': valid = startsWith(jpegSignature); break;
-    case 'image/webp': valid = startsWith(webpRiffSignature) && data.subarray(8, 12).equals(webpFormat); break;
-    case 'video/webm': valid = isWebm(data); break;
-    case 'video/mp4': valid = isMp4(data); break;
-    default:
-      try { valid = !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(utf8.decode(data)); }
-      catch { valid = false; }
-  }
-  if (!valid) throw unsupportedType();
+  const result = inspectAttachment(data, type);
+  if (result === 'macros') throw unsupportedType('Ce document contient des macros. Enregistrez une copie sans macros, puis ajoutez-la.');
+  if (result !== 'valid') throw unsupportedType(wrongContent);
   return data;
 }
 
@@ -153,7 +94,7 @@ const summary = row => ({
 });
 
 export function createBoardAttachments(db, { requireBoard, requireWriteBoard, requireReplication = () => {}, transaction, now = Date.now,
-  boardUnderRetentionHold = () => '0', requireUpload = () => {},
+  boardUnderRetentionHold = () => '0', requireUpload = () => {}, previews,
 }) {
   const columns = 'id, uploader_id, name, media_type, byte_length, digest, blob_id, version, created_at, deleted_at, undo_until';
   const statement = Object.fromEntries(Object.entries({
@@ -211,7 +152,10 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
       }
       if (file.version !== expectedVersion) throw conflict('attachment_changed', 'Ce fichier a changé. Actualisez la liste.');
       if (restoring) statement.restore.run(boardId, id);
-      else statement.remove.run(time, time + attachmentLimits.undoMs, boardId, id);
+      else {
+        statement.remove.run(time, time + attachmentLimits.undoMs, boardId, id);
+        previews?.forget(boardId, id);
+      }
       return { file: summary(row(boardId, id)), changed: true };
     });
   }
@@ -223,10 +167,11 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
   }
 
   return {
-    isActiveVideo(boardId, id) {
+    isActive(boardId, id) {
       const file = row(boardId, id);
-      return file?.deleted_at === null && file.blob_id !== null && videoType(file.media_type);
+      return file?.deleted_at === null && file.blob_id !== null;
     },
+    requireActive(boardId, id) { readActiveFile(boardId, id, true); },
     requireVideo(boardId, id, expectedVersion) {
       const file = row(boardId, id);
       if (!file || file.deleted_at !== null || file.blob_id === null) throw missing();
@@ -247,13 +192,14 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
         const { role } = requireBoard(boardId, userId, undefined, principal);
         const time = now();
         const deleted = role === 'owner' || role === 'editor' ? statement.deleted.all(boardId, time).map(summary) : [];
-        return { files: statement.active.all(boardId).map(summary), deleted, quota: quota(boardId, time) };
+        const drawn = previews?.ids(boardId);
+        return { files: statement.active.all(boardId).map(file => ({ ...summary(file), ...(drawn?.has(file.id) && { preview: true }) })), deleted, quota: quota(boardId, time) };
       }, 'DEFERRED');
     },
     put(boardId, userId, scope, { id: inputId, name: inputName, bytes }, principal) {
       const id = attachmentId(inputId);
       const name = attachmentName(inputName);
-      const type = mediaType(name);
+      const type = attachmentFormat(name).mediaType;
       const data = validateBytes(bytes, type);
       const digest = createHash('sha256').update(data).digest('hex');
       return transaction(() => {
@@ -306,6 +252,7 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
       for (const file of rows) {
         const id = randomUUID();
         statement.insertFile.run(targetId, id, ownerId, file.name, file.media_type, file.byte_length, file.digest, file.blob_id, time);
+        previews?.copy(sourceId, file.id, targetId, id);
         copiedIds?.set(file.id, id);
       }
       return rows.length;
@@ -315,9 +262,15 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
         || (archivedBefore !== undefined && !Number.isSafeInteger(archivedBefore))) throw new RangeError('Invalid attachment cleanup limit or cutoff');
       return transaction(() => {
         const archived = archivedBefore === undefined ? [] : statement.expiredArchive.all(archivedBefore, limit);
-        for (const file of archived) statement.purgeFile.run(file.board_id, file.id);
+        for (const file of archived) {
+          previews?.forget(file.board_id, file.id);
+          statement.purgeFile.run(file.board_id, file.id);
+        }
         const elapsed = archived.length < limit ? statement.expired.all(now(), limit - archived.length) : [];
-        for (const file of elapsed) statement.expireBlob.run(file.board_id, file.id);
+        for (const file of elapsed) {
+          previews?.forget(file.board_id, file.id);
+          statement.expireBlob.run(file.board_id, file.id);
+        }
         return archived.length + elapsed.length;
       });
     },

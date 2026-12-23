@@ -24,7 +24,7 @@ import { boardRetentionHoldInput, boardRetentionQuery } from './board-retention.
 import { attachmentPagesBodyLimit, attachmentPagesInput } from './attachment-pages.mjs';
 import { attachmentId } from './board-attachments.mjs';
 import { attachmentUploadInfo, attachmentVersion, attachmentWriteScope, createAttachmentTransfers, finishAttachmentTransfer, readAttachmentBytes, sendAttachment,
-  withAttachmentReadDeadline } from './board-attachments-http.mjs';
+  withAttachmentReadDeadline, attachmentPreviewLength, sendAttachmentPreview } from './board-attachments-http.mjs';
 import { createTranscriber, transcriptionConfig } from './attachment-transcription.mjs';
 import { attachmentTranscriptInput, attachmentTranscriptRemoval, transcriptBodyLimit } from './attachment-transcripts.mjs';
 import { createBoardBatchImportExecutor } from './board-batch-import-executor.mjs';
@@ -1569,7 +1569,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|general-access|ownership|facilitators|membership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|general-access|ownership|facilitators|membership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|attachment-previews|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -3054,6 +3054,25 @@ export function createMonAppServer({
           if (!request.complete && !response.destroyed) response.setHeader('Connection', 'close');
           throw error;
         } finally { release?.(); }
+      }
+      case 'attachment-previews': {
+        if (!itemId || url.search || method !== 'GET' && method !== 'PUT') break;
+        requireAttachmentAccount(request, user.id);
+        const principal = organizationMemberPrincipal(request, user, hash);
+        const id = attachmentId(segment(itemId));
+        if (method === 'GET') return sendAttachmentPreview(response, store.attachmentPreviews.read(boardId, user.id, id, principal));
+        const scope = attachmentWriteScope(request);
+        store.attachments.requireWrite(boardId, user.id, scope, principal);
+        const version = attachmentVersion(request);
+        const length = attachmentPreviewLength(request);
+        const release = reserveAttachmentTransfer('preview', user.id);
+        try {
+          const bytes = await readAttachmentBytes(request, length);
+          requirePrincipalSession(request, principal);
+          const { changed } = store.attachmentPreviews.save(boardId, user.id, scope, id, version, bytes, principal);
+          if (changed) live.broadcast(boardId, { type: 'attachments-changed' });
+          return json(response, changed ? 201 : 200, { preview: true });
+        } finally { release(); }
       }
       case 'attachment-transcripts': {
         if (!itemId || !['GET', 'PUT', 'DELETE'].includes(method)) break;

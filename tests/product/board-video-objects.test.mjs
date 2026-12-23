@@ -144,7 +144,7 @@ test('video links are immutable and only bind active videos on the same board', 
   const rejected = await submit(client, unavailable);
   assert.equal(rejected.type, 'error');
   assert.equal(rejected.code, 'video_attachment_unavailable');
-  for (const id of [foreign.id, note.id, randomUUID()]) {
+  for (const id of [foreign.id, randomUUID()]) {
     assert.equal((await submit(client, creation(video(id)))).code, 'video_attachment_unavailable');
   }
   assert.equal((await submit(viewer, creation(video(active.id)))).code, 'forbidden');
@@ -177,6 +177,8 @@ test('video links are immutable and only bind active videos on the same board', 
   assert.equal((await f.snapshot(target)).revision, 4);
   await commit(reconnected, creation(unavailable.object));
   assert.equal((await f.snapshot(target)).revision, 5);
+  // Tout fichier du tableau peut avoir sa tuile, pas seulement une vidéo.
+  assert.equal((await commit(reconnected, creation(video(note.id)))).op.object.attachmentId, note.id);
 });
 
 test('video tiles survive withdrawal and archive while copies and historical or visitor projections keep their own boundary', { timeout: 16_000 }, async t => {
