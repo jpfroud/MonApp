@@ -32,7 +32,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [52 Modèles, l’emplacement](lots/52-modeles.md) | T67 | 49 | `medium` | en cours |
 | [53 Tableau dynamique](lots/53-tableau-dynamique-canevas.md) | T68 | 38, 39 | `medium` | livré ; grands tableaux avec le 38 |
 | [54 Une seule façon de présenter](lots/54-une-seule-presentation.md) | T69 | 12 (comparaison) | `medium` | en cours |
-| [55 Direct et place libre](lots/55-direct-et-place-libre.md) | T70 | 12 (comparaison) | `medium` | en cours |
+| [55 Direct et place libre](lots/55-direct-et-place-libre.md) | T70 | 12 (comparaison) | `medium` | livré |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | en cours |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | après la recette (12) | `medium` | à faire en dernier, demande du propriétaire |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
