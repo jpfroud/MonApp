@@ -49,9 +49,11 @@ export function typedAhead(text: string | undefined, event: PressedKey & { repea
   const { key, altKey, ctrlKey, metaKey, shiftKey } = event;
   const written = requested && !text && viewKeys.has(key) && !altKey && !ctrlKey && !metaKey;
   if (written || isTypedKey(event, mac)) return event.repeat ? text : (text ?? '') + key;
-  if (text === undefined || !text && /^(?:Enter|Escape|Tab)$/u.test(key) || shiftKey && key === 'Tab' || startsComposition(event)) return;
+  if (text === undefined || !text && /^(?:Enter|Escape|Tab)$/u.test(key) || startsComposition(event)) return;
   if ((ctrlKey || metaKey) && !altKey && key.toLowerCase() === 'z') return '';
   if (altKey || ctrlKey || metaKey) return;
+  // Maj+Tab ne referme pas le texte : dans une liste, il remonte d’un niveau, autant de fois que pressé.
+  if (key === 'Tab' && shiftKey) return text.endsWith('\x1b') ? text : `${text}\v`;
   const closed = /[\t\x1b]$/u.test(text);
   if (key === 'Escape' || key === 'Tab') return closed ? text : text + (key === 'Tab' ? '\t' : '\x1b');
   if (key === 'Backspace') return closed ? text : Array.from(text).slice(0, -1).join('');

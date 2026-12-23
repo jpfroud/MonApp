@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { MessageCircle } from 'lucide-react';
 import ToolPanel from './board-shell/ToolPanel';
 import { navigateChoiceGrid } from './board-shell/grid-navigation';
-import { usePlacementDrag, type PlaceChoice } from './use-placement-drag';
+import { usePlacementDrag, type PlacementBox, type PlacementPointer, type PlaceChoice } from './use-placement-drag';
 import './text-palette.css';
 
 const choices = [
@@ -11,11 +12,14 @@ const choices = [
 ] as const;
 export type TextChoice = typeof choices[number]['variant'];
 
-export default function TextPalette({ controls, place, close, suspended }: {
+export default function TextPalette({ controls, place, placeComment, close, suspended }: {
   controls: HTMLElement; place: PlaceChoice<TextChoice>; close: () => void; suspended: boolean;
+  /** Un commentaire se pose comme un texte, sur un objet ou à un point libre. */
+  placeComment?: (position: PlacementPointer | undefined, commit: boolean) => PlacementBox | undefined;
 }) {
   const first = useRef<HTMLButtonElement>(null);
-  const { preview, handlers, cancel } = usePlacementDrag(place, { suspended });
+  const { preview, handlers, cancel } = usePlacementDrag<TextChoice | 'comment'>((choice, position, commit) =>
+    choice === 'comment' ? placeComment?.(position, commit) : place(choice, position, commit), { suspended });
   useLayoutEffect(() => {
     if (document.activeElement === document.body || controls.contains(document.activeElement) || document.activeElement instanceof HTMLCanvasElement) {
       first.current?.focus({ preventScroll: true });
@@ -42,9 +46,19 @@ export default function TextPalette({ controls, place, close, suspended }: {
             <span className="tool-tile__art" aria-hidden="true">{variant === 'heading' ? 'Aa' : <><i/><i/><i/></>}</span>
             <span>{label}</span>
           </button>)}
+        {placeComment && <button type="button" className="tool-tile" title="Commentaire" data-variant="comment" {...handlers('comment')}>
+          <span className="tool-tile__art" aria-hidden="true"><MessageCircle size={32} strokeWidth={1.7}/></span>
+          <span>Commentaire</span>
+        </button>}
       </div>
     </ToolPanel>, controls)}
-    {preview && <div className="placement-preview text-palette-preview" data-variant={preview.choice} aria-hidden="true" style={{
+    {preview?.target && <div className="comment-drop-target" aria-hidden="true" style={{
+      left: preview.target.x, top: preview.target.y, width: preview.target.width, height: preview.target.height,
+    }}/>}
+    {preview?.choice === 'comment' && <div className="placement-preview comment-pin-preview" aria-hidden="true" style={{
+      left: preview.x, top: preview.y, width: preview.width, height: preview.height,
+    }}><MessageCircle size={18}/></div>}
+    {preview && preview.choice !== 'comment' && <div className="placement-preview text-palette-preview" data-variant={preview.choice} aria-hidden="true" style={{
       left: preview.x, top: preview.y, width: preview.width, height: preview.height,
       fontSize: (preview.choice === 'heading' ? 30 : 23) * preview.width / 260,
     }}>{preview.choice === 'heading' ? 'Titre' : 'Paragraphe'}</div>}
