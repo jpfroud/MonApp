@@ -691,3 +691,23 @@ test('nothing of an account stays on screen or in the address after it leaves', 
     expect(new URL(page.url()).hash).toBe('');
   } finally { await s.close(); }
 });
+
+test('an accepted invitation shows in the members and by name in the journal without reloading', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const guest = await context.newPage();
+    await Promise.all([registerByApi(owner, 'Camille Martin'), registerByApi(guest, 'Lou Bernard')]);
+    const { organization } = await json(await owner.request.post('/api/organizations', { data: { name: 'Studio Nord' } }), 201);
+    await owner.goto('/');
+    await manageOrganization(owner, organization.id);
+    await openAdminSection(owner, 'Membres');
+    await expect(memberRows(owner)).toHaveCount(1);
+    await openAdminSection(owner, 'Vue d’ensemble');
+    const { token } = await json(await owner.request.post(`/api/organizations/${organization.id}/invites`, { data: {} }), 201);
+    await json(await guest.request.post('/api/organization-invites/redeem', { data: { token } }));
+    await openAdminSection(owner, 'Journal d’audit');
+    await expect(sections(owner)['Journal d’audit'].getByText('Lou Bernard').first()).toBeVisible();
+    await openAdminSection(owner, 'Membres');
+    await expect(memberRow(owner, 'Lou Bernard')).toBeVisible();
+  } finally { await context.close(); }
+});
