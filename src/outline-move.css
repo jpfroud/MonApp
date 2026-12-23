@@ -75,6 +75,8 @@
   border-end-start-radius: 5px;
 }
 
+/* Le haut de la fenêtre reste en place : la liste ne bouge pas sous le doigt quand ce qui la suit s’allonge. */
+.dialog.dialog-side { margin-top: 12px; }
 /* Keep the canvas visible next to the outline on a large screen. */
 @media (min-width: 900px) {
   .dialog.dialog-side {
