@@ -15,7 +15,7 @@ import { organizationActivityAudienceInput } from './organization-activity-audie
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue } from './activity-write-queue.mjs';
-import { createAuth, publicSessionId, sessionQuery } from './auth.mjs';
+import { createAuth, passwordRegistrationOpen, publicSessionId, sessionQuery } from './auth.mjs';
 import { boardAppearanceInput, boardBackgroundInput } from './board-appearance.mjs';
 import { boardTagsInput } from './board-tags.mjs';
 import { boardCanvasBoundsInput } from './board-canvas-bounds.mjs';
@@ -320,6 +320,7 @@ export function createMonAppServer({
   groupCanvasWrites, groupCallTest, groupCallRuntime, rollingAsset,
   mindMapBranchStyles = process.env.MONAPP_MIND_MAP_BRANCH_STYLES === '1',
   generalAccessAccounts = process.env.MONAPP_GENERAL_ACCESS_ACCOUNTS === '1',
+  passwordRegistration = passwordRegistrationOpen(oidcTest?.env ?? process.env),
 } = {}) {
   const env = oidcTest?.env ?? process.env;
   let maintenance = !rollingAsset;
@@ -434,7 +435,7 @@ export function createMonAppServer({
     organizationSsoRuntime, allowOrganizationSsoPolicySlice: oidcTest?.allowOrganizationSsoPolicySlice === true,
   });
   const versionCapture = dbPath === ':memory:' ? null : (versionOptions?.captureExecutor ?? createBoardVersionCaptureExecutor(dbPath));
-  const auth = createAuth(store, { secureCookies, authRateLimit, clientAddress: ingress.clientAddress });
+  const auth = createAuth(store, { secureCookies, authRateLimit, clientAddress: ingress.clientAddress, passwordRegistration });
   const nativeArchiveTransfers = new Map();
   const activityWrites = createActivityWriteQueue(store.commitActivityRequests);
   const quizPublisher = dbPath === ':memory:' ? null : createPresentationQuizPublisher({
@@ -803,7 +804,7 @@ export function createMonAppServer({
     }
     if (method === 'GET' && path === '/api/auth/oidc/config') {
       return json(response, 200, { enabled: oidc.enabled, linked: oidc.enabled && oidc.isLinked(request),
-        ...(oidcConfig?.autoLogin && { autoLogin: true }) });
+        ...(oidcConfig?.autoLogin && { autoLogin: true }), ...(!passwordRegistration && { registration: false }) });
     }
     if (method === 'POST' && (path === '/api/auth/oidc/start' || path === '/api/auth/oidc/link')) {
       if (!oidc.enabled) return failNotFound();
@@ -1079,6 +1080,11 @@ export function createMonAppServer({
     }
     const sessionMatch = /^\/api\/auth\/sessions(?:\/([^/]+))?$/.exec(path);
     if (sessionMatch && method === 'DELETE') {
+      const pins = request.headersDistinct['x-monapp-account'];
+      // Une page ouverte avant cette version n’envoie pas d’en-tête : sa session suffit.
+      if (pins && (pins.length !== 1 || pins[0] !== user.id)) {
+        throw new RequestError(403, 'account_changed', 'Le compte actif a changé. Rouvrez vos sessions.');
+      }
       const publicId = sessionMatch[1] === undefined ? null : publicSessionId(segment(sessionMatch[1]));
       const ended = store.endSessions(user.id, hash, publicId);
       endSessions(ended);

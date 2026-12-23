@@ -80,10 +80,11 @@ function validateResources(resources, secretName) {
   return { pod, app, publicOrigin: env('MONAPP_PUBLIC_ORIGIN') };
 }
 
-export function renderOidc(resources, { issuer, clientId, secretName, autoLogin = false, requireOrganizationSso = false } = {}) {
+export function renderOidc(resources, { issuer, clientId, secretName, autoLogin = false, requireOrganizationSso = false, closeRegistration = false } = {}) {
   requireShape(typeof secretName === 'string' && dnsName.test(secretName), 'Un nom de Secret OIDC local est requis.');
   requireShape(typeof autoLogin === 'boolean', 'La connexion automatique doit être un booléen.');
   requireShape(typeof requireOrganizationSso === 'boolean', 'Le mode obligatoire doit être un booléen.');
+  requireShape(typeof closeRegistration === 'boolean', 'La fermeture de l’inscription doit être un booléen.');
   const rendered = structuredClone(resources);
   const { pod, app, publicOrigin } = validateResources(rendered, secretName);
   requireShape(organizationSsoProfileFingerprint({ publicOrigin, issuer, clientId })
@@ -100,6 +101,7 @@ export function renderOidc(resources, { issuer, clientId, secretName, autoLogin 
     { name: 'MONAPP_OIDC_CLIENT_SECRET_FILE', value: mountPath + '/client-secret' },
     { name: 'MONAPP_OIDC_AUTO_LOGIN', value: autoLogin ? '1' : '0' },
   );
+  if (closeRegistration) app.env.push({ name: 'MONAPP_PASSWORD_REGISTRATION', value: '0' });
   // The server checks the active registry and its profile against the mounted database on startup.
   if (requireOrganizationSso) app.env.push({ name: 'MONAPP_ORGANIZATION_SSO_RUNTIME', value: '1' });
   return rendered;
@@ -108,7 +110,7 @@ export function renderOidc(resources, { issuer, clientId, secretName, autoLogin 
 async function main() {
   const options = {
     issuer: { type: 'string' }, 'client-id': { type: 'string' }, 'secret-name': { type: 'string' },
-    'auto-login': { type: 'boolean' }, 'require-organization-sso': { type: 'boolean' },
+    'auto-login': { type: 'boolean' }, 'require-organization-sso': { type: 'boolean' }, 'close-registration': { type: 'boolean' },
   };
   const { values, tokens } = parseArgs({ options, tokens: true });
   requireShape(new Set(tokens.map(token => token.name)).size === tokens.length, 'Les options doivent être uniques.');
@@ -123,6 +125,7 @@ async function main() {
   const rendered = renderOidc(input, {
     issuer: values.issuer, clientId: values['client-id'], secretName: values['secret-name'],
     autoLogin: values['auto-login'], requireOrganizationSso: values['require-organization-sso'],
+    closeRegistration: values['close-registration'],
   });
   process.stdout.write(JSON.stringify(rendered, null, 2) + '\n');
 }

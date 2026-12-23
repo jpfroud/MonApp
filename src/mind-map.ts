@@ -7,8 +7,7 @@ export type MindMapRelation = 'child' | 'sibling';
 
 const nodeWidth = 176;
 const nodeHeight = 56;
-const columnGap = 68;
-const rowGap = 24;
+export const mindMapNodeSize = { w: nodeWidth, h: nodeHeight };
 const coordinateLimit = 1e8;
 const branchColor = defaultMindMapBranchStyle.stroke;
 
@@ -27,23 +26,6 @@ export function createMindMapNode(id: string, x: number, y: number, parentId: st
 
 export function createMindMapRoot(id: string, point: Point): MindMapNode {
   return createMindMapNode(id, coordinate(point.x - nodeWidth / 2), coordinate(point.y - nodeHeight / 2), null);
-}
-
-export function createMindMapBranch(id: string, objects: readonly BoardObject[], selectedId: string, relation: MindMapRelation): MindMapNode | null {
-  const selected = objects.find(object => object.id === selectedId);
-  if (!isMindMapNode(selected)) return null;
-  const parent = relation === 'child' ? selected : objects.find(object => object.id === selected.mindMapParentId);
-  if (!isMindMapNode(parent)) return null;
-  const right = parent.x + parent.w + columnGap;
-  const x = right <= coordinateLimit ? right : parent.x - columnGap - nodeWidth;
-  const siblings = objects.filter(object => isMindMapNode(object) && object.mindMapParentId === parent.id
-    && object.x <= x + nodeWidth + rowGap && object.x + object.w + rowGap >= x).sort((first, second) => first.y - second.y);
-  let y = coordinate(parent.y + (parent.h - nodeHeight) / 2);
-  for (const sibling of siblings) {
-    if (y + nodeHeight + rowGap <= sibling.y) break;
-    if (y < sibling.y + sibling.h + rowGap) y = sibling.y + sibling.h + rowGap;
-  }
-  return y <= coordinateLimit ? createMindMapNode(id, x, y, parent.id) : null;
 }
 
 export function deriveMindMapBranches(objects: readonly BoardObject[]): BoardObject[] {

@@ -24,9 +24,33 @@
 - Un nœud déplacé emporte ses descendants. Écarté : le déplacer seul. C’est la lecture qui accorde les deux phrases de l’aide.
 - La disposition se déduit de la place des enfants. Écarté : l’enregistrer. Une ancienne carte marche aussitôt.
 - Le repli est propre à chaque personne, gardé dans son navigateur. Écarté : le partager, ce qui changerait la vue des autres.
+- `Entrée` sur un nœud choisi ajoute un voisin au lieu d’ouvrir son texte, comme le demande le point 2. La frappe directe et le double-clic l’ouvrent toujours. Retour : `mindMapKey` dans `src/Canvas.tsx`.
+- Les flèches seules passent d’un nœud à l’autre ; `Maj` et une flèche déplacent la branche. Écarté : garder le déplacement sur les flèches seules.
+- Une branche qui contient un nœud verrouillé ne se supprime pas ; un message le dit. Déplacée, elle laisse ce nœud en place, comme une sélection multiple. Écarté : supprimer le reste, qui laisserait le nœud verrouillé sans parent.
+- La taille suit le texte, pas la taille de police : la mise en forme commune compare les tailles qu’elle a lues. Une taille choisie à la main reste le minimum.
+- Le côté d’un enfant se déduit de sa place et de l’alignement de ses voisins. Écarté : l’enregistrer, ce qui demanderait un champ nouveau.
+- Les « + » n’entourent qu’un nœud à la fois, le survolé sinon le choisi, et disparaissent quand le nœud fait moins de 28 px de haut à l’écran.
+- Copier ne prend que le nœud choisi, comme avant ; Couper prend sa branche.
+- La disposition refuse une carte dont un nœud à déplacer est verrouillé, groupé ou lié.
 
 **Vérifier.** Carte de 40 nœuds construite au clavier seul, puis par les boutons des quatre côtés : aucun recouvrement, aucun nœud hors de vue pendant la saisie. Déplacer, supprimer, annuler le nœud principal, un nœud du milieu, un nœud replié ; avec un descendant verrouillé ou en cours de saisie par une autre personne. Schémas Mermaid, exports, copie, zone et plan inchangés ; cartes anciennes ouvertes sans déplacement. Lecteur et visiteur : aucun bouton. 390 px. Relecture par `enterprise-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** Points 1 à 8 livrés le 23 décembre 2026 ; le point 9 reste à faire. Code dans `src/mind-map-tools/` : `branch-layout.ts` (place, taille, disposition, voisins), `tree-layout.ts` (arbre commun avec Mermaid), `MindMapTools.tsx` (boutons), `folded-branches.ts` (repli gardé). Aucune donnée nouvelle.
 
-**Reprise.** Rien n’est commencé, 23 décembre 2026 : la session qui finissait les lots 33 et 28 a atteint sa limite. Partir du point 1. Les numéros de lignes ci-dessus datent d’avant le lot 24 : chercher les noms de fonctions. Toute commande nouvelle passe par la file d’attente du lot 24 pendant un enregistrement ; `SLOW=250 scripts/agent/browser-suite.sh …` le vérifie. Côté clavier, `Alt` et les flèches parcourent déjà le tableau (`src/keyboard/`) ; les flèches seules restent à prendre pour passer d’un nœud à l’autre.
+Preuves : `tests/product/mind-map-layout.test.mjs`, `tests/browser/mind-map-building.spec.mjs` (40 nœuds au clavier, 37 par les boutons des quatre côtés, déplacement, suppression, coupe, annulation, verrou, saisie d’une autre personne, 621 nœuds, repli rechargé, lecteur, 390 px) et l’invité dans `tests/browser/visitor-tools.spec.mjs`. Le 23 décembre 2026 : Chromium, 13 fichiers, 138 réussis et 1 ignoré ; avec `SLOW=250`, 5 fichiers, 64 réussis ; suite produit, 2 744 réussis et 63 ignorés ; Firefox et WebKit : voir ci-dessous.
+
+Deux attentes de `mind-map.spec.mjs` ont changé avec la règle : un nœud emporte son descendant, et le repli survit au rechargement.
+
+Relecture par `enterprise-reviewer` : rien de bloquant. Corrigés : Couper au menu sur un nœud mis en forme qui a des enfants, carte de plus de 600 nœuds à la souris, disposition hors de la file d’attente, coût de la place de la barre, branche qui dépasse d’une zone supprimée, focus après dépliage, essais manquants. Écarté : faire changer de zone les nœuds rangés ; un nœud de carte mentale ne change jamais de zone tout seul, même glissé (`src/frame-layout.ts`).
+
+Limites :
+- Annuler un texte long rend le texte et la taille du nœud, mais les branches qu’il avait écartées restent écartées.
+- Après un rechargement, un nœud agrandi par son texte passe pour dimensionné à la main : il ne rétrécit plus de lui-même.
+- À côté d’un nœud verrouillé, un nœud qui grandit peut le recouvrir ; un nœud ajouté, jamais.
+- Chez un invité, le nœud grandit pendant la frappe mais sa taille ne s’enregistre pas, et un ajout ne pousse pas les autres branches.
+- Le double-clic sur une liaison n’ouvre ses réglages que si `MONAPP_MIND_MAP_BRANCH_STYLES` est allumé ; éteint, il ne fait rien.
+
+**Reprise.** Point 9 seulement.
+- **Rattacher en lâchant sur un nœud.** `server/validation.mjs` refuse tout changement de `mindMapParentId`. Ajouter une garde dans `expectedFrameLayout`, sur le modèle de `mindMapBranchStyle` (`server/validation.mjs`, `server/store.mjs`) : révision observée et parent actuel. Le serveur remonte les parents du nouveau parent et refuse s’il y trouve le nœud (voir `server/mind-map.mjs`). Drapeau de `snapshot` dans `server/live.mjs`, lu dans `src/App.tsx` comme `mindMapBranchStyles` ; une page plus ancienne ne doit pas recevoir une opération qu’elle ne sait pas lire. Côté page : cible au survol pendant le déplacement (`src/Canvas.tsx`), puis `placeMindMapBranch` pour la place, et une seule annulation avec les déplacements.
+- **Étiquette sur une liaison.** Champ facultatif du nœud enfant, dans la charge utile : aucun changement de schéma SQLite. À suivre dans la copie, les exports, Mermaid, l’aperçu et la recherche.
+- Un changement de droits ou de contrat demande une relecture par `enterprise-security-reviewer`.

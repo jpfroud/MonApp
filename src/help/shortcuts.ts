@@ -106,6 +106,7 @@ export function shortcutSections(can: ShortcutRights, tools: readonly ShortcutTo
       add && can.rich && can.live && can.notes && { label: 'Post-it suivant, hors d’une liste', keys: '`Tab`', also: 'note' },
       add && can.mindMaps && { label: 'Carte mentale : sous-idée', keys: '`Tab`', also: 'branche enfant' },
       add && can.mindMaps && { label: 'Carte mentale : idée au même niveau', keys: '`Entrée`', also: 'branche' },
+      add && can.mindMaps && { label: 'Carte mentale : idée voisine', keys: 'Une flèche', also: 'branche parcourir naviguer' },
       can.edit && { label: 'Terminer', keys: '`Échap` ou `Mod` + `Entrée`', also: 'valider finir' },
     ]) },
     { id: 'select', title: 'Sélectionner', shortcuts: listed([

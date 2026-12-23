@@ -1,0 +1,54 @@
+/* Le canevas pose chaque groupe sur son nœud, en pixels d’écran : les boutons gardent leur taille à tous les zooms. */
+.mind-map-tools { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
+.mind-map-tools__node { --button: 20px; position: absolute; inset: 0 auto auto 0; }
+.mind-map-tools__node[hidden], .mind-map-tools[hidden] { display: none; }
+
+.mind-map-tools button {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--button);
+  height: var(--button);
+  padding: 0;
+  border: 1px solid var(--accent-strong);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--accent-strong);
+  box-shadow: 0 1px 3px rgb(20 32 48 / 18%);
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* La cible dépasse le dessin, sans atteindre le nœud voisin. */
+.mind-map-tools button::after { content: ""; position: absolute; inset: -2px; border-radius: inherit; }
+.mind-map-tools button:hover, .mind-map-tools button:focus-visible { background: var(--accent-strong); color: #fff; }
+.mind-map-tools svg { width: 12px; height: 12px; stroke-width: 2.6; }
+
+.mind-map-tools__add[data-side="top"] { left: calc(50% - var(--button) / 2); bottom: calc(100% + 3px); }
+.mind-map-tools__add[data-side="bottom"] { left: calc(50% - var(--button) / 2); top: calc(100% + 3px); }
+.mind-map-tools__add[data-side="left"] { top: calc(50% - var(--button) / 2); right: calc(100% + 6px); }
+.mind-map-tools__add[data-side="right"] { top: calc(50% - var(--button) / 2); left: calc(100% + 6px); }
+.mind-map-tools .mind-map-tools__add--sibling { --button: 16px; left: calc(50% + 18px); top: calc(100% + 5px); border-style: dashed; }
+.mind-map-tools__add--sibling svg { width: 10px; height: 10px; }
+
+.mind-map-tools .mind-map-tools__fold { right: 12px; bottom: -13px; }
+.mind-map-tools .mind-map-tools__fold[data-folded] {
+  width: auto;
+  min-width: var(--button);
+  padding-inline: 5px;
+  background: var(--accent-strong);
+  color: #fff;
+  font-size: .7rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+/* Vu de loin, les « + » couvriraient les nœuds voisins. */
+.mind-map-tools__node[data-far] .mind-map-tools__add { display: none; }
+
+@media (pointer: coarse) {
+  .mind-map-tools__node { --button: 28px; }
+  .mind-map-tools .mind-map-tools__add--sibling { --button: 24px; left: calc(50% + 20px); }
+  .mind-map-tools .mind-map-tools__fold { right: 14px; bottom: -18px; }
+}
+.mind-map-horizontal { transform: rotate(-90deg); }
+.mind-map-tools[data-moving] .mind-map-tools__add { display: none; }
