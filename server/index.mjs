@@ -77,6 +77,7 @@ import { outlineCoverInput } from './outline-covers.mjs';
 import { outlineInstructionBodyLimit, outlineInstructionInput, outlineInstructionTarget } from './presentation-outline-instructions.mjs';
 import { presenterNoteInput } from './presenter-notes.mjs';
 import { facilitatorInput } from './facilitation.mjs';
+import { generalAccessInput } from './general-access.mjs';
 import { privateWorkshopAction } from './private-workshop.mjs';
 import { createPublicIngress, requireCanonicalOrigin } from './public-ingress.mjs';
 import { createRoomChatHints, roomChatBodyLimit, roomChatInput, roomChatQuery } from './room-chat.mjs';
@@ -307,6 +308,7 @@ export function createMonAppServer({
   sharedPresentationOptions, discoveryScheduleOptions, batchImportExecutor = createBoardBatchImportExecutor(), batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow,
   groupCanvasWrites, groupCallTest, groupCallRuntime, rollingAsset,
   mindMapBranchStyles = process.env.MONAPP_MIND_MAP_BRANCH_STYLES === '1',
+  generalAccessAccounts = process.env.MONAPP_GENERAL_ACCESS_ACCOUNTS === '1',
 } = {}) {
   const env = oidcTest?.env ?? process.env;
   let maintenance = !rollingAsset;
@@ -408,6 +410,7 @@ export function createMonAppServer({
   const store = createStore(dbPath, versionOptions, archiveOptions, deletedObjectOptions, {
     rolling: Boolean(rollingAsset),
     mindMapBranchStyles, stickyReactionNames: env.MONAPP_STICKY_REACTION_NAMES !== '0',
+    generalAccessAccounts,
     visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, visitorHistoryV13StylesEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
     visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
     publishComments(boardId, comments) {
@@ -1531,7 +1534,7 @@ export function createMonAppServer({
       return failNotFound();
     }
 
-    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|ownership|facilitators|membership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements)(?:\/([^/]+))?)?$/.exec(path);
+    const boardMatch = /^\/api\/boards\/([^/]+)(?:\/(share|group-grants|invite|visitor-link|local-data-key|visitor-comments|comments|comment-follows|sticky-reactions|history|object-history|note-last-editors|note-clusters|note-color-clusters|note-tag-clusters|note-author-clusters|note-keyword-clusters|connector-steps|connector-attachments|grid-areas|area-layouts|versions|replays|version-embed|live-embed|duplicate|archive|restore|favorite|workshop|activities|voting|private-workshop|access-requests|general-access|ownership|facilitators|membership|start-view|preview|presenter-notes|presentation-sequence|presentation-outline|presentation-quiz|timeline-milestones|room-chat|appearance|cover|classification|data-discovery|synced-copies|frame-stages|attachments|attachment-pages|attachment-transcripts|document-suggestions|document-export|space-move|table-fields|table-shared-view|native-archive|read-grants|note-grants|object-lock|object-conversion|image-crops|scene-placements)(?:\/([^/]+))?)?$/.exec(path);
     if (!boardMatch) return failNotFound();
     const boardId = segment(boardMatch[1]);
     const [, , section, itemId] = boardMatch;
@@ -1549,7 +1552,10 @@ export function createMonAppServer({
         const blocked = live.nativeObjectEditContextBlocked(boardId);
         if (method === 'GET') return json(response, 200, store.getImageCropAction(boardId, user.id, objectId, scope, principal, blocked));
         const { receipt, commit } = store.changeImageCropAction(boardId, user.id, objectId, scope, input, principal, blocked);
-        if (commit) live.publishOperations(boardId, [commit]);
+        if (commit) {
+          const { settled, ...applied } = commit;
+          live.publishOperations(boardId, [applied, ...settled]);
+        }
         return json(response, 200, { receipt });
       }
       case 'object-conversion': {
@@ -1877,7 +1883,8 @@ export function createMonAppServer({
           const includeMembers = !metadataOnly || url.searchParams.get('members') !== '0';
           const snapshot = store.snapshot(boardId, user.id, { metadataOnly, includeMembers },
             organizationMemberPrincipal(request, user, hash));
-          return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberRoleChanges: true,
+          return json(response, 200, { ...snapshot, directGrants: !secureCookies, memberRoleChanges: true, generalAccess: true,
+            ...(store.generalAccess.raises(boardId, user.id, snapshot.board.role) && { generalAccessRaise: true }),
             // Dès la première image : sans cela, le contenu d’une étape masquée se verrait un instant à l’ouverture.
             ...(!metadataOnly && { outlineCovers: store.presentationOutline.covers(boardId) }),
             boardNoteGrants: allowsBoardNoteGrants?.(request) ? snapshot.boardNoteGrants : undefined,
@@ -1916,15 +1923,17 @@ export function createMonAppServer({
         }
         if (method === 'PATCH' && !itemId) {
           requireBoardAccount(principal, user.id);
-          const { userId: memberId, role, expectedRole, ...rest } = await readJson(request, false, 1_024);
+          const { userId: memberId, role, expectedRole, restrict, ...rest } = await readJson(request, false, 1_024);
           requirePrincipalSession(request, principal);
-          if (Object.keys(rest).length || !roles.has(role) || !roles.has(expectedRole)) throw invalid('Rôle de partage invalide.');
-          const members = store.boardSharing.changeRole(boardId, user.id, identifier(memberId), role, expectedRole, principal);
+          if (Object.keys(rest).length || !roles.has(role) || !roles.has(expectedRole) || (restrict !== undefined && restrict !== true)) throw invalid('Rôle de partage invalide.');
+          const members = store.boardSharing.changeRole(boardId, user.id, identifier(memberId), role, expectedRole, principal, { restrict: restrict === true });
           live.refreshMembers(boardId);
           return json(response, 200, { members });
         }
         if (method === 'DELETE' && !itemId) {
-          const { members, notificationRecipients } = store.revoke(boardId, user.id, emailAddress(url.searchParams.get('email')), principal);
+          const restrict = url.searchParams.get('restrict');
+          if (restrict !== null && restrict !== '1') throw invalid('Retrait invalide.');
+          const { members, notificationRecipients } = store.revoke(boardId, user.id, emailAddress(url.searchParams.get('email')), principal, { restrict: restrict === '1' });
           live.refreshMembers(boardId);
           live.publishNotifications(notificationRecipients, boardId);
           return json(response, 200, { members });
@@ -1944,6 +1953,29 @@ export function createMonAppServer({
         const { access, catalog } = store.changeGroupGrant(boardId, user.id, groupId, role, expectedRole, principal);
         if (access) publishGroupAccess(access);
         return json(response, 200, catalog);
+      }
+      case 'general-access': {
+        if (itemId || url.search) break;
+        const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
+        requireBoardAccount(principal, user.id);
+        if (method === 'GET') return json(response, 200, store.generalAccess.read(boardId, user.id, principal));
+        if (method === 'PUT') {
+          const next = generalAccessInput(await readJson(request, false, 256));
+          requirePrincipalSession(request, principal);
+          const result = store.generalAccess.set(boardId, user.id, next, principal);
+          // Chaque connexion ouverte relit ses droits : une page qui n’en a plus se ferme avec l’entrée.
+          live.refreshMembers(boardId);
+          return json(response, 200, result);
+        }
+        if (method === 'POST') {
+          auth.limitBoardJoin(request, user.id);
+          if (Object.keys(await readJson(request, true, 64)).length) throw invalid('Entrée invalide.');
+          requirePrincipalSession(request, principal);
+          const { changed, arrived } = store.generalAccess.join(boardId, user.id, principal);
+          if (changed) live.refreshMembers(boardId);
+          return json(response, 200, { changed, arrived });
+        }
+        break;
       }
       case 'invite':
         if (method === 'POST' && !itemId) {
@@ -2203,8 +2235,8 @@ export function createMonAppServer({
         }
         const input = connectorAttachmentInput(await readJson(request, false, 8192));
         requirePrincipalSession(request, principal);
-        const { receipt, commit } = store.connectorAttachment(boardId, user.id, input, principal, live.nativeObjectEditContextBlocked(boardId));
-        if (commit) live.publishOperations(boardId, [commit]);
+        const { receipt, commit, settled = [] } = store.connectorAttachment(boardId, user.id, input, principal, live.nativeObjectEditContextBlocked(boardId));
+        if (commit) live.publishOperations(boardId, [commit, ...settled]);
         return json(response, commit && input.action === 'reattach' ? 201 : 200, { receipt });
       }
       case 'note-clusters':

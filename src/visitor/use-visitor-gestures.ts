@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { arrange, type Arrangement } from '../arrange';
 import { clipboardSelectionCenter } from '../clipboard';
-import { imageFromFile, isLocalImageType, localImageDropBatchLimit, localImageFileLimit, placeImageDropBatch } from '../board-files';
+import { localImageType, vectorFromText } from '../image-formats';
+import { acceptsLocalImages, imageFromFile, localImageBatchNotice, placeImageDropBatch } from '../board-files';
 import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPaste, spreadsheetHtmlLimit, type ExternalBoardPaste, type ExternalPasteMode } from '../external-board-paste';
 import { creationAllowed, offeredPaste, workshopToolUnavailable } from '../facilitation/participant-limits';
 import { createMindMapBranch, type MindMapRelation } from '../mind-map';
@@ -47,7 +48,7 @@ async function readClipboard() {
 }
 
 /** Gestes d’un invité sur la scène : chacun part en une fois et s’annule en une fois. */
-export function useVisitorGestures({ editing, objects, covered, selection, module, say, select, type, show }: {
+export function useVisitorGestures({ editing, objects, covered, selection, module, say, select, type, show, holdView }: {
   editing: VisitorEditing;
   /** Tout le tableau, objets protégés ou masqués compris. */
   objects: BoardObject[];
@@ -60,6 +61,8 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   type: (id: string) => void;
   /** Centre la vue sur ce qui vient d’être collé. */
   show: (bounds: PastedBounds) => void;
+  /** La première image d’un tableau vide ne déplace pas la vue. */
+  holdView: () => void;
 }) {
   const [kept, setKept] = useState<Copied>();
   const [areaRemoval, setAreaRemoval] = useState<{ title: string; count: number; mixed: boolean }>();
@@ -199,10 +202,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   async function importImages(files: readonly File[], point: Point, valid: () => boolean = () => true) {
     if (!files.length || reading) return;
     if (!editing.tools?.images) return say(workshopToolUnavailable);
-    if (files.length > localImageDropBatchLimit || files.some(file => !isLocalImageType(file.type))
-      || files.reduce((total, file) => total + file.size, 0) > localImageFileLimit) {
-      return say(`Déposez jusqu’à ${localImageDropBatchLimit} images PNG, JPEG, GIF, WebP ou AVIF, pour un total de 12 Mo maximum.`);
-    }
+    if (!acceptsLocalImages(files)) return say(localImageBatchNotice);
     setReading(true);
     try {
       const images: BoardObject[] = [];
@@ -216,6 +216,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   const placed = useRef<(images: BoardObject[]) => void>(() => undefined);
   useLayoutEffect(() => {
     placed.current = images => {
+      holdView();
       const sent = images.filter(image => send(creationGesture(objects, [image])));
       if (sent.length) select(sent.map(({ id }) => id));
     };
@@ -233,7 +234,8 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     const html = data.getData('text/html');
     try {
       const spreadsheet = readSpreadsheetPaste(plain, html.length <= spreadsheetHtmlLimit ? html : '');
-      const images = Array.from(data.files).filter(file => file.type.startsWith('image/'));
+      const drawing = vectorFromText(plain);
+      const images = drawing ? [drawing] : Array.from(data.files).filter(file => file.type.startsWith('image/') || localImageType(file));
       if (images.length && !spreadsheet) {
         void importImages(images, point);
         return true;
@@ -300,10 +302,13 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     const edits = (current: readonly BoardObject[]) => {
       const table = current.find(object => object.id === id);
       if (table?.type !== 'table' || table.locked) return 'Ce tableau ne peut plus être modifié.';
-      const asked = next(table, parseTableText(table.text));
-      if (typeof asked === 'string') return asked;
-      const change = settleTable(table, asked);
-      const patch = { ...change.look, ...(change.rows && { text: serializeTableText(change.rows) }), ...(change.style && { points: writeTableStyle(change.style) }), ...change.box };
+      let patch;
+      try {
+        const asked = next(table, parseTableText(table.text));
+        if (typeof asked === 'string') return asked;
+        const change = settleTable(table, asked);
+        patch = { ...change.look, ...(change.rows && { text: serializeTableText(change.rows) }), ...(change.style && { points: writeTableStyle(change.style) }), ...change.box };
+      } catch (cause) { return cause instanceof Error ? cause.message : 'Le tableau n’a pas pu être modifié. Réessayez.'; }
       return Object.keys(patch).length ? [{ id: crypto.randomUUID(), kind: 'update' as const, objectId: id, patch }] : [];
     };
     const first = edits(objects);

@@ -147,13 +147,13 @@ Livré le 23 décembre 2026.
 | Contrôle, sur le code livré | Résultat |
 |---|---|
 | Types, construction | Réussis |
-| Suite produit complète | @@PRODUIT@@ |
-| Chromium sans retard, 29 fichiers du lot et voisins | 242 réussis, 1 échec qui existe aussi sans ce lot : `frame-appearance:215` (taille du titre, zones neuves) |
-| Chromium, Firefox et WebKit à 250 ms, les quatre `slow-*` et `commands-after-move` | @@TROIS@@ |
+| Suite produit complète | 2 650 réussis, 0 échec, 63 sans objet ici |
+| Chromium sans retard, 44 fichiers : le lot et les voisins des conflits | 425 réussis, 0 échec |
+| Chromium à 250 ms, 10 fichiers : le lot, tableaux, grilles, collage | 100 réussis, 1 échec qui existe aussi sans ce lot : `grid-area-others:120` |
 
-Juste avant la dernière fusion : 171 sur 171 sans retard dans 29 fichiers (tableaux, grilles, étiquettes, groupes) ; 160 sur 161 à 250 ms dans 16 fichiers, l'échec étant corrigé depuis et rejoué ; bibliothèque entière sans retard.
+Avant les deux dernières fusions, Firefox et WebKit à 250 ms sur les quatre `slow-*` et `commands-after-move` : 97 réussis sur 98. L'échec venait du parcours `slow-shared`, corrigé puis rejoué cinq fois dans les trois moteurs, sans échec.
 
-**Pas rejoué :** la suite navigateur entière sur le code livré (la CI la joue), 800 ms, les 72 scénarios d'origine un par un.
+**Pas rejoué sur le code livré :** Firefox, WebKit et la suite navigateur entière, que la CI joue ; 800 ms ; les 72 scénarios d'origine un par un. **Pas relu par un tiers :** les conflits des trois dernières fusions (`src/App.tsx`, `src/Canvas.tsx`, `src/frame-layout.ts`, `src/table-cells/TableCellLayer.tsx`).
 
 ### Scénarios existants modifiés
 
@@ -187,6 +187,8 @@ Retour en arrière commun : `git revert` des commits « Lot 24 ». La dernière 
 | « Déplacer la note » démarre tout de suite, seule l’écriture attend | Retenir l’ouverture du mode | La personne choisit la place pendant l’attente | `startNotePlacement` |
 | Les lignes de menu et les boutons de la barre restent en place pendant un enregistrement | Les retirer, comme avant | Rien ne bouge sous le pointeur, et la commande est tenue | `selectionRule` |
 | La cellule de tableau ouverte suit sa ligne quand le tableau change de forme | La fermer | Le texte saisi restait sinon sur une autre ligne | `TableCellLayer.tsx` |
+| Les cellules ajoutées par Ctrl+clic suivent aussi leurs lignes ; une copie de ligne ou un collage garde la cellule choisie d’avance | Garder les adresses d’avant | `Suppr` viderait ou retirerait autre chose | `awaited` dans `TableCellLayer.tsx` |
+| Une zone agrandie, renvoyée sans les objets que l’animation retient, garde son rang | Lui donner un nouveau numéro | Un `Ctrl+Z` pressé entre-temps n’annulerait rien | `enqueueAtomic` |
 | Six scénarios modifiés. Ils vérifiaient l’ancien refus | Les garder | Les points 1 et 2 de la demande changent ce comportement | Section Résultat |
 | « Monter », « Descendre » et « Retirer de la zone », dans une grille, restent indisponibles pendant leur écriture | Les retenir aussi | Un parcours existant vérifie cette attente, visible sur le bouton | `moveGridNote` |
 | Un texte saisi qui ne peut pas être enregistré revient dans la fenêtre « Texte non ajouté » du lot 14 | Un message de quelques secondes | Le texte serait perdu | `returnTypedText` |
@@ -210,17 +212,17 @@ Le code est sur la branche. Reste une seconde tranche : les échecs à 250 ms et
 
 ### Échecs restants à 250 ms
 
-Mesure du 23 décembre dans 18 fichiers, juste avant la dernière fusion : 128 réussis, 16 échecs, 1 fichier interrompu. **Aucun ne vient de ce lot :** quinze échouent aussi sur la branche sans lui, avec le même retard ; le seizième, `mind-map-branch-style:9`, échoue au hasard dans les deux cas.
+Mesure du 23 décembre dans 17 fichiers, avant les trois dernières fusions : 128 réussis, 16 échecs. **Aucun ne vient de ce lot :** quinze échouent aussi sur la branche sans lui, avec le même retard ; le seizième, `mind-map-branch-style:9`, échoue au hasard dans les deux cas.
 
 | Scénarios | Ce que j'en sais |
 |---|---|
 | `content-library:357`, `:590`, `:616`, `:821`, `external-board-paste:498`, `search-panel:51`, `participant-tools:53`, `board-facilitators:391`, `auto-grid-next:248`, `canvas-rich-text-shape-copy:27`, `canvas-sticky-resize:121`, `connection-labels:22`, `mind-map-branch-style:9` | Le parcours lit le serveur, puis agit dans une page qui n'a pas encore reçu l'information : aucune application ne peut passer. Vérifié pour `external-board-paste` et les cinq derniers, supposé pour les autres. |
 | `facilitator-v3-placement:50`, `voting:374`, `workshop-tools:460` | Pas analysés. `auto-grid-next:248` et `canvas-rich-text-shape-copy:27` font partie des 72 du lot 02 ; ces trois-là sont à comparer à sa liste. |
-| `visitor-tags-history` | Interrompu, à rejouer. |
+| `grid-area-others:120` | Arrivé avec la dernière fusion. Échoue aussi sans ce lot ; cause pas vérifiée. |
 
 ### Constats de relecture laissés au relais
 
-La relecture indépendante de la fusion a donné dix constats. Les six premiers sont corrigés : écriture d'un tableau suivie par la file, texte en cours de frappe rendu au lancement des groupes, étiquette nouvelle qui retenait tout, zone dessinée à l'ancienne place d'une autre, retrait d'un contenu qui doublait l'écriture précédente, zone en grille qui prenait la sélection. Les deux premiers ont un essai navigateur, qui échoue sans la correction. Restent :
+La relecture indépendante de la fusion a donné dix constats. Les six premiers sont corrigés : écriture d'un tableau suivie par la file, texte en cours de frappe rendu au lancement des groupes, étiquette nouvelle qui retenait tout, zone dessinée à l'ancienne place d'une autre, retrait d'un contenu qui doublait l'écriture précédente, zone en grille qui prenait la sélection. Les deux premiers ont un essai navigateur, qui échoue sans la correction ; les cinquième et sixième n'en ont pas. Restent :
 
 1. Pose de bibliothèque, collage choisi dans sa fenêtre, dépôt de plusieurs images et vidéo passent devant la file : un `Suppr` retenu est alors abandonné, avec un message.
 2. Un post-it écrit dans une zone qu'une autre personne vient de supprimer est recréé, et « Texte non ajouté » s'ouvre quand même : risque de doublon.
@@ -233,6 +235,7 @@ La relecture indépendante de la fusion a donné dix constats. Les six premiers 
 2. Les quatre constats ci-dessus.
 3. `object-destination:145` (« Limites connues ») : pendant qu'une suppression attend sa réponse, reporter dans son annulation le changement reçu d'une autre personne.
 4. Les 42 fichiers des 72 scénarios à 800 ms.
+5. Relire les conflits des trois dernières fusions, dans l'ordre des fichiers cités sous « Contrôles ».
 
 Suppression et historique sont touchés : une validation humaine reste requise avant la fusion de la PR.
 

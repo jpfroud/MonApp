@@ -68,6 +68,7 @@ test('a shared canvas is bounded for a reader and its older objects remain reach
     await modal.getByRole('combobox', { name: 'Mode du canevas', exact: true }).selectOption('bounded');
     await modal.getByRole('spinbutton', { name: 'Largeur du canevas', exact: true }).fill('420');
     await modal.getByRole('spinbutton', { name: 'Hauteur du canevas', exact: true }).fill('360');
+    await expect(modal.getByText('Un objet reste hors de ces dimensions.', { exact: false })).toBeVisible();
     await button(modal, 'Enregistrer les dimensions').click();
     await expect(button(display, reveal)).toHaveAttribute('aria-pressed', 'false');
     await button(display, 'Apparence du tableau').click();

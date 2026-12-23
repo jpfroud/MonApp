@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react';
 import type { BoardObject } from '../model';
-import { parseTableText, tableCellLimit } from '../table';
+import { csvFileByteLimit, parseTableText, readDelimitedRows, tableCellLimit, type TableRows } from '../table';
 import { previewTable, settleTable } from '../table-size';
-import { duplicateTableLine, removeTableLines, tableAxisFull } from '../table-structure';
+import { duplicateTableLine, pasteTableRange, removeTableLines, tableAxisFull } from '../table-structure';
 import { followCell, layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
 import { searchesFromBoardText } from '../typing/typed-keys';
 import { selectedRanges, type TableCellSelection, type TableCellsControl } from './table-cells-model';
@@ -33,7 +33,9 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     const { rows } = layoutTable(object, { x: 0, y: 0, width: object.w, height: object.h });
     if (!written || rows[written.row]?.[written.column] === undefined || rows[written.row][written.column] === written.text) return object;
     const next = rows.map((cells, row) => row === written.row ? cells.map((text, column) => column === written.column ? written.text : text) : cells);
-    return previewTable(object, settleTable(object, { rows: next }), writeTableStyle);
+    // Trop long pour être enregistré : l’enregistrement le dira et rendra le texte ; la peinture, elle, ne doit jamais échouer.
+    try { return previewTable(object, settleTable(object, { rows: next }), writeTableStyle); }
+    catch { return object; }
   }, [object, written?.row, written?.column, written?.text]);
   const table = layoutTable(shown, { x: 0, y: 0, width: shown.w, height: shown.h });
   const chosen = selection && tableRange(table.style, selection.anchor, selection.focus);
@@ -71,7 +73,12 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     if (held) preview(null, held);
   }
   useLayoutEffect(() => {
-    if (shown === object) return;
+    if (shown === object) {
+      const held = painted.current;
+      painted.current = null;
+      if (held) preview(null, held);
+      return;
+    }
     painted.current = shown;
     preview(shown);
   }, [shown]);
@@ -79,18 +86,16 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   // Une autre personne ajoute ou retire une ligne ou une colonne : les cellules choisies et la saisie restent avec les leurs.
   const seen = useRef({ id: object.id, text: object.text });
   const followed = useRef<TableCellSelection>(undefined);
-  /** Ctrl+D choisit la copie d’une ligne avant qu’elle n’arrive : ce choix se lit déjà dans le tableau d’après. */
-  const awaited = useRef<TableCellSelection>(undefined);
+  /** Une copie de ligne ou un collage choisit sa cellule avant d’arriver : ce choix se lit déjà dans le tableau d’après. */
+  const awaited = useRef<{ selection: TableCellSelection; arrived: (rows: TableRows) => boolean }>(undefined);
   useLayoutEffect(() => {
     const { id, text } = seen.current;
     seen.current = { id: object.id, text: object.text };
     if (!selection || id !== object.id || text === object.text) return;
     const before = parseTableText(text), after = parseTableText(object.text);
-    if (awaited.current === selection) {
-      const { row, column } = selection.anchor;
-      const copied = selection.axis === 'row' ? JSON.stringify(after[row]) === JSON.stringify(after[row - 1])
-        : after.every(cells => cells[column] === cells[column - 1]);
-      if (copied) { awaited.current = undefined; return; }
+    if (awaited.current?.selection === selection && awaited.current.arrived(after)) {
+      awaited.current = undefined;
+      return;
     }
     const follow = (cell: TableCell) => followCell(before, after, cell);
     const anchor = follow(selection.anchor), focus = follow(selection.focus);
@@ -158,6 +163,44 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     change({ id: object.id, anchor: next, focus: next, ...(selection.chosen ? { chosen: true } : selectText && { selectText }) });
   };
 
+  /** Une commande qui vise un rang ne se rejoue jamais sur un tableau dont le contenu a changé entre-temps. */
+  function editSame(next: Parameters<TableCellsControl['edit']>[1], after?: Promise<void>) {
+    // Après l’enregistrement d’une saisie, le contenu de référence est celui que cette saisie vient de donner.
+    let expected = after ? undefined : object.text;
+    const { length } = table.rows, { columns } = table;
+    const write = () => control.edit(object.id, (current, rows, fields) => {
+      if (rows.length !== length || rows[0].length !== columns || expected !== undefined && current.text !== expected) return 'Le tableau vient de changer. Réessayez.';
+      expected = current.text;
+      return next(current, rows, fields);
+    });
+    void (after ? after.then(write) : write());
+  }
+
+  /** Une plage copiée d’un tableur se répartit à partir de la cellule ; un simple texte se colle dans la cellule. */
+  function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (!cell) return;
+    const text = event.clipboardData.getData('text/plain');
+    if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(event.clipboardData.getData('text/html')))) return;
+    const block = text.length > csvFileByteLimit ? null : readDelimitedRows(text.replace(/^\uFEFF/u, ''), '\t');
+    if (block?.length === 1 && block[0].length === 1) return;
+    event.preventDefault();
+    const { row, column } = cell;
+    const usable = block?.length && block.every(cells => cells.length === block[0].length) ? block : undefined;
+    // Un refus prévisible laisse la saisie en cours dans sa cellule.
+    const planned = usable ? pasteTableRange(object, row, column, usable) : 'La plage à coller est trop grande ou mal formée.';
+    if (typeof planned === 'string') { void control.edit(object.id, () => planned); return; }
+    // Ce qui était déjà tapé s’enregistre d’abord : rien ne se perd si le collage est refusé.
+    editSame((current, _, fields) => {
+      if (row + usable!.length > 1 && fields?.slice(column, column + usable![0].length).some(field => field.formula)) {
+        return 'La plage recouvre une colonne calculée. Collez-la dans des colonnes à saisir.';
+      }
+      return pasteTableRange(current, row, column, usable!);
+    }, save());
+    const pasted: TableCellSelection = { id: object.id, chosen: true, anchor: { row, column }, focus: { row, column } };
+    awaited.current = { selection: pasted, arrived: rows => usable!.every((cells, down) => cells.every((text, right) => rows[row + down]?.[column + right] === text)) };
+    change(pasted);
+  }
+
   function press(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (searchesFromBoardText(event)) return;
     event.stopPropagation();
@@ -171,10 +214,12 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       if (!axis) void Promise.resolve(saved).then(control.duplicate);
       else if (!tableAxisFull(object, axis)) {
         const { row, column } = selection.anchor;
-        void control.edit(object.id, current => duplicateTableLine(current, axis, axis === 'row' ? row : column));
+        editSame(current => duplicateTableLine(current, axis, axis === 'row' ? row : column));
         const next = axis === 'row' ? { anchor: { row: row + 1, column }, focus: { ...selection.focus, row: row + 1 } } : { anchor: { row, column: column + 1 }, focus: { ...selection.focus, column: column + 1 } };
-        awaited.current = { id: object.id, axis, ...next };
-        change(awaited.current);
+        const copy = { id: object.id, axis, ...next };
+        awaited.current = { selection: copy, arrived: axis === 'row' ? rows => JSON.stringify(rows[row]) === JSON.stringify(rows[row + 1])
+          : rows => rows.every(cells => cells[column] === cells[column + 1]) };
+        change(copy);
       }
       return;
     }
@@ -230,7 +275,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       const { axis } = selection;
       const index = axis === 'row' ? chosen.row : chosen.column, count = axis === 'row' ? chosen.rows : chosen.columns;
       if ((axis === 'row' ? table.rows.length : table.columns) <= count) return;
-      void control.edit(object.id, current => removeTableLines(current, axis, index, count));
+      editSame(current => removeTableLines(current, axis, index, count));
       change(null);
       leave();
     } else if (resting && (key === 'Delete' || key === 'Backspace')) {
@@ -259,6 +304,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       // Changer de fenêtre n’abandonne pas un texte refusé : seul un départ de la cellule le fait.
       onBlur={() => { if (draft.current?.refused === undefined || draft.current.text !== draft.current.refused) void save(); }}
       onKeyDown={press}
+      onPaste={paste}
       onKeyUp={event => event.stopPropagation()}
       onPointerDown={event => {
         event.stopPropagation();

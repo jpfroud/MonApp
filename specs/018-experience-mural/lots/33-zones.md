@@ -62,10 +62,16 @@
 - Gardent leur titre au-dessus, pour ne pas couvrir un contenu déjà placé : la copie liée d’une grille, les modèles, le tableau de démonstration, les maquettes, les pages venues de draw.io, PDF, PowerPoint et Visio. Les zones des regroupements par couleur, étiquette, auteur ou mots-clés sont neuves, avec un titre de 24 à 36 selon leur largeur.
 - Dans le PowerPoint modifiable, le titre intérieur devient un texte de la diapositive.
 - Là où la copie est restreinte, ou sur un serveur plus ancien, le tableau arrive avec son texte seul et un message le dit. Écarté : refuser toute la copie. Sans connexion, un tableau typé attend la reconnexion, comme un texte mis en forme.
+- **Seuls les post-it se rangent en cases.** Les autres objets d’une grille forment un bloc libre dessous. La largeur de la grille ne change pas à cause d’eux, mais on ne peut plus la réduire en deçà. Retour en arrière : retirer `gridAreaOthers` de `server/live.mjs`.
+- Un trait, une ligne ou un connecteur lâché sur les post-it les annote : il reste où il est, hors de la grille. Écarté : le descendre sous eux.
+- Un objet créé, collé ou doublé n’entre dans une grille que s’il tombe déjà sous les post-it. Écarté : le déplacer dès sa création.
+- Un groupe entre entier ou pas du tout. Un objet verrouillé suit sa grille, mais n’y entre pas et n’en sort pas. Le changement de type reste refusé dans une grille.
+- **« Mettre au premier plan » explique la règle** au lieu d’être grisée : la commande passe quand même la zone devant ses autres voisines. Retour en arrière : `src/frame-order.ts`.
+- **Un objet verrouillé ne change de zone que si celle-ci change de taille** dans le même geste, et ne bouge qu’avec elle. Une zone créée ou glissée autour de lui ne le prend pas : la fiche ne parle que d’agrandir. Une zone réduite le rend. Retour en arrière : retirer `areaLockedContent` de `server/live.mjs`.
 
 **Vérifier.** Grille de 1, 2, 12 et 60 post-it : supprimer le premier, un du milieu, le dernier, cinq d’un coup ; annuler, rétablir, recharger ; post-it verrouillé, privé, commenté, voté. L’une supprime pendant que l’autre déplace. Dupliquer : tableau seul, avec post-it, zone avec tableau, zone dans une zone ; types de colonnes et cellules mises en forme gardés. Titre : Entrée, Maj+Entrée, Échap, clic dehors, exports. Page ancienne ouverte. 1440 et 390 px. Relecture par `enterprise-reviewer`.
 
-**Résultat.** En cours. Livrés les 22 et 23 décembre 2026 : les points 1 à 4, 6 et 7.
+**Résultat.** Livrés les 22 et 23 décembre 2026 : les points 1 à 7 et, au point 8, les objets verrouillés et le nombre d’objets hors du canevas. Reste le centrage du canevas borné.
 
 | Point | Ce qu’on voit |
 |---|---|
@@ -83,6 +89,11 @@
 | Zone neuve | Fond blanc plein, titre à l’intérieur, en haut, taille 36, au tableau comme dans les vignettes et les exports. Un visiteur crée la même. Les zones d’avant ne changent pas. |
 | Titre trop long | Il finit par « … ». |
 | Glisser dans une grille au moment où quelqu’un la change | Un second geste fait pendant l’attente ne fait plus échouer le premier. |
+| Passer en grille une zone mêlée | Les post-it se rangent, les autres objets passent dessous en gardant leurs écarts, et un message le dit. Une annulation rend chaque place. |
+| Lâcher un texte ou une forme dans une grille | Il se pose sous les post-it, entre les bords, et la zone s’agrandit. Il s’y déplace et en sort librement ; il suit les post-it qui arrivent ou partent. Plus large que la grille, il reste sur le tableau et un message le dit. |
+| Mettre une grande zone au premier plan | Si une petite zone ou une grille reste devant, un message le dit. De même à l’arrière-plan et d’un niveau à l’autre. |
+| Agrandir une zone sur un objet verrouillé | Il y entre, et la suit quand elle bouge. Seul, il reste fixe. |
+| Borner le canevas | La fenêtre dit combien d’objets sont hors des dimensions saisies. |
 
 **Contrôles du point 2**, 23 décembre 2026 : suite produit complète, 2 280 essais réussis, aucun échec, 61 ignorés faute de réglage ; neuf fichiers de parcours sous Chromium, Firefox et WebKit, aucun échec ; relectures `enterprise-reviewer` et `enterprise-security-reviewer`. Les corrections faites après ces relectures seront relues avec la tranche suivante. Pas essayé : une session expirée pendant l’envoi d’un tableau, et la réserve commune de 2 048 tableaux mis en forme pleine.
 
@@ -99,18 +110,22 @@
 
 **Limites laissées par la relecture de sécurité.** Une grille collée puis annulée ne garde pas ses identifiants : un éditeur peut en reprendre un par une requête fabriquée, et l’auteur ne peut alors plus rétablir son geste ; la mise en forme de ses post-it reste dans la base jusqu’à la suppression du tableau. Hors de ce lot : pendant une manche privée, une requête fabriquée peut recréer un post-it supprimé, visible de tous, avec le texte de son auteur (lot 14) ; un visiteur qui rétablit un post-it mis en forme recevrait une erreur interne, à vérifier (lot 11). Le serveur mesure les colonnes d’un tableau après les avoir lues, et compte un lot de zone mal formé après l’avoir analysé. Un ordre de grille annoncé avec des identifiants inventés reste tel quel dans le journal. Supprimer d’un coup une zone au contenu mis en forme demande le droit de copier, comme avant. **À valider par une personne** avant la mise en production : supprimer et rendre une zone entière, les deux limites de TM-058, et si un titre masqué est un secret ou une simple présentation : les membres du tableau le reçoivent encore.
 
-Reste : les points 5 et 8.
+**Contrôles des points 5, 7 et 8**, 23 décembre 2026 : suite produit complète, 2 564 essais réussis, aucun échec, 62 ignorés. Sous Chromium, Firefox et WebKit : dix-sept fichiers de parcours, 92 essais sur chacun, aucun échec, avant la relecture ; puis quatorze fichiers, 71 essais sur chacun. Ce second passage a montré une annulation d’agrandissement refusée sur les trois moteurs, corrigée, et un dépassement de temps sous WebKit (`auto-grid-area`), non reproduit ; les trois fichiers concernés, rejoués, passent partout. Après cette correction et la fusion des lots 31 et 36, suite produit complète rejouée : 2 575 essais réussis, aucun échec, 62 ignorés ; cinq fichiers de parcours sous Chromium, 38 essais, aucun échec. Écrans regardés à 1440 et 390 px. Relecture `enterprise-reviewer`, serveur compris : un constat bloquant et trois importants, corrigés, avec un essai chacun. Pas de seconde relecture. Pas essayé : une vraie page ancienne, le retour à `856a63a`, le coût avec 600 objets.
+
+**Constats mineurs de cette relecture, laissés au relais.**
+- Un texte mis en forme, supprimé d’une grille puis rétabli, revient à ses anciennes coordonnées si quelqu’un a déplacé la grille entre-temps (`src/App.tsx`, retour d’une sélection mise en forme, qui n’appelle pas `carryGridLines`).
+- Le nombre d’objets hors du canevas lit la place enregistrée d’une ligne attachée, pas celle des objets qu’elle relie.
+- Une requête fabriquée peut sortir un objet verrouillé d’une zone en la réduisant d’un rien. Sans gain : un éditeur peut déjà lever ce verrou. Le verrou réservé aux animateurs tient.
+
+Reste : centrer le canevas borné.
 
 ## Reprise
 
-**Point 5, conception retenue.** Les autres objets restent de vrais enfants de la grille (`frameParentId`), hors de `noteIds` ; aucun changement de schéma, les déclencheurs couvrent déjà tout enfant d’une grille.
-- Une fonction partagée pose leur bloc juste sous les post-it, sans changer leurs écarts. Elle ne dépend que des post-it, donc une annulation rend la même place. Au passage de libre à grille, les bandes vides entre eux se resserrent.
-- Serveur : `observe` et `settle` (`server/grid-area-writes.mjs`) acceptent toute écriture sur ces objets, puis rangent ; `prepareGridAreaChanges`, `writeAreaLayout`, `movedGridAreas`, la récupération et `server/board-native-grid-areas.mjs` cessent d’exiger que tous les membres soient dans `noteIds`. Annoncé par un drapeau de `snapshot`.
-- Page : `areaScene` propose les grilles comme destination ; `pendingGridLayout` et `gridAreaVisual` montrent le bloc ; à l’annulation, l’ancienne position attendue se relit sur la grille à jour.
-- Le rangement ne change ni l’abscisse ni la largeur de la grille à cause de ces objets : une annulation ne saurait pas rendre la largeur. Un objet entre dans la grille quand son centre tombe dans la zone que l’on voit ; il est ramené entre ses bords. Plus large qu’elle, il reste sur le tableau et un message le dit.
-- `settledGridOrder` (`server/grid-area-settle.mjs`) ajoute à la fin de l’ordre tout membre absent de `noteIds` : le limiter à `noteIds` et aux post-it qui arrivent dans la même écriture.
-- Toute mise à jour passe par `writeSceneOperation` (`server/store.mjs`), mais plusieurs commandes l’appellent sans permis : texte de version, liaisons, changement de type, copie d’atelier, texte mis en forme, cellules d’un tableau, commandes d’animation. Celles qui changent la place ou la hauteur d’un tel objet doivent en prendre un, sinon le serveur répond `grid_area_managed`.
-- Écarté : garder la zone libre et y poser une grille. Rien à écrire côté serveur, mais deux cadres, deux titres, et un menu qui agit sur le mauvais.
-- Refus gardés, avec leur raison : zone dans la zone, carte mentale, objet verrouillé, copie liée, groupe qui dépasse. `856a63a` ne saura ni déplacer ni copier une telle grille : à dire dans le guide.
+**À faire : centrer le canevas borné** (point 8). Le reste du lot est livré.
+- Aujourd’hui, le cadre est toujours centré sur l’origine. Il doit se centrer sur le contenu, avant que la fenêtre compte les objets restés dehors (`objectsOutsideCanvas`, `src/canvas-bounds.ts`).
+- `board_canvas_bounds` ne garde que la taille. Pour ne pas changer le schéma, le centre irait dans une ligne masquée de `board_objects`, comme les étiquettes du lot 13, annoncé par un second paramètre de connexion ; une page ancienne recevrait `bounds: null`.
+- Côté serveur, une vingtaine de lectures de `boardCanvasBounds.read(…).bounds` (`server/store.mjs`, `server/visitor-board-edits.mjs`, `server/facilitator-lock-batches.mjs`, `server/sticky-unlock-all.mjs`) comparent une position à la moitié de la taille. Les faire d’abord passer par une seule fonction, sans changer leur résultat, puis y ajouter le centre.
+- Côté page : `boardCanvasRectangle`, `isSelectionLockTarget`, `imageSizeWithinCanvas`, `isDirectObjectLockTarget`, et `src/CanvasBoundsSettings.tsx`.
+- Un objet hors du cadre se choisit aujourd’hui par « Voir hors limites » ou la recherche. Vérifier s’il doit l’être sans cette option.
 
-**Point 8, conception retenue.** Objets verrouillés : `eligible`, `takeCovered`, `resizeArea` et `lockedFailure` (`src/frame-layout.ts`). Canevas borné : le schéma ne garde que la taille ; le centre va dans une ligne masquée de `board_objects`, comme les étiquettes du lot 13, annoncé par un second paramètre de connexion. Une page ancienne reçoit alors `bounds: null`. Les lecteurs de `boardCanvasRectangle` et la fenêtre de réglage sont à adapter.
+**À dire dans le guide de la préversion.** La version `856a63a` ne sait ni déplacer ni copier une grille qui tient autre chose que des post-it.

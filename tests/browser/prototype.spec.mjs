@@ -605,10 +605,12 @@ test('dragging a prototype link on the canvas saves only its destination and sup
   await registerByApi(page, 'Noa Liaison');
   const first = { id: randomUUID(), type: 'frame', x: -380, y: -170, w: 340, h: 280, text: 'Départ du prototype' };
   const last = { id: randomUUID(), type: 'frame', x: 25, y: -170, w: 320, h: 280, layer: 5, text: 'Écran de confirmation' };
-  const behind = { id: randomUUID(), type: 'frame', x: 135, y: -90, w: 140, h: 130, layer: 2, text: 'Zone arrière plus petit' };
+  // Elle dépasse de l’écran visé : une zone entourée passerait devant, quel que soit son calque.
+  const behind = { id: randomUUID(), type: 'frame', x: 135, y: -60, w: 140, h: 190, layer: 2, text: 'Zone arrière plus petit' };
+  const inside = { id: randomUUID(), type: 'frame', x: 40, y: 20, w: 70, h: 60, layer: 1, text: 'Zone entourée' };
   const control = { id: randomUUID(), type: 'rect', x: -310, y: -65, w: 130, h: 62, text: 'Continuer', frameParentId: first.id };
   const imported = await page.request.post('/api/boards/import', {
-    data: { name: 'Liaison visuelle', objects: [first, last, control, behind] },
+    data: { name: 'Liaison visuelle', objects: [first, last, control, behind, inside] },
   });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
@@ -721,4 +723,11 @@ test('dragging a prototype link on the canvas saves only its destination and sup
   await expect(choose).toHaveValue(first.id);
   await expect.poll(() => snapshot(page, board.id)).toEqual({ revision: before.revision + 4,
     objects: updated.map(object => object.id === control.id ? { ...object, prototypeTargetId: first.id } : object) });
+
+  // Une zone entourée se dessine devant celle qui l’entoure : c’est elle que l’on vise, même sur un calque inférieur.
+  await beginDrag(inside);
+  await page.mouse.up();
+  await expect(choose).toHaveValue(inside.id);
+  await expect.poll(() => snapshot(page, board.id)).toEqual({ revision: before.revision + 5,
+    objects: updated.map(object => object.id === control.id ? { ...object, prototypeTargetId: inside.id } : object) });
 });
