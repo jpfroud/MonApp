@@ -287,7 +287,6 @@ import { useScenePlacement, type PlacedScene } from './content-library/use-scene
 import PublishTemplate from './templates/PublishTemplate';
 import { clearTemplates, readTemplateScene, type BoardTemplate } from './templates/template-data';
 import TemplatesWindow from './templates/TemplatesWindow';
-import { overflowingTemplate } from './templates/template-view';
 import ContentResults, { type SearchResult } from './home/ContentResults';
 import WelcomePanel, { expectWelcome, welcomeDone, welcomeExpected } from './home/WelcomePanel';
 import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, CreateRoomDialog } from './home/CreateDialogs';
@@ -10672,8 +10671,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       && placedShapeCopy.objectIds.every(id => sync.objects.has(id)) && selectResult(placedShapeCopy.objectIds, placedShapeCopy.origin)) setTool('select');
   }, [placedShapeCopy, revision, selectResult, sync]);
 
-  /** Modèles dont la pose est en route : la vue les montrera entiers. */
-  const arrivingTemplates = useRef(new Set<string>());
   const scenePlacementScope = () => canEdit && sync.ready && sync.writeAllowed && !sync.terminal && !replication.current.revoked
     && !replication.current.renewingSession && checkOrganizationProof.current() && !logoutPending.current && !cursorChatPrivate.current
     && !breakoutNavigation.current ? sync.draftScope ?? null : null;
@@ -10691,13 +10688,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return { created: sync.lockHistory.confirmReturn(revision - objects.length + 1, revision), series };
     },
     selection: () => commands.origin,
-    placed: ({ scene, draftScope }, revision, origin) => {
-      setPlacedShapeCopy({ objectIds: wholePlanners(scene.objects), revision, scope: draftScope, epoch: replication.current.epoch, origin });
-      const box = arrivingTemplates.current.delete(scene.objects[0]?.id) && overflowingTemplate(scene.objects, canvasPlacement.current?.shownArea());
-      if (!box) return;
-      resumeNavigation();
-      setCameraCommand(current => ({ action: 'focus', bounds: box, hold: false, token: (current?.token ?? 0) + 1 }));
-    },
+    placed: ({ scene, draftScope }, revision, origin) => setPlacedShapeCopy({ objectIds: wholePlanners(scene.objects), revision, scope: draftScope, epoch: replication.current.epoch, origin }),
   });
 
   const tableCopyScope = useCallback(() => {
@@ -17876,7 +17867,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (copy.objects.some(object => underCover(coverPanels.current, object))) throw new Error(underCoverNotice);
         // Une zone en grille n’entre dans aucune autre zone.
         const grids = new Set(copy.gridAreas?.map(({ objectId }) => objectId));
-        if (apart) arrivingTemplates.current.add(copy.objects[0].id);
         if (copy.objects.some(object => underCover(coverPanels.current, object))) throw new Error(underCoverNotice);
         return { ...copy, objects: placeInAreas(copy.objects).map((object, index) => grids.has(object.id) ? copy.objects[index] : object) };
       });

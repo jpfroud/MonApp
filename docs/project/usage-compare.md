@@ -87,6 +87,8 @@ Même jour, même méthode, sur le tableau tel qu’il est après ces lots : deu
 9. **Vote.** Sa barre tient sur deux lignes et répète « À un ou deux votants… » ; il arrive chez l’autre personne après plus d’une seconde.
 10. **Réglages avancés du partage.** Une longue page au lieu de trois onglets.
 
+Vus par la session de la quatrième préversion, non rejoués ici : un post-it ancien glissé sur un tableau passe derrière lui (correction en cours là-bas) ; Entrée dans une cellule dynamique ajoute une ligne de texte ; menu des espaces, « Personnel » affiché alors que « Tous les espaces » est coché ; un tableau s’appelle « Grille » dans le journal ; la couleur d’un visiteur change entre l’accueil et le tableau ; à 390 px, la case à cocher de Personnes touche l’avatar.
+
 ### Corrigé pendant cette partie
 
 - Un modèle ou un contenu de la bibliothèque plus grand que la vue se montre en entier. Avant, « Bilan d’équipe » débordait sur un tableau neuf ; au téléphone, on n’en voyait qu’un morceau.

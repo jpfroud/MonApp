@@ -31,6 +31,7 @@ Faite le 23 décembre 2026, après les lots 13 à 55. Constats, 117 lignes de po
 
 **Décisions prises en autonomie, seconde partie.**
 
+- La quatrième préversion corrigeait aussi la vue d’un grand modèle. Un seul mécanisme est gardé, celui qui couvre la bibliothèque et les vues sous 30 % ; les essais des deux restent.
 - La vue s’écarte seulement pour un modèle ou un contenu de bibliothèque posé sans viser et plus grand qu’elle. Écarté : le faire pour tout ajout, ce qui bougerait la vue pour un seul objet.
 - Le texte perdu au rechargement et celui du visiteur ne sont pas corrigés ici : ils touchent au direct et demandent un lot.
 
