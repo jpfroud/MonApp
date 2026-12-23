@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { areaBoard, byName, canvas, gridOf, item, olderServer } from './area-board-support.mjs';
-import { chooseContextCommand, createBoardByApi, openAtStartView } from './support.mjs';
+import { chooseContextCommand, createBoardByApi, openAtStartView, withoutGuides } from './support.mjs';
+
+test.beforeEach(({ page }) => withoutGuides(page));
 
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 

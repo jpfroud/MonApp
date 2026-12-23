@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { frameBox, newFrameStyle } from '../../server/frame-appearance.mjs';
 import { areaBoard, frameNamed, gridOf, item } from './area-board-support.mjs';
-import { chooseContextCommand, contextCommand, showSelectionProperties } from './support.mjs';
+import { chooseContextCommand, contextCommand, showSelectionProperties, withoutGuides } from './support.mjs';
+
+test.beforeEach(({ page }) => withoutGuides(page));
 
 test.use({ reducedMotion: 'reduce', serviceWorkers: 'block' });
 

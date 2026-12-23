@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { areaBoard, canvas, gridOf, item, joinBoard } from './area-board-support.mjs';
-import { redoReady, undoReady } from './support.mjs';
+import { redoReady, undoReady, withoutGuides } from './support.mjs';
+
+test.beforeEach(({ page }) => withoutGuides(page));
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 

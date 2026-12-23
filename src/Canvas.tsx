@@ -42,6 +42,7 @@ import { createCanvasImages } from './canvas-images';
 import { encodeCanvas } from './encode-canvas';
 import { localImageDropBatchLimit } from './board-files';
 import { isLocalImageType } from './image-formats';
+import { edgeScrollDelay, edgeScrollSpeed, leaveEdges, type LeftEdges } from './edge-scroll';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { readsTagNames, showsTagColors, stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, tagChipOutline } from './sticky-tag-badge';
@@ -68,7 +69,6 @@ import { clearRichCanvasLayouts, drawRichCanvasText, moveRichCanvasCaret, preloa
 import { frameTitleLine } from './frame-title-line';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
 import { isEditableRichTextLabelType, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
-import { isDragCopySource } from '../server/note-drag.mjs';
 import BoardRichTextLinks from './BoardRichTextLinks';
 import { BoardRichTextToolbar } from './BoardRichTextToolbar';
 import { boardRichTextLinks } from './board-rich-text-links';
@@ -551,6 +551,7 @@ function canTile(object: BoardObject) {
 const projectedObjects = new WeakMap<SyncedCopyContent, WeakMap<BoardObject, BoardObject>>();
 const framePreviewDrawings = new WeakMap<SyncedFramePreview, FramePreviewDrawing>();
 const noPreviewImage = () => undefined;
+const interruptedCopy = 'Le tableau a changé pendant le geste. Recommencez la copie.';
 
 function presentedObject(placed: BoardObject, copies?: ReadonlyMap<string, SyncedCopyContent>): BoardObject {
   const content = copies?.get(placed.id);
@@ -1539,12 +1540,12 @@ type KeyboardContainerLevel = { container: KeyboardContainer; anchor: BoardObjec
 type Interaction =
   | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; areaId?: string; vote?: { hold?: number; done?: true }; comment?: boolean }
   | { kind: 'context-menu'; screen: Vector }
-  | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; includeLocked: boolean }
+  | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; areaId?: string; includeLocked: boolean }
   | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
   | { kind: 'prototype-link'; link: PrototypeCanvasLink; frames: BoardObject[]; start: Vector; end: Vector }
   | { kind: 'duplicate-frame'; frame: BoardObject; size: Pick<FrameBounds, 'w' | 'h'>; start: Vector; end: Vector; place: (point: Point) => void }
-  | { kind: 'duplicate-objects'; sources: BoardObject[]; start: Vector; end: Vector;
-      current: () => boolean; place: (translation: Point) => void }
+  | { kind: 'duplicate-objects'; sources: BoardObject[]; scene: Map<string, BoardObject>; start: Vector; end: Vector;
+      current: () => boolean; place: (translation: Point, at: Point) => void }
   | { kind: 'rotate-shape'; object: BoardObject; center: Vector; start: Vector; angle: number; pointerAngle?: number; moved: boolean;
       current: () => boolean; place: (angle: number) => void }
   | { kind: 'line-end'; object: BoardObject; edge: LineEdge; start: Vector; end: Vector; fixed: Vector; spacing: number;
@@ -1596,6 +1597,10 @@ const inspectableCanvasTypes = new Set<BoardObject['type']>(['sticky', 'text', '
 function frameShellOrigin(action: Extract<Interaction, { kind: 'duplicate-frame' }>): Vector {
   return { x: action.frame.x + action.end.x - action.start.x, y: action.frame.y + action.end.y - action.start.y };
 }
+
+/** Geste qui peut faire défiler la vue au bord, avec le dernier mouvement à rejouer pendant que la main reste immobile. */
+interface EdgeWatch { action: Interaction; screen: Vector; left: LeftEdges; running?: boolean; last?: number; aligned?: number;
+  event?: Pick<ReactPointerEvent<HTMLElement>, 'type' | 'clientX' | 'clientY' | 'pointerId' | 'pointerType' | 'buttons' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'> }
 
 function isSecondaryGesture(action: Interaction | null) {
   return action?.kind === 'context-menu' || (action?.kind === 'pan' && action.secondary === true);
@@ -1696,7 +1701,7 @@ function basicShape(type: string): type is VisitorBasicShapeType {
   return type === 'rect' || type === 'ellipse';
 }
 
-// Une image garde ses proportions ; Maj les fixe pour les formes et les zones.
+// Une image garde ses proportions ; Maj les fixe pour tous les autres objets.
 function keepsProportions(object: BoardObject, shift: boolean) {
   return object.type === 'image' ? !shift : shift;
 }
@@ -2131,6 +2136,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const [textLinkPreview, setTextLinkPreview] = useState<{ link: CanvasTextLink; object: BoardObject; point: Vector } | null>(null);
   /** Appui sur l’objet déjà seul choisi : relâché sur place, il met le curseur dans le texte. */
   const caretPress = useRef<{ id: string; screen: Vector } | null>(null);
+  const edgeWatch = useRef<EdgeWatch | null>(null);
   const refusedCopy = useRef<{ message: string; screen: Vector } | null>(null);
   const textLinkPress = useRef<{ link: CanvasTextLink; screen: Vector; at: number; object: BoardObject; chooseObject: boolean } | null>(null);
   const paintedReactions = useRef<{ camera: Viewport; observedRevision: number; targets: PaintedReaction[] } | null>(null);
@@ -2577,14 +2583,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       && distance(action.start, action.end) * camera.zoom > contextDragThreshold) {
       const translation = objectDragTranslation(action);
       if (translation) {
-        context.globalAlpha = 0.68;
+        // La copie se peint à sa place d’origine, sur un canevas décalé : ses liaisons gardent leurs extrémités.
+        const origin = { ...view, x: view.x - translation.x, y: view.y - translation.y };
+        context.save();
+        context.translate(translation.x, translation.y);
         for (const source of action.sources) {
-          const preview = { ...source, x: source.x + translation.x, y: source.y + translation.y };
-          if (objectIsVisible(preview, view, objects, camera.zoom)) {
-            drawObject(context, preview, objects, false, noPreviewImage, camera.zoom, surfaceInk, richTextFormats?.get(source.id),
-              undefined, undefined, undefined, current.current.tagColors);
-          }
+          if (!objectIsVisible(source, origin, action.scene, camera.zoom)) continue;
+          const copy = syncedCopies?.get(source.id);
+          context.globalAlpha = 0.68 * (distantFill(source, camera.zoom) ? source.opacity ?? 1 : 1);
+          drawObject(context, presentedObject(source, syncedCopies), action.scene, false, makeImage, camera.zoom, surfaceInk,
+            copy ? copy.type === 'frame' ? undefined : copy.textFormat : richTextFormats?.get(source.id),
+            undefined, syncedTableFormats(copy, source.id), copy ? undefined : current.current.textBackgrounds?.get(source.id), current.current.tagColors);
         }
+        context.restore();
       }
     } else if (dimensionsLabel && action?.kind === 'resize' && !action.selection) {
       measuredShape = objects.get(action.object.id);
@@ -3321,11 +3332,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return !bounds || canvasBoundsContainPoint(bounds, point);
   }
 
-  function objectDragTranslation({ sources, start, end }: Extract<Interaction, { kind: 'duplicate-objects' }>) {
+  function objectDragTranslation({ sources, scene, start, end }: Extract<Interaction, { kind: 'duplicate-objects' }>) {
     const translation = { x: end.x - start.x, y: end.y - start.y };
     const bounds = activeBoardBounds();
+    const placed = (source: BoardObject) => {
+      if (!lineObject(source)) return rotatedShapeBounds(source);
+      const { x, y, width: w, height: h } = objectBounds(source, scene);
+      return { x, y, w, h };
+    };
     if (!bounds || sources.every(source => {
-      const { x, y, w, h } = rotatedShapeBounds(source);
+      const { x, y, w, h } = placed(source);
       return canvasBoundsContainTarget(bounds, { x: x + translation.x, y: y + translation.y, w, h });
     })) return translation;
   }
@@ -3473,6 +3489,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   function zoomAt(point: Vector, amount: number, kind: CameraMotionKind) {
     zoomAtScale(point, cameraTarget(kind).zoom * amount, kind);
+  }
+
+  /** « + » et « − » gardent la sélection en place : milieu de ce qu’on en voit, ou rien si elle est hors de la vue. */
+  function selectionZoomPoint(): Vector | undefined {
+    const frame = selectionFrame(current.current.selectedIds.flatMap(id => objectsById.current.get(id) ?? []));
+    if (!frame) return;
+    const camera = cameraTarget('command');
+    const { width, height } = dimensions.current;
+    const from = toScreen(frame, camera);
+    const to = toScreen({ x: frame.x + frame.width, y: frame.y + frame.height }, camera);
+    if (to.x <= 0 || to.y <= 0 || from.x >= width || from.y >= height) return;
+    return { x: (Math.max(0, from.x) + Math.min(width, to.x)) / 2, y: (Math.max(0, from.y) + Math.min(height, to.y)) / 2 };
   }
 
   function zoomAtScale(point: Vector, scale: number, kind: CameraMotionKind) {
@@ -4139,7 +4167,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     } else if (command.action === 'reset') fit(1, true);
     else if (command.action === 'zoom') {
       if (command.zoomScale !== undefined) zoomAtScale({ x: width / 2, y: height / 2 }, command.zoomScale, 'command');
-    } else zoomAt({ x: width / 2, y: height / 2 }, command.action === 'in' ? 1.2 : 1 / 1.2, 'command');
+    } else zoomAt(selectionZoomPoint() ?? { x: width / 2, y: height / 2 }, command.action === 'in' ? 1.2 : 1 / 1.2, 'command');
   }, [props.cameraCommand]);
 
   useLayoutEffect(() => {
@@ -4197,7 +4225,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useLayoutEffect(() => {
     const active = interaction.current;
     if (surface.current && active?.kind === 'duplicate-objects' && (!props.prepareObjectDragCopy || !active.current())) {
+      const interrupted = props.canEdit && distance(active.start, active.end) * viewport.current.zoom > contextDragThreshold;
       cancelNoteDrag(surface.current);
+      if (interrupted) props.onInteractionError?.(interruptedCopy);
     }
   }, [props.prepareObjectDragCopy, props.objects, props.richTextFormats, props.canEdit]);
 
@@ -6537,10 +6567,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!object || gridAreaParent(object) || (isGridArea(object) && !current.current.gridAreaControls)
       || !canResizeSelection(object, notePermissions)) return;
     if (canResizeText(object)) return textResizeTargetAt(point, object);
-    const proportionalResize = !notePermissions && (object.type === 'image' || basicShape(object.type) || object.type === 'frame' && !isGridArea(object))
-      && !object.groupId && !linkedCopyIds?.has(object.id)
-      && object.w >= 16 && object.h >= 16;
-    if (shift && !proportionalResize) return;
+    // Une zone en grille ne règle que sa largeur, et une copie liée suit la taille de son original.
+    const proportionalResize = !isGridArea(object) && !linkedCopyIds?.has(object.id) && object.w >= 16 && object.h >= 16;
     const target = resizeTargetAt(point, object);
     return target && (proportionalResize ? { ...target, keepProportions: keepsProportions(object, shift) } : target);
   }
@@ -7254,36 +7282,25 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }
       }
     }
-    const grabbed = target ?? grip;
-    const prepareFrameShell = current.current.prepareFrameShellDrag;
-    if (prepareFrameShell && tool === 'select' && event.isPrimary && event.pointerType === 'mouse' && event.button === 0
-      && event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && target?.type === 'frame') {
-      const place = canEdit && !editing.current ? prepareFrameShell(target) : undefined;
+    const copies = tool === 'select' && event.isPrimary && event.pointerType === 'mouse' && event.button === 0
+      && event.altKey && !event.ctrlKey && !event.metaKey && !current.current.notePermissions;
+    const grabbed = copies ? target ?? grip ?? areaAt(start) : undefined;
+    if (grabbed) {
+      // Avec Alt, l’original ne bouge jamais : le geste tire une copie, ou dit pourquoi il ne le peut pas.
+      const shell = event.shiftKey && grabbed.type === 'frame';
+      const place = shell && canEdit && !editing.current ? current.current.prepareFrameShellDrag?.(grabbed) : undefined;
+      const copy = !shell && canEdit && !editing.current ? current.current.prepareObjectDragCopy?.(selectTarget(grabbed, selectedIds, false)) : undefined;
       if (place) {
-        const size = isGridArea(target) ? layoutGridArea(target, []) : { w: target.w, h: target.h };
-        interaction.current = { kind: 'duplicate-frame', frame: target, size, start, end: start, place };
+        const size = isGridArea(grabbed) ? layoutGridArea(grabbed, []) : { w: grabbed.w, h: grabbed.h };
+        interaction.current = { kind: 'duplicate-frame', frame: grabbed, size, start, end: start, place };
         requestDraw();
-      }
-      event.preventDefault();
-      return;
-    }
-    if (tool === 'select' && event.isPrimary && event.pointerType === 'mouse' && event.button === 0
-      && event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey && grabbed
-      && (grip || grabbed.type === 'sticky' || current.current.objectDragCopies && (grabbed.type === 'text' || basicShape(grabbed.type)))
-      && !current.current.notePermissions) {
-      const ids = selectTarget(grabbed, selectedIds, false);
-      const sources = ids.flatMap(id => {
-        const object = objectsById.current.get(id);
-        return object ? [object] : [];
-      });
-      const copy = canEdit && !editing.current && sources.length === ids.length ? current.current.prepareObjectDragCopy?.(sources) : undefined;
-      if (copy) {
-        interaction.current = { kind: 'duplicate-objects', sources, start, end: start, ...copy };
+      } else if (copy) {
+        const { objects, ...gesture } = copy;
+        interaction.current = { kind: 'duplicate-objects', sources: orderObjects(objects), start, end: start, ...gesture,
+          scene: new Map([...objectsById.current, ...objects.map(object => [object.id, object] as const)]) };
         canvas.style.cursor = 'copy';
         requestDraw();
-      } else if (grip) refusedCopy.current = { screen, message: sources.length <= MAX_INTERACTION_CHANGES
-        && sources.every(source => isDragCopySource(source, current.current.objectDragCopies) && !current.current.linkedCopyIds?.has(source.id))
-        ? 'La copie n’est pas possible pour le moment.' : 'Cette sélection ne se copie pas en la glissant. Essayez Ctrl+D.' };
+      } else if (canEdit) refusedCopy.current = { screen, message: 'La copie n’est pas possible pour le moment.' };
       event.preventDefault();
       return;
     }
@@ -7354,7 +7371,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (touching) touch.selection = [];
         else onSelection([]);
       }
-      interaction.current = { kind: 'marquee', start, end: start, add,
+      interaction.current = { kind: 'marquee', start, end: start, add, areaId: add && !event.altKey ? areaAt(start)?.id : undefined,
         includeLocked: Boolean(extend && event.shiftKey && current.current.selectAllIncludesLocked) };
     }
     requestDraw();
@@ -7406,8 +7423,58 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       ? gridDropPreview(action.gridDrag, dx, dy, keepParent) : undefined;
   }
 
+  /** Ce que le geste en cours fait suivre par la vue, quand le pointeur touche au bord. */
+  function followsEdge(action: Interaction | null): action is Interaction {
+    return action?.kind === 'move' || action?.kind === 'marquee' || action?.kind === 'line-end' || action?.kind === 'duplicate-objects'
+      || action?.kind === 'duplicate-frame' || action?.kind === 'create' && action.type !== 'pen' && action.type !== 'highlight';
+  }
+
+  function watchEdge(event: ReactPointerEvent<HTMLElement>, screen: Vector) {
+    const action = interaction.current;
+    if (event.type !== 'pointermove' || !followsEdge(action) || current.current.viewLocked) return;
+    const same = edgeWatch.current?.action === action ? edgeWatch.current : undefined;
+    const { type, clientX, clientY, pointerId, pointerType, buttons, shiftKey, ctrlKey, metaKey, altKey } = event;
+    const watch: EdgeWatch = same ?? { action, screen, left: leaveEdges(undefined, 'start' in action ? toScreen(action.start, viewport.current) : screen, dimensions.current) };
+    edgeWatch.current = watch;
+    watch.screen = screen;
+    watch.left = leaveEdges(watch.left, screen, dimensions.current);
+    watch.event = { type, clientX, clientY, pointerId, pointerType, buttons, shiftKey, ctrlKey, metaKey, altKey };
+    const speed = edgeScrollSpeed(screen, dimensions.current, watch.left);
+    if ((speed.x || speed.y) && !watch.running) {
+      watch.running = true;
+      const since = performance.now();
+      watch.last = since;
+      requestAnimationFrame(now => scrollAtEdge(watch, since, now));
+    }
+  }
+
+  function scrollAtEdge(watch: EdgeWatch, since: number, now: number) {
+    const speed = edgeScrollSpeed(watch.screen, dimensions.current, watch.left);
+    const action = interaction.current;
+    if (!surface.current || edgeWatch.current !== watch || action !== watch.action || touchGesture.current.navigating
+      || current.current.viewLocked || !speed.x && !speed.y) { watch.running = false; return; }
+    const elapsed = Math.min(50, Math.max(0, now - watch.last!)) / 1000;
+    watch.last = now;
+    if (now - since > edgeScrollDelay) {
+      const { x, y, zoom } = viewport.current;
+      const next = limitNavigation({ x: x + speed.x * elapsed, y: y + speed.y * elapsed, zoom });
+      if (next.x !== x || next.y !== y) {
+        viewport.current = next;
+        // Les objets que la vue découvre servent aussi de repères ; le cadre tiré reste celui du départ.
+        if (action.kind === 'move' && current.current.alignObjects && now - (watch.aligned ?? 0) > 150) {
+          watch.aligned = now;
+          const seen = alignmentForSelection(action.ids);
+          if (seen) action.alignment = { ...seen, box: action.alignment?.box ?? seen.box };
+        }
+        onPointerMove(watch.event as ReactPointerEvent<HTMLElement>);
+      }
+    }
+    requestAnimationFrame(next => scrollAtEdge(watch, since, next));
+  }
+
   function changeMoveModifier(shift: boolean, keepParent: boolean) {
     const action = interaction.current;
+    if (edgeWatch.current?.event) Object.assign(edgeWatch.current.event, { shiftKey: shift, ctrlKey: keepParent, metaKey: false });
     if (action?.kind === 'move' && action.pointer) {
       updateMovePosition(action, action.pointer, shift, keepParent);
       updateGridMovePreview(action, keepParent);
@@ -7510,6 +7577,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action?.kind === 'line-end') {
       if (activePointer.current !== event.pointerId) return;
       moveLineEnd(action, point, event.shiftKey);
+      watchEdge(event, screen);
       requestDraw();
       return;
     }
@@ -7588,6 +7656,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (action.kind === 'create' && (action.type === 'pen' || action.type === 'highlight') && action.path.length < drawingPointLimit && distance(action.path[action.path.length - 1], point) >= 1 / viewport.current.zoom) {
       action.path.push(point);
     }
+    watchEdge(event, screen);
     requestDraw();
   }
 
@@ -7728,11 +7797,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (action?.kind === 'duplicate-objects') {
       const { width, height } = dimensions.current;
-      if (save && event.button === 0 && current.current.canEdit && current.current.tool === 'select' && action.current()
+      if (save && current.current.canEdit && !action.current()) current.current.onInteractionError?.(interruptedCopy);
+      else if (save && event.button === 0 && current.current.canEdit && current.current.tool === 'select'
         && pointInCanvas(action.end) && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))
         && distance(action.start, action.end) * viewport.current.zoom > contextDragThreshold) {
         const translation = objectDragTranslation(action);
-        if (translation) action.place(translation);
+        if (translation) action.place(translation, action.end);
         else current.current.onInteractionError?.('Placez toute la copie dans les limites visibles du tableau.');
       }
       return;
@@ -7798,7 +7868,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           return object.type === 'frame' ? contains(area, box) && contains(area, { x: box.x + box.width, y: box.y + box.height }) : intersects(area, box);
         });
         onSelection(expandGroups(matching, action.add ? selectedIds : []));
-      } else backgroundClick.current = !action.add;
+      } else {
+        backgroundClick.current = !action.add;
+        const area = action.areaId ? objectsById.current.get(action.areaId) : undefined;
+        if (area) onSelection(selectTarget(area, selectedIds, true));
+      }
       return;
     }
     if (!canEdit) return;
