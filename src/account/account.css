@@ -1,0 +1,19 @@
+.account-profile { display: grid; gap: 16px; min-width: 0; }
+.account-profile-card { display: flex; min-width: 0; align-items: center; gap: 12px; }
+.account-profile-card > div { display: grid; min-width: 0; }
+.account-profile-card span { color: #536b7e; font-size: 13px; }
+.account-profile-card > div > * { overflow-wrap: anywhere; }
+.account-profile h3 { color: #314e67; font-size: 13px; }
+.account-profile p { margin: 0; }
+.account-profile form + form { padding-top: 16px; border-top: 1px solid #e6eef3; }
+.account-profile .stack-form .button { justify-self: start; }
+.inbox-period { margin: 10px 0 6px; color: #45637c; font-size: 12px; font-weight: 700; }
+.inbox-groups { max-height: min(56dvh, 480px); overflow: auto; }
+.inbox-groups .inbox-list { max-height: none; overflow: visible; }
+.inbox-list > .inbox-request { flex-wrap: wrap; }
+.inbox-request .inbox-entry { flex-basis: 220px; cursor: default; }
+.inbox-request .inbox-entry:hover { background: transparent; }
+.inbox-decision { display: flex; gap: 6px; margin-inline-start: auto; padding: 4px; }
+.inbox-decision .button { min-height: 32px; padding: 0 11px; font-size: 12px; }
+.board-classification-button { padding: 0; border: 0; background: none; cursor: pointer; }
+.board-classification-button:hover .board-classification { text-decoration: underline; }

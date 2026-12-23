@@ -100,6 +100,10 @@ import { ArrivalNotice } from './sharing/ArrivalNotice';
 import { forgetBoardIntent, rememberBoardIntent, takeBoardIntent } from './sharing/board-sign-in';
 import { enterBoard } from './sharing/enter-board';
 import ShareDialog from './sharing/ShareDialog';
+import { AccessNotices as AccessNoticeList } from './account/AccessNotices';
+import AccountProfile from './account/AccountProfile';
+import { byPeriod, formatMoment } from './account/inbox-periods';
+import { markAnswersSeen, waitingNotices } from './account/seen-answers';
 import { roleNames } from './sharing/access';
 import { useBoardModule } from './use-board-module';
 import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from './BoardContextMenu';
@@ -320,7 +324,7 @@ import { isSelectionLockTarget, stickyLockBatchLimit, type StickyLockBatchInput,
 import type { StickyUnlockAllInput, StickyUnlockAllPreview, StickyUnlockAllReceipt } from '../server/sticky-unlock-all.mjs';
 import { canBePrototypeHotspot, detachUnavailablePrototypeBranch } from '../server/prototype-targets.mjs';
 import { maximumClusterNotes } from '../server/note-cluster-layout.mjs';
-import type { BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, CanvasPlacementSurface, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyReactionHover, StickyTypographyField, Tool, User } from './model';
+import type { AccessNotices, BoardCallAction, BoardCallEvent, BoardCallStatus, BoardObject, BoardOperation, BoardReaction, BoardStatus, BoardSummary, BoardVersion, BoardView, CameraCommand, CanvasContextRequest, CanvasPlacementSurface, Comment, CursorOverlay, InboxNotification, InboxPage, LineArrow, LinePattern, LineRoute, Member, MindMapStyleField, Point, Presence, PrototypeCanvasLink, ReactionKind, Role, ScenePositionChanges, ServerMessage, ShapeKind, SharedPresentation, SharedPresentationOffer, Snapshot, StickyReactionHover, StickyTypographyField, Tool, User } from './model';
 import { applyBoardObjectPatch, connectionStyleFields, stickyStyleFields, type ConnectionStyleWitness, type StickyStyleWitness } from './model';
 import type { BoardRichCellOperation, BoardRichTextLabelType, BoardRichTextOperation, CanvasCreationShortcut, CanvasPlacementKind, CanvasProps, CanvasSelectionFocusRequest, CanvasTextLinkRange, CommentPlace, FrameDropGuard,
   TableIndependentCopyCommand, TableIndependentCopyReceipt, TableIndependentCopyGroupCommand, TableIndependentCopyGroupReceipt } from './model';
@@ -592,7 +596,13 @@ interface InboxControls {
   unread: number;
   revision: number;
   refresh: () => void;
-  setUnread: (count: number) => void;
+  setUnread: (page: Pick<InboxPage, 'unreadCount' | 'accessRequests'>) => void;
+  /** Tableaux de cette personne où quelqu’un demande un accès. */
+  requestedBoards: ReadonlySet<string>;
+  /** Sans connexion en direct, la cloche se relit d’elle-même. */
+  interval: number;
+  onUser: (user: User) => void;
+  openBoard: (boardId: string) => boolean;
   open: (item: InboxNotification) => boolean;
 }
 
@@ -982,11 +992,17 @@ export default function App() {
   const inboxUserId = inParticipation ? undefined : user?.id;
   const activeInboxUser = useRef(inboxUserId);
   activeInboxUser.current = inboxUserId;
-  const setInboxUnread = useCallback((count: number) => {
-    if (activeInboxUser.current === inboxUserId) setUnread(count);
+  const [requestedBoards, setRequestedBoards] = useState<ReadonlySet<string>>(new Set());
+  const setInboxUnread = useCallback(({ unreadCount, accessRequests }: Pick<InboxPage, 'unreadCount' | 'accessRequests'>) => {
+    if (activeInboxUser.current !== inboxUserId || !inboxUserId) return;
+    setUnread(unreadCount + waitingNotices(inboxUserId, accessRequests));
+    const next = new Set(accessRequests?.received.map(item => item.boardId));
+    setRequestedBoards(current => current.size === next.size && [...next].every(id => current.has(id)) ? current : next);
   }, [inboxUserId]);
+  // Un tableau ouvert reçoit les nouveautés en direct ; ailleurs, rien ne les annonce.
+  const inboxInterval = snapshot ? 30_000 : 4_000;
   useEffect(() => {
-    if (!inboxUserId) { setUnread(0); return; }
+    if (!inboxUserId) { setUnread(0); setRequestedBoards(new Set()); return; }
     const accountId = inboxUserId;
     const controller = new AbortController();
     let version = 0;
@@ -996,13 +1012,13 @@ export default function App() {
       try {
         const result = await request<InboxPage>('/notifications?limit=1', 'GET', undefined, controller.signal,
           { 'X-MonApp-Account': accountId });
-        if (!controller.signal.aborted && reading === version) setUnread(result.unreadCount);
+        if (!controller.signal.aborted && reading === version) setInboxUnread(result);
       } catch (failure) {
         if (!controller.signal.aborted && reading === version && notificationAccountUnavailable(failure)) setUnread(0);
       }
     }
     void readUnread();
-    const timer = window.setInterval(readUnread, 30_000);
+    const timer = window.setInterval(readUnread, inboxInterval);
     document.addEventListener('visibilitychange', readUnread);
     window.addEventListener('focus', readUnread);
     return () => {
@@ -1011,7 +1027,7 @@ export default function App() {
       document.removeEventListener('visibilitychange', readUnread);
       window.removeEventListener('focus', readUnread);
     };
-  }, [inboxRevision, inboxUserId]);
+  }, [inboxInterval, inboxRevision, inboxUserId, setInboxUnread]);
 
   function openBoard(id: string | null, commentId?: string, objectId?: string) {
     if (id !== boardId && boardLeaveGuard.current?.() === false) return false;
@@ -1047,7 +1063,7 @@ export default function App() {
     setLinkedReplayId(null);
   }
 
-  const inbox: InboxControls = { accountId: user?.id ?? '', unread, revision: inboxRevision, refresh: refreshInbox, setUnread: setInboxUnread,
+  const inbox: InboxControls = { accountId: user?.id ?? '', unread, revision: inboxRevision, refresh: refreshInbox, setUnread: setInboxUnread, requestedBoards, interval: inboxInterval, onUser: setUser, openBoard,
     open: item => item.kind === 'card-assignment' ? openBoard(item.boardId, undefined, item.objectId) : openBoard(item.boardId, item.commentId) };
 
   const endCurrentSession = useCallback(() => {
@@ -1211,7 +1227,7 @@ function LibraryBoardDialog({ kind, boardId, trigger, destinationId, user, close
   </Dialog>;
   const { board, members } = data;
   const setBoard = (next: BoardSummary) => setData(current => current && { ...current, board: { ...current.board, ...next } });
-  if (kind === 'share') return <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={data.memberRoleChanges === true} generalAccess={data.generalAccess === true} members={members} memberReadFailed={false} canShare={board.role === 'owner'} canDesignate={board.role === 'owner' && data.facilitation === true}
+  if (kind === 'share') return <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={data.memberRoleChanges === true} generalAccess={data.generalAccess === true} memberInvitations={data.memberInvitations === true} members={members} memberReadFailed={false} canShare={board.role === 'owner'} canDesignate={board.role === 'owner' && data.facilitation === true}
       allowVisitorLinks={Boolean(data.visitorLinks)} allowVisitorContribution={data.visitorContribution === true} visitorAccessRevision={0}
       directGrants={data.directGrants ?? true} accessRequestRevision={0} close={() => { close(); changed(transferred.current ? 'Propriété transférée. Vous avez le rôle éditeur.' : ''); trigger.focus({ preventScroll: true }); }}
       onMembers={next => setData(current => current && { ...current, members: next })} notify={setMessage} message={message}
@@ -1289,6 +1305,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [inboxOpen, setInboxOpen] = useState(false);
   const [identityTrigger, setIdentityTrigger] = useState<HTMLButtonElement | null>(null);
   const [identityVerificationTrigger, setIdentityVerificationTrigger] = useState<HTMLButtonElement | null>(null);
+  const [profileTrigger, setProfileTrigger] = useState<HTMLButtonElement | null>(null);
   const [sessionsTrigger, setSessionsTrigger] = useState<HTMLButtonElement | null>(null);
   const [archiveTrigger, setArchiveTrigger] = useState<HTMLButtonElement | null>(null);
   const [error, setError] = useState('');
@@ -1733,6 +1750,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     ...(identity?.enabled ? [identity.linked
       ? { label: 'Vérifier mon identité d’organisation', icon: <Link2 size={16}/>, disabled: nativeImporting, run: () => setIdentityVerificationTrigger(homeMenu.trigger) }
       : { label: 'Associer une identité d’organisation', icon: <Link2 size={16}/>, run: () => setIdentityTrigger(homeMenu.trigger) }] : []),
+    { label: 'Mon profil', icon: <UserRound size={16}/>, run: () => setProfileTrigger(homeMenu.trigger) },
     { label: 'Gérer mes sessions', icon: <Settings size={16}/>, run: () => setSessionsTrigger(homeMenu.trigger) },
     ...(compact ? [{ label: 'Aide (nouvel onglet)', icon: <CircleQuestionMark size={16}/>, run: () => openHelp() }] : []),
     { group: 'Session', label: 'Se déconnecter', icon: <LogOut size={16}/>, run: () => {
@@ -2021,6 +2039,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       <IdentityVerificationForm accountId={user.id} canRedirect={() => !nativeImporting && canRedirectForIdentity()}
         onCancel={() => setIdentityVerificationTrigger(null)}/>
     </Dialog>}
+    {profileTrigger && <AccountProfile user={user} request={request} restoreFocus={profileTrigger} onUser={inbox.onUser} close={() => setProfileTrigger(null)}/>}
     {sessionsTrigger && <Dialog title="Sessions du compte" icon="settings" restoreFocus={sessionsTrigger} onClose={() => setSessionsTrigger(null)}>
       <AccountSessions request={request}/>
     </Dialog>}
@@ -2170,7 +2189,7 @@ type ImageCropCommand = { proof: string; crop: ImageCropRect; outputUrl: string 
 type ImageCropReceipt = { requestId: string; objectId: string; generation: number; revision: number; version: number | null;
   action: 'crop' | 'undo' | 'redo' };
 type OutlineFocus = 'heading' | 'search';
-type DialogMode = 'create' | 'copy' | 'share' | 'rename' | 'leave' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'commands' | 'export' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'version-history' | 'shared-replay' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
+type DialogMode = 'create' | 'profile' | 'copy' | 'share' | 'rename' | 'leave' | 'details' | 'appearance' | 'cover' | 'classification' | 'space-move' | 'accessibility' | 'sticky-batch' | 'sticky-sketch' | 'board-mermaid' | 'board-drawio' | 'org-chart' | 'note-cluster' | 'note-summary' | 'archive' | 'commands' | 'export' | 'object-link' | 'quick-destination' | 'sticky-information' | 'synced-copy' | 'synced-marker' | 'synced-navigation' | 'image-crop' | 'line-end' | 'wireframe' | 'kanban' | 'timeline' | 'card-table' | 'expanded-grid' | 'excel-grid' | 'word-document' | 'code-block' | 'document' | 'chart' | 'chart-from-grid' | 'comment-preferences' | 'attachments' | 'prototype' | 'version-history' | 'shared-replay' | 'start-view' | 'presenter-notes' | 'presentation-sequence' | 'presentation-outline' | 'presentation-handoff' | 'frame-stage' | 'reactions' | 'breakouts' | 'inbox' | 'read-grants' | 'note-grants' | 'live-embed';
 type NoteTagsDialog = { ids: string[]; scope: string; connection: WebSocket; epoch: number; token: symbol; error?: string };
 type OperationBody = BoardOperation extends infer Operation ? Operation extends BoardOperation ? Omit<Operation, 'id'> : never : never;
 
@@ -6820,7 +6839,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             overlay.repaint?.();
             return;
           }
-          case 'access-requests-changed': setAccessRequestRevision(value => value + 1); break;
+          case 'access-requests-changed': setAccessRequestRevision(value => value + 1); inbox.refresh(); break;
+          case 'account-renamed': if (data.userId === user.id) inbox.onUser({ ...user, name: data.name }); break;
           case 'comment': acceptComment(data.comment); break;
           case 'shared-presentation-comment-result':
             if (data.requestId === presentationCommentAttempt.current?.requestId) {
@@ -17788,6 +17808,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   if (focusOffer && followPaused) setFocusOffer(null);
   const followOffer = focusOffer && !followBlocked && peers.some(peer => peer.userId === focusOffer.userId) ? focusOffer : null;
   const canRejoinPresentation = !sharedMode && sharedPresentation && dismissedPresentation === sharedPresentation.id;
+  const accessRequested = boardOwner && inbox.requestedBoards.has(board.id);
+  const canEmbedLive = allowLiveBoardEmbeds && boardOwner && !board.organizationId && status === 'live';
   const unreadLabel = inbox.unread ? ` (${inbox.unread} ${inbox.unread === 1 ? 'notification non lue' : 'notifications non lues'})` : '';
 
   async function renameBoard(name: string) {
@@ -18030,7 +18052,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         ] },
         { label: 'Accès et collaboration', icon: <UsersRound size={16}/>, items: [[
           { label: 'Notifications du tableau', opensDialog: true, run: () => setDialog('comment-preferences') },
-          allowLiveBoardEmbeds && boardOwner && !board.organizationId && status === 'live'
+          canEmbedLive
             && { label: 'Intégrer le tableau en direct', opensDialog: true, run: () => setDialog('live-embed') },
           boardOwner && status === 'live' && { label: 'Jetons de lecture API', opensDialog: true, run: () => setDialog('read-grants') },
           allowBoardNoteGrants && boardOwner && status === 'live'
@@ -18102,6 +18124,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const accountActions = (): BoardContextAction[] => [
     { label: `Activité${unreadLabel}`, icon: <Bell size={16}/>, run: () => setDialog('inbox') },
+    { label: 'Mon profil', icon: <UserRound size={16}/>, run: () => setDialog('profile') },
     { label: 'Mes tableaux', icon: <LayoutTemplate size={16}/>, run: openLibrary },
     { label: 'Se déconnecter', icon: <LogOut size={16}/>, run: leaveSession },
   ];
@@ -18326,7 +18349,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           {board.role === 'viewer' ? 'Lecture seule' : 'Commentaire'}
         </span>}
         {board.status && <span className="board-status board-status-identity" data-status={board.status}>{boardStatusLabels[board.status]}</span>}
-        {!presenting && board.classification && <ClassificationBadge label={board.classification} inHeader/>}
+        {!presenting && board.classification && (board.organizationId ? <button type="button" className="board-classification-button" aria-haspopup="dialog" title="Voir ou changer la classification"
+          onClick={() => setDialog('classification')}><ClassificationBadge label={board.classification} inHeader/></button> : <ClassificationBadge label={board.classification} inHeader/>)}
         <div id="connection-status" className={`connection-status connection-${status}`} aria-live="polite"><span/>{statusLabel}</div>
         <span className="board-bar__divider"/>
         {canEdit && <>
@@ -18355,8 +18379,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           <BarButton label="Commentaires" icon={<MessageCircle size={20} aria-hidden="true"/>} active={panel === 'comments'} expanded={panel === 'comments'} onClick={() => togglePanel('comments')}/>
           <BarButton label="Personnes" icon={<UsersRound size={20} aria-hidden="true"/>} active={panel === 'people'} onClick={() => togglePanel('people')}/>
         </>}
-        <BarButton id="share-board" className="bar-button--share" label="Partager" text="Partager" icon={<UserRoundPlus size={18} aria-hidden="true"/>}
-          popup="dialog" onClick={() => setDialog('share')}/>
+        <BarButton id="share-board" className="bar-button--share" label={accessRequested ? 'Partager (demande d’accès en attente)' : 'Partager'} hint="Partager" text="Partager" icon={<UserRoundPlus size={18} aria-hidden="true"/>}
+          badge={accessRequested && <i className="bar-dot" aria-hidden="true"/>} popup="dialog" onClick={() => setDialog('share')}/>
         {compactBoard ? <BarButton id="board-help" ref={facilitateButton} label={`Plus de commandes${unreadLabel}`} hint="Plus de commandes" icon={<Ellipsis size={20} aria-hidden="true"/>} popup="menu"
           expanded={barMenu?.id === 'overflow'} badge={inbox.unread > 0 && <i className="bar-dot" aria-hidden="true"/>} onClick={toggleBarMenu('overflow')}/> : <>
           <BarButton id="board-help" label="Aide" icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={toggleBarMenu('help')}/>
@@ -19039,7 +19063,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       {exportProgress.percent !== undefined && <span aria-hidden="true">{exportProgress.percent} %</span>}
       <button type="button" className="button button-secondary" onClick={cancelExport}>Annuler l’export</button>
     </div> : (notice || linkedFormatsOmitted) && <div className="toast" role="status">{notice || 'Certaines copies liées s’affichent sans toute leur mise en forme.'}</div>}
-    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={initialSnapshot.memberRoleChanges === true} generalAccess={initialSnapshot.generalAccess === true} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} canDesignate={boardOwner && sync.facilitation} allowVisitorLinks={allowVisitorLinks}
+    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={initialSnapshot.memberRoleChanges === true} generalAccess={initialSnapshot.generalAccess === true} memberInvitations={initialSnapshot.memberInvitations === true}
+      embed={canEmbedLive ? () => setDialog('live-embed') : undefined} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} canDesignate={boardOwner && sync.facilitation} allowVisitorLinks={allowVisitorLinks}
       allowVisitorContribution={allowVisitorContribution} visitorAccessRevision={visitorAccessRevision} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
       updateReplicationAccess({ role: next.role, restricted: Boolean(next.classification?.restrictReplication) });
       setBoard(current => ({ ...next, favorite: current.favorite }));
@@ -19096,6 +19121,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           : <p className="field-hint" role="status">Ouverture des groupes d’atelier…</p>}
     </Dialog>}
     {dialog === 'reactions' && <Dialog title="Réagir" icon="spark" restoreFocus={reactionOrigin.current} onClose={() => setDialog(null)}><ReactionsPicker onSend={sendReaction} close={() => setDialog(null)}/>{reactionError && <p className="form-error" role="alert">{reactionError}</p>}</Dialog>}
+    {dialog === 'profile' && !loggingOut && <AccountProfile user={user} request={request} onUser={inbox.onUser} close={() => setDialog(null)}/>}
     {dialog === 'inbox' && <InboxDialog inbox={inbox} close={() => setDialog(null)}/>}
     {dialog === 'create' && !loggingOut && <StandaloneCreateBoard request={request} accountId={user.id} roomId={board.spaceId} restoreFocus={boardOptionsButton.current}
       obstacle={leaveObstacle} close={() => setDialog(null)} openBoard={id => openBoard(id)}/>}
@@ -19623,13 +19649,15 @@ function notificationAccountUnavailable(failure: unknown) {
   return failure instanceof ApiRequestError && (failure.status === 401 || failure.status === 403);
 }
 
+const nothingUnread = { unreadCount: 0 };
+
 function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void }) {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [page, setPage] = useState<InboxPage | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const { accountId, revision, setUnread, refresh } = inbox;
+  const { accountId, revision, interval, setUnread, refresh } = inbox;
   const reading = useRef<AbortController>(null);
   const writePending = useRef(false);
 
@@ -19650,16 +19678,17 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
       fetchPage(controller.signal).then(result => {
         if (controller.signal.aborted) return;
         setPage(result);
-        setUnread(result.unreadCount);
+        markAnswersSeen(accountId, result.accessRequests);
+        setUnread(result);
       }).catch(failure => {
         if (controller.signal.aborted) return;
         setPage(null);
-        if (notificationAccountUnavailable(failure)) setUnread(0);
+        if (notificationAccountUnavailable(failure)) setUnread(nothingUnread);
         setError(errorText(failure));
       });
     }
     update();
-    const timer = window.setInterval(update, 30_000);
+    const timer = window.setInterval(update, interval);
     document.addEventListener('visibilitychange', update);
     window.addEventListener('focus', update);
     return () => {
@@ -19669,7 +19698,7 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
       document.removeEventListener('visibilitychange', update);
       window.removeEventListener('focus', update);
     };
-  }, [fetchPage, revision, setUnread]);
+  }, [fetchPage, interval, revision, setUnread]);
 
   function filter(unread: boolean) {
     if (unreadOnly === unread || writePending.current) return;
@@ -19680,7 +19709,7 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
   function invalidatePage() {
     reading.current?.abort();
     setPage(null);
-    setUnread(0);
+    setUnread(nothingUnread);
   }
 
   async function loadMore() {
@@ -19694,9 +19723,10 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
       if (signal.aborted) return;
       setPage(previous => previous && {
         ...result,
+        accessRequests: previous.accessRequests,
         notifications: [...previous.notifications, ...result.notifications.filter(item => !previous.notifications.some(row => row.id === item.id))],
       });
-      setUnread(result.unreadCount);
+      setUnread({ unreadCount: result.unreadCount, accessRequests: page.accessRequests });
     } catch (failure) {
       if (signal.aborted) return;
       const cursorChanged = failure instanceof ApiRequestError && failure.status === 409;
@@ -19716,7 +19746,7 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
     try {
       const result = await request<{ notification: InboxNotification; unreadCount: number }>(`/notifications/${encodeURIComponent(item.id)}`,
         'PATCH', { read }, undefined, { 'X-MonApp-Account': accountId });
-      setUnread(result.unreadCount);
+      setUnread({ unreadCount: result.unreadCount, accessRequests: page?.accessRequests });
       setPage(previous => previous && {
         ...previous,
         unreadCount: result.unreadCount,
@@ -19752,16 +19782,22 @@ function InboxDialog({ inbox, close }: { inbox: InboxControls; close: () => void
     <InboxAssignmentPreferences accountId={inbox.accountId} request={request}/>
     {!page && !error && <p className="muted" role="status">Chargement de l’activité…</p>}
     {error && <div className="error-banner" role="alert">{error} <button type="button" className="text-button" onClick={refresh}>Réessayer</button></div>}
-    {page?.notifications.length === 0 && <p className="muted" role="status">{unreadOnly ? 'Vous avez lu toutes vos notifications.' : 'Vous n’avez aucune notification.'}</p>}
-    {!!page?.notifications.length && <ul className="inbox-list">{page.notifications.map(item => <li key={item.id} className={item.read ? '' : 'inbox-unread'}>
+    {page?.notifications.length === 0 && !page.accessRequests && <p className="muted" role="status">{unreadOnly ? 'Vous avez lu toutes vos notifications.' : 'Vous n’avez aucune notification.'}</p>}
+    <div className="inbox-groups">
+    <AccessNoticeList notices={page?.accessRequests} accountId={accountId} request={request} changed={refresh} openBoard={boardId => {
+      if (inbox.openBoard(boardId)) close();
+      else setError('Attendez la fin de la synchronisation du tableau ouvert.');
+    }}/>
+    {page && byPeriod(page.notifications).map(group => <section key={group.title} aria-label={group.title}><h3 className="inbox-period">{group.title}</h3><ul className="inbox-list">{group.items.map(item => <li key={item.id} className={item.read ? '' : 'inbox-unread'}>
       <button type="button" className="inbox-entry" disabled={saving !== null} onClick={() => open(item)}>
         <strong>{item.boardName}</strong>
         <span>{item.authorName} {inboxDescriptions[item.kind]}</span>
         <span className="inbox-snippet">{item.snippet}</span>
-        <time dateTime={item.createdAt}>{formatDate(item.createdAt)}</time>
+        <time dateTime={item.createdAt}>{formatMoment(item.createdAt)}</time>
       </button>
       <IconButton icon={item.read ? 'bell' : 'check'} label={item.read ? `Marquer comme non lue la notification de ${item.authorName}` : `Marquer comme lue la notification de ${item.authorName}`} disabled={saving !== null} onClick={() => void setRead(item, !item.read)}/>
-    </li>)}</ul>}
+    </li>)}</ul></section>)}
+    </div>
     {page?.nextCursor && <button type="button" className="button button-secondary" disabled={loadingMore || saving !== null} onClick={() => void loadMore()}>{loadingMore ? 'Chargement…' : 'Afficher la suite'}</button>}
   </Dialog>;
 }

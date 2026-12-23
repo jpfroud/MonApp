@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '../error-text';
-import type { ApiRequest } from '../model';
 import { Icon } from '../ui';
 import { roleRights, type GrantedRole } from './access';
-import { RoleSelect } from './InviteForm';
-import { cancelInvitations, invitationUrl } from './invitations';
+import { DurationSelect, RoleSelect } from './InviteForm';
+import { invitationUrl, type InvitationHours, type InvitationsState } from './invitations';
 
 /** Lien d’invitation à remettre soi-même, sans connaître l’adresse de la personne. */
-export function SingleUseInvitation({ boardId, accountId, request, onCancelAll }: {
-  boardId: string; accountId: string; request: ApiRequest; onCancelAll: () => void;
-}) {
+export function SingleUseInvitation({ invitations }: { invitations: InvitationsState }) {
   const [role, setRole] = useState<GrantedRole>('editor');
-  const [invitation, setInvitation] = useState<{ url: string; role: GrantedRole } | null>(null);
+  const [hours, setHours] = useState<InvitationHours>(24);
+  const [invitation, setInvitation] = useState<{ id: string; url: string; role: GrantedRole } | null>(null);
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
+  // Annulée depuis la liste, elle ne se copie plus.
+  const shown = invitation && invitations.invitations.some(item => item.id === invitation.id);
   const output = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -30,9 +30,8 @@ export function SingleUseInvitation({ boardId, accountId, request, onCancelAll }
     setStatus('');
     setBusy(true);
     try {
-      const cancelled = await cancelInvitations(request, { boardId, accountId });
+      const cancelled = await invitations.cancel();
       setInvitation(null);
-      onCancelAll();
       setStatus(cancelled ? cancelled === 1 ? '1 invitation annulée.' : `${cancelled} invitations annulées.` : 'Aucune invitation en attente.');
     } catch (failure) { setError(errorText(failure)); }
     finally { setBusy(false); }
@@ -45,8 +44,8 @@ export function SingleUseInvitation({ boardId, accountId, request, onCancelAll }
     setBusy(true);
     setCopied(false);
     try {
-      const { token } = await request<{ token: string }>(`/boards/${encodeURIComponent(boardId)}/invite`, 'POST', { role }, undefined, { 'X-MonApp-Account': accountId });
-      setInvitation({ url: invitationUrl(token), role });
+      const { id, token } = await invitations.create({ role, hours });
+      setInvitation({ id, url: invitationUrl(token), role });
     } catch (failure) { setError(errorText(failure)); }
     finally { setBusy(false); }
   }
@@ -59,12 +58,13 @@ export function SingleUseInvitation({ boardId, accountId, request, onCancelAll }
 
   return <section className="share-single-use" aria-label="Invitation à usage unique">
     <h3>Invitation à usage unique</h3>
-    <p className="field-hint">La personne obtient le rôle sélectionné en utilisant ce lien dans les 24 h.</p>
+    <p className="field-hint">La personne obtient le rôle sélectionné en utilisant ce lien une seule fois, dans le délai choisi.</p>
     <div className="share-link-options">
       <label>Rôle de l’invitation<RoleSelect aria-label="Rôle de l’invitation" value={role} onChange={setRole} disabled={busy}/></label>
+      <label>Durée de l’invitation<DurationSelect value={hours} onChange={setHours} disabled={busy}/></label>
       <button ref={trigger} type="button" className="button button-secondary" aria-disabled={busy} onClick={() => void create()}><Icon name="link" size={15}/> Créer un lien d’invitation</button>
     </div>
-    {invitation && <div className="invitation-output"><label>Invitation · {roleRights[invitation.role]}<input ref={output} readOnly data-testid="invite-link-output" value={invitation.url} onFocus={event => event.target.select()}/></label>
+    {shown && invitation && <div className="invitation-output"><label>Invitation · {roleRights[invitation.role]}<input ref={output} readOnly data-testid="invite-link-output" value={invitation.url} onFocus={event => event.target.select()}/></label>
       <button type="button" className="button button-primary" onClick={() => void copy()}><Icon name={copied ? 'check' : 'copy'} size={15}/>{copied ? 'Invitation copiée' : 'Copier l’invitation'}</button></div>}
     <button type="button" className="text-button" aria-disabled={busy} onClick={() => void cancelAll()}>Annuler les invitations en attente</button>
     {status && <p className="field-hint" role="status">{status}</p>}
