@@ -5220,7 +5220,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
 
   const votingAccess = useMemo(() => memberVoting(board.id, user.id), [board.id, user.id]);
   const voting = useVoting(accessLost || loggingOut ? null : votingAccess);
-  const privateMode = usePrivateMode({ boardId: board.id, accountId: user.id, enabled: !accessLost && !loggingOut, active: privateRoundActive, revision: privateWorkshopRevision });
+  const privateMode = usePrivateMode({ boardId: board.id, accountId: user.id, enabled: !accessLost && !loggingOut, active: privateRoundActive, revision: privateWorkshopRevision,
+    returnObjects: objects => setHeldImages(held => holdImages(held, objects)) });
   const privateBarShown = !presenting && (privateRoundActive || privateMode.unsaved.texts.length > 0 || privateMode.unsaved.removals > 0);
   /** Notes privées et contours ne sont pas des objets : sans eux, le tableau passerait pour vide derrière ce qu’il montre. */
   const privateRoundShown = privateRoundActive && privateMode.notes.length + privateMode.outlines.length > 0;
@@ -5231,16 +5232,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Rideaux du plan et notes privées se posent par-dessus le canevas : la mini-carte les reçoit à part. */
   const worldObjects = useMemo(() => [...curtainObjects(coveredSteps.panels), ...privateObjects(privateLayer?.notes, privateLayer?.outlines)],
     [coveredSteps.panels, privateLayer?.notes, privateLayer?.outlines]);
-  const { hasUnsaved: hasPrivateWork, leaveNotice: privateLeaveNotice, reclaim: reclaimPrivateNotes, add: addPrivateNotes, select: selectPrivateNote, undo: undoPrivateNote, redo: redoPrivateNote, keepsObjects: privateKeepsObjects } = privateMode;
+  const { hasUnsaved: hasPrivateWork, leaveNotice: privateLeaveNotice, reclaim: reclaimPrivateNotes, add: addPrivateNotes, select: selectPrivateNote, undo: undoPrivateNote, redo: redoPrivateNote, keepsObjects: privateKeepsObjects, keepsContents: privateKeepsContents } = privateMode;
   /** Refus d’objets qui naissent privés pendant une manche. Un post-it retiré puis rétabli avec un autre texte garde le sien, à copier. */
   const bornInRound = (code: string, operations: readonly BoardOperation[]) => code === 'sticky_private_workshop' || code === 'text_private_workshop'
     && operations.every(op => op.kind === 'create' && canBePrivate(op.object)) && operations.some(op => op.kind === 'create' && op.object.type !== 'sticky');
-  /** Images demandées pendant une manche, ou refusées par elle : la page les garde et les propose à la fin. */
+  /** Images et tableaux demandés pendant une manche, ou refusés par elle : privés, ou gardés par la page si le serveur ne sait pas les ranger. */
   const posedImages = useRef(new Set<string>());
   const keepImages = useCallback((images: readonly BoardObject[], rest = false) => {
+    if (privateKeepsContents) {
+      reclaimPrivateNotes(images.map(privateFrom));
+      if (rest) setNotice(restAfterRound);
+      return;
+    }
     setHeldImages(held => holdImages(held, images));
     setNotice(`${afterRound(images)}${rest ? ` ${restAfterRound}` : ''}`);
-  }, []);
+  }, [privateKeepsContents, reclaimPrivateNotes]);
   /** Refusés par une manche que cette page ignorait : ils deviennent des notes privées, et une saisie en cours y continue. */
   const keepRefusedStickies = useCallback((operations: readonly BoardOperation[], finish: () => void) => {
     const ids = new Set(operations.flatMap(op => op.kind === 'create' && canBePrivate(op.object) ? [op.object.id] : []));
@@ -7804,7 +7810,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             if (data.code === 'text_private_workshop' && refused?.kind === 'update' && refused.patch.url && !refused.expectedFrameLayout) {
               const replaced = getProjectedObject(state, refused.objectId);
               finishPending(state, refused.id, undefined, data.message, data.code);
-              if (replaced) keepImages([replaced]);
+              // À côté de l’objet commun, qui garde son image.
+              if (replaced) keepImages([privateKeepsContents ? { ...replaced, x: replaced.x + replaced.w + 24 } : replaced]);
               break;
             }
             // Une adresse refusée n’a plus de champ où attendre la fin de la manche.
@@ -7866,7 +7873,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               });
               const images = operations.flatMap(op => op.kind === 'create' && waitsForRound(op.object) ? [op.object] : []);
               if (images.length) keepImages(images, operations.some(op => op.kind !== 'create' || !waitsForRound(op.object) && !canBePrivate(op.object)));
-              else if (!stickiesOnly) setNotice('Le mode privé a commencé : vos post-it, textes, formes et traits sont gardés, invisibles des autres. Le reste n’a pas été ajouté.');
+              else if (!stickiesOnly) setNotice('Le mode privé a commencé : vos post-it, textes, formes, traits, images et tableaux sont gardés, invisibles des autres. Le reste n’a pas été ajouté.');
               break;
             }
             if (data.code === 'text_private_workshop' && refused?.operations.some(op => op.kind === 'create' && waitsForRound(op.object))) {
@@ -8133,15 +8140,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     // Mode privé : ce qui naît sur le tableau reste à son auteur. Annuler une suppression rétablit en revanche un objet commun.
     if (track && cursorChatPrivate.current && operations.some(op => op.kind === 'create')) {
-      const created = operations.flatMap(op => op.kind === 'create' && canBePrivate(op.object) ? [privateFrom(op.object)] : []);
-      const images = operations.flatMap(op => op.kind === 'create' && waitsForRound(op.object) ? [op.object] : []);
+      const created = operations.flatMap(op => op.kind === 'create' && (canBePrivate(op.object) || privateKeepsContents && waitsForRound(op.object)) ? [privateFrom(op.object)] : []);
+      const images = privateKeepsContents ? [] : operations.flatMap(op => op.kind === 'create' && waitsForRound(op.object) ? [op.object] : []);
       if (images.length) {
         if (images.length === operations.length) keepImages(images);
         else setNotice(mixedAfterRound);
         return false;
       }
       if (created.length !== operations.length) {
-        setNotice('Pendant le mode privé, seuls post-it, textes, formes et traits restent invisibles des autres. Le reste revient à la fin.');
+        setNotice('Pendant le mode privé, seuls post-it, textes, formes, traits, images et tableaux restent invisibles des autres. Le reste revient à la fin.');
         return false;
       }
       if (!addPrivateNotes(created)) return false;
@@ -8775,6 +8782,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     },
   });
   const getViewCenter = useCallback(() => landing.unaimed({ x: viewCenter.current.x, y: viewCenter.current.y }), [landing]);
+  /** Une image lue pendant une manche cherche sa place comme les autres : deux collages de suite ne se recouvrent pas. */
+  const keepLanded = useCallback((images: readonly BoardObject[], point: Point) => {
+    const { made, show } = landing.land(point, at => images.map(image => ({ ...image, x: image.x + at.x - point.x, y: image.y + at.y - point.y })), objects => objects);
+    keepImages(made);
+    if (privateKeepsContents) show();
+  }, [keepImages, landing, privateKeepsContents]);
 
   const openVideo = useCallback((object: BoardObject, trigger: HTMLElement | null) => {
     const file = isFileTile(object);
@@ -14271,12 +14284,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (!workshopToolAllowed('images')) { setNotice(workshopToolUnavailable); return; }
     if (images.length > 1) { addImageBatch.current(images, point); return; }
     void readImage(images[0], point).then(object => {
-      if (cursorChatPrivate.current) keepImages([object]);
+      if (cursorChatPrivate.current) keepLanded([object], point);
       else if (!stillCurrent || stillCurrent()) createImage(object, point);
     }).catch(error => {
       if (!stillCurrent || stillCurrent()) setNotice(errorText(error));
     });
-  }, [createImage, keepImages, readImage, workshopToolAllowed]);
+  }, [createImage, keepLanded, readImage, workshopToolAllowed]);
 
   /** `asImage` : l’image du presse-papiers, même quand du texte l’accompagne. */
   const pasteBoardContent = useCallback((data: DataTransfer, point: Point, stillCurrent?: () => boolean, asImage = false) => {
@@ -14345,7 +14358,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!session || !scope || !sync.ready || !sync.writeAllowed || !checkOrganizationProof.current()) {
           throw new Error('Rouvrez le tableau en édition pour choisir un format de collage.');
         }
-        if (cursorChatPrivate.current) throw new Error('Terminez la réflexion privée avant de coller des données dans le tableau.');
+        if (cursorChatPrivate.current) {
+          // Des cellules copiées d’un tableur : un tableau privé, sans choix de forme.
+          const table = spreadsheet && 'modes' in plan && workshopToolAllowed('tables') ? plan.modes.find(mode => mode.kind === 'table' && 'text' in mode) : undefined;
+          if (!table) throw new Error('Terminez la réflexion privée avant de coller ces données dans le tableau.');
+          const { made, show } = landing.land(point, at => placeExternalBoardPaste(table, at, defaultStickyColor), ({ objects }) => objects);
+          if (createObjects(made.objects)) { reportMasked(); show(); }
+          return true;
+        }
         const frame = navigationFrame;
         if (!isCurrentPasteFrame(frame)) throw new Error('La zone d’atelier ne peut pas recevoir ce collage.');
         if ('kind' in plan) {
@@ -15543,7 +15563,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     try {
       const point = landing.imported(getViewCenter());
       const object = await readImage(file, point);
-      if (cursorChatPrivate.current) keepImages([object]);
+      if (cursorChatPrivate.current) keepLanded([object], point);
       else if (replace) {
         enqueue(newOperation({ kind: 'update', objectId: replace.id, patch: { url: object.url } }));
       } else {
@@ -15552,7 +15572,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } catch (error) { setNotice(errorText(error)); }
   }
 
-  /** Images choisies pendant une manche : lues tout de suite, posées à la fin. */
+  /** Images choisies pendant une manche : lues tout de suite, gardées par leur auteur. */
   async function holdLocalImages(files: readonly File[], point: Point) {
     if (!canEdit) return;
     if (files.length > 1 && !acceptsLocalImages(files)) { setNotice(localImageBatchNotice); return; }
@@ -15560,8 +15580,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     let failure = '';
     // Un fichier illisible ne fait pas perdre les autres.
     for (const file of files) try { images.push(await readImage(file, point)); } catch (error) { failure = errorText(error); }
-    if (images.length) keepImages(images.length > 1 ? placeImageDropBatch(images, point) : images);
-    if (failure) setNotice(images.length ? `${afterRound(images)} ${failure}` : failure);
+    if (images.length) keepLanded(images.length > 1 ? placeImageDropBatch(images, point) : images, point);
+    if (failure) setNotice(images.length && !privateKeepsContents ? `${afterRound(images)} ${failure}` : failure);
   }
 
   async function dropLocalImages(files: readonly File[], point: Point) {
@@ -17934,8 +17954,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Pose un objet choisi dans un panneau, puis referme le panneau. */
   function createFromPanel(object: BoardObject, then?: 'type' | 'open') {
     if (cursorChatPrivate.current) {
-      if (canEdit && waitsForRound(object)) { keepImages([object]); setToolPanel(null); return true; }
-      if (!canEdit || sync.terminal || !privateKeepsObjects || !canBePrivate(object) || !createObjects([object])) return false;
+      if (canEdit && waitsForRound(object) && !privateKeepsContents) { keepImages([object]); setToolPanel(null); return true; }
+      if (!canEdit || sync.terminal || !privateKeepsObjects || !(canBePrivate(object) || waitsForRound(object)) || !createObjects([object])) return false;
       setToolPanel(null);
       return true;
     }
@@ -18010,7 +18030,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } }, position, commit);
   }
 
-  const tableChoiceAvailable = (kind: TablesPanelChoice) => canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable) && (kind !== 'dynamic' || sync.dynamicTables)
+  // Pendant le mode privé, une zone ou un tableau dynamique rassemblerait des objets communs : seul le tableau simple y naît.
+  const tableChoiceAvailable = (kind: TablesPanelChoice) => privateRoundActive ? kind === 'table' && canEdit : canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable) && (kind !== 'dynamic' || sync.dynamicTables)
     && (kind !== 'planner' || gridAreaAvailable && sync.planners && sync.contentLibrary && offered('library'));
   /** Comme dans Mural, la grille est un réglage de la zone : elle ne se propose à part que si le serveur ne sait pas changer une disposition. */
   const tablePanelOffers = (kind: TablesPanelChoice) => tableChoiceAvailable(kind) && (kind !== 'grid' || !sync.areaLayouts);
@@ -20748,6 +20769,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     ...(offered('text') ? [panelTool('text', 'Texte', <Type size={20}/>, { shortcut: 'T' })] : []),
     ...(workshopShapesAllowed ? [panelTool('shapes', 'Formes et connecteurs', <Shapes size={20}/>, { active: shapeTool && !toolPanel || undefined })] : []),
     ...drawTools,
+    ...(privateKeepsContents ? [
+      ...(compactBoard ? photoTools : []),
+      ...(offered('icons') ? [panelTool('icons', 'Icônes', <Smile size={20}/>)] : []),
+      ...(workshopImagesAllowed ? [panelTool('images', 'Images', <ImageIcon size={20}/>)] : []),
+      ...(offered('tables') ? [panelTool('tables', 'Tableaux et zones', <Table2 size={20}/>)] : []),
+    ] : []),
   ] : [])];
   /** En tête sur un grand écran ; au téléphone, dans « Plus d’outils », pour laisser l’écriture sous le pouce. */
   const templateTools: BoardTool[] = sync.templates && sync.contentLibrary && offered('library') ? [{ id: 'templates', label: 'Modèles', icon: <LayoutTemplate size={20}/>, disabled: !toolPanelsAvailable,

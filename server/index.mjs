@@ -95,6 +95,7 @@ import { outlineInstructionBodyLimit, outlineInstructionInput, outlineInstructio
 import { presenterNoteInput } from './presenter-notes.mjs';
 import { facilitatorInput } from './facilitation.mjs';
 import { generalAccessInput } from './general-access.mjs';
+import { heldBodyLimit } from './private-held-content.mjs';
 import { privateWorkshopAction } from './private-workshop.mjs';
 import { createPublicIngress, requireCanonicalOrigin } from './public-ingress.mjs';
 import { createRoomChatHints, roomChatBodyLimit, roomChatInput, roomChatQuery } from './room-chat.mjs';
@@ -3472,8 +3473,14 @@ export function createMonAppServer({
       case 'private-workshop': {
         const principal = organizationMemberPrincipal(request, user, hash, { requireAccountPin: true });
         if (method === 'GET' && !itemId) return json(response, 200, store.privateWorkshop.read(boardId, user.id, principal));
+        if (method === 'GET') {
+          const noteId = identifier(segment(itemId));
+          heavyReadRate(user.id);
+          return json(response, 200, store.privateWorkshop.readContent(boardId, user.id, noteId, principal));
+        }
         if (method === 'POST' && !itemId) {
-          const action = privateWorkshopAction(await readJson(request, false, 32 * 1024));
+          const action = privateWorkshopAction(Number(request.headers['content-length']) > 32 * 1024
+            ? await withinBudget(user.id, request, heldBodyLimit, () => readJson(request, false, heldBodyLimit)) : await readJson(request, false, 32 * 1024));
           const change = () => {
             requirePrincipalSession(request, principal);
             const { state, commits, notify } = store.privateWorkshop.change(boardId, user.id, action, principal);

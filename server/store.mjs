@@ -2003,7 +2003,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previous && !previous.deleted) {
         throw new RequestError(409, 'object_exists', 'Cet identifiant d’objet est déjà utilisé.');
       }
-      if (previous && !savedReturn) facilitatorLocks.requireExactReturn(boardId, object.cardAssigneeId === undefined ? object : stripCardAssignee(object), previous.created_revision);
+      if (previous && !savedReturn) facilitatorLocks.requireExactReturn(boardId, object, previous.created_revision);
       // Retiré avec des cellules mises en forme, un tableau attend un retour complet : une création ordinaire ne prend pas sa place.
       if (previous && !restoresCells && tableSidecars.hasCells(boardId, object.id, previous.created_revision)) throw objectReplaced();
       // Une page ancienne, ou une création restée en file, montrerait à tous un post-it que son auteur croit privé.
@@ -3383,7 +3383,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return Boolean(board) && facilitation.canFacilitate(board, userId);
   };
   const privateWorkshop = createPrivateWorkshop(db, { canEdit, requireBoard: requireBoardWithSso, transaction, publish: publishPrivateNotes,
-    votingOpen: boardId => voting.isOpen(boardId), canFacilitate: facilitation.canFacilitate,
+    votingOpen: boardId => voting.isOpen(boardId), canFacilitate: facilitation.canFacilitate, isIcon: isPictogram,
     canUseTool: (boardId, userId, tool) => !workshopTools.isHidden(boardId, userId, tool) });
   const writingVisibility = createWritingVisibility({ privateRound: privateWorkshop.isActive,
     hides: (boardId, objectId) => presentationOutline.hides(boardId, objectId) });

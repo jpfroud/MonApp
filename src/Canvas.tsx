@@ -1817,7 +1817,7 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
 
 /** Dessin et champ de saisie d’un objet posé hors de la scène commune : ce qu’une personne écrit pendant le mode privé. */
 export const privateDrawing: PrivateDrawing = {
-  paint: (context, object, { zoom, paper, editing }) => drawObject(context, object, new Map(), editing, () => undefined, zoom, paper),
+  paint: (context, object, { zoom, paper, editing, picture }) => drawObject(context, object, new Map(), editing, () => picture, zoom, paper),
   editorStyle: (object, text, paper) => {
     const style = editorStyle(object, { x: 0, y: 0, zoom: 1 }, new Map(), { width: object.w, height: object.h }, text, false, undefined, paper?.surface);
     return { ...style, backgroundColor: 'transparent', color: object.type === 'text' ? renderedLabelColor(object, String(style.color), paper?.ink) : style.color };

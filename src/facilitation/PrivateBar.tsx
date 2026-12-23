@@ -4,7 +4,7 @@ import type { Point } from '../model';
 import FacilitationWindow from './FacilitationWindow';
 import { privateNoteLimits, type PrivateNote } from './private-mode-api';
 import { nextPrivateNote } from './PrivateNotes';
-import { isWritable, privateKind } from './private-object';
+import { isWritable, privateKind, privateWords } from './private-object';
 import PrivateIntro from './PrivateIntro';
 import PrivateNotice from './PrivateNotice';
 import type { PrivateMode } from './use-private-mode';
@@ -31,7 +31,7 @@ export function PrivateSetup({ mode, active, canStart, blocked, started }: {
     event.preventDefault();
     void mode.perform({ action: 'start', anonymous: !authors, allowOthersToClose: othersClose, allowSelfReveal: ownReveal }).then(done => { if (done) started(); });
   }}>
-    <p className="field-hint">Chacun pose post-it, textes, formes et traits sur le tableau sans voir ceux des autres. Tout apparaît ensemble à la fin.</p>
+    <p className="field-hint">Chacun pose post-it, textes, formes, traits, images et tableaux sur le tableau sans voir ceux des autres. Tout apparaît ensemble à la fin.</p>
     <p className="field-hint">Restent visibles de tous : les étiquettes, les commentaires, le titre du tableau, les consignes de présentation et les jalons.</p>
     <label className="facilitation-switch"><span>Afficher les auteurs à la fin</span>
       <input type="checkbox" role="switch" data-initial-focus checked={authors} onChange={event => setAuthors(event.target.checked)}/></label>
@@ -53,9 +53,9 @@ function PrivateListItem({ note, index, mode, removed }: { note: PrivateNote; in
   finishing.current = finish;
   useEffect(() => () => finishing.current(), []);
   const kind = note.object ? privateKind(note).replace(/ privée?$/u, '') : 'post-it';
-  const named = `${kind === 'forme' ? 'la forme' : `le ${kind}`} ${index + 1}`;
+  const named = `${kind === 'image' ? 'l’image' : kind === 'forme' ? 'la forme' : `le ${kind}`} ${index + 1}`;
   return <li style={{ borderColor: note.object ? note.object.stroke ?? note.object.color ?? '#33404b' : note.color }}>
-    {!isWritable(note) ? <p>{`${kind.charAt(0).toUpperCase()}${kind.slice(1)}`}</p> : <textarea rows={2} aria-label={note.object ? `Texte de ${named}`.replace('de le', 'du') : `Texte du post-it ${index + 1}`} placeholder="Écrire ici" maxLength={privateNoteLimits.text} value={note.text}
+    {!isWritable(note) ? <p>{`${kind.charAt(0).toUpperCase()}${kind.slice(1)}${privateWords(note) && ` : ${privateWords(note)}`}`}</p> : <textarea rows={2} aria-label={note.object ? `Texte de ${named}`.replace('de le', 'du') : `Texte du post-it ${index + 1}`} placeholder="Écrire ici" maxLength={privateNoteLimits.text} value={note.text}
       onFocus={() => { before.current = note; }} onBlur={finish} onChange={event => mode.change(note.id, { text: event.target.value }, true)}/>}
     <button type="button" className="facilitation-icon" aria-label={`Supprimer ${named}`} onClick={() => { mode.remove(note.id); removed(); }}><Trash2 size={16} aria-hidden="true"/></button>
   </li>;
@@ -130,7 +130,7 @@ export default function PrivateBar({ mode, active, getCenter }: { mode: PrivateM
     </div>
     {error && !confirming && !list ? <p className="voting-bar__hint" role="alert">{error}</p>
       : mode.offline ? <p className="voting-bar__hint" role="status">Connexion interrompue. Gardez cette page ouverte : vos derniers changements partiront dès son retour.</p>
-      : <p className="voting-bar__hint">Posez vos post-it, textes, formes et traits. Personne d’autre ne les voit avant la fin. Ce qui était déjà là reste commun.
+      : <p className="voting-bar__hint">Posez vos post-it, textes, formes, traits, images et tableaux. Personne d’autre ne les voit avant la fin. Ce qui était déjà là reste commun.
         {!round.anonymous && ' Les auteurs seront affichés.'}</p>}
     {!permissions.canConfigure && !notes.length && !mode.editingId && introduced !== round.id && <PrivateIntro key={round.id} anonymous={round.anonymous} done={() => setIntroduced(round.id)}/>}
     {confirming && <FacilitationWindow anchor={confirming.anchor} title={confirming.action === 'close' ? 'Tout révéler ?' : 'Révéler vos objets ?'} align="center" close={close}>

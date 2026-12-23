@@ -172,6 +172,7 @@ export function createFacilitatorLocks(db) {
   const claim = db.prepare('SELECT created_revision, token FROM board_facilitator_locks WHERE board_id = ? AND object_id = ?');
   // Deux rangements, une seule réponse : la table pour les post-it, textes et ellipses, une ligne masquée pour les autres types.
   const active = { get: (boardId, objectId) => claim.get(boardId, objectId) ?? holds.get(boardId, objectId) };
+  const assigneeAt = db.prepare('SELECT assignee_id FROM board_card_assignees WHERE board_id = ? AND object_id = ?');
   const objectAt = db.prepare('SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?');
   const insert = db.prepare('INSERT INTO board_facilitator_locks (board_id, object_id, created_revision, token) VALUES (?, ?, ?, ?)');
   const remove = db.prepare(`DELETE FROM board_facilitator_locks
@@ -247,12 +248,12 @@ export function createFacilitatorLocks(db) {
         if (!held) return [];
         const inTable = Boolean(claim.get(boardId, objectId));
         release(boardId, objectId, held);
-        return [{ objectId, inTable, payload: objectAt.get(boardId, objectId).payload, ...held }];
+        return [{ objectId, inTable, assignee: assigneeAt.get(boardId, objectId)?.assignee_id, payload: objectAt.get(boardId, objectId).payload, ...held }];
       });
       return () => {
-        for (const { objectId, inTable, payload, created_revision: generation, token } of suspended) {
+        for (const { objectId, inTable, payload, assignee, created_revision: generation, token } of suspended) {
           const row = objectAt.get(boardId, objectId);
-          if (row.deleted) holds.remember(boardId, objectId, generation, token, payload);
+          if (row.deleted) holds.remember(boardId, objectId, generation, token, payload, assignee);
           else if (inTable) insert.run(boardId, objectId, generation, token);
           else holds.place(boardId, objectId, generation, token);
         }
@@ -261,9 +262,12 @@ export function createFacilitatorLocks(db) {
     /** Un membre verrouille un objet libre : le verrou d’animation qu’une version antérieure y aurait laissé ne renaît pas. */
     forget(boardId, objectId) { if (!active.get(boardId, objectId)) holds.release(boardId, objectId); },
     /** Un objet retiré malgré son verrou d’animation revient à l’identique, ou pas du tout. À vérifier avant la première écriture : un refus n’annule rien. */
-    requireExactReturn(boardId, object, removedGeneration) {
+    requireExactReturn(boardId, { cardAssigneeId, ...object }, removedGeneration) {
       const hold = holds.remembered(boardId, object.id, removedGeneration);
-      if (hold && contentDigest(JSON.stringify(object)) !== hold.digest) throw objectLocked();
+      if (!hold) return;
+      // La personne responsable se range à part : une carte ne revient pas confiée à quelqu’un d’autre.
+      const reassigned = cardAssigneeId != null && hold.assignee !== undefined && cardAssigneeId !== hold.assignee;
+      if (reassigned || contentDigest(JSON.stringify(object)) !== hold.digest) throw objectLocked();
     },
     /** Il retrouve alors son niveau. La corbeille rend la copie du serveur, sans un lien vers un écran disparu : `saved` accepte cet écart. */
     restore(boardId, objectId, removedGeneration, saved = false) {
