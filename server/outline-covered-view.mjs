@@ -8,11 +8,7 @@ function bounds(object) {
   return { left: Math.min(x, x + w), right: Math.max(x, x + w), top: Math.min(y, y + h), bottom: Math.max(y, y + h) };
 }
 
-/** Tient en entier dans les bords d’une étape. */
-export function isLaidOn(object, step) {
-  const [inner, outer] = [bounds(object), bounds(step)];
-  return inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
-}
+const within = (inner, outer) => inner.left >= outer.left && inner.right <= outer.right && inner.top >= outer.top && inner.bottom <= outer.bottom;
 
 /** Rideaux posés sur des étapes. `read` rend un objet du tableau à partir de son identifiant. */
 export function drawCurtains(steps, read) {
@@ -42,8 +38,9 @@ export function drawCurtains(steps, read) {
   const holds = object => nested(object) || laid(object);
   const covers = object => known.has(object.id) || holds(object);
   return { nested, laid, holds, has: id => known.has(id),
-    /** Une liaison se cache avec l’un de ses bouts. */
-    hides: object => covers(object) || [object.fromId, object.toId].some(id => {
+    /** Une liaison se cache avec l’un de ses bouts. `former` dit si un objet, déplacé depuis, était caché. */
+    hides: (object, former) => covers(object) || [object.fromId, object.toId].some(id => {
+      if (former?.has(id)) return former.get(id);
       const end = id && read(id);
       return Boolean(end) && covers(end);
     }) };
@@ -62,9 +59,24 @@ export function coveredView(objects, covers) {
   for (const { id, fromId, toId } of objects) if (ends.has(fromId) || ends.has(toId)) hidden.add(id);
   // Une étape masquée sous une autre garde son état, mais un seul rideau suffit à l’écran ; à places égales, celui de la première.
   const outer = steps.filter(step => !nested(step));
-  const panels = outer.filter((step, rank) => !laid(step) || !outer.some((other, position) => other !== step && isLaidOn(step, other)
-    && (position < rank || !isLaidOn(other, step))));
+  const boxes = outer.map(bounds);
+  const panels = outer.filter((step, rank) => !laid(step) || !boxes.some((box, position) => position !== rank && within(boxes[rank], box)
+    && (position < rank || !within(box, boxes[rank]))));
   return { hidden, panels };
+}
+
+/** Un objet visible ne nomme aucun objet caché : son identifiant en dirait déjà l’existence. */
+function withoutHiddenLinks(object, hidden) {
+  const shown = { ...object };
+  for (const field of ['frameParentId', 'cardMirrorOf', 'prototypeTargetId']) if (hidden.has(shown[field])) delete shown[field];
+  if (shown.prototypeBranch && Object.values(shown.prototypeBranch).some(id => hidden.has(id))) delete shown.prototypeBranch;
+  if (shown.gridArea) shown.gridArea = { ...shown.gridArea, noteIds: shown.gridArea.noteIds.filter(id => !hidden.has(id)) };
+  // Privé de son parent, un nœud de carte mentale devient une racine.
+  if (hidden.has(shown.mindMapParentId)) {
+    shown.mindMapParentId = null;
+    delete shown.mindMapBranchStyle;
+  }
+  return shown;
 }
 
 /**
@@ -74,7 +86,7 @@ export function coveredView(objects, covers) {
 export function concealCovered(objects, covers, scene = objects) {
   const { hidden, panels } = coveredView(scene, covers);
   const names = new Map(panels.map((step, rank) => [step.id, `_step-${rank + 1}`]));
-  return { hidden, names, objects: hidden.size ? objects.flatMap(object => !hidden.has(object.id) ? object
+  return { hidden, names, objects: hidden.size ? objects.flatMap(object => !hidden.has(object.id) ? withoutHiddenLinks(object, hidden)
     : names.has(object.id) ? { id: names.get(object.id), type: 'frame', ...rotatedShapeBounds(object), text: hiddenStepLabel, fill: '#dde6eb', stroke: '#a9bac5' }
       : []) : objects };
 }

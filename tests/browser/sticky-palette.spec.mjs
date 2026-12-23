@@ -44,14 +44,21 @@ test('le connecteur temporaire rend le format du post-it et le focus du canevas'
   await round.click();
   await page.keyboard.press('Alt+Equal');
   await expect(surface(page)).toBeFocused();
+  // Un clic pendant l’appui : relâchée sans avoir servi au connecteur, C passerait au mode commentaire.
+  await surface(page).hover();
   await page.keyboard.down('c');
   await expect(palette(page)).toHaveCount(0);
+  await page.mouse.down();
+  await page.mouse.up();
   await page.keyboard.up('c');
   await expect(round).toHaveAttribute('aria-pressed', 'true');
   await expect(surface(page)).toBeFocused();
   await page.keyboard.down('c');
   await expect(button(page, 'Formes et connecteurs')).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.down();
+  await page.mouse.up();
   await page.keyboard.up('c');
+  await expect(round).toHaveAttribute('aria-pressed', 'true');
   await expect(surface(page)).toBeFocused();
 
   const box = await surface(page).boundingBox();
@@ -60,6 +67,8 @@ test('le connecteur temporaire rend le format du post-it et le focus du canevas'
   await page.keyboard.press('Alt+Equal');
   await page.keyboard.down('c');
   await expect(page.locator('.sticky-palette-preview')).toHaveCount(0);
+  // Échap abandonne le connecteur, pas l’outil Post-it.
+  await page.keyboard.press('Escape');
   await page.keyboard.up('c');
   await page.mouse.up();
   await expect(round).toHaveAttribute('aria-pressed', 'true');

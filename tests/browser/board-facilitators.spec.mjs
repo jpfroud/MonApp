@@ -397,9 +397,9 @@ test('on a phone the owner designates from sharing and the facilitator limits th
     await expect(right.locator('option:checked')).toHaveText('Peut animer');
     // Seule la personne désignée a « Animer » dans « Plus de commandes ».
     await button(guest, 'Plus de commandes').click();
-    const more = guest.getByRole('menu', { name: 'Plus de commandes', exact: true });
-    await expect(more.getByRole('menuitem', { name: 'Plan de présentation', exact: true })).toBeVisible();
-    await expect(more.getByRole('menuitem', { name: 'Animer', exact: true })).toHaveCount(0);
+    const commands = guest.getByRole('menu', { name: 'Plus de commandes', exact: true });
+    await expect(commands.getByRole('menuitem', { name: 'Plan de présentation', exact: true })).toBeVisible();
+    await expect(commands.getByRole('menuitem', { name: 'Animer', exact: true })).toHaveCount(0);
     await guest.keyboard.press('Escape');
     await openFacilitation(guide, 'Outils des participants');
     const limits = card(guide, 'Outils des participants');
@@ -407,8 +407,12 @@ test('on a phone the owner designates from sharing and the facilitator limits th
     await check(limits, 'Images').uncheck();
     await expect.poll(tools).toMatchObject({ active: true, hidden: ['images'] });
     await expect(button(guest, 'Images')).toHaveCount(0);
-    // Les icônes ont leur propre case : elles restent proposées.
-    await expect(button(guest, 'Icônes')).toBeVisible();
+    // Les icônes ont leur propre case : elles restent proposées, au téléphone dans « Plus d’outils ».
+    await button(guest, 'Plus d’outils').click();
+    const more = guest.getByRole('group', { name: 'Plus d’outils', exact: true });
+    await expect(button(more, 'Icônes')).toBeVisible();
+    await expect(button(more, 'Images')).toHaveCount(0);
+    await guest.keyboard.press('Escape');
     const box = await limits.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);

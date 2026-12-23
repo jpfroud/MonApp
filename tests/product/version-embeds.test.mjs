@@ -631,7 +631,7 @@ test('live viewers revalidate ETags, receive bounded current objects and keep th
 });
 
 test('a live publication never sends the content of a hidden step of the plan', { timeout: 12_000 }, async t => {
-  const f = await fixture(t, false, true);
+  const f = await fixture(t, true, true);
   const [open, secret] = [frame('Contexte', 0), frame('Budget réservé', 900)];
   const note = { id: randomUUID(), type: 'sticky', text: 'Montant réservé', x: 960, y: 80, w: 120, h: 90, frameParentId: secret.id };
   // Une carte ne se publie jamais ; la liaison qui y mène se cache pourtant avec la zone.
@@ -655,14 +655,24 @@ test('a live publication never sends the content of a hidden step of the plan', 
   const plan = await expectStatus(f.send(outline, { method: 'PATCH', actor: f.owner, headers: { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1' },
     body: { action: 'add', kind: 'frame', objectId: secret.id, observedRevision: scene.revision, expectedVersion: version, draftScope: scene.draftScope } }), 200);
   const { id: objectId, generation } = plan.data.outline.steps[0];
-  await expectStatus(f.write(outline + '/covers', f.owner, { action: 'hide', objectId, generation, draftScope: scene.draftScope }, 'PATCH'), 200);
+  const cover = async action => (await expectStatus(f.write(outline + '/covers', f.owner, { action, objectId, generation, draftScope: scene.draftScope }, 'PATCH'), 200)).data;
+  // Une vue en direct suit le rideau : elle ne compte pas parmi ce qui montre encore l’étape.
+  assert.equal((await cover('hide')).readableElsewhere, undefined);
 
   const hidden = await read({ headers: { 'If-None-Match': first.headers.etag } });
   assert.equal(hidden.raw.includes('réservé'), false);
   assert.deepEqual(hidden.data.objects.map(({ id, text }) => [id, text]), [[open.id, 'Contexte'], ['_step-1', 'Étape masquée']]);
   assert.deepEqual(hidden.data.frameIds, [open.id, '_step-1']);
-  await expectStatus(f.write(outline + '/covers', f.owner, { action: 'reveal', objectId, generation, draftScope: scene.draftScope }, 'PATCH'), 200);
+  await cover('reveal');
   assert.equal((await read()).headers.etag, first.headers.etag);
+
+  // Une version publiée garde ce qu’elle montrait, jusqu’à son retrait.
+  const frozen = attempt((await f.save(board)).id);
+  await expectStatus(f.write(managePath(board), f.owner, frozen.body), 201);
+  assert.equal((await cover('hide')).readableElsewhere, true);
+  assert.equal((await cover('reveal')).readableElsewhere, undefined);
+  await expectStatus(f.write(managePath(board), f.owner, { id: frozen.id }, 'DELETE'), 200);
+  assert.equal((await cover('hide')).readableElsewhere, undefined);
 });
 
 test('a hidden step too heavy to be published still keeps back what it carries', { timeout: 12_000 }, async t => {

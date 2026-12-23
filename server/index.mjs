@@ -40,6 +40,7 @@ import { sharedTableViewGeneration, sharedTableViewUpdate } from './board-table-
 import { syncedTablePresentationInput } from './board-synced-table-presentations.mjs';
 import { resolveSyncedCellLink, syncedCellLinkInput, syncedCopyInput, syncedCopyNavigationCursor, syncedTableEditBodyLimit, syncedTableEditInput } from './board-synced-copies.mjs';
 import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
+import { commentMoveInput, commentPlaceInput } from './comment-places.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { answerContentLibrary, isContentLibraryPath } from './content-library-http.mjs';
 import { createSceneBudget } from './scene-budget.mjs';
@@ -396,6 +397,9 @@ export function createMonAppServer({
     mindMapBranchStyles, stickyReactionNames: env.MONAPP_STICKY_REACTION_NAMES !== '0',
     visitorLinksEnabled: visitorOrigin !== null, visitorContributionEnabled, visitorHistoryV13StylesEnabled, activityAudienceEnabled: audienceEnabled, audienceQuizRankingEnabled,
     visitorBreakoutActive: boardId => live.hasActiveBreakout(boardId),
+    publishComments(boardId, comments) {
+      for (const comment of comments) live.broadcastContribution(boardId, { type: 'comment', comment });
+    },
     directoryScope, versionEmbedsOrigin, liveBoardEmbedsOrigin,
     discoveryScheduleNow: discoveryScheduleOptions?.now, discoveryScanExecutor: discoveryScheduleOptions?.executor, keywordPlanner: keywordExecutor,
     batchImportStageOptions, boardReadGrantNow, boardNoteGrantNow, boardNoteGrantsEnabled: Boolean(allowsBoardNoteGrants),
@@ -533,14 +537,14 @@ export function createMonAppServer({
     return { role, expectedRole };
   }
 
-  function commentUpdateResponse(response, boardId, { comment, conflict, changed, notificationRecipients, followRecipients }) {
+  function commentUpdateResponse(response, boardId, { comment, conflict, changed, replies, notificationRecipients = [], followRecipients = [] }) {
     if (conflict) return json(response, conflict.status, { code: conflict.code, message: conflict.message, comment });
     if (changed) {
-      live.broadcastContribution(boardId, { type: 'comment', comment });
+      for (const next of [comment, ...replies ?? []]) live.broadcastContribution(boardId, { type: 'comment', comment: next });
       live.publishNotifications(notificationRecipients, boardId);
       for (const userId of followRecipients) live.publishCommentFollowChange(userId, boardId);
     }
-    return json(response, 200, { comment });
+    return json(response, 200, { comment, replies });
   }
 
   function requireAttachmentAccount(request, userId) {
@@ -1944,12 +1948,13 @@ export function createMonAppServer({
         if (method === 'POST' && !itemId) {
           const input = await readJson(request);
           requirePrincipalSession(request, principal);
-          const { text, objectId, parentId } = input;
-          const { comment, notificationRecipients } = store.createComment(boardId, user.id, {
-            text: requiredText(text, 'Le commentaire', 4000), objectId: objectId == null ? null : identifier(objectId),
-            parentId: parentId == null ? null : identifier(parentId),
+          const { text, parentId } = input;
+          const { comment, duplicate, notificationRecipients } = store.createComment(boardId, user.id, {
+            text: requiredText(text, 'Le commentaire', 4000), objectId: commentPlaceInput(input),
+            parentId: parentId == null ? null : identifier(parentId), requestId: input.requestId == null ? undefined : identifier(input.requestId),
             ...commentMentions(input),
           }, principal);
+          if (duplicate) return json(response, 200, { comment });
           live.broadcastContribution(boardId, { type: 'comment', comment });
           live.publishNotifications(notificationRecipients, boardId);
           return json(response, 201, { comment });
@@ -1958,6 +1963,12 @@ export function createMonAppServer({
           const input = await readJson(request);
           requirePrincipalSession(request, principal);
           const id = segment(itemId);
+          if (Object.hasOwn(input, 'place')) {
+            if (Object.hasOwn(input, 'text') || Object.hasOwn(input, 'resolved')) throw invalid('Déplace le commentaire dans une requête à part.');
+            return commentUpdateResponse(response, boardId, store.moveComment(boardId, user.id, id, {
+              place: commentMoveInput(input.place), expectedVersion: commentVersion(input.expectedVersion),
+            }, principal));
+          }
           if (Object.hasOwn(input, 'text')) {
             if (Object.hasOwn(input, 'resolved')) throw invalid('Modifie le texte ou l’état de résolution dans une seule requête.');
             return commentUpdateResponse(response, boardId, store.updateComment(boardId, user.id, id, {
@@ -2428,9 +2439,9 @@ export function createMonAppServer({
         if (itemId === 'covers') {
           const input = outlineCoverInput(await readJson(request, false, 512));
           requirePrincipalSession(request, principal);
-          const { covers, changed } = store.presentationOutline.setCover(boardId, user.id, input, principal, live.hasActiveBreakout(boardId));
-          if (changed) publishOutlineCovers(boardId, covers);
-          return json(response, 200, { covers });
+          const { changed, ...answer } = store.presentationOutline.setCover(boardId, user.id, input, principal, live.hasActiveBreakout(boardId));
+          if (changed) publishOutlineCovers(boardId, answer.covers);
+          return json(response, 200, answer);
         }
         const paragraphHeaders = request.headersDistinct['x-monapp-outline-paragraphs'];
         if (paragraphHeaders && (paragraphHeaders.length !== 1 || paragraphHeaders[0] !== '1')) throw invalid('Format de repère invalide.');
