@@ -22,6 +22,7 @@ import type { GridPlace } from '../server/grid-area-settle.mjs';
 import type { CanvasWheelMode } from './canvas-navigation-settings';
 import type { BpmnShapeKind } from './bpmn-shape';
 import type { BreakoutSession } from './BreakoutFrames';
+import type { NativeTable } from '../server/board-native-tables.mjs';
 import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
@@ -351,6 +352,8 @@ type BoardRichTextSnapshot = {
     cells?: boolean; cellLists?: boolean; cellLinks?: boolean };
   textFormats: { objectId: string; format: BoardLabelTextFormat }[];
   tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[];
+  /** Présent dès que le serveur garde les colonnes et les cellules des tableaux copiés avec d’autres objets. */
+  tableLayouts?: Omit<NativeTable, 'format'>[];
 };
 
 export interface WorkshopTimerState {
@@ -691,6 +694,8 @@ export interface CanvasProps {
   positionChanges?: ScenePositionChanges;
   syncedCopies?: ReadonlyMap<string, SyncedCopyContent>;
   linkedCopyIds?: ReadonlySet<string>;
+  /** Retrait envoyé au serveur, pas encore confirmé : cet objet ne reçoit plus la frappe. */
+  awaitsRemoval?: (id: string) => boolean;
   selectedIds: string[];
   searchMatchIds?: ReadonlySet<string>;
   selectAllIncludesLocked?: boolean;

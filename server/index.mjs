@@ -42,7 +42,7 @@ import { resolveSyncedCellLink, syncedCellLinkInput, syncedCopyInput, syncedCopy
 import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { answerContentLibrary, isContentLibraryPath } from './content-library-http.mjs';
-import { announcedBytes, createSceneBudget } from './scene-budget.mjs';
+import { createSceneBudget } from './scene-budget.mjs';
 import { scenePlacementBodyLimit, scenePlacementInput } from './scene-placement.mjs';
 import { deletedObjectRestoreInput, historyFilter } from './deleted-objects.mjs';
 import { createObjectActivityRateLimit, objectActivityQuery } from './object-activity.mjs';
@@ -398,7 +398,7 @@ export function createMonAppServer({
   });
   const oidc = createOidc(oidcConfig, auth, store);
   const visitorComments = createVisitorCommentLive();
-  const inTurn = createSceneBudget();
+  const withinBudget = createSceneBudget();
   const live = createLive(store, auth, { ...versionOptions, captureExecutor: versionCapture, maintenanceAllowed: () => maintenance }, ingress.allowsOrigin, allowsCalls,
     sharedPresentationOptions, oidcConfig?.now, issueTurnCredentials, allowsBoardNoteGrants, canvasWriteBatching, groupCalls, visitorComments);
   groupCallRuntime?.onUnavailable(live.groupRelayUnavailable);
@@ -991,7 +991,7 @@ export function createMonAppServer({
       return json(response, 200, store.accountColorPalette.replace(user.id, hash, input));
     }
     if (isContentLibraryPath(path)) {
-      return answerContentLibrary({ request, response, url, user, hash, library: store.contentLibrary, inTurn, json, readJson, segment,
+      return answerContentLibrary({ request, response, url, user, hash, library: store.contentLibrary, withinBudget, json, readJson, segment,
         principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
     }
     if (path === '/api/auth/sessions' && method === 'GET') {
@@ -2014,8 +2014,8 @@ export function createMonAppServer({
         if (method === 'POST' && itemId) {
           const input = deletedObjectRestoreInput(segment(itemId), await readJson(request, false, 2048));
           auth.requireSession(request);
-          const { duplicate, textFormat, settled = [], ...commit } = store.restoreDeletedObject(boardId, user.id, input, organizationMemberPrincipal(request, user, hash));
-          if (!duplicate) live.publishOperation(boardId, commit, textFormat);
+          const { duplicate, textFormat, tableTextFormat, settled = [], ...commit } = store.restoreDeletedObject(boardId, user.id, input, organizationMemberPrincipal(request, user, hash));
+          if (!duplicate) live.publishOperation(boardId, commit, textFormat, tableTextFormat);
           if (settled.length) live.publishOperations(boardId, settled);
           return json(response, 200, commit);
         }
@@ -2538,10 +2538,10 @@ export function createMonAppServer({
           throw new RequestError(403, 'scene_placement_account_changed', 'Rouvrez le tableau avec le compte actif.');
         }
         store.scenePlacements.authorize(boardId, user.id, principal);
-        const { receipt, commits, boardTags } = await inTurn(user.id, announcedBytes(request, scenePlacementBodyLimit), async () => {
+        const { receipt, commits, boardTags } = await withinBudget(user.id, request, scenePlacementBodyLimit, async charge => {
           const command = scenePlacementInput(await readJson(request, false, scenePlacementBodyLimit));
           requirePrincipalSession(request, principal);
-          return store.scenePlacements.change(boardId, user.id, command, principal);
+          return store.scenePlacements.change(boardId, user.id, command, principal, charge);
         });
         live.publishScenePlacement(boardId, commits, boardTags);
         return json(response, commits.length ? 201 : 200, { receipt });

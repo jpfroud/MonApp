@@ -149,4 +149,12 @@ test('sans image déjà posée, glisser « Images » ouvre le panneau pour en ch
   await page.mouse.up();
   await expect(button(toolbar(page), 'Images')).toHaveAttribute('aria-expanded', 'true');
   expect(await objects()).toEqual([]);
+  // Panneau déjà ouvert : le geste le garde, au lieu de le refermer.
+  await pull(page, 'Images', at(40, 0));
+  await page.mouse.up();
+  await expect(button(toolbar(page), 'Images')).toHaveAttribute('aria-expanded', 'true');
+  await panel(page, 'Images').getByRole('button').first().focus();
+  await page.keyboard.press('Escape');
+  await expect(button(toolbar(page), 'Images')).toHaveAttribute('aria-expanded', 'false');
+  await expect(button(toolbar(page), 'Images')).toBeFocused();
 });
