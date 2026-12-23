@@ -147,13 +147,18 @@ Livré le 23 décembre 2026.
 | Contrôle, sur le code livré | Résultat |
 |---|---|
 | Types, construction | Réussis |
-| Suite produit complète | 2 650 réussis, 0 échec, 63 sans objet ici |
-| Chromium sans retard, 44 fichiers : le lot et les voisins des conflits | 425 réussis, 0 échec |
-| Chromium à 250 ms, 10 fichiers : le lot, tableaux, grilles, collage | 100 réussis, 1 échec qui existe aussi sans ce lot : `grid-area-others:120` |
+| Suite produit complète | 2 662 réussis, 0 échec, 63 sans objet ici |
+| Chromium sans retard, 15 fichiers : le lot, tableaux, images, copie avec Alt | 137 réussis, 0 échec |
+| Chromium à 250 ms, 8 fichiers : le lot, tableaux, recadrage | 80 réussis, 0 échec |
 
-Avant les deux dernières fusions, Firefox et WebKit à 250 ms sur les quatre `slow-*` et `commands-after-move` : 97 réussis sur 98. L'échec venait du parcours `slow-shared`, corrigé puis rejoué cinq fois dans les trois moteurs, sans échec.
+Aux deux fusions précédentes, toujours sous Chromium : 748 réussis sur 749 sans retard, 219 sur 220 à 250 ms. Les deux échecs existent aussi sans ce lot :
 
-**Pas rejoué sur le code livré :** Firefox, WebKit et la suite navigateur entière, que la CI joue ; 800 ms ; les 72 scénarios d'origine un par un. **Pas relu par un tiers :** les conflits des trois dernières fusions (`src/App.tsx`, `src/Canvas.tsx`, `src/frame-layout.ts`, `src/table-cells/TableCellLayer.tsx`).
+- `shortcuts-panel:189`, sans retard : `Ctrl+C` sur un bloc de code copie « Sélection Canevif : 1 objet » au lieu du code (`src/clipboard-exchange.ts`) ;
+- `grid-area-others:120`, à 250 ms.
+
+Avant les quatre dernières fusions, Firefox et WebKit à 250 ms sur les quatre `slow-*` et `commands-after-move` : 97 réussis sur 98. L'échec venait du parcours `slow-shared`, corrigé puis rejoué cinq fois dans les trois moteurs, sans échec.
+
+**Pas rejoué sur le code livré :** Firefox, WebKit et la suite navigateur entière, que la CI joue ; 800 ms ; les 72 scénarios d'origine un par un. **Pas relu par un tiers :** les conflits des cinq dernières fusions (`src/App.tsx`, `src/Canvas.tsx`, `src/frame-layout.ts`, `src/table-cells/TableCellLayer.tsx`).
 
 ### Scénarios existants modifiés
 
@@ -196,7 +201,7 @@ Retour en arrière commun : `git revert` des commits « Lot 24 ». La dernière 
 | L'écart et la taille de plusieurs objets partent sans attendre, sauf en un seul lot | Tout retenir | Même comportement que sans retard | `confirmed` dans `src/Canvas.tsx` |
 | Un objet posé là où était une zone dont le déplacement attend y reste ; posé là où elle s'affiche, il part avec elle | Adopter les deux | C'est ce que la personne voit | `known` dans `src/frame-layout.ts` |
 | Le résultat d'une création n'est sélectionné que si la personne n'a rien choisi depuis | Toujours le sélectionner | Une commande suivante viserait un autre objet | `still`, `follow` |
-| Une copie avec Alt demandée pendant un enregistrement se fait ensuite | La refuser, comme avant | Point 2 de la demande | `prepareObjectDragCopy` |
+| Une copie avec Alt demandée pendant un enregistrement se fait ensuite, sauf si une autre personne touche l’original. Sans rien en route, tout changement l’arrête, même depuis un autre onglet du même compte | La refuser pendant un enregistrement, comme le lot 29 | Point 2 de la demande | `prepareObjectDragCopy` |
 | Pas d'affichage anticipé pour les styles, duplications et vidages | Les afficher avant la réponse | Le serveur peut les refuser, et le lot serait bien plus large | `enqueueOperations` |
 | « Rien à annuler » n'est jamais remplacé par une autre annulation ; une commande sans effet le dit | Rester muet | Point 3 de la demande | `unable`, `refused` |
 | Un second `Ctrl+Z` pendant le retrait d'un contenu de la bibliothèque est retenu, puis défait l'étape d'avant | L'ignorer, comme le lot 19 | Point 1 de la demande | `content-library:1151` |
@@ -212,13 +217,13 @@ Le code est sur la branche. Reste une seconde tranche : les échecs à 250 ms et
 
 ### Échecs restants à 250 ms
 
-Mesure du 23 décembre dans 17 fichiers, avant les trois dernières fusions : 128 réussis, 16 échecs. **Aucun ne vient de ce lot :** quinze échouent aussi sur la branche sans lui, avec le même retard ; le seizième, `mind-map-branch-style:9`, échoue au hasard dans les deux cas.
+Mesure du 23 décembre dans 17 fichiers, avant les cinq dernières fusions : 128 réussis, 16 échecs. **Aucun ne vient de ce lot :** quinze échouent aussi sur la branche sans lui, avec le même retard ; le seizième, `mind-map-branch-style:9`, échoue au hasard dans les deux cas.
 
 | Scénarios | Ce que j'en sais |
 |---|---|
 | `content-library:357`, `:590`, `:616`, `:821`, `external-board-paste:498`, `search-panel:51`, `participant-tools:53`, `board-facilitators:391`, `auto-grid-next:248`, `canvas-rich-text-shape-copy:27`, `canvas-sticky-resize:121`, `connection-labels:22`, `mind-map-branch-style:9` | Le parcours lit le serveur, puis agit dans une page qui n'a pas encore reçu l'information : aucune application ne peut passer. Vérifié pour `external-board-paste` et les cinq derniers, supposé pour les autres. |
 | `facilitator-v3-placement:50`, `voting:374`, `workshop-tools:460` | Pas analysés. `auto-grid-next:248` et `canvas-rich-text-shape-copy:27` font partie des 72 du lot 02 ; ces trois-là sont à comparer à sa liste. |
-| `grid-area-others:120` | Arrivé avec la dernière fusion. Échoue aussi sans ce lot ; cause pas vérifiée. |
+| `grid-area-others:120` | Arrivé avec le lot 33. Échoue aussi sans ce lot ; cause pas vérifiée. |
 
 ### Constats de relecture laissés au relais
 
@@ -235,7 +240,7 @@ La relecture indépendante de la fusion a donné dix constats. Les six premiers 
 2. Les quatre constats ci-dessus.
 3. `object-destination:145` (« Limites connues ») : pendant qu'une suppression attend sa réponse, reporter dans son annulation le changement reçu d'une autre personne.
 4. Les 42 fichiers des 72 scénarios à 800 ms.
-5. Relire les conflits des trois dernières fusions, dans l'ordre des fichiers cités sous « Contrôles ».
+5. Relire les conflits des cinq dernières fusions, dans l'ordre des fichiers cités sous « Contrôles ».
 
 Suppression et historique sont touchés : une validation humaine reste requise avant la fusion de la PR.
 
