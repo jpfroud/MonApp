@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, expectBoardFocused, grantByApi, openFacilitation, registerByApi } from './support.mjs';
+import { createBoardByApi, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, pastedText, registerByApi } from './support.mjs';
 import { announcedKeys, shortcutSearch, shortcutsPanel } from './shortcuts-support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -17,6 +17,20 @@ async function open(page, board) {
 async function openList(page) {
   await page.getByTestId('board-canvas').press('?');
   await expect(shortcutsPanel(page)).toBeVisible();
+}
+
+/** Toutes les actions annoncées, rubriques dépliées. */
+async function listedActions(page) {
+  const folded = shortcutsPanel(page).locator('h3 button[aria-expanded="false"]');
+  await expect(folded).not.toHaveCount(0);
+  while (await folded.count()) await folded.first().click();
+  return shortcutsPanel(page).getByRole('term').allTextContents();
+}
+
+async function importBoard(page, name, objects) {
+  const imported = await page.request.post('/api/boards/import', { data: { name, objects } });
+  expect(imported.status(), await imported.text()).toBe(201);
+  return (await imported.json()).board.id;
 }
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', locale: 'fr-FR' });
@@ -75,6 +89,37 @@ test('a word or a key finds a shortcut, and Escape clears the search before it c
   await expectBoardFocused(page);
 });
 
+test('the keys typed in the list stay with it, the others keep acting on the board', async ({ page }) => {
+  await registerByApi(page, 'Camille Clavier');
+  const id = await importBoard(page, 'Raccourcis et saisie', [{ id: randomUUID(), type: 'sticky', text: 'À garder', x: -80, y: -80, w: 160, h: 160, color: '#fff1a8' }]);
+  const canvas = await open(page, id);
+  await openList(page);
+  await shortcutSearch(page).press('Alt+Equal');
+  await expectBoardFocused(page);
+  await expect(shortcutsPanel(page)).toBeVisible();
+  await canvas.press('Alt+Home');
+
+  // Un « ? » tapé dans une recherche commencée s’écrit ; dans le champ vide, il referme la liste.
+  await shortcutSearch(page).fill('quoi');
+  await shortcutSearch(page).press('?');
+  await expect(shortcutSearch(page)).toHaveValue('quoi?');
+  await shortcutSearch(page).fill('');
+
+  // Alt + ← ferait reculer le navigateur d’une page. Retour arrière, sur une rubrique, viserait l’objet sélectionné.
+  await page.evaluate(() => { addEventListener('keydown', ({ key, defaultPrevented }) => { (window.kept ??= []).push([key, defaultPrevented]); }); });
+  await shortcutSearch(page).press('Alt+ArrowLeft');
+  await section(page, 'Outils').press('Backspace');
+  await section(page, 'Outils').press('Delete');
+  const kept = await page.evaluate(() => window.kept.filter(([key]) => key !== 'Alt'));
+  expect(kept.every(([, prevented]) => prevented), JSON.stringify(kept)).toBe(true);
+  await canvas.press('ArrowRight');
+  await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.map(({ text, x }) => [text, x])).toEqual([['À garder', -79]]);
+
+  await shortcutSearch(page).press('?');
+  await expect(shortcutsPanel(page)).toHaveCount(0);
+  await expectBoardFocused(page);
+});
+
 test('every announced tool key arms its tool', async ({ page }) => {
   await registerByApi(page, 'Camille Outils');
   const canvas = await open(page, await createBoardByApi(page, 'Touches des outils'));
@@ -123,6 +168,194 @@ test('the list follows what each person may do, and changes with a private round
   } finally { await context.close(); }
 });
 
+test('every action the list announces to a reader answers', async ({ page: owner, browser, baseURL }) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', locale: 'fr-FR' });
+  try {
+    const page = await context.newPage();
+    await registerByApi(owner, 'Camille Partage');
+    const email = await registerByApi(page, 'Sacha Essai');
+    // La vue de départ place le point 0, 0 au milieu de l’écran.
+    const at = (x, y) => ({ x: 720 + x, y: 450 + y });
+    const area = { id: randomUUID(), type: 'frame', text: 'Première', x: -420, y: -210, w: 330, h: 270 };
+    const board = await importBoard(owner, 'Touches d’un lecteur', [area,
+      { id: randomUUID(), type: 'frame', text: 'Seconde', x: -420, y: 110, w: 330, h: 160 },
+      { id: randomUUID(), type: 'sticky', text: 'Dedans', x: -396, y: -140, w: 145, h: 95, color: '#fff1a8', frameParentId: area.id },
+      { id: randomUUID(), type: 'sticky', text: 'Verrouillé', x: 60, y: -87, w: 153, h: 95, color: '#ffb3c1', locked: true },
+      { id: randomUUID(), type: 'code', text: 'let somme = 0;', x: 60, y: 80, w: 260, h: 120 }]);
+    expect((await owner.request.put(`/api/boards/${board}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await grantByApi(owner, board, email, 'viewer');
+    const views = [];
+    page.on('websocket', socket => socket.on('framesent', ({ payload }) => {
+      const message = JSON.parse(String(payload));
+      if (message.type === 'view') views.push(message.view);
+    }));
+    const canvas = await open(page, board);
+    await expect.poll(() => views.at(-1)).toMatchObject({ x: 0, y: 0, zoom: 1 });
+    await openList(page);
+    const actions = await listedActions(page);
+
+    const found = page.getByRole('complementary', { name: 'Rechercher', exact: true });
+    const chosen = found.locator('.is-selected');
+    const said = page.getByTestId('canvas-object-announcement');
+    const zoom = async () => Number.parseInt(await page.locator('.zoom-percent').textContent(), 10);
+    const start = async () => { await canvas.press('Control+Alt+0'); await expect.poll(zoom).toBe(100); };
+    const hold = async (keys, act) => {
+      for (const key of keys) await page.keyboard.down(key);
+      await act();
+      for (const key of keys.toReversed()) await page.keyboard.up(key);
+    };
+    const drag = async (from, to) => { await page.mouse.move(from.x, from.y); await page.mouse.down(); await page.mouse.move(to.x, to.y, { steps: 5 }); await page.mouse.up(); };
+    const click = ({ x, y }) => page.mouse.click(x, y);
+    const none = async () => { await canvas.press('Escape'); await expect(chosen).toHaveCount(0); };
+    const presented = page.getByRole('region', { name: 'Commandes de présentation', exact: true });
+    const zone = presented.getByRole('combobox', { name: 'Zone présentée', exact: true }).locator('option:checked');
+    const opensDialog = async (key, name) => {
+      await canvas.press(key);
+      const dialog = page.getByRole('dialog', name && { name, exact: true });
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toHaveCount(0);
+    };
+    const proofs = {
+      'Trouver une action et la lancer': () => opensDialog('Control+k', 'Actions'),
+      'Exporter le tableau': () => opensDialog('Control+e', 'Exporter'),
+      'Ouvrir ou fermer cette liste': async () => { await canvas.press('?'); await expect(shortcutsPanel(page)).toHaveCount(0); },
+      'Rechercher un objet': async () => { await canvas.press('Control+f'); await expect(found.getByRole('searchbox').first()).toBeFocused(); },
+      'Sélection': async () => { await canvas.press('h'); await canvas.press('v'); await expect(button(page, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true'); },
+      'Déplacer la vue': async () => { await canvas.press('h'); await expect(button(page, 'Déplacer la vue (H)')).toHaveAttribute('aria-pressed', 'true'); },
+      'Passer de la flèche à la main, et retour': async () => { await canvas.press('Alt+m'); await expect(button(page, 'Sélection (V)')).toHaveAttribute('aria-pressed', 'true'); },
+      'Tout, sauf ce qui est verrouillé': async () => { await canvas.press('Control+a'); await expect(chosen).toHaveCount(4); },
+      'Fermer, désélectionner': none,
+      'Tout, verrous compris': async () => { await canvas.press('Control+Shift+a'); await expect(chosen).toHaveCount(5); await none(); },
+      'Ajouter ou retirer un objet': async () => {
+        await click(at(-330, -90));
+        await expect(chosen).toHaveText(/Dedans/u);
+        await hold(['Shift'], () => click(at(190, 140)));
+        await expect(chosen).toHaveCount(2);
+        await hold(['Control'], () => click(at(190, 140)));
+        await expect(chosen).toHaveText(/Dedans/u);
+        await none();
+      },
+      'Entourer des objets': async () => { await hold(['Shift'], () => drag(at(20, -120), at(350, 230))); await expect(chosen).toHaveCount(1); await none(); },
+      'Entourer, verrous compris': async () => { await hold(['Control', 'Shift'], () => drag(at(20, -120), at(350, 230))); await expect(chosen).toHaveCount(2); await none(); },
+      'Ouvrir un document, un code, un graphique ou une vidéo': async () => { await click(at(190, 140)); await opensDialog('Enter'); },
+      'Menu de la sélection ou du tableau': async () => {
+        const menu = page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
+        for (const key of ['Shift+F10', 'Control+Enter']) {
+          await canvas.press(key);
+          await expect(menu).toBeVisible();
+          await page.keyboard.press('Escape');
+          await expect(menu).toHaveCount(0);
+        }
+      },
+      'Copier la sélection': async () => { await canvas.press('Control+c'); await expect.poll(() => pastedText(page)).toContain('let somme = 0;'); },
+      'Zoomer, dézoomer': async () => {
+        await canvas.press('+');
+        await expect.poll(zoom).toBeGreaterThan(100);
+        await canvas.press('-');
+        await expect.poll(zoom).toBe(100);
+        await page.mouse.move(720, 450);
+        await hold(['Control'], () => page.mouse.wheel(0, -240));
+        await expect.poll(zoom).toBeGreaterThan(100);
+      },
+      'Revenir à 100 %': start,
+      'Voir tout le contenu': async () => {
+        for (const key of ['0', 'Alt+1']) {
+          await canvas.press('+');
+          await expect.poll(zoom).toBeGreaterThan(100);
+          await canvas.press(key);
+          await expect.poll(zoom).toBeLessThanOrEqual(100);
+        }
+        await start();
+      },
+      'Voir la sélection de près': async () => { await canvas.press('Alt+2'); await expect.poll(zoom).toBeGreaterThan(100); await start(); await none(); },
+      'Zoomer sur un point ou une zone': async () => { await canvas.focus(); await hold(['z'], () => click(at(0, 0))); await expect.poll(zoom).toBeGreaterThan(100); await start(); },
+      'Dézoomer depuis un point ou une zone': async () => { await canvas.focus(); await hold(['Alt', 'z'], () => click(at(0, 0))); await expect.poll(zoom).toBeLessThan(100); await start(); },
+      'Déplacer la vue à la souris': async () => {
+        const { x } = views.at(-1);
+        await canvas.focus();
+        await hold([' '], () => drag(at(0, 300), at(-150, 300)));
+        await expect.poll(() => Math.round(views.at(-1).x - x)).toBe(150);
+      },
+      'Regarder un objet de près': async () => {
+        const preview = page.getByTestId('canvas-object-preview');
+        await canvas.press('Control+Alt+0');
+        await canvas.press('Alt+1');
+        await canvas.focus();
+        await page.mouse.move(720, 450);
+        await hold(['x'], async () => {
+          // La pièce visée ne dépend pas du zoom choisi pour tout montrer.
+          for (let step = 0; step < 60 && !await preview.isVisible(); step++) await page.mouse.move(300 + step * 12, 420);
+          await expect(preview).toBeVisible();
+        });
+        await expect(preview).toBeHidden();
+        await start();
+      },
+      'Zone suivante ou précédente': async () => {
+        await button(page, 'Présenter').click();
+        await expect(zone).toHaveText('Première');
+        for (const [key, title] of [['ArrowRight', 'Seconde'], ['ArrowLeft', 'Première'], ['PageDown', 'Seconde'], ['PageUp', 'Première']]) {
+          await page.keyboard.press(key);
+          await expect(zone, key).toHaveText(title);
+        }
+      },
+      'Première ou dernière zone': async () => {
+        await page.keyboard.press('End');
+        await expect(zone).toHaveText('Seconde');
+        await page.keyboard.press('Home');
+        await expect(zone).toHaveText('Première');
+      },
+      'Quitter la présentation': async () => { await page.keyboard.press('Escape'); await expect(presented).toHaveCount(0); },
+      'Revenir au tableau': async () => {
+        await openBoardSearch(page);
+        await button(page, 'Présenter').press('Alt+Equal');
+        await expectBoardFocused(page);
+      },
+      'Premier ou dernier objet': async () => {
+        await canvas.press('Alt+End');
+        await expect(chosen).toHaveCount(1);
+        const last = await chosen.textContent();
+        await canvas.press('Alt+Home');
+        await expect(chosen).not.toHaveText(last);
+      },
+      'Objet suivant ou précédent': async () => {
+        const first = await chosen.textContent();
+        await canvas.press('Alt+ArrowRight');
+        await expect(chosen).not.toHaveText(first);
+        await canvas.press('Alt+ArrowLeft');
+        await expect(chosen).toHaveText(first);
+      },
+      'Type d’objet suivant ou précédent': async () => {
+        const first = await chosen.textContent();
+        await canvas.press('Alt+ArrowDown');
+        await expect(chosen).not.toHaveText(first);
+        await canvas.press('Alt+ArrowUp');
+        await expect(chosen).toHaveCount(1);
+      },
+      'Changer l’ordre de lecture': async () => { await canvas.press('Alt+r'); await expect(said).toHaveText(/^Ordre de lecture par/u); },
+      'Entrer dans une zone ou un groupe': async () => {
+        await found.getByRole('button', { name: 'Première Zone', exact: true }).click();
+        await canvas.press('Alt+h');
+        await expect(said).toHaveText('Dans la zone « Première ».');
+      },
+      'Dire l’objet sélectionné': async () => { await canvas.press('Alt+Home'); await canvas.press('Alt+d'); await expect(said).toHaveText('Note · Dedans'); },
+      'Résumer le tableau': async () => { await canvas.press('Alt+i'); await expect(said).toHaveText('1 objet accessible dans cette vue. Note (1).'); },
+      'Dire tout son texte': async () => { await canvas.press('Alt+c'); await expect(said).toHaveText('Note · Dedans'); },
+      'En sortir': async () => { await canvas.press('Alt+Shift+h'); await expect(said).toHaveText('Retour au niveau précédent.'); },
+      'Parcourir à plat ou par niveau': async () => { await canvas.press('Alt+n'); await expect(said).toHaveText(/^Navigation (?:à plat|par niveau)\.$/u); },
+    };
+    // Une action annoncée sans essai ici, ou l’inverse, fait échouer ce parcours. « Déplacer la vue » nomme l’outil et les flèches.
+    expect([...new Set(actions)].sort()).toEqual(Object.keys(proofs).sort());
+    for (const [action, prove] of Object.entries(proofs)) await test.step(action, prove);
+    const { x } = views.at(-1);
+    await none();
+    await canvas.press('ArrowRight');
+    await expect.poll(() => views.at(-1).x).toBeGreaterThan(x);
+    expect((await (await page.request.get(`/api/boards/${board}`)).json()).revision).toBe(0);
+  } finally { await context.close(); }
+});
+
 test('a private round keeps the shortcuts it announces and refuses the others', async ({ page }) => {
   await registerByApi(page, 'Camille Manche');
   const note = { id: randomUUID(), type: 'sticky', text: 'Commun', x: -80, y: -80, w: 160, h: 160, color: '#fff1a8' };
@@ -140,6 +373,87 @@ test('a private round keeps the shortcuts it announces and refuses the others', 
   await canvas.press('ArrowRight');
   await expect.poll(async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects[0]).toMatchObject({ x: -78, text: 'Commun' });
   expect((await (await page.request.get(`/api/boards/${id}`)).json()).objects[0].locked ?? false).toBe(false);
+});
+
+/** Une personne qui anime et une autre qui édite, toutes deux sur le tableau. */
+async function workshop(host, { browser, baseURL }, objects, act) {
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', locale: 'fr-FR' });
+  try {
+    const guest = await context.newPage();
+    await registerByApi(host, 'Camille Atelier');
+    const email = await registerByApi(guest, 'Sacha Atelier');
+    const board = await importBoard(host, 'Raccourcis en atelier', objects);
+    expect((await host.request.put(`/api/boards/${board}/start-view`, { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    await grantByApi(host, board, email, 'editor');
+    await Promise.all([open(host, board), open(guest, board)]);
+    await act({ guest, canvas: guest.getByTestId('board-canvas'), read: async () => (await (await host.request.get(`/api/boards/${board}`)).json()).objects });
+  } finally { await context.close(); }
+}
+const titles = page => shortcutsPanel(page).getByRole('heading', { level: 3 });
+
+test('someone who votes reads the gestures of the vote, which work', async ({ page: host, browser, baseURL }) => {
+  const note = { id: randomUUID(), type: 'sticky', text: 'À départager', x: -80, y: -80, w: 160, h: 160, color: '#fff1a8' };
+  await workshop(host, { browser, baseURL }, [note], async ({ guest, canvas }) => {
+    await button(host, 'Animer').click();
+    await host.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
+    await host.getByRole('menuitem', { name: 'Lancer un vote', exact: true }).click();
+    await button(host.getByRole('dialog', { name: 'Lancer un vote', exact: true }), 'Lancer le vote').click();
+    await button(guest, 'Participer').click();
+    await openList(guest);
+    await expect(titles(guest)).toHaveText(['Général', 'Voter', 'Se déplacer et zoomer', 'Présenter', 'Au clavier et avec un lecteur d’écran']);
+    await expect(await announcedKeys(guest, 'Voter pour un objet')).toHaveText('Clic');
+    await expect(await announcedKeys(guest, 'Retirer un vote')).toHaveText('Maj + clic');
+    for (const action of ['Post-it', 'Copier la sélection', 'Tout, sauf ce qui est verrouillé', 'Objet suivant ou précédent']) await expect(await announcedKeys(guest, action), action).toHaveCount(0);
+    const mark = guest.getByTestId('canvas-vote-mark');
+    await canvas.click();
+    await expect(mark).toHaveText('1');
+    await canvas.click({ modifiers: ['Shift'] });
+    await expect(mark).toHaveCount(0);
+  });
+});
+
+test('in a workshop group the list drops the locks, which stay without effect', async ({ page: host, browser, baseURL }) => {
+  const area = { id: randomUUID(), type: 'frame', text: 'Groupe du matin', x: -400, y: -250, w: 800, h: 500 };
+  const other = { ...area, id: randomUUID(), text: 'Groupe du soir', x: 600 };
+  const note = { id: randomUUID(), type: 'sticky', text: 'Du groupe', x: -80, y: -80, w: 160, h: 160, color: '#fff1a8', frameParentId: area.id };
+  await workshop(host, { browser, baseURL }, [area, other, note], async ({ guest, canvas, read }) => {
+    await openFacilitation(host, 'Groupes d’atelier');
+    const groups = host.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
+    for (const { text } of [area, other]) await groups.getByRole('checkbox', { name: text, exact: true }).check();
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
+    await groups.getByRole('combobox', { name: 'Groupe de Sacha Atelier', exact: true }).selectOption(area.id);
+    await button(groups, 'Démarrer les groupes').click();
+    await expect(guest.getByText('Navigation limitée à la zone du groupe.', { exact: true })).toBeVisible();
+    await openList(guest);
+    for (const action of ['Post-it carré', 'Dupliquer', 'Objet suivant ou précédent']) await expect(await announcedKeys(guest, action), action).toBeVisible();
+    for (const action of ['Verrouiller ou déverrouiller', 'Verrou d’animateur', 'Vider les post-it sélectionnés']) await expect(await announcedKeys(guest, action), action).toHaveCount(0);
+    await canvas.click();
+    await canvas.press('Control+Shift+l');
+    await canvas.press('Control+Backspace');
+    await canvas.press('ArrowRight');
+    const kept = async () => (await read()).filter(({ id }) => id === note.id).map(({ x, text, locked = false }) => ({ x, text, locked }));
+    await expect.poll(kept).toEqual([{ x: -79, text: 'Du groupe', locked: false }]);
+  });
+});
+
+test('the canvas opened during a shared presentation keeps the keys the list announces', async ({ page: host, browser, baseURL }) => {
+  const areas = ['Ouverture', 'Suite'].map((text, index) => ({ id: randomUUID(), type: 'frame', text, x: index * 500 - 450, y: -200, w: 400, h: 300 }));
+  await workshop(host, { browser, baseURL }, areas, async ({ guest, canvas, read }) => {
+    await openFacilitation(host, 'Lancer une présentation commune');
+    await button(guest, 'Rejoindre la présentation').click();
+    await button(host, 'Ouvrir le canevas').click();
+    await expect(guest.getByRole('region', { name: 'Commandes de présentation', exact: true }).getByRole('combobox')).toHaveCount(0);
+    await openList(guest);
+    await expect(titles(guest)).toHaveText(['Général', 'Outils', 'Ajouter', 'Écrire', 'Sélectionner', 'Modifier', 'Se déplacer et zoomer', 'Présenter']);
+    for (const action of ['Passer de la flèche à la main, et retour', 'Post-it carré', 'Exporter le tableau', 'Verrouiller ou déverrouiller', 'Revenir au tableau']) {
+      await expect(await announcedKeys(guest, action), action).toHaveCount(0);
+    }
+    await expect(await announcedKeys(guest, 'Post-it à l’endroit voulu')).toHaveText('Double-clic dans le vide');
+    await canvas.dblclick({ position: { x: 720, y: 780 } });
+    await guest.getByTestId('canvas-text-editor').fill('Ajouté d’un double-clic');
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(async () => (await read()).filter(({ type }) => type === 'sticky').map(({ text }) => text)).toEqual(['Ajouté d’un double-clic']);
+  });
 });
 
 test('on a phone the list stays in the window and does not open the on-screen keyboard', async ({ browser, baseURL }) => {
