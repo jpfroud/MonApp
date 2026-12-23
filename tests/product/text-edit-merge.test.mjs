@@ -53,3 +53,9 @@ test('aucun mot ajouté ne disparaît, au hasard des modifications', () => {
   }
   assert.ok(merged > 2500);
 });
+
+test('un ajout déjà enregistré par un autre onglet de la même personne ne se répète pas', () => {
+  assert.equal(mergeTextEdits('', 'Hors ligne', 'En ligne\nHors ligne'), null);
+  assert.equal(mergeTextEdits('Idées', 'Idées neuves', 'Idées belles neuves'), null);
+  assert.equal(mergeTextEdits('', 'an', 'Jean'), 'Jean\nan');
+});

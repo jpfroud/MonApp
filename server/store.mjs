@@ -98,6 +98,7 @@ import { parseTableText, serializeTableText, validateTableEditText } from './tab
 import { applyTableFormulas } from './table-formula.mjs';
 import { boardClassificationSchema, classificationWithFloor, createBoardClassification } from './board-classification.mjs';
 import { boardCoversSchema, createBoardCovers } from './board-covers.mjs';
+import { createTypingTargets } from './typing-targets.mjs';
 import { createBoardPreviews } from './board-preview.mjs';
 import { boardDetailsSchema, createBoardDetails } from './board-details.mjs';
 import { createBoardSharing } from './board-sharing.mjs';
@@ -5238,6 +5239,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     readableElsewhere: boardId => boardReadGrants.hasActive(boardId) || versionEmbeds.isPublished(boardId),
     recordEvent: recordBoardEvent, coverChanged: (boardId, stepId) => objectThreads.restart(boardId, stepId),
   });
+  const typingTargets = createTypingTargets(db, { privateRoundActive: privateWorkshop.isActive, curtain: presentationOutline.curtain,
+    linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation) });
   const versionReplays = createVersionReplays(db, {
     requireBoard: requireBoardWithSso, requireOrganizationSso, transaction, recordEvent: recordBoardEvent,
   });
@@ -6441,6 +6444,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     organizations, organizationDepartures, organizationInvites,
     presentationSequences,
     presentationOutline,
+    typingTargets,
     resolvePresentationOutlineFocus(boardId, userId, scope, id, generation, principal, kind = 'sticky') {
       return transaction(() => {
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal);
