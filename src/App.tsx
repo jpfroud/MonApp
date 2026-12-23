@@ -15,7 +15,9 @@ import { WidthControl } from './object-bar/LineControls';
 import LockControl from './object-bar/LockControl';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, typeIcon } from './object-bar/SelectionControls';
-import TableControls, { type TableContentChange } from './object-bar/TableControls';
+import TableControls from './object-bar/TableControls';
+import { settleTable } from './table-size';
+import type { TableContentChange } from './table-structure';
 import TagControl from './object-bar/TagControl';
 import type { TagChange } from './object-bar/TagPicker';
 import ImageCaption, { type ImageCaptionText } from './object-bar/ImageCaption';
@@ -11260,10 +11262,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return { text: object.text, revision: sync.revision, incarnation: identity.incarnation, connection, draftScope: sync.draftScope };
   }
 
-  function updateTextFormat(id: string, text: string, expectedText: string | null, completion: PendingCompletion, expectedDocumentRevision?: number) {
+  function updateTextFormat(id: string, text: string, expectedText: string | null, completion: PendingCompletion, expectedDocumentRevision?: number,
+    look?: ReturnType<typeof tableLookAfter>) {
     const object = getProjectedObject(sync, id);
     if (!canEdit || !object || !['code', 'document', 'chart', 'table'].includes(object.type) || object.locked) return false;
-    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { text }, expectedText,
+    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { text, ...look }, expectedText,
       ...(expectedDocumentRevision !== undefined && { expectedDocumentRevision }) })], true, undefined, completion);
   }
 
@@ -11284,22 +11287,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const table = getProjectedObject(sync, id);
       if (!canEdit || table?.type !== 'table' || table.locked) return refuse('Ce tableau ne peut plus être modifié.');
       const rows = parseTableText(table.text);
-      const change = next(table, rows, state?.fields);
-      if (typeof change === 'string') return refuse(change);
+      const asked = next(table, rows, state?.fields);
+      if (typeof asked === 'string') return refuse(asked);
+      const change = settleTable(table, asked);
       const points = change.style && writeTableStyle(change.style);
-      const { order } = change;
-      const fields = state?.fields && (order ? order.columns.map(from => from === null ? { id: crypto.randomUUID(), kind: 'text' as const } : state.fields![from]) : state.fields);
+      const { order, copied } = change;
+      const fields = state?.fields && (order ? order.columns.map((from, index) => from !== null ? state.fields![from]
+        : copied?.axis === 'column' && copied.index === index ? { ...state.fields![copied.source], id: crypto.randomUUID() }
+          : { id: crypto.randomUUID(), kind: 'text' as const }) : state.fields);
       const text = change.rows && serializeTableText(fields ? applyTableFormulas(change.rows, fields) : change.rows);
-      const restyle = points && newOperation({ kind: 'update', objectId: id, patch: { points } });
+      const look = { ...change.look, ...(points && { points }), ...change.box };
+      const restyle = Object.keys(look).length ? newOperation({ kind: 'update', objectId: id, patch: look }) : undefined;
       let operation = restyle;
       let after: BoardOperation | undefined;
       if (text !== undefined && text !== table.text) {
         const rowLayout = state?.rowLayout && (order ? projectTableRows(state.rowLayout, order.rows.slice(1).map(from => from ? from - 1 : null)) : state.rowLayout);
         if (fields) validateTableFieldCells(text, fields);
         operation = newOperation({ kind: 'update', objectId: id, patch: { text, ...(fields && { tableFields: fields }), ...(fields && rowLayout && { tableRowLayout: rowLayout }),
-          ...(points && !fields && { points }) }, expectedText: table.text ?? null, ...(fields && state && { expectedTableFields: state }) });
+          ...(!fields && look) }, expectedText: table.text ?? null, ...(fields && state && { expectedTableFields: state }) });
         // Avec des colonnes typées, le serveur veut le contenu seul : le style ne part qu’une fois le contenu accepté.
-        if (fields) after = restyle || undefined;
+        if (fields) after = restyle;
       }
       if (!operation) return;
       const started = enqueueOperations([operation], true, undefined, { accept: () => { if (after) enqueueOperations([after]); }, reject: message => {
@@ -11314,9 +11321,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }
 
-  function writeTableCells(id: string, edits: readonly TableCellEdit[]) {
+  async function writeTableCells(id: string, edits: readonly TableCellEdit[]) {
     if (!edits.length) return;
-    void changeTable(id, (table, rows, fields) => {
+    await changeTable(id, (table, rows, fields) => {
       const next = rows.map(cells => [...cells]);
       const { cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
       for (const { before, text, base, ...place } of edits) {
@@ -11362,8 +11369,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   // Les fonds et les fusions suivent les lignes et les colonnes déplacées dans la grille des propriétés.
-  function keepTableStyle(table: BoardObject, text: string, completion: PendingCompletion, fieldChange?: TableFieldChange): PendingCompletion {
-    if (table.type !== 'table' || !table.points?.length) return completion;
+  function tableLookAfter(table: BoardObject, text: string, fieldChange?: TableFieldChange): Partial<Pick<BoardObject, 'points' | 'x' | 'y' | 'w' | 'h'>> | undefined {
+    if (table.type !== 'table') return;
     const before = parseTableText(table.text), after = parseTableText(text);
     const ids = fieldChange?.expected.fields?.map(({ id }) => id), nextIds = fieldChange?.fields?.map(({ id }) => id);
     const lines = fieldChange?.expected.rowLayout?.ids, nextLines = fieldChange?.rowLayout?.ids;
@@ -11371,24 +11378,30 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const columns = ids && nextIds ? axisOrder(ids, nextIds, true) : axisOrder(columnsOf(before), columnsOf(after));
     const rows = lines && nextLines ? axisOrder(['', ...lines], ['', ...nextLines], true)
       : before.length === after.length ? before.map((_, index) => index) : axisOrder(before.map(row => JSON.stringify(row)), after.map(row => JSON.stringify(row)));
-    if ([rows, columns].every(order => order.every((from, index) => from === index))
-      && rows.length === before.length && columns.length === before[0].length) return completion;
-    const points = writeTableStyle(reorderTableStyle(readTableStyle(table.points), { rows, columns }));
-    return { ...completion, accept: revision => {
-      completion.accept?.(revision);
-      enqueueOperations([newOperation({ kind: 'update', objectId: table.id, patch: { points } })]);
-    } };
+    const moved = [rows, columns].some(order => order.some((from, index) => from !== index)) || rows.length !== before.length || columns.length !== before[0].length;
+    const { style, box } = settleTable(table, { rows: after, ...(moved && { order: { rows, columns }, style: reorderTableStyle(readTableStyle(table.points), { rows, columns }) }) });
+    const points = style && writeTableStyle(style);
+    const restyled = points && Boolean(table.points?.length || !fieldChange && points.length);
+    // Colonnes typées : la taille part après le contenu, dans une seconde écriture. Elle ne s’ajoute qu’à une mise en forme déjà suivie ainsi.
+    if (!restyled && (!box || fieldChange)) return;
+    return { ...(restyled && { points }), ...box };
   }
 
   function updateTableFormat(id: string, text: string, expectedText: string | null, completion: PendingCompletion, fieldChange?: TableFieldChange) {
     if (!fieldChange) {
       const table = getProjectedObject(sync, id);
-      return updateTextFormat(id, text, expectedText, table ? keepTableStyle(table, text, completion) : completion);
+      return updateTextFormat(id, text, expectedText, completion, undefined, table && tableLookAfter(table, text));
     }
     const object = getProjectedObject(sync, id);
     if (!canEdit || object?.type !== 'table' || object.locked || status !== 'live' || !sync.tableFieldEdits) return false;
     if (fieldChange.rowLayout !== undefined && !sync.tableRowRelations) return false;
-    completion = keepTableStyle(object, text, completion, fieldChange);
+    // Avec des colonnes typées, le serveur veut le contenu seul : la taille et les fonds suivent une fois le contenu accepté.
+    const look = tableLookAfter(object, text, fieldChange);
+    const { accept } = completion;
+    if (look) completion = { ...completion, accept: revision => {
+      accept?.(revision);
+      enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: look })]);
+    } };
     return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { text, tableFields: fieldChange.fields,
       ...(fieldChange.rowLayout !== undefined && { tableRowLayout: fieldChange.rowLayout }) },
       expectedText, expectedTableFields: fieldChange.expected })], true, undefined, completion);
@@ -11481,6 +11494,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     catch (error) { setNotice(errorText(error)); }
   }, [canEdit, changeTableIndependentCopy, copiedContent, createObjects, duplicateWorkshopShape, getSelection, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
     selectionReplicationAccess, sync, tableCopyScope, workshopToolAllowed]);
+
+  // Un texte de cellule s’enregistre d’abord : la copie part ensuite, avec la commande à jour.
+  const duplicateLatest = useRef(duplicateSelection);
+  useLayoutEffect(() => { duplicateLatest.current = duplicateSelection; }, [duplicateSelection]);
 
   function duplicateFrameShell(frame: BoardObject, point?: Point) {
     if (!selectionReplicationAccess() || cursorChatPrivate.current || frame.type !== 'frame' || frame.locked
@@ -16506,7 +16523,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function tableControls(object: BoardObject) {
     const style = textStyle(object);
     return <>
-      <TextControls size={<FontSizeControl label="Taille du texte" value={object.fontSize ?? 15} change={fontSize => { if (fontSize !== null) updateObject({ fontSize }); }}/>}
+      <TextControls size={<FontSizeControl label="Taille du texte" value={object.fontSize ?? 15} change={fontSize => { if (fontSize !== null) void changeTable(object.id, () => ({ look: { fontSize } })); }}/>}
         ink={canonicalFillColor(object.textColor ?? canvasInk)}
         whole={styledTextTarget({ bold: object.fontWeight === 'bold', italic: object.fontStyle === 'italic', color: object.textColor ?? '',
           apply: patch => updateObject(labelStylePatch(patch)) })}
@@ -17441,7 +17458,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           searchMatchIds={searchMatchIds}
           tableCells={canEdit && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells,
-            write: writeTableCells, onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined}
+            write: writeTableCells, edit: changeTable, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined}
           selectAllIncludesLocked
           onExitCanvasOnly={canvasOnlyActive ? leaveCanvasOnly : undefined}
           stickyReactionCounts={stickyReactionCounts}

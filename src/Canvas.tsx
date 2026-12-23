@@ -80,6 +80,7 @@ import { recognizeSmartStroke } from './smart-stroke';
 import { serializeTableText } from './table';
 import { layoutTable, type TableCell } from './table-style';
 import TableCellLayer from './table-cells/TableCellLayer';
+import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
 import { restingField } from './typing/typed-keys';
 import { clickedText } from './typing/clicked-text';
 import { useCloseUp } from './typing/use-close-up';
@@ -777,18 +778,18 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
   if (maxFont * zoom < 7) return;
   context.fillStyle = object.textColor ?? INK;
   for (const cell of cells) {
-    const { row, column, text } = cell;
+    const { row, column, text, font } = cell;
     const weight = object.fontWeight === 'bold' ? 700 : row === 0 ? 675 : 500;
-    context.font = `${object.fontStyle ?? 'normal'} ${weight} ${maxFont}px ${BOARD_FONT}`;
+    context.font = `${object.fontStyle ?? 'normal'} ${weight} ${font}px ${BOARD_FONT}`;
     const labelBox = inner(cell);
     if (richCells) {
       const address = `${row}:${column}`;
       const format = richCells.formats.get(address);
       if (format && drawRichCanvasText(context, {
-        ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: maxFont,
+        ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: font,
       }, text, format, labelBox, object.textColor ?? INK, zoom)) continue;
     }
-    drawWrappedText(context, text, labelBox, maxFont, maxFont * 1.35, object.textAlign);
+    drawWrappedText(context, text, labelBox, font, font * 1.35, object.textAlign);
   }
 }
 
@@ -831,7 +832,7 @@ function linkedTableCellLinkAt(object: BoardObject, point: Vector, zoom: number,
   const address = `${row}:${column}`;
   const format = formats.formats.get(address);
   if (!format) return;
-  const child = { ...object, id: `${formats.scope}:${object.id}:${address}`, type: 'text' as const, fontSize: maxFont };
+  const child = { ...object, id: `${formats.scope}:${object.id}:${address}`, type: 'text' as const, fontSize: cell.font };
   const hit = readRichCanvasTextLinkRegions(child, text, format, inner(cell), object.textColor ?? INK, zoom)
     .find(link => contains(link.box, local));
   if (hit) return { start: hit.start, end: hit.end, href: hit.href, label: hit.label, row, column, ...(frame !== undefined && { frame }) };
@@ -1422,7 +1423,7 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   const box = dragBox(start, end);
   const dimensions: Record<DrawableObjectType, [number, number]> = {
     sticky: [defaultStickyDimensions.w, defaultStickyDimensions.h], rect: [180, 106], ellipse: [155, 108], text: [260, 36], pen: [1, 1],
-    line: [162, 0], arrow: [162, 0], frame: [560, 340], image: [255, 155], connector: [162, 0], card: [228, 125], table: [280, 185], code: [410, 236], document: [405, 300], chart: [490, 300],
+    line: [162, 0], arrow: [162, 0], frame: [560, 340], image: [255, 155], connector: [162, 0], card: [228, 125], table: [450, 240], code: [410, 236], document: [405, 300], chart: [490, 300],
   };
   const [width, height] = dimensions[type];
   const object: BoardObject = { id, type, x: box.x, y: box.y, w: Math.max(box.width, 8), h: Math.max(box.height, 8) };
@@ -2201,6 +2202,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useLayoutEffect(() => { if (hasSelectionCorner) requestDraw(); }, [hasSelectionCorner, props.selectedIds]);
   const minimap = useRef<MinimapHandle>(null);
   const tableLayer = useRef<HTMLDivElement>(null);
+  const tableToolsLayer = useRef<HTMLDivElement>(null);
+  const tableTools = useRef<TableToolsHandle>(null);
+  const tablePreview = useRef<BoardObject | null>(null);
+  /** Tableau déjà choisi seul avant l’appui : le clic y choisit une cellule. */
+  const wasChosenTable = useRef<string>(undefined);
   const editor = useRef<HTMLTextAreaElement>(null);
   const richToolbar = useRef<HTMLDivElement>(null);
   const caretLayer = useRef<HTMLDivElement>(null);
@@ -2324,7 +2330,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function mappedObjects(action: Interaction | null) {
     const { gridAreaPreview: preview } = current.current;
     if (action?.kind !== 'move' && action?.kind !== 'resize' && action?.kind !== 'rotate-shape'
-      && action?.kind !== 'line-end' && action?.kind !== 'spacing' && !preview?.size) return objectsById.current;
+      && action?.kind !== 'line-end' && action?.kind !== 'spacing' && !preview?.size && !tablePreview.current) return objectsById.current;
     if (action?.kind === 'resize' && action.selection && !selectionScaleCurrent(action.selection)) return objectsById.current;
     const positions = new Map(objectsById.current);
     reuseConnectionLanes(objectsById.current, positions);
@@ -2332,6 +2338,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const object = positions.get(id);
       if (object) positions.set(id, { ...object, ...patch });
     }
+    const sized = tablePreview.current;
+    if (sized && positions.has(sized.id)) positions.set(sized.id, sized);
     if (action?.kind === 'move') {
       const dx = action.end.x - action.start.x;
       const dy = action.end.y - action.start.y;
@@ -2453,7 +2461,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     context.translate(camera.x, camera.y);
     context.scale(camera.zoom, camera.zoom);
     const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape'
-      || action?.kind === 'line-end' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size);
+      || action?.kind === 'line-end' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
     let useOverview = !sketch && !searchMatchIds && !previewingPosition && !focusedFrame.current
       && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300;
     if (useOverview && syncedCopies) {
@@ -2808,11 +2816,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       context.strokeRect(box.x, box.y, box.width, box.height);
     }
     const written = tableLayer.current && current.current.tableCells?.selection;
-    const table = written && objects.get(written.id);
-    if (tableLayer.current && table) {
+    const toolsId = tableToolsLayer.current?.dataset.table;
+    for (const [layer, id] of [[tableLayer.current, written?.id], [tableToolsLayer.current, toolsId]] as const) {
+      const table = layer && id ? objects.get(id) : undefined;
+      if (!layer || !table) continue;
       const { x, y } = toScreen(table, camera);
       const angle = shapeRotationDegrees(table);
-      const { style } = tableLayer.current;
+      const { style } = layer;
       style.setProperty('--table-zoom', String(camera.zoom));
       style.transform = `translate(${x}px, ${y}px) scale(${camera.zoom})${angle
         ? ` translate(${table.w / 2}px, ${table.h / 2}px) rotate(${angle}deg) translate(${-table.w / 2}px, ${-table.h / 2}px)` : ''}`;
@@ -5458,7 +5468,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   function tableWriting(object: BoardObject): TableCellSelection | undefined {
     const selection = current.current.tableCells?.selection;
     if (selection?.id !== object.id || !tableLayer.current) return;
-    return selection.anchor.row === selection.focus.row && selection.anchor.column === selection.focus.column ? selection : undefined;
+    return !selection.chosen && !selection.more?.length && selection.anchor.row === selection.focus.row && selection.anchor.column === selection.focus.column ? selection : undefined;
   }
 
   function canWriteCells(object: BoardObject | undefined): object is BoardObject {
@@ -5472,11 +5482,43 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return canWriteCells(object) && Boolean(tableCellAt(object, toWorld(screen, viewport.current), viewport.current.zoom));
   }
 
-  function openTableCell(object: BoardObject, cell: TableCell, extend = false) {
+  /** Montre un tableau redimensionné ou en cours de saisie avant son enregistrement. */
+  function previewTableObject(table: BoardObject | null, held?: BoardObject | null) {
+    if (!table && held && tablePreview.current !== held) return;
+    tablePreview.current = table;
+    requestDraw();
+  }
+
+  /** Les outils suivent le tableau sous le pointeur, et restent le temps d’atteindre un bouton posé à côté. */
+  function hoverTable(screen: Vector) {
+    const tools = tableTools.current;
+    if (!tools) return;
+    const point = toWorld(screen, viewport.current);
+    const near = objectsById.current.get(tableToolsLayer.current?.dataset.table ?? '');
+    const hit = hitTest(point);
+    const margin = 34 / viewport.current.zoom;
+    const local = (table: BoardObject) => rotateShapePoint(table, point, true);
+    const within = (table: BoardObject) => { const box = bounds(table); return contains({ x: box.x - margin, y: box.y - margin, width: box.width + margin * 2, height: box.height + margin * 2 }, local(table)); };
+    const table = canWriteCells(hit) ? hit : near && canWriteCells(near) && within(near) ? near : undefined;
+    if (!table) return tools.hover(null);
+    const { xs, ys } = layoutTable(table, bounds(table));
+    const { x, y } = local(table);
+    const rank = (lines: readonly number[], at: number) => clamp(lines.findIndex(line => line > at) - 1, 0, lines.length - 2);
+    tools.hover({ id: table.id, row: y >= ys[ys.length - 1] ? ys.length - 2 : rank(ys, y), column: x >= xs[xs.length - 1] ? xs.length - 2 : rank(xs, x) });
+  }
+
+  type CellGesture = 'open' | 'choose' | 'extend' | 'add';
+  function openTableCell(object: BoardObject, cell: TableCell, gesture: CellGesture = 'open') {
     const { tableCells } = current.current;
     const { selection } = tableCells!;
-    tableCells!.change(extend && selection?.id === object.id ? { id: object.id, anchor: selection.anchor, focus: cell }
-      : { id: object.id, anchor: cell, focus: cell });
+    const { id } = object;
+    if (selection?.id !== id || gesture === 'open' || gesture === 'choose') {
+      tableCells!.change({ id, anchor: cell, focus: cell, ...(gesture !== 'open' && { chosen: true }) });
+    } else if (gesture === 'extend') tableCells!.change({ id, anchor: selection.anchor, focus: cell, ...(selection.chosen && { chosen: true }) });
+    else {
+      const more = (selection.more ?? []).filter(other => other.row !== cell.row || other.column !== cell.column);
+      tableCells!.change({ ...selection, selectText: undefined, axis: undefined, chosen: true, more: more.length === (selection.more?.length ?? 0) ? [...more, cell] : more });
+    }
   }
 
   /** Un tableau neuf s’ouvre par sa première cellule, avant même que l’outil soit revenu à la sélection. */
@@ -6864,6 +6906,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
+    wasChosenTable.current = undefined;
     mindMapBranchPress.current = null;
     caretPress.current = null;
     refusedCopy.current = null;
@@ -7192,10 +7235,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (target) {
       const lockMoveAxis = !touching && !current.current.notePermissions && !isGridArea(target) && !gridAreaParent(target);
       const rangeStart = current.current.tableCells?.selection;
-      if (event.shiftKey && event.button === 0 && rangeStart?.id === target.id && canWriteCells(target)) {
+      wasChosenTable.current = selectedIds.length === 1 && selectedIds[0] === target.id && target.type === 'table' ? target.id : undefined;
+      if ((event.shiftKey || extend) && !event.altKey && event.button === 0 && canWriteCells(target)
+        && (rangeStart?.id === target.id || extend && !event.shiftKey && wasChosenTable.current)) {
         const cell = tableCellAt(target, start, viewport.current.zoom);
         if (cell) {
-          openTableCell(target, cell, true);
+          openTableCell(target, cell, event.shiftKey ? 'extend' : 'add');
           event.preventDefault();
           return;
         }
@@ -7393,6 +7438,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       if (!action) {
         refreshResizeCursor(canvas);
         if (inspectKey.current !== null) requestObjectPreview();
+        hoverTable(screen);
       }
     }
     const point = toWorld(screen, viewport.current);
@@ -7707,7 +7753,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           ? objectsById.current.get(chosen[0]) : undefined;
         const cell = canWriteCells(table) ? tableCellAt(table, action.start, viewport.current.zoom) : undefined;
         if (cell && beneath) onSelection(beneath);
-        if (cell) openTableCell(table!, cell);
+        // Le premier clic choisit le tableau ; le suivant, une cellule ; un clic sur la cellule choisie l’ouvre.
+        const opened = current.current.tableCells?.selection;
+        const again = opened?.id === table?.id && opened?.chosen && !opened.more?.length && cell && opened.anchor.row === cell.row && opened.anchor.column === cell.column
+          && opened.focus.row === cell.row && opened.focus.column === cell.column;
+        if (cell && wasChosenTable.current === table!.id) openTableCell(table!, cell, again ? 'open' : 'choose');
         else if (current.current.tableCells?.selection) current.current.tableCells.change(null);
         if (cell) return;
         if (action.clickSelection && still) onSelection(action.clickSelection);
@@ -8416,6 +8466,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             finishPointer(event, false);
           }
           hoverResize.current = null;
+          if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest('.table-tools'))) tableTools.current?.hover(null);
           if (laserKey.current?.stroke) {
             laserKey.current.stroke = undefined;
             clearLocalLaser();
@@ -8475,8 +8526,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           if (object) {
             if (object.groupId) onSelection([object.id]);
             if (object.type === 'table') {
-              // Le premier clic a déjà ouvert la cellule, sauf dans un groupe.
-              const cell = canWriteCells(object) && current.current.tableCells?.selection?.id !== object.id
+              const opened = current.current.tableCells?.selection;
+              const cell = canWriteCells(object) && (opened?.id !== object.id || opened.chosen)
                 ? tableCellAt(object, point, viewport.current.zoom) : undefined;
               if (cell) openTableCell(object, cell);
               // Le second appui a rendu le focus au canevas : la frappe doit arriver dans la cellule, pas dans les raccourcis.
@@ -8614,7 +8665,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }}/>}
       {props.showMinimap && <Minimap ref={minimap} objects={props.objects} layers={props.worldObjects} copies={props.syncedCopies} shown={miniatureObjects} background={props.background}
         limits={props.navigationFrame ?? props.canvasBounds} closed={Boolean(props.navigationFrame) || !props.showOutsideCanvas} onNavigate={navigateMinimap}/>}
-      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK} undo={props.onUndo}
+      {props.tableCells && props.canEdit && props.tool === 'select' && !props.voting && !props.stickySketchMode && !props.prototypeLink && !props.notePlacement
+        && <TableTools handle={tableTools} layer={tableToolsLayer} objects={props.objects} selectedIds={props.selectedIds} control={props.tableCells}
+          zoom={() => viewport.current.zoom} writable={canWriteCells} preview={previewTableObject} placed={requestDraw}
+          select={id => { props.onSelection([id]); surface.current?.focus({ preventScroll: true }); }}/>}
+      {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK} undo={props.onUndo} preview={previewTableObject}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>
         {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un nœud frère ou valide le nœud racine. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}

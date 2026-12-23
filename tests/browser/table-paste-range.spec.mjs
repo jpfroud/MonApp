@@ -60,7 +60,8 @@ test('pasting a table block follows the displayed rows and columns and saves one
   try {
     const reader = await context.newPage();
     const [, readerEmail] = await Promise.all([registerByApi(page, 'Alix Colle'), registerByApi(reader, 'Noa Consulte')]);
-    const object = { id: randomUUID(), type: 'table', x: 35, y: 55, w: 520, h: 310, text: originalText };
+    // Assez haut pour ce qui est collé : la taille des cellules suit leur texte, ce n’est pas l’objet de cet essai.
+    const object = { id: randomUUID(), type: 'table', x: 35, y: 55, w: 520, h: 480, text: originalText };
     const response = await page.request.post('/api/boards/import', { data: { name: 'Collage suivi', objects: [object] } });
     expect(response.status()).toBe(201);
     const { board } = await response.json();

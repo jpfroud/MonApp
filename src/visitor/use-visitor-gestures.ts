@@ -10,7 +10,8 @@ import { slipsUnderCover, underCover, underCoverNotice, withoutCovered, type Cov
 import { defaultStickyColor } from '../sticky-appearance';
 import { parseTableText, serializeTableText, type TableRows } from '../table';
 import { followCell, layoutTable, writeTableStyle } from '../table-style';
-import type { TableContentChange } from '../object-bar/TableControls';
+import { settleTable } from '../table-size';
+import type { TableContentChange } from '../table-structure';
 import type { TableCellEdit, TableCellSelection } from '../table-cells/table-cells-model';
 import type { VisitorEdit } from './edits';
 import { copyGesture, creationGesture, removalGesture, type VisitorGesture } from './scene';
@@ -299,9 +300,10 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     const edits = (current: readonly BoardObject[]) => {
       const table = current.find(object => object.id === id);
       if (table?.type !== 'table' || table.locked) return 'Ce tableau ne peut plus être modifié.';
-      const change = next(table, parseTableText(table.text));
-      if (typeof change === 'string') return change;
-      const patch = { ...(change.rows && { text: serializeTableText(change.rows) }), ...(change.style && { points: writeTableStyle(change.style) }) };
+      const asked = next(table, parseTableText(table.text));
+      if (typeof asked === 'string') return asked;
+      const change = settleTable(table, asked);
+      const patch = { ...change.look, ...(change.rows && { text: serializeTableText(change.rows) }), ...(change.style && { points: writeTableStyle(change.style) }), ...change.box };
       return Object.keys(patch).length ? [{ id: crypto.randomUUID(), kind: 'update' as const, objectId: id, patch }] : [];
     };
     const first = edits(objects);
@@ -326,7 +328,7 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
     }, changes.length === 1 ? changes[0].text : undefined);
   }
 
-  const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells };
+  const tableCells: CanvasProps['tableCells'] = { selection: cells, change: setOpenedCells, write: writeCells, edit: changeTable, duplicate };
   return { submit, create, insert, operation, operations, remove, erase, copy, paste, keep: keepFromMenu, pasteHere, placeCopy, importImages, arrangeSelection, growMindMap, changeTable,
     duplicate, stickySize: () => confirmedSize.current, rememberSize, tableCells, setOpenedCells,
     areaRemoval, cancelRemoval: () => setAreaRemoval(undefined),

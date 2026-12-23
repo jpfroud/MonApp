@@ -243,14 +243,13 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
 
 function table(scene: Scene, object: BoardObject, stroke: string, strokeWidth: number) {
   const layout = layoutTable(object, { x: object.x, y: object.y, width: object.w, height: object.h });
-  const size = layout.maxFont;
   const color = paint(object.textColor, ink);
   const fills = layout.cells.flatMap(({ x, y, width, height, fill }) => fill
     ? [`<rect x="${n(x)}" y="${n(y)}" width="${n(width)}" height="${n(height)}" fill="${paint(fill, 'none')}"/>`] : []).join('');
   const cells = layout.cells.map(cell => {
     const { x, y, width, height } = layout.inner(cell);
     return label(scene, object, cell.text, { x, y, w: width, h: height },
-      { size, weight: object.fontWeight === 'bold' ? 700 : cell.row === 0 ? 675 : 500, color, leading: size * 1.35 });
+      { size: cell.font, weight: object.fontWeight === 'bold' ? 700 : cell.row === 0 ? 675 : 500, color, leading: cell.font * 1.35 });
   }).join('');
   const line = `fill="none" stroke="${stroke}" stroke-width="${n(strokeWidth || 1)}"`;
   const grid = layout.lines.length && object.strokeWidth !== 0 ? `<path d="${pathData(layout.lines)}" ${line}/>` : '';
