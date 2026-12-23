@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, expectBoardFocused, grantByApi, openBoardSearch, openFacilitation, openWorkshopEntry, registerByApi, searchChoice, setCanvasWheelMode,
+import { armTool, expectBoardFocused, grantByApi, openAtStartView, openBoardSearch, openFacilitation, openWorkshopEntry, registerByApi, searchChoice, setCanvasWheelMode,
   showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 import { announced } from './announcement-support.mjs';
 
@@ -281,6 +281,33 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
   } finally {
     await Promise.all(contexts.map(context => context.close()));
   }
+});
+
+test('un texte en cours de frappe revient à son auteur quand son groupe commence', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    const editor = await context.newPage();
+    const [, member] = await Promise.all([registerByApi(page, 'Nora Animation'), registerByApi(editor, 'Lina Édition')]);
+    const frames = separatedFrames();
+    const idea = { id: randomUUID(), type: 'sticky', text: 'Idée', x: -75, y: -75, w: 150, h: 150 };
+    const created = await page.request.post('/api/boards/import', { data: { name: 'Texte et groupes', objects: [...frames, idea] } });
+    expect(created.status()).toBe(201);
+    const { board } = await created.json();
+    await grantByApi(page, board.id, member, 'editor');
+    await openAtStartView(page, board.id);
+    await openAtStartView(editor, board.id, undefined, page);
+    const { x, y, width, height } = await canvas(editor).boundingBox();
+    await editor.mouse.dblclick(x + width / 2, y + height / 2);
+    await expect(editor.locator('.monapp-canvas__editor')).toBeFocused();
+    await editor.keyboard.press('ControlOrMeta+a');
+    await editor.keyboard.type('Une idée à garder');
+    await startLockedGroups(page, 'Lina Édition', frames);
+    await expect(lockStatus(editor)).toBeVisible();
+    const returned = editor.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
+    await expect(returned.getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Une idée à garder');
+    const { objects } = await (await page.request.get(`/api/boards/${board.id}`)).json();
+    expect(objects.find(({ id }) => id === idea.id).text).toBe('Idée');
+  } finally { await context.close(); }
 });
 
 test('compact Plan keeps the assigned camera scope when a result lies outside it', async ({ page, browser, baseURL }) => {

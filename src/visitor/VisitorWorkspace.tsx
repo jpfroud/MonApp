@@ -29,6 +29,7 @@ import { useVoting } from '../facilitation/use-voting';
 import { visitorVoting } from '../facilitation/voting-api';
 import VotingBar from '../facilitation/VotingBar';
 import { readGridPreferences, visibleGridSpacing } from '../grid-settings';
+import ImageViewer, { canViewImage } from '../images/ImageViewer';
 import type { BoardObject, BoardView, CameraCommand, CanvasContextRequest, CanvasPlacementSurface, Point, ShapeKind, Tool } from '../model';
 import Celebration from '../Celebration';
 import { visitorConnectorObject } from '../visitor-connector';
@@ -117,6 +118,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const [context, setContext] = useState<CanvasContextRequest & { anchor?: HTMLButtonElement }>();
   const [dialog, setDialog] = useState<Dialog>();
   const [linkFrom, setLinkFrom] = useState<BoardObject>();
+  const [viewedImageId, setViewedImageId] = useState<string>();
   const [reader, setReader] = useState<{ id: string; trigger: HTMLElement | null }>();
   const [commentTarget, setCommentTarget] = useState<VisitorCommentTarget>();
   const [touch, setTouch] = useState(false);
@@ -278,12 +280,15 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
       || readIsCurrent && !commentEpoch || covered.hidden.has(commentTarget.objectId))) closeComments();
   }, [closeComments, commentEpoch, commentTarget, connection, covered, readIsCurrent]);
 
+  const viewedImage = objects.find(object => object.id === viewedImageId && canViewImage(object));
+  useEffect(() => { if (viewedImageId && !viewedImage) setViewedImageId(undefined); }, [viewedImageId, viewedImage]);
   function objectActions(): BoardContextAction[] {
     const connectorLine = selected && isConnectionLine(selected) && writable;
     const linkable = selected && writable && tools?.shapes && canBeLinked(selected) ? selected : undefined;
     return [
       ...(isReadable(selected) ? [{ group: 'Contenu', label: readingLabels[selected.type].open, icon: <BookOpen size={16}/>,
         run: () => read(selected, canvasArea.current?.querySelector('canvas[tabindex="0"]') ?? null) }] : []),
+      ...(canViewImage(selected) ? [{ group: 'Contenu', label: 'Voir en grand', icon: <Expand size={16}/>, run: () => setViewedImageId(selected.id) }] : []),
       ...(commentable ? [{ group: 'Contenu', label: 'Commenter la note', icon: <MessageSquare size={16}/>, run: () => { setReader(undefined); setCommentTarget(commentable); } }] : []),
       ...(linkable ? [{ group: 'Contenu', label: 'Relier à un autre objet', icon: <Spline size={16}/>, run: () => setLinkFrom(linkable) }] : []),
       ...(connectorLine ? [{ group: 'Contenu', label: 'Modifier le libellé', icon: <Type size={16}/>, run: () => setLabelRequest({ object: selected }) }] : []),
@@ -538,6 +543,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           onOperation={gestures.operation} onOperations={gestures.operations} onSeparateOperations={next => gestures.operations(next)} onEraseStrokes={gestures.erase} onDeleteSelection={() => gestures.remove()}
           onMindMapBranch={tools?.mindMaps ? gestures.growMindMap : undefined} nodeToEdit={nodeToEdit}
           connectionLabelEditRequest={labelRequest && selected?.id === labelRequest.object.id ? labelRequest : undefined}
+          onOpenImage={image => setViewedImageId(image.id)}
           onDropLocalImage={canEdit && tools?.images ? (file, point) => void gestures.importImages([file], point) : undefined}
           onDropLocalImageBatch={canEdit && tools?.images ? (files, point) => void gestures.importImages(files, point) : undefined}
           prepareObjectDragCopy={canEdit ? gestures.prepareCopy : undefined}
@@ -642,6 +648,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
     {gestures.externalPaste && canEdit && <PasteOptions plan={gestures.externalPaste.plan} error={gestures.externalPaste.error}
       restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')} choose={gestures.applyExternalPaste} close={gestures.closeExternalPaste}/>}
     {opened && isReadable(opened) && <VisitorReader key={opened.id} object={opened} trigger={reader.trigger} close={() => setReader(undefined)}/>}
+    {viewedImage && <ImageViewer key={viewedImage.id} image={viewedImage} close={() => setViewedImageId(undefined)} restoreFocus={focusCanvas}/>}
     {gestures.areaRemoval && <AreaRemovalDialog {...gestures.areaRemoval} onClose={() => { gestures.cancelRemoval(); focusCanvas(); }}
       onRemove={content => { gestures.remove(selection, content); focusCanvas(); }}/>}
     {linkFrom && canEdit && <VisitorLinkDialog from={linkFrom} objects={objects.filter(object => editing.editable.has(object.id) && canBeLinked(object))}

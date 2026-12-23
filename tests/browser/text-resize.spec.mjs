@@ -222,7 +222,7 @@ test('a concurrent resize cancels an active drag and retires an obsolete undo wi
   } finally { await context.close(); }
 });
 
-test('a delayed receipt blocks the next text gesture until the server confirms the width', async ({ page }) => {
+test('a text gesture made during a delayed receipt stays drawn and leaves once the server confirms the width', async ({ page }) => {
   const writes = [];
   let release;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
@@ -256,19 +256,13 @@ test('a delayed receipt blocks the next text gesture until the server confirms t
   await expect(page.getByText('Attendez la confirmation avant de modifier la taille du texte.')).toBeVisible();
   expect((await archive()).objects[0].fontSize).toBeUndefined();
   await page.mouse.move(...screen(180, -14));
-  await expect(surface).toHaveCSS('cursor', 'wait');
-  await page.mouse.down();
-  await page.mouse.move(...screen(240, 6), { steps: 4 });
-  await page.mouse.up();
-  await expect(page.getByText('Attendez la confirmation avant de redimensionner ce texte.')).toBeVisible();
-  expect((await paint(page)).size).toBe(23);
-  expect(writes).toHaveLength(1);
-  release();
-  await page.mouse.move(...screen(180, -14));
   await expect(surface).toHaveCSS('cursor', 'nwse-resize');
   await page.mouse.down();
   await page.mouse.move(...screen(240, 6), { steps: 4 });
   await page.mouse.up();
+  await expect.poll(async () => (await paint(page)).size).toBeCloseTo(27.6, 0);
+  expect(writes).toHaveLength(1);
+  release();
   await expect.poll(async () => (await archive()).objects[0].fontSize).toBeCloseTo(27.6, 0);
   expect(writes).toHaveLength(2);
   expect(writes[1].expectedFrameLayout.textResize.w).toBeCloseTo(300, 0);

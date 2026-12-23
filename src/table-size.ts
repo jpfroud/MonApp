@@ -2,7 +2,8 @@ import { rotateShapePoint } from '../server/shape-rotation.mjs';
 import type { BoardObject, Point } from './model';
 import { plainCanvasLines } from './plain-text-lines.ts';
 import type { TableContentChange } from './table-structure';
-import { followSizes, layoutTable, tableCellPadding, tableFontSize, type TableRange, type TableSizes, type TableStyle } from './table-style.ts';
+import { cellFont, cellLook, formatMetrics } from './table-cell-format.ts';
+import { cellKey, followSizes, layoutTable, tableCellPadding, type TableRange, type TableSizes, type TableStyle } from './table-style.ts';
 import { serializeTableText, type TableRows } from '../server/table-text.mjs';
 
 export type TableMeasure = (font: string, text: string) => number;
@@ -32,8 +33,10 @@ export function tableSizes(table: BoardObject): TableSizes {
 
 /** Ce que demande le contenu : le mot le plus long d’une colonne, la cellule la plus haute d’une ligne. */
 function needs(table: BoardObject, rows: TableRows, style: TableStyle, measure: TableMeasure) {
-  const size = table.fontSize ?? tableFontSize, leading = size * 1.35;
-  const font = (row: number) => `${table.fontStyle ?? 'normal'} ${table.fontWeight === 'bold' ? 700 : row === 0 ? 675 : 500} ${size}px Inter, Segoe UI, sans-serif`;
+  const textOf = (row: number, column: number) => {
+    const look = cellLook(table, row, style.formats?.get(cellKey(row, column)));
+    return { font: cellFont(look), leading: look.size * 1.35 };
+  };
   const mergeOf = (row: number, column: number) => style.merges.find(merge => merge.row <= row && row < merge.row + merge.rows
     && merge.column <= column && column < merge.column + merge.columns);
   const sum = (sizes: readonly number[], start: number, count: number) => sizes.slice(start, start + count).reduce((all, value) => all + value, 0);
@@ -51,11 +54,12 @@ function needs(table: BoardObject, rows: TableRows, style: TableStyle, measure: 
   }
   return {
     column: (index: number, sizes: TableSizes) => Math.max(smallestColumn, Math.ceil(largest('column', index, sizes.columns, ({ row, column }) =>
-      Math.min(widestWord, Math.max(...rows[row][column].split(/\s+/u).map(word => measure(font(row), word)))) + tableCellPadding * 2 + 1))),
+      Math.min(widestWord, Math.max(...rows[row][column].split(/\s+/u).map(word => measure(textOf(row, column).font, word)))) + tableCellPadding * 2 + 1))),
     row: (index: number, sizes: TableSizes) => Math.max(smallestRow, Math.ceil(largest('row', index, sizes.rows, cell => {
       const width = sum(sizes.columns, cell.column, cell.columns);
       const inner = width - 2 * Math.min(tableCellPadding, sizes.columns[cell.column] * 0.1);
-      return plainCanvasLines(rows[cell.row][cell.column], { width: inner, height: 1e6 }, leading, text => measure(font(cell.row), text)).length * leading + tableCellPadding * 2;
+      const { font, leading } = textOf(cell.row, cell.column);
+      return plainCanvasLines(rows[cell.row][cell.column], { width: inner, height: 1e6 }, leading, text => measure(font, text)).length * leading + tableCellPadding * 2;
     }))),
   };
 }
@@ -76,7 +80,8 @@ export function settleTable(table: BoardObject, change: TableContentChange, meas
   const before = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
   const rows = change.rows ?? before.rows;
   const style = change.style ?? before.style;
-  const { order, sizes: asked, look } = change;
+  const { order, sizes: asked } = change;
+  const look = change.look, reshaped = look && (['fontSize', 'fontWeight', 'fontStyle'] as const).some(field => look[field] !== undefined);
   const origin = (axis: 'rows' | 'columns', index: number) => order ? order[axis][index] ?? null : index;
   const old: TableSizes = { columns: before.widths, rows: before.heights };
   const start: TableSizes = order ? { columns: followSizes(old.columns, order.columns), rows: followSizes(old.rows, order.rows) } : old;
@@ -86,7 +91,8 @@ export function settleTable(table: BoardObject, change: TableContentChange, meas
     const movedColumns = columns.some((size, index) => !same(size, start.columns[index]));
     const rewritten = rows.map((cells, row) => cells.map((text, column) => {
       const from = origin('rows', row), source = origin('columns', column);
-      return from === null || source === null ? Boolean(text) : before.rows[from][source] !== text;
+      return from === null || source === null ? Boolean(text) : before.rows[from][source] !== text
+        || formatMetrics(before.style.formats?.get(cellKey(from, source))) !== formatMetrics(style.formats?.get(cellKey(row, column)));
     }));
     const now = needs({ ...table, ...look }, rows, style, measure), then = needs(table, before.rows, before.style, measure);
     // Un rang ajusté à son contenu se resserre avec lui ; un rang choisi à la main garde sa taille.
@@ -94,7 +100,7 @@ export function settleTable(table: BoardObject, change: TableContentChange, meas
       size < need ? need : tight ? Math.max(need, Math.min(size, usual, ...others)) : size;
     for (const [index, size] of columns.entries()) {
       const resized = !same(size, start.columns[index]);
-      if (!change.fit && !look && !resized && !rewritten.some(cells => cells[index])) continue;
+      if (!change.fit && !reshaped && !resized && !rewritten.some(cells => cells[index])) continue;
       const from = origin('columns', index);
       columns[index] = settle(size, now.column(index, { columns, rows: heights }), !resized && from !== null && same(old.columns[from], then.column(from, old), 1.5),
         usualColumn, columns.filter((_, other) => other !== index));
@@ -102,7 +108,7 @@ export function settleTable(table: BoardObject, change: TableContentChange, meas
     const reflowed = movedColumns || columns.some((size, index) => !same(size, start.columns[index]));
     for (const [index, size] of heights.entries()) {
       const resized = !same(size, start.rows[index]);
-      if (!change.fit && !look && !reflowed && !resized && !rewritten[index].some(Boolean)) continue;
+      if (!change.fit && !reshaped && !reflowed && !resized && !rewritten[index].some(Boolean)) continue;
       const from = origin('rows', index);
       heights[index] = settle(size, now.row(index, { columns, rows: heights }), !resized && from !== null && same(old.rows[from], then.row(from, old), 1.5),
         usualRow, heights.filter((_, other) => other !== index));
@@ -132,4 +138,16 @@ export function settleTable(table: BoardObject, change: TableContentChange, meas
 /** Le tableau tel qu’il sera après un changement, pour le montrer avant de l’écrire. */
 export function previewTable(table: BoardObject, settled: SettledTable, points: (style: TableStyle) => Point[]): BoardObject {
   return { ...table, ...settled.look, ...settled.box, ...(settled.rows && { text: serializeTableText(settled.rows) }), ...(settled.style && { points: points(settled.style) }) };
+}
+
+/**
+ * Cadre d’un tableau tiré par un coin : chaque rang suit, sans descendre sous ce que demande son texte.
+ * Indéfini quand tout tient : le cadre demandé convient alors tel quel, sans toucher aux proportions.
+ */
+export function squeezedTable(table: BoardObject, { w, h }: Pick<TableBounds, 'w' | 'h'>, hold?: TableContentChange['hold'], measure?: TableMeasure): TableContentChange | undefined {
+  const { columns, rows } = tableSizes(table);
+  const change: TableContentChange = { sizes: { columns: columns.map(size => size * w / table.w), rows: rows.map(size => size * h / table.h) }, ...(hold && { hold }) };
+  if (layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).style.fixed) return;
+  const box = settleTable(table, change, measure).box ?? {};
+  return (box.w ?? table.w) > w + 1 || (box.h ?? table.h) > h + 1 ? change : undefined;
 }

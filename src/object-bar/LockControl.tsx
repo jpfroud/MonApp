@@ -26,7 +26,7 @@ function LockMenu({ locked, busy, levels }: { locked: boolean; busy?: boolean; l
   // La lecture suit l’ouverture du menu, pas chaque rendu du tableau.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, locked, Boolean(read)]);
-  return <BarMenu id="lock" label="Options de verrouillage" className="object-bar__button--split" endsText busy={busy} align="start"
+  return <BarMenu id="lock" label="Options de verrouillage" className="object-bar__button--split" endsText toggles busy={busy} align="start"
     icon={<ChevronDown size={12} strokeWidth={2.6} aria-hidden="true"/>}
     choices={([['facilitator', 'Seuls les animateurs peuvent déverrouiller'], ['member', 'Tout membre peut déverrouiller']] as const).map(([value, label]) => ({
       label, checked: level === value, shortcut: shortcuts[value][0], shortcutText: shortcuts[value][1], interrupted: levels.interrupted,
@@ -45,7 +45,7 @@ export default function LockControl({ locked, label, busy, description, toggle, 
 }) {
   return <>
     <BarAction label={label} icon={<Lock size={17} aria-hidden="true"/>} className={locked ? 'object-bar__button--on' : ''}
-      endsText busy={busy} description={description} run={toggle}/>
+      endsText toggles busy={busy} description={description} run={toggle}/>
     {levels && <LockMenu locked={locked} busy={busy} levels={levels}/>}
   </>;
 }

@@ -1,6 +1,8 @@
+import { clipboardSelectionCenter } from '../server/shape-rotation.mjs';
+import { tableCopyShift } from '../server/table-copy-place.mjs';
 import { tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
 import type { BoardObject } from './model';
-import { cellKey, insertIndex, keepMergedContent, layoutTable, rangesMeet, removeIndex, reorderTableStyle, type TableOrder, type TableSizes, type TableStyle } from './table-style.ts';
+import { cellKey, insertIndex, keepMergedContent, layoutTable, rangesMeet, removeIndex, reorderTableStyle, withFormats, type TableOrder, type TableSizes, type TableStyle } from './table-style.ts';
 
 export type TableAxis = 'row' | 'column';
 
@@ -81,7 +83,7 @@ export function duplicateTableLine(table: BoardObject, axis: TableAxis, source: 
   const at = (line: number, other: number) => row ? [line, other] as const : [other, line] as const;
   const inside = change.style!.merges.some(merge => row ? merge.row < index && merge.row + merge.rows > index : merge.column < index && merge.column + merge.columns > index);
   const rows = change.rows!.map(cells => [...cells]);
-  const fills = new Map(change.style!.fills);
+  const fills = new Map(change.style!.fills), formats = new Map(change.style!.formats);
   for (let other = 0; other < (row ? rows[0].length : rows.length); other++) {
     const [toRow, toColumn] = at(index, other), [fromRow, fromColumn] = at(source, other);
     // Une cellule déjà couverte par une fusion plus haute n’a pas de texte à elle.
@@ -89,8 +91,16 @@ export function duplicateTableLine(table: BoardObject, axis: TableAxis, source: 
     if (!covered) rows[toRow][toColumn] = rows[fromRow][fromColumn];
     const fill = change.style!.fills.get(cellKey(fromRow, fromColumn));
     if (fill) fills.set(cellKey(toRow, toColumn), fill);
+    const format = change.style!.formats?.get(cellKey(fromRow, fromColumn));
+    if (format) formats.set(cellKey(toRow, toColumn), format);
   }
   const merges = [...change.style!.merges, ...style.merges.flatMap(merge => (row ? merge.row === source && merge.rows === 1 : merge.column === source && merge.columns === 1)
     ? [{ ...merge, ...(row ? { row: index } : { column: index }) }] : [])];
-  return { ...change, rows, style: { ...change.style!, fills, merges }, copied: { axis, source, index } };
+  return { ...change, rows, style: withFormats({ ...change.style!, fills, merges }, formats), copied: { axis, source, index } };
+}
+
+/** Centre d’une copie de tableaux posée à droite des originaux. */
+export function tableCopyPoint(tables: readonly BoardObject[], bounds?: { width: number; height: number } | null) {
+  const center = clipboardSelectionCenter(tables), shift = tableCopyShift(tables, bounds);
+  return { x: center.x + shift.x, y: center.y + shift.y };
 }
