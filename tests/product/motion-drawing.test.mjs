@@ -116,3 +116,21 @@ test('a gesture is announced once, then at most ten times a second, and ends aft
   assert.deepEqual(sent.at(-1), {});
   sender.close();
 });
+
+test('un clic juste après un lâcher n’oublie pas de terminer le geste précédent', async () => {
+  const sent = [];
+  let saving = true;
+  const sender = createMotionSender({ ready: () => true, busy: () => false, send: message => sent.push(message), awaits: () => saving });
+  sender.follow({}, () => ({ ids: ['a'], from: [0, 0, 1, 1, 0], kind: 'at', values: [5, 0] }));
+  assert.equal(sent.length, 1);
+  sender.finish();
+  // Un simple appui sur un autre objet : rien ne bouge.
+  sender.follow({}, () => undefined);
+  sender.finish();
+  await new Promise(resolve => { setTimeout(resolve, 80); });
+  assert.equal(sent.length, 1, 'l’enregistrement de « a » est attendu');
+  saving = false;
+  await new Promise(resolve => { setTimeout(resolve, 120); });
+  assert.deepEqual(sent, [sent[0], {}]);
+  sender.close();
+});

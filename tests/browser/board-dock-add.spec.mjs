@@ -97,16 +97,16 @@ test('Add exposes native object tools alongside the vertical dock, above the com
       }
       if (type === 'table') await expect(page.getByTestId('table-cell-editor')).toBeFocused();
       await expect.poll(async () => (await snapshot(reader, boardId)).objects).toHaveLength(index + 1);
-      const placed = (await snapshot(reader, boardId)).objects.find(object => object.type === type);
+      const { objects } = await snapshot(reader, boardId);
+      const placed = objects.find(object => object.type === type);
       expect(placed).toBeTruthy();
       const view = owner.view();
-      if (type === 'document') {
-        // Créé au centre, donc sur le tableau : il entre dans une cellule, qui s’agrandit autour de lui.
-        await expect.poll(async () => {
-          const { objects } = await snapshot(reader, boardId);
-          const inner = objects.find(object => object.type === 'document'), table = objects.find(object => object.type === 'table');
-          return inner.x > table.x && inner.y > table.y && inner.x + inner.w < table.x + table.w && inner.y + inner.h < table.y + table.h;
-        }).toBe(true);
+      if (index) {
+        // Le centre est pris : l’objet se pose à côté, sans entrer dans une cellule du tableau.
+        for (const other of objects) {
+          if (other.id !== placed.id) expect(placed.x >= other.x + other.w || other.x >= placed.x + placed.w
+            || placed.y >= other.y + other.h || other.y >= placed.y + placed.h).toBe(true);
+        }
         continue;
       }
       expect(Math.abs(placed.x + placed.w / 2 - view.x)).toBeLessThanOrEqual(1);

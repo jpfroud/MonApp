@@ -145,8 +145,7 @@ test('200 objets choisis envoient leur liste une seule fois, puis un déplacemen
     const frames = bruno.received.filter(raw => raw.includes('"object-motions"')).map(raw => JSON.parse(raw));
     expect(frames.flatMap(({ started }) => started).map(({ ids }) => ids.length)).toEqual([200]);
     for (const frame of frames.filter(({ started }) => !started.length)) expect(JSON.stringify(frame).length).toBeLessThan(200);
-    await page.waitForTimeout(400);
-    expect(await painted(bruno, 278, 398)).toBe(true);
+    await expect.poll(() => painted(bruno, 278, 398)).toBe(true);
     expect(f.errors).toEqual([]);
   } finally { await f.close(); }
 });

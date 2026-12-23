@@ -34,7 +34,7 @@ test('toucher « Post-it » ajoute la note, s’en approche et reçoit aussitôt
   await page.keyboard.type('Première');
   await expect.poll(async () => (await objects()).length).toBe(1);
 
-  // Une autre note, sans détour : la vue d’avant sert de repère, la précédente n’est pas recouverte exactement.
+  // Une autre note, sans détour : la vue d’avant sert de repère, la précédente n’est pas recouverte.
   await button(toolbar(page), 'Post-it (N)').tap();
   await expect(editor(page)).toHaveValue('');
   await page.keyboard.type('Deuxième');
@@ -43,7 +43,8 @@ test('toucher « Post-it » ajoute la note, s’en approche et reçoit aussitôt
   await expect(zoom(page)).toHaveText('100%');
   await expect.poll(async () => (await objects()).map(({ text }) => text)).toEqual(['Première', 'Deuxième']);
   const [first, second] = await objects();
-  expect([second.x - first.x, second.y - first.y]).toEqual([24, 24]);
+  // À côté de la première, au plus près.
+  expect([Math.abs(second.x - first.x), Math.abs(second.y - first.y)].sort((a, b) => a - b)).toEqual([0, 184]);
   await undoReady(page);
   await button(page, 'Annuler (Ctrl+Z)').tap();
   await expect.poll(async () => (await objects()).map(({ text }) => text ?? '')).toEqual(['Première', '']);
