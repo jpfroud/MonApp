@@ -74,7 +74,7 @@
 
 **Relecture de la suite**, `enterprise-reviewer`, en lecture seule. Corrigés, avec un essai chacun sauf mention :
 - *Bloquant.* Un lot envoyé par une page ancienne contournait les gardes des grands tableaux, du figeage et des tableaux dynamiques (`knownView`, `server/live.mjs`).
-- *Importants.* L’annulation d’une ligne était perdue si quelqu’un avait supprimé ou retouché la liaison (`src/connector-history.ts`) ; deux gestes rapides se refusaient quand le tableau n’avait qu’une liaison ; une liaison verrouillée pouvait changer de cellule sans que le tableau change, ou dans un autre tableau ; la mise en page d’un grand tableau se recalculait plusieurs fois par image et peignait les cellules hors de la vue (durée non mesurée, sans essai dédié).
-- *Mineurs.* Un grand tableau créé sans ses espaces est refusé ; une cellule se vise de nouveau quand la vue Colonnes est retirée ; une liaison déjà comptée ne l’est plus deux fois près de la limite.
+- *Importants.* L’annulation d’une ligne était perdue si quelqu’un avait supprimé ou retouché la liaison (`src/connector-history.ts`) ; deux gestes rapides se refusaient quand le tableau n’avait qu’une liaison ; une liaison verrouillée pouvait changer de cellule sans que le tableau change, ou dans un autre tableau ; la mise en page d’un grand tableau se recalculait plusieurs fois par image et peignait les cellules hors de la vue (mesuré à 100 × 26 : 3,5 ms par mise en page, 0,02 ms une fois gardée ; sans essai dédié).
+- *Mineurs.* Un grand tableau importé sans les espaces qui le protègent d’une version ancienne les reçoit ; une cellule se vise de nouveau quand la vue Colonnes est retirée ; une liaison déjà comptée ne l’est plus deux fois près de la limite.
 
 **Reprise.** *Rangs figés* : décaler et découper les objets avec `stuckOf` et `drawStuckTable`, au dessin puis au clic.

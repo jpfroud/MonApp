@@ -163,6 +163,7 @@ test('une carte tenue reste la même quand quelqu’un trie, et se refuse si que
   await expect.poll(async () => (await rows(page, id)).slice(1).map(row => row.slice(0, 2))).toEqual([['Affiche', 'À faire'], ['Zèbre', 'Fait']]);
   await hold(/^Affiche/u);
   await other.getByRole('tab', { name: 'Colonnes' }).click();
+  await expect(lane(other, 'À faire').getByRole('group')).toHaveCount(1);
   await lane(other, 'À faire').getByRole('group').focus();
   await other.keyboard.press('ArrowRight');
   await expect(lane(page, 'En cours')).toContainText('Affiche');
@@ -404,6 +405,8 @@ test.describe('visiteur', () => {
       await expect(layer(guest)).toContainText('Équipe');
       await guest.getByRole('tab', { name: 'Colonnes' }).click();
       await expect(lane(guest, 'À faire')).toContainText('Affiche');
+      // Le droit d’écrire arrive après le dessin quand le réseau est lent.
+      await expect(lane(guest, 'À faire').getByRole('group', { name: /Flèches gauche et droite/u })).toBeVisible();
       await lane(guest, 'À faire').getByRole('group').focus();
       await guest.keyboard.press('ArrowRight');
       await expect.poll(async () => JSON.parse((await board.scene()).objects[0].text.slice('monapp-table/1\n'.length))[1][1]).toBe('En cours');

@@ -614,6 +614,8 @@ export function boardObjectInput(input) {
   }
   if (fields.frameParentId !== null && fields.frameParentId === id) throw invalid('Un objet ne peut pas être sa propre zone parente.');
   const validated = validateObjectFields(fields);
+  // Importé ou créé sans ses espaces, un grand tableau les reçoit ici.
+  if (type === 'table' && lacksLargeSpaces(validated.text)) validated.text = validated.text.padEnd(ordinaryTable.text + 1);
   validateLargeText(type, validated.text);
   if (Object.hasOwn(validated, 'mindMapBranchStyle') && (type !== 'rect' || validated.mindMapParentId === undefined)) {
     throw invalid('Le style de liaison doit viser un nœud de carte mentale.');
@@ -1101,7 +1103,6 @@ function boundedString(value, maxLength) {
 
 /** Seul un tableau bien formé dépasse la longueur d’un texte. */
 function objectText(value) {
-  if (lacksLargeSpaces(value)) throw invalid('Ce grand tableau vient d’une page à recharger.');
   if (!isLargeTableText(value)) return boundedString(value, ordinaryTable.text);
   try { validateTableEditText(boundedString(value, tableTextLimit)); } catch (cause) { throw invalid(cause.message); }
   return value;
