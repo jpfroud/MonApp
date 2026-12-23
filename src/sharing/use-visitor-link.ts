@@ -1,0 +1,197 @@
+import { useEffect, useRef, useState } from 'react';
+import { errorText } from '../error-text';
+import type { ApiRequest } from '../model';
+
+export type VisitorAccess = 'none' | 'read' | 'contribute';
+export type VisitorLinkHours = 1 | 24 | 168;
+export type VisitorLinkCapacity = 50 | 120;
+export interface VisitorLink {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  protected?: true;
+  role?: 'read' | 'contribute';
+  noteComments?: true;
+  maxSessions?: VisitorLinkCapacity;
+}
+export interface VisitorLinkSettings { hours: VisitorLinkHours; capacity: VisitorLinkCapacity; noteComments: boolean; protect: boolean }
+type Replacement = { access: VisitorAccess; from: 'access' | 'settings' };
+
+const defaultSettings: VisitorLinkSettings = { hours: 24, capacity: 50, noteComments: false, protect: false };
+const visible = /[\p{L}\p{N}\p{P}\p{S}]/u;
+const controls = /[\p{Cc}\p{Bidi_Control}]/u;
+const segments = new Intl.Segmenter('fr', { granularity: 'grapheme' });
+
+/** Le serveur ne garde qu’une empreinte de l’adresse. Elle reste donc ici, en mémoire de l’onglet et pour ce compte seulement : jamais dans le stockage du navigateur. */
+const remembered = { accountId: '', addresses: new Map<string, string>() };
+function rememberAddress(accountId: string, linkId: string, address: string) {
+  if (remembered.accountId !== accountId) { remembered.accountId = accountId; remembered.addresses.clear(); }
+  remembered.addresses.set(linkId, address);
+}
+const knownAddress = (accountId: string, linkId: string) => (remembered.accountId === accountId && remembered.addresses.get(linkId)) || '';
+
+export function linkAccess(link: VisitorLink | null | undefined): VisitorAccess {
+  return link ? link.role === 'contribute' ? 'contribute' : 'read' : 'none';
+}
+
+function settingsOf(link: VisitorLink): VisitorLinkSettings {
+  const hours = Math.round((Date.parse(link.expiresAt) - Date.parse(link.createdAt)) / 3_600_000);
+  return { hours: hours === 1 || hours === 168 ? hours : 24, capacity: link.maxSessions ?? 50, noteComments: link.noteComments === true, protect: link.protected === true };
+}
+
+/** Même règle que le serveur, vérifiée avant de retirer un lien en service. */
+export function acceptsPassphrase(value: string) {
+  return !controls.test(value) && new TextEncoder().encode(value).length <= 256
+    && [...segments.segment(value)].filter(({ segment }) => visible.test(segment)).length >= 12;
+}
+
+/** Lien « toute autre personne » : un seul par tableau, créé avec ses réglages. Les changer en crée un nouveau. */
+export function useVisitorLink({ boardId, accountId, request, enabled, canContribute }: {
+  boardId: string; accountId: string; request: ApiRequest; enabled: boolean; canContribute: boolean;
+}) {
+  const path = `/boards/${encodeURIComponent(boardId)}/visitor-link`;
+  const [link, setLink] = useState<VisitorLink | null>();
+  const [address, setAddress] = useState('');
+  const [settings, setSettings] = useState(defaultSettings);
+  const [commentsAvailable, setCommentsAvailable] = useState(false);
+  const [largeWorkshopAvailable, setLargeWorkshopAvailable] = useState(false);
+  const [replacement, setReplacement] = useState<Replacement | null>(null);
+  const [loading, setLoading] = useState(enabled);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+  const [notice, setNotice] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const passphrase = useRef<HTMLInputElement>(null);
+  const lifecycle = useRef<AbortController | null>(null);
+  const running = useRef(false);
+  const expiryChecked = useRef<string | null>(null);
+  const access = linkAccess(link);
+
+  const clearPassphrase = () => { if (passphrase.current) passphrase.current.value = ''; };
+
+  useEffect(() => {
+    if (!enabled) { setLink(undefined); setAddress(''); setLoading(false); return; }
+    const current = new AbortController();
+    const field = passphrase;
+    lifecycle.current = current;
+    running.current = false;
+    setLoading(true);
+    setBusy(false);
+    setFailure('');
+    setReplacement(null);
+    setAddress('');
+    setCommentsAvailable(false);
+    setLargeWorkshopAvailable(false);
+    void request<{ link: VisitorLink | null; noteCommentsAvailable?: true; largeWorkshopAvailable?: true }>(path, 'GET', undefined,
+      AbortSignal.any([current.signal, AbortSignal.timeout(8000)]),
+      { 'X-MonApp-Account': accountId, 'X-MonApp-Visitor-Note-Comments': '1', 'X-MonApp-Visitor-Link-Capacity': '1' })
+      .then(result => {
+        if (current.signal.aborted) return;
+        setLink(result.link);
+        // Un lien retiré laisse ses réglages : le suivant ne perd pas la phrase secrète sans qu’on l’ait décoché.
+        if (result.link) setSettings(settingsOf(result.link));
+        setAddress(result.link ? knownAddress(accountId, result.link.id) : '');
+        setCommentsAvailable(result.noteCommentsAvailable === true);
+        setLargeWorkshopAvailable(result.largeWorkshopAvailable === true);
+      }).catch(error => { if (!current.signal.aborted) setFailure(errorText(error, 'Le lien visiteur est momentanément indisponible.')); })
+      .finally(() => { if (!current.signal.aborted) setLoading(false); });
+    return () => {
+      current.abort();
+      lifecycle.current = null;
+      if (field.current) field.current.value = '';
+    };
+  }, [accountId, enabled, path, refresh, request]);
+
+  useEffect(() => {
+    if (!link || expiryChecked.current === link.id) return;
+    const timer = window.setTimeout(() => {
+      expiryChecked.current = link.id;
+      setAddress('');
+      setRefresh(value => value + 1);
+    }, Math.max(0, Date.parse(link.expiresAt) - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [link]);
+
+  async function apply(next: VisitorAccess) {
+    const current = lifecycle.current;
+    if (!current || running.current || loading || link === undefined) return;
+    const contribute = next === 'contribute' && canContribute;
+    const secret = next !== 'none' && settings.protect ? passphrase.current?.value ?? '' : null;
+    setNotice('');
+    if (secret !== null && !acceptsPassphrase(secret)) {
+      setFailure(link ? 'La phrase secrète doit compter au moins 12 caractères visibles.' : 'Saisissez d’abord la phrase secrète dans les réglages avancés : au moins 12 caractères visibles.');
+      const advanced = passphrase.current?.closest('details');
+      if (advanced) advanced.open = true;
+      passphrase.current?.focus();
+      return;
+    }
+    clearPassphrase();
+    running.current = true;
+    setBusy(true);
+    setFailure('');
+    setReplacement(null);
+    const comments = contribute && commentsAvailable && settings.noteComments;
+    const capacity = largeWorkshopAvailable ? settings.capacity : 50;
+    const headers = { 'X-MonApp-Account': accountId };
+    // La fermeture de la fenêtre n’annule pas un changement déjà demandé : son adresse serait perdue.
+    const send = <T,>(target: string, method: string, body?: unknown) => request<T>(target, method, body, AbortSignal.timeout(8000), headers);
+    const report = (change: () => void) => { if (!current.signal.aborted) change(); };
+    let closed = '';
+    try {
+      if (link) {
+        await send(`${path}/${encodeURIComponent(link.id)}`, 'DELETE');
+        closed = 'L’ancien lien est retiré ; le nouveau n’a pas pu être créé. ';
+        remembered.addresses.delete(link.id);
+        report(() => { setLink(null); setAddress(''); });
+      }
+      if (next === 'none') {
+        report(() => { setNotice('Lien retiré.'); setRefresh(value => value + 1); });
+        return;
+      }
+      const result = await send<{ link: VisitorLink; token: string }>(path, 'POST', { durationHours: settings.hours,
+        ...(canContribute && { role: contribute ? 'contribute' : 'read' }), ...(capacity === 120 && { maxSessions: capacity }),
+        ...(comments && { noteComments: true }), ...(secret !== null && { passphrase: secret }) });
+      const granted = linkAccess(result.link);
+      if (granted !== (contribute ? 'contribute' : 'read') || (result.link.noteComments === true) !== comments || (result.link.maxSessions ?? 50) !== capacity) {
+        report(() => { setLink(result.link); setFailure('Le lien obtenu ne correspond pas aux réglages choisis. Repassez sur « Aucun accès », puis recommencez.'); });
+        return;
+      }
+      const destination = new URL('/visiteur', window.location.origin);
+      destination.hash = new URLSearchParams({ visiteur: result.token, ...(granted === 'contribute' && { contribution: '1' }) }).toString();
+      rememberAddress(accountId, result.link.id, destination.href);
+      report(() => { setLink(result.link); setAddress(destination.href); setNotice('Lien visiteur créé.'); });
+    } catch (error) {
+      report(() => {
+        setFailure(closed + errorText(error, 'Le lien visiteur est momentanément indisponible.'));
+        setAddress('');
+        const refused = typeof error === 'object' && error !== null && 'status' in error && error.status === 400;
+        if (!refused) setLink(undefined);
+      });
+    } finally {
+      report(() => { running.current = false; setBusy(false); });
+    }
+  }
+
+  return {
+    link, access, settings, replacement, loading, busy, failure, notice, passphrase, commentsAvailable, largeWorkshopAvailable,
+    /** Adresse à diffuser ; vide si elle n’est plus connue ici ou si la contribution vient d’être fermée. */
+    address: access === 'contribute' && !canContribute ? '' : address,
+    changeSettings(patch: Partial<VisitorLinkSettings>) {
+      if (patch.protect === false) clearPassphrase();
+      setSettings(current => ({ ...current, ...patch }));
+    },
+    /** Sans lien en service, le choix s’applique aussitôt. Sinon, il coupe les visiteurs présents : une confirmation précède. */
+    choose(next: VisitorAccess) {
+      setNotice('');
+      if (next === access) setReplacement(null);
+      else if (next === 'none' || access === 'none') void apply(next);
+      else setReplacement({ access: next, from: 'access' });
+    },
+    renew: () => { setNotice(''); setReplacement({ access, from: 'settings' }); },
+    confirm: () => { if (replacement) void apply(replacement.access); },
+    cancel: () => setReplacement(null),
+    reload: () => { setNotice(''); setRefresh(value => value + 1); },
+  };
+}
+
+export type VisitorLinkState = ReturnType<typeof useVisitorLink>;

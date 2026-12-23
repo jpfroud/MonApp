@@ -6,8 +6,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import {
-  armTool, chooseContextCommand, chooseLibraryImport, grantByApi, makeBoard, openBoardSearch, openFacilitation, openWorkshopEntry,
-  register, registerByApi, selectFromSearch, setTimerDuration, share, showBoardOptionsGroup, showObjectProperties,
+  armTool, chooseContextCommand, chooseLibraryImport, chooseVersionAction, closeVersionHistory, grantByApi, makeBoard, openBoardSearch, openFacilitation,
+  openVersionHistory, openWorkshopEntry, register, registerByApi, selectFromSearch, setTimerDuration, share, showBoardOptionsGroup, showObjectProperties,
 } from './support.mjs';
 
 async function boardObjects(page, id) {
@@ -211,7 +211,7 @@ test('an invitation opens a private board for a newly authenticated viewer', asy
   const id = await makeBoard(page, 'Espace de revue');
   await page.locator('#share-board').click();
   const shareDialog = page.getByRole('dialog', { name: 'Partager le tableau' });
-  await shareDialog.getByText('Options avancées', { exact: true }).click();
+  await shareDialog.getByText('Réglages avancés', { exact: true }).click();
   await shareDialog.getByLabel('Rôle de l’invitation').selectOption('viewer');
   await shareDialog.getByRole('button', { name: 'Créer un lien d’invitation' }).click();
   const output = page.getByTestId('invite-link-output');
@@ -232,7 +232,7 @@ test('an invitation opens a private board for a newly authenticated viewer', asy
     await guest.locator('#share-board').click();
     const guestSharing = guest.getByRole('dialog', { name: 'Partager le tableau' });
     await expect(guestSharing.getByText('Votre rôle Lecteur', { exact: true })).toBeVisible();
-    await expect(guestSharing.getByText('Options avancées', { exact: true })).toHaveCount(0);
+    await expect(guestSharing.getByText('Réglages avancés', { exact: true })).toHaveCount(0);
   } finally {
     await context.close();
   }
@@ -609,20 +609,20 @@ test('restores a named version as a private board while current edits stay on th
   const { board } = await response.json();
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-  await page.locator('#board-options-panel').getByRole('button', { name: 'Historique', exact: true }).click();
-  await page.getByRole('button', { name: 'Enregistrer une version', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('textbox', { name: 'Nom de la version' }).fill('Avant la réunion');
-  await dialog.getByRole('button', { name: 'Enregistrer la version', exact: true }).click();
-  const version = page.getByRole('button', { name: 'Ouvrir la version Avant la réunion' });
-  await expect(version).toBeVisible();
+  const history = await openVersionHistory(page);
+  await history.getByRole('button', { name: 'Enregistrer une version', exact: true }).click();
+  const saving = page.getByRole('dialog', { name: 'Enregistrer une version', exact: true });
+  await saving.getByRole('textbox', { name: 'Nom de la version' }).fill('Avant la réunion');
+  await saving.getByRole('button', { name: 'Enregistrer la version', exact: true }).click();
+  await expect(history.getByRole('button', { name: 'Afficher la version Avant la réunion', exact: true })).toBeVisible();
+  await closeVersionHistory(page);
   const canvas = page.getByTestId('board-canvas');
   await clipboard(canvas, 'paste', [['text/plain', 'Ajout du mardi']]);
   await expect.poll(async () => (await boardObjects(page, board.id)).length).toBe(2);
-  await version.click();
-  await dialog.getByRole('textbox', { name: 'Nom de la copie' }).fill('Reprise du lundi');
-  await dialog.getByRole('button', { name: 'Créer la copie privée', exact: true }).click();
+  await chooseVersionAction(page, 'Avant la réunion', 'Créer un tableau depuis cette version');
+  const copying = page.getByRole('dialog', { name: 'Restaurer en copie privée', exact: true });
+  await copying.getByRole('textbox', { name: 'Nom de la copie' }).fill('Reprise du lundi');
+  await copying.getByRole('button', { name: 'Créer la copie privée', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Reprise du lundi' })).toBeVisible();
   await expect(page.locator('#connection-status')).toContainText('En direct');
   const copy = new URL(page.url()).searchParams.get('board');
@@ -866,7 +866,7 @@ test('people exchange temporary reactions while a frame is being presented', asy
     await expect(page.getByRole('region', { name: 'Commandes de présentation' })).toBeVisible();
     await expect(reactInPresentation).toBeFocused();
     await reactInPresentation.click();
-    await page.getByRole('button', { name: 'Célébrer', exact: true }).press('Enter');
+    await page.getByRole('dialog', { name: 'Réagir' }).getByRole('button', { name: 'Célébrer', exact: true }).press('Enter');
     await expect(reactInPresentation).toBeFocused();
 
     const badge = audience.locator('[data-reaction-kind="celebrate"]');

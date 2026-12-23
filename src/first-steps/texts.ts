@@ -3,8 +3,6 @@ import type { StepId, StepPlace } from './first-steps';
 /** Ce que la personne voit et peut faire : une phrase ne promet jamais un bouton absent. */
 export type StepContext = {
   owner: boolean;
-  /** Le propriétaire peut donner accès par e-mail ; sinon, il invite par un lien. */
-  grants: boolean;
   shapes: boolean;
   images: boolean;
   icons: boolean;
@@ -33,7 +31,7 @@ export const praises: Record<StepId, string> = {
 
 const live = 'Chacun voit le tableau changer en direct.';
 
-function sentence(step: StepPlace, { owner, grants, shapes, images, icons, touch, compact }: StepContext, panel?: string | null) {
+function sentence(step: StepPlace, { owner, shapes, images, icons, touch, compact }: StepContext, panel?: string | null) {
   switch (step) {
     case 'name': return `${touch ? 'Touchez le nom, écrivez, puis validez' : 'Cliquez sur le nom, écrivez, puis Entrée'} : c’est lui que vous chercherez dans vos tableaux.`;
     case 'note':
@@ -51,9 +49,9 @@ function sentence(step: StepPlace, { owner, grants, shapes, images, icons, touch
     }
     case 'move': return touch ? 'Deux doigts font glisser le tableau et règlent le zoom. Le premier bouton montre tout d’un coup.'
       : 'Gardez Espace enfoncé et faites glisser. Zoomez avec la molette ou ces boutons ; le premier montre tout d’un coup.';
-    case 'share': return owner ? `${grants ? 'Donnez accès par e-mail ou par lien' : 'Invitez par un lien'}, et choisissez qui peut modifier. ${live}`
+    case 'share': return owner ? `Donnez une adresse et choisissez ce que la personne pourra faire. ${live}`
       : `Copiez le lien du tableau et voyez qui y a accès. ${live}`;
-    case 'end': return `Ce guide et les raccourcis vous attendent ici, dans ${compact ? 'la rubrique Aide' : 'l’Aide'}.`;
+    case 'end': return `Ce guide, la documentation et les raccourcis vous attendent ici, dans ${compact ? 'la rubrique Aide' : 'l’Aide'}.`;
   }
 }
 
