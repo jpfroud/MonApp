@@ -1,15 +1,19 @@
 # Plan actif et passage de relais
-## 23 décembre 2026, 0 h UTC · Sept lots livrés, préversion `9c5e23d` en préparation
+## 23 décembre 2026, 0 h 30 UTC · Huit lots livrés, préversion `21e63d8` en préparation
 
-**Livrés, rejoués par la session parente sous Chromium puis archivés.** 13 étiquettes (26 scénarios), 14 droits et animation (53 ; 95 tests du serveur), 15 administration et miniatures (22 ; 24), 21 icônes (30), 17 audit. Premiers points du 33, post-it supprimable dans une grille (25), et du 35, export de tout le tableau (4).
+**Livrés, rejoués par la session parente sous Chromium puis archivés.** 13 étiquettes (26 scénarios), 14 droits et animation (53 ; 95 tests du serveur), 15 administration et miniatures (22 ; 24), 16 collage (70), 21 icônes (30), 17 audit. Premiers points du 33, post-it supprimable dans une grille (25), et du 35, export de tout le tableau (4). Point 2 du 33, tableaux dans une copie, poussé dans `854c4410`, pas encore rejoué ici.
 
-**Préversion `9c5e23d`**, confiée au lot 04. Passe 51196717363 : Chromium 1 519 réussis, Firefox 1 495, aucun échec ; WebKit 1 494 et un échec dû au test, corrigé dans `a6fc665f`. **Fichiers non remis : l’accord du propriétaire sur CVE-2026-146838 ne vaut que pour `f71e6d6`.** Debian n’a pas de correctif au 22 décembre 2026.
+**Préversion `21e63d8`**, confiée au lot 04. Elle remplace `9c5e23d`, où deux post-it choisis avec Maj refusaient de glisser ensemble et « Vider le contenu » était refusé après un déplacement. Passe 51203347184 : Chromium 1 546 réussis, un échec attribué au test (`first-steps:175`) ; hors navigateur vert ; Firefox et WebKit en cours. **Fichiers non remis : l’accord du propriétaire sur CVE-2026-146838 ne vaut que pour `f71e6d6`.** Debian n’a pas de correctif au 22 décembre 2026.
 
-**En cours, onze sessions.** 08, 09, 11, 16, 19, 20, 24, 28, 33 et l’intégration ; 04 prépare l’image. Aucune nouvelle tant qu’il en reste sept ou plus, ni au-dessus de 80 % du quota. À 0 h UTC : 84 % environ, pause attendue vers 1 h 30.
+**Défaut connu de cette préversion** : le lecteur de prototype attend une seconde à chaque changement d’écran. L’intégration le corrige pour la suivante.
 
-**À reprendre plus tard, section « Reprise » des fiches.** 33 : points 2 à 8, le 2 d’abord, attendu par 29, 31, 38 et 39. 35 : points 2 à 6. 25 : garder la couleur des étiquettes en collant dans un autre tableau.
+**En cours, dix sessions.** 08, 09, 11, 19, 20, 24, 28, 33 et l’intégration ; 04 prépare l’image. Aucune nouvelle tant qu’il en reste sept ou plus, ni au-dessus de 80 % du quota. À 0 h 20 UTC : 85 %.
 
-**Débloqués pour la suite.** 36 et 18 (après le 15), 22 (après le 14) ; puis 42 point 1 et 30 point 1 (après le 20), 23 (après le 16).
+**À reprendre plus tard, section « Reprise » des fiches.** 33 : points 5 à 8. 35 : points 2 à 6. 25 : garder la couleur des étiquettes en collant dans un autre tableau. 31 : Ctrl+D sans effet quand une cellule est ouverte. 29 : Alt ne copie ni un groupe ni une image ; Maj+clic sur le fond d’une zone ne l’ajoute pas à la sélection.
+
+**Débloqués pour la suite.** 29, 31, 38 et 39 (après `854c4410`), 36 et 18 (après le 15), 22 (après le 14), 23 (après le 16) ; puis 42 point 1 et 30 point 1 (après le 20).
+
+**À valider par une personne.** Lot 14 : les éditeurs perdent mode privé, « Rassembler », laser et modification du plan sans être désignés (A-007). Lot 16 : le serveur accepte en une fois la zone, la place, la taille et la lettre d’un objet tourné. Lot 33 : réserve commune de 2 048 tableaux mis en forme (TM-058).
 
 ## 22 décembre 2026, 21 h 05 UTC · Préversion choisie, audit rendu, sept sessions au plus
 

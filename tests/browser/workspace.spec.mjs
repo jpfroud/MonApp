@@ -65,7 +65,7 @@ test('an invited organization member inherits a private space board role and kee
     await expect(share.getByText('Salon · Éditeur')).toBeVisible();
     await share.getByLabel('Adresse e-mail').fill(email);
     await share.locator('select[name="role"]').selectOption('viewer');
-    await share.getByRole('button', { name: 'Donner accès' }).click();
+    await share.getByRole('button', { name: 'Inviter', exact: true }).click();
     await expect(share.getByRole('button', { name: 'Retirer l’accès direct de Lina Brandt' })).toBeVisible();
     await expect(edit).toBeEnabled();
     await share.getByRole('button', { name: 'Terminé', exact: true }).click();

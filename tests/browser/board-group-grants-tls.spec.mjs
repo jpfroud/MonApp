@@ -165,7 +165,7 @@ test('board and space group sharing use the real HTTPS origin and project the co
 
     await page.locator('#share-board').click();
     const share = page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
-    await share.getByText('Options avancées', { exact: true }).click();
+    await share.getByText('Réglages avancés', { exact: true }).click();
     await share.locator('details > summary').filter({ hasText: /^Accès par groupe$/u }).click();
     const panel = share.getByRole('region', { name: 'Accès par groupe', exact: true });
     const list = await addEditor(panel, grantPath);

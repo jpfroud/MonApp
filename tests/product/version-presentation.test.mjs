@@ -92,7 +92,7 @@ test('a presentation and its snapshot commit together and the manual byte quota 
   f.inspect(db => db.exec(`CREATE TRIGGER test_version_presentation_failure AFTER INSERT ON board_version_presentations
     BEGIN SELECT RAISE(ABORT, 'Synthetic presentation capture failure'); END;`));
   assert.equal((await save('Capture interrompue')).status, 500);
-  assert.deepEqual((await f.send(versions)).data, { versions: [] });
+  assert.deepEqual((await f.send(versions)).data, { versions: [], manage: true });
   f.inspect(db => {
     assert.equal(db.prepare('SELECT count(*) AS count FROM board_version_presentations').get().count, 0);
     db.exec('DROP TRIGGER test_version_presentation_failure');

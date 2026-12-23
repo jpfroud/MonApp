@@ -47,7 +47,7 @@ test('board favorites persist and stay private to each account', async ({ page, 
     const sharing = page.getByRole('dialog');
     await sharing.getByLabel('Adresse e-mail').fill(email);
     await sharing.getByRole('combobox', { name: 'Rôle', exact: true }).selectOption('viewer');
-    await sharing.getByRole('button', { name: 'Donner accès' }).click();
+    await sharing.getByRole('button', { name: 'Inviter', exact: true }).click();
     await expect(sharing.getByText(email)).toBeVisible();
     await sharing.getByRole('button', { name: 'Terminé', exact: true }).click();
     await page.locator('.home-mark').click();

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { grantByApi, presentInWindow, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const frame = (text, x) => ({ id: randomUUID(), type: 'frame', x, y: 30, w: 420, h: 260, text });
 
@@ -40,7 +40,7 @@ test('presenter notes follow the current frame and stay private in presentation 
     await dialog.getByRole('button', { name: 'Enregistrer les notes' }).click();
     await expect(dialog.getByRole('status')).toHaveText('Notes enregistrées.');
     await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
-    await page.locator('#present-board').click();
+    await presentInWindow(page);
     const presentation = page.getByRole('region', { name: 'Commandes de présentation', exact: true });
     await presentation.getByRole('button', { name: 'Notes du présentateur', exact: true }).click();
     const panel = page.getByRole('region', { name: 'Notes du présentateur', exact: true });
