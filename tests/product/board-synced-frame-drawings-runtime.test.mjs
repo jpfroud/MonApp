@@ -317,6 +317,10 @@ test('frame projections V6 through V9 negotiate cell formats and witness-only na
     assert.equal((await redirect(reader, v9, type, { account: owner.id }, 403)).location, null);
     assert.equal((await redirect(targetOnly, v9, type, {}, 409)).location, null);
   }
+  const v10 = await read(reader, { frames: '10', tag: v9.tag });
+  assert.notEqual(v10.tag, v9.tag);
+  assert.deepEqual(v10.data, v9.data);
+  for (const type of ['frame', 'table']) for (const shown of [v10, v9]) assert.equal((await redirect(reader, shown, type)).location, destination);
   const historical = await read(reader, { frames: '5', tag: current.tag });
   const withoutRich = await read(reader, { rich: false, tag: current.tag });
   for (const unsupported of [historical, withoutRich]) {
@@ -336,7 +340,7 @@ test('frame projections V6 through V9 negotiate cell formats and witness-only na
   assert.notEqual(directUpdate.tag, v7.tag);
   assert.equal(direct(directUpdate).text, direct(v7).text);
   assert.deepEqual(direct(directUpdate).tableTextFormats[0].format.label, recolored);
-  for (const type of ['frame', 'table']) assert.equal((await redirect(reader, v9, type, {}, 409)).location, null);
+  for (const type of ['frame', 'table']) for (const shown of [v10, v9]) assert.equal((await redirect(reader, shown, type, {}, 409)).location, null);
   await send('op-rich-cell', { id: randomUUID(), objectId: table.id, observedRevision: recoloredCommit.revision, expectedTableFields: await tableState(table),
     rowId, columnId, expectedText: basis, expectedTextFormat: { version: 1, label: recolored }, text: basis, textFormat: withLink });
   const restored = await read(reader, { frames: '9' });

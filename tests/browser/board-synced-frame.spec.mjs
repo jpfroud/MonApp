@@ -39,6 +39,7 @@ function observeFramePaint({ labels, colors }) {
   const begin = prototype.beginPath;
   const move = prototype.moveTo;
   const line = prototype.lineTo;
+  const arc = prototype.arcTo;
   const stroke = prototype.stroke;
   const state = new WeakMap();
   prototype.clearRect = function (...args) {
@@ -92,6 +93,11 @@ function observeFramePaint({ labels, colors }) {
   prototype.lineTo = function (...args) {
     state.get(this.canvas)?.path.push(args);
     return Reflect.apply(line, this, args);
+  };
+  // Un angle arrondi se relève par son sommet : le trajet reste le même.
+  prototype.arcTo = function (...args) {
+    state.get(this.canvas)?.path.push(args.slice(0, 2));
+    return Reflect.apply(arc, this, args);
   };
   prototype.stroke = function (...args) {
     const result = Reflect.apply(stroke, this, args);

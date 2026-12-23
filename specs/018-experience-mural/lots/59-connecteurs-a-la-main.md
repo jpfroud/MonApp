@@ -47,14 +47,21 @@ Points 1 à 7 construits. Points 8 et 9 : comportement d’avant gardé, faute d
 - Après cette fusion : quatre parcours de connecteurs sous Chromium (33 passés) ; `hand-route` et `visitor-editing` sur les trois moteurs, dont un visiteur qui façonne puis annule ; 217 essais produit ciblés ; types et construction.
 - Retour à la troisième préversion et à la quatrième (`7fd81eda`), puis remise à niveau : les deux bouts restent, le tracé façonné revient.
 - 1 000 connecteurs façonnés recalculés en 27 ms environ sur la machine d’essai.
-- Relecture indépendante : cinq défauts trouvés et corrigés.
+- Verrou : un connecteur verrouillé refuse le geste, à l’écran et au serveur, y compris verrouillé pendant le geste ; relié à des objets verrouillés, il se façonne sans les bouger.
+- Mode privé : ni un tracé en cours ni un trait privé ne part vers les autres, même vers une personne qui arrive.
+- Deux personnes sur le même connecteur, puis chacune annule : personne n’efface le tracé de l’autre.
+- Groupe déplacé et tourné, en direct, enregistré et annulé ; zone en copie liée. La forme se perdait en rotation et en copie liée : corrigé. Les copies liées passent à la version 10 de leur lecture ; une page plus ancienne reçoit la même chose qu’avant.
+- Suite produit entière : 3 297 passés, 0 échec, 67 ignorés, avant la dernière correction (lien ouvert depuis une copie liée) ; ses 84 essais proches rejoués ensuite.
+- Quinze parcours de navigateur sur les trois moteurs ; les deux en échec (lien d’une copie liée, relevé des angles arrondis) corrigés et rejoués verts, avec les autres parcours de copies liées.
+- Deux relectures indépendantes : huit défauts trouvés et corrigés.
 
 **Limites**
 
-- Sans essai dédié : verrou, mode privé, groupe, cellule de tableau façonnée, copie liée, export PDF et PowerPoint en images (même dessin que l’écran), et deux personnes qui façonnent le même connecteur au même instant.
-- Probable, non vérifié : un groupe tourné ou une copie liée reprend le tracé automatique.
+- Sans essai dédié : cellule de tableau façonnée, export PDF et PowerPoint en images (même dessin que l’écran).
+- Une copie liée ne reprend toujours pas la courbure, les bouts et les tirets ajoutés par les lots précédents.
+- Agrandir un groupe garde les écarts du tracé sans les agrandir.
 - Visio refuse toujours les traits coudés, comme avant ; le PowerPoint modifiable ne les contient pas.
 - Entre deux objets distants de moins de 8 unités, le réglage s’enregistre sans se voir.
 - Pendant le geste, la vue ne défile pas au bord de l’écran. Au doigt, un glisser à moins de 12 px d’un connecteur choisi le façonne au lieu de déplacer la vue.
 - « Tracé automatique » efface aussi les côtés choisis auparavant.
-- Suite produit entière laissée à la CI.
+- Suite de navigateur entière laissée à la CI.
