@@ -207,7 +207,7 @@ export default function ShareDialog(props: ShareDialogProps) {
       {canShare && <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision} onPending={setRequests}/>}
       {canShare && <PendingInvitations state={invitations} boardName={board.name} notify={setFeedback}/>}
       {view === 'people' && feedbackLine}
-      <PeopleList boardId={board.id} accountId={accountId} request={request} members={members} unavailable={memberReadFailed} canManage={canShare} canChangeRoles={roleChanges} canDesignate={canDesignate} openRole={!generalAccess ? null : general.state ? general.state.general?.active ? general.state.general.role : null : 'unknown'} checkEntry={general.refresh} onEntryClosed={general.closed} onMembers={onMembers}/>
+      <PeopleList boardId={board.id} accountId={accountId} request={request} members={members} unavailable={memberReadFailed} canManage={canShare} canChangeRoles={roleChanges} canDesignate={canDesignate} openRole={!generalAccess ? null : general.state ? general.state.general?.active ? general.state.general.role : null : 'unknown'} checkEntry={() => void general.refresh()} onEntryClosed={general.closed} onMembers={onMembers}/>
     </div>
     {canShare && <div className="share-view" hidden={view !== 'advanced'}>
       {view === 'advanced' && heading('Réglages avancés')}

@@ -63,6 +63,8 @@ const organizationBoardLimit = 200;
 const organizationInviteLimit = 50;
 const spaceLimit = 20;
 const spaceBoardLimit = 100;
+/** Tableaux actifs qu’un membre garde hors de tout salon : à lui seul, il ne remplit pas l’espace commun. */
+export const looseBoardLimit = 40;
 export const organizationLimits = { owned: organizationLimit, members: organizationMemberLimit, boards: organizationBoardLimit, invites: organizationInviteLimit, rooms: spaceLimit };
 
 const missingOrganization = () => new RequestError(404, 'organization_not_found', 'Organisation introuvable.');
@@ -99,6 +101,8 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       FROM organization_boards l JOIN boards b ON b.id = l.board_id
       LEFT JOIN board_members m ON m.board_id = l.board_id AND m.user_id = ?
       WHERE l.organization_id = ? AND b.archived = 0`,
+    looseBoardCount: `SELECT count(*) AS count FROM organization_boards l JOIN boards b ON b.id = l.board_id
+      WHERE l.organization_id = ? AND l.space_id IS NULL AND b.owner_id = ? AND b.archived = 0`,
     boardMemberProjections: `SELECT l.board_id, l.space_id, b.owner_id, m.role AS previous_role, g.role AS direct_role
       FROM json_each(?) targets JOIN organization_boards l ON l.board_id = targets.value JOIN boards b ON b.id = l.board_id
       LEFT JOIN board_members m ON m.board_id = l.board_id AND m.user_id = ?
@@ -268,6 +272,11 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     }
   }
 
+  /** Hors salon, rien d’autre ne borne une personne : sans ce plafond, un seul membre remplirait l’espace. */
+  function requireLooseCapacity(organizationId, ownerId, message) {
+    if (!administers(roleOf(organizationId, ownerId)) && statement.looseBoardCount.get(organizationId, ownerId).count >= looseBoardLimit) throw limited(message);
+  }
+
   function listOrganizations(userId, principal) {
     return (ssoVisibilityFor ? statement.ssoOrganizations.all(userId, ssoVisibilityFor(userId, principal)) : statement.organizations.all(userId))
       .map(organization => withRole(organization, userId));
@@ -381,6 +390,10 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       if (scope && roleOf(scope.organization_id, userId) === 'guest') {
         throw new RequestError(409, 'board_owner_guest', 'Cette personne est invitée dans l’espace : elle ne peut pas y posséder de tableau.');
       }
+    },
+    requireLooseTransfer(boardId, userId) {
+      const scope = statement.boardScope.get(boardId);
+      if (scope && scope.space_id === null) requireLooseCapacity(scope.organization_id, userId, 'Cette personne ne peut pas recevoir un tableau hors salon de plus dans cet espace. Placez d’abord celui-ci dans un salon.');
     },
     guestInvites,
     canOwnAnother(userId) { return statement.organizationCount.get(userId).count < organizationLimit; },
@@ -547,6 +560,12 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       if (!space.administered && space.role !== 'editor') throw forbidden();
       return { organizationId: space.organization_id, spaceId };
     },
+    /** Dans l’espace, hors de tout salon : l’appartenance se vérifie avant la preuve d’identité, qui ne doit pas révéler l’espace. */
+    boardPlacementWithoutSpace(organizationId, userId, principal) {
+      const { role } = requireOrganizationWithSso(organizationId, userId, principal);
+      refuseGuest(role);
+      return { organizationId };
+    },
     boardMoveDestinations(board, userId, principal) {
       const scopes = board.organization_id ? [requireOrganization(board.organization_id, userId)] : listOrganizations(userId, principal);
       const destinations = scopes.filter(({ role }) => role !== 'guest').flatMap(organization => statement.spaces.all(organization.id)
@@ -605,6 +624,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     attachBoard(boardId, { organizationId, spaceId = null }, ownerId) {
       refuseGuest(requireOrganization(organizationId, ownerId).role);
       validateBoardCapacity(organizationId, spaceId);
+      if (!spaceId) requireLooseCapacity(organizationId, ownerId, `Vous avez déjà ${looseBoardLimit} tableaux hors salon dans cet espace. Archivez-en un, ou créez celui-ci dans un salon.`);
       statement.attachBoard.run(boardId, organizationId, spaceId);
       if (spaceId) {
         for (const { userId, role } of spaceGroupGrants.roster(spaceId)) {
@@ -625,6 +645,7 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
       suspended.forgetBoard(scope.organization_id, boardId);
       const space = announcedSpaceId ? returnSpace(scope, ownerId) : null;
       if (space && space.id === announcedSpaceId && statement.spaceBoardCount.get(space.id).count < spaceBoardLimit) return space;
+      requireLooseCapacity(scope.organization_id, ownerId, `Vous avez déjà ${looseBoardLimit} tableaux hors salon dans cet espace. Archivez-en un avant de restaurer celui-ci.`);
       statement.detachBoardSpace.run(boardId);
       return null;
     },

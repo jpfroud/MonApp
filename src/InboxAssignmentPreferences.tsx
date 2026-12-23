@@ -10,7 +10,8 @@ type PreferenceState =
   | { phase: 'saving'; cardAssignments: boolean }
   | { phase: 'error'; message: string };
 
-function AssignmentPreference({ accountId, request }: Props) {
+/** Préférence « cartes attribuées », lue et changée sur le serveur ; partagée par la cloche et les réglages du compte. */
+export function useAssignmentPreference({ accountId, request }: Props) {
   const [state, setState] = useState<PreferenceState>({ phase: 'loading' });
   const [readAttempt, setReadAttempt] = useState(0);
   const active = useRef<AbortController | null>(null);
@@ -52,6 +53,12 @@ function AssignmentPreference({ accountId, request }: Props) {
     void exchange('PUT', { cardAssignments });
   }
 
+  const retry = () => { setState({ phase: 'loading' }); setReadAttempt(value => value + 1); };
+  return { state, save, retry };
+}
+
+function AssignmentPreference(props: Props) {
+  const { state, save, retry } = useAssignmentPreference(props);
   return <div className="inbox-assignment-preference">
     {(state.phase === 'ready' || state.phase === 'saving') && <label className="checkbox-field">
       <input type="checkbox" checked={state.cardAssignments} aria-disabled={state.phase === 'saving' || undefined}
@@ -65,10 +72,7 @@ function AssignmentPreference({ accountId, request }: Props) {
     </p>
     {state.phase === 'error' && <div className="form-error" role="alert">
       <p>{state.message}</p>
-      <button type="button" className="text-button" onClick={() => {
-        setState({ phase: 'loading' });
-        setReadAttempt(value => value + 1);
-      }}>Actualiser les préférences</button>
+      <button type="button" className="text-button" onClick={retry}>Actualiser les préférences</button>
     </div>}
   </div>;
 }

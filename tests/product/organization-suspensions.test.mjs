@@ -102,7 +102,7 @@ test('a deactivated person loses every way into the space, keeps the rest, and g
   assert.deepEqual((await f.ok(f.lea, '/api/boards')).boards.map(({ id }) => id), [f.personal.id]);
   assert.deepEqual((await f.ok(f.lea, '/api/search', 'POST', { query: 'Partagé' })).results, []);
   const mine = await f.ok(f.lea, '/api/organizations');
-  assert.deepEqual(mine, { organizations: [], suspended: [{ id: f.organization.id, name: 'Atelier', request: 'none' }] });
+  assert.deepEqual(mine, { boardsInSpace: true, organizations: [], suspended: [{ id: f.organization.id, name: 'Atelier', request: 'none' }] });
   for (const path of ['/overview', '/members', '/spaces', '/membership', '/suspensions']) assert.equal((await f.call(f.lea, f.path + path)).status, 404, path);
   assert.equal(code(await f.redeem(f.lea, pending)), '403 organization_access_suspended');
   assert.equal((await f.redeem(f.outsider, pending)).status, 200, 'le lien n’a pas été consommé');
