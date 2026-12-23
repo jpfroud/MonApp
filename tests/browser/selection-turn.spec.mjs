@@ -102,11 +102,12 @@ test('a group turns in one message, by the mouse and by the finger grip', async 
   await page.mouse.click(...at(0, 0));
   await turn(page, at, { w: 308, h: 128 }, 90, true);
   await expect.poll(async () => (await read(strokes[0].id)).h).toBeCloseTo(300, 0);
-  expect(sent).toEqual([['op-batch', 3]]);
+  await expect.poll(() => sent).toEqual([['op-batch', 3]]);
   await undoReady(page);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => (await read(strokes[0].id)).h).toBeCloseTo(0, 0);
-  expect(sent).toEqual([['op-batch', 3], ['op-batch', 3]]);
+  // Le navigateur peut signaler un message envoyé après la réponse du serveur.
+  await expect.poll(() => sent).toEqual([['op-batch', 3], ['op-batch', 3]]);
 
   await page.getByTestId('board-canvas').evaluate(surface => {
     Object.defineProperty(surface, 'setPointerCapture', { configurable: true, value: () => {} });
@@ -124,6 +125,5 @@ test('a group turns in one message, by the mouse and by the finger grip', async 
   await finger('pointerup', -grip.y, grip.x);
   await expect.poll(async () => (await read(strokes[2].id)).h).toBeCloseTo(300, 0);
   expect((await read(strokes[2].id)).x).toBeCloseTo(-60, 0);
-  expect(sent.at(-1)).toEqual(['op-batch', 3]);
-  expect(sent).toHaveLength(3);
+  await expect.poll(() => sent).toEqual([['op-batch', 3], ['op-batch', 3], ['op-batch', 3]]);
 });
