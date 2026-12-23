@@ -98,11 +98,12 @@ export function manageAdministrators(path, { email, remove = false, reset = fals
   const db = openDatabase(path);
   try {
     return inTransaction(db)(() => {
-      if (repair) repairApplicationAdministration(db);
+      const repaired = repair ? repairApplicationAdministration(db) : 0;
       if (inspectApplicationAdministrationObjects(db) !== applicationAdministrationContract) {
         throw new Error('L’administration générale n’est pas installée dans cette base, ou elle est incomplète. Voir docs/operations/administration-generale.md.');
       }
       const rules = createApplicationRules(db, () => true);
+      if (repaired) rules.record({ type: 'application.contract.repaired', actorId: operatorActor });
       if (reset) {
         if (db.prepare('DELETE FROM application_settings').run().changes) rules.record({ type: 'application.settings.reset', actorId: operatorActor });
       } else if (email !== undefined) {

@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { PictogramChoice } from '../icon-library/IconBrowser';
 import type { CanvasProps } from '../model';
 import { offeredShapes, shapeSections, type ShapeChoice } from '../shape-options';
@@ -32,6 +32,22 @@ function ConnectorIcon({ id }: { id: string }) {
     strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     <path d={connectorPaths[id]}/>{connectorHeads[id] && <path d={connectorHeads[id]}/>}
   </svg>;
+}
+
+/** Seul l’interrupteur bascule, pas sa ligne : éteint par mégarde, ce réglage retirait les points sans rien dire. */
+function ConnectionPointsSwitch({ enabled, change }: { enabled: boolean; change: (enabled: boolean) => void }) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [hidden, setHidden] = useState(false);
+  const choose = (next: boolean) => { change(next); setHidden(!next); };
+  return <>
+    <div className="tool-panel__switch" title="Quatre points entourent l’objet sélectionné : glissez-en un pour tracer un connecteur.">
+      <span id={id}>Points de connexion</span>
+      <input ref={input} type="checkbox" role="switch" aria-labelledby={id} checked={enabled} onChange={event => choose(event.target.checked)}/>
+    </div>
+    <div role="status">{hidden && !enabled && <p className="tool-panel__undo"><span>Les points ne paraissent plus autour des objets.</span>
+      <button type="button" onClick={() => { choose(true); input.current?.focus(); }}>Annuler</button></p>}</div>
+  </>;
 }
 
 export const isConnectorChoice = (choice: ShapePanelChoice): choice is ConnectorChoice => 'style' in choice;
@@ -85,10 +101,7 @@ export default function ShapesPanel({ place, placeIcon, surface, active, figures
       {Infrastructure && placeIcon && <Infrastructure query={query} place={placeIcon} surface={surface} found={setSymbolsFound}/>}
       {!connectors.length && !sections.length && !symbolsFound && <p className="tool-panel__empty" role="status">Aucune forme trouvée.</p>}
     </div>
-    {connectionPoints && <label className="tool-panel__switch" title="Quatre points entourent l’objet sélectionné : glissez-en un pour tracer un connecteur.">
-      <span>Points de connexion</span>
-      <input type="checkbox" role="switch" checked={connectionPoints.enabled} onChange={event => connectionPoints.change(event.target.checked)}/>
-    </label>}
+    {connectionPoints && <ConnectionPointsSwitch {...connectionPoints}/>}
     <PlacementPreview surface={surface} box={preview} className={previewShape ? 'placement-preview--shape' : 'placement-preview--connector'}>
       {previewShape && <ShapeIcon shape={previewShape.shape} w={previewShape.w} h={previewShape.h}/>}
     </PlacementPreview>
