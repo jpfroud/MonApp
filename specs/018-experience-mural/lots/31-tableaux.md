@@ -58,7 +58,7 @@ Joué en plus :
 
 Essais adaptés : la copie d’un tableau est attendue à droite (`table-copies`, `table-independent-duplicate`, produit et navigateur) ; deux cartes ajoutées agrandissent le tableau typé (`table-kanban`).
 
-Contrôles : `table-cell-formats`, `table-copies`, `table-independent-duplicate`, `table-kanban`, `table-tools`, `table-cells`, `visitor-tools` et `board-complete-exports` sous les trois moteurs ; les autres parcours `table-*` et `synced-table*` sous Chromium ; suite produit. Le geste au doigt n’est pas joué sous Firefox. Écrans regardés à 1440 et 390 px.
+Contrôles : `table-cell-formats`, `table-copies`, `table-independent-duplicate`, `table-kanban`, `table-tools`, `table-cells`, `visitor-tools` et `board-complete-exports` sous les trois moteurs ; les autres parcours `table-*` et `synced-table*` sous Chromium ; suite produit, où deux essais étrangers au lot (`icon-library`, durée mesurée ; `follow-control`) ont échoué machine chargée, puis réussi trois fois sur trois joués seuls. Aléa WebKit de `table-tools` (« la poignée choisit une ligne ») trouvé et corrigé dans l’essai : il appuyait sur Suppr avant que la page ait la ligne doublée. Le geste au doigt n’est pas joué sous Firefox. Écrans regardés à 1440 et 390 px.
 
 Relecture par `enterprise-security-reviewer`, sur les deux angles : aucun bloquant, quatre importants. Corrigés : annuler une taille de texte rendait 17 au lieu de 15 ; un visiteur ne pouvait pas dupliquer près du bord droit ; un retour arrière du serveur laissait dans l’historique un geste qui bloquait la file ; annuler effaçait la mise en forme ajoutée par quelqu’un d’autre, et un style calculé sur d’autres lignes passait avec des colonnes typées.
 
