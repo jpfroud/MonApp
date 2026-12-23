@@ -3187,6 +3187,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (copy?.type === 'frame') drawSyncedFramePreview(target, object, copy.framePreview, zoom);
     };
     let settled = true;
+    // Pendant un autre geste, comme tirer un bout, le trait garde sa couleur.
+    const litLine = !action || action.kind === 'line-shape' ? hoverLine.current : undefined;
     grownMindMapNode.current = isMindMapNode(paintedDraft?.object) ? paintedDraft.object : undefined;
     const reactionCandidates = reportStickyReactionViewport && camera.zoom >= reactionCountMinimumZoom ? [] as string[] : undefined;
     const reactionReader = stickyReactionAction ?? current.current.stickyReactionNames;
@@ -3205,7 +3207,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const placed = movedByOthers.has(id) ? objects.get(id) : undefined;
         if (placed && objectIsVisible(placed, view, objects, camera.zoom)) paintObject(context, placed, presentedObject(placed, syncedCopies), camera.zoom, 1);
       }
-      const pointed = hoverLine.current && !movedByOthers.has(hoverLine.current) ? objects.get(hoverLine.current) : undefined;
+      const pointed = litLine && !movedByOthers.has(litLine) ? objects.get(litLine) : undefined;
       if (pointed) paintObject(context, pointed, hoveredLine(pointed, camera.zoom), camera.zoom, 1);
       if (canEdit && !hideLocks) for (const placed of orderedObjects.current) {
         if (placed.locked && placed.opacity !== 0 && !selected.has(placed.id) && objectIsVisible(placed, view, objects)) drawRestingLock(context, placed, camera.zoom);
@@ -3244,7 +3246,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           rotateContext(context, placed.x + placed.w / 2, placed.y + placed.h / 2, shapeRotationDegrees(placed));
           context.fillRect(placed.x, placed.y, placed.w, placed.h);
           context.restore();
-        } else paintObject(context, placed, hoverLine.current === placed.id ? hoveredLine(object, camera.zoom) : object, camera.zoom, alpha);
+        } else paintObject(context, placed, litLine === placed.id ? hoveredLine(object, camera.zoom) : object, camera.zoom, alpha);
         context.globalAlpha = alpha;
           const stuck = object.type === 'table' && stuckOf(object, camera);
           if (stuck) drawStuckTable(context, editingId === placed.id ? object : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id)) ?? object, stuck, camera.zoom);
@@ -9723,7 +9725,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       whenWritable({ ids: [line.id], alone: true }, () => fromReceived(() => {
         const latest = objectsById.current.get(line.id);
         if (!latest) return false;
-        const patch = !movedByOthers(action.object, latest, since) && heldShape(latest, held);
+        const drawn = ({ points, handRoute, lineRoute, fromId, toId }: BoardObject) => JSON.stringify([points, handRoute, lineRoute, fromId, toId]);
+        const changed = movedByOthers(action.object, latest, since) || since !== undefined && drawn(latest) !== drawn(action.object)
+          && current.current.ownWrites?.changedByOthers(latest.id, since) === true;
+        const patch = !changed && heldShape(latest, held);
         if (!patch) return current.current.onInteractionError?.('Le connecteur a changé. Reprenez son segment.');
         const accepted = current.current.onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: latest.id, patch });
         current.current.onMoveFinished?.();

@@ -171,7 +171,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
   function connectorControls(line: BoardObject) {
     const style = connectionLabelStyle(line);
     return <>
-      <ConnectorControls line={line} looks={editing.looks} change={patch => update(patch as VisitorPatch)}/>
+      <ConnectorControls line={line} shapes={editing.shapes} looks={editing.looks} change={patch => update(patch as VisitorPatch)}/>
       {line.text && <TextControls whole={label(line)} ink={canonicalFillColor(style.color)}
         size={<FontSizeControl label="Taille du texte" value={style.size} change={fontSize => { if (fontSize !== null) update({ fontSize }); }}/>}/>}
       <BarGroup><BarAction label="Modifier le libellé" icon={<TextCursorInput size={17} aria-hidden="true"/>} run={() => editConnectionLabel(line)}/></BarGroup>

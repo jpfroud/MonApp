@@ -248,7 +248,7 @@ import { centeredOnCanvas } from '../server/canvas-area.mjs';
 import { frameContentTop } from '../server/frame-appearance.mjs';
 import { useUnaimedLanding } from './use-unaimed-landing';
 import { boardCanvasRectangle, canvasBoundsContainCenter, canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
-import { drawingChoiceFields } from './drawing-choices';
+import { drawingChoiceFields, withoutHandRoute } from './drawing-choices';
 import { turnedAngle, type TurnedPlace } from './turn-selection';
 import { TurnDialog, turnableObjects, turnLabel } from './TurnDialog';
 import { isLabelRotationType, isShapeRotationTarget, rotatedShapeBounds, shapeRotationDegrees, type RotatableObject } from '../server/shape-rotation.mjs';
@@ -8020,6 +8020,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, single?: PendingCompletion) => {
     if (!canEdit || replication.current.renewingSession || !sync.writeAllowed || !operations.length
       || !checkOrganizationProof.current()) return false;
+    if (sync.ready && !sync.handRoutes) operations = operations.map(withoutHandRoute);
     operations = leadWithBoardTags(operations);
     // Annuler ou rétablir remet un objet que le serveur connaît : il le compare et tranche.
     const hidden = workshopHidden();
@@ -18920,7 +18921,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const turnable = selection.every(object => !inGridArea(object) && !linkedCopyIds.has(object.id)) ? turnableObjects(selection) : undefined;
       if (turnable) organization.push(menuItem('Position', turnLabel(turnable), 'redo', () => setTurning(turnable)));
     }
-    if (single?.handRoute && single === toolbarConnection && connectionFormatting) organization.push(menuItem('Position', 'Tracé automatique', 'connector', () => { connectionFormatting.change(automaticRoute(single)); }));
+    if (single?.handRoute && sync.handRoutes && single === toolbarConnection && connectionFormatting) organization.push(menuItem('Position', 'Tracé automatique', 'connector', () => { connectionFormatting.change(automaticRoute(single)); }));
     if (single && single === movableLine) organization.push(menuItem('Position', 'Raccorder une extrémité', 'connector', () => openLineEnd(single)));
     if (context.enterContainer) {
       organization.push(menuItem('Position', context.enterContainer.kind === 'frame' ? 'Entrer dans la zone' : 'Entrer dans le groupe', 'keyboard', context.enterContainer.run));
@@ -19648,7 +19649,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function connectorControls({ line, change, editLabel: editText }: NonNullable<typeof connectionFormatting>) {
     const label = connectionLabelStyle(line);
     return <>
-      <ConnectorControls line={line} labels={sync.shapeLinkChoices} looks={sync.drawingChoices} change={change}/>
+      <ConnectorControls line={line} shapes={sync.handRoutes} labels={sync.shapeLinkChoices} looks={sync.drawingChoices} change={change}/>
       {line.text && <TextControls size={<FontSizeControl label="Taille du texte" value={label.size} change={fontSize => { if (fontSize !== null) change({ fontSize }); }}/>}
         ink={canonicalFillColor(label.color)} whole={styledTextTarget({ bold: line.fontWeight === 'bold', italic: line.fontStyle === 'italic', color: line.textColor ?? '',
           apply: patch => change(labelStylePatch(patch)) })}/>}

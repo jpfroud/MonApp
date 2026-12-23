@@ -148,11 +148,13 @@ function jogged({ axis, places, ends: [start, end] }: Draft) {
 }
 
 /** Ce que devient le connecteur quand le segment pris à l'appui arrive à cette coordonnée. */
-export function shapedConnector(line: BoardObject, objects: ReadonlyMap<string, BoardObject>, { index }: Pick<HeldSegment, 'index'>, place: number, zoom: number): ShapedConnector | undefined {
+export function shapedConnector(line: BoardObject, objects: ReadonlyMap<string, BoardObject>, { index, axis }: Pick<HeldSegment, 'index'> & { axis?: Axis }, place: number, zoom: number): ShapedConnector | undefined {
   const points = tidy(connectionGeometry(line, objects).path.points);
   const route = routePlaces(points);
   const ends = route && openings(line, objects, points);
   if (!route || !ends || index >= route.places.length) return undefined;
+  // Le tracé a changé depuis l'appui : ce rang est devenu un autre segment.
+  if (axis && axis !== (index % 2 ? across(route.axis) : route.axis)) return undefined;
   const snap = alignment / zoom;
   const neighbour = [route.places[index - 2], route.places[index + 2]].find(other => other !== undefined && Math.abs(other - place) <= snap);
   const places = route.places.map((other, at) => at === index ? neighbour ?? place : other);
@@ -163,7 +165,7 @@ export function shapedConnector(line: BoardObject, objects: ReadonlyMap<string, 
   if (!kept) return undefined;
   const final = jogged({ ...draft, ...kept });
   if (final.length - 2 > handRouteTurnLimit) return undefined;
-  const [first, second] = line.points ?? [{ x: 0, y: 0 }, { x: line.w, y: line.h }];
+  const [first = { x: 0, y: 0 }, second = { x: line.w, y: line.h }] = line.points ?? [];
   const moved = (exit?: Exit) => exit && exit.share !== .5 ? exit.share : undefined;
   const from = moved(start.exit), to = moved(end.exit);
   return {
@@ -174,7 +176,7 @@ export function shapedConnector(line: BoardObject, objects: ReadonlyMap<string, 
 
 /** Le même connecteur, au tracé automatique : ses côtés d'attache redeviennent libres, ses cellules restent. */
 export function automaticRoute(line: BoardObject): Pick<BoardObject, 'points'> & { handRoute: null } {
-  const [first, second] = line.points ?? [{ x: 0, y: 0 }, { x: line.w, y: line.h }];
+  const [first = { x: 0, y: 0 }, second = { x: line.w, y: line.h }] = line.points ?? [];
   return { points: [first, second, ...attachmentPoints([], connectorCells(line))], handRoute: null };
 }
 

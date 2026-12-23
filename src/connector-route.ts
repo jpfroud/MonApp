@@ -131,7 +131,9 @@ export function tidy(points: readonly Point[]) {
     const last = path.at(-1);
     if (last && Math.abs(last.x - point.x) < .01 && Math.abs(last.y - point.y) < .01) continue;
     const before = path.at(-2);
-    if (last && before && (last.x - before.x) * (point.y - last.y) === (last.y - before.y) * (point.x - last.x)
+    // Deux attaches à la même hauteur ne le sont qu'à un arrondi près.
+    const level = last && before && (['x', 'y'] as const).some(axis => Math.abs(before[axis] - last[axis]) < .01 && Math.abs(point[axis] - last[axis]) < .01);
+    if (last && before && (level || (last.x - before.x) * (point.y - last.y) === (last.y - before.y) * (point.x - last.x))
       && (last.x - before.x) * (point.x - last.x) + (last.y - before.y) * (point.y - last.y) > 0) path.pop();
     path.push(point);
   }
@@ -208,7 +210,8 @@ export function sidedConnectorRoute(object: BoardObject, from: BoardObject | und
   if (!sides) return undefined;
   const cached = known.get(object);
   if (cached && cached.from === from && cached.to === to) return cached.route;
-  const [start, end] = object.points!.map(point => ({ x: object.x + point.x, y: object.y + point.y }));
+  const [first = { x: 0, y: 0 }, second = { x: object.w, y: object.h }] = object.points ?? [];
+  const [start, end] = [first, second].map(point => ({ x: object.x + point.x, y: object.y + point.y }));
   const starts = attachments(from, sides[0], start, hand?.from);
   const ends = attachments(to, sides[1], end, hand?.to);
   const kind = object.lineRoute ?? 'straight';

@@ -19,3 +19,15 @@
 **Calendrier.** Préversion suivante : la quatrième se fige sans l’attendre.
 
 ## Décisions prises en autonomie
+
+| Choix | Autres options | Raison | Retour en arrière |
+|---|---|---|---|
+| Un connecteur attaché à un objet se façonne dès le premier glisser. Libre des deux bouts, il se déplace d’abord ; choisi, ses segments se tirent. | Toujours choisir d’abord | Le geste de la vidéo, sans perdre le déplacement d’une ligne libre | `lineSegmentAt`, `src/Canvas.tsx` |
+| Au doigt, il faut choisir le connecteur avant de tirer un segment | Façonner du premier toucher | Un glisser du doigt déplace souvent la vue | Même fonction |
+| L’attache change de côté 20 unités au-delà de l’objet ; près du bord, elle y reste | Au bord exact | La vidéo la montre stable près du bord | `sideReach`, `src/shape-connector.ts` |
+| Un segment garde sa part du chemin entre les deux bouts ; au-delà d’un bout, sa distance à lui | Coordonnées fixes du tableau | Le tracé suit un objet déplacé, ou les deux ensemble | `routeTurns`, `src/hand-route.ts` |
+| Quand un objet ne laisse plus la place de sortir ou d’arriver, tout le connecteur reprend le tracé automatique ; le réglage reste gardé et revient avec la place | Effacer le réglage | Rien ne se perd | `handRoutePoints` |
+| Rattacher un bout ailleurs efface les segments façonnés ; sur le même côté, ils restent | Les garder toujours | Ils n’ont plus de sens vers un autre objet | `src/line-end.ts` |
+| Tous les traits brisés ont des angles arrondis, même jamais façonnés | Seulement les façonnés | Deux dessins pour le même trajet surprendraient | `cornerRadius`, `src/connection-line.ts` |
+| Au clavier, la flèche pousse le dernier segment touché, sinon celui du milieu | Une touche pour choisir le segment | Aucun réglage à apprendre | `steppedConnector` |
+| La ligne droite et le trajet d’un connecteur neuf ne changent pas (points 8 et 9) | Couder une ligne droite en la tirant | L’[aide publique](https://support.mural.co/s/article/Edit-and-manage-connectors), relue le 23 décembre 2026, ne dit ni quel trajet prend un connecteur neuf, ni ce que fait le milieu d’une ligne droite | Sans objet |

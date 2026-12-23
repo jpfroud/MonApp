@@ -21,6 +21,7 @@ const { automaticRoute, canShapeConnector, segmentAt, shapedConnector, steppedCo
 const { lineEndPatch } = await import('../../src/line-end.ts');
 const { isRoute, routedLine, routeMotion } = await import('../../src/motions/route-motion.ts');
 const { renderBoardSvg } = await import('../../src/board-svg.ts');
+const { withoutHandRoute } = await import('../../src/drawing-choices.ts');
 hook.deregister();
 
 const left = { id: 'a', type: 'sticky', x: 0, y: 0, w: 100, h: 100 };
@@ -182,6 +183,7 @@ test('les autres voient le même tracé pendant le geste, et un message forgé s
   assert.equal(motionInput({ key: 1, ...motion, values: values.slice(0, -1) }, 400), undefined);
   assert.equal(motionInput({ key: 1, ...motion, values: [...values, ...Array(40).fill(0)] }, 400), undefined);
   assert.equal(isRoute([0, 0, 0, .5]), false);
+  for (const [index, value] of [[0, 5], [0, 1.5], [2, 2], [3, 1.1], [4, -1], [5, 1e6], [6, 1e7]]) assert.equal(motionInput({ key: 1, ...motion, values: values.with(index, value) }, 400), undefined, `rang ${index}`);
 });
 
 test('SVG : les angles s’arrondissent ; une version sans ce réglage garde les deux bouts et ses côtés', async () => {
@@ -202,4 +204,30 @@ test('1 000 connecteurs façonnés se recalculent sans ralentir une image', () =
   const frame = (performance.now() - started) / moved.length;
   console.log(`# ${frame.toFixed(1)} ms pour 1 000 connecteurs`);
   assert.ok(frame < 100, `${frame} ms`);
+});
+
+test('deux objets de tailles ou de places inégales : le trait droit se tire quand même', () => {
+  for (const other of [{ y: -20, w: 140, h: 140 }, { y: 13.337, w: 73.3, h: 73.326 }, { y: 0.004 }, { y: -7, w: 111, h: 114 }]) {
+    const objects = sceneOf(left, { ...right, ...other });
+    assert.ok(segmentAt(link, objects, { x: 200, y: 50 }, 7), JSON.stringify(other));
+    for (const place of [41, 57.123, 63, 70]) assert.ok(Math.abs(path(drag(link, 0, place, objects), objects)[0][1] - place) <= 1, JSON.stringify([other, place]));
+  }
+  const line = drag(link, 0, -60);
+  assert.deepEqual(path(drag(line, 1, 247)), [[50, 0], [50, 250], [400, 250]].map((point, index) => index ? point : [50, 100]));
+});
+
+test('un connecteur façonné sans ses points se dessine encore', () => {
+  for (const points of [undefined, [], null]) {
+    const bare = { ...link, points, toId: undefined, handRoute: { axis: 'x', turns: [] } };
+    assert.ok(connectionGeometry(bare, scene).path.points.every(({ x, y }) => Number.isFinite(x + y)));
+    assert.ok(connectionGeometry(routedLine(bare, [1, 0, 0, .5, .5]), scene).path.points.every(({ x, y }) => Number.isFinite(x + y)));
+  }
+});
+
+test('un segment qui a changé de sens depuis l’appui ne se tire plus ; un ancien serveur ne reçoit rien de nouveau', () => {
+  assert.ok(shapedConnector(link, scene, { index: 1, axis: 'y' }, 180, 1));
+  assert.equal(shapedConnector(link, scene, { index: 1, axis: 'x' }, 180, 1), undefined);
+  const line = drag(link, 1, 180);
+  assert.equal(Object.hasOwn(withoutHandRoute({ kind: 'create', object: line }).object, 'handRoute'), false);
+  assert.deepEqual(withoutHandRoute({ kind: 'update', patch: { x: 2, handRoute: null } }).patch, { x: 2 });
 });

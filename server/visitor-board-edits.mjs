@@ -43,7 +43,7 @@ function exact(input, fields) {
 }
 
 /** L’état attendu sert à comparer, jamais à écrire : il ne dépasse pas la profondeur d’un champ du tableau. */
-function shallow(value, depth = 3) {
+function shallow(value, depth = 4) {
   return value === null || typeof value !== 'object' || depth > 0 && Object.values(value).every(item => shallow(item, depth - 1));
 }
 

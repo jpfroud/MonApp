@@ -1,6 +1,8 @@
 import type { BoardObject, Point } from '../model';
 import { shapeRotationDegrees } from '../../server/shape-rotation.mjs';
 import { scaledSelection, type SelectionHandle } from '../selection-scale.ts';
+import { isConnectionLine } from '../connection-line.ts';
+import { canShapeConnector } from '../shape-connector.ts';
 import { isRoute, routedLine, sameRouteShape } from './route-motion.ts';
 import { turnedAngle, turnedSelection } from '../turn-selection.ts';
 
@@ -167,7 +169,7 @@ export function createMotionOverlay(isOwn: (key: number) => boolean, settleDelay
         if (!anchor) continue;
         const { values } = shown;
         if (shown.kind === 'route') {
-          if (mine.has(anchor.id) || changed.has(anchor.id) || !lines.has(anchor.type)) continue;
+          if (mine.has(anchor.id) || changed.has(anchor.id) || !isConnectionLine(anchor) || !canShapeConnector(anchor)) continue;
           positions.set(anchor.id, routedLine(anchor, values));
           changed.add(anchor.id);
           continue;

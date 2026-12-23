@@ -26,7 +26,7 @@ export const sameRouteShape = (first: readonly number[], second: readonly number
 
 export function routedLine(line: BoardObject, values: readonly number[]): BoardObject {
   const [first, second, axis, from, to, ...rest] = values;
-  const [start, end] = line.points ?? [{ x: 0, y: 0 }, { x: line.w, y: line.h }];
+  const [start = { x: 0, y: 0 }, end = { x: line.w, y: line.h }] = line.points ?? [];
   return { ...line, lineRoute: 'elbow', lineAnchors: 'outline',
     points: [start, end, ...attachmentPoints(connectorSidePoints(connectionSides[first - 1], connectionSides[second - 1]), connectorCells(line))],
     handRoute: { from, to, axis: axis ? 'y' : 'x', turns: Array.from({ length: rest.length / 2 }, (_, index) => [rest[index * 2], rest[index * 2 + 1]]) } };
