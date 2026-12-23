@@ -515,6 +515,8 @@ export function createMonAppServer({
   const limitBoardReadGrants = createVisitorRateLimits();
   const limitPeople = createVisitorRateLimits({ reads: 120 });
   const limitPeoplePage = createVisitorRateLimits({ reads: 120 });
+  // Une liste de 50 adresses passe d’un trait ; deux dans la même minute attendent.
+  const limitInvitations = createVisitorRateLimits({ reads: 60 });
   const limitStickyReactions = createVisitorRateLimits();
   const limitObjectActivity = createObjectActivityRateLimit();
   const limitBoardNoteGrants = allowsBoardNoteGrants ? createVisitorRateLimits() : undefined;
@@ -2132,6 +2134,7 @@ export function createMonAppServer({
         const principal = organizationMemberPrincipal(request, user, hash);
         if (method === 'POST' && !itemId) {
           if (secureCookies) throw new RequestError(403, 'invite_required', 'Créez un lien d’invitation pour ajouter une personne.');
+          limitInvitations('read', user.id);
           const { email, role } = await readJson(request);
           requirePrincipalSession(request, principal);
           if (!roles.has(role)) throw invalid('Rôle de partage invalide.');
@@ -2160,6 +2163,7 @@ export function createMonAppServer({
         }
         if (itemId === 'members' && method === 'POST' && !url.search) {
           requireBoardAccount(principal, user.id);
+          limitInvitations('read', user.id);
           const { userId: memberId, role, ...rest } = await readJson(request, false, 1_024);
           requirePrincipalSession(request, principal);
           if (Object.keys(rest).length || !roles.has(role)) throw invalid('Rôle de partage invalide.');
@@ -2223,6 +2227,7 @@ export function createMonAppServer({
       case 'invite':
         if (method === 'POST' && !itemId) {
           const principal = organizationMemberPrincipal(request, user, hash);
+          limitInvitations('read', user.id);
           const { role, durationHours } = await readJson(request);
           requirePrincipalSession(request, principal);
           if (!roles.has(role)) throw invalid('Rôle d’invitation invalide.');
