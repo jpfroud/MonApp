@@ -10,7 +10,7 @@
 - Préversion et guide OpenShift, comme au [lot 04](04-preversion.md).
 - **Ne pas engager** la qualification longue ni la charge à 120 éditeurs : elles attendent la recette du propriétaire.
 
-**Résultat.** T22 est faite le 23 décembre 2026 ; T23 et T24 restent. Constats, corrections et trois lots proposés : [usage-compare.md](../../../docs/project/usage-compare.md).
+**Résultat.** T22, T23 et T24 sont faites le 23 décembre 2026, hors quatrième préversion, suivie au [lot 04](04-preversion.md). La [recette du propriétaire](../../../docs/quality/recette-proprietaire.md) est prête à être jouée. Constats, corrections et trois lots proposés : [usage-compare.md](../../../docs/project/usage-compare.md).
 
 - Dézoom : `src/distant-text.ts`, `src/Canvas.tsx`. Zones : `src/grid-cover.ts`, `src/view-fit.ts`. Guide et touche du visiteur : `src/first-steps/`, `src/visitor/VisitorTools.tsx`.
 - Restes des zones : pas de teinte pendant un glisser depuis le panneau ; une position ou une largeur tapée dans les propriétés ne prend aucun post-it ; création refusée, avec un message, si une autre personne déplace un post-it recouvert.
@@ -21,6 +21,21 @@
 - Restent dehors : objets groupés, verrouillés, tournés ou masqués par le plan. Une colonne de planificateur ne prend rien.
 - Une zone neuve se réduit à 60 % de la vue sur un canevas borné ; une grille neuve garde 420 px de large.
 - Le guide attend la fin du minuteur pour s’ouvrir seul ; l’Aide l’ouvre toujours. Écarté : ne jamais l’ouvrir sur un tableau déjà rempli.
+
+## Comparaison d’usage, seconde partie
+
+Faite le 23 décembre 2026, après les lots 13 à 55. Constats, 117 lignes de poids 2 et trois vidéos point par point : [usage-compare.md](../../../docs/project/usage-compare.md).
+
+- Corrigé : pose d’un grand contenu montrée en entier (`src/Canvas.tsx`, `whole`), zone trop petite évitée (`src/unaimed-place.ts`), aperçu à l’enregistrement (`src/content-library/SaveToLibrary.tsx`), titres des modèles (`server/templates/`), en-tête du tableau dynamique, liens de l’accueil.
+- Relecture, `enterprise-reviewer`, en lecture seule : rien de bloquant. Trois importants corrigés, avec un essai chacun : grande zone encore recouverte quand la vue est dedans, vue trop éloignée qui ne s’écartait pas davantage, aperçu figé quand le plan masque un objet. Mineurs laissés : boutons d’en-tête d’un tableau dynamique sous 24 px quand on dézoome ; débordement horizontal des modèles non contrôlé par un essai.
+
+**Décisions prises en autonomie, seconde partie.**
+
+- La quatrième préversion corrigeait aussi la vue d’un grand modèle. Un seul mécanisme est gardé, celui qui couvre la bibliothèque et les vues sous 30 % ; les essais des deux restent.
+- La vue s’écarte seulement pour un modèle ou un contenu de bibliothèque posé sans viser et plus grand qu’elle. Écarté : le faire pour tout ajout, ce qui bougerait la vue pour un seul objet.
+- Le texte perdu au rechargement et celui du visiteur ne sont pas corrigés ici : ils touchent au direct et demandent un lot.
+
+**Essais, seconde partie.** `templates` et `content-library` sous les trois moteurs : 155 réussis, 1 échec WebKit (« les gestes faits sur un contenu se rétablissent après lui »), réussi trois fois sur trois à part ; cause non établie. Douze autres parcours touchés, trois moteurs : 276 réussis, 3 ignorés, aucun échec. Après fusion de la quatrième préversion : `templates`, `touch-tools` et `dynamic-table`, 105 réussis ; suite produit, 3 304 essais, 3 236 réussis, 67 ignorés, 1 échec de durée dans `styled-paste`, réussi trois fois sur trois à part. Suite navigateur complète et réseau lent non rejoués.
 
 ## Seconde relecture de sécurité
 
@@ -90,3 +105,34 @@ La relecture des corrections n’a rien trouvé de bloquant. Ses trois constats 
 **Non relu.** Réponse réelle de LiveKit et sa configuration, `tools/mural-export`, extraction de pages PDF, exports du tableau, durée d’un changement de rôle d’un très grand groupe, file commune des imports en masse, page visiteur gardée par le bouton « Précédent ».
 
 **Laissé.** Le total des pixels d’une présentation PowerPoint n’est pas borné, seule chaque image l’est (20 millions) : la limite de Visio, 60 millions, refuserait des présentations de photos ordinaires. À mesurer avant de choisir.
+
+## Quatrième relecture
+
+Faite le 23 décembre 2026 par trois agents en lecture seule, qualité et sécurité, sur `7bb8ecdd`, `9e2e3a58`, `c56eebf8` et `3e42021e`. Aucun défaut bloquant.
+
+| Défaut | Correction |
+|---|---|
+| Un éditeur entré librement dans un espace lisait l’adresse des membres | Adresse masquée (`l…@domaine`) pour qui n’administre pas l’espace, sur chaque route et sur la liaison directe ; retrait d’une personne par son compte |
+| L’adresse exacte d’une personne déjà présente était cherchée sans réponse utile | « X a déjà accès », sans préparer de lien |
+| Un membre changé en invité gardait des invitations qui l’auraient refait membre | Fermées avec la conversion |
+| Fermer un espace consommait la réserve du journal des ouvertures | Les fermetures ne comptent plus |
+| Modifier des modèles pouvait chasser du journal les retraits | Deux réserves séparées |
+| Un tableau très lourd était lu en entier avant d’être refusé comme modèle | Refus dès 24 Mio, avant lecture |
+| Visio : la forme maîtresse était relue pour chaque objet visible | Lue une fois |
+| Post-it écartés alors que la grille allait refuser le dépôt, aperçu à la mauvaise taille ou périmé | Même calcul que le dépôt, relu quand la grille change |
+| Un dépôt sous la dernière rangée se rangeait au milieu | Rangé à la fin |
+
+Preuves : cinq essais produit et cinq essais navigateur échouent sur `70040ccd` et passent ici ; deux autres passaient déjà. Après la dernière fusion : `pnpm check` et `pnpm build` passent ; suite produit, 3 309 essais, 3 242 réussis, 67 ignorés, aucun échec ; cinq fichiers navigateur touchés, 34 réussis par moteur. Le parcours de recette a été joué dans Chromium à 1440 px, hors dépôt d’image, entrée de Lou dans l’espace et confirmation d’archivage. À 390 px, seule l’ouverture d’un tableau a été regardée.
+
+**Décisions prises en autonomie.**
+
+- Sur un tableau d’espace, l’adresse entière reste à qui administre l’espace. Écarté : ne montrer que le nom, qui ne départage pas deux homonymes. L’export CSV et la recherche par adresse de la page Personnes suivent la même règle.
+- Un tableau personnel garde les adresses entières : son propriétaire les a saisies.
+- Une grille qui refuse un dépôt n’écarte plus ses post-it. Écarté : les écarter puis les ramener.
+- Un modèle se refuse au-delà de 24 Mio de source, quatre fois la limite du contenu.
+
+**À décider par le propriétaire.** Une personne exclue revient avec un autre compte tant que l’inscription est ouverte : aucun correctif simple et sûr trouvé (TM-076).
+
+**Limites.** Une adresse devinée en entier se confirme par la recherche. La grille de départ ne se resserre qu’au lâcher. Plusieurs post-it à la fois, un groupe ou un post-it tourné n’écartent rien. Plusieurs modèles sortis de l’espace le même jour ne laissent qu’une ligne de journal, sans leur nom. Le débit commun de l’installation n’est pas épuisé par un essai.
+
+**Non rejoué.** Suite navigateur complète, laissée à la CI.

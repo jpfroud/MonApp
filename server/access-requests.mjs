@@ -42,7 +42,7 @@ export function accessRequestDecision({ action, role }) {
   throw invalid('Décision de demande d’accès invalide.');
 }
 
-export function createAccessRequests(db, { requireBoard, transaction, updateMembership, roleLevels, canRequestBoard, canSubmit = () => true, ssoVisibilityFor }) {
+export function createAccessRequests(db, { requireBoard, transaction, updateMembership, roleLevels, canRequestBoard, addressFor, canSubmit = () => true, ssoVisibilityFor }) {
   const statement = Object.fromEntries(Object.entries({
     board: `SELECT b.owner_id, m.role FROM boards b
       LEFT JOIN board_members m ON m.board_id = b.id AND m.user_id = ? WHERE b.id = ? AND b.archived = 0`,
@@ -106,7 +106,7 @@ export function createAccessRequests(db, { requireBoard, transaction, updateMemb
         const parameters = { user: userId, time: Date.now(), ...(allowed !== null && { ssoAllowed: allowed }) };
         return {
           received: queries.received.all(parameters).map(row => ({ id: row.id, boardId: row.board_id, boardName: row.board_name,
-            requestedRole: row.requested_role, requester: { name: row.name, email: row.email }, createdAt: new Date(row.created_at).toISOString() })),
+            requestedRole: row.requested_role, requester: { name: row.name, email: addressFor(row.board_id, userId, row.email) }, createdAt: new Date(row.created_at).toISOString() })),
           accepted: queries.accepted.all(parameters).filter(row => level(row.role) >= level(row.requested_role)).map(row => ({
             id: row.id, boardId: row.board_id, boardName: row.board_name, role: row.role,
             decidedAt: new Date(row.expires_at - decisionLifetime).toISOString() })),
@@ -142,7 +142,7 @@ export function createAccessRequests(db, { requireBoard, transaction, updateMemb
         requireBoard(boardId, userId, isOwner, principal);
         return statement.pending.all(boardId, Date.now()).map((row) => ({
           id: row.id, requestedRole: row.requested_role, currentRole: row.current_role,
-          requester: { userId: row.user_id, name: row.name, email: row.email },
+          requester: { userId: row.user_id, name: row.name, email: addressFor(boardId, userId, row.email) },
           createdAt: new Date(row.created_at).toISOString(),
         }));
       }, 'DEFERRED');

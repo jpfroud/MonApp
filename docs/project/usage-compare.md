@@ -69,3 +69,110 @@ Onze gestes essayés sur 127 lignes. **Comblés** : Alt+glisser dans une zone, z
 ## Pas vu
 
 Vrai téléphone et tablette, appel audio et vidéo, courriel, lecteur d’écran, réseau lent, et 116 lignes de poids 2. Les écrans de cette relecture ont été regardés sous Chromium ; Firefox et WebKit seulement pour les corrections.
+
+## Seconde partie : après les lots 13 à 55
+
+Même jour, même méthode, sur le tableau tel qu’il est après ces lots : deux personnes, puis un visiteur, à 1440 et à 390 px, sous Chromium. Mural n’a pas été ouvert. « Vu » : regardé à l’écran pendant cette relecture. « Lu » : trouvé dans le code et ses essais, sans l’avoir regardé.
+
+### Ce qui trahit encore la différence, dans l’ordre
+
+1. **Le texte d’un visiteur n’apparaît qu’à la fin de sa saisie.** Les autres voient une note vide pendant qu’il écrit. Un membre, lui, se voit écrire en direct (limite du lot 42).
+2. **Recharger la page pendant une saisie perd ce qui n’est pas validé.** Vu : quatre secondes après la frappe, la note revient à son ancien texte (ligne 173).
+3. **Trois modèles seulement.** La fenêtre est bonne, mais elle paraît vide.
+4. **Carte mentale.** Le clic pose le nœud au centre au lieu de le mettre sous le pointeur ; pas de texte d’attente sélectionné ; une seule couleur de branche, pas de flèche au bout. Le style des branches existe, éteint par défaut.
+5. **Clic droit dans une cellule de tableau.** Vingt-six entrées sur toute la hauteur de l’écran ; dans Mural, une poignée. « Coller » n’y est pas.
+6. **Saisie dans un tableau dynamique.** Pas de petite barre gras, italique, code, lien au-dessus de la cellule.
+7. **Accueil.** Pas de dossiers dans un salon, pas de suppression définitive ; un éditeur ne peut ni dupliquer le tableau d’une autre personne ni voir les versions. Attend l’accord du propriétaire.
+8. **Vidéos, Figma, GIF, photos.** Un lien donne une carte sans lecteur. Écarté pour l’instant par le propriétaire, comme les services à relier.
+9. **Vote.** Sa barre tient sur deux lignes et répète « À un ou deux votants… » ; il arrive chez l’autre personne après plus d’une seconde.
+10. **Réglages avancés du partage.** Une longue page au lieu de trois onglets.
+
+Vus par la session de la quatrième préversion, non rejoués ici : un post-it ancien glissé sur un tableau passe derrière lui (correction en cours là-bas) ; Entrée dans une cellule dynamique ajoute une ligne de texte ; menu des espaces, « Personnel » affiché alors que « Tous les espaces » est coché ; un tableau s’appelle « Grille » dans le journal ; la couleur d’un visiteur change entre l’accueil et le tableau ; à 390 px, la case à cocher de Personnes touche l’avatar.
+
+### Corrigé pendant cette partie
+
+- Un modèle ou un contenu de la bibliothèque plus grand que la vue se montre en entier. Avant, « Bilan d’équipe » débordait sur un tableau neuf ; au téléphone, on n’en voyait qu’un morceau.
+- Les titres des zones des trois modèles sont dans la zone, en taille 28.
+- La fenêtre « Ajouter à la bibliothèque » montre l’aperçu de ce que l’on garde.
+- Un contenu plus grand qu’une zone se pose à côté d’elle au lieu de la cacher.
+- Tableau dynamique : icônes de l’en-tête à la hauteur du titre.
+- À l’arrivée, « Rejoindre avec un lien » et « Plus tard » ne passent plus avant le bouton principal.
+
+### Les huit parcours
+
+| Parcours | À l’écran |
+|---|---|
+| Premier usage | Du compte au premier post-it sans hésiter, aux deux tailles |
+| Atelier d’idées | Fluide à deux ; seul le visiteur écrit sans être vu (rang 1) |
+| Organiser | Ranger, regrouper, aligner, thèmes de couleurs : tenu |
+| Présenter | Une seule façon, barre courte. Il faut penser à « Faire suivre » |
+| Partager | Fenêtre courte claire, réglages avancés longs (rang 10) |
+| Tableau dynamique | Départ, en-têtes et vues tenus ; menu trop long (rangs 5 et 6) |
+| Modèles | Pose corrigée ; choix trop mince (rang 3) |
+| Bibliothèque | Tenu, aperçu compris |
+
+### Écarts de poids 2
+
+Le relevé en compte 117 (lignes 141 à 418) ; les 127 de la première partie comprenaient des lignes de résumé.
+
+- **Comblés, vus (43)** : 141 à 144, 161, 163 à 167, 172, 200, 204 à 208, 254, 256, 258 et 259, 262 à 266, 282, 285, 287, 311 à 313, 317 à 319, 365, 371, 394, 396, 414 à 416, 418.
+- **Comblés, lus seulement (45)** : 170, 197, 201, 203, 233 à 239, 255, 257, 260 et 261, 283 et 284, 304 à 308, 310, 314 à 316, 320 à 323, 348 à 351, 355 et 356, 358, 364, 369 et 370, 395, 397 et 398, 413, 417. La 239 n’a qu’une preuve mince.
+- **En partie (21)**, dont vus : 162, 168, 171, 199, 202.
+- **Absents (8)** : 173, vu ; 198, 211, 360 et 361, 363, 367 et 368, lus.
+
+| En partie | Ce qui manque |
+|---|---|
+| 145 | Vidéo d’aide et assistance ; documentation pour un visiteur |
+| 162 | Six réactions fixes, sans ✅ |
+| 168 | L’animateur doit déverrouiller avant de déplacer ; ajout au plan un par un ; zone, groupe et grille verrouillés ne se suppriment pas |
+| 169 | Deux niveaux de verrou pour les post-it, textes et ellipses seulement |
+| 171 | Aucune poignée commune si la sélection contient une zone ou un objet verrouillé |
+| 199 | Zones, tableaux, documents, cartes de tâche et nœuds ne tournent pas |
+| 202 | Le SVG devient une image de 1 400 px, floue de très près |
+| 209, 210 | Pages extraites des PDF seulement ; image d’un autre onglet selon ce que le navigateur transmet |
+| 286 | Style des branches éteint par défaut, sans flèche au bout |
+| 309 | Images et tableaux refusés en mode privé ; les autres ne voient pas de contour |
+| 352, 353 | Aucun courriel ; refus d’accès et ajout à un tableau non annoncés |
+| 354 | « Toute personne ayant un compte » éteint par défaut |
+| 357 | Un an au plus ; retirer la phrase secrète demande un nouveau lien |
+| 359 | PNG de 8 192 points au plus, contre 14 000 |
+| 362, 366 | Réglages de salon incomplets ; pas de salon favori |
+| 372, 373, 399 | Journal limité aux objets ; pas de lien « mot de passe oublié » ; pas de nom propre au tableau |
+
+Absents : contenu web vivant (198), GIF et photos (211), dupliquer le tableau d’une autre personne (360), dossiers (361), inviter dans un salon par adresse, lien ou fichier (363), suppression définitive (367), versions pour les éditeurs (368).
+
+### Les trois vidéos, point par point
+
+**Première vidéo (section 15).** Tenu : menu du titre, réglages, frise des versions, Actions, Animer, compte et espaces. Lu seulement : neige, son du minuteur à écouter, avatars des visiteurs, « sélection seulement », zone posée de très loin, mise en forme des consignes. En partie : partage (rang 10) ; compte, sans intégrations ni applications.
+
+**Deuxième vidéo (section 16)**
+
+| Point | État |
+|---|---|
+| Modèles | En partie : fenêtre, recherche, favoris et rayons ; trois modèles |
+| Post-it, Texte | Tenu |
+| Formes | Tenu ; symboles d’infrastructure neutres, sans les familles Amazon, Azure et Google |
+| Icônes | Tenu |
+| Images | En partie : émojis complets, ni GIF ni photos |
+| Carte mentale | En partie (rang 4) |
+| Tableaux et zones, zone et grille | Tenu ; le resserrement de la grille est lu |
+| Changer de type, taille affichée, plusieurs objets | Tenu |
+| Commentaire | Pastille vue ; menu résolu, non lu, lien et Maj+C lus |
+| Cadrer le contenu | Tenu : le mot n’apparaît que si rien n’est à l’écran |
+| IA sur la sélection | Hors du travail en cours |
+
+**Troisième vidéo (section 17)**
+
+| Point | État |
+|---|---|
+| Tableau dynamique, départ | Tenu |
+| Tableau dynamique, usage | En partie : menu trop long, pas de barre de mise en forme (rangs 5 et 6) |
+| Post-it déposés | Lu |
+| Tableau simple, dessin, bibliothèque | Tenu |
+| Importer | En partie : fichiers seulement, services écartés |
+| Son avatar, réactions | Tenu |
+| Mode concentration, clic droit sur le fond | Tenu, revu à l’écran |
+
+### Pas vu
+
+Vrai téléphone et tablette, lecteur d’écran, réseau lent, courriel, compte d’une autre organisation. Une zone d’un tableau ancien garde son petit titre au-dessus du cadre.

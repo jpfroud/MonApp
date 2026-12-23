@@ -101,6 +101,8 @@ export function createOrganizationAdministrators(db, {
           if (table[current]) run(`DELETE FROM ${table[current]} WHERE organization_id = ? AND user_id = ?`).run(organizationId, userId);
           if (role === 'guest') run('INSERT INTO organization_guests (organization_id, user_id, invited_by, joined_at) VALUES (?, ?, ?, ?)')
             .run(organizationId, userId, principal.accountId, now());
+          // Une invitation de membre gardée de côté lui rendrait ce rôle après un départ.
+          if (role === 'guest') organizations.revokeInvites(organizationId, userId, principal.accountId);
         }
         audit.record(organizationId, { type: role === 'guest' || current === 'guest' ? 'organization.member.converted'
           : role === 'administrator' ? 'organization.administrator.added' : 'organization.administrator.removed',

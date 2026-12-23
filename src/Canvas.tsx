@@ -4426,7 +4426,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   /**
    * Un objet posé dans une vue très éloignée se rapproche jusqu’à être lisible. Sans place libre dans la vue, un objet posé sans viser
-   * (`elsewhere`) se trouve plus loin : la vue y va.
+   * (`elsewhere`) se trouve plus loin, ou dépasse d’elle : la vue le montre en entier.
    */
   function approachPlaced(target: FrameBounds, elsewhere = false) {
     if (viewport.current.zoom >= farZoom) {
@@ -4434,7 +4434,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return;
     }
     const camera = centeredView(target, readableZoom);
-    if (camera && camera.zoom > viewport.current.zoom) setCamera(camera, 'command');
+    if (camera && (camera.zoom > viewport.current.zoom || elsewhere && !inside(shownArea(), target))) setCamera(camera, 'command');
   }
 
   /** Vue centrée sur un cadre, sans dépasser `limit` ni couper ce qui tient dans la surface libre. */
@@ -4646,6 +4646,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       needsDraw = true;
     }
     previousObjects.current = next;
+    // Pointeur immobile, la grille visée peut changer sous le post-it tenu.
+    const held = interaction.current;
+    if (held?.kind === 'move' && held.gridDrag?.preview) updateGridMovePreview(held, held.keepParent ?? false);
     const activeEdit = editing.current;
     if (activeEdit && !activeEdit.connectorLabel && (lineObject(activeEdit.object) || activeEdit.object.type === 'card')
       && !hasEditableTextTarget(activeEdit.object)) {
@@ -6216,7 +6219,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (note?.type === 'sticky') approach(note, before, { ...dimensions.current, top: freeArea().y });
   }
 
-  function placeFromPanel({ w, h, contained, gathers, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
+  function placeFromPanel({ w, h, contained, gathers, whole, refusal, create }: CanvasPlacement, position: PlacementPointer | undefined, commit: boolean) {
     const canvas = surface.current;
     const { canEdit, prototypeLink, notePlacement, stickySketchMode, navigationFrame, canvasBounds, snapToGrid,
       onInteractionError } = current.current;
@@ -6244,7 +6247,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     initialViewEstablished.current = true;
     if (create(corner)) {
       manualNavigation();
-      approachPlaced({ ...corner, w, h }, corner !== aligned);
+      approachPlaced({ ...corner, w, h }, corner !== aligned || Boolean(whole && !position && (w > shownArea().w || h > shownArea().h)));
     } else initialViewEstablished.current = viewed;
   }
 
@@ -6598,12 +6601,17 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const original = gridAreaParent(source);
     for (const id of keepParent ? original ? [original.id] : [] : drag.candidates) {
       const candidate = objectsById.current.get(id);
-      if (!isGridArea(candidate) || candidate.locked || !contains(bounds(frameBox(candidate)), target)) continue;
+      if (!isGridArea(candidate) || candidate.locked) continue;
+      // Agrandie par l’aperçu, la grille se vise à la taille montrée.
+      const shown = id === drag.preview?.areaId ? { ...candidate, ...drag.preview.size } : candidate;
+      if (!contains(bounds(frameBox(shown)), target)) continue;
       if (!area || candidate.w * candidate.h < area.w * area.h) area = candidate;
     }
     if (!area) return undefined;
     const notes = gridAreaNotes(area, source.id);
     const index = gridAreaInsertionIndex(notes, target);
+    // Un dépôt que la grille refusera n’écarte rien.
+    const refused = notes.length >= gridAreaLimit || !notes.every(canOrganizeGridNote);
     notes.splice(index, 0, source);
     const others = othersOf(objectsById.current.values(), area.id);
     const carried = carriedOthers(others, { x: area.x, below: layoutGridArea(area, gridAreaNotes(area)).below },
@@ -6611,7 +6619,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { w, h, placements } = layoutGridArea(area, notes, carried);
     const position = placements[index];
     return { areaId: area.id, index, expectedArea: gridAreaSnapshot(area), box: { x: position.x, y: position.y, width: source.w, height: source.h },
-      size: { w, h }, places: [...placements.filter(({ id }) => id !== source.id), ...carried.map(({ id, x, y }) => ({ id, x, y }))] };
+      ...(refused ? { size: { w: area.w, h: area.h }, places: [] } : { size: { w, h }, places: [...placements.filter(({ id }) => id !== source.id), ...carried.map(({ id, x, y }) => ({ id, x, y }))] }) };
   }
 
   function finishGridDrag(drag: GridDrag, dx: number, dy: number, keepParent: boolean, since?: number) {

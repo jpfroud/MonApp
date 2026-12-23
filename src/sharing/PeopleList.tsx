@@ -89,7 +89,7 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
     } else void changeRight(member, right);
   }
   const remove = (member: Member, restrict: boolean) => change(async step => {
-    const answer = await request<Answer>(`${path}?email=${encodeURIComponent(member.email)}${restrict ? '&restrict=1' : ''}`, 'DELETE', undefined, undefined, headers);
+    const answer = await request<Answer>(`${path}?member=${encodeURIComponent(member.userId)}${restrict ? '&restrict=1' : ''}`, 'DELETE', undefined, undefined, headers);
     if (restrict) onEntryClosed();
     const remaining = answer.members.find(item => item.userId === member.userId);
     step(answer, remaining ? `Accès direct retiré. Rôle actif · ${roleNames[remaining.role]}.` : 'Accès retiré.');

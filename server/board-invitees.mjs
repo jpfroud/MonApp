@@ -24,7 +24,7 @@ export function inviteeQuery(input) {
 }
 
 /** Assez pour distinguer deux homonymes, pas pour relever les adresses de l’espace. */
-const masked = email => `${[...email][0]}…${email.slice(email.lastIndexOf('@'))}`;
+export const maskedAddress = email => `${[...email][0]}…${email.slice(email.lastIndexOf('@'))}`;
 const folded = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr');
 
 /**
@@ -33,14 +33,14 @@ const folded = text => text.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowe
  */
 export function createBoardInvitees(db, { requireBoard, boardScope, canJoinBoard, accountActive, access, members, updateMembership, transaction }) {
   const people = db.prepare(`SELECT u.id, u.name, u.email FROM organization_members m JOIN users u ON u.id = m.user_id
-    WHERE m.organization_id = ? AND NOT EXISTS (SELECT 1 FROM board_members b WHERE b.board_id = ? AND b.user_id = m.user_id)
+    WHERE m.organization_id = ? AND m.user_id <> ? AND (? OR NOT EXISTS (SELECT 1 FROM board_members b WHERE b.board_id = ? AND b.user_id = m.user_id))
     ORDER BY u.name COLLATE NOCASE, u.id`);
   const pending = db.prepare(`SELECT token_hash, role, expires_at FROM board_invites
     WHERE board_id = ? AND expires_at > ? AND ${personalInvite} ORDER BY expires_at, token_hash`);
 
   return {
     /**
-     * Membres de l’espace encore sans accès. Un tableau personnel n’en propose aucun. Un nom rend une adresse masquée ;
+     * Membres de l’espace encore sans accès ; une adresse exacte rend aussi une personne déjà présente, dont la liste masque l’adresse. Un tableau personnel n’en propose aucun. Un nom rend une adresse masquée ;
      * une adresse ne désigne que son compte exact, jamais une adresse qui la contient ni un nom qui l’imite.
      */
     search(boardId, userId, query, principal) {
@@ -51,10 +51,10 @@ export function createBoardInvitees(db, { requireBoard, boardScope, canJoinBoard
         const words = folded(query).split(/\s+/u).filter(Boolean);
         if (!scope || words.join('').length < 2) return [];
         const found = [];
-        for (const { id, name, email } of people.iterate(scope.organization_id, boardId)) {
+        for (const { id, name, email } of people.iterate(scope.organization_id, userId, Number(Boolean(address)), boardId)) {
           const text = folded(name);
           if (!(address ? email.toLowerCase() === address : words.every(word => text.includes(word))) || !accountActive(id)) continue;
-          found.push({ userId: id, name, email: address ? email : masked(email) });
+          found.push({ userId: id, name, email: address ? email : maskedAddress(email) });
           if (found.length === mostInvitees) break;
         }
         return found;

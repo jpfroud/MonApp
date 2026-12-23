@@ -19,7 +19,8 @@ input.dynamic-table__name { width: 200px; border: 1px solid var(--selection, #2f
 
 .dynamic-table__numbers span { position: absolute; right: calc(100% + 8px); display: grid; place-items: center end; font-size: 13px; color: #5d6075; font-variant-numeric: tabular-nums; }
 .dynamic-table__numbers { position: absolute; inset: 0 auto 0 0; width: 0; }
-.dynamic-table__head { position: absolute; display: flex; align-items: center; margin-left: -56px; width: 52px; }
+/* Alignées sur la première ligne du titre, qui commence en haut de la case. */
+.dynamic-table__head { position: absolute; display: flex; align-items: flex-start; padding-top: 6px; margin-left: -56px; width: 52px; }
 .dynamic-table__head > :is(button, span) { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border-radius: 6px; color: #5d6075; }
 .dynamic-table__head [data-sorted] { color: #1f4fc4; }
 .dynamic-table__menu, .dynamic-table__picker { position: absolute; z-index: 5; display: grid; min-width: 180px; padding: 4px; background: #fff; border: 1px solid #d9dbe6; border-radius: 8px; box-shadow: 0 6px 20px #24263826; transform: var(--flat); transform-origin: 0 0; pointer-events: auto; }

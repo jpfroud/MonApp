@@ -55,6 +55,8 @@ test('a Visio master is read once, however many shapes use it', async ({ page })
 test('hidden shapes and repeated geometry do not multiply the reading of a Visio master', async ({ page }) => {
   // Les formes écartées échappent à la limite d’une page ; les sections d’une seule forme se lisent sans rendre la main.
   const shapes = repeat(3000, index => `<Shape ID="${index + 100}" Type="Shape" Master="7"><Cell N="LayerMember" V="0"/></Shape>`)
+    // Visibles, mais sans position : elles ne comptent pas non plus, après la lecture de leur dessin.
+    + repeat(3000, index => `<Shape ID="${index + 4000}" Type="Shape" Master="7"/>`)
     + `<Shape ID="9000" Type="Shape" Master="7">${repeat(3000, index => `<Section N="Geometry" IX="${index + 9000}"/>`)}</Shape>`;
   const heavy = edited(Uint8Array.from(edited(visioFixture(), 'visio/masters/master1.xml',
     xml => xml.replace('</Shape>', repeat(6000, index => `<Section N="Geometry" IX="${index + 1}"/>`) + '</Shape>'))),

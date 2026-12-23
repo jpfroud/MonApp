@@ -199,3 +199,15 @@ test('what a guest opened to others under an earlier release is closed again', a
   assert.equal(code(await read()), '401 read_grant_invalid');
   assert.equal(code(await call(person, `${at}/access-requests/${other['X-MonApp-Account']}`, 'PATCH', { approve: true })), '403 guest_forbidden');
 });
+
+test('an administrator turned into a guest cannot come back as a member through their own invitation', async t => {
+  const f = await workspace(t);
+  const mine = async role => (await f.ok(f.admin, `${f.path}/invites`, 'POST', role ? { role } : {})).token;
+  const kept = [await mine(), await mine('guest')];
+  const untouched = await f.invite();
+  assert.equal((await f.convert(f.owner, f.admin, 'guest', 'administrator')).status, 200);
+  const { token: leaving } = await f.ok(f.admin, `${f.path}/membership`);
+  await f.ok(f.admin, `${f.path}/membership`, 'DELETE', { token: leaving });
+  for (const token of kept) assert.equal(code(await f.redeem(f.admin, token)), '404 organization_invite_unavailable');
+  assert.equal((await f.redeem(f.outsider, untouched)).data.organization.role, 'member');
+});

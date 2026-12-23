@@ -14,6 +14,7 @@ import { identifier, invalid, nameText, RequestError, requireRecord } from './va
 const templateState = 4;
 /** Relever un tableau le lit et le reconstruit en entier : au-delà, le refus vient avant. */
 const sourceObjects = 2_000;
+const sourceBytes = 4 * portableSceneLimits.bytes;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const kinds = { mine: 'user', space: 'space' };
 const favoritesId = userId => `template:favorites:${userId}`;
@@ -57,7 +58,7 @@ export function createBoardTemplates(db, {
     rename: db.prepare(`UPDATE boards SET name = ?, updated_at = ? WHERE id = ? AND archived = ${templateState}`),
     clear: db.prepare('DELETE FROM board_objects WHERE board_id = ?'),
     remove: db.prepare(`DELETE FROM boards WHERE id = ? AND archived = ${templateState}`),
-    weight: db.prepare('SELECT count(*) AS count FROM board_objects WHERE board_id = ? AND deleted = 0'),
+    weight: db.prepare('SELECT count(*) AS count, coalesce(sum(length(CAST(payload AS BLOB))), 0) AS bytes FROM board_objects WHERE board_id = ? AND deleted = 0'),
     recorded: db.prepare(`SELECT 1 FROM organization_audit WHERE organization_id = ? AND type = ? AND actor_id = ? AND board_id IS ? AND created_at > ? LIMIT 1`),
   };
   const about = row => JSON.parse(row.about);
@@ -213,7 +214,10 @@ export function createBoardTemplates(db, {
         if (privateRound(source) || breakoutActive(source)) {
           throw new RequestError(409, 'template_private_round', 'Attendez la fin du mode privé ou du travail en groupes pour publier ce tableau.');
         }
-        if (statement.weight.get(source).count > sourceObjects) {
+        // Le poids se lit sans analyser le contenu : un tableau d’images lourdes occuperait le serveur pour finir refusé.
+        const weight = statement.weight.get(source);
+        if (weight.bytes > sourceBytes) throw new RequestError(413, 'template_too_large', `Le contenu de ce tableau est trop lourd. Un modèle ne peut pas dépasser ${megabytes(portableSceneLimits.bytes)} Mo.`);
+        if (weight.count > sourceObjects) {
           throw new RequestError(413, 'template_too_large', `Ce tableau réunit trop d’objets. Un modèle en garde jusqu’à ${portableSceneLimits.objects}.`);
         }
         const { scene: { layouts, ...parts }, background, omitted } = capture(board);

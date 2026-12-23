@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { readTemplateCatalog, readTemplateFile, templateFolder } from '../../server/template-catalog.mjs';
+import { frameContentTop, frameTitleInside } from '../../server/frame-appearance.mjs';
 import { templateCategories, templateLimits } from '../../server/template-categories.mjs';
 
 test('chaque modèle livré se lit, reste léger et ne désigne personne', () => {
@@ -20,6 +21,13 @@ test('chaque modèle livré se lit, reste léger et ne désigne personne', () =>
     const scene = JSON.parse(payload);
     assert.ok(objects > 0 && scene.objects.length === objects, id);
     assert.doesNotMatch(payload, /cardAssigneeId|"locked"|https?:|data:image|@/u, id);
+    // Les zones d’un modèle ont le même titre que les zones neuves : à l’intérieur, lisible, au-dessus du contenu.
+    for (const zone of scene.objects.filter(({ type }) => type === 'frame')) {
+      assert.ok(frameTitleInside(zone) && zone.fontSize >= 28, `${id} : ${zone.text}`);
+      for (const child of scene.objects.filter(({ frameParentId }) => frameParentId === zone.id)) {
+        assert.ok(child.y >= frameContentTop(zone) && child.y + child.h <= zone.y + zone.h, `${id} : ${child.text}`);
+      }
+    }
     // Les textes de départ guident sans rien reprendre d’un autre produit.
     assert.doesNotMatch(payload + name + description, /mural|miro|figma/iu, id);
   }

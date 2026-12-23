@@ -33,6 +33,8 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [53 Tableau dynamique](lots/53-tableau-dynamique-canevas.md) | T68 | 38, 39 | `medium` | livré |
 | [54 Une seule façon de présenter](lots/54-une-seule-presentation.md) | T69 | 12 (comparaison) | `medium` | livré |
 | [55 Direct et place libre](lots/55-direct-et-place-libre.md) | T70 | 12 (comparaison) | `medium` | livré |
+| [56 Saisie visible et gardée](lots/56-saisie-visible-et-gardee.md) | T71 | 42, 55 | `medium` | en cours |
+| [57 Carte mentale et cellules](lots/57-carte-mentale-et-cellules.md) | T72 | 41, 53 | `medium` | en cours |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
 | [44 PostgreSQL et plusieurs pods](lots/44-plusieurs-pods.md) | T59 | après la recette (12) | `medium` | à faire en dernier, demande du propriétaire |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `medium` | livré, éteint par défaut, limites dans la fiche |
@@ -142,10 +144,12 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T68 Lot 53 : tableau dynamique sur le canevas (départ guidé, vues, post-it déposés en lignes)
 - [x] T69 Lot 54 : une seule présentation, qui suit le plan ; barres et menus réduits
 - [x] T70 Lot 55 : objets vus en mouvement, ajouts posés à côté du contenu
+- [ ] T71 Lot 56 : saisie d’un visiteur vue en direct, saisie gardée au rechargement
+- [ ] T72 Lot 57 : carte mentale, menu et barre des cellules, barre de vote
 
 ## Clôture
 
 - [x] T27 Parcours navigateur adaptés à la nouvelle interface
 - [ ] T22 Suites produit et navigateurs, accessibilité, trois moteurs
-- [ ] T23 Revue indépendante et revue de sécurité
-- [ ] T24 Documentation, préversion et guide OpenShift
+- [x] T23 Revue indépendante et revue de sécurité
+- [x] T24 Documentation et guide de recette (préversion et guide OpenShift : voir le lot 04)

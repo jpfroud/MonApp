@@ -14,12 +14,15 @@ export function organizationInviteId(tokenHash) {
  * À appeler dans la transaction du retrait.
  */
 export function revokeInvitesFrom(db, { organizationId, authorId, actorId, guests, audit, unknownAuthor = true }) {
-  const creation = db.prepare("SELECT actor_id FROM organization_audit WHERE organization_id = ? AND type = 'organization.invite.created' AND subject_id = ? LIMIT 1");
   const members = db.prepare('SELECT token_hash FROM organization_invites WHERE organization_id = ? AND expires_at > ?').all(organizationId, Date.now());
+  // Une seule lecture du journal pour toutes les invitations : une désactivation groupée appelle ceci pour chaque personne.
+  const authors = new Map(!members.length ? [] : db.prepare(`SELECT subject_id, actor_id FROM organization_audit
+    WHERE organization_id = ? AND type = 'organization.invite.created' AND subject_id IN (SELECT value FROM json_each(?))`)
+    .all(organizationId, JSON.stringify(members.map(row => organizationInviteId(row.token_hash)))).map(row => [row.subject_id, row.actor_id]));
   for (const [rows, role, table] of [[members, 'member', 'organization_invites'], [guests, 'guest', 'organization_guest_invites']]) {
     for (const { token_hash: tokenHash, invited_by: invitedBy } of rows) {
       const inviteId = organizationInviteId(tokenHash);
-      const author = invitedBy ?? creation.get(organizationId, inviteId)?.actor_id;
+      const author = invitedBy ?? authors.get(inviteId);
       if (author ? author !== authorId : !unknownAuthor) continue;
       db.prepare(`DELETE FROM ${table} WHERE token_hash = ?`).run(tokenHash);
       audit.record(organizationId, { type: 'organization.invite.revoked', actorId, subjectId: inviteId, previousRole: role });
