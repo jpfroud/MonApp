@@ -122,7 +122,7 @@ test('a locked grid or a locked note stops the removal', { timeout: 12_000 }, as
 
 test('a leaving note never slips into another grid, and no other note enters a returning one', { timeout: 12_000 }, async t => {
   const { open, owner, read, call, path, expectOrder } = await gridBoard(t, ids(3).map(id => sticky(id)),
-    { others: [sticky('b1', { x: -600 }), { id: 'texte', type: 'text', text: 'Libre', x: -900, y: 0, w: 120, h: 40 }] });
+    { others: [sticky('b1', { x: -600 }), { id: 'petite', type: 'frame', text: 'Libre', x: -900, y: 0, w: 120, h: 40 }] });
   const { draftScope, revision, byId } = await read(owner);
   const { x, y, w, h } = byId.get('b1');
   assert.equal((await call(owner, `${path}/grid-areas`, 'POST', { id: randomUUID(), draftScope, observedRevision: revision,
@@ -136,7 +136,7 @@ test('a leaving note never slips into another grid, and no other note enters a r
   assert.equal((await author.batch(leaving(null))).code, undefined);
   const loose = await read();
   const back = bringBack(before.byId.get('grille'));
-  assert.equal((await author.batch([back, attach(loose.byId.get('texte'), 'grille')])).code, 'grid_area_managed');
+  assert.equal((await author.batch([back, attach(loose.byId.get('petite'), 'grille')])).code, 'grid_area_managed');
   // Un post-it d’une autre grille ne la quitte pas non plus par ce détour.
   assert.equal((await author.batch([back, attach(loose.byId.get('b1'), 'grille')])).code, 'grid_area_managed');
   assert.equal((await author.batch([back, attach({ id: 'absent', x: 0, y: 0 }, 'grille')])).code, 'object_not_found');

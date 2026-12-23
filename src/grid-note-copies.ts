@@ -23,6 +23,8 @@ function rangeAfter(grid: GridAreaObject, held: number, copies: readonly BoardOb
   return { objects: copies.map(copy => ({ ...copy, frameParentId: grid.id })), places };
 }
 
+const notesIn = (grid: GridAreaObject, scene: readonly BoardObject[]) => scene.filter(({ type, frameParentId }) => type === 'sticky' && frameParentId === grid.id);
+
 /** Rang d’un post-it dans sa grille ; ceux que le serveur n’a pas encore rangés viennent après, dans l’ordre donné. */
 const byRank = (grid: GridAreaObject, id: string) => { const rank = grid.gridArea.noteIds.indexOf(id); return rank < 0 ? Infinity : rank; };
 
@@ -46,7 +48,7 @@ export function duplicateIntoGrids(copies: readonly BoardObject[], sources: Read
   const places = new Map<string, GridPlace>();
   for (const [grid, members] of groups) {
     members.sort((left, right) => byRank(grid, left.source) - byRank(grid, right.source) || 0);
-    const held = scene.filter(object => object.frameParentId === grid.id).length;
+    const held = notesIn(grid, scene).length;
     const ranged = rangeAfter(grid, held, members.map(({ copy }) => copy), members.at(-1)!.source);
     for (const object of ranged.objects) placed.set(object.id, object);
     for (const [id, place] of ranged.places) places.set(id, place);
@@ -76,8 +78,8 @@ export function pasteIntoGrid(copies: readonly BoardObject[], scene: readonly Bo
   const grid = open(chosen) ? chosen : under(at ?? center);
   if (!grid) return undefined;
   const notes = grid.gridArea.noteIds.flatMap(id => byId.get(id)?.frameParentId === grid.id ? byId.get(id)! : []);
-  const held = scene.filter(object => object.frameParentId === grid.id).length;
-  const members = chosen === grid && first !== grid ? [...selected].sort((left, right) => byRank(grid, left.id) - byRank(grid, right.id) || 0) : [];
+  const held = notesIn(grid, scene).length;
+  const members = chosen === grid && first !== grid ? selected.filter(({ type }) => type === 'sticky').sort((left, right) => byRank(grid, left.id) - byRank(grid, right.id) || 0) : [];
   const last = members.at(-1) ?? (at ? notes[gridAreaInsertionIndex(notes, at) - 1] : notes.at(-1));
   return rangeAfter(grid, held, copies, last?.id ?? null);
 }

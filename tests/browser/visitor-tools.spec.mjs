@@ -291,7 +291,7 @@ test('images come from a file and stay within the limits; tools closed by the me
       await choosers.at(-1).setFiles(files);
     };
     await choose([{ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('texte') }]);
-    await expect(guest.getByRole('alert')).toContainText('images PNG, JPEG, GIF, WebP ou AVIF');
+    await expect(guest.getByRole('alert')).toContainText('PNG, JPEG, GIF, WebP, AVIF, SVG, ICO ou HEIC');
     expect(writes).toEqual([]);
     if (!await panel.isVisible()) await visitorTool(guest, 'images').click();
     await choose([{ name: 'plan.png', mimeType: 'image/png', buffer: pixel }]);

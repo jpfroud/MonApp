@@ -396,6 +396,7 @@ test('cut waits for the clipboard and the shared object menu keeps controls scop
   await page.evaluate(() => {
     const clipboard = { written: null, finish: null };
     window.noteClipboard = clipboard;
+    Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: undefined });
     Object.defineProperty(navigator.clipboard, 'writeText', {
       configurable: true,
       value: text => new Promise(resolve => {

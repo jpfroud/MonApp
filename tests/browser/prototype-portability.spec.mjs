@@ -79,7 +79,7 @@ test('pasting a prototype checkbox keeps its definition and native exports omit 
     await canvas.press('Control+a');
     const copied = await transfer(canvas, 'copy');
     expect(copied.handled).toBe(true);
-    const text = copied.entries.find(([mime]) => mime === 'text/plain')?.[1];
+    const text = copied.entries.find(([mime]) => mime === 'application/x-monapp-selection')?.[1];
     const prefix = 'MonApp/1\n';
     expect(text?.startsWith(prefix)).toBe(true);
     const definitions = JSON.parse(text.slice(prefix.length));

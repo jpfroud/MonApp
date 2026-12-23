@@ -1,15 +1,18 @@
 import { encodeCanvas } from './encode-canvas.ts';
+import { isPhotoType, isVectorType, localImageType, sizedVector, vectorSourceLimit } from './image-formats.ts';
 import type { BoardObject, Point } from './model';
 
-const supportedTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/avif']);
+/** Par image. */
 export const localImageFileLimit = 12 * 1024 * 1024;
 export const localImageDropBatchLimit = 6;
 const encodedImageLimit = 750_000;
 const encodedImageDimensionLimit = 1_400;
 const downloadUrlRetentionMs = 5 * 60_000;
 
-export function isLocalImageType(type: string): boolean {
-  return supportedTypes.has(type);
+export const localImageBatchNotice = `Ajoutez jusqu’à ${localImageDropBatchLimit} images à la fois : PNG, JPEG, GIF, WebP, AVIF, SVG, ICO ou HEIC, 12 Mo maximum chacune.`;
+
+export function acceptsLocalImages(files: readonly File[]) {
+  return files.length <= localImageDropBatchLimit && files.every(file => localImageType(file) && file.size <= localImageFileLimit);
 }
 
 export function downloadFile(blob: Blob, name: string) {
@@ -29,27 +32,36 @@ export function downloadFile(blob: Blob, name: string) {
 }
 
 export async function imageFromFile(file: File, point: Point = { x: 40, y: 40 }, encodedLimit = encodedImageLimit): Promise<BoardObject> {
-  if (!isLocalImageType(file.type) || file.size > localImageFileLimit) {
-    throw new Error('Choisissez une image PNG, JPEG, GIF, WebP ou AVIF de 12 Mo maximum.');
+  const type = localImageType(file);
+  if (!type || file.size > localImageFileLimit) {
+    throw new Error('Choisissez une image PNG, JPEG, GIF, WebP, AVIF, SVG, ICO ou HEIC de 12 Mo maximum.');
   }
-  const source = URL.createObjectURL(file);
+  if (isVectorType(type) && file.size > vectorSourceLimit) throw new Error('Ce dessin SVG dépasse 2 Mo. Enregistrez-le en PNG pour l’ajouter.');
+  const vector = isVectorType(type) ? sizedVector(await file.text(), encodedImageDimensionLimit) : undefined;
+  const source = URL.createObjectURL(vector ? new Blob([vector.source], { type }) : file);
   const image = new Image();
   image.src = source;
   try {
-    await image.decode();
-    const nativeWidth = image.naturalWidth;
-    const nativeHeight = image.naturalHeight;
+    try { await image.decode(); }
+    catch (error) {
+      if (isPhotoType(type)) throw new Error('Ce navigateur ne lit pas les photos HEIC. Enregistrez la photo en JPEG, puis ajoutez-la.');
+      throw error;
+    }
+    const nativeWidth = vector?.width ?? image.naturalWidth;
+    const nativeHeight = vector?.height ?? image.naturalHeight;
     if (!nativeWidth || !nativeHeight) throw new Error('Image vide.');
-    let scale = Math.min(1, encodedImageDimensionLimit / Math.max(nativeWidth, nativeHeight));
+    // Un dessin vectoriel est agrandi jusqu’à la limite : il reste net quand on zoome.
+    const drawn = vector?.drawn ?? { width: nativeWidth, height: nativeHeight };
+    let scale = Math.min(1, encodedImageDimensionLimit / Math.max(drawn.width, drawn.height));
     const canvas = document.createElement('canvas');
     const context = canvas.getContext('2d');
     if (!context) throw new Error('Traitement d’image indisponible.');
     let url = '';
     for (let attempt = 0; attempt < 5; attempt += 1) {
-      canvas.width = Math.max(1, Math.round(nativeWidth * scale));
-      canvas.height = Math.max(1, Math.round(nativeHeight * scale));
+      canvas.width = Math.max(1, Math.round(drawn.width * scale));
+      canvas.height = Math.max(1, Math.round(drawn.height * scale));
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
-      url = canvas.toDataURL('image/webp', 0.84);
+      url = canvas.toDataURL('image/webp', vector ? 0.92 : 0.84);
       if (url.length <= encodedLimit) break;
       scale *= 0.68;
     }

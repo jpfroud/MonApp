@@ -206,7 +206,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Glissez-la depuis votre ordinateur sur le tableau, ou collez-la avec `Mod` + `V`.',
           'Ou ouvrez « Images », puis « Importer une image ». « Déjà sur ce tableau » reprend une image déjà posée.',
           'L’onglet « Emojis » pose un emoji, qui s’agrandit comme une image.',
-          'Une image pèse 12 Mo au plus. Une image animée devient fixe.',
+          'Une image pèse 12 Mo au plus. Jusqu’à six images ajoutées ensemble se posent côte à côte.',
+          'Un dessin SVG devient une image nette, même de près. Une image animée devient fixe.',
         ] },
         { title: 'Ajouter un fichier', lines: [
           '« PDF, vidéo et fichiers », dans « Importer », ouvre « Fichiers du tableau » : des PDF, des images, des vidéos MP4 ou WebM et des fichiers TXT ou CSV, 8 Mo au plus chacun.',
@@ -246,7 +247,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'La remplir', lines: [
           'Glissez un objet dedans : il en fait partie. Sortez-le pour l’en détacher.',
-          '« Disposition de la zone », dans sa barre, passe d’une disposition libre à une grille, et inversement.',
+          '« Disposition de la zone », dans sa barre, passe d’une disposition libre à une grille, et inversement. Les post-it se rangent, les autres objets restent dessous.',
+          'Un texte ou une forme lâchés dans une grille se posent sous les post-it, et la zone s’agrandit.',
           'Dans une grille, la copie d’un post-it se range après l’original, et les autres se resserrent quand vous en supprimez un.',
           'Quand vous supprimez une zone, libre ou en grille, vous choisissez de garder son contenu ou non.',
         ] },
@@ -409,6 +411,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'Un objet', lines: [
           'Le cadenas de sa barre le verrouille, un second clic le libère. `Mod` + `Maj` + `L` fait de même.',
+          'Dans une zone, il la suit quand elle se déplace. Une zone que vous agrandissez prend aussi les objets verrouillés qu’elle recouvre.',
           'Sur certains objets, une personne qui anime voit une flèche à côté du cadenas : elle choisit qui pourra déverrouiller, tout membre ou seulement les animateurs.',
         ] },
         { title: 'Tout un tableau', lines: [
@@ -470,7 +473,9 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Sans connaître l’adresse, passez par « Réglages avancés » : « Créer un lien d’invitation ».',
         ] },
         { title: 'Donner l’adresse du tableau', lines: [
-          '« Copier le lien » donne une adresse qui n’ouvre qu’aux personnes ayant déjà un accès. Les autres peuvent vous en demander un : la demande apparaît dans « Partager ».',
+          '« Copier le lien » donne l’adresse du tableau. « Accès général », en haut de « Partager », dit qui peut entrer avec elle : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.',
+          'La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager ».',
+          'Revenir à « Restreint » ferme l’entrée sans retirer les personnes déjà entrées. Pour retirer quelqu’un et l’empêcher de revenir, choisissez « Retirer et repasser à Restreint ».',
           'Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit l’adresse, pendant 7 jours au plus.',
         ] },
         { title: 'Les droits', lines: [

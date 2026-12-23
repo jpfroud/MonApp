@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { orderGridCutObjects } from './board-grid-cut-order.mjs';
-import { attachNativeGridAreas } from './board-native-grid-areas.mjs';
+import { attachNativeGridAreas, gridAreaIds } from './board-native-grid-areas.mjs';
 import { portableScene, portableSceneLimits } from './portable-scene.mjs';
 import { shapeRotationDegrees } from './shape-rotation.mjs';
 import { identifier, invalid, RequestError, requireRecord, signature } from './validation.mjs';
@@ -98,7 +98,7 @@ export function scenePlacementInput(value) {
     objects: attachNativeGridAreas(orderGridCutObjects(objects), gridAreas),
     formats: new Map(textFormats.map(({ objectId, format }) => [objectId, format])),
     backgrounds: new Map(textBackgrounds.map(({ objectId, color }) => [objectId, color])),
-    gridIds: gridAreas.flatMap(({ objectId, noteIds }) => [objectId, ...noteIds]),
+    gridIds: gridAreaIds(gridAreas, objects),
     // La page renvoie la même demande telle quelle, y compris pour rétablir : l’ordre des champs ne change pas.
     digest: hash(JSON.stringify([scene, draftScope])),
   };
@@ -234,7 +234,6 @@ export function createScenePlacements({
     const first = statement.operationById.get(board.id, userId, previousId, draftScope, previousId);
     const { proof: { size, tags = [] } } = written(first, previousId, 'place');
     charge(weight.get(board.id, first.revision, first.revision + size - 1).bytes);
-    const gridIds = [];
     const targets = [];
     for (let index = 0; index < size; index++) {
       const row = statement.operationAtRevision.get(board.id, first.revision + index);
@@ -250,11 +249,12 @@ export function createScenePlacements({
       // Supprimé puis rendu par quelqu’un d’autre, il n’appartient plus à cette pose.
       const returned = generation !== first.revision + index && statement.operationAtRevision.get(board.id, generation)?.user_id !== userId;
       if (returned || !unchanged(source, object, restored.get(objectId)) || currentSidecars(board.id, object, generation) !== placed.sidecars) throw changed();
-      if (object.gridArea) gridIds.push(objectId, ...object.gridArea.noteIds);
       targets.push({ object, generation });
     }
     if (attached.get({ boardId: board.id, targets: JSON.stringify(targets.map(({ object }) => object.id)) })) throw referenced();
     requireUnreferenced(board.id, targets, referenced);
+    const present = targets.map(({ object }) => object);
+    const gridIds = gridAreaIds(present.flatMap(object => object.gridArea ? [{ objectId: object.id }] : []), present);
     const commits = writeAll(board, userId, gridIds, targets.toReversed().map(({ object, generation }, index) => {
       // Mise en forme et colonnes partent avant l’objet : rien d’elles ne reste après lui.
       if (object.type === 'table') tables.remove(board.id, object.id, generation);

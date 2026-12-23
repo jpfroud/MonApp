@@ -511,11 +511,11 @@ test('copies connected objects between boards and tracks a group as a single und
   await expect(page.getByText('3 objets', { exact: true })).toBeVisible();
   const copy = await clipboard(canvas, 'copy');
   expect(copy.handled).toBe(true);
-  expect(copy.content.find(([type]) => type === 'text/plain')[1]).toContain('MonApp/1\n');
+  expect(copy.content.find(([type]) => type === 'text/plain')[1]).toBe('Origine\nDestination');
 
   await page.locator('.home-mark').click();
   const target = await makeBoard(page, 'Carte dupliquée');
-  const paste = await clipboard(canvas, 'paste', copy.content.filter(([type]) => type === 'text/plain'));
+  const paste = await clipboard(canvas, 'paste', copy.content.filter(([type]) => type === 'text/html'));
   expect(paste.handled).toBe(true);
   await expect.poll(async () => (await boardObjects(page, target)).length).toBe(3);
   const objects = await boardObjects(page, target);

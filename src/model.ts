@@ -383,6 +383,9 @@ export interface Snapshot {
   revision: number;
   directGrants?: boolean;
   memberRoleChanges?: true;
+  /** Le serveur connaît l’accès général ; `generalAccessRaise` : il donnerait plus que le droit actuel. */
+  generalAccess?: true;
+  generalAccessRaise?: true;
   /** Étapes du plan masquées sur le tableau ; absent d’un serveur qui ne sait pas les masquer. */
   outlineCovers?: { id: string; generation: number }[];
   visitorLinks?: boolean;
@@ -418,7 +421,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; pasteChanges?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -673,6 +676,8 @@ export type CanvasPlacementSurface = {
   writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
+  /** Garde la vue telle quelle à l’arrivée du premier objet, que l’on vient de poser soi-même. */
+  holdView: () => void;
   /** Rectangle de l’objet sur le tableau, liaison comprise. */
   bounds: (id: string) => NonNullable<CameraCommand['bounds']> | undefined;
   /** Place où poser un commentaire à l’envoi : un point, là où est sa pastille, si son objet vient de disparaître. */
@@ -786,6 +791,9 @@ export interface CanvasProps {
   areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean;
   gridAreaControls?: { observedRevision: number; edit: (edit: GridAreaEdit) => boolean; busy: boolean; createNote: boolean; roundNotes: boolean; noteAppearance: boolean };
   gridAreaPreview?: GridAreaPreview;
+  /** Une grille garde sous ses post-it les autres objets ; ils s’y manient comme dans une zone libre. */
+  gridOthers?: boolean;
+  areaLockedContent?: boolean;
   onInteractionError?: (message: string) => void;
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;

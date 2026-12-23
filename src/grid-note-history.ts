@@ -1,5 +1,5 @@
 import type { BoardObject, BoardOperation } from './model';
-import { settleGridArea, type GridPlace } from '../server/grid-area-settle.mjs';
+import { gridBelow, settleGridArea, type GridPlace } from '../server/grid-area-settle.mjs';
 import { isGridArea, staticGridArea, type GridAreaObject, type GridAreaPlan, type GridAreaPreview } from './grid-area.ts';
 
 type ReadObject = (id: string) => BoardObject | undefined;
@@ -45,8 +45,11 @@ export function removesLooseObjects(undo: readonly ({ kind: 'create'; object: Bo
 
 /** Rétablis un par un, les post-it d’une grille reviennent de gauche à droite : chacun retrouve son voisin. */
 export function orderGridReturns(operations: readonly BoardOperation[]): BoardOperation[] {
-  const rank = (operation: BoardOperation) => operation.kind === 'create' ? operation.gridPlace?.index ?? -1 : -1;
-  return [...operations].sort((left, right) => rank(left) - rank(right));
+  if (!operations.some(operation => operation.kind === 'create' && operation.gridPlace)) return [...operations];
+  // Les objets posés dessous reviennent après eux, quand la ligne sous les post-it est la bonne.
+  const rank = (operation: BoardOperation) => operation.kind !== 'create' || operation.object.type === 'frame' ? -1
+    : operation.object.type === 'sticky' ? operation.gridPlace?.index ?? -1 : Infinity;
+  return [...operations].sort((left, right) => rank(left) - rank(right) || 0);
 }
 
 /** Places demandées par des créations refaites sous d’autres identifiants : `ids` donne, pour chaque objet, celui qui le remplace. */
@@ -78,20 +81,37 @@ export function pendingGridLayout(pending: Iterable<BoardOperation>, confirmed: 
   shown: readonly BoardObject[]): GridAreaPreview | undefined {
   const grids = new Map<string, GridAreaObject>();
   const places = new Map<string, GridPlace | undefined>();
+  const placed = new Set<string>();
   const read = (id: string) => confirmed.get(id);
+  const grid = (id: string | null | undefined) => {
+    const area = id ? read(id) : undefined;
+    if (isGridArea(area)) grids.set(area.id, area);
+    return isGridArea(area);
+  };
   for (const operation of pending) {
-    if (operation.kind === 'update') continue;
-    const grid = gridOfNote(operation.kind === 'create' ? operation.object : read(operation.objectId), read);
-    if (!grid) continue;
-    grids.set(grid.id, grid);
+    if (operation.kind === 'update') {
+      const object = read(operation.objectId);
+      if (!object || object.type === 'sticky' || object.gridArea) continue;
+      const { x, y, h, rotation, frameParentId } = operation.patch;
+      const moves = [x, y, h, rotation, frameParentId].some(value => value !== undefined);
+      if (moves && [grid(object.frameParentId), grid(frameParentId)].some(Boolean) && [x, y, frameParentId].some(value => value !== undefined)) placed.add(object.id);
+      continue;
+    }
+    const object = operation.kind === 'create' ? operation.object : read(operation.objectId);
+    if (!grid(object?.frameParentId) || operation.kind !== 'create') continue;
     // Le serveur range les arrivées dans l’ordre où il les reçoit, même sans place demandée.
-    if (operation.kind === 'create') places.set(operation.object.id, operation.gridPlace);
+    if (operation.object.type === 'sticky') places.set(operation.object.id, operation.gridPlace);
+    else placed.add(operation.object.id);
   }
   if (!grids.size) return undefined;
   const preview = new Map<string, Partial<Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>>();
-  for (const grid of grids.values()) {
-    const { patch, moves } = settleGridArea(grid, shown.filter(object => object.frameParentId === grid.id), places);
-    if (patch) preview.set(grid.id, { h: patch.h });
+  for (const source of grids.values()) {
+    // Une zone qui emporte la grille la montre déjà ailleurs.
+    const seen = shown.find(object => object.id === source.id);
+    if (!isGridArea(seen)) continue;
+    const { patch, moves } = settleGridArea(seen, shown.filter(object => object.frameParentId === seen.id), places,
+      { before: gridBelow(source, [...confirmed.values()].filter(object => object.frameParentId === source.id)), placed });
+    if (patch) preview.set(seen.id, { h: patch.h });
     for (const { id, x, y } of moves) preview.set(id, { x, y });
   }
   return preview;

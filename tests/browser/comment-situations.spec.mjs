@@ -118,6 +118,11 @@ test('une pastille suit son post-it quand une autre personne range la zone en gr
     const order = async () => (await readGrid()).gridArea.noteIds;
     await drop(notes[0], { x: grid.x + 90, y: grid.y + 45 });
     await expect.poll(order).toEqual([notes[0].id]);
+    // La barre du post-it posé passe sous la zone, par-dessus l’autre post-it : on la range avant de le saisir.
+    const bar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
+    await expect(bar).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(bar).toBeHidden();
     await drop(notes[1], { x: grid.x + 300, y: grid.y + 45 });
     await expect.poll(order).toEqual([notes[0].id, notes[1].id]);
 
