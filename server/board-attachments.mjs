@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { acceptedAttachments, attachmentFormat, attachmentNameLimit, refusedAttachmentName } from './attachment-kinds.mjs';
 import { inspectAttachment } from './attachment-signatures.mjs';
+import { blockedFile } from './organization-file-policy.mjs';
 import { attachmentId, invalid, RequestError } from './validation.mjs';
 
 export { attachmentId } from './validation.mjs';
@@ -94,7 +95,7 @@ const summary = row => ({
 });
 
 export function createBoardAttachments(db, { requireBoard, requireWriteBoard, requireReplication = () => {}, transaction, now = Date.now,
-  boardUnderRetentionHold = () => '0', requireUpload = () => {}, previews,
+  boardUnderRetentionHold = () => '0', requireUpload = () => {}, previews, blockedFor = () => () => false,
 }) {
   const columns = 'id, uploader_id, name, media_type, byte_length, digest, blob_id, version, created_at, deleted_at, undo_until';
   const statement = Object.fromEntries(Object.entries({
@@ -143,6 +144,7 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
       requireWriteBoard(boardId, userId, scope, principal);
       const file = row(boardId, id);
       if (!file) throw missing();
+      requireOpen(boardId, userId, file);
       const time = now();
       const removed = file.deleted_at !== null;
       if (restoring && removed && (!file.blob_id || file.undo_until <= time)) throw expired();
@@ -160,9 +162,15 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
     });
   }
 
-  function readActiveFile(boardId, id, headOnly) {
+  /** Règle de l’espace pour ses invités, relue à chaque accès au contenu. */
+  function requireOpen(boardId, userId, file) {
+    if (blockedFor(boardId, userId)(file.media_type)) throw blockedFile();
+  }
+
+  function readActiveFile(boardId, userId, id, headOnly) {
     const file = row(boardId, id);
     if (!file || file.deleted_at !== null || file.blob_id === null) throw missing();
+    requireOpen(boardId, userId, file);
     return { file: summary(file), bytes: headOnly ? null : statement.blob.get(file.blob_id).bytes };
   }
 
@@ -171,10 +179,11 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
       const file = row(boardId, id);
       return file?.deleted_at === null && file.blob_id !== null;
     },
-    requireActive(boardId, id) { readActiveFile(boardId, id, true); },
-    requireVideo(boardId, id, expectedVersion) {
+    requireActive(boardId, userId, id) { readActiveFile(boardId, userId, id, true); },
+    requireVideo(boardId, userId, id, expectedVersion) {
       const file = row(boardId, id);
       if (!file || file.deleted_at !== null || file.blob_id === null) throw missing();
+      requireOpen(boardId, userId, file);
       if (expectedVersion !== undefined && file.version !== expectedVersion) {
         throw conflict('attachment_changed', 'Le fichier a changé. Ouvrez de nouveau la vidéo.');
       }
@@ -182,8 +191,8 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
         throw new RequestError(415, 'transcription_media_type', 'Choisissez une vidéo WebM ou MP4.');
       }
     },
-    requirePdf(boardId, id, expectedVersion) {
-      const { file } = readActiveFile(boardId, attachmentId(id), true);
+    requirePdf(boardId, userId, id, expectedVersion) {
+      const { file } = readActiveFile(boardId, userId, attachmentId(id), true);
       if (file.version !== attachmentVersion(expectedVersion)) throw conflict('attachment_changed', 'Ce fichier a changé. Actualisez la liste.');
       if (file.mediaType !== 'application/pdf') throw new RequestError(415, 'attachment_pages_media_type', 'Choisissez un fichier PDF.');
     },
@@ -191,9 +200,12 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
       return transaction(() => {
         const { role } = requireBoard(boardId, userId, undefined, principal);
         const time = now();
-        const deleted = role === 'owner' || role === 'editor' ? statement.deleted.all(boardId, time).map(summary) : [];
+        const blocked = blockedFor(boardId, userId);
+        const listed = file => ({ ...summary(file), ...(blocked(file.media_type) && { blocked: true }) });
+        const deleted = role === 'owner' || role === 'editor' ? statement.deleted.all(boardId, time).map(listed) : [];
         const drawn = previews?.ids(boardId);
-        return { files: statement.active.all(boardId).map(file => ({ ...summary(file), ...(drawn?.has(file.id) && { preview: true }) })), deleted, quota: quota(boardId, time) };
+        const files = statement.active.all(boardId).map(listed).map(file => ({ ...file, ...(drawn?.has(file.id) && !file.blocked && { preview: true }) }));
+        return { files, deleted, quota: quota(boardId, time) };
       }, 'DEFERRED');
     },
     put(boardId, userId, scope, { id: inputId, name: inputName, bytes }, principal) {
@@ -227,14 +239,14 @@ export function createBoardAttachments(db, { requireBoard, requireWriteBoard, re
       const id = attachmentId(inputId);
       return transaction(() => {
         requireReplication(requireBoard(boardId, userId, undefined, principal));
-        return readActiveFile(boardId, id, headOnly);
+        return readActiveFile(boardId, userId, id, headOnly);
       }, 'DEFERRED');
     },
     transcriptionSource(boardId, userId, scope, inputId, headOnly = false, principal) {
       const id = attachmentId(inputId);
       return transaction(() => {
         requireReplication(requireWriteBoard(boardId, userId, scope, principal));
-        return readActiveFile(boardId, id, headOnly);
+        return readActiveFile(boardId, userId, id, headOnly);
       }, 'DEFERRED');
     },
     remove(boardId, userId, scope, id, expectedVersion, principal) {

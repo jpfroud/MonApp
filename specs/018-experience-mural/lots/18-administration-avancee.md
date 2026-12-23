@@ -487,3 +487,63 @@ Restent **9, puis 10**. Leurs tables existent déjà : ne pas toucher au contrat
 
 - **Point 9, fichiers.** Rien de commencé. `organization_file_policies` porte `mode` (`all`, `none`, `except`, `only`), `kinds` et `revision`. La règle vise les visiteurs et les invités ; `organizations.isBoardGuest` les reconnaît. Voies à fermer : `attachments`, `attachment-pages`, `attachment-previews`, `attachment-transcripts`, `document-export`, lecture des visiteurs, versions, pages intégrées. L’archive est déjà refusée à un invité.
 - **Point 10, couleurs.** Accord obtenu du lot 40 (`session_01MM9mMYBKpeJ9ogPHGUBaYW`) : **attendre son push**, qui ajoute l’opacité, puis poser la ligne « Couleurs de l’espace » dans `src/object-bar/ColorPanel.tsx`, juste avant le bloc `color-panel__own`, en passant par `choose`, qui remet l’opacité. Ne passent pas par ce panneau : `src/StickyPalette.tsx`, `src/SelectionColorSwatches.tsx`, `src/board-shell/DrawBar.tsx`, `src/board-shell/IconsPanel.tsx` et quatre champs du volet Propriétés. `ColorPanel` sert aussi aux visiteurs : la matrice dit que seules les personnes qui écrivent dans le tableau lisent la palette ; décider pour un visiteur qui contribue.
+
+## Cinquième session, 23 décembre 2026
+
+### Matrice des droits du point 9, écrite avant le code
+
+Sans le contrat : 404 sur le réglage, et aucun fichier n’est restreint. La règle est lue dans la transaction qui rend le fichier.
+
+| Commande | Propriétaire | Administrateur | Membre | Invité | Extérieur |
+|---|---|---|---|---|---|
+| Lire le réglage | oui | oui | 403 | 403 | 404 |
+| Bloquer davantage de types | oui | oui | 403 | 403 | 404 |
+| Autoriser un type bloqué | oui | 403 | 403 | 403 | 404 |
+
+Sur un tableau de l’espace, pour un fichier d’un type bloqué :
+
+| Voie | Propriétaire, administrateur, membre | Invité | Visiteur par lien, page intégrée |
+|---|---|---|---|
+| Nom, type et taille dans la liste | selon ses accès | oui, marqué « bloqué » | jamais |
+| Télécharger, lire, `HEAD` | selon ses accès | 403 | jamais |
+| Vignette, la lire ou la poser | selon ses accès | 403 | jamais |
+| Pages d’un PDF, les extraire | selon ses accès | 403 | jamais |
+| Sous-titres et transcription d’une vidéo | selon ses accès | 403 | jamais |
+| Retirer ou rétablir | selon ses accès | 403 | jamais |
+| Ajouter un fichier | selon ses accès | selon ses accès | jamais |
+
+- « Jamais » : ces voies ne portent aucun fichier aujourd’hui, avec ou sans règle. Un essai le garde vrai.
+- Versions, parcours, copies liées, bibliothèque personnelle et export du tableau perdent déjà le lien vers le fichier. Ce qui est posé sur le tableau, pages extraites comprises, est du contenu : la classification le protège, pas cette règle.
+- La règle vaut aussi pour les fichiers que l’invité a lui-même ajoutés : un membre converti ne garde pas ses anciens fichiers.
+- Le type jugé est celui que le serveur a vérifié dans le contenu à l’envoi, jamais le nom.
+
+### Livré
+
+- « Fichiers ouverts aux invités », dans Partage et visiteurs : tous, aucun, tous sauf certains types, certains types seulement. Un tableau déjà ouvert suit le changement sans être rechargé.
+- Un invité ne voit plus la classification comme modifiable ni « Insérer une copie liée » ; le serveur refusait déjà les deux.
+- Retour vers `43a657c5` essayé avec des invités : cette image les prend pour des membres tant qu’elle sert, puis ils redeviennent invités.
+
+### Décisions prises en autonomie
+
+- Un administrateur ferme des types, seul le propriétaire en rouvre. Il peut toutefois convertir un invité en membre, ce que le journal garde. À confirmer par le propriétaire.
+- L’ajout d’un fichier reste permis à l’invité, même d’un type qu’il ne pourra pas relire.
+- Le bouton « Placer X sur le tableau » s’annonce « Placer sur le tableau X » : son nom doit commencer par le texte affiché.
+
+### Relecture de sécurité
+
+Aucun bloquant, trois importants corrigés, chacun avec son essai :
+
+1. Une vidéo renommée en `.m4a`, ou un PDF précédé d’autre chose et renommé en `.txt`, changeait de famille : refusés à l’envoi.
+2. La page d’exploitation disait « tout continue » pour l’image qui connaît les invités sans connaître cette règle : elle leur rouvre les fichiers.
+3. Un invité resté propriétaire d’un tableau à cause d’une image antérieure gardait ses partages : lien d’invitation, lien visiteur, jeton de lecture et audience sont refusés tant qu’il est invité.
+
+Corrections de la session précédente : un tableau fermé et un tableau inexistant donnent la même réponse ; un invité propriétaire n’approuve aucun accès. Les deux tiennent, le point 3 complétant la seconde.
+
+### Limites
+
+- Une couverture de tableau prise sur un PDF en montre la première page à un invité.
+- Une archive ZIP peut contenir n’importe quel document : la fermer aussi.
+- Un texte dont le début contient l’en-tête d’un PDF est refusé, même sans le contrat.
+- Un fichier envoyé avant ces contrôles garde le type reçu à l’envoi.
+- Un invité suspendu peut être rattaché par l’annuaire ; un compte géré, pas encore dans l’espace, peut utiliser un lien d’invité. Aucun des deux n’y gagne de droit.
+- L’import d’une archive native ne relit pas le rôle d’invité dans sa transaction.

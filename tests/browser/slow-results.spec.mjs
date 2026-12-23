@@ -98,7 +98,7 @@ test('une duplication retenue se fait avant la pose d’une vidéo', async ({ pa
   board.receipts.hold();
   await board.step('Shift+ArrowRight', [10, 0]);
   await board.canvas.press('Control+d');
-  await button(await openFiles(page), 'Placer film.webm sur le tableau').click();
+  await button(await openFiles(page), 'Placer sur le tableau film.webm').click();
   await board.settle(async () => (await board.read()).map(({ type }) => type).sort(), ['sticky', 'sticky', 'sticky', 'sticky', 'sticky', 'video']);
   await expect(unapplied(page)).toHaveCount(0);
 });
@@ -110,7 +110,7 @@ test('une vidéo retenue laisse à la personne ce qu’elle a choisi depuis', as
   await step('Shift+ArrowRight', [10, 0]);
   await canvas.press('Control+z');
   const files = await openFiles(page);
-  await button(files, 'Placer film.webm sur le tableau').click();
+  await button(files, 'Placer sur le tableau film.webm').click();
   await expect(files).toHaveCount(0);
   await pick(apart);
   await canvas.press('Delete');

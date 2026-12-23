@@ -25,6 +25,9 @@ const formats = new Map([
   ['mp4', ['video/mp4', 'video', 'Vidéo MP4']], ['webm', ['video/webm', 'video', 'Vidéo WebM']],
 ]);
 
+/** Familles de fichiers, dans l’ordre où on les propose. */
+export const attachmentKinds = Object.freeze([...new Set([...formats.values()].map(([, kind]) => kind))]);
+
 const oldOffice = new Map([['doc', 'docx'], ['xls', 'xlsx'], ['ppt', 'pptx']]);
 const macroOffice = new Set(['docm', 'dotm', 'xlsm', 'xltm', 'xlsb', 'xlam', 'pptm', 'potm', 'ppsm', 'ppam', 'sldm']);
 export const attachmentNameLimit = 160;

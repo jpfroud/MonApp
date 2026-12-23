@@ -77,6 +77,8 @@ export interface BoardSummary {
   organizationId?: string;
   spaceId?: string;
   hasSyncedCopies?: true;
+  /** Invité de l’espace : ni niveau de classification, ni copie liée. */
+  guest?: true;
 }
 
 export interface Member {
