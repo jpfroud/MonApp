@@ -69,9 +69,17 @@ test('Tab et Échap restent des touches à rejouer, Annuler efface tout, une aut
   assert.equal(ahead('a', 'b', press('z', { ctrlKey: true })), '');
   assert.equal(ahead('a', press('z', { ctrlKey: true }), 'Escape'), undefined);
   assert.equal(ahead('a', press('c', { ctrlKey: true })), undefined);
-  // « ^ » n’est pas une lettre, et Maj+Tab quitte le champ au lieu d’ajouter une note.
+  // « ^ » n’est pas une lettre.
   assert.equal(ahead('a', press('Dead', { code: 'BracketLeft' })), undefined);
-  assert.equal(ahead('a', press('Tab', { shiftKey: true })), undefined);
+});
+
+test('Maj+Tab quitte le champ si rien n’est tapé ; sinon il est rejoué, autant de fois que pressé', () => {
+  const back = press('Tab', { shiftKey: true });
+  assert.equal(ahead(back), undefined);
+  assert.equal(typed([back], true), undefined);
+  assert.equal(ahead('a', 'Tab', 'b', back, back, 'c'), 'a\tb\v\vc');
+  // Le texte est refermé : il n’y a plus de niveau à changer.
+  assert.equal(ahead('a', 'Escape', back), 'a\x1b');
 });
 
 test('parcourir les objets au clavier se reconnaît à Tab, ou à Alt avec une flèche, Début, Fin ou H', () => {

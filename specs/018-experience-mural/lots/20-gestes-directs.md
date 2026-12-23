@@ -130,6 +130,7 @@ Chaque point : un parcours navigateur par comportement, écrans à 1440 et 390 p
 - **Texte visible des autres pendant la frappe.** Mural enregistre au fil de la frappe (notes de version, avril 2025 : « Text in table cells and widgets will now auto-save »). Ici, le texte part à la fin de la saisie. Cela touche l’historique, le mode privé et la charge à 120 personnes : lot à part, après le lot 24.
 - **Zoom centré sur la sélection** avec `+` et `-` : lot 29.
 - **Premier clic sur un tableau** : il choisit tout le tableau, pas une cellule (notes de version, décembre 2025) : lot 31.
+- **Au téléphone, lot 27** : les commandes du haut de l’écran sont plus petites que celles du bas (40 px au lieu de 44), et une zone neuve est plus large que l’écran. Son titre, lui, reçoit bien la frappe.
 
 ## Résultat
 
@@ -163,6 +164,6 @@ La lettre d’un outil s’écrit maintenant dans la note choisie, et un deuxiè
 | Parcours du lot et 40 fichiers voisins, Chromium | `ca133d54` | 50 fichiers, 421 réussis, aucun échec, 2 ignorés d’avance |
 | `pnpm check` et construction | `ca133d54` | passés |
 
-**Relectures indépendantes** (`enterprise-reviewer`, lecture seule) : trois. Tous les défauts trouvés sont corrigés, chacun avec un essai vu en échec avant la correction, sauf l’accent d’une touche morte pendant un enregistrement, écrit dans les limites.
+**Relectures indépendantes** (`enterprise-reviewer`, lecture seule) : trois. Les défauts trouvés sont corrigés, chacun avec un essai vu en échec avant la correction, sauf deux points légers corrigés sans essai : l’ordre de deux messages et l’arrêt d’un minuteur quand le tableau se ferme. Deux points restent : l’accent d’une touche morte pendant un enregistrement, et, après deux `Ctrl+B` de suite sans frappe, un premier Annuler sans effet visible.
 
 **Pas essayé** : vrai téléphone, stylet, lecteur d’écran, clavier Mac.

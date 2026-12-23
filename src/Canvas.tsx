@@ -2289,7 +2289,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     return object && writesOnType(object) && !isCardMirror(object) && !props.linkedCopyIds?.has(object.id) ? object : undefined;
   }, [props.canEdit, props.tool, props.selectedIds, props.objects, props.linkedCopyIds]);
   const typing = useTypingField({
-    canvas: surface, field: editor, target: () => typingTarget()?.id, next: () => editing.current ? nextTypingTarget()?.id : undefined,
+    canvas: surface, field: editor, target: () => typingTarget()?.id, next: () => editing.current ? nextTypingTarget()?.id ?? null : undefined,
     edited: () => {
       if (editing.current) return { id: editing.current.object.id, saving: Boolean(editing.current.rich?.saving) };
       const { selectedIds } = current.current;
@@ -8720,7 +8720,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               if (applyListChange(result)) { event.preventDefault(); return; }
               if (result && key !== 'Tab') { event.preventDefault(); return; }
               // Retrait impossible : ni départ vers la barre, ni note suivante. Un nœud garde Tab pour son enfant.
-              if (key === 'Tab' && !shiftKey && (result || (!isMindMapNode(field.object)
+              if (key === 'Tab' && !shiftKey && (result || (!(isMindMapNode(field.object) && current.current.onMindMapBranch)
                   && touchesBoardRichTextList(active.value, active.rich.format, selection)))) { event.preventDefault(); return; }
             }
             if (key === 'Tab' && !shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
