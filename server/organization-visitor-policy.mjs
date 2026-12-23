@@ -4,6 +4,11 @@ import { invalid, RequestError, requireRecord } from './validation.mjs';
 const modes = new Set(['closed', 'read', 'contribute']);
 const maximumLabels = 30;
 const labelIdPattern = /^[a-z0-9_-]{1,64}$/u;
+/**
+ * « Tableaux sans classification », seule valeur de la liste. Aucun identifiant de niveau ne peut la prendre, et une image qui l’ignore garde le lien fermé.
+ * Elle ne vaut que dans un espace qui n’a publié aucun niveau.
+ */
+const unclassified = '*sans-classification*';
 const invalidPolicy = () => invalid('Le réglage de partage par lien est invalide.');
 
 const retireOrganization = organization => `
@@ -142,22 +147,23 @@ export const organizationVisitorPolicySchema = `
 `;
 
 export function organizationVisitorPolicyInput(value) {
-  const { mode, expectedVersion, allowedLabelIds } = requireRecord(value);
-  if (Object.keys(value).length !== 3 || !['mode', 'expectedVersion', 'allowedLabelIds'].every(key => Object.hasOwn(value, key))
+  const { mode, expectedVersion, allowedLabelIds, unclassified: withoutLabels = false } = requireRecord(value);
+  if (Object.keys(value).length !== 3 + Number(Object.hasOwn(value, 'unclassified')) || typeof withoutLabels !== 'boolean' || (withoutLabels && allowedLabelIds?.length !== 0) || !['mode', 'expectedVersion', 'allowedLabelIds'].every(key => Object.hasOwn(value, key))
     || !modes.has(mode) || !Number.isSafeInteger(expectedVersion)
     || expectedVersion < 0 || expectedVersion >= Number.MAX_SAFE_INTEGER || !Array.isArray(allowedLabelIds)
-    || allowedLabelIds.length > maximumLabels || (mode !== 'closed' && allowedLabelIds.length === 0)) throw invalidPolicy();
+    || allowedLabelIds.length > maximumLabels || (mode !== 'closed' && allowedLabelIds.length === 0 && !withoutLabels)) throw invalidPolicy();
   const unique = new Set();
   for (const id of allowedLabelIds) {
     if (typeof id !== 'string' || !labelIdPattern.test(id) || unique.has(id)) throw invalidPolicy();
     unique.add(id);
   }
-  return { mode, expectedVersion, allowedLabelIds: [...unique].sort() };
+  // Relue une seconde fois par le magasin : la réponse garde la forme de la demande.
+  return { mode, expectedVersion, allowedLabelIds: [...unique].sort(), ...(withoutLabels && { unclassified: true }) };
 }
 
 export function createOrganizationVisitorPolicy(db, {
   enabled, contributionEnabled, transaction, requireOrganizationOwner, requireOrganizationAdministrator, requireCurrentSession, readSsoPolicy, classification,
-  publishedLabels, recordEvent, options, ownedByGuest = () => false,
+  publishedLabels, recordEvent, options, rules, ownedByGuest = () => false,
 }) {
   const policy = db.prepare('SELECT mode, version, allowed_label_ids FROM organization_visitor_link_policies WHERE organization_id = ?');
   const writePolicy = db.prepare(`INSERT INTO organization_visitor_link_policies (organization_id, mode, version, allowed_label_ids)
@@ -181,17 +187,22 @@ export function createOrganizationVisitorPolicy(db, {
     if (!readSsoPolicy && registryExists.get()) return null;
     const current = readSsoPolicy?.(organizationId);
     if (!current) return 0;
+    if (current.enforced !== 0 && !rules.settings().visitorsUnderSso) return null;
     return (current.enforced === 0 || options.permits(organizationId, current)) && Number.isSafeInteger(current.version) && current.version > 0 ? current.version : null;
   }
 
   function adminState(organizationId) {
     const current = policy.get(organizationId);
-    const available = Boolean(enabled) && ssoVersion(organizationId) !== null;
-    const labels = publishedLabels(organizationId).filter(label => label.restrictReplication !== true).map(({ id, name }) => ({ id, name }));
+    const saved = current ? JSON.parse(current.allowed_label_ids) : [];
+    const available = Boolean(enabled) && rules.allowsVisitors('read') && ssoVersion(organizationId) !== null;
+    const published = publishedLabels(organizationId);
+    const labels = published.filter(label => label.restrictReplication !== true).map(({ id, name }) => ({ id, name }));
     return {
       mode: current?.mode ?? 'closed', version: current?.version ?? 0, available,
-      contributionAvailable: available && Boolean(contributionEnabled),
-      allowedLabelIds: current ? JSON.parse(current.allowed_label_ids) : [], labels,
+      contributionAvailable: available && Boolean(contributionEnabled) && rules.allowsVisitors('contribute'),
+      allowedLabelIds: saved.filter(id => id !== unclassified), labels,
+      unclassified: saved.includes(unclassified), unclassifiedAvailable: published.length === 0,
+      ...(!rules.allowsVisitors('read') && { closedByApplication: true }),
     };
   }
 
@@ -202,9 +213,10 @@ export function createOrganizationVisitorPolicy(db, {
   }
 
   /** L’empreinte qui autorise un lien, ou ce qui le ferme : la personne qui partage doit savoir à qui s’adresser. */
-  const closedBySso = () => ({ refusal: options.installed() ? 'sso' : 'sso-not-installed' });
+  const closedBySso = () => ({ refusal: !rules.settings().visitorsUnderSso ? 'application-sso' : options.installed() ? 'sso' : 'sso-not-installed' });
   function judge(boardId, ownerId, role) {
     if (!enabled || (role !== 'read' && (role !== 'contribute' || !contributionEnabled))) return { refusal: 'installation' };
+    if (!rules.allowsVisitors(role)) return { refusal: 'application' };
     const location = eligibleBoard.get({ boardId, ownerId });
     // Une image antérieure a pu laisser un invité posséder et partager un tableau de l’espace.
     if (!location) return { refusal: 'unavailable' };
@@ -216,10 +228,13 @@ export function createOrganizationVisitorPolicy(db, {
     if (sso === null) return closedBySso();
     const scope = classification(boardId, organizationId);
     if (scope?.restricted === true) return { refusal: 'restricted' };
-    if (!scope?.labelId) return { refusal: 'unclassified' };
-    if (!Number.isSafeInteger(scope.catalogVersion) || scope.catalogVersion < 1
+    const allowed = JSON.parse(current.allowed_label_ids);
+    // L’espace n’a publié aucun niveau : jamais un tableau non classé d’un espace qui en a.
+    const withoutLabels = scope?.catalogVersion === 0 && scope.labelId === null && allowed.includes(unclassified);
+    if (!scope?.labelId && !withoutLabels) return { refusal: 'unclassified' };
+    if (!Number.isSafeInteger(scope.catalogVersion) || (!withoutLabels && scope.catalogVersion < 1)
       || !Number.isSafeInteger(scope.version) || scope.version < 0 || scope.restricted !== false
-      || !JSON.parse(current.allowed_label_ids).includes(scope.labelId)) return { refusal: 'classification' };
+      || (!withoutLabels && !allowed.includes(scope.labelId))) return { refusal: 'classification' };
     // Sans réglage touché, l’empreinte reste celle des images antérieures. Avec lui, elles ne la reconnaissent pas : le lien s’y ferme.
     const { revision } = options.current(organizationId);
     const stamp = JSON.stringify({ boardId, ownerId, spaceId, role, policyVersion: current.version, ssoVersion: sso,
@@ -253,7 +268,7 @@ export function createOrganizationVisitorPolicy(db, {
     /** Durée la plus longue d’un lien de ce tableau, en heures. */
     maximumHours(boardId) {
       const organizationId = placement.get(boardId)?.organization_id;
-      return organizationId ? options.current(organizationId).maxHours : longestMaximumHours;
+      return Math.min(rules.settings().visitorMaxHours, organizationId ? options.current(organizationId).maxHours : longestMaximumHours);
     },
     organizationOf(boardId) { return placement.get(boardId)?.organization_id ?? null; },
     basis,
@@ -274,7 +289,8 @@ export function createOrganizationVisitorPolicy(db, {
       }, 'DEFERRED');
     },
     change(organizationId, principal, input) {
-      const { mode, expectedVersion, allowedLabelIds } = organizationVisitorPolicyInput(input);
+      const { mode, expectedVersion, unclassified: withoutLabels, allowedLabelIds: labelIds } = organizationVisitorPolicyInput(input);
+      const allowedLabelIds = withoutLabels ? [unclassified] : labelIds;
       return transaction(() => {
         authorize(principal, organizationId);
         const current = adminState(organizationId);
@@ -286,17 +302,17 @@ export function createOrganizationVisitorPolicy(db, {
               'Ce mode de partage par lien est indisponible avec les réglages HTTPS ou SSO actuels.');
           }
           const eligible = new Set(current.labels.map(label => label.id));
-          if (allowedLabelIds.some(id => !eligible.has(id))) {
+          if (allowedLabelIds.some(id => id === unclassified ? !current.unclassifiedAvailable : !eligible.has(id))) {
             throw new RequestError(409, 'visitor_link_policy_classification_unavailable',
               'Choisissez des niveaux de classification publiés qui autorisent le partage par lien.');
           }
         }
         const labels = JSON.stringify(allowedLabelIds);
-        if (mode === current.mode && labels === JSON.stringify(current.allowedLabelIds)) return current;
+        if (mode === current.mode && labels === (policy.get(organizationId)?.allowed_label_ids ?? '[]')) return current;
         const version = current.version + 1;
         writePolicy.run(organizationId, mode, version, labels);
         recordEvent(organizationId, { type: 'organization.visitor_links.changed', actorId: principal.accountId });
-        return { ...current, mode, version, allowedLabelIds };
+        return adminState(organizationId);
       });
     },
   };

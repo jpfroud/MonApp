@@ -2418,8 +2418,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         if (room) refreshSharedOutline(room);
       }
     },
+    /** Sans espace nommé, le plafond de l’installation a changé : tous les tableaux ouverts sont concernés. */
     refreshVisitorLinks(organizationId) {
       if (!rooms.size) return;
+      if (organizationId === undefined) {
+        for (const room of rooms.values()) broadcast(room, { type: 'board-visitor-links-changed' });
+        return;
+      }
       for (const { boardId } of store.classifications.forOpenBoards(organizationId, rooms.keys())) {
         broadcast(rooms.get(boardId), { type: 'board-visitor-links-changed' });
       }

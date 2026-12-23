@@ -1,3 +1,4 @@
+import { inspectApplicationAdministrationObjects } from './application-administration-schema.mjs';
 import { createOrganizationAudit } from './organization-audit.mjs';
 import { createAdministratorRegister } from './organization-administrators.mjs';
 import { organizationSsoOwnerReady } from './organization-sso-runtime.mjs';
@@ -8,8 +9,8 @@ import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract 
 export const operatorActor = 'exploitation';
 
 /**
- * Remplacer le propriétaire d’un espace quand il est parti pour de bon. Réservé à une commande lancée sur le serveur :
- * ne jamais l’appeler depuis une route.
+ * Remplacer le propriétaire d’un espace quand il est parti pour de bon. Réservé à une commande lancée sur le serveur et à
+ * l’administration générale, qui vérifie d’abord son rôle et l’absence du propriétaire : ne l’appeler d’aucune autre route.
  */
 export function createOwnershipRecovery(db, { transaction }) {
   const contract = inspectWorkspaceAdministrationObjects(db);
@@ -22,10 +23,14 @@ export function createOwnershipRecovery(db, { transaction }) {
       NOT EXISTS (SELECT 1 FROM scim_directory_users d WHERE d.user_id = u.id AND d.active = 0) AS active,
       (SELECT count(*) FROM organization_members o WHERE o.user_id = u.id AND o.role = 'owner') AS owned
     FROM organization_members m JOIN users u ON u.id = m.user_id WHERE m.organization_id = ? ORDER BY m.role <> 'owner', u.name COLLATE NOCASE, u.id`);
+  const applicationContract = inspectApplicationAdministrationObjects(db);
+  if (applicationContract === 'invalid') throw new Error('Le contrat d’administration générale de cette base est incomplet ou modifié. Rien n’a été changé.');
+  const applicationSuspended = applicationContract !== 'absent' && db.prepare('SELECT 1 FROM application_account_suspensions WHERE user_id = ?');
   const guest = installed && db.prepare('SELECT 1 FROM organization_guests WHERE organization_id = ? AND user_id = ?');
 
   function obstacle(organizationId, person) {
     if (!person.active) return 'compte suspendu par l’annuaire';
+    if (applicationSuspended && applicationSuspended.get(person.id)) return 'compte suspendu par l’administration générale';
     if (guest && guest.get(organizationId, person.id)) return 'invité de l’espace';
     if (person.owned >= organizationLimits.owned) return `possède déjà ${organizationLimits.owned} espaces`;
     return organizationSsoOwnerReady(db, ssoRegistry, organizationId, person.id) ? null : 'pas encore connecté avec le compte de l’organisation';
@@ -43,7 +48,7 @@ export function createOwnershipRecovery(db, { transaction }) {
   return {
     inspect: organizationId => transaction(() => inspect(organizationId), 'DEFERRED'),
     /** `from` est le propriétaire que l’exploitant a lu : si l’espace a changé de mains depuis, rien ne bouge. */
-    assign(organizationId, { from, to }) {
+    assign(organizationId, { from, to, actorId = operatorActor }) {
       return transaction(() => {
         const { organization, owner, candidates } = inspect(organizationId);
         if (owner.id !== from) throw new Error('Le propriétaire de cet espace n’est pas celui que vous indiquez. Relire la liste.');
@@ -60,8 +65,8 @@ export function createOwnershipRecovery(db, { transaction }) {
           throw new Error('Organization ownership changed inside its transfer');
         }
         const type = 'organization.ownership.assigned', createdAt = new Date().toISOString();
-        audit.record(organizationId, { type, actorId: operatorActor, subjectId: from, previousRole: 'owner', role: 'member', createdAt });
-        audit.record(organizationId, { type, actorId: operatorActor, subjectId: to, previousRole: heir.role, role: 'owner', createdAt });
+        audit.record(organizationId, { type, actorId, subjectId: from, previousRole: 'owner', role: 'member', createdAt });
+        audit.record(organizationId, { type, actorId, subjectId: to, previousRole: heir.role, role: 'owner', createdAt });
         return { organization, from: owner, to: heir };
       });
     },

@@ -9,8 +9,12 @@ type Policy = {
   contributionAvailable: boolean;
   allowedLabelIds: string[];
   labels: { id: string; name: string }[];
+  /** Un espace qui n’a publié aucun niveau : ses tableaux peuvent s’ouvrir sans classification. Absent d’un serveur plus ancien. */
+  unclassified?: boolean;
+  unclassifiedAvailable?: boolean;
+  closedByApplication?: true;
 };
-type Update = { mode: Mode; expectedVersion: number; allowedLabelIds: string[] };
+type Update = { mode: Mode; expectedVersion: number; allowedLabelIds: string[]; unclassified?: boolean };
 type Props = {
   path: string;
   open: boolean;
@@ -44,6 +48,7 @@ export default function OrganizationVisitorLinkPolicy({ path, open, request }: P
   const [policy, setPolicy] = useState<Policy>();
   const [mode, setMode] = useState<Mode>('closed');
   const [allowedLabelIds, setAllowedLabelIds] = useState<string[]>([]);
+  const [unclassified, setUnclassified] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
   const [notice, setNotice] = useState('');
@@ -83,6 +88,7 @@ export default function OrganizationVisitorLinkPolicy({ path, open, request }: P
       if (draft !== next.version) {
         setMode(next.mode);
         setAllowedLabelIds(next.allowedLabelIds);
+        setUnclassified(Boolean(next.unclassified && next.unclassifiedAvailable));
         if (draft !== undefined) setNotice(changedPolicy);
       }
       if (conflictNotice) {
@@ -108,10 +114,10 @@ export default function OrganizationVisitorLinkPolicy({ path, open, request }: P
   const hasIneligibleLabels = allowedLabelIds.some(id => !eligibleIds.has(id));
   const idsToSave = mode === 'closed' ? policy?.allowedLabelIds ?? [] : allowedLabelIds;
   const dirty = policy && (mode !== policy.mode || idsToSave.length !== policy.allowedLabelIds.length
-    || idsToSave.some(id => !policy.allowedLabelIds.includes(id)));
+    || idsToSave.some(id => !policy.allowedLabelIds.includes(id)) || (mode !== 'closed' && unclassified !== Boolean(policy.unclassified)));
   draftVersion.current = dirty ? policy.version : undefined;
   const canSave = !busy && dirty && (mode === 'closed' || (policy.available
-    && (mode === 'read' || policy.contributionAvailable) && allowedLabelIds.length > 0 && !hasIneligibleLabels));
+    && (mode === 'read' || policy.contributionAvailable) && (unclassified || allowedLabelIds.length > 0) && !hasIneligibleLabels));
 
   return <SettingsBlock title="Liens visiteurs de l’organisation">
     <div className="workspace-details-content">
@@ -123,7 +129,8 @@ export default function OrganizationVisitorLinkPolicy({ path, open, request }: P
       {(failure || !policy) && !busy && <button type="button" className="button button-secondary workspace-fit" onClick={() => void submit()}>Relire la politique</button>}
       {policy && <form className="workspace-details-content" onSubmit={event => {
         event.preventDefault();
-        if (canSave) void submit({ mode, expectedVersion: policy.version, allowedLabelIds: [...idsToSave].sort() });
+        if (canSave) void submit({ mode, expectedVersion: policy.version, 
+          ...(mode !== 'closed' && unclassified ? { allowedLabelIds: [], unclassified: true } : { allowedLabelIds: [...idsToSave].sort() }) });
       }}>
         <div className="workspace-form">
           <label>Accès par lien visiteur
@@ -136,7 +143,7 @@ export default function OrganizationVisitorLinkPolicy({ path, open, request }: P
             </select>
           </label>
         </div>
-        {!policy.available && <p className="workspace-help">Les réglages actuels de l’organisation empêchent l’ouverture des liens visiteurs.</p>}
+        {!policy.available && <p className="workspace-help">{policy.closedByApplication ? 'L’administration générale de Canevif a fermé les liens visiteurs pour tous les espaces.' : 'Les réglages actuels de l’organisation empêchent l’ouverture des liens visiteurs.'}</p>}
         {mode !== 'closed' && <fieldset disabled={busy}>
           <legend>Classifications autorisées</legend>
           {policy.labels.map(label => <div key={label.id}>
@@ -145,7 +152,12 @@ export default function OrganizationVisitorLinkPolicy({ path, open, request }: P
               setAllowedLabelIds(ids => checked ? [...ids, label.id] : ids.filter(id => id !== label.id));
             }}/> {label.name}</label>
           </div>)}
-          <p className="workspace-help">{policy.labels.length === 0 ? 'Aucune classification publiée ne permet le partage par lien.'
+          {policy.unclassifiedAvailable && <>
+            <label><input type="checkbox" checked={unclassified} onChange={event => setUnclassified(event.currentTarget.checked)}/> Tableaux sans classification</label>
+            <p className="workspace-help">Cet espace n’a publié aucune classification. Chaque propriétaire de tableau pourra donner un lien, sans autre choix.
+              Publier une classification plus tard refermera ces liens.</p>
+          </>}
+          <p className="workspace-help" hidden={policy.unclassifiedAvailable}>{policy.labels.length === 0 ? 'Aucune classification publiée ne permet le partage par lien.'
             : 'Sélectionnez au moins une classification publiée.'}</p>
           {hasIneligibleLabels && <>
             <p className="workspace-help">Des classifications sélectionnées ne permettent plus le partage par lien.</p>

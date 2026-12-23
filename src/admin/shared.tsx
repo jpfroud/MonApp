@@ -4,6 +4,10 @@ import { ApiError, request, useRevalidation } from '../home/workspace-api';
 export const accountRequest = (accountId: string) => <T,>(path: string, signal = AbortSignal.timeout(8_000), method?: string, body?: unknown) =>
   request<T>(path, signal, method, body, { 'X-MonApp-Account': accountId });
 
+/** Durées proposées pour un lien visiteur, dans un espace comme dans toute l’installation. */
+export const visitorDurations: [number, string][] = [[24, '1 jour'], [168, '7 jours'], [720, '30 jours'], [2160, '90 jours'], [8760, '1 an']];
+export const visitorDurationName = (hours: number) => visitorDurations.find(([value]) => value === hours)?.[1] ?? `${hours} heures`;
+
 /** Une action à la fois ; rien ne se passe après la fermeture. */
 export function useAction() {
   const lifetime = useRef<AbortController | null>(null);

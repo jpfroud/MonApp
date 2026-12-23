@@ -21,7 +21,7 @@ export const auditLabels: Record<string, string> = {
   'organization.ownership.offered': 'Proposition de céder l’espace',
   'organization.ownership.declined': 'Proposition de céder l’espace annulée',
   'organization.ownership.transferred': 'Propriétaire de l’espace changé',
-  'organization.ownership.assigned': 'Espace confié à une autre personne par l’exploitation',
+  'organization.ownership.assigned': 'Espace confié à une autre personne par l’administration générale ou l’exploitation',
   'organization.classification.published': 'Catalogue de classification publié',
   'organization.activity_audience.enabled': 'Invitations aux activités autorisées',
   'organization.activity_audience.disabled': 'Invitations aux activités désactivées',

@@ -67,6 +67,7 @@ import { emojiDrawingsAnswer } from './emojis/drawings.mjs';
 import { iconPathsAnswer } from './icons/http.mjs';
 import { createLive, presenceColor, publicOperation } from './live.mjs';
 import { commentMentions, notificationChoiceInput, notificationQuery } from './notifications.mjs';
+import { answerApplicationAdministration } from './application-administration-http.mjs';
 import { spaceEntryInput, spaceOpeningInput, spaceRequestInput } from './space-openings.mjs';
 import { noteClusterBodyLimit, noteClusterInput } from './note-clusters.mjs';
 import { connectorStepInput } from './connector-step-receipts.mjs';
@@ -529,6 +530,7 @@ export function createMonAppServer({
   // Une liste de 50 adresses passe d’un trait ; deux dans la même minute attendent.
   // Avant toute recherche : le refus ne dit rien de l’espace visé.
   const limitOpenings = createVisitorRateLimits({ reads: 60 });
+  const limitApplication = createVisitorRateLimits({ reads: 120 });
   const limitInvitations = createVisitorRateLimits({ reads: 60 });
   const limitStickyReactions = createVisitorRateLimits();
   const limitObjectActivity = createObjectActivityRateLimit();
@@ -844,7 +846,8 @@ export function createMonAppServer({
       return json(response, ok ? 200 : 503, { ok });
     }
     if (method === 'GET' && path === '/api/auth/me') {
-      return json(response, 200, { user: auth.readSession(request)?.user ?? null });
+      const user = auth.readSession(request)?.user ?? null;
+      return json(response, 200, { user, ...(user && store.applicationAdministration.isAdministrator(user.id) && { applicationAdministrator: true }) });
     }
     if (method === 'GET' && path === '/api/auth/oidc/config') {
       return json(response, 200, { enabled: oidc.enabled, linked: oidc.enabled && oidc.isLinked(request),
@@ -1180,6 +1183,19 @@ export function createMonAppServer({
         return json(response, 201, { organization });
       }
       return failNotFound();
+    }
+    if (path.startsWith('/api/application/')) {
+      return answerApplicationAdministration({
+        request, response, url, administration: store.applicationAdministration, json, readJson, segment, failNotFound,
+        principal: () => departurePrincipal(request, user, hash), requirePrincipalSession,
+        limit: kind => limitApplication(kind, user.id),
+        endSessions,
+        visitorsChanged() {
+          visitorLive?.invalidate();
+          live.refreshVisitorLinks();
+        },
+        spaceChanged: people => { for (const id of people) live.publishOrganizationChange(id); },
+      });
     }
     const personMatch = /^\/api\/people\/([^/]+)$/.exec(path);
     if (personMatch) {

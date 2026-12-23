@@ -406,7 +406,7 @@ function readStickyGeometryReceipt(patch) {
 const auditRole = contribution => contribution ? 'editor' : 'viewer';
 
 export function createVisitorLinks(db, { transaction, linkKey, requireOwner, accountActive, privateRound, breakoutActive = () => false, readBackground, readStartView, readTags = () => [],
-  iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, requireCurrentSession,
+  iterateObjects, projectionRevisions, projectionObjects, projectTextFormat, mutateNote, mutateNoteHistory, edits, requireReceiptTarget, organizationPolicy, allowsVisitors = () => true, requireCurrentSession,
   visitorComments, requireCommentTarget, recordEvent = () => {}, hidesObject = () => false, allowPen = () => false, hiddenTools = () => [], contributionEnabled = false, historyV13Available = () => false, historyV13StylesEnabled = false, readOutlineCovers = () => [], readCanvasBounds = () => null, readAvatars = () => 'animals', now = Date.now }) {
   const activeBoard = `FROM board_visitor_links l JOIN boards b ON b.id = l.board_id AND b.owner_id = l.owner_id AND b.archived = 0
     LEFT JOIN organization_boards o ON o.board_id = b.id
@@ -544,13 +544,17 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   }
 
   function eligible(boardId, actorId, role = 'read') {
-    if (role === 'contribute' && !contributionEnabled || boardEligible.get(boardId)?.owner_id !== actorId) return false;
+    if (role === 'contribute' && !contributionEnabled || !allowsVisitors(role) || boardEligible.get(boardId)?.owner_id !== actorId) return false;
     return !organizationPolicy.organizationOf(boardId) || Boolean(organizationPolicy.basis(boardId, actorId, role));
   }
 
   /** Ce qui ferme le lien d’un tableau d’organisation, pour la seule personne qui le possède. */
   function refusals(boardId, actorId) {
-    if (!organizationPolicy.organizationOf(boardId) || boardEligible.get(boardId)?.owner_id !== actorId) return null;
+    if (boardEligible.get(boardId)?.owner_id !== actorId) return null;
+    if (!organizationPolicy.organizationOf(boardId)) {
+      const closed = role => !allowsVisitors(role) && { [role === 'read' ? 'links' : 'contribution']: 'application' };
+      return allowsVisitors('contribute') ? null : { ...closed('read'), ...closed('contribute') };
+    }
     const links = organizationPolicy.refusal(boardId, actorId, 'read');
     const contribution = organizationPolicy.refusal(boardId, actorId, 'contribute');
     return links || contribution ? { ...(links && { links }), ...(contribution && { contribution }) } : null;
@@ -558,7 +562,7 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
 
   function authorizeOwner(boardId, actorId, role, principal) {
     const board = requireOwner(boardId, actorId);
-    if (board.owner_id !== actorId || (role === 'contribute' && !contributionEnabled)) throw notAvailable();
+    if (board.owner_id !== actorId || (role === 'contribute' && !contributionEnabled) || !allowsVisitors(role)) throw notAvailable();
     if (!board.organization_id) return null;
     const guard = organizationPolicy.basis(boardId, actorId, role);
     if (!guard) throw notAvailable();
@@ -586,6 +590,8 @@ export function createVisitorLinks(db, { transaction, linkKey, requireOwner, acc
   }
 
   function authorizedLocation(row, linkId, boardId) {
+    // Le plafond de l’installation vaut aussi pour un tableau personnel, et se relit à chaque usage.
+    if (!allowsVisitors(row.contribution ? 'contribute' : 'read')) return false;
     if (!row.organization_id) return !row.guard_organization_id;
     return row.organization_id === row.guard_organization_id
       && organizationPolicy.authorized(linkId, boardId, row.owner_id, row.contribution ? 'contribute' : 'read');

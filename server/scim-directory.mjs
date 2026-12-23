@@ -46,6 +46,16 @@ const summary = ({ user_id, email, name, external_id, active, created_at, last_m
   active: Boolean(active), createdAt: created_at, lastModified: last_modified,
 });
 
+const eraseDraftScopes = 'DELETE FROM board_draft_scopes WHERE user_id = ?';
+const issueDraftScopes = `INSERT INTO board_draft_scopes (board_id, user_id, draft_scope)
+      SELECT m.board_id, m.user_id, lower(hex(randomblob(16))) FROM board_members m JOIN boards b ON b.id = m.board_id
+      WHERE m.user_id = ? AND m.role IN ('owner', 'editor') AND b.archived = 0`;
+/** Droit d’écrire neuf pour un compte réactivé. Un redémarrage a pu en recréer pendant la suspension : ils s’effacent d’abord. */
+export function reissueDraftScopes(db, userId) {
+  db.prepare(eraseDraftScopes).run(userId);
+  db.prepare(issueDraftScopes).run(userId);
+}
+
 export function createScimDirectory(db, { transaction, enrollOrganizationMember, revokeOwnedVisitorLinks, eraseBoardLocalDataKeys }) {
   const scoped = `FROM scim_directory_users s JOIN scim_directories d ON d.id = s.directory_id
     JOIN users u ON u.id = s.user_id
@@ -78,10 +88,8 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
     update: 'UPDATE scim_directory_users SET active = ?, last_modified = ? WHERE user_id = ?',
     endSessions: 'DELETE FROM sessions WHERE user_id = ? RETURNING token_hash',
     eraseDraftKey: 'DELETE FROM user_draft_keys WHERE user_id = ?',
-    eraseDraftScopes: 'DELETE FROM board_draft_scopes WHERE user_id = ?',
-    issueDraftScopes: `INSERT INTO board_draft_scopes (board_id, user_id, draft_scope)
-      SELECT m.board_id, m.user_id, lower(hex(randomblob(16))) FROM board_members m JOIN boards b ON b.id = m.board_id
-      WHERE m.user_id = ? AND m.role IN ('owner', 'editor') AND b.archived = 0`,
+    eraseDraftScopes,
+    issueDraftScopes,
     audit: 'INSERT INTO scim_directory_audit (directory_id, subject_user_id, type, created_at) VALUES (?, ?, ?, ?)',
 
   }).map(([name, sql]) => [name, db.prepare(sql)]));
@@ -142,6 +150,7 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
         return { attached: chosen.map(({ id }) => id), kept: rows.length - chosen.length };
       });
     },
+    /** Un compte rouvert par l’administration générale : ses brouillons repartent d’une portée neuve. */
     list(directory, { startIndex, count, filter }) {
       return transaction(() => {
         if (!statement.directory.get(scope(directory))) return { totalResults: 0, rows: [] };
