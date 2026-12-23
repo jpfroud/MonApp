@@ -1,5 +1,6 @@
 import type { BoardObject, FrameDropGuard, Point } from './model';
 import { frameBox, newFrameTitleBottom, titledFrameBox } from '../server/frame-appearance.mjs';
+import { isPlannerColumn } from '../server/planner.mjs';
 import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 import { fitsGridBlock, othersOf, overGrid, placeInGrid } from './grid-others.ts';
@@ -910,7 +911,8 @@ export function releaseAreas(objects: readonly BoardObject[], frameIds: Readonly
   };
   for (const id of frameIds) {
     const holder = holders.get(id);
-    let above = holder ? receives(holder, children.get(id)?.length ?? 0) ? holder.id : null : byId.get(id)?.frameParentId ?? null;
+    // Une colonne supprimée rend ses post-it au tableau, et non au planificateur.
+    let above = isPlannerColumn(byId.get(id)) ? null : holder ? receives(holder, children.get(id)?.length ?? 0) ? holder.id : null : byId.get(id)?.frameParentId ?? null;
     for (let step = 0; above !== null && frameIds.has(above) && step <= depthLimit; step += 1) above = byId.get(above)?.frameParentId ?? null;
     for (const child of children.get(id) ?? []) {
       if (frameIds.has(child.id)) continue;

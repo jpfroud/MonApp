@@ -782,7 +782,7 @@ test('the context menu downloads only the selected post-its, including their app
     ]);
     expect(download.suggestedFilename()).toBe(expectedDownloadFilename('Post-it au menu-post-it.csv', browserName));
     const csv = await readFile(await download.path(), 'utf8');
-    expect(csv.startsWith('\uFEFF"Identifiant","Texte","Couleur","Largeur","Hauteur","Lien","Étiquettes"\r\n')).toBe(true);
+    expect(csv.startsWith('\uFEFF"Identifiant","Texte","Couleur","Largeur","Hauteur","Lien","Étiquettes","Dernier éditeur"\r\n')).toBe(true);
     expect(csv).toContain(`"${first.id}","'=Sujet ""libre""","#35cf87","180","140","https://example.test/guide","Priorité"`);
     expect(csv).toContain(`"${second.id}","","#fff1a5","128","98","",""`);
     expect(csv).not.toContain('Autre note');

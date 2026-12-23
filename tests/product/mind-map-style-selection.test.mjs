@@ -232,7 +232,7 @@ test('mind-map style batches reject stale fields, incarnation and relation guard
   const malformed = make();
   malformed.operations[1].patch = { fill: '#bde9e1', stroke: '#123456' };
   await reject(writer, malformed, 'invalid_request');
-  await reject(writer, make('fontSize', 129), 'invalid_request');
+  await reject(writer, make('fontSize', 257), 'invalid_request');
   const singleton = command(before, 'fill', [[root, '#bde9e1']]);
   await reject(writer, singleton, 'invalid_request');
   assert.equal((await single(writer, snapshot.draftScope, make().operations[0])).code, 'invalid_request');
