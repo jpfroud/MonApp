@@ -26,7 +26,7 @@ import { tableCellActions } from './table-cells/table-cell-actions';
 import { tableCellLinks } from './table-cells/table-cell-links';
 import { scaledTable, type SettledTable } from './table-size';
 import { enteringCells, followCells, followedParents, removedAxis, settleAround } from './table-cell-objects';
-import { tablePoint, carriedPlaces, layersUnderContents, tableContents, withTableContents } from './table-contents';
+import { tablePoint, carriedPlaces, layersUnderContents, tableContents, tableUnder, withTableContents } from './table-contents';
 import { tableObjectPatch } from '../server/table-content-patch.mjs';
 import { tableCopyPoint, type TableContentChange } from './table-structure';
 import { restyledSince } from './table-history';
@@ -268,7 +268,7 @@ import AdminSidebar from './admin/AdminSidebar';
 import InviteDialog from './admin/InviteDialog';
 import BoardTile from './home/BoardTile';
 import { clearBoardPreviews } from './home/board-previews';
-import { clearContentLibrary, readLibraryScene, type LibraryItem } from './content-library/library-data';
+import { clearContentLibrary, libraryMessage, readLibraryScene, type LibraryItem } from './content-library/library-data';
 import LibraryPanel from './content-library/LibraryPanel';
 import { captureScene, copyLibraryScene, librarySelection, restoredDefaults, suggestedName } from './content-library/library-scene';
 import SaveToLibrary from './content-library/SaveToLibrary';
@@ -374,7 +374,7 @@ import { boardTagChoices, boardTagList, choosesTagColor, crowdsNote, editsTag, h
 import { maximumSummaryNotes } from './note-summary';
 import { followPlacement } from './content-library/placement-history';
 import { parseTableText, serializeTableText, tableFromCsv, tableFromNotes, tableToCsv, type TableRows } from './table';
-import { addTextRows, dynamicStyleOf, dynamicTableSize, newDynamicTable, readingOrder } from './dynamic-table/dynamic-table';
+import { addTextRows, dynamicStyleOf, dynamicTableSize, newDynamicTable, plainNote, readingOrder } from './dynamic-table/dynamic-table';
 import { validateTableFieldCells } from '../server/table-field-data.mjs';
 import { applyTableFormulas } from '../server/table-formula.mjs';
 import { projectTableRows } from '../server/table-row-layout.mjs';
@@ -12811,7 +12811,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const written = [...arrived].flatMap(object => getProjectedObject(sync, object) ?? []).filter(object => object.type === 'sticky' && object.text?.trim());
     const tied = new Set(projectObjects(sync).flatMap(object => [object.fromId, object.toId]));
     // Une mise en forme, un croquis, une étiquette, un lien, une liaison ou un verrou se perdrait dans une cellule : ce post-it reste posé.
-    const notes = readingOrder(written.filter(note => !note.locked && !note.stickySketch && !note.tags?.length && !note.linkUrl && !linkedCopyIds.has(note.id) && !sync.richTextFormats.has(note.id) && !tied.has(note.id)));
+    const notes = readingOrder(written.filter(note => plainNote(note) && !linkedCopyIds.has(note.id) && !sync.richTextFormats.has(note.id) && !tied.has(note.id)));
     if (notes.length < written.length) setNotice('Un post-it verrouillé, relié, dessiné, mis en forme, avec une étiquette ou un lien reste posé sur le tableau, sans devenir une ligne.');
     if (!notes.length) return;
     await changeTable(id, (current, rows) => notes.some(note => getProjectedObject(sync, note.id) !== note) ? 'Un post-it vient de changer. Déposez-le de nouveau.'
@@ -17579,6 +17579,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       } }, position, commit);
   };
 
+  /** Contenu de la bibliothèque visant un tableau dynamique : des post-it simples y laissent une ligne chacun, d’un seul envoi ; tout autre contenu se pose. */
+  async function takeLibraryNotes(id: string, choice: LibraryItem, pose: () => void) {
+    try {
+      const { objects: notes, textFormats } = await readLibraryScene(user.id, choice);
+      if (textFormats?.length || !notes.every(plainNote)) return pose();
+      if (!workshopToolAllowed('library')) return setNotice(workshopToolUnavailable);
+      await changeTable(id, (table, rows) => dynamicStyleOf(table) && !dynamicStyleOf(table)!.asking ? addTextRows(table, rows, readingOrder(notes).map(note => note.text!.trim()))
+        : 'Ce tableau vient de changer. Déposez de nouveau ce contenu.');
+    } catch (failure) { setNotice(libraryMessage(failure)); }
+  }
+
   /** Un contenu de la bibliothèque arrive au-dessus du tableau et entre dans la zone où il tombe. */
   const placeLibraryChoice: PlaceChoice<LibraryItem> = (choice, position, commit) => canvasPlacement.current?.place({ w: choice.w, h: choice.h,
     refusal: 'Déposez le contenu à l’intérieur du canevas.',
@@ -17588,7 +17599,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setNotice('Terminez la saisie en cours avant d’ajouter un contenu.');
         return false;
       }
-      const started = afterHeld(() => placeScene(async () => {
+      const pose = () => placeScene(async () => {
         const content = await readLibraryScene(user.id, choice);
         if (!workshopToolAllowed('library') || content.objects.some(object => !creationAllowed(workshopHidden(), object))) {
           throw new Error(workshopToolUnavailable);
@@ -17599,7 +17610,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const grids = new Set(copy.gridAreas?.map(({ objectId }) => objectId));
         if (copy.objects.some(object => underCover(coverPanels.current, object))) throw new Error(underCoverNotice);
         return { ...copy, objects: placeInAreas(copy.objects).map((object, index) => grids.has(object.id) ? copy.objects[index] : object) };
-      }));
+      });
+      const table = sync.tableContents ? tableUnder(currentAreaScene(), [], { x: x + choice.w / 2, y: y + choice.h / 2 }) : undefined;
+      const style = dynamicStyleOf(table);
+      const listed = table && style && !style.asking && !table.locked && !linkedCopyIds.has(table.id) && !underCover(coverPanels.current, table);
+      const started = afterHeld(() => { if (!listed) return pose(); void takeLibraryNotes(table.id, choice, pose); return true; });
       if (!started) return false;
       setToolPanel(null);
       focusBoardSurface();
