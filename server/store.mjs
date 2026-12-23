@@ -130,6 +130,8 @@ import { createDocumentSuggestions, documentSuggestionsSchema } from './document
 import { decodeBoardDocument } from './board-document.mjs';
 import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
 import { createFrameHierarchy, frameHierarchyRejection, frameHierarchySchema, frameRootFrames, isFrameHierarchyRejection, validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
+import { tableWriteOf } from './area-batch.mjs';
+import { followsTable } from './table-followers.mjs';
 import { createLibrarySearch, librarySearchSchema } from './library-search.mjs';
 import { normalizeMindMapArchive, validateMindMapCreation } from './mind-map.mjs';
 import { changesMindMapLink, requireMindMapLink, settleMindMapLink } from './mind-map-link.mjs';
@@ -1695,7 +1697,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       checkFrameLayout(object, operation.expectedFrameLayout);
       if (followers && object.locked) {
         // Une zone verrouillée ne bouge qu’avec celle qui la contient : l’écriture refuse tout objet que ce lot n’emporte pas.
-        if (followsAreaResize(object, operation.patch, batch, id => JSON.parse(statement.objectById.get(boardId, id)?.payload ?? 'null'))) followers.add(object.id);
+        const read = id => JSON.parse(statement.objectById.get(boardId, id)?.payload ?? 'null');
+        if (followsAreaResize(object, operation.patch, batch, read) || followsTable(object, operation.patch, batch, read)) followers.add(object.id);
       } else if (object.type === 'frame') {
         frameHierarchy.validateTranslation(boardId, object, operation.patch, batch, { membersMayLeave: Boolean(areaBatch), followers });
       }
@@ -6066,6 +6069,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function checkAreaBatch(boardId, operations) {
     if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
     const whole = operations.every(({ kind }) => kind === 'delete');
+    const table = tableWriteOf(operations);
+    if (table) {
+      const row = statement.objectById.get(boardId, table.objectId);
+      if (!row || row.deleted) throw missingObject();
+      if (JSON.parse(row.payload).type !== 'table') throw invalid('Une action de zone modifie seulement la position, la taille et le rattachement.');
+    }
     let areas = 0, present = 0;
     for (const { kind, objectId } of operations) {
       if (kind !== 'delete') continue;
@@ -6073,11 +6082,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (!row || row.deleted) continue;
       const object = JSON.parse(row.payload);
       present += 1;
-      if (object.type === 'frame' || whole && inGrid(boardId, object)) areas += 1;
-      else if (!whole) throw invalid('Une action de zone ne peut supprimer que des zones.');
-      if (whole && object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
+      if (object.type === 'frame' && !table || whole && (object.type === 'table' || inGrid(boardId, object))) areas += 1;
+      else if (table ? object.type === 'frame' || inGrid(boardId, object) : !whole) throw invalid('Une action de zone ne peut supprimer que des zones.');
+      if ((whole || table) && object.locked) throw new RequestError(409, 'object_locked', 'Un objet de la sélection est verrouillé.');
     }
-    if (whole && present && !areas) throw invalid('Une action de zone doit supprimer une zone ou un post-it d’une grille.');
+    if (whole && present && !areas) throw invalid('Une action de zone doit supprimer une zone, un tableau ou un post-it d’une grille.');
     return movedGridAreas(boardId, operations);
   }
 

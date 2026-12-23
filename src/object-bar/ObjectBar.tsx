@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Move } from 'lucide-react';
-import type { CommandEnvironment, CommandQueue, QueuedCommand } from '../command-queue';
+import type { CommandEnvironment, CommandQueue, DropReason, QueuedCommand } from '../command-queue';
 import { useCommandQueue } from '../use-command-queue';
 import { isBackToBoard } from '../keyboard/back-to-board';
-import { usePressAction } from '../use-press-action';
+import { outdatedPress, usePressAction } from '../use-press-action';
 import { TextEditingContext } from './text-target';
 import './object-bar.css';
 
@@ -26,8 +26,8 @@ type Bar = {
   settled: (confirmed: boolean) => boolean;
   /** Relevé maintenant, il dit plus tard si une autre personne a modifié la cible. */
   untouched?: () => QueuedCommand['lost'];
-  /** Annonce une commande retenue que le dernier état ne permet plus. */
-  drop: () => void;
+  /** Annonce une commande que le dernier état ne permet plus. */
+  drop: (reason?: DropReason) => void;
 };
 
 /** Barre sans tableau partagé, comme celle d’un post-it privé : rien n’est jamais en route. */
@@ -62,14 +62,16 @@ type Readiness = {
  * les abandonne, en le disant. L’appel rend de quoi retirer la commande : faux si elle est déjà partie.
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unknown,
-  { busy, disabled = false, endsText = false, aside = false, view = false, toggles = false, pressed, dropped }: Readiness & {
+  { busy, disabled = false, endsText = false, aside = false, view = false, toggles = false, answers = false, pressed, dropped }: Readiness & {
     view?: boolean;
     /** Repère pris à l’appui : ce qu’une autre personne change avant le relâchement compte aussi. */
     pressed?: RefObject<QueuedCommand['lost']>;
+    /** La commande explique elle-même ce qu’une autre personne a changé pendant l’appui. */
+    answers?: boolean;
     /** Appelée à la place de la commande si elle est abandonnée. */
     dropped?: (...args: Args) => void;
   }) {
-  const { request, settled, untouched } = useObjectBar();
+  const { request, settled, untouched, drop } = useObjectBar();
   const editing = useContext(TextEditingContext);
   const mounted = useRef(true);
   useEffect(() => {
@@ -82,6 +84,13 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unk
   latest.current = { run, ready, dropped };
   return (...args: Args) => {
     if (view && ready()) { run(...args); return () => false; }
+    // Gardée depuis un appui dépassé, la commande attendrait toujours une réponse déjà reçue.
+    const outdated = outdatedPress();
+    if (outdated && busy && !answers && latest.current.run !== run) {
+      drop(outdated);
+      dropped?.(...args);
+      return () => false;
+    }
     // Le texte est demandé avant la commande qui le termine.
     if (endsText) editing?.commit();
     let waited = false;
@@ -155,7 +164,7 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
   }, [commands]);
   const context = useMemo<Bar>(() => ({ open, host, show, close, leave, request: enqueue,
     settled: confirmed => latest.current.settled?.(confirmed) ?? true, untouched: () => latest.current.untouched?.(),
-    drop: () => commands.environment.report('late') }),
+    drop: (reason = 'late') => commands.environment.report(reason) }),
   [open, host, show, close, leave, enqueue, commands]);
 
   useLayoutEffect(() => {
@@ -301,7 +310,7 @@ export function BarAction<Seen = undefined>({ label, hint, icon, text, pressed, 
   const press = usePressAction();
   const bar = useObjectBar();
   const untouched = useRef<QueuedCommand['lost']>(undefined);
-  const start = useWhenReady((seen?: Seen) => run(seen), { busy, disabled, endsText, aside: aside ?? expanded !== undefined, toggles, pressed: untouched });
+  const start = useWhenReady((seen?: Seen) => run(seen), { busy, disabled, endsText, aside: aside ?? expanded !== undefined, toggles, answers: seen !== undefined, pressed: untouched });
   return <button ref={ref} id={id} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''} ${className}`.trimEnd()}
     aria-label={label} aria-pressed={pressed} aria-haspopup={expanded === undefined ? undefined : 'dialog'} aria-expanded={expanded}
     aria-disabled={disabled || undefined} aria-description={description} aria-keyshortcuts={shortcut}

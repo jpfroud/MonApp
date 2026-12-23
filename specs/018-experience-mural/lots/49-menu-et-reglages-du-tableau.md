@@ -1,0 +1,20 @@
+# Lot 49 · Menu et réglages du tableau aussi simples que ceux de Mural
+
+**But.** Le propriétaire a parcouru Mural à l’écran, 23 décembre 2026, « pour que tu complètes éventuellement ce qui manque ou les choses trop différentes sur la manière de faire ». L’écart le plus visible est le menu du tableau : quatorze lignes dans Mural, plus de quarante commandes réparties en sous-menus chez nous (`src/App.tsx`, vers 19 200 ; `src/board-shell/BoardMenu.tsx`).
+
+**Vu dans Mural.** Chevron à côté du titre, un seul panneau sans défilement : Rechercher (Ctrl+F) | Créer, Dupliquer | Favoris, Télécharger (Ctrl+E) | Publier comme modèle, Envoyer vers un écran | Informations ›, Options ›, Navigation › | Journal d’activité, Historique des versions, Neige | Supprimer.
+
+1. **Menu court.** Quatorze lignes au plus, dans cet ordre, sans titre de groupe, avec raccourcis à droite. Les modèles et l’écran interactif restent hors périmètre. Tout ce que Canevif a en plus (vues Kanban, chronologie, jetons, intégrations, imports, accessibilité, groupes d’atelier, archivage…) reste joignable en deux gestes : fenêtre « Réglages du tableau », panneau d’outil concerné, « Partager › Réglages avancés », « Animer » ou fenêtre Actions. Dresser d’abord la table « commande, ancien endroit, nouvel endroit » dans cette fiche ; aucune commande ne disparaît.
+2. **Informations ›** au survol, sans fenêtre : créé par, créé le, modifié le et par qui, emplacement (espace, salon).
+3. **Navigation ›** au survol : détection automatique avec l’appareil reconnu, souris, pavé tactile, et la case « Cliquer et glisser pour déplacer la vue », une phrase chacun.
+4. **Options ›** : « Réglages du tableau » et « Gérer les personnes ».
+5. **Fenêtre « Réglages du tableau »**, une seule, bouton « Enregistrer » actif après un changement : nom, couleur du canevas en quatre pastilles et une couleur libre, taille infinie ou personnalisée, son du minuteur avec « Écouter », thème d’avatars des visiteurs (animaux, musique, voyage), « Transformer les liens collés en contenu ». Aujourd’hui ces réglages sont dispersés ; les deux derniers manquent. Le thème et l’interrupteur se rangent sans changer le schéma SQLite (réglages existants, drapeau de `snapshot`) ; sinon, le dire et les laisser au lot 44.
+6. **Neige** : flocons légers derrière les barres, pour soi seul, coupés par « animations réduites » et sans effet sur la fluidité.
+7. **Journal d’activité** : chaque ligne montre une vignette de l’objet créé ou supprimé, avec « Récupérer » ; un lot se déplie. Comparer et compléter.
+8. **Historique des versions** : comparer la frise, son bandeau « sélection seulement » et son cadre bleu à la description de la [référence](../reference-mural.md), corriger ce qui diffère.
+9. **Objet ajouté depuis un panneau quand la vue est très dézoomée** (sous environ 30 %) : la vue se rapproche en douceur jusqu’à le rendre lisible, 40 % dans la vidéo, et le titre s’ouvre à la saisie. Panneau « Tableaux et zones » : grandes tuiles illustrées, une phrase chacune, la zone en premier.
+10. **Barre de présentation** en bas : précédent, « 1/1 », suivant, pointeur, minuteur, confettis, plein écran, plan, « Terminer ». Comparer ordre et contenu.
+
+**Vérifier.** Captures avant et après à 1440 et 390 px, trois moteurs ; clavier, lecteur, animateur, éditeur, visiteur ; menu entier visible à 768 px de haut. Les parcours qui passaient par l’ancien menu sont adaptés, jamais retirés (`openBoardMenu`, `showBoardOptionsGroup` dans `tests/browser/support.mjs`).
+
+**Résultat.** À remplir par la sous-session.

@@ -411,7 +411,10 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
   const step = useCallback((kind: 'undo' | 'redo', repeated: boolean) => {
     const { entries } = runtime.current;
     const first = entries.find(entry => entry.kind !== 'edit');
-    if (entries.some(({ attempts }) => attempts > 0) || first && (repeated || performance.now() - first.since > quickStepsMs)) return false;
+    if (entries.some(({ attempts }) => attempts > 0) || first && (repeated || performance.now() - first.since > quickStepsMs)) {
+      if (!repeated) setNotice({ text: 'Une étape précédente s’enregistre encore. Réessayez dans un instant.' });
+      return false;
+    }
     return enqueue(kind, []);
   }, [enqueue]);
   /** Renonce au geste qui ne passe pas, pour laisser partir les suivants. */
@@ -434,6 +437,8 @@ export function useVisitorEdits({ snapshot, reads, connection, refresh, confirme
     scope, objects: scene.objects, formats: scene.formats, editable, linkedTexts, tools, hiddenTools, appearance: permission?.appearance === true, looks: snapshot?.contribution?.drawingChoices === true, canvasBounds: permission?.canvasBounds,
     submit, beginRichText, submitRichText, appendSticky,
     canUndo: scope !== null && (waiting || undo !== null), canRedo: scope !== null && !waiting && redo !== null,
+    /** Le tableau affiché ne contient pas encore un geste ou le résultat d’une annulation, même si le serveur les a reçus. */
+    settling: runtime.current.entries.length > 0,
     undo: useCallback((repeated?: unknown) => step('undo', repeated === true), [step]), redo: useCallback((repeated?: unknown) => step('redo', repeated === true), [step]),
     /** Un geste n’est pas encore enregistré ; `stalled` : son envoi a échoué, `abandonable` : plusieurs fois. */
     saving: blocked !== undefined, stalled: Boolean(blocked?.attempts), abandonable: (blocked?.attempts ?? 0) > automaticRetries,

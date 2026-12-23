@@ -147,3 +147,16 @@ Pages : `accessing-a-mural-as-a-visitor`, `what-is-a-visitor-in-mural`, `using-m
 - **Mot de passe** : oublié, un lien arrive par e-mail ; connecté, il se change depuis le profil.
 
 Pages : `workspace-settings`, `my-workspaces`, `workspace-insights`, `workspace-member-permissions`, `invite-and-remove-members-from-your-workspace`, `View-or-revoke-pending-email-invitations-to-a-workspace`, `add-admins-to-your-workspaces-rooms-and-murals`, `deactivate-and-reactivate-members-and-guests`, `Deactivate-and-reactivate-members-from-your-company`, `manage-workspace-guests-in-mural`, `switch-user-types`, `transfer-ownership-of-content`, `company-dashboard`, `members-page-in-the-company-dashboard`, `workspace-management`, `general-settings-in-the-company-dashboard`, `Find-and-manage-murals-in-Content-management`, `file-type-restrictions`, `reset-your-password` ; notes de version `mural.co/blog/product-release-notes`, 6 janvier et 12 mai 2026. L’ancienne page `manage-your-workspace` n’existe plus.
+
+## 15. Relevé d’une vidéo du propriétaire, 23 décembre 2026
+
+Le propriétaire a filmé son propre écran ; aucune session ne s’est connectée à Mural. La vidéo n’est pas dans le dépôt.
+
+- **Menu du titre** : quatorze lignes, un panneau. Informations et navigation s’ouvrent au survol ; journal d’activité et neige se cochent.
+- **Réglages** : une fenêtre (nom, quatre couleurs de canevas, infini ou taille choisie, son du minuteur à écouter, thème d’avatars des visiteurs, contenu créé depuis les liens collés).
+- **Historique** : frise en bas, courbe d’activité, repère à glisser, date au centre, + pour nommer ; cadre bleu et « sélection seulement » sur une version passée.
+- **Actions** : champ et familles populaire, créer, organiser, animer, ouvrir, apprendre.
+- **Animer** : minuteur, mode privé, vote ›, verrous ›, pointeur, barre d’outils des participants.
+- **Zone** posée depuis le panneau à 19 % : la vue se rapproche à 40 % et le titre attend la saisie. Consignes d’une étape dans une fenêtre : nom, texte, gras, italique, souligné, listes.
+- **Partager** : fenêtre courte ; réglages avancés en trois onglets, lien visiteur (mot de passe, expiration facultative, nouveau lien), personnes, liste d’adresses.
+- **Compte** : profil, navigation, notifications (une case par canal), espaces à quitter, à rejoindre ou à demander, intégrations, applications.

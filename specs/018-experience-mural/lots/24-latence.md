@@ -207,7 +207,7 @@ Essayé avec 50 images de 300 Ko, 15 Mo : le tableau s'ouvre en deux secondes en
 ### Limites connues
 
 - Une commande partie avant que la page reçoive le changement d'une autre personne garde la règle d'avant : le dernier écrit l'emporte.
-- Annuler une suppression rend l'objet tel que la personne le voyait. Un changement d'une autre personne, enregistré juste avant la suppression mais pas encore reçu, manque alors (`object-destination:145`).
+- Annuler une suppression rend aussi ce qui a changé ailleurs avant elle, sauf si une coupure emporte la réponse d'une suppression déjà enregistrée ([lot 32](32-fenetre-actions.md)).
 - Une flèche sur des objets verrouillés, pendant qu'une autre commande attend, est retenue puis annoncée impossible, au lieu de déplacer la vue.
 - Glisser un objet encore affiché comme verrouillé n'est pas retenu. Un redimensionnement au clavier retenu ne se voit pas avant son départ. L'objet visé par un bout de ligne n'est pas surveillé.
 - Écrire juste après une duplication retenue ouvre l'original.
@@ -261,7 +261,7 @@ Retour en arrière commun : `git revert` des commits « Lot 24 ». La dernière 
 
 La demande est livrée. Restent, sans bloquer :
 
-1. `object-destination:145` (« Limites connues ») : pendant qu'une suppression attend sa réponse, reporter dans son annulation le changement reçu d'une autre personne.
+1. `object-destination:145` : corrigé avec la seconde tranche du [lot 32](32-fenetre-actions.md).
 2. Les 42 fichiers des 72 scénarios à 800 ms, jamais rejoués.
 3. La relecture des conflits des cinq fusions de la première tranche, dans l'ordre des fichiers cités sous « Contrôles ».
 
