@@ -20,7 +20,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [13 Couleur des étiquettes](lots/13-couleur-etiquettes.md) | T28 | 04 | `medium` | livré, écarts dans la fiche |
 | [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | `max` | livré, écarts dans la fiche |
 | [15 Administration](lots/15-administration.md) | T30 | 04 | `high` | livré, écarts dans la fiche |
-| [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | en cours |
+| [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | livré, écarts dans la fiche |
 | [17 Audit des écarts avec Mural](../../docs/project/ecarts-mural.md) | T32 | | `max` | livré, 237 écarts et 21 fiches |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `max` | à faire |
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `max` | en cours |
