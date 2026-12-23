@@ -33,7 +33,8 @@
 - **Fait.** Les six points, dans `src/actions/` : `understand.ts` (analyse, fonction pure), `board-actions.ts` (création en nombre, verrous, minuteur), `create-many.ts` (grille), `timer-command.ts`, `recent-actions.ts`, `ActionsDialog.tsx`. Création, rangement et verrous passent par la file du lot 24.
 - **Trouvé en rejouant avec 250 ms, ou sous WebKit.** Trois commandes enchaînées étaient refusées à tort : « Verrouiller la sélection » juste après une création, « Tout déverrouiller » juste après un verrou, « Ranger » avant que l’écran montre les objets créés. Corrigées et couvertes par le même parcours.
 - **Relecture** par `enterprise-reviewer` : aucun bloquant, cinq importants et quatre mineurs, tous corrigés. Aucune commande de l’ancienne liste n’a disparu (libellés comparés).
-- **Contrôles.** CONTROLES
+- **Contrôles**, après fusion de la branche. Types et construction. Parcours de la fenêtre : 11 réussis sous chacun des trois moteurs, et 10 avec `SLOW=250` sous Chromium. Seize parcours voisins sous Chromium : 123 réussis. Suite produit : 2 817 réussis, 64 ignorés, aucun échec, jouée juste avant la reprise du mode privé ci-dessous, qui ne touche que `src/App.tsx`. Écrans regardés à 1440 et 390 px.
+- **Mode privé.** Les outils et créations proposés suivent la règle du lot 30 : post-it, textes, formes et traits. Cette reprise est venue après la relecture ; elle passe par la garde existante d’`enqueueOperations` et n’a pas eu de relecture de sécurité séparée.
 
 **Limites.**
 - « Mode privé », « Lancer un vote » et les groupes d’atelier ouvrent leur réglage ; ils ne se lancent pas en une phrase.
@@ -42,6 +43,7 @@
 - Dans la zone d’un groupe d’atelier trop petite, la création est refusée, sans réduire les post-it comme le fait « Ajouter des notes en série ».
 - Cent post-it s’ajoutent à un tableau de 9 960 objets (essai unique, non conservé) ; le serveur n’a pas opposé de limite de nombre à cette écriture.
 - Une faute de frappe n’est pas rattrapée.
+- Deux créations de suite sans bouger la vue se posent l’une sur l’autre, au centre.
 
 ## Reprise
 

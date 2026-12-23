@@ -20253,12 +20253,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     </Dialog>}
     {dialog === 'export' && !loggingOut && !accessLost && renderExport()}
     {dialog === 'commands' && <ActionsDialog close={() => setDialog(null)} accountId={user.id} items={[
-      ...(canEdit && !presenting ? createManyActions([...(offered('sticky') ? ['sticky' as const] : []), ...(privateRoundActive ? [] : [
-        ...(offered('text') ? ['heading' as const, 'text' as const] : []), ...(offered('tables') ? ['frame' as const] : []),
+      ...(canEdit && !presenting ? createManyActions([...(offered('sticky') ? ['sticky' as const] : []), ...(privateRoundActive && !privateKeepsObjects ? [] : [
+        ...(offered('text') ? ['heading' as const, 'text' as const] : []), ...(offered('tables') && !privateRoundActive ? ['frame' as const] : []),
         ...(workshopShapesAllowed ? ['shape' as const, 'connector' as const] : []),
       ])], createMany) : []),
       ...(boardComments.canPlace ? [commentAction(() => setTool('comment'))] : []),
       ...commandTools.filter(item => canvasToolAllowed(hiddenFromMe, item.id)
+        && (!privateRoundActive || ['select', 'hand', 'eraser', 'laser', 'comment'].includes(item.id) || (privateKeepsObjects ? privateTools.has(item.id) : item.id === 'sticky'))
         && (item.id === 'laser' ? canLaser : item.id === 'comment' ? boardComments.canPlace : canEdit || item.id === 'select' || item.id === 'hand')).map(item => ({ icon: item.icon, label: item.label,
           group: item.id === 'select' || item.id === 'hand' ? 'Ouvrir' as const : item.id !== 'laser' ? 'Créer' as const : facilitating ? 'Animer' as const : 'Ouvrir' as const, action: () => {
         if (item.id === 'rect') setShape('rounded-rectangle');

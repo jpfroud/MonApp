@@ -200,17 +200,22 @@ test('chacun ne voit que ce qu’il peut faire', async ({ page, browser }) => {
   for (const view of others) await view.context().close();
 });
 
-test('en mode privé, les post-it demandés restent à leur auteur', async ({ page }) => {
+test('en mode privé, les objets demandés restent à leur auteur', async ({ page }) => {
   const { id } = await openBoard(page);
   await openFacilitation(page, 'Mode privé');
   await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
   await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).waitFor({ state: 'detached' });
   await page.keyboard.press('Control+/');
-  await field(page).fill('ajouter 3 titres');
+  await field(page).fill('ajouter 3 zones');
   await expect(actions(page).getByText('Aucune action correspondante.', { exact: true })).toBeVisible();
   await field(page).fill('ajouter 3 post-it');
   await field(page).press('Enter');
   await expect(notice(page, '3 post-it ajoutés.')).toBeVisible();
+  await ask(page, 'ajouter 2 titres', 'Ajouter 2 titres');
+  await expect(notice(page, '2 titres ajoutés.')).toBeVisible();
+  await ask(page, 'ajouter 40 post-it', 'Ajouter 40 post-it');
+  await expect(notice(page, '40 post-it ajoutés.')).toBeVisible();
+  await page.waitForTimeout(3000);
   expect(await kindsOf(page, id)).toEqual([]);
   await page.screenshot({ path: test.info().outputPath('prive.png') });
 });
