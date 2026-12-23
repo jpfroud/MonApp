@@ -1,4 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
 import { manageOrganization, openAdminSection, openSpaceMenu, spaceButton } from './home-support.mjs';
 import { registerByApi } from './support.mjs';
