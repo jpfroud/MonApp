@@ -6,6 +6,7 @@
 .people-table tbody th { font-weight: 400; }
 .people-table small { display: block; color: #5f6e7c; font-size: 13px; overflow-wrap: anywhere; }
 .people-table select { min-height: 36px; padding: 0 8px; border: 1px solid #d3dbe2; border-radius: 9px; background: #fff; color: var(--ink); font-size: 13.5px; }
+.people-name a { color: inherit; }
 .people-name { display: flex; min-width: 0; align-items: center; gap: 10px; }
 .people-name > span:last-child { min-width: 0; }
 @media (max-width: 839px) {

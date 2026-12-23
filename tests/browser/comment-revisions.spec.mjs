@@ -54,7 +54,7 @@ test('editing preserves a draft on conflict, and deleting hides only the origina
     await root.getByRole('button', { name: 'Annuler', exact: true }).click();
     await expect(root.getByRole('button', { name: 'Options du commentaire', exact: true })).toBeFocused();
     await (await commentOption(root, 'Supprimer')).click();
-    await root.getByRole('button', { name: 'Confirmer la suppression' }).click();
+    await root.getByRole('button', { name: 'Supprimer le commentaire' }).click();
     await expect(reader.getByText('Commentaire supprimé', { exact: true })).toBeVisible();
     await expect(reader.getByText('Message de suivi', { exact: true })).toBeVisible();
     await expect(reader.getByText('Conclusion après relecture', { exact: true })).toHaveCount(0);

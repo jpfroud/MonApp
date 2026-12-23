@@ -27,7 +27,7 @@
 | Au téléphone et sur un écran très bas, « Modèles » est dans « Plus d’outils » | En tête de la barre du bas | En tête, il chassait « Photo » et « Commentaire » de la barre | `templateTools` dans `src/App.tsx`, `kept` dans `BoardToolbar.tsx` |
 | Vue inchangée après la pose, même si le modèle la dépasse | Zoom automatique | « Au centre de la vue », comme la bibliothèque | Appeler l’ajustement de la vue |
 
-**Limites.** Un nom ou une information confidentielle écrits dans un texte ou une image sont repris : la fenêtre le dit. Le plan, les notes, les vidéos et les copies liées ne suivent pas. Le contenu d’un modèle ne se met pas à jour : on publie de nouveau. À accepter par le responsable de la sécurité (TM-077) : un modèle personnel survit au retrait d’accès, et le niveau de classification d’un tableau non réservé ne le suit pas.
+**Limites.** Un nom ou une information confidentielle écrits dans un texte ou une image sont repris : la fenêtre le dit. Le plan, les notes, les vidéos et les copies liées ne suivent pas. Le contenu d’un modèle ne se met pas à jour : on publie de nouveau. À accepter par le responsable de la sécurité (TM-078) : un modèle personnel survit au retrait d’accès, et le niveau de classification d’un tableau non réservé ne le suit pas.
 
 **Preuves, le 23 décembre 2026.** Contrôle des types et construction. Suite produit entière : 3 209 essais passés, 67 ignorés, aucun échec. Dans le navigateur, sous Chromium, Firefox et WebKit : parcours des modèles et neuf fichiers voisins, 82 essais sur 82 par moteur. Les écrans ont été regardés à 1440 et 390 px. Retour à `e45dd7c` essayé sur une base jetable : liste des tableaux inchangée, modèle introuvable comme tableau, lignes gardées, modèles et favoris retrouvés ensuite.
 

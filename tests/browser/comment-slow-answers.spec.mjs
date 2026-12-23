@@ -270,7 +270,7 @@ test('fermer la carte pendant l’enregistrement d’une modification ne l’int
   await revision.fill('Réserver le jardin');
   expect(await unloadHeld(page)).toBe(true);
   await (await commentOption(card(page), 'Supprimer')).click();
-  await button(card(page), 'Confirmer la suppression').click();
+  await button(card(page), 'Supprimer le commentaire').click();
   await expect(pins(page)).toHaveCount(0);
   expect(await unloadHeld(page)).toBe(false);
 });
