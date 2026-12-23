@@ -80,14 +80,14 @@ import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset,
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
 import { serializeTableText } from './table';
-import { layoutTable, type TableCell } from './table-style';
+import { layoutTable, rangesMeet, type TableCell } from './table-style';
 import TableCellLayer from './table-cells/TableCellLayer';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
 import { restingField } from './typing/typed-keys';
 import { clickedText } from './typing/clicked-text';
 import { useCloseUp } from './typing/use-close-up';
 import { useTypingField } from './typing/use-typing-field';
-import type { TableCellsControl, TableCellSelection } from './table-cells/table-cells-model';
+import { selectedRanges, type TableCellsControl, type TableCellSelection } from './table-cells/table-cells-model';
 import { blankBoardChart, encodeBoardChart } from '../server/board-chart.mjs';
 import { blankBoardDocument, encodeBoardDocument } from '../server/board-document.mjs';
 import { markedName } from '../server/visitor-identity.mjs';
@@ -1461,7 +1461,7 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   if (type === 'rect') return { ...object, ...(shape && { shape }), ...creationShapeStyle };
   if (type === 'frame') return { ...object, text: 'Zone', ...newFrameStyle };
   if (type === 'card') return { ...object, text: 'Carte' };
-  if (type === 'table') return { ...object, text: blankTable };
+  if (type === 'table') return { ...object, text: blankTable, stroke: '#6b7084', strokeWidth: 2 };
   return object;
 }
 
@@ -7692,7 +7692,15 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const { width, height } = dimensions.current;
       if (save && contains({ x: 0, y: 0, width, height }, localPoint(event, canvas))) {
         const point = toWorld(action.screen, viewport.current);
-        showContextMenu(canvas, action.screen, point, (hitTest(point) ?? areaAt(point))?.id);
+        const target = hitTest(point);
+        const cell = canWriteCells(target) ? tableCellAt(target, point, viewport.current.zoom) : undefined;
+        if (cell) {
+          const { selection } = current.current.tableCells!;
+          const inside = selection?.id === target!.id && selectedRanges(layoutTable(target!, bounds(target!)).style, selection)
+            .some(range => rangesMeet(range, { ...cell, rows: 1, columns: 1 }));
+          if (!inside) openTableCell(target!, cell, 'choose');
+        }
+        showContextMenu(canvas, action.screen, point, (target ?? areaAt(point))?.id);
       }
       return;
     }

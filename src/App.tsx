@@ -16,6 +16,7 @@ import LockControl from './object-bar/LockControl';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, typeIcon } from './object-bar/SelectionControls';
 import TableControls from './object-bar/TableControls';
+import { tableCellActions } from './table-cells/table-cell-actions';
 import { settleTable } from './table-size';
 import type { TableContentChange } from './table-structure';
 import TagControl from './object-bar/TagControl';
@@ -89,6 +90,9 @@ import AccountSessions from './AccountSessions';
 import BoardReadGrants from './BoardReadGrants';
 import ArchiveLibrary from './ArchiveLibrary';
 import { RequestBoardAccess } from './AccessRequests';
+import { ArrivalNotice } from './sharing/ArrivalNotice';
+import { forgetBoardIntent, rememberBoardIntent, takeBoardIntent } from './sharing/board-sign-in';
+import { enterBoard } from './sharing/enter-board';
 import ShareDialog from './sharing/ShareDialog';
 import { roleNames } from './sharing/access';
 import { useBoardModule } from './use-board-module';
@@ -442,12 +446,14 @@ function AuthShell({ children }: { children: ReactNode }) {
   </main>;
 }
 
-function AuthScreen({ onUser, onDemo, invitationPending, participationId, replayDestination, identityEnabled, identityFailed }: {
+function AuthScreen({ onUser, onDemo, invitationPending, participationId, replayDestination, boardPending, identityEnabled, identityFailed }: {
   onUser: (user: User) => void;
   onDemo: (user: User, boardId: string) => void;
   invitationPending: boolean;
   participationId?: string;
   replayDestination?: { boardId: string; replayId: string };
+  /** Tableau désigné par l’adresse : il s’ouvrira après la connexion, si la personne y a droit. */
+  boardPending?: string;
   identityEnabled: boolean;
   identityFailed: boolean;
 }) {
@@ -494,7 +500,7 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
 
   return <AuthShell>
     <h1 id="auth-title">{mode === 'login' ? 'Ouvrez votre espace' : 'Créez votre compte'}</h1>
-    <p>{participationId ? 'Identifiez-vous pour participer à l’atelier.' : replayDestination ? 'Identifiez-vous pour lire le parcours partagé.' : invitationPending ? 'Identifiez-vous pour accepter l’invitation.' : mode === 'login' ? 'Retrouvez vos tableaux et votre équipe.' : 'Créez un tableau et invitez votre équipe.'}</p>
+    <p>{participationId ? 'Identifiez-vous pour participer à l’atelier.' : replayDestination ? 'Identifiez-vous pour lire le parcours partagé.' : invitationPending ? 'Identifiez-vous pour accepter l’invitation.' : boardPending ? 'Identifiez-vous pour ouvrir ce tableau. Si son lien vous y fait entrer, ses membres verront votre nom et son propriétaire votre adresse e-mail.' : mode === 'login' ? 'Retrouvez vos tableaux et votre équipe.' : 'Créez un tableau et invitez votre équipe.'}</p>
     <form className="stack-form" onSubmit={submit} key={mode}>
       {mode === 'register' && <label>Nom<input name="name" placeholder="Camille Martin" autoComplete="name" required maxLength={100}/></label>}
       <label>Adresse e-mail<input name="email" type="email" placeholder="vous@exemple.fr" autoComplete="email" required maxLength={254}/></label>
@@ -510,6 +516,10 @@ function AuthScreen({ onUser, onDemo, invitationPending, participationId, replay
       } : replayDestination ? () => {
         forgetParticipationIntent();
         return rememberReplayIntent(replayDestination.boardId, replayDestination.replayId);
+      } : boardPending && !invitationPending ? () => {
+        forgetParticipationIntent();
+        forgetReplayIntent();
+        return rememberBoardIntent(boardPending);
       } : undefined}/>}
     <div className="auth-switch">
       {mode === 'login' ? 'Vous découvrez Canevif ? ' : 'Déjà un compte ? '}
@@ -618,6 +628,7 @@ export default function App() {
   const [demoBoardId, setDemoBoardId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<BoardOpening | null>(null);
   const [revisited, setRevisited] = useState(false);
+  const [arrived, setArrived] = useState(false);
   const [canvasModule, setCanvasModule] = useState<CanvasModule>();
   const [boardError, setBoardError] = useState<Error | null>(null);
   const [archivedScene, setArchivedScene] = useState<{ accountId: string; scene: ArchivedScene } | null>(null);
@@ -732,6 +743,7 @@ export default function App() {
       if (invitationIntent && !returningInvitation) setInvitationError('Rouvrez l’invitation avec le compte utilisé pour la vérification.');
       const intent = takeParticipationIntent();
       const replay = takeReplayIntent();
+      const board = takeBoardIntent();
       if ((completeReturn || (mayResume && (account || failedSignIn))) && window.location.href === landing.href) {
         if (intent) {
           const destination = participationLink(intent);
@@ -744,6 +756,11 @@ export default function App() {
           activeUrl.current = destination.href;
           setBoardId(replay.boardId);
           setLinkedReplayId(replay.replayId);
+        } else if (board && !returningInvitation) {
+          const destination = boardLink(board);
+          window.history.replaceState(window.history.state, '', destination);
+          activeUrl.current = destination.href;
+          setBoardId(board);
         }
       }
       setUser(account);
@@ -902,16 +919,19 @@ export default function App() {
     const accountId = user.id;
     setBoardError(null);
     setArchivedScene(null);
-    const metadata = request<BoardOpening>(`/boards/${encodeURIComponent(boardId)}${boardOpeningQuery}`, 'GET', undefined,
-      controller.signal, { 'X-MonApp-Account': accountId }).catch(error => {
+    const path = `/boards/${encodeURIComponent(boardId)}`;
+    const headers = { 'X-MonApp-Account': accountId };
+    const metadata = enterBoard(() => request<BoardOpening>(`${path}${boardOpeningQuery}`, 'GET', undefined, controller.signal, headers),
+      () => request<{ arrived: boolean }>(`${path}/general-access`, 'POST', {}, controller.signal, headers), `${accountId}:${boardId}`).catch(error => {
       if (!controller.signal.aborted && error instanceof ApiRequestError && isOrganizationSsoDenial(error.status, error.details)) {
         requireBoardVerification(boardId, accountId);
       }
       throw error;
     });
     const renderer = import('./Canvas').catch(() => { throw new Error('Le moteur de dessin n’a pas pu être chargé.'); });
-    void Promise.all([metadata, renderer]).then(([data, module]) => {
+    void Promise.all([metadata, renderer]).then(([{ opening: data, arrived }, module]) => {
       if (controller.signal.aborted) return;
+      setArrived(arrived);
       setRevisited(data.board.id in readOpenings(accountId));
       setSnapshot(data);
       rememberOpening(accountId, data.board.id);
@@ -1010,6 +1030,7 @@ export default function App() {
     forgetIdentityInvitation();
     forgetParticipationIntent();
     forgetReplayIntent();
+    forgetBoardIntent();
     setUser(null);
     setSnapshot(null);
     setDemoBoardId(null);
@@ -1052,7 +1073,7 @@ export default function App() {
     <button type="button" className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button></main>;
   if (!user) return <AuthScreen invitationPending={invitationToken !== null} participationId={participation}
     replayDestination={boardId && linkedReplayId ? { boardId, replayId: linkedReplayId } : undefined}
-    identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} onUser={account => { setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
+    boardPending={boardId ?? undefined} identityEnabled={identity?.enabled === true} identityFailed={identityOutcome === 'error'} onUser={account => { setIdentityOutcome(null); setUser(account); }} onDemo={(demoUser, id) => { setDemoBoardId(id); openBoard(id); setUser(demoUser); }}/>;
   if (participation) {
     const Participation = participationModule?.default;
     if (Participation) return <Participation key={`${participation}:${user.id}`} boardId={participation} accountId={user.id} leave={() => openBoard(null)}/>;
@@ -1115,6 +1136,7 @@ export default function App() {
   return <AccountColorPaletteProvider key={`${user.id}:${boardId}`} accountId={user.id} request={request} active={!loggingOut}>
     <BoardEditor initialSnapshot={snapshot} revisited={revisited} canvasModule={canvasModule} user={user} openLibrary={() => openBoard(null)} openBoard={openBoard} linkedObject={linkedObject} linkedComment={linkedComment} linkedPrototypeId={linkedPrototypeId} linkedReplayId={linkedReplayId} onReplayClosed={closeReplayLink} inbox={inbox} seedDemo={demoBoardId === boardId} finishDemo={() => setDemoBoardId(null)} logout={logout} onSessionEnded={endCurrentSession} loggingOut={loggingOut} logoutPending={logoutPending} registerLeaveGuard={registerLeaveGuard}
       onOrganizationVerificationRequired={requireBoardVerification}/>
+    {arrived && <ArrivalNotice/>}
   </AccountColorPaletteProvider>;
 }
 
@@ -1163,7 +1185,7 @@ function LibraryBoardDialog({ kind, boardId, trigger, destinationId, user, close
   </Dialog>;
   const { board, members } = data;
   const setBoard = (next: BoardSummary) => setData(current => current && { ...current, board: { ...current.board, ...next } });
-  if (kind === 'share') return <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={data.memberRoleChanges === true} members={members} memberReadFailed={false} canShare={board.role === 'owner'} canDesignate={board.role === 'owner' && data.facilitation === true}
+  if (kind === 'share') return <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={data.memberRoleChanges === true} generalAccess={data.generalAccess === true} members={members} memberReadFailed={false} canShare={board.role === 'owner'} canDesignate={board.role === 'owner' && data.facilitation === true}
       allowVisitorLinks={Boolean(data.visitorLinks)} allowVisitorContribution={data.visitorContribution === true} visitorAccessRevision={0}
       directGrants={data.directGrants ?? true} accessRequestRevision={0} close={() => { close(); changed(transferred.current ? 'Propriété transférée. Vous avez le rôle éditeur.' : ''); trigger.focus({ preventScroll: true }); }}
       onMembers={next => setData(current => current && { ...current, members: next })} notify={setMessage} message={message}
@@ -1423,7 +1445,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     const href = boardLink(board.id).href;
     try {
       await navigator.clipboard.writeText(href);
-      if (trigger.isConnected) setNotice('Lien copié. Réservé aux personnes qui ont déjà accès.');
+      if (trigger.isConnected) setNotice('Lien copié. « Partager » indique qui peut entrer avec ce lien.');
     } catch {
       if (trigger.isConnected) setCardAction(current => current ?? { kind: 'link', boardId: board.id, trigger });
     }
@@ -1900,7 +1922,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       changed={message => { setNotice(message); setLoadAttempt(value => value + 1); }}/>}
     {linkFallback && <Dialog title="Lien du tableau" icon="link" restoreFocus={linkFallback.trigger}
       initialFocus={linkField} onClose={() => setCardAction(null)}>
-      <p className="dialog-subtitle">Réservé aux personnes qui ont déjà accès.</p>
+      <p className="dialog-subtitle">« Partager » indique qui peut entrer avec ce lien.</p>
       <div className="stack-form"><label>Adresse du tableau<input ref={linkField} value={boardLink(linkFallback.boardId).href} readOnly
         onFocus={event => event.currentTarget.select()}/></label></div>
       <div className="dialog-actions"><button type="button" className="button button-primary" onClick={() => setCardAction(null)}>Terminé</button></div>
@@ -11476,7 +11498,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           : { id: crypto.randomUUID(), kind: 'text' as const }) : state.fields);
       const text = change.rows && serializeTableText(fields ? applyTableFormulas(change.rows, fields) : change.rows);
       const look = { ...change.look, ...(points && { points }), ...change.box };
-      const restyle = Object.keys(look).length ? newOperation({ kind: 'update', objectId: id, patch: look }) : undefined;
+      // Les fonds, les fusions et les tailles partent d’un bloc : joindre le contenu inchangé fait refuser un style calculé sur d’autres lignes.
+      const guarded = points && state && !state.fields && typeof table.text === 'string' && !sync.tableTextFormats.has(id);
+      const restyle = Object.keys(look).length ? newOperation({ kind: 'update', objectId: id,
+        patch: { ...(guarded && { text: table.text }), ...look }, ...(guarded && { expectedText: table.text ?? null }) }) : undefined;
       let operation = restyle;
       let after: BoardOperation | undefined;
       if (text !== undefined && text !== table.text) {
@@ -11488,8 +11513,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (fields) after = restyle;
       }
       if (!operation) return;
-      const started = enqueueOperations([operation], true, undefined, { accept: () => { if (after) enqueueOperations([after]); }, reject: message => {
-        if (attempts > 1 && text !== undefined) void changeTable(id, next, refused, attempts - 1);
+      const started = enqueueOperations([operation], true, undefined, { accept: () => {
+        const latest = after && getProjectedObject(sync, id);
+        if (!after || latest?.type !== 'table') return;
+        const now = parseTableText(latest.text);
+        // Une ligne arrivée entre-temps décalerait les fonds : le style calculé ici ne lui convient plus.
+        if (now.length === change.rows!.length && now[0].length === change.rows![0].length) enqueueOperations([after]);
+      }, reject: message => {
+        if (attempts > 1 && (text !== undefined || guarded)) void changeTable(id, next, refused, attempts - 1);
         else refuse(message);
       } });
       if (!started) refuse('Attendez la synchronisation du tableau, puis réessayez.');
@@ -16198,8 +16229,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const libraryChoice = dialog === 'library-save' && librarySave && { ...librarySave, ...libraryContent(librarySave.ids) };
 
   /** Quelques entrées directes ; le reste est rangé par intention, comme dans la barre de l’objet. */
+  const tableCells: CanvasProps['tableCells'] = canEdit && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells,
+    write: writeTableCells, edit: changeTable, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
+
   function contextActions(context: BoardContext): BoardContextAction[] {
     if (!context.objectId) return canvasContextActions(context);
+    const cells = context.anchor ? [] : tableCellActions(getSelection().find(object => object.id === context.objectId), tableCells);
+    return [...cells, ...selectionContextActions(context)];
+  }
+
+  function selectionContextActions(context: BoardContext): BoardContextAction[] {
     const selection = getSelection().filter(object => !mindMapView.hidden.has(object.id));
     const target = selection.find(object => object.id === context.objectId);
     if (!target) return [];
@@ -17764,8 +17803,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           searchMatchIds={searchMatchIds}
-          tableCells={canEdit && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells,
-            write: writeTableCells, edit: changeTable, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined}
+          tableCells={tableCells}
           selectAllIncludesLocked
           onExitCanvasOnly={canvasOnlyActive ? leaveCanvasOnly : undefined}
           stickyReactionCounts={stickyReactionCounts}
@@ -18372,7 +18410,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }}>Ouvrir la bibliothèque</button>}
     </div> : (notice || exportingPptx || linkedFormatsOmitted) && <div className="toast" role="status">{notice || (exportingPptx
       ? 'Préparation de la présentation PowerPoint…' : 'Certaines copies liées s’affichent sans toute leur mise en forme.')}</div>}
-    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={initialSnapshot.memberRoleChanges === true} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} canDesignate={boardOwner && sync.facilitation} allowVisitorLinks={allowVisitorLinks}
+    {dialog === 'share' && <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={initialSnapshot.memberRoleChanges === true} generalAccess={initialSnapshot.generalAccess === true} members={memberList} memberReadFailed={memberReadFailed} canShare={board.role === 'owner'} canDesignate={boardOwner && sync.facilitation} allowVisitorLinks={allowVisitorLinks}
       allowVisitorContribution={allowVisitorContribution} visitorAccessRevision={visitorAccessRevision} directGrants={initialSnapshot.directGrants ?? true} accessRequestRevision={accessRequestRevision} close={() => setDialog(null)} onMembers={setMembers} onBoard={next => {
       updateReplicationAccess({ role: next.role, restricted: Boolean(next.classification?.restrictReplication) });
       setBoard(current => ({ ...next, favorite: current.favorite }));
@@ -19674,7 +19712,7 @@ function ArchiveDialog({ board, accountId, close, onArchive, canArchive }: { boa
     catch (error) { setError(errorText(error)); }
     finally { setBusy(false); }
   }
-  return <Dialog title="Archiver le tableau" icon="trash" onClose={close}><p className="dialog-subtitle">« {board.name} » sera retiré de la liste de toutes les personnes qui y ont accès.</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close} autoFocus>Annuler</button><button type="button" className="button button-danger" disabled={busy} onClick={() => void archive()}>Confirmer l’archivage</button></div></Dialog>;
+  return <Dialog title="Archiver le tableau" icon="trash" onClose={close}><p className="dialog-subtitle">« {board.name} » sera retiré de la liste de toutes les personnes qui y ont accès. Son accès général repassera à « Restreint ».</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close} autoFocus>Annuler</button><button type="button" className="button button-danger" disabled={busy} onClick={() => void archive()}>Confirmer l’archivage</button></div></Dialog>;
 }
 
 function StartViewDialog({ boardId, saved, currentView, close, onSave }: { boardId: string; saved: BoardView | null; currentView: () => BoardView; close: () => void; onSave: (view: BoardView | null) => void }) {

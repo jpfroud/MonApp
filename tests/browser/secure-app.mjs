@@ -9,7 +9,7 @@ import { makeVisitorApp } from './visitor-app.mjs';
 export const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 
 /** Instance HTTPS : comme en production, l’ajout direct y est refusé et les liens sans compte y sont possibles. */
-export async function secureApp(browser, people, run) {
+export async function secureApp(browser, people, run, options) {
   const [key, cert] = await Promise.all(['server.key', 'server.pem'].map(name => readFile(join(certificates, name))));
   const database = await temporaryDatabase();
   const contexts = [];
@@ -19,7 +19,7 @@ export async function secureApp(browser, people, run) {
     tls.listen(0, '127.0.0.1');
     await once(tls, 'listening');
     const baseURL = `https://127.0.0.1:${tls.address().port}`;
-    app = makeVisitorApp(baseURL, database.path);
+    app = makeVisitorApp(baseURL, database.path, options);
     tls.on('upgrade', (request, socket, head) => app.server.emit('upgrade', request, socket, head));
     for (let index = 0; index < people; index++) contexts.push(await browser.newContext({ baseURL, ignoreHTTPSErrors: true, serviceWorkers: 'block', reducedMotion: 'reduce' }));
     await run(await Promise.all(contexts.map(context => context.newPage())), baseURL);
