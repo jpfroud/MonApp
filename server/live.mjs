@@ -266,8 +266,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           const projected = projectTableRichCellFormat(format, client.richTextFeatures);
           return projected ? [{ objectId, format: projected }] : [];
         }) }),
+      // Les colonnes de tous les tableaux, et non du seul tableau choisi : une copie doit pouvoir les emporter sans attendre.
+      ...(copiesTables(client) && { tableLayouts: store.boardTableLayoutsForSnapshot(client.boardId, snapshot.objects) }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
       organizationProofRemainingMs: remaining }));
+  }
+
+  function copiesTables({ richCopy, richTextFeatures }) {
+    return Boolean(richCopy && richTextFeatures.cellLists && richTextFeatures.cellLinks);
   }
 
   function deliveryOpen(client) {
@@ -963,8 +969,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (room.breakoutSession && operations.some(({ op }) => breakouts.affects(room, op))) refreshBreakouts(room, operations);
   }
 
-  function broadcastRichBatch(room, operations, formats, shapeUpdates = false, stickyFontUpdates = false, objectFontShapes) {
+  function broadcastRichBatch(room, operations, formats, shapeUpdates = false, stickyFontUpdates = false, objectFontShapes, cellFormats = []) {
     const byId = new Map(formats.map(({ objectId, format }) => [objectId, format]));
+    const cellsById = new Map(cellFormats.map(({ objectId, format }) => [objectId, format]));
     broadcastOperationBatch(room, operations, (currentRoom, frame) => {
       const byCapability = new Map();
       const plain = JSON.stringify(frame);
@@ -979,10 +986,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           || shapeUpdates && client.mindMapRichFontBatches || stickyFontUpdates && client.stickyRichFontBatches
           || objectFontShapes && client.objectRichFontBatches);
         const key = Number(features.lists) + 2 * Number(features.links)
-          + 4 * Number(grouped) + 8 * Number(features.shapeLabels);
+          + 4 * Number(grouped) + 8 * Number(features.shapeLabels)
+          + (cellsById.size && 16 * Number(features.cells) + 32 * Number(features.cellLists) + 64 * Number(features.cellLinks));
         let payloads = byCapability.get(key);
         if (!payloads) {
           const entries = frame.operations.map(entry => {
+            const cells = features.cells && cellsById.get(entry.op.object?.id);
+            if (cells) return { ...entry, tableTextFormat: projectTableRichCellFormat(cells, features) };
             if (!features.shapeLabels && (shapeUpdates || objectFontShapes?.has(entry.op.objectId) || richTextShapeLabelTypes.includes(entry.op.object?.type))) return entry;
             const format = byId.get(entry.op.object?.id ?? entry.op.objectId);
             return format === undefined ? entry : { ...entry, textFormat: projectEditableLabelFormat(format, features) };
@@ -1155,6 +1165,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if (gridCopy && !client.gridAreaCopy) throw invalid('Cette connexion ne prend pas en charge les copies de zones en grille.');
     if (richCopyKind && !client.richCopy) throw invalid('Cette connexion ne prend pas en charge les copies enrichies.');
     if (sketchCut && !client.stickySketchClipboard) throw invalid('Cette connexion ne prend pas en charge la coupe de croquis.');
+    // Relire les textes, les colonnes et les cellules d’un lot enrichi coûte autant que l’écrire, même s’il est refusé ensuite.
+    if (richCopyKind) {
+      client.checkedOperations += Array.isArray(input.operations) ? input.operations.length : 1;
+      if (client.checkedOperations > 2 * atomicOperationLimit) {
+        throw new RequestError(429, 'rate_limited', 'Trop de modifications groupées. Réessaie dans un instant.');
+      }
+    }
     if (imageSize && (!client.imageSizeBatches || Object.keys(input).length !== 4)) {
       throw invalid('Cette connexion ne prend pas en charge la taille groupée des images.');
     }
@@ -1263,7 +1280,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     } else {
       result = store.applyOperationBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal);
     }
-    const { duplicate, revisions, tableFields, notificationRecipients, settled = [] } = result;
+    const { duplicate, revisions, tableFields, tableTextFormats, notificationRecipients, settled = [] } = result;
     client.atomicOperations += settled.length;
     if (duplicate) {
       flushOperations(client.room);
@@ -1276,8 +1293,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }));
       // Le rangement d’une grille part dans le même message : chacun voit la grille déjà en ordre.
       commits.push(...settled);
-      if (richCopyKind === 'create' && richCopy.textFormats.length) broadcastRichBatch(client.room, commits, richCopy.textFormats);
-      else if (stickyClearBatch) {
+      if (richCopyKind === 'create' && (richCopy.textFormats.length || tableTextFormats)) {
+        broadcastRichBatch(client.room, commits, richCopy.textFormats, false, false, undefined, tableTextFormats);
+      } else if (stickyClearBatch) {
         broadcastRichBatch(client.room, commits, stickyClearBatch.items.map(({ objectId, textFormat }) =>
           ({ objectId, format: stickyClearBatch.direction === 'clear' ? null : textFormat })));
       } else if (mindMapRichFontBatch) {
@@ -1489,6 +1507,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       client.messageWindow = time;
       client.messages = 0;
       client.atomicOperations = 0;
+      client.checkedOperations = 0;
       client.stickyReactionCountReads = 0;
     }
     if (++client.messages > 120) return disconnect(client, 'Message limit exceeded');
@@ -1889,7 +1908,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         callsEnabled: allowsCalls?.(request) === true,
         noteGrantsAvailable: allowsBoardNoteGrants?.(request) === true,
         lastSeen: Date.now(), lastMessageAt: Date.now(), closed: false,
-        messages: 0, messageWindow: Date.now(), atomicOperations: 0,
+        messages: 0, messageWindow: Date.now(), atomicOperations: 0, checkedOperations: 0,
         following: null, viewSequence: 0,
         presence: { userId: user.id, name: user.name, color: presenceColor(user.id), x: 0, y: 0, active: false, changedAt: 0 },
       };
@@ -2021,9 +2040,9 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         send(client, messages.get(variant));
       }
     },
-    publishOperation(boardId, commit, textFormat) {
+    publishOperation(boardId, commit, textFormat, tableTextFormat) {
       const room = rooms.get(boardId);
-      if (room) commitOperation(room, commit, textFormat);
+      if (room) commitOperation(room, commit, textFormat, undefined, tableTextFormat && { format: tableTextFormat });
     },
     publishObjectConversion(boardId, { commit, shapeConversion, shapeTargetConversion, shapeParagraphConversion }) {
       const room = rooms.get(boardId);

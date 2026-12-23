@@ -1,0 +1,33 @@
+name: Image d’une préversion
+# Construit l’image Linux du commit écrit ci-dessous et la garde 90 jours dans les artefacts de la passe.
+# Ne publie rien et ne vaut pas accord : les risques acceptés sont dans docs/security/controls.md.
+# Autre préversion : changer PREVERSION_COMMIT, puis pousser.
+on:
+  push:
+    branches: [codex/canevif-suite-v3]
+    paths: [.github/workflows/preversion.yml]
+permissions:
+  contents: read
+env:
+  PREVERSION_COMMIT: 21e63d8ad7b00ed14f2b970b1d739d987cff4315
+jobs:
+  image:
+    name: Image Linux à valider
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Refuser un commit étranger à cette branche
+        run: git merge-base --is-ancestor "$PREVERSION_COMMIT" HEAD
+      - name: Construire l’image
+        run: scripts/agent/preversion.sh "$PREVERSION_COMMIT" "$RUNNER_TEMP/preversion" | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: canevif-image-a-valider-${{ env.PREVERSION_COMMIT }}
+          path: ${{ runner.temp }}/preversion/paquet/canevif-linux-amd64.tar
+          if-no-files-found: error
+          retention-days: 90

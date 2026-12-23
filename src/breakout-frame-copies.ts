@@ -64,8 +64,8 @@ function groupTitle(title: string | undefined, number: number) {
 }
 
 export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId: string, count: number,
-  { textFormats = [], shapeLabels = false }: { textFormats?: ClipboardScene['textFormats']; shapeLabels?: boolean } = {}): {
-  objects: BoardObject[]; frameIds: string[]; textFormats: ClipboardScene['textFormats'];
+  { textFormats = [], tables, shapeLabels = false }: Partial<Pick<ClipboardScene, 'textFormats' | 'tables'>> & { shapeLabels?: boolean } = {}): {
+  objects: BoardObject[]; frameIds: string[]; textFormats: ClipboardScene['textFormats']; tables?: ClipboardScene['tables'];
 } {
   if (!Number.isInteger(count) || count < 2 || count > maxGroups) {
     throw new Error(`Choisissez entre 2 et ${maxGroups} groupes.`);
@@ -92,8 +92,9 @@ export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId
   const origin = { x: (raw.left + raw.right) / 2 - footprint.left, y: (raw.top + raw.bottom) / 2 - footprint.top };
   const objects: BoardObject[] = [];
   const copiedFormats: ClipboardScene['textFormats'] = [];
+  const copiedTables: NonNullable<ClipboardScene['tables']> = [];
   const frameIds: string[] = [];
-  const portable = { objects: detached.map(staticGridArea), textFormats };
+  const portable = { objects: detached.map(staticGridArea), textFormats, tables };
   for (const [index, placement] of placements.entries()) {
     const copies = copyClipboardScene(portable, { x: placement.x + origin.x, y: placement.y + origin.y }, { shapeLabels });
     const frame = copies.objects.find(object => object.type === 'frame' && object.frameParentId == null)!;
@@ -101,6 +102,7 @@ export function buildBreakoutFrameCopies(scene: readonly BoardObject[], sourceId
     frameIds.push(frame.id);
     objects.push(...copies.objects);
     copiedFormats.push(...copies.textFormats);
+    copiedTables.push(...copies.tables ?? []);
   }
-  return { objects, frameIds, textFormats: copiedFormats };
+  return { objects, frameIds, textFormats: copiedFormats, ...(copiedTables.length && { tables: copiedTables }) };
 }

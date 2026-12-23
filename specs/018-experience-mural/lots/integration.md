@@ -26,7 +26,7 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | `3dc1210b` | 1 350 · 13 | 1 319 · 20 | 1 315 · 24 |
 | `12f3ffc8` | 1 397 · 5 | 1 376 · 2 | 1 375 · 3 |
 | `fbfd0cc5` | 1 480 · 7 | 1 461 · 2 | 1 460 · 3 |
-| `9c5e23df` | 1 519 · 0 | 1 495 · 0 | à relever |
+| `9c5e23df` | 1 519 · 0 | 1 495 · 0 | 1 494 · 1 |
 
 ## Causes établies
 
@@ -58,6 +58,7 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 - **`tag-colors-network:146`, WebKit, intermittent** : 1 échec sur 10 ici. Corrigé par le lot 13 (`08c13c23`) : 28 réussites sur 28 ensuite.
 - **`canvas-shape-proportions:133`, Chromium en CI, défaut du test** (écrit ici) : il retenait les images de la page, et une image demandée juste avant la fin était perdue. La page n’affichait alors plus rien. Reproduit 2 fois sur 2 avec une image lente de 300 ms ; aucune image ne se perd plus.
 - **`shape-rotation:89` et `sticky-clear:164`, Chromium, tests à suivre** : la bibliothèque du lot 19 ajoute un bouton en bas de la barre d’outils, où le premier test cliquait dans le vide, et une entrée dans « Ajouter à », dont le second attendait la disparition. Il suit maintenant « Nouvelle zone », dans ce même sous-menu.
+- **`board-facilitators:276`, WebKit, vu une fois, défaut du test** : pour simuler un réseau lent, il retenait la création du post-it mais laissait passer la modification suivante. Le serveur les recevait dans le désordre, ce qu’une vraie liaison ne fait jamais. Tout ce qui suit la création attend maintenant derrière elle.
 - **`private-workshop:508`, Chromium, vu une fois ici** sous une charge de 22 sur 4 cœurs, jamais en CI. Non repris.
 - **`canvas-context-menu` « Alt drag places copies », Firefox, environ une fois sur vingt, défaut du test** : même cause que `table-independent-duplicate:299`, corrigé de la même façon.
 - **`table-independent-duplicate:299`, Firefox, vu une fois** : la trace montre que le test compte les messages envoyés 8 ms après le relâchement, avant que Firefox ne les signale. Correction essayée et transmise au lot 04. 133 autres lignes des parcours comptent ainsi ; seules celles qui échouent sont à reprendre.
@@ -78,13 +79,13 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 
 ## Reprise
 
-Le commit de la prochaine préversion est `9c5e23df`, choisi le 22 décembre à 23 h 43 UTC : Chromium, Firefox et tous les contrôles hors navigateur y sont verts (passe manuelle 51196717363).
+Le commit de la prochaine préversion est `9c5e23df`, choisi le 22 décembre à 23 h 43 UTC. Sa passe manuelle (51196717363) est verte sous Chromium, sous Firefox et hors navigateur. WebKit y a un seul échec, un défaut du test `board-facilitators:276`, corrigé depuis.
 
 | Échec ouvert | Confié à | État |
 |---|---|---|
 | « Vider le contenu » refusé après un déplacement | Lot 24 | Cause et piste transmises |
 
-Prochaine action : relever WebKit sur cette passe, puis la passe des commits suivants (dernières tranches des lots 16 et 20).
+Prochaine action : relever la passe des commits suivants (dernières tranches des lots 16 et 20).
 
 ## Décisions prises en autonomie
 

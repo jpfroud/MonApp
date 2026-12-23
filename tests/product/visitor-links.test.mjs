@@ -816,6 +816,33 @@ test('a full visitor link preserves existing sessions and freeing one does not c
   assert.equal((await fixtureData.call(visitorBoard, { cookie: refill.cookie })).data.board.id, first.id);
 });
 
+test('a visitor, even one allowed to contribute, neither reads a content library nor places content', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Propriétaire de la bibliothèque');
+  const workshop = await f.board(owner, 'Atelier aux contenus');
+  const id = randomUUID();
+  const item = `/api/content-library/${id}`;
+  const scene = { objects: [{ id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 160, h: 160, text: 'À garder' }] };
+  assert.equal((await f.call(item, { cookie: owner.cookie, account: owner.id, method: 'PUT', body: { name: 'Fiche', boardId: workshop.id, scene } })).status, 201);
+  const issued = await f.call(linkPath(workshop.id), { cookie: owner.cookie, account: owner.id, method: 'POST', body: { durationHours: 1, role: 'contribute' } });
+  assert.equal(issued.status, 201);
+  const { cookie } = await redeem(f, issued.data.token);
+  assert.equal((await f.call(visitorBoard, { cookie, visit: issued.data.link.id })).status, 200);
+
+  const place = { action: 'place', id: randomUUID(), draftScope: randomUUID(), scene };
+  for (const account of [undefined, owner.id]) {
+    for (const [method, path, body] of [['GET', '/api/content-library'], ['GET', item], ['PUT', `/api/content-library/${randomUUID()}`, { name: 'Autre', boardId: workshop.id, scene }],
+      ['PATCH', item, { name: 'Autre' }], ['DELETE', item], ['POST', `/api/boards/${workshop.id}/scene-placements`, place]]) {
+      const answer = await f.call(path, { cookie, account, method, body, visit: issued.data.link.id });
+      assert.equal(answer.status, 401, `${method} ${path}`);
+      assert.equal(JSON.stringify(answer.data).includes('garder'), false);
+    }
+  }
+  const { items } = (await f.call('/api/content-library', { cookie: owner.cookie, account: owner.id })).data;
+  assert.deepEqual(items.map(({ name }) => name), ['Fiche']);
+  assert.deepEqual((await f.call(`/api/boards/${workshop.id}`, { cookie: owner.cookie, account: owner.id })).data.objects, []);
+});
+
 test('visitor workshop capacity is an opt-in setting confirmed to the owner', async t => {
   const f = await fixture(t);
   const owner = await f.account('Propriétaire de recette');

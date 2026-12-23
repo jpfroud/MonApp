@@ -281,7 +281,8 @@ test('a post-it refused after its tool was withdrawn gives the text back to its 
     await guest.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
       const upstream = socket.connectToServer();
       socket.onMessage(message => {
-        if (slow && String(message).includes('"kind":"create"')) held.push(() => upstream.send(message));
+        // Une liaison garde l’ordre : la modification qui suit la création attend derrière elle.
+        if (slow && (held.length || String(message).includes('"kind":"create"'))) held.push(() => upstream.send(message));
         else upstream.send(message);
       });
     });

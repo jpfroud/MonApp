@@ -198,6 +198,7 @@ test('duplicates a selection of grids atomically, retries a lost confirmation an
         const message = JSON.parse(String(raw));
         if (message.type === 'snapshot' && legacy) {
           delete message.tableIndependentCopyBatches;
+          delete message.tableLayouts;
           socket.send(JSON.stringify(message));
           return;
         }

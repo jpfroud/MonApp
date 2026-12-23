@@ -5,7 +5,7 @@ import { invalid, RequestError } from './validation.mjs';
 /** Un seul geste ne déplace pas plus de post-it qu’une connexion n’écrit d’objets en une seconde. */
 export const gridSettleLimit = 1200;
 const sizeLimit = 1e6;
-const coordinateLimit = 1e8;
+export const coordinateLimit = 1e8;
 
 export const gridAreaManaged = () => new RequestError(409, 'grid_area_managed', 'Déplacez ou redimensionnez cet objet via sa zone en grille.');
 export const gridAreaFull = () => new RequestError(409, 'grid_area_full', `Une zone en grille contient jusqu’à ${gridAreaLimit} post-it.`);
@@ -62,8 +62,8 @@ export function createGridAreaWrites({ readObject, readNotes, withPermits, heldB
       if (patch && outgrows(grid, patch)) throw gridAreaTooLarge();
       if (patch) updates.push({ objectId: id, patch });
       for (const { id: objectId, x, y } of moves) updates.push({ objectId, patch: { x, y } });
+      if (updates.length > gridSettleLimit) throw invalid('Cette action déplacerait trop de post-it à la fois. Choisissez moins de zones en grille.');
     }
-    if (updates.length > gridSettleLimit) throw invalid('Cette action déplacerait trop de post-it à la fois. Choisissez moins de zones en grille.');
     return updates.length ? withPermits(boardId, updates.map(({ objectId }) => objectId), () => updates.map(write)) : [];
   }
 
