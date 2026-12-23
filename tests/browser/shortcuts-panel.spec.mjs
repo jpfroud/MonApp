@@ -542,6 +542,11 @@ test('in a workshop group held to its area the list drops what stays without eff
 
     const middle = await freeAreaCenter(guest);
     await carryStyle(guest, middle);
+    // Hors du groupe, une forme ne se choisit pas : sans sélection, Ctrl+Alt+C ne copie aucun style et pose une liaison au centre.
+    const connectors = async () => (await read()).filter(({ type }) => type === 'connector').length;
+    await expect.poll(connectors).toBe(1);
+    await canvas.press('Control+z');
+    await expect.poll(connectors).toBe(0);
     await canvas.click();
     await canvas.press('Control+Shift+l');
     await canvas.press('Control+Backspace');

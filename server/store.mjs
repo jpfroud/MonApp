@@ -78,6 +78,7 @@ import { createStickyReactionCompensation, stickyClearReactionContentHash, stick
 import { createObjectActivityReader } from './object-activity.mjs';
 import { checkLayerStepOrder, layerStepChanged } from './layer-step.mjs';
 import { outlinedObjectQuery, pasteChangePrivateWorkshop, pasteFormChanged, requirePastedType } from './paste-change.mjs';
+import { strokeCutChanged } from './stroke-cut.mjs';
 import { formatAsShape, isConversionShapeType, isConvertibleBoardObject, isShapeConversionSource, noteParagraphStyle,
   paragraphNoteStyle, shapeNoteStyle, shapeParagraphStyle } from './board-object-conversion.mjs';
 import { isDragCopySource } from './note-drag.mjs';
@@ -203,6 +204,7 @@ terminalOperationErrors.add('sticky_style_changed');
 terminalOperationErrors.add('grid_area_full');
 terminalOperationErrors.add('grid_area_too_large');
 terminalOperationErrors.add('paste_form_changed');
+terminalOperationErrors.add('stroke_cut_changed');
 
 const textChanged = () => new RequestError(409, 'text_changed', 'Le texte d’un objet a changé. Actualisez la recherche avant de réessayer.');
 const tableFieldsChanged = () => new RequestError(409, 'table_fields_changed', 'Les champs de la grille ont changé. Actualisez la grille avant de réessayer.');
@@ -1454,6 +1456,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (code === 'sticky_reaction_compensation_full') return stickyReactionCompensationFull();
     if (code === 'layer_step_changed') return layerStepChanged();
     if (code === 'paste_form_changed') return pasteFormChanged();
+    if (code === 'stroke_cut_changed') return strokeCutChanged();
     if (code === 'workshop_tool_restricted') return workshopToolRestriction();
     if (code === 'rich_copy_recovery_unavailable') return richCopyRecoveryUnavailable();
     if (code === 'grid_cut_recovery_expired') return gridCutRecoveryExpired();
@@ -5993,6 +5996,21 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       || voting.covers(boardId, removed)) throw pasteFormChanged();
   }
 
+  /** Les traits gommés sont encore ceux que l’auteur voyait, et aucun n’est verrouillé : l’écriture ne vérifierait pas le verrou d’une suppression. */
+  function checkStrokeCut(board, operations, observedRevision) {
+    const boardId = board.id;
+    if (observedRevision > board.revision || board.revision - observedRevision > 2048) throw strokeCutChanged();
+    for (const { kind, objectId } of operations) {
+      if (kind === 'create') continue;
+      const row = statement.objectById.get(boardId, objectId);
+      if (!row || row.deleted || row.created_revision > observedRevision
+        || competingObjectChanges({ boardId, objectId, revision: observedRevision, field: 'all' }, null)) throw strokeCutChanged();
+      const object = JSON.parse(row.payload);
+      if (object.type !== 'pen') throw invalid('La gomme ne change que des traits.');
+      if (object.locked) throw new RequestError(409, 'object_locked', 'Un trait de ce dessin est verrouillé.');
+    }
+  }
+
   // Une zone en grille posée dans une zone libre la suit : la grille et tous ses post-it glissent du même pas, sans autre changement.
   function movedGridAreas(boardId, operations) {
     const permitted = new Set();
@@ -6027,7 +6045,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   function writeOperationBatch(board, userId, operations, id, scope,
-    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, reactionCompensation, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, areaBatch, pasteChange, liveWorkshop, usedTools } = {}) {
+    { connectedShape, richCopy, frameDropBatch, imageSizeBatch, layerStepBatch, stickyClearBatch, reactionCompensation, mindMapRichFontBatch, stickyRichFontBatch, objectRichFontBatch, areaBatch, pasteChange, strokeCut, liveWorkshop, usedTools } = {}) {
     const boardId = board.id;
     const stickyFormat = stickyFormattingBatch(operations);
     const stickyStyleFormat = stickyStyleBatch(operations);
@@ -6122,6 +6140,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       fresh = true;
       const movedGrids = areaBatch && checkAreaBatch(boardId, operations);
       if (pasteChange) checkPasteChange(board, operations, pasteChange.observedRevision);
+      if (strokeCut) checkStrokeCut(board, operations, strokeCut.observedRevision);
       const gridChanges = gridIds ? undefined : gridAreaWrites.observe(boardId, operations);
       let cutRecovery;
       if (richCopy?.noteDrag) checkNoteDragSources(board, richCopy, formats);
@@ -8233,6 +8252,15 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         requireCurrentSession(userId, sessionHash, Date.now());
         const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
         return writeOperationBatch(board, userId, batch.operations, id, scope, { pasteChange: batch });
+      });
+      if (result.rejection) throw result.rejection;
+      return result;
+    },
+    applyStrokeCut(boardId, userId, batch, id, scope, sessionHash, principal) {
+      const result = transaction(() => {
+        requireCurrentSession(userId, sessionHash, Date.now());
+        const board = requireWriteBoardWithSso(boardId, userId, scope, principal?.sessionHash === sessionHash ? principal : undefined);
+        return writeOperationBatch(board, userId, batch.operations, id, scope, { strokeCut: batch });
       });
       if (result.rejection) throw result.rejection;
       return result;

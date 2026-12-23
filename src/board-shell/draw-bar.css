@@ -9,6 +9,11 @@
 .draw-popover__custom { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; font-size: 13px; }
 .draw-popover__custom input { width: 44px; height: 30px; padding: 2px; border: 1px solid #cbd6df; border-radius: 7px; background: #fff; }
 .draw-popover .checkbox-field { margin-bottom: 12px; font-size: 13px; }
+.draw-popover__modes, .draw-popover__sizes { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
+.draw-popover__modes > [aria-pressed='true'], .draw-popover__size[aria-pressed='true'] { border-color: var(--selection); box-shadow: 0 0 0 1px var(--selection); }
+.draw-popover__sizes { margin-top: 12px; }
+.draw-popover__size { display: grid; height: 68px; place-items: center; border: 1px solid #cbd6df; border-radius: 8px; background: #fff; cursor: pointer; }
+.draw-popover__size > i { border: 1px solid var(--selection); border-radius: 50%; background: #2f66e81b; }
 
 @media (max-width: 560px) {
   /* Deux rangées : l’historique et la fin en haut, les réglages du trait dessous. Chaque bouton garde la taille d’un doigt. */
@@ -17,6 +22,5 @@
   .draw-bar > .bar-button:nth-child(-n+2), .draw-bar .draw-bar__done { grid-row: 1; }
   .draw-bar .draw-bar__done { min-height: 44px; grid-column: 4 / -1; justify-self: end; }
   .draw-bar .bar-button { min-width: 44px; height: 44px; }
-  .draw-bar .board-bar__divider { margin-inline: 3px; }
-  .draw-bar :is(.draw-bar__break, .draw-bar__end), .draw-bar__long { display: none; }
+  .draw-bar .board-bar__divider, .draw-bar__long { display: none; }
 }

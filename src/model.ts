@@ -42,7 +42,7 @@ export type ApiRequest = <T>(path: string, method?: string, body?: unknown, sign
   headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void) => Promise<T>;
 
 export type Tool = 'select' | 'hand' | 'highlight' | 'eraser' | 'laser' | 'comment' | Exclude<ObjectType, 'video'>;
-export type CanvasPlacementKind = 'heading' | 'paragraph' | 'rect' | 'ellipse' | 'line' | 'frame';
+export type CanvasPlacementKind = 'heading' | 'paragraph' | 'rect' | 'ellipse' | 'line' | 'connector' | 'frame';
 export type CanvasCreationShortcut = 'line' | 'connector' | 'image';
 export type ShapeKind = BpmnShapeKind | 'rectangle' | 'rounded-rectangle' | 'ellipse' | 'triangle' | 'diamond' | 'hexagon' | 'star'
   | 'parallelogram' | 'trapezoid' | 'pentagon' | 'chevron' | 'octagon' | 'block-arrow';
@@ -449,7 +449,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean; strokeCuts?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -813,7 +813,9 @@ export interface CanvasProps {
   typing?: TypingControl;
   canEdit: boolean;
   workshopCreation?: { drawing: boolean; shapes: boolean; allows: (tool: Tool) => boolean };
-  brushPresets: BrushPresets;
+  brushPresets: Pick<BrushPresets, 'pen' | 'highlight'>;
+  /** Gomme du mode dessin : diamètre à l’écran, et touches ou trait entier. */
+  eraser?: { mode: 'touch' | 'stroke'; size: number };
   assistedDrawing?: boolean;
   onSelection: (ids: string[]) => void;
   /** `write` : ouvre aussi son étiquette. */
@@ -873,7 +875,8 @@ export interface CanvasProps {
   onNotePlacementDone?: (source: BoardObject) => boolean;
   prototypeLink?: PrototypeCanvasLink;
   onPrototypeLinkFinish?: (link: PrototypeCanvasLink, result?: BoardObject | 'changed') => void;
-  onEraseStrokes?: (ids: string[]) => void | boolean;
+  /** `cuts` donne ce qui reste de chaque trait raccourci, dans ses coordonnées ; un trait absent disparaît entier. */
+  onEraseStrokes?: (ids: string[], cuts?: ReadonlyMap<string, Point[][]>, from?: ReadonlyMap<string, BoardObject>) => void | boolean;
   canLaser?: boolean;
   keyboardLaser?: 'board' | 'presentation';
   onTemporaryLaser?: (active: boolean) => void;

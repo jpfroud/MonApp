@@ -190,6 +190,10 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
   // Le type du champ désigne l’index partiel des groupes : sans lui, chaque recherche relit tout le tableau.
   const groupTaken = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
     AND json_type(payload, '$.groupId') = 'text' AND json_extract(payload, '$.groupId') = ? LIMIT 1`);
+  // Un croquis se complète trait après trait : son groupe reste ouvert aux traits, tant qu’il n’a rien d’autre ni aucun verrou.
+  const sketchTaken = db.prepare(`SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0
+    AND json_type(payload, '$.groupId') = 'text' AND json_extract(payload, '$.groupId') = ?
+    AND (json_extract(payload, '$.type') <> 'pen' OR json_extract(payload, '$.locked') = 1) LIMIT 1`);
   const boardSize = readingWeight(db);
   const linkedFrom = db.prepare(`WITH targets AS (SELECT value FROM json_each(:ids))
     SELECT 1 FROM board_objects WHERE board_id = :boardId AND deleted = 0 AND id NOT IN targets AND (
@@ -350,7 +354,7 @@ export function createVisitorEdits({ db, objectById, updateRevision, writeSceneO
       if (!fits(boardId, object)) throw outside();
       for (const field of ['fromId', 'toId']) if (object[field]) requireAnchor(boardId, object[field]);
     }
-    if (groupId && (recovery || shared.has(groupId))) object.groupId = groupId;
+    if (groupId && (recovery || shared.has(groupId) || object.type === 'pen' && !sketchTaken.get(boardId, groupId))) object.groupId = groupId;
     if (frameParentId && areaHolds(boardId, frameParentId, object)) object.frameParentId = frameParentId;
     // L’objet sort de la corbeille, identique : une grille retrouve ses colonnes typées même si sa zone a disparu depuis.
     const written = commit(session, revision, { id, kind: 'create', object }, revision, null,

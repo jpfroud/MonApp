@@ -21,6 +21,8 @@ import { chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
 import { defaultBrushPresets, resolveBrushPreset } from './brush-settings';
+import { defaultEraser } from './drawing/eraser-settings';
+import { cutStroke, pieceGeometry, sameTrace } from './drawing/stroke-cut';
 import { cardMirrorContentChanged, cardMirrorSource, isCardMirror, resolveCardMirror } from './card-mirrors';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption';
 import { canvasInk as INK, creationInk, creationShapeStyle, labelInkAppearance, memberShapeStyle, objectBodyFill, orderObjects, renderedLabelColor, textBackgroundInk, textStyle, titleOnFill } from './canvas-object-style';
@@ -168,7 +170,6 @@ const MAX_ZOOM = 4;
 const MAX_INTERACTION_CHANGES = 200;
 const smallestSpacedSide = 28;
 const spacingCursor: Record<SpacingAxis, string> = { x: 'ew-resize', y: 'ns-resize' };
-const ERASER_RADIUS = 7;
 const CAMERA_DURATION = { command: 180, wheel: 72, follow: 80, keyboard: 125 };
 const KEYBOARD_PAN_STEP = 48;
 type ObjectNavigationStep = { direction: WalkStep; byType?: true };
@@ -257,7 +258,7 @@ function cross(a: Vector, b: Vector, point: Vector) {
   return (b.x - a.x) * (point.y - a.y) - (b.y - a.y) * (point.x - a.x);
 }
 
-function sweptStrokeHit(object: BoardObject, start: Vector, end: Vector, sweep: Box, zoom: number) {
+function sweptStrokeHit(object: BoardObject, start: Vector, end: Vector, sweep: Box, eraser: number) {
   const points = object.points;
   if (!points?.length) return false;
   let extent = strokeExtents.get(object);
@@ -275,7 +276,7 @@ function sweptStrokeHit(object: BoardObject, start: Vector, end: Vector, sweep: 
     extent = { x: object.x + left, y: object.y + top, width: right - left, height: bottom - top };
     strokeExtents.set(object, extent);
   }
-  const radius = ERASER_RADIUS / zoom + (object.strokeWidth ?? 2.5) / 2;
+  const radius = eraser + (object.strokeWidth ?? 2.5) / 2;
   if (extent.x > sweep.x + sweep.width + radius || extent.x + extent.width < sweep.x - radius ||
     extent.y > sweep.y + sweep.height + radius || extent.y + extent.height < sweep.y - radius) return false;
 
@@ -1566,7 +1567,7 @@ export function createCanvasObjectAt(point: Point, variant: CanvasPlacementKind,
     return { ...makeObject(variant, crypto.randomUUID(), origin, origin, [], true, variant === 'rect' ? 'rectangle' : undefined),
       ...(variant !== 'frame' && memberShapeStyle) };
   }
-  if (variant === 'line') {
+  if (variant === 'line' || variant === 'connector') {
     const line = makeObject(variant, crypto.randomUUID(), origin, origin, [], true);
     const start = { x: point.x - line.w / 2, y: point.y };
     return { ...line, ...(spacing > 0 ? snapGridPoint(start, spacing) : start) };
@@ -1650,7 +1651,9 @@ type Interaction =
       alignment?: { box: GuideBox; targets: AlignmentTargets; guides: AlignmentGuide[] } }
   | (ResizeTarget & { kind: 'resize'; start: Vector; end: Vector; spacing: number; note?: CanvasNoteResizeObservation; areas?: AreaScene })
   | { kind: 'spacing'; axis: SpacingAxis; index: number; bands: number; ids: readonly string[]; start: Vector; end: Vector; gap?: number }
-  | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>; dragged: boolean; toggle: boolean }
+  | { kind: 'erase'; start: Vector; end: Vector; candidates: string[]; hits: Map<string, BoardObject>;
+    /** Diamètre à l’écran, et ce qui reste de chaque trait quand la gomme efface par touches. */
+    size: number; cuts?: Map<string, Point[][]>; dragged: boolean; toggle: boolean }
   | { kind: 'laser'; last: Vector; points: Vector[]; lastSent: number; dirty: boolean }
   | { kind: 'create'; id: string; type: DrawableObjectType | 'highlight'; start: Vector; end: Vector; path: Vector[]; strokeStyle?: StrokeStyle;
       assistedDrawing?: boolean; stickyEpoch?: symbol; shapeEpoch?: symbol; penEpoch?: symbol; rawLineEnd?: Vector; stickyGeometry?: StickyGeometry;
@@ -2474,7 +2477,24 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return EMBEDDED_IMAGE.test(url) ? images.get(url, () => requestDraw()) : undefined;
   }
 
+  /** Restes des traits pendant le passage de la gomme, à la place des originaux. */
+  function cutRemains({ cuts, hits }: Extract<Interaction, { kind: 'erase' }>) {
+    return [...cuts ?? []].flatMap(([id, pieces]) => {
+      const stroke = hits.get(id);
+      return stroke ? pieces.map((piece, index): BoardObject => ({ ...stroke, id: `${id}:${index}`, ...pieceGeometry(piece, stroke) })) : [];
+    });
+  }
+
   function mappedObjects(action: Interaction | null) {
+    if (action?.kind === 'erase' && action.cuts?.size) {
+      const remaining = new Map(objectsById.current);
+      reuseConnectionLanes(objectsById.current, remaining);
+      for (const id of action.cuts.keys()) {
+        const stroke = remaining.get(id);
+        if (stroke) remaining.set(id, { ...stroke, opacity: 0 });
+      }
+      return remaining;
+    }
     if (action?.kind !== 'move' && action?.kind !== 'resize' && action?.kind !== 'rotate-shape'
       && action?.kind !== 'line-end' && action?.kind !== 'line-label' && action?.kind !== 'spacing' && !tablePreview.current) return objectsById.current;
     if (action?.kind === 'resize' && action.selection && !selectionScaleCurrent(action.selection)) return objectsById.current;
@@ -2796,7 +2816,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         dimensionsLabel.hidden = true;
       }
     }
-    if (action?.kind === 'erase') {
+    if (action?.kind === 'erase' && action.cuts) {
+      context.globalAlpha = 1;
+      for (const piece of cutRemains(action)) drawObject(context, piece, objects, false, makeImage);
+    } else if (action?.kind === 'erase') {
       context.globalAlpha = 1;
       for (const [id, stroke] of action.hits) {
         const latest = objects.get(id);
@@ -2910,7 +2933,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           if (selected.size > 1) drawGroupMember(context, { x, y, width, height });
           else drawSelection(context, { x, y, width, height }, handles, canResizeText(object));
           context.restore();
-        } else if (selected.size > 1) drawGroupMember(context, paintedBounds);
+        } else if (selected.size > 1) { if (object.type !== 'pen') drawGroupMember(context, paintedBounds); }
         else drawSelection(context, paintedBounds, handles, canResizeText(object));
         if (!sketch && selected.size === 1 && canStartShapeRotation(object.id)) {
           const grip = shapeRotationGrip(object, camera);
@@ -5339,11 +5362,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return object?.type === 'pen' && Boolean(object.points?.length) && object.strokeWidth !== 0 && object.opacity !== 0 && canMove(object);
   }
 
+  function eraserSize() {
+    return (current.current.eraser ?? defaultEraser).size;
+  }
+
   function placeEraserCursor(point?: Vector) {
     const cursor = eraserCursor.current;
     if (!cursor) return;
     cursor.hidden = !point;
-    if (point) cursor.style.transform = `translate(${point.x - ERASER_RADIUS}px, ${point.y - ERASER_RADIUS}px)`;
+    if (point) cursor.style.transform = `translate(${point.x - eraserSize() / 2}px, ${point.y - eraserSize() / 2}px)`;
   }
 
   function sweepEraser(action: Extract<Interaction, { kind: 'erase' }>, end: Vector) {
@@ -5352,14 +5379,32 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     action.end = end;
     action.dragged ||= distance(action.start, end) * zoom > 4;
     const sweep = dragBox(start, end);
-    const previousCount = action.hits.size;
+    const radius = action.size / 2 / zoom;
+    const { cuts } = action;
+    let written = [...cuts?.values() ?? []].reduce((total, pieces) => total + Math.max(1, pieces.length), 0);
+    let changed = false;
     for (const id of action.candidates) {
-      if (action.hits.size >= MAX_INTERACTION_CHANGES) break;
-      if (action.hits.has(id)) continue;
+      if (!cuts && action.hits.size >= MAX_INTERACTION_CHANGES) break;
+      if (!cuts && action.hits.has(id)) continue;
       const object = objectsById.current.get(id);
-      if (canErase(object) && sweptStrokeHit(object, start, end, sweep, zoom)) action.hits.set(id, object);
+      if (!canErase(object) || !sweptStrokeHit(object, start, end, sweep, radius)) continue;
+      if (cuts) {
+        const local = (point: Vector) => ({ x: point.x - object.x, y: point.y - object.y });
+        const before = cuts.get(id) ?? [object.points!];
+        const reach = radius + (object.strokeWidth ?? 2.5) / 2;
+        const pieces = before.flatMap(piece => cutStroke(piece, local(start), local(end), reach) ?? [piece]);
+        if (pieces.length === before.length && pieces.every((piece, index) => piece === before[index])) continue;
+        // Un passage tient dans un seul lot, pour s’annuler d’un coup : au-delà, la gomme ne prend plus rien.
+        const next = written + Math.max(1, pieces.length) - (cuts.has(id) ? Math.max(1, before.length) : 0);
+        if (next > MAX_INTERACTION_CHANGES) continue;
+        written = next;
+        cuts.set(id, pieces as Point[][]);
+      }
+      // Le premier état touché reste la référence : une coupe calculée sur lui ne vaut plus si une autre personne change le tracé pendant le passage.
+      if (!action.hits.has(id)) action.hits.set(id, object);
+      changed = true;
     }
-    if (action.hits.size !== previousCount) requestDraw();
+    if (changed) requestDraw();
   }
 
   function selectTarget(target: BoardObject, selectedIds: string[], toggle: boolean) {
@@ -6977,7 +7022,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   function scalableSelection(selectedIds: readonly string[] = current.current.selectedIds): SelectionScale | undefined {
     const { stickyResizeRevision, onOperations, notePermissions, linkedCopyIds, selectedMindMapBranchId, layoutObjects } = current.current;
     if (!onOperations || notePermissions || selectedMindMapBranchId && selectedIds === current.current.selectedIds
-      || selectedIds.length < 2 || selectedIds.length > MAX_INTERACTION_CHANGES) return;
+      || !selectedIds.length || selectedIds.length > MAX_INTERACTION_CHANGES) return;
+    // Un trait seul s’agrandit comme un croquis ; les autres objets seuls ont leurs propres poignées.
+    if (selectedIds.length === 1 && objectsById.current.get(selectedIds[0])?.type !== 'pen') return;
     const visible = selectedIds.flatMap(id => objectsById.current.get(id) ?? []);
     // Dans un groupe, une branche repliée de carte mentale suit ce qui se voit.
     const selected = layoutObjects ? [...visible, ...hiddenMembersOfSelectedGroups(layoutObjects, previousObjects.current, selectedIds)] : visible;
@@ -7886,7 +7933,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     if (tool === 'eraser' && canEdit) {
       const action: Extract<Interaction, { kind: 'erase' }> = {
-        kind: 'erase', start, end: start, hits: new Map(), dragged: false, toggle: event.shiftKey,
+        kind: 'erase', start, end: start, hits: new Map(), dragged: false, toggle: event.shiftKey, size: eraserSize(),
+        ...((current.current.eraser ?? defaultEraser).mode === 'touch' && { cuts: new Map() }),
         candidates: orderedObjects.current.filter(canErase).map(object => object.id).reverse(),
       };
       interaction.current = action;
@@ -8689,7 +8737,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const translation = action.kind === 'duplicate-objects' ? objectDragTranslation(action) : undefined;
     return { changes: gestureChanges(mappedObjects(null), mappedObjects(action)), ghosts: action.kind === 'create'
       ? [makeObject(action.type, action.id, action.start, action.end, action.path, isCreationClick(action, zoom), current.current.shape, action.strokeStyle)]
-      : action.kind === 'erase' ? Array.from(action.hits.values(), stroke => ({ ...stroke, stroke: SELECTED, strokeWidth: (stroke.strokeWidth ?? 2.5) + 3 / zoom }))
+      : action.kind === 'erase' && action.cuts ? cutRemains(action) : action.kind === 'erase' ? Array.from(action.hits.values(), stroke => ({ ...stroke, stroke: SELECTED, strokeWidth: (stroke.strokeWidth ?? 2.5) + 3 / zoom }))
       : action.kind === 'duplicate-frame' ? [{ ...action.frame, ...frameShellOrigin(action), ...action.size }]
       : action.kind === 'duplicate-objects' && translation
         ? action.sources.map(source => ({ ...source, x: source.x + translation.x, y: source.y + translation.y })) : [] };
@@ -8732,7 +8780,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   /** Objets existants que modifie un geste terminé ; rien pour un clic, ni pour une création sans contenu. */
   function gestureWrites(action: WritingGesture): Omit<CanvasGesture, 'run'> | undefined {
-    if (action.kind === 'erase') return action.hits.size ? { ids: [...action.hits.keys()], confirmed: action.hits.size > 1 } : undefined;
+    if (action.kind === 'erase') return action.hits.size ? { ids: [...action.hits.keys()], confirmed: action.hits.size > 1 || Boolean(action.cuts) } : undefined;
     if (action.kind === 'move') {
       if (Math.hypot(action.end.x - action.start.x, action.end.y - action.start.y) * viewport.current.zoom <= 3) return undefined;
       const { source, preview } = action.gridDrag ?? {};
@@ -8767,9 +8815,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (action.kind === 'erase') {
       const ids = Array.from(action.hits).filter(([id, object]) => {
         const stroke = objectsById.current.get(id);
-        return stroke && stillPlaced(object, stroke, released.since) && canErase(stroke);
+        return stroke && stillPlaced(object, stroke, released.since) && canErase(stroke)
+          && (!action.cuts?.get(id)?.length || sameTrace(object, stroke));
       }).map(([id]) => id);
-      if (ids.length) return current.current.onEraseStrokes?.(ids);
+      if (ids.length) return current.current.onEraseStrokes?.(ids, action.cuts, action.hits);
       if (action.hits.size) return false;
       if (!action.dragged) {
         const target = hitTest(action.start, false, true);
@@ -8952,7 +9001,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       // Retenue, la création ne reprend ni la sélection, ni l’outil, ni la saisie choisis entre-temps.
       const followed = selectedIds.join() === released.selection;
-      if (followed) onSelection([object.id]);
+      // Aucun cadre pendant le dessin : le croquis entier se choisit à la fin.
+      const drawing = inkTools.has(current.current.tool);
+      if (followed && (!drawing || selectedIds.length)) onSelection(drawing ? [] : [object.id]);
       if (current.current.tool === released.tool && object.type !== 'pen' && !recognized && !temporaryConnector) onToolChange('select');
       if (!followed || action.type === 'frame' && editing.current) return accepted;
       if (action.type === 'table') openNewTable(object);
@@ -9809,7 +9860,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       {props.showShapeDimensions && <span className="monapp-canvas__dimensions" ref={shapeDimensionsLabel}
         data-testid="shape-dimensions" aria-hidden="true" hidden/>}
       {props.tool === 'eraser' && props.canEdit && <span ref={eraserCursor} aria-hidden="true" hidden style={{
-        position: 'absolute', top: 0, left: 0, width: ERASER_RADIUS * 2, height: ERASER_RADIUS * 2, pointerEvents: 'none',
+        position: 'absolute', top: 0, left: 0, width: eraserSize(), height: eraserSize(), pointerEvents: 'none',
         border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',
       }}/>}
       {props.showMinimap && <Minimap ref={minimap} objects={props.objects} layers={props.worldObjects} copies={props.syncedCopies} shown={miniatureObjects} background={props.background}
