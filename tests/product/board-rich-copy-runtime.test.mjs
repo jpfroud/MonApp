@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
+import { serializeTableText } from '../../server/table-text.mjs';
 import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
 
 const link = 'https://example.test/fiche';
@@ -345,11 +346,15 @@ test('classified editors and a private workshop cannot create or cut rich copies
     assert.equal(error.code, code, error.message);
     assert.deepEqual(await f.archive(), before);
   }
+  const table = { id: 'tableau', type: 'table', text: serializeTableText([['Tâche'], ['Relire']]), x: 400, y: 20, w: 200, h: 120 };
+  const typed = () => ({ ...create([table], []), tables: [{ objectId: table.id, fields: [{ id: randomUUID(), kind: 'text' }] }] });
+  await check(editor, typed(), 'board_replication_restricted');
   await check(editor, paste(), 'board_replication_restricted');
   await check(editor, remove(before), 'board_replication_restricted');
   const response = await f.call(f.owner, f.path + '/private-workshop', 'POST',
     { action: 'start', anonymous: true, allowOthersToClose: false }, { 'X-MonApp-Account': f.owner.id });
   assert.equal(response.status, 200);
+  await check(admin, typed(), 'rich_copy_private_workshop');
   await check(admin, paste(), 'rich_copy_private_workshop');
   await check(admin, remove(before), 'rich_copy_private_workshop');
 });

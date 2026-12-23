@@ -114,7 +114,7 @@ Onze cases, dans l’ordre de la barre : post-it, texte, formes et connecteurs, 
 - Le refus se fait à l’unique point d’écriture des objets (`writeOperation`), donc aussi pour les lots, les zones en grille et les conversions. Une conversion vers un type masqué est une création. Les écritures des visiteurs et les post-it privés passent par d’autres chemins : même contrôle, ajouté sur chacun.
 - **Permis malgré tout** : remettre un objet supprimé ; doubler un objet présent ou supprimé depuis moins de trente minutes (comme dans Mural) ; révéler une manche privée. Dans les deux premiers cas, le serveur relit l’objet d’origine et exige le même outil et, pour une image ou une vidéo, le même fichier. La page nomme cet objet dans l’identifiant de la commande, `copy:<objet>:<uuid>` : une seule lecture par copie, quelle que soit la taille du tableau.
 - **Copie liée** : elle suit l’outil de son original, pas celui de l’étiquette qui la porte.
-- **Bibliothèque de contenu** (lot 19) : sa case retire la pose, et chaque objet posé suit aussi la case de son propre outil. Garder un contenu n’ajoute rien au tableau : cela reste permis. Annuler une pose, ou la rétablir, ne demande aucun outil.
+- **Bibliothèque de contenu** (lot 19) : sa case retire la pose, et chaque objet posé suit aussi la case de son propre outil. Garder un contenu n’ajoute rien au tableau : cela reste permis. Annuler une pose, ou la rétablir, ne demande aucun outil. Deux limites sans gain pour personne : un contenu à cartes liées, rétabli sous de nouveaux identifiants, est refusé quand la case est retirée ; et le serveur accepte sans cette case un contenu posé sous les seuls identifiants d’objets supprimés, si l’outil de chacun reste proposé.
 - **Importer** : le serveur refuse l’envoi de fichiers, la pose de leurs pages et les vidéos ; les pages d’un fichier ne dépendent que de cette case. Un fichier lu dans le navigateur (CSV, Excel, Word, Mermaid, Draw.io) donne des objets ordinaires : ils sont refusés si leur propre outil est masqué, sinon le serveur ne peut pas les distinguer d’objets posés à la main.
 - **Refus** : l’interface donne la raison et rend le texte d’un post-it refusé.
 - Un jeton d’API écrit au nom du propriétaire : il n’est pas limité.
@@ -216,7 +216,7 @@ Deux sont acceptés, avec leur raison dans les décisions : la zone écartée pu
 
 - **Quitter un tableau** : « Quitter le tableau », dans le menu ⋮ de l’accueil et en bas du menu du titre. La confirmation dit ce qui est effacé et ce qui reste. Propriétaire, ou accès reçu par un salon ou un groupe : la raison du refus est expliquée.
 - **Plusieurs animateurs** : le propriétaire coche « Peut animer » depuis l’avatar, « Personnes » ou « Partager ». Une étoile signale qui anime. Le rôle s’ouvre et se ferme en direct, sans recharger la page. Cela lève l’écart « Animation » du lot 06 : un animateur lance et supprime aussi un vote.
-- **Une case par outil** : « Animer › Outils des participants », onze cases dans l’ordre de la barre, bibliothèque de contenu comprise. Un outil retiré quitte la barre, les menus, les raccourcis et les choix de collage. Le serveur refuse le reste ; un texte déjà écrit est rendu à son auteur. Dupliquer un objet présent reste possible, comme dans Mural.
+- **Une case par outil** : « Animer › Outils des participants », onze cases dans l’ordre de la barre, bibliothèque de contenu comprise. Un outil retiré quitte la barre, les menus, les raccourcis et les choix de collage ; un panneau ouvert se ferme et la page dit pourquoi. Le serveur refuse le reste ; un texte déjà écrit est rendu à son auteur. Dupliquer un objet présent reste possible, comme dans Mural.
 - **Son commun** : « Le même pour tout le monde », choisi dans la carte du minuteur, qui s’entend aussi chez les visiteurs. Chacun peut « Couper le son sur cet appareil ». La carte et l’horloge du haut changent de seconde ensemble.
 - **Menu « Animer »** : il n’apparaît que chez qui anime. Les autres trouvent les résultats, la question à choix et les activités dans le menu du titre, sous « Atelier ».
 
@@ -227,15 +227,18 @@ Deux sont acceptés, avec leur raison dans les décisions : la zone écartée pu
 | Contrôle | Résultat |
 |---|---|
 | Types, règles et construction | passent sur le code livré |
-| Suite produit | @@PRODUIT@@ |
-| Bascule et retour, versions exactes `856a63a` et `6f90e49d` | 2 essais sur 2 avec chacune, rejoués après fusion |
-| Parcours du lot, 20 fichiers, trois moteurs | Chromium : 92 réussis. Firefox : 87 réussis, 5 ignorés. WebKit : 87 réussis, 5 ignorés. Aucun échec. Les 5 ignorés l’étaient avant ce lot : micro synthétique et deux doigts natifs n’existent que sous Chromium |
-| Parcours voisins sous Chromium | @@VOISINS@@ |
-| Toute la suite navigateur sous Chromium, avant les six dernières fusions | 375 fichiers : 1 320 réussis, 16 échecs, 4 ignorés. 5 échecs venaient de la nouvelle règle et sont adaptés ; les 11 autres échouaient de la même façon sur la branche commune sans ce lot, qui les a réparés depuis |
-| Écrans regardés à 1440 et 390 px | menu « Animer », menu du titre et « Atelier », « Personnes », outils retirés, texte rendu, collage, minuteur réglé et lancé, « Quitter le tableau » |
+| Suite produit, sur `a5b7160f` | 2 315 essais : 2 254 réussis, aucun échec, 61 ignorés faute des versions antérieures exactes qu’ils demandent |
+| Bascule et retour, versions exactes `856a63a` et `6f90e49d` | 2 essais sur 2 avec chacune, sur `3acdc46e` |
+| Parcours du lot, 20 fichiers, trois moteurs, avant les dernières fusions | Chromium : 92 réussis. Firefox : 87 réussis, 5 ignorés. WebKit : 87 réussis, 5 ignorés. Aucun échec. Les 5 ignorés l’étaient avant ce lot : micro synthétique et deux doigts natifs n’existent que sous Chromium |
+| Parcours touchés et voisins sous Chromium, après les dernières fusions | 27 fichiers : 266 réussis, 1 ignoré, 1 échec corrigé puis rejoué ; 9 fichiers croisés par la bibliothèque d’icônes : 129 réussis |
+| Toute la suite navigateur sous Chromium, avant les dernières fusions | 375 fichiers : 1 320 réussis, 16 échecs, 4 ignorés. 5 échecs venaient de la nouvelle règle et sont adaptés ; les 11 autres échouaient déjà sans ce lot, et le lot 20 les a réparés depuis |
+| Firefox et WebKit, sur `3acdc46e` | 20 fichiers, du lot et voisins : 224 réussis et 2 ignorés avec chacun, aucun échec |
+| Parcours des animateurs, des outils retirés et de l’atelier, neuf processus à la fois | 156 passages sous Chromium, aucun échec ; un essai qui bousculait l’ordre du réseau est corrigé |
+| Relectures : plan, code, puis complément de la bibliothèque et des icônes | rien de bloquant ni d’important ouvert ; les remarques mineures sont traitées ou écrites ici |
+| Écrans regardés à 1440 et 390 px | menu « Animer », menu du titre et « Atelier », « Personnes », carte des onze outils, panneau fermé avec son outil, texte rendu, collage, minuteur réglé et lancé, « Quitter le tableau » |
 | Essais nouveaux | 43 sur le serveur et les règles ; 12 parcours, dont sept avec trois personnes, chacune dans son navigateur (six à 1440 px, un à 390 px) |
 
-La suite navigateur complète sous Firefox et WebKit reste à la CI.
+Suite navigateur complète en CI, sur `9c5e23df` qui contient ce lot, relevée par l’intégration : Chromium 1 519 réussis, Firefox 1 495, WebKit 1 494 et un échec. C’était un défaut de l’essai de ce lot, qui simulait mal un réseau lent ; il est corrigé.
 
 **Fichiers d’autres lots touchés au minimum** : suivi et « Personnes » (08), ordre des zones et présentation commune (09), visiteur (11), journal (15), collage (16), pose d’un contenu (19), panneau des raccourcis et guide de démarrage, et leurs essais.
 

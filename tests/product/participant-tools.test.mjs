@@ -180,6 +180,15 @@ test('changing the file of an image follows the same limits', async t => {
   await f.refuses(f.live.editor, update(image, { url: otherPicture }), 'autre image');
   for (const patch of [{ text: 'Idée relue' }, { x: 300, y: 40 }]) await f.accepts(f.live.editor, update(note, patch), 'un objet présent reste modifiable');
   await f.accepts(f.live.editor, update(image, { x: 12 }));
+
+  // Le dessin compte, pas l’en-tête : une image qui imite une icône suit la case « Images ».
+  const real = libraryIcon('rocket', '#243e52');
+  const disguised = () => boardObject('image', { url: `${real.slice(0, -60)}${real.at(-60) === 'A' ? 'B' : 'A'}${real.slice(-59)}` });
+  await f.refuses(f.live.editor, creation(disguised()), 'image à l’en-tête d’une icône');
+  await f.accepts(f.live.editor, creation(boardObject('image', { url: real })), 'vraie icône');
+  await f.hide(['icons']);
+  await f.accepts(f.live.editor, creation(disguised()), 'la même image, quand les images sont proposées');
+  await f.refuses(f.live.editor, creation(boardObject('image', { url: real })), 'vraie icône, outil retiré');
 });
 
 test('a refused batch writes nothing', async t => {
@@ -389,25 +398,37 @@ test('placing a saved content follows the library box and the tool of each objec
     assert.deepEqual([status, data.code], [403, refusal], message);
   };
   const [note, title, outline] = [boardObject('sticky', { text: 'Rituel' }), boardObject('text', { text: 'Titre' }), boardObject('rect', { text: 'Cadre' })];
+  const freed = [];
+  for (const person of ['editor', 'owner']) {
+    const object = boardObject('sticky', { text: person });
+    await f.accepts(f.live[person], creation(object));
+    await f.accepts(f.live[person], { id: randomUUID(), kind: 'delete', objectId: object.id });
+    freed.push(object);
+  }
   const id = randomUUID();
   const first = await place('editor', [note, title], { id });
   assert.equal(first.status, 201, first.data.code);
 
   await f.hide(['library']);
   await refused(place('editor', [boardObject('text', { text: 'Refusé' })]), 'outil retiré');
+  // Un identifiant libéré par une suppression ne dispense pas de l’outil : seul le retour du même contenu le fait.
+  for (const object of freed) await refused(place('editor', [object]), `identifiant libéré par ${object.text}`);
   assert.deepEqual((await place('editor', [note, title], { id })).data, first.data, 'une demande déjà faite garde sa réponse');
   for (const person of ['facilitator', 'owner']) assert.equal((await place(person, [boardObject('text', { text: person })])).status, 201, person);
   assert.equal((await undo('editor', id)).status, 201, 'retirer ne demande aucun outil');
   assert.deepEqual(await shown(), ['facilitator', 'owner']);
   await f.hide(['library', 'sticky', 'text']);
   await refused(place('editor', [note, title, outline]), 'un objet nouveau parmi ceux que l’on remet');
+  await refused(place('editor', [{ ...note, text: 'Autre texte' }, title]), 'un contenu nouveau sous les mêmes identifiants');
   await refused(place('editor', [note, { ...title, type: 'sticky' }]), 'post-it sous l’identifiant d’un texte supprimé');
   assert.equal((await place('editor', [note, title])).status, 201, 'rétablir remet les mêmes objets');
   assert.deepEqual(await shown(), ['Rituel', 'Titre', 'facilitator', 'owner']);
 
   await f.hide(['sticky']);
-  await refused(place('editor', [outline, boardObject('sticky', { text: 'Refusé' })]), 'l’outil d’un seul objet suffit');
+  const objects = [outline, boardObject('sticky', { text: 'Refusé', tags: ['Terrain'] })];
+  await refused(place('editor', objects, { scene: { objects, stickyTags: [{ label: 'Terrain', color: '#2266cc' }] } }), 'l’outil d’un seul objet suffit');
   assert.equal((await shown()).length, 4, 'un refus ne pose rien');
+  assert.deepEqual((await f.call(f.owner)).data.boardTags?.tags ?? [], [], 'ni la couleur de ses étiquettes');
   assert.equal((await place('editor', [outline])).status, 201);
   await f.hide(['library', 'sticky'], false);
   assert.equal((await place('editor', [boardObject('sticky', { text: 'Limites arrêtées' })])).status, 201);
