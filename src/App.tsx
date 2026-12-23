@@ -17698,7 +17698,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const lockRequests = useRef(0);
   const seenLock = { revision: shownRevision(), locked: !allLocked, observed: observedGroupLock, requests: lockRequests.current,
     settling: commands.size > 0 || lockSettling() || lockSelection.some(object => sync.pendingByObject.has(object.id)) };
-  const toggleSelectedLock = useQueued(commands, toggleLockNow, (_seen?: typeof seenLock) => untouchedRule());
+  const latestLockToggle = useRef(toggleLockNow);
+  useLayoutEffect(() => { latestLockToggle.current = toggleLockNow; });
+  // Rien d’observable à l’appui, faute de réponse du serveur : l’état affiché au relâchement décide, sinon le clic se perdrait.
+  const toggleSelectedLock = useQueued(commands, (seen?: typeof seenLock) => (observedGroupLock ? toggleLockNow : latestLockToggle.current)(seen),
+    (_seen?: typeof seenLock) => untouchedRule());
   function toggleLockNow(seen?: typeof seenLock) {
     if (!lockTarget && !groupSelection) return false;
     // Le verrou a changé depuis l’appui, par une autre personne ou sans que cette page l’ait demandé : le clic ferait l’inverse de ce que le bouton annonçait.

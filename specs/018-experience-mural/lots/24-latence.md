@@ -198,6 +198,10 @@ Relecture indépendante : deux constats importants (vidéo qui prenait la sélec
 
 Une relecture de sécurité indépendante a trouvé trois défauts dans la première version : des contenus complets pouvaient s'empiler sans borne, un verrou posé par une autre personne pendant l'attente était encore levé, et la taille était comptée dans une autre unité que celle du tampon. Les trois sont corrigés, les deux premiers avec un essai ; ces reprises n'ont pas été relues.
 
+En essayant ces reprises, un clic perdu est apparu : si le serveur confirmait un déplacement pendant l'appui sur « Verrouiller la sélection », le relâchement ne faisait rien et ne disait rien. L'état affiché au relâchement décide maintenant. Les autres boutons n'ont pas été examinés pour ce cas précis.
+
+Contrôles de cette tranche, sans délai ajouté : `slow-results` et `facilitator-lock` sous trois navigateurs, 33 réussis chacun ; les fichiers voisins (`slow-commands`, `slow-menus`, `slow-shared`, `facilitator-lock-batches`, `canvas-selection-formatting`, `canvas-context-menu`) sous Chromium seulement, sans échec.
+
 Essayé avec 50 images de 300 Ko, 15 Mo : le tableau s'ouvre en deux secondes environ et reste « En direct ». Sur un lien très lent, une autre limite demeure : sans réponse pendant 75 secondes, le serveur coupe. 15 Mo demandent donc au moins 1,6 Mbit/s.
 
 ### Limites connues
