@@ -13,7 +13,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [05 Animation](lots/05-animation.md) | T14 | 01 | – | livré, écarts dans la fiche |
 | [06 Vote](lots/06-vote.md) | T15 | 05 | – | livré, écarts dans la fiche |
 | [07 Mode privé](lots/07-mode-prive.md) | T16 | 06 | – | livré, écarts dans la fiche |
-| [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | `medium` | en cours |
+| [08 Personnes, commentaires, recherche](lots/08-personnes-commentaires-recherche.md) | T17, T18 | 03 | `medium` | livré, écarts dans la fiche |
 | [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | `medium` | livré, écarts dans la fiche |
 | [10 Accueil](lots/10-accueil.md) | T20 | | – | livré |
 | [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | `medium` | en cours |
