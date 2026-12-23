@@ -935,3 +935,15 @@ test('an undo pressed while the previous one is still being saved says so', asyn
     await expect.poll(left).toBe(2);
   });
 });
+
+test('Maj + F met l’invité en mode concentration sans prendre l’outil Zone', async ({ browser }) => {
+  await visit(browser, {}, async ({ guest }) => {
+    const active = guest.getByRole('button', { name: 'Mode concentration', exact: true, pressed: true });
+    const canvas = guest.getByTestId('board-canvas');
+    await canvas.press('Shift+F');
+    await expect(active).toBeVisible();
+    await expect(guest.getByRole('button', { name: 'Tableaux et zones', exact: true, pressed: true })).toHaveCount(0);
+    await canvas.press('Shift+F');
+    await expect(active).toHaveCount(0);
+  });
+});

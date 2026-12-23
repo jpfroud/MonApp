@@ -62,8 +62,10 @@ export function useCommentReads(accountId: string, boardId: string, comments: re
   }, [key, loaded]);
   const change = useCallback((next: (current: Reads) => Reads) => setReads(current => {
     if (!current) return current;
-    const changed = next(current);
-    if (changed !== current) store(key, changed);
+    // Un autre onglet a pu lire des fils entre-temps : partir de ce qui est enregistré garde ses repères.
+    const latest = stored(key) ?? current;
+    const changed = next(latest);
+    if (changed !== latest) store(key, changed);
     return changed;
   }), [key]);
   const unread = useMemo(() => new Set((reads ? commentThreads(comments) : []).filter(thread => reads && isUnread(thread, reads, accountId)).map(({ root }) => root.id)),

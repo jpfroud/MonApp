@@ -257,7 +257,7 @@ import { hasWorkshopMixedTypes, isWorkshopCopySource, isWorkshopMixedCopySource,
   type WorkshopToolsState } from '../server/workshop-tools.mjs';
 import type { GridPlace } from '../server/grid-area-settle.mjs';
 import { copyOperationId, copySourceId, type ParticipantToolId } from '../server/participant-tools.mjs';
-import { isConversionShapeType, isConvertibleBoardObject, isReshapableBoardObject, isShapeConversionSource, type BoardObjectConversionInput, type BoardObjectConversionReceipt,
+import { isPlainShape, isConversionShapeType, isConvertibleBoardObject, isReshapableBoardObject, isShapeConversionSource, type BoardObjectConversionInput, type BoardObjectConversionReceipt,
   type ConversionLook, type ConversionObject } from '../server/board-object-conversion.mjs';
 import { noteDragBatchType } from '../server/note-drag.mjs';
 import { boardStylePatch, copyBoardObjectStyle, type BoardObjectStyle } from './board-style-clipboard';
@@ -2370,7 +2370,8 @@ interface HistoryEntry {
   pictogramSeries?: PictogramSeries;
   imageCrop?: { draftScope: string; requestId: string; objectId: string };
   workshopShapeCopy?: { requestId: string; draftScope: string; sourceIds: string[]; observedRevision: number; mixed?: true; paste?: true };
-  objectConversion?: { draftScope: string; shapeTargetConversion?: true;
+  /** `looks` : l’étape demande un serveur qui annonce `objectConversionLooks`. */
+  objectConversion?: { draftScope: string; shapeTargetConversion?: true; looks?: true;
     items: { requestId: string; objectId: string; type: ConversionObject['type']; previousType: ConversionObject['type'] }[] };
   noteCluster?: { requestId: string; draftScope: string; endpoint: NoteClusterEndpoint; parentArea?: true };
   gridArea?: { draftScope: string; plan: GridAreaPlan | AreaLayoutPlan; noteChange?: GridAreaNoteChange };
@@ -2387,7 +2388,7 @@ type ConversionOptions = { direction?: 'undo' | 'redo'; history?: HistoryEntry; 
   dropReactions?: boolean };
 /** Refus qui retirent une conversion de l’historique : une étape refusée bloquerait les précédentes. */
 const obsoleteConversionCodes = new Set(['object_conversion_changed', 'object_conversion_unavailable', 'workshop_tool_restricted',
-  'object_conversion_note_dependencies', 'object_conversion_note_reactions', 'object_conversion_voting_open']);
+  'object_conversion_note_dependencies', 'object_conversion_shape_dependencies', 'object_conversion_note_reactions', 'object_conversion_voting_open']);
 /** Refus définitifs d’une étape de verrou : l’objet ou son verrou n’est plus celui de l’étape. */
 const obsoleteLockCodes = new Set(['facilitator_lock_changed', 'facilitator_lock_target_unavailable', 'facilitator_lock_v3_target_unavailable',
   'sticky_lock_changed', 'object_locked']);
@@ -6919,6 +6920,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.objectShapeParagraphs = data.objectShapeParagraphs === true && state.objectShapeConversionTargets;
             state.noteConversionReleases = data.noteConversionReleases === true;
             state.objectConversionLooks = data.objectConversionLooks === true;
+            if (!state.objectConversionLooks) {
+              // Un serveur revenu en arrière les refuserait : elles retiendraient les étapes précédentes.
+              setUndoHistory(entries => entries.filter(entry => !entry.objectConversion?.looks));
+              setRedoHistory(entries => entries.filter(entry => !entry.objectConversion?.looks));
+            }
             state.largeText = data.largeText === true;
             state.tableFieldEdits = data.tableFieldEdits === true;
             state.tableLookEdits = data.tableLookEdits === true;
@@ -10954,6 +10960,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (!currentObject || !(reshaping ? isReshapableBoardObject(currentObject) : isConvertibleBoardObject(currentObject, sync.objectConversionLooks))
           || currentObject.type !== type || linkedCopyIds.has(id)
           || (!reshaping && isConversionShapeType(target) && !isShapeConversionSource(currentObject))) {
+          // Un verrou se lève ; un objet supprimé ou d’un autre type ne reviendra pas, et son étape bloquerait les précédentes.
+          if (history && !currentObject?.locked) moveFrom(entries => entries.filter(item => item !== history));
           setNotice(plan.length > 1 ? 'Un des objets a changé ou ne peut plus être converti.' : 'L’objet a changé ou ne peut plus être converti.');
           return;
         }
@@ -10991,7 +10999,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           conversionAttempt.current = undefined;
           const entry: HistoryEntry = { order, afterRevision: Math.max(...receipts.map(({ revision }) => revision)), undo: [], redo: [], atomic: false,
             objectConversion: { draftScope: scope, items: inputs.map(({ requestId, currentObject: { id, type }, target }) => ({
-              requestId, objectId: id, type: target, previousType: type })), ...(targetsShapes && { shapeTargetConversion: true }) } };
+              requestId, objectId: id, type: target, previousType: type })), ...(targetsShapes && { shapeTargetConversion: true }),
+            ...((saved?.looks || inputs.length > 1 || inputs.some(({ currentObject, target, look }) => target === currentObject.type
+              || isConversionShapeType(currentObject.type) && !isPlainShape(currentObject)
+              || look && !isPlainShape({ ...currentObject, type: target, figure: undefined, ...look }))) && { looks: true as const }) } };
           if (history) moveFrom(entries => entries.filter(item => item !== history));
           if (direction === 'undo') {
             if (sync.historyOrder === order) setRedoHistory(entries => [...entries, entry]);
@@ -14501,7 +14512,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [accessLost, applySelectionStyle, canChat, canEdit, canReplicateContent, canReplicateSelection, canvasOnlyActive, closeDiagram, command, copySelectionStyle, coverPicking, cutConfirmed,
     desktopOutlineOpen, dialog, duplicateSelection, executeArrangement, focusBoardSurface, getSelection, getViewCenter, insertCanvasObject, loggingOut, presenting,
     onSelection, openCursorChat, openOutline, openQuickDestination, openShortcuts, panel, performRedo, performUndo, quickDestinationTarget, removeSelected,
-    leaveHeldView, resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed, walkedKind]);
+    leaveHeldView, resumeNavigation, selectedIds.length, sharedCanvas, workshopCreationAllowed, walkedKind, canvasOnlyAvailable, toggleCanvasOnly]);
 
   useEffect(() => {
     if (chosenTool === 'laser' ? !canLaser : !canEdit && chosenTool !== 'select' && chosenTool !== 'hand' && chosenTool !== 'comment') setTool('select');

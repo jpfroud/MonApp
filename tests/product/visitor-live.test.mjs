@@ -2865,3 +2865,22 @@ test('a guest is told that a grid note stays in place, and keeps contributing', 
     expectedCreatedRevision: free.createdRevision }, capabilities);
   assert.equal(accepted.status, 200, JSON.stringify(accepted.data));
 });
+
+test('a shape at the end of a guest connector keeps a type the guest can link', { timeout: 20_000 }, async t => {
+  const shape = { id: randomUUID(), type: 'rect', shape: 'rectangle', text: 'Étape', x: 600, y: 600, w: 160, h: 90 };
+  const f = await guestConnectorFixture(t, { objects: [shape] });
+  const guest = await f.issue('contribute');
+  const { ready } = await f.connect(guest);
+  const { data } = await f.get(guest);
+  const made = await f.post(guest, ready.scope, f.command(f.anchor(data, shape), f.anchor(data, f.to)));
+  assert.equal(made.status, 200, made.data?.code);
+  const convert = async target => {
+    const { objects, draftScope, revision } = (await f.memberCall()).data;
+    return f.memberCall(`/object-conversion/${shape.id}`, { method: 'POST', body: { requestId: randomUUID(), draftScope, observedRevision: revision,
+      currentObject: objects.find(({ id }) => id === shape.id), currentFormat: null, target, look: null } });
+  };
+  const refused = await convert('text');
+  assert.deepEqual([refused.status, refused.data.code], [409, 'object_conversion_shape_dependencies']);
+  const note = await convert('sticky');
+  assert.equal(note.status, 201, JSON.stringify(note.data));
+});

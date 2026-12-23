@@ -4566,6 +4566,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (next[field] === null || (target !== 'sticky' && field === 'tags')) delete next[field];
     }
     const approved = boardObjectInput(next);
+    // L’invité ne pourrait plus reprendre son connecteur si l’extrémité devenait un type qu’il ne relie pas.
+    if (!reshaping && isVisitorConnectorAnchor(original) && !isVisitorConnectorAnchor(approved) && visitorConnectorAnchorInUse.get({ boardId, objectId })) {
+      throw new RequestError(409, 'object_conversion_shape_dependencies', 'Cet objet sert d’extrémité à un connecteur créé par un invité.');
+    }
     if (voting.leaves(boardId, original, approved)) {
       throw new RequestError(409, 'object_conversion_voting_open', 'Cet objet fait partie du vote en cours. Terminez le vote avant de changer son type.');
     }
