@@ -135,7 +135,7 @@ test('named milestone sidecars roll back atomically and add their UTF-8 bytes to
   f.inspect(db => db.exec(`CREATE TRIGGER test_abort_timeline_capture AFTER INSERT ON board_version_timeline_milestones
     BEGIN SELECT RAISE(ABORT, 'Synthetic timeline capture failure'); END`));
   await f.save(id, 'Capture interrompue', { status: 500 });
-  assert.deepEqual(await f.call(versionPath(id)), { versions: [] });
+  assert.deepEqual(await f.call(versionPath(id)), { versions: [], manage: true });
   f.inspect(db => {
     assert.equal(db.prepare('SELECT count(*) AS count FROM board_version_timeline_milestones').get().count, 0);
     db.exec('DROP TRIGGER test_abort_timeline_capture');

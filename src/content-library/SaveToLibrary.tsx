@@ -5,12 +5,14 @@ import { libraryMessage, renameLibraryItem, saveLibraryItem, withdrawLibraryItem
 import { librarySceneLimits, type LibraryScene } from './library-scene';
 
 /** Donne un nom au contenu choisi et l’enregistre dans la bibliothèque de la personne connectée. */
-export default function SaveToLibrary({ accountId, boardId, suggestion, omitted, capture, saved, close }: {
+export default function SaveToLibrary({ accountId, boardId, suggestion, omitted, covered, capture, saved, close }: {
   accountId: string;
   boardId: string;
   suggestion: string;
   /** Objets de la sélection qui ne quittent pas leur tableau : vidéos et copies liées. */
   omitted: number;
+  /** Le plan de présentation masque une partie de la sélection. */
+  covered: boolean;
   /** Relit la sélection au moment d’enregistrer. */
   capture: (signal: AbortSignal) => Promise<LibraryScene>;
   saved: (item: LibraryItem) => void;
@@ -68,6 +70,7 @@ export default function SaveToLibrary({ accountId, boardId, suggestion, omitted,
       <p className="field-hint">{librarySceneLimits.objects} objets et {librarySceneLimits.bytes / 1024 / 1024} Mo au plus par contenu, 100 contenus et 100 Mo en tout.</p>
       {omitted > 0 && <p className="field-hint" role="note">{omitted === 1 ? 'Une vidéo ou une copie liée de la sélection reste sur ce tableau.'
         : `${omitted} vidéos ou copies liées de la sélection restent sur ce tableau.`}</p>}
+      {covered && <p className="field-hint" role="note">Le contenu que le plan masque n’est pas enregistré.</p>}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={cancel}>Annuler</button>
         <button className="button button-primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button></div>

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { connectBoard } from '../product/support.mjs';
-import { openBoardHistory, registerByApi, showObjectProperties } from './support.mjs';
+import { registerByApi, showObjectProperties, openVersionHistory, openVersionDetails } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const liveStatus = page => page.locator('#connection-status');
@@ -51,8 +51,7 @@ test('a private version shows and compares confirmed cell styles, then restores 
   const liveGrid = page.getByRole('region', { name: 'Données du tableau', exact: true });
   await showObjectProperties(page);
   await expect(liveGrid.getByText(cellName, { exact: true })).toHaveCSS('color', savedColor);
-  await openBoardHistory(page);
-  await button(page, 'Enregistrer une version').click();
+  await button(await openVersionHistory(page), 'Enregistrer une version').click();
   const save = page.getByRole('dialog', { name: 'Enregistrer une version', exact: true });
   await save.getByLabel('Nom de la version', { exact: true }).fill(versionName);
   const savedResponse = page.waitForResponse(item => new URL(item.url()).pathname === `${boardPath}/versions` && item.request().method() === 'POST');
@@ -82,9 +81,8 @@ test('a private version shows and compares confirmed cell styles, then restores 
     expect(committed.revision).toBe(version.revision + 1);
   } finally { await peer.close(); }
 
-  const openVersion = button(page, `Aperçu de la version ${versionName}`);
   const response = page.waitForResponse(item => new URL(item.url()).pathname === versionPath && item.request().method() === 'GET');
-  await openVersion.click();
+  await openVersionDetails(page, versionName);
   const privateResponse = await response;
   expect(privateResponse.request().headers()['x-monapp-version-table-text-formats']).toBe('1');
   expect((await privateResponse.json()).tableTextFormats[0].format.cells[0].format).toEqual(label);
@@ -103,7 +101,7 @@ test('a private version shows and compares confirmed cell styles, then restores 
   await button(preview, 'Fermer').click();
 
   simulatePreviousServer = true;
-  await openVersion.click();
+  await openVersionDetails(page, versionName);
   await expect.poll(() => legacyReads).toBe(1);
   await selectGrid();
   await expect(savedGrid.getByText('Les styles des cellules sont inconnus sur ce serveur.', { exact: true })).toBeVisible();
@@ -115,7 +113,7 @@ test('a private version shows and compares confirmed cell styles, then restores 
   await button(preview, 'Fermer').click();
   simulatePreviousServer = false;
 
-  await openVersion.click();
+  await openVersionDetails(page, versionName);
   await button(preview, 'Restaurer en copie privée').click();
   const restore = page.getByRole('dialog', { name: 'Restaurer en copie privée', exact: true });
   await restore.getByLabel('Nom de la copie', { exact: true }).fill('Cellules avant réunion');

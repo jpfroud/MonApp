@@ -88,7 +88,7 @@ test('a pinned JSON import carries exactly fifty milestones into a private board
   assert.deepEqual(snapshot.members.map(member => member.userId), [owner.id]);
   await call(boardPath(copy.id), { actor: reader, status: 404, code: 'board_not_found' });
   await call(timelinePath(copy.id), { actor: reader, status: 404, code: 'board_not_found' });
-  assert.deepEqual(await call(`${boardPath(copy.id)}/versions`), { versions: [] });
+  assert.deepEqual(await call(`${boardPath(copy.id)}/versions`), { versions: [], manage: true });
   await call(`${boardPath(copy.id)}/versions/${historical.id}`, { status: 404, code: 'version_not_found' });
   assert.deepEqual((await call(`${orgPath}/audit?affected=${copy.id}`)).events, []);
   assert.ok((await call(`${orgPath}/audit?affected=${source.id}`)).events.length > 0);

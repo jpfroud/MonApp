@@ -53,7 +53,7 @@ test('an owner assigns a group role, reviews concurrent changes and confirms rem
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.locator('#share-board').click();
   const share = page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
-  await share.getByText('Options avancées', { exact: true }).click();
+  await share.getByText('Réglages avancés', { exact: true }).click();
   const opener = share.locator('details > summary').filter({ hasText: /^Accès par groupe$/u });
   const panel = share.getByRole('region', { name: 'Accès par groupe', exact: true });
   await expect(opener).toBeVisible();

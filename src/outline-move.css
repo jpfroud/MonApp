@@ -122,7 +122,6 @@
 }
 .presentation-outline-panel-body button[aria-current='true'] {
   background: #e5f5f3;
-  box-shadow: inset 3px 0 #428781;
 }
 .presentation-outline-panel-body .presentation-sequence-list button[aria-disabled='true'] { cursor: default; }
 .presentation-outline-view + .presentation-sequence-list:not(.presentation-outline-tiles) li {

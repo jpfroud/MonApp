@@ -54,5 +54,7 @@ export default function Popover({ anchor, label, align = 'center', className, cl
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
       event.preventDefault();
       close(true);
-    }}>{children}</div>, anchor.closest('dialog[open]') ?? document.body);
+    }}>{children}</div>, anchor.closest('dialog[open]')
+    // Un tableau en plein écran n’affiche que son contenu : la fenêtre doit y naître.
+    ?? (document.fullscreenElement?.contains(anchor) ? document.fullscreenElement : document.body));
 }
