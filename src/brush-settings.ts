@@ -1,4 +1,4 @@
-export type BrushTool = 'pen' | 'highlight';
+export type BrushTool = 'pen' | 'marker' | 'highlight';
 
 export interface BrushPreset {
   strokeWidth: number;
@@ -17,6 +17,7 @@ export const brushWidth = { min: 0.5, max: 32, step: 0.5 } as const;
 
 export const defaultBrushPresets: BrushPresets = {
   pen: { strokeWidth: 2.5, color: '#33404b' },
+  marker: { strokeWidth: 8, color: '#33404b' },
   highlight: { strokeWidth: 16, color: '#ffc21a' },
 };
 
@@ -36,6 +37,7 @@ function normalizedBrushPresets(value: unknown): BrushPresets {
   const stored = value && typeof value === 'object' ? value as Partial<Record<BrushTool, unknown>> : {};
   return {
     pen: normalizeBrushPreset(stored.pen, defaultBrushPresets.pen),
+    marker: normalizeBrushPreset(stored.marker, defaultBrushPresets.marker),
     highlight: normalizeBrushPreset(stored.highlight, defaultBrushPresets.highlight),
   };
 }
@@ -53,10 +55,19 @@ export function readBrushPresets(userId: string): BrushPresets {
   }
 }
 
-export function saveBrushPresets(userId: string, presets: BrushPresets): void {
+/** Dernière pointe utilisée, gardée avec les réglages. */
+export function readLastBrush(userId: string): BrushTool {
   try {
-    const { pen, highlight } = normalizedBrushPresets(presets);
-    window.localStorage.setItem(brushStorageKey(userId), JSON.stringify({ pen, highlight }));
+    const last = JSON.parse(window.localStorage.getItem(brushStorageKey(userId)) ?? 'null')?.last;
+    return last === 'marker' || last === 'highlight' ? last : 'pen';
+  } catch {
+    return 'pen';
+  }
+}
+
+export function saveBrushPresets(userId: string, presets: BrushPresets, last: BrushTool): void {
+  try {
+    window.localStorage.setItem(brushStorageKey(userId), JSON.stringify({ ...normalizedBrushPresets(presets), last }));
   } catch {
     // The board can still use the current session's brush settings.
   }

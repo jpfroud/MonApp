@@ -384,7 +384,7 @@ a { color: inherit; }
 .dialog-heading h2 { color: #2b3f50; font-size: 19px; letter-spacing: -.03em; }
 .dialog-icon { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 9px; background: #e5f5f4; color: #2b756e; }
 .dialog-heading .icon-button { width: 31px; height: 31px; }
-.dialog-subtitle { margin-top: -5px; color: var(--muted); font-size: 13px; }
+.dialog-subtitle { margin-top: -5px; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .board-details-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 9px; color: var(--ink); font-size: .84rem; }
 .board-details-facts dt { color: var(--muted); font-size: .75rem; }
 .board-details-facts dd { margin: 2px 0 0; overflow-wrap: anywhere; }

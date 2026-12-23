@@ -160,6 +160,18 @@ test('the server refuses every guest edit outside its closed list, one reason at
   assert.ok(link);
 });
 
+test('a guest stroke joins a group made only of free strokes, and nothing else enters a group already on the board', async t => {
+  const pen = (y, extra) => ({ id: randomUUID(), type: 'pen', x: 0, y, w: 10, h: 10, color: '#223344', strokeWidth: 2.5, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }], ...extra });
+  const [free, mixed, held] = [randomUUID(), randomUUID(), randomUUID()];
+  const { guest, current } = await workshop(t, [pen(0, { groupId: free }), pen(100, { groupId: mixed }), sticky(300, 100, { groupId: mixed }),
+    pen(400, { groupId: held }), pen(420, { groupId: held, locked: true })]);
+  const groupOf = async object => { await accepted(guest.edit([create(object)])); return (await current(object.id)).groupId ?? null; };
+  assert.equal(await groupOf(pen(20, { groupId: free })), free);
+  assert.equal(await groupOf(sticky(600, 0, { groupId: free })), null);
+  assert.equal(await groupOf(pen(120, { groupId: mixed })), null);
+  assert.equal(await groupOf(pen(440, { groupId: held })), null);
+});
+
 test('a read-only link, a closed tool, a private round, a lock and a tile stop guest edits on the server', async t => {
   const [note, tiled, held, source] = [sticky(0, 0), sticky(0, 400), sticky(600, 0), sticky(0, 900)];
   const { guest, scene, server, owner, boardId, update } = await workshop(t, [note, tiled, held, source]);
