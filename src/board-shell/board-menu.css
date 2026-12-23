@@ -1,7 +1,7 @@
 .menu-scrim { position: fixed; z-index: 1; inset: 0; border: 0; background: transparent; cursor: default !important; pointer-events: auto; }
 .board-menu { position: absolute; z-index: 2; top: calc(100% + 8px); left: 0; display: flex; align-items: flex-start; gap: 4px; pointer-events: none; }
 .board-menu__card {
-  width: 296px;
+  width: 320px;
   max-height: calc(100dvh - var(--shell-top) - 12px);
   padding: 6px;
   overflow: auto;
@@ -38,3 +38,8 @@
   .board-menu__heading { display: block; margin-block-end: 5px; padding-block-end: 5px; border-block-end: 1px solid #e6ecf1; }
 }
 @media (pointer: coarse) { .board-menu button { min-height: 44px; } }
+.board-menu button small { display: block; margin-block-start: 1px; color: #566a7b; font-size: 12px; font-weight: 450; line-height: 1.35; }
+.board-menu__facts { display: grid; gap: 9px; margin: 0; padding: 8px 10px 4px; }
+.board-menu__facts dt { color: #566a7b; font-size: 12px; }
+.board-menu__facts dd { margin: 0; color: #22343f; font-size: 14px; overflow-wrap: anywhere; }
+.board-menu__facts + .board-menu__section { margin-block-start: 5px; padding-block-start: 5px; border-block-start: 1px solid #e6ecf1; }

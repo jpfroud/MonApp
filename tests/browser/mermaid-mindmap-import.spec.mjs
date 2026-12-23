@@ -95,7 +95,7 @@ test('mindmap insertion is one undoable change and the remapped nodes keep nativ
     await button(reader, 'Options du tableau').click();
     await showBoardOptionsGroup(reader, 'Insérer et importer');
     await expect(button(reader, insertionTitle)).toHaveCount(0);
-    await button(reader, 'Fermer les options').click();
+    await reader.keyboard.press('Escape');
     await button(page, 'Options du tableau').click();
     await showBoardOptionsGroup(page, 'Insérer et importer');
     await button(page, insertionTitle).click();

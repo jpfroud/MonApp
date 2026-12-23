@@ -31,3 +31,11 @@ button.activity-row:hover { background: #edf3f7; }
 .activity-object q { quotes: '« ' ' »'; }
 .activity-text small { color: var(--muted); font-size: .75rem; }
 .activity-recovered { display: inline-flex; flex: none; align-items: center; gap: 4px; padding-inline-end: 6px; color: var(--accent-strong); font-size: .8rem; font-weight: 650; }
+.object-thumb { flex: none; margin-block-start: 2px; }
+.activity-list li.activity-batch { display: grid; gap: 0; }
+.activity-batch__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.activity-batch > .activity-list { margin-inline-start: 14px; padding-inline-start: 8px; border-inline-start: 2px solid #dce5ec; }
+.activity-pile { display: flex; flex: none; }
+.activity-pile .object-thumb + .object-thumb { margin-inline-start: -22px; }
+.activity-chevron { flex: none; margin-block-start: 8px; margin-inline-start: auto; color: var(--muted); }
+[aria-expanded='true'] > .activity-chevron { rotate: 90deg; }

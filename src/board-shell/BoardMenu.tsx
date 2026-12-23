@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import './board-menu.css';
 
 export type BoardMenuAction = {
@@ -7,6 +7,8 @@ export type BoardMenuAction = {
   shortcut?: string;
   title?: string;
   opensDialog?: boolean;
+  /** Une phrase sous le nom, hors du nom accessible. */
+  hint?: string;
   danger?: boolean;
   disabled?: boolean;
   /** Réglage à cocher : le menu reste ouvert pour en changer plusieurs. */
@@ -14,7 +16,7 @@ export type BoardMenuAction = {
   badge?: ReactNode;
   run: () => void;
 };
-export type BoardMenuGroup = { label: string; icon?: ReactNode; note?: ReactNode; items: BoardMenuSection[] };
+export type BoardMenuGroup = { label: string; icon?: ReactNode; note?: ReactNode; content?: ReactNode; items: BoardMenuSection[] };
 export type BoardMenuSection = (BoardMenuAction | BoardMenuGroup | false | null | undefined)[];
 
 const isGroup = (entry: BoardMenuAction | BoardMenuGroup): entry is BoardMenuGroup => 'items' in entry;
@@ -31,6 +33,7 @@ export default function BoardMenu({ sections, dismiss }: { sections: BoardMenuSe
   const flyout = useRef<HTMLDivElement>(null);
   const groupButtons = useRef(new Map<string, HTMLButtonElement>());
   const hover = useRef(0);
+  const hintId = useId();
   const shown = visibleEntries(sections);
   const active = shown.flat().filter(isGroup).find(group => group.label === selected?.label);
   const label = active?.label;
@@ -102,13 +105,13 @@ export default function BoardMenu({ sections, dismiss }: { sections: BoardMenuSe
           setSelected({ label: entry.label, focus: true });
         }}>{entry.icon}<span>{entry.label}</span><i className="board-menu__chevron" aria-hidden="true"/></button>;
       }
-      const { label: name, icon, shortcut, title, opensDialog, danger, disabled, checked, badge, run } = entry;
-      return <button key={name} type="button" title={title} disabled={disabled} aria-haspopup={opensDialog ? 'dialog' : undefined}
-        aria-pressed={checked} className={danger ? 'board-menu__danger' : undefined} aria-keyshortcuts={shortcut?.replace('Ctrl', 'Control').replace('Maj', 'Shift')}
+      const { label: name, icon, shortcut, title, hint, opensDialog, danger, disabled, checked, badge, run } = entry;
+      return <button key={name} type="button" title={title} disabled={disabled} aria-haspopup={opensDialog ? 'dialog' : undefined} aria-describedby={hint ? `${hintId}-${name}`.replace(/\s/gu, '-') : undefined}
+        aria-label={hint ? name : undefined} aria-pressed={checked} className={danger ? 'board-menu__danger' : undefined} aria-keyshortcuts={shortcut?.replace('Ctrl', 'Control').replace('Maj', 'Shift')}
         onClick={() => {
           if (checked === undefined) dismiss(false);
           run();
-        }}>{checked === undefined ? icon : <span className="board-menu__check" aria-hidden="true"/>}<span>{name}</span>{badge}
+        }}>{checked === undefined ? icon : <span className="board-menu__check" aria-hidden="true"/>}<span>{name}{hint && <small id={`${hintId}-${name}`.replace(/\s/gu, '-')}>{hint}</small>}</span>{badge}
         {shortcut && <kbd aria-hidden="true">{shortcut}</kbd>}</button>;
     })}</div>);
 
@@ -123,6 +126,7 @@ export default function BoardMenu({ sections, dismiss }: { sections: BoardMenuSe
             <i className="board-menu__chevron board-menu__chevron--back" aria-hidden="true"/><strong>{active.label}</strong>
           </button>
         </div>
+        {active.content}
         {renderSections(visibleEntries(active.items))}
         {active.note && <p className="board-menu__note">{active.note}</p>}
       </div>}

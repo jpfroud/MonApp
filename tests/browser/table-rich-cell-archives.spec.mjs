@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { chooseLibraryImport, registerByApi, openExport, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { openBoardMenu, chooseLibraryImport, registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const online = page => expect(page.locator('#connection-status')).toContainText('En direct');
@@ -82,7 +82,7 @@ for (const version of [2, 3]) {
 
     if (version === 3) {
       await button(page, 'Options du tableau').click();
-      const manage = await showBoardOptionsGroup(page, 'Gérer le tableau');
+      const manage = await openBoardMenu(page);
       await button(manage, 'Dupliquer').click();
       const [duplicated] = await Promise.all([
         page.waitForResponse(item => new URL(item.url()).pathname === `${boardPath(restored.id)}/duplicate` && item.request().method() === 'POST'),

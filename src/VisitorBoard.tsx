@@ -3,7 +3,7 @@ import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardObject } from './model';
 import type { VisitorCommentDraft } from './VisitorNoteComments';
 import type { VisitorEdit, VisitorScene } from './visitor/edits';
-import { readVisitorIdentity, saveVisitorIdentity } from './visitor/identity';
+import { knownTheme, readVisitorIdentity, saveVisitorIdentity, VisitorThemeContext } from './visitor/identity';
 import { memberAddress, useMemberEntry, visitedBoard } from './visitor/member-entry';
 import { fittedEdits } from './visitor/scene';
 import { useVisitorEdits } from './visitor/use-visitor-edits';
@@ -36,9 +36,9 @@ export default function VisitorBoard({ initialToken, boardId = null, invalidLink
 
   const messages = <VisitorMessages visit={visit} editing={editing} commentDraft={commentDraft} clearComment={() => setCommentDraft(undefined)} open={snapshot !== null}/>;
   if (!snapshot || !canvasModule) return <VisitorEntry key={String(asking)} visit={asking ? { ...visit, token: null, state: 'checking' } : visit} signIn={memberAddress(sharedBoard)} contributes={contributionHint} identity={identity} rename={rename}>{messages}</VisitorEntry>;
-  return <>
+  return <VisitorThemeContext value={knownTheme(snapshot.board.avatars)}>
     <VisitorWorkspace visit={visit} snapshot={snapshot} module={canvasModule} editing={editing} identity={identity} rename={rename}
       commentDraft={commentDraft} setCommentDraft={setCommentDraft}/>
     {messages}
-  </>;
+  </VisitorThemeContext>;
 }

@@ -29,7 +29,7 @@ interface Props {
   accountId: string;
   request: ApiRequest;
   /** Tableau d’aujourd’hui : dernière position de la frise, et cadrage de départ. */
-  live: { objects: BoardObject[]; background: BoardBackground | undefined; textFormats?: ReadonlyMap<string, BoardLabelTextFormat>; view: BoardView };
+  live: { objects: BoardObject[]; background: BoardBackground | undefined; textFormats?: ReadonlyMap<string, BoardLabelTextFormat>; view: BoardView; revision?: number };
   /** Une version garde le nom de ses étiquettes ; leur couleur est celle d’aujourd’hui. */
   tagColors?: TagColors;
   /** Change quand le serveur annonce une nouvelle liste de versions. */
@@ -223,13 +223,13 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
       <h2 id="version-history-title"><History size={18} aria-hidden="true"/> <span>Historique des versions</span></h2>
       <div className="version-history-current">
         <p><strong>{current ? versionName(current) : 'Tableau actuel'}</strong>
-          <span>{current ? `${versionMoment(current)} · Lecture seule` : 'Déplacez le curseur de la frise pour revoir une version.'}</span></p>
+          <span>{current ? `${versionMoment(current)} · Sélection seulement` : 'Déplacez le curseur de la frise pour revoir une version.'}</span></p>
         {current && <button type="button" className="version-history-icon" aria-label={`Actions pour la version ${datedVersionName(current)}`} title="Actions pour cette version"
           aria-haspopup="menu" aria-expanded={Boolean(menu)} onClick={event => setMenu(menu ? undefined : event.currentTarget)}><Ellipsis size={18} aria-hidden="true"/></button>}
       </div>
       <button type="button" className="button button-primary" onClick={onClose}><ArrowLeft size={16} aria-hidden="true"/> Revenir au tableau</button>
     </header>
-    <div className="version-history-canvas" role="region" aria-label="Canevas de la version" aria-busy={Boolean(current && !loaded && !contentError)}>
+    <div className="version-history-canvas" data-past={current ? '' : undefined} role="region" aria-label="Canevas de la version" aria-busy={Boolean(current && !loaded && !contentError)}>
       <Canvas objects={current && contentError ? [] : scene?.objects ?? live.objects} selectedIds={selected} tool={tool} peers={peers} canEdit={false} brushPresets={defaultBrushPresets}
         onSelection={current && loaded ? setSelected : idle} onToolChange={setTool} onOperation={idle} onPresence={idle} cameraCommand={camera} onZoomChange={setZoom} showCursors={false}
         background={background} richTextFormats={scene ? formats : live.textFormats} tagColors={tagColors}/>
@@ -250,7 +250,7 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
       </div>}
       <div className="version-history-commands">
         <button type="button" className="version-history-icon" aria-label="Version précédente" title="Version précédente" disabled={position === 0} onClick={() => step(-1)}><ChevronLeft size={20} aria-hidden="true"/></button>
-        <VersionTimeline ref={slider} versions={shown} position={position} choose={choose}/>
+        <VersionTimeline ref={slider} versions={shown} position={position} revision={live.revision} choose={choose}/>
         <button type="button" className="version-history-icon" aria-label="Version suivante" title="Version suivante" disabled={position >= shown.length} onClick={() => step(1)}><ChevronRight size={20} aria-hidden="true"/></button>
       </div>
       {listError ? <p className="version-history-note form-error" role="alert">{listError} <button type="button" className="text-button" onClick={() => setReload(value => value + 1)}>Réessayer</button></p>

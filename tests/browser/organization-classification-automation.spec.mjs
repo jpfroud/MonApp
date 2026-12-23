@@ -143,7 +143,7 @@ test('a reviewed automation policy promotes the live board without removing the 
     await expect(button(editorPage, 'Exporter en SVG')).toHaveCount(0);
     // Le titre du groupe s’appelle « Exporter » ; aucune commande d’export ne le suit.
     await expect(editorPage.getByRole('button', { name: /^Exporter\s/u })).toHaveCount(0);
-    await showBoardOptionsGroup(editorPage, 'Gérer le tableau');
+    await showBoardOptionsGroup(editorPage, 'Accès et collaboration');
     await button(editorPage, classificationTitle).click();
     const dialog = editorPage.getByRole('dialog', { name: classificationTitle, exact: true });
     await expect(dialog.getByText(/^Niveau appliqué automatiquement\./u)).toContainText(base.name);

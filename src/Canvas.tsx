@@ -76,7 +76,7 @@ import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { fadeLongText } from './note-overflow';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
-import { isPinch, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
+import { isPinch, noteWheelDevice, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
 import TextPalette, { type TextChoice } from './TextPalette';
@@ -2043,6 +2043,11 @@ function writesOnType(object: BoardObject) {
   return canType(object) && ['sticky', 'rect', 'ellipse', 'text', 'card'].includes(object.type);
 }
 
+/** Post-it dont le contenu est un croquis : y écrire mêlerait les deux. Une ancienne note qui porte déjà les deux reste ouverte à la saisie. */
+function holdsOnlySketch(object: BoardObject) {
+  return object.type === 'sticky' && !object.text && Boolean(object.stickySketch?.length);
+}
+
 function isRichShapeEdit(edit: Edit) {
   return Boolean(edit.rich && (edit.object.type === 'rect' || edit.object.type === 'ellipse'));
 }
@@ -2704,6 +2709,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const next = stickyToOpen.current;
       return next && selectedIds.length === 1 && selectedIds[0] === next.id ? { id: next.from, saving: true } : undefined;
     },
+    closed: () => { const object = typingTarget(); return Boolean(object && holdsOnlySketch(object)); },
+    explain: () => { const object = typingTarget(); if (object) refuseOverSketch(object); },
     open: () => {
       const object = typingTarget();
       if (object) beginEditing(object, { typed: true });
@@ -4532,6 +4539,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const wheel = (event: WheelEvent) => {
       event.preventDefault();
       gesture = wheelGesture(event, gesture, window.devicePixelRatio);
+      noteWheelDevice(gesture.device);
       if (activePointer.current !== null || stickySketchDraft.current?.gesture || touchGesture.current.navigating
         || (!event.deltaX && !event.deltaY)) return;
       manualNavigation();
@@ -6772,6 +6780,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return true;
   }
 
+  function refuseOverSketch(object: BoardObject) {
+    if (current.current.onWriteOverSketch) current.current.onWriteOverSketch(object.id);
+    else current.current.onInteractionError?.('Ce post-it porte un croquis : il ne reçoit pas de texte.');
+  }
+
   function beginEditing(object: BoardObject, { typed, passage }: Pick<Edit, 'typed' | 'passage'> = {}) {
     if (current.current.placePrivateNote && (canType(object) || object.type === 'table')) {
       current.current.onInteractionError?.('Pendant le mode privé, écrivez dans vos propres post-it : ce texte est lu par tous.');
@@ -6828,6 +6841,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       return;
     }
     if (!canType(object)) return;
+    if (holdsOnlySketch(object)) {
+      refuseOverSketch(object);
+      return;
+    }
     if (isCardMirror(object)) {
       const source = cardMirrorSource(object, objectsById.current);
       if (!source || source.locked) return;
@@ -10087,7 +10104,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const object = objectsById.current.get(selectedIds[0]);
       if (object && (canEdit || object.type === 'code' || object.type === 'document' || object.type === 'chart' || object.type === 'video')) {
         event.preventDefault();
-        beginEditing(object);
+        if (!holdsOnlySketch(object) || object.locked || !current.current.onEditStickySketch?.(object)) beginEditing(object);
       }
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       const { notePermissions, tool } = current.current;
