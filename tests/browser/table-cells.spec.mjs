@@ -58,6 +58,18 @@ test('un clic écrit dans la cellule, Tab et les flèches passent à la suivante
   await expect.poll(async () => (await table.rows())[2][0]).toBe('');
 });
 
+test('un double-clic garde la frappe dans la cellule, sans déclencher de raccourci', async ({ page }) => {
+  const table = await start(page);
+  await page.mouse.dblclick(...await table.at(1, 2));
+  await expect(field(page)).toHaveAccessibleName('Cellule C2');
+  await expect(field(page)).toBeFocused();
+  // « N », « O » et « T » choisissent un outil quand le canevas a le focus.
+  await page.keyboard.type('NOTE');
+  await expect(field(page)).toHaveValue('NOTE');
+  await page.keyboard.press('Escape');
+  await expect.poll(async () => (await table.rows())[1][2]).toBe('NOTE');
+});
+
 test('le bord choisit le tableau, et un glisser depuis une cellule le déplace', async ({ page }) => {
   const table = await start(page);
   await page.mouse.click(...await table.at(1, 0, [-78, 0]));

@@ -1,0 +1,308 @@
+import { expect, test } from '@playwright/test';
+import { serializeTableText } from '../../server/table-text.mjs';
+import { canvasStage, enterVisit, leaveVisit, newId, visitorBoard, visitorCertificates, visitorNotesPath } from './visitor-board.mjs';
+
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const note = (text, x, y, extra) => ({ id: newId(), type: 'sticky', text, x, y, w: 160, h: 160, color: '#fff1a5', ...extra });
+const editor = page => page.getByTestId('canvas-text-editor');
+const lost = page => page.getByLabel('Texte non enregistré');
+const live = page => page.getByText('En direct', { exact: true });
+const isWrite = ({ method, url }) => method === 'POST' && url === visitorNotesPath;
+const isRead = ({ method, url }) => method === 'GET' && url.startsWith('/api/visitors/board');
+test.use({ actionTimeout: 10_000, trace: 'off', screenshot: 'off' });
+test.skip(!visitorCertificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
+
+async function visiting(browser, options, run) {
+  const board = await visitorBoard(browser, options);
+  try {
+    const { address } = await board.link(options.reading ? { role: 'read' } : undefined);
+    const guest = await board.open();
+    const writes = board.watchWrites(guest);
+    await enterVisit(guest, address, { name: options.reading ? undefined : 'Ana' });
+    await expect(live(guest)).toBeAttached();
+    const object = async id => (await board.scene()).objects.find(entry => entry.id === id);
+    const refuse = status => {
+      const refusals = { count: 0 };
+      board.hooks.intercept = (request, response) => {
+        if (!isWrite(request)) return false;
+        refusals.count++;
+        response.writeHead(status, { 'Content-Type': 'application/json' });
+        response.end('{"code":"unavailable"}');
+        return true;
+      };
+      return refusals;
+    };
+    /** Panne de réseau : plus aucune requête ne part, et la liaison en direct tombe. */
+    const cut = async () => {
+      await guest.context().setOffline(true);
+      board.liveSockets.at(-1).destroy();
+      await expect(live(guest)).toHaveCount(0);
+    };
+    await run({ board, guest, writes, object, refuse, cut, stage: await canvasStage(guest), member: options.reading ? undefined : await board.member() });
+  } finally { await board.close(); }
+}
+
+test('a cut keeps what is being typed on a line, and nothing typed is lost', async ({ browser }) => {
+  const line = { id: newId(), type: 'connector', x: -220, y: 0, w: 440, h: 0, color: '#33404b', points: [{ x: 0, y: 0 }, { x: 440, y: 0 }], text: 'avant' };
+  await visiting(browser, { objects: [line] }, async ({ board, guest, writes, object, stage, cut }) => {
+    await stage.click(-100, 0);
+    await guest.keyboard.press('Enter');
+    await expect(editor(guest)).toHaveText('avant');
+    await guest.keyboard.press('Control+a');
+    await guest.keyboard.insertText('écrit pendant la coupure');
+    await cut();
+    await guest.keyboard.press('Escape');
+    await expect(editor(guest)).toHaveCount(0);
+    await guest.context().setOffline(false);
+    // Le texte est soit enregistré à la reprise, soit rendu à copier ; il ne disparaît jamais.
+    await expect(live(guest)).toBeAttached({ timeout: 20_000 });
+    await expect.poll(async () => (await object(line.id)).text === 'écrit pendant la coupure'
+      || await lost(guest).count() > 0 && await lost(guest).inputValue() === 'écrit pendant la coupure').toBe(true);
+    expect(new Set(writes.map(({ id }) => id)).size).toBeLessThanOrEqual(1);
+    expect((await board.scene()).objects).toHaveLength(1);
+  });
+});
+
+test('a server that no longer offers the command gives the open text back', async ({ browser }) => {
+  const first = note('Avant', -80, -80);
+  await visiting(browser, { objects: [first] }, async ({ board, guest, writes, object, stage }) => {
+    await stage.dblclick(0, 0);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Control+a');
+    await guest.keyboard.insertText('Une phrase à garder');
+    // Un serveur plus ancien prend le relais : il ignore l’en-tête qui annonce les modifications.
+    board.hooks.intercept = request => {
+      delete request.headers['x-monapp-visitor-edits'];
+      delete request.headersDistinct['x-monapp-visitor-edits'];
+      return false;
+    };
+    board.liveSockets.at(-1).destroy();
+    await expect(editor(guest)).toHaveCount(0);
+    await expect(lost(guest)).toHaveValue('Une phrase à garder');
+    expect(writes).toEqual([]);
+    expect(await object(first.id)).toMatchObject({ text: 'Avant' });
+    await expect(guest.getByTestId('board-canvas')).toBeVisible();
+  });
+});
+
+test('an undo pressed while the last gesture is being refused never undoes the one before', async ({ browser }) => {
+  const [first, second] = [note('Un', -300, -80), note('Deux', 100, -80)];
+  await visiting(browser, { objects: [first, second] }, async ({ board, guest, writes, object, stage, member }) => {
+    await stage.drag([-220, 0], [-220, 120]);
+    await expect.poll(async () => (await object(first.id)).y).toBe(40);
+    await expect.poll(() => stage.painted(-286, 54)).toBe('#fff1a5');
+    const held = board.holdNextWrite();
+    await stage.drag([180, 0], [180, 120]);
+    await expect.poll(() => held.arrived).toBe(true);
+    await member.write(second.id, { locked: true });
+    await stage.canvas.press('Control+z');
+    held.release();
+    await expect(guest.getByText('Cet objet est verrouillé.', { exact: true })).toBeVisible();
+    await expect.poll(() => stage.painted(114, -66)).toBe('#fff1a5');
+    await expect.poll(() => writes.map(({ kind }) => kind)).toEqual(['edit', 'edit']);
+    expect((await object(first.id)).y).toBe(40);
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await object(first.id)).y).toBe(-80);
+  });
+});
+
+test('clicking undo again and again during an outage undoes nothing more once it is over', async ({ browser }) => {
+  const first = note('Un', -80, -80);
+  await visiting(browser, { objects: [first] }, async ({ board, guest, writes, object, stage, refuse }) => {
+    const place = async () => { const { x, y } = await object(first.id); return [x, y]; };
+    await stage.drag([0, 0], [160, 0]);
+    await expect.poll(place).toEqual([80, -80]);
+    await stage.drag([160, 0], [160, 120]);
+    await expect.poll(place).toEqual([80, 40]);
+    const undo = button(guest, 'Annuler (Ctrl+Z)');
+    await expect(undo).toBeEnabled();
+    const refusals = refuse(503);
+    await undo.click();
+    await expect(button(guest, 'Réessayer l’enregistrement')).toBeVisible();
+    for (let click = 0; click < 4; click++) await undo.click({ force: true });
+    await expect.poll(() => refusals.count).toBeGreaterThan(0);
+    board.hooks.intercept = undefined;
+    await button(guest, 'Réessayer l’enregistrement').click();
+    await expect.poll(place).toEqual([80, -80]);
+    await expect(button(guest, 'Réessayer l’enregistrement')).toHaveCount(0);
+    expect(new Set(writes.filter(({ kind }) => kind === 'undo').map(({ id }) => id)).size).toBe(1);
+    // Le geste suivant passe et l’historique reste juste.
+    await undo.click();
+    await expect.poll(place).toEqual([-80, -80]);
+  });
+});
+
+test('closing the visit waits for the last gesture, then closes by itself', async ({ browser }) => {
+  const first = note('Un', -80, -80);
+  await visiting(browser, { objects: [first] }, async ({ board, guest, object, stage }) => {
+    const held = board.holdNextWrite();
+    await stage.drag([0, 0], [160, 0]);
+    await expect.poll(() => held.arrived).toBe(true);
+    await leaveVisit(guest);
+    const dialog = guest.getByRole('dialog', { name: 'Fermer la visite', exact: true });
+    await expect(dialog).toBeVisible();
+    await button(dialog, 'Rester sur le tableau').click();
+    await expect(dialog).toHaveCount(0);
+    await leaveVisit(guest);
+    await expect(dialog).toBeVisible();
+    held.release();
+    await expect(guest.getByTestId('board-canvas')).toHaveCount(0);
+    await expect(dialog).toHaveCount(0);
+    expect((await object(first.id)).x).toBe(80);
+  });
+});
+
+test('the browser asks before leaving a page that still holds a gesture', async ({ browser }) => {
+  const first = note('Un', -80, -80);
+  await visiting(browser, { objects: [first] }, async ({ board, guest, object, stage }) => {
+    const held = board.holdNextWrite();
+    await stage.drag([0, 0], [160, 0]);
+    await expect.poll(() => held.arrived).toBe(true);
+    // Recharger et non fermer : WebKit ferme sans la question une page qui tarde un peu à répondre.
+    const asked = guest.waitForEvent('dialog');
+    await guest.evaluate(() => { setTimeout(() => window.location.reload()); });
+    const dialog = await asked;
+    expect(dialog.type()).toBe('beforeunload');
+    await dialog.dismiss();
+    held.release();
+    await expect.poll(async () => (await object(first.id)).x).toBe(80);
+    await expect(guest.getByTestId('board-canvas')).toBeVisible();
+    // Le geste enregistré, plus rien ne retient la page.
+    await expect.poll(() => guest.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+  });
+});
+
+test('a gesture that never passes can be given up, and the next one is saved', async ({ browser }) => {
+  const [first, second] = [note('Un', -300, -80), note('Deux', 100, -80)];
+  await visiting(browser, { objects: [first, second] }, async ({ board, guest, object, stage, refuse }) => {
+    refuse(503);
+    await stage.drag([-220, 0], [-220, 120]);
+    const [retry, abandon] = ['Réessayer l’enregistrement', 'Abandonner cette modification'].map(name => button(guest, name));
+    await expect(retry).toBeVisible();
+    await expect.poll(async () => {
+      if (await abandon.count()) return true;
+      await retry.click();
+      return false;
+    }).toBe(true);
+    board.hooks.intercept = undefined;
+    await abandon.click();
+    await expect(retry).toHaveCount(0);
+    await expect.poll(() => stage.painted(-286, -66)).toBe('#fff1a5');
+    await stage.drag([180, 0], [180, 120]);
+    await expect.poll(async () => (await object(second.id)).y).toBe(40);
+    expect((await object(first.id)).y).toBe(-80);
+  });
+});
+
+test('a gesture made just after the tab comes back is saved', async ({ browser }) => {
+  const first = note('Un', -80, -80);
+  await visiting(browser, { objects: [first] }, async ({ guest, object, stage, member }) => {
+    const hide = hidden => guest.evaluate(value => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    await hide(true);
+    await member.create(note('', 300, -240, { color: '#cbdcfa' }));
+    await stage.drag([0, 0], [160, 0]);
+    await expect.poll(async () => (await object(first.id)).x).toBe(80);
+    await hide(false);
+    await expect.poll(() => stage.painted(314, -226)).toBe('#cbdcfa');
+    await stage.drag([160, 0], [160, 120]);
+    await expect.poll(async () => (await object(first.id)).y).toBe(40);
+  });
+});
+
+test('a cell someone else rewrote keeps their text and gives the guest’s back', async ({ browser }) => {
+  const table = { id: newId(), type: 'table', x: -240, y: -80, w: 480, h: 160, text: serializeTableText([['A', 'B'], ['C', 'D']]) };
+  await visiting(browser, { objects: [table] }, async ({ board, guest, writes, object, stage, member }) => {
+    await stage.click(-120, 40);
+    await stage.dblclick(-120, 40);
+    const cell = guest.getByRole('textbox', { name: 'Cellule A2', exact: true });
+    await expect(cell).toBeFocused();
+    await guest.keyboard.press('Control+a');
+    await guest.keyboard.insertText('Le mien');
+    // La page ne lit pas encore l’autre écriture : les deux se croisent.
+    const reading = board.holdNextRead();
+    const theirs = serializeTableText([['A', 'B'], ['Le leur', 'D']]);
+    await member.write(table.id, { text: theirs }, { expectedText: table.text });
+    await guest.keyboard.press('Tab');
+    await expect.poll(() => writes.length).toBeGreaterThan(0);
+    await expect.poll(() => reading.arrived).toBe(true);
+    reading.release();
+    await expect(lost(guest)).toHaveValue('Le mien');
+    expect((await object(table.id)).text).toBe(theirs);
+  });
+});
+
+test('a reader keeps the board through an outage and a busy server, then catches up', async ({ browser }) => {
+  const first = note('Avant', -80, -80);
+  await visiting(browser, { objects: [first], reading: true }, async ({ board, guest, stage }) => {
+    const owner = await board.member();
+    const [canvas, waiting] = [guest.getByTestId('board-canvas'), guest.getByText('La synchronisation du tableau est en attente.', { exact: true })];
+    const refusals = { count: 0 };
+    board.hooks.intercept = (request, response) => {
+      if (!isRead(request)) return false;
+      refusals.count++;
+      response.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '2' });
+      response.end('{"code":"rate_limited"}');
+      return true;
+    };
+    await owner.create(note('', 300, -80, { color: '#cbdcfa' }));
+    await expect(waiting).toBeVisible();
+    await expect(canvas).toBeVisible();
+    expect(await stage.painted(-66, -66)).toBe('#fff1a5');
+    board.hooks.intercept = undefined;
+    await expect.poll(() => stage.painted(314, -66)).toBe('#cbdcfa');
+    await expect(waiting).toHaveCount(0);
+
+    await guest.context().setOffline(true);
+    board.liveSockets.at(-1).destroy();
+    await expect(live(guest)).toHaveCount(0);
+    await expect(canvas).toBeVisible();
+    await owner.write(first.id, { color: '#8ce99a' });
+    expect(await stage.painted(-66, -66)).toBe('#fff1a5');
+    await guest.context().setOffline(false);
+    await expect.poll(() => stage.painted(-66, -66), { timeout: 20_000 }).toBe('#8ce99a');
+  });
+});
+
+test('an undo that would overfill the board says who can make room, and stays available', async ({ browser }) => {
+  await visiting(browser, { objects: [note('', -80, -80)] }, async ({ board, guest, stage }) => {
+    await stage.drag([0, 0], [240, 0]);
+    await expect.poll(() => stage.painted(294, -66)).toBe('#fff1a5');
+    await expect(button(guest, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    let refusals = 0;
+    board.hooks.intercept = (request, response) => {
+      if (!isWrite(request)) return false;
+      refusals++;
+      response.writeHead(409, { 'Content-Type': 'application/json' });
+      response.end('{"code":"visitor_board_full"}');
+      return true;
+    };
+    await stage.canvas.press('Control+z');
+    await expect(guest.getByText(/Cette action pourra être reprise quand une autre personne aura supprimé du contenu\./u)).toBeVisible();
+    expect(refusals).toBe(1);
+    board.hooks.intercept = undefined;
+    await expect(button(guest, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await board.scene()).objects[0].x).toBe(-80);
+  });
+});
+
+test('refused live connections do not make the page read the board at every attempt', async ({ browser }) => {
+  await visiting(browser, { objects: [note('Un', -80, -80)] }, async ({ board, guest }) => {
+    let reads = 0;
+    board.hooks.intercept = request => {
+      if (isRead(request)) reads++;
+      return false;
+    };
+    board.hooks.refuseLive = true;
+    const attempts = board.liveSockets.length;
+    board.liveSockets.at(-1).destroy();
+    await expect.poll(() => board.liveSockets.length - attempts).toBeGreaterThan(3);
+    // Une lecture après la coupure, et au plus une lecture périodique.
+    expect(reads).toBeLessThanOrEqual(2);
+    board.hooks.refuseLive = false;
+    await expect(live(guest)).toBeAttached({ timeout: 20_000 });
+  });
+});
