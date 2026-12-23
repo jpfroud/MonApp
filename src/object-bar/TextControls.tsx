@@ -29,7 +29,8 @@ function InkRow({ ink, value, disabled, choose }: { ink: TextInkAppearance; valu
   const backdrop = inkBackdrop(ink.background, ink.surface);
   const choices = backdrop ? inkChoices(backdrop) : [];
   if (!choices.length) return null;
-  const current = value === 'mixed' ? undefined : canonicalFillColor(typeof value === 'string' && !isAutomaticInk(value) ? value : ink.foreground);
+  // Une encre automatique n’est aucune de ces couleurs : elle suit le papier.
+  const current = typeof value !== 'string' || value === 'mixed' || isAutomaticInk(value) ? undefined : canonicalFillColor(value);
   return <div className="text-format__inks" role="group" aria-label="Couleur du texte">
     {choices.map(({ label, value: color }) => <button key={label} type="button" className="color-swatch" style={{ '--swatch': color } as CSSProperties}
       aria-label={`Appliquer la couleur ${label}`} title={label} aria-pressed={current === color} aria-disabled={disabled || undefined}

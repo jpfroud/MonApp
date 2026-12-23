@@ -303,8 +303,8 @@ for (const { name, fill, blueInk, slateInk } of stickyPalettes) {
       await expect(bold).toHaveAttribute('aria-pressed', 'true');
       const blue = await textFormat(page, 'Appliquer la couleur Bleu');
       const slate = button(formatPanel(page), 'Appliquer la couleur Ardoise');
-      // Sur un fond sombre, l’encre d’origine n’est pas l’une des encres proposées.
-      await expect(slate).toHaveAttribute('aria-pressed', String(name === 'light'));
+      // L’encre automatique n’est aucune des encres proposées.
+      await expect(slate).toHaveAttribute('aria-pressed', 'false');
       await blue.click();
       await expect(blue).toHaveAttribute('aria-pressed', 'true');
       await expect(slate).toHaveAttribute('aria-pressed', 'false');
