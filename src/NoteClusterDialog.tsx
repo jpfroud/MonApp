@@ -203,7 +203,7 @@ function ClusterLayout({ frames, notes }: { frames: Frame[]; notes: Array<Placem
 function explainFailure(error: unknown, kind: Activity['kind'], mode: ClusterMode, parentArea?: boolean, addToOutline?: boolean) {
   const { status, code } = errorDetails(error);
   if (parentArea) {
-    if (addToOutline && code === 'presentation_outline_limit') return 'Le plan est plein. Retirez un repère avant de créer cette zone.';
+    if (addToOutline && code === 'presentation_outline_limit') return 'Le plan est plein. Retirez une étape avant de créer cette zone.';
     if (addToOutline && (code === 'presentation_outline_replication_restricted' || status === 401 || status === 403 || status === 404)) {
       return 'Vous ne pouvez plus modifier le plan de présentation. Vérifiez vos droits avant de réessayer.';
     }
@@ -427,10 +427,10 @@ export default function NoteClusterDialog({ noteCount, initialMode = 'manual', p
         <div><dt>Hauteur</dt><dd>{dimensions.format(review.preview.frame.h)} unités</dd></div>
       </dl>
       {addToOutline && <>
-        <p>{review.preview.nestedStepCount === 0 ? 'Tous les repères actuels resteront visibles.'
-          : review.preview.nestedStepCount === 1 ? '1 repère ne sera plus affiché séparément.'
-          : `${review.preview.nestedStepCount} repères ne seront plus affichés séparément.`}</p>
-        <p className="field-hint">Pour annuler le regroupement, retirez d’abord le repère du plan. Rétablir recréera seulement la zone.</p>
+        <p>{review.preview.nestedStepCount === 0 ? 'Toutes les étapes actuelles resteront visibles.'
+          : review.preview.nestedStepCount === 1 ? '1 étape ne sera plus affichée séparément.'
+          : `${review.preview.nestedStepCount} étapes ne seront plus affichées séparément.`}</p>
+        <p className="field-hint">Pour annuler le regroupement, retirez d’abord l’étape du plan. Rétablir recréera seulement la zone.</p>
       </>}
     </section>}
     {mode === 'color' && colorGroups.length > 0 && <section className="note-cluster-preview note-color-preview" aria-labelledby={previewHeadingId}>

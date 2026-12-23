@@ -1,11 +1,11 @@
 import { ArrowDown, ArrowDownUp, ArrowUp, CalendarDays, CircleDot, Columns3, Ellipsis, Maximize2, Plus, SquareCheck, Table2, Type, UserRound, X, type LucideIcon } from 'lucide-react';
-import { Fragment, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import type { BoardObject, CanvasProps } from '../model';
 import type { TableContentChange } from '../table-structure';
 import { layoutTable, type TableCell } from '../table-style';
 import type { TableCellSelection, TableCellsControl } from '../table-cells/table-cells-model';
 import { ChoiceMenu, walkChoices } from './Choices';
-import { addLanes, addTextRows, columnChoices, dynamicStyleOf, groupColumn, kindLabels, removeLanes, renameTable, setColumnKind, sortDirection, sortRows, startDynamicTable, type TableStart } from './dynamic-table';
+import { addLanes, addTextRows, chooseValue, columnChoices, dynamicStyleOf, groupColumn, kindLabels, removeLanes, renameTable, setColumnKind, sortDirection, sortRows, startDynamicTable, type TableStart } from './dynamic-table';
 import { columnKinds, tableNameLimit, type ColumnKind, type DynamicStyle } from './dynamic-table-style';
 import TableLanes from './TableLanes';
 import './dynamic-table.css';
@@ -19,7 +19,7 @@ const starts: { start: TableStart; title: string; text: string }[] = [
 ];
 
 /** `people` : personnes proposées dans une colonne « Personne ». */
-type DynamicTablesProps = NonNullable<CanvasProps['dynamicTables']>;
+type DynamicTablesProps = Omit<NonNullable<CanvasProps['dynamicTables']>, 'covered'>;
 
 export default function DynamicTableLayer({ layer, tables, control, writable, zoom, selectedIds, laneViews, showLanes, select, menu, people, expand, placed, leave }: DynamicTablesProps & {
   layer: RefObject<HTMLDivElement | null>;
@@ -57,8 +57,9 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
   const [name, setName] = useState<string | null>(null);
   const [kinds, setKinds] = useState<number | null>(null);
   const abandoned = useRef(false);
-  const layout = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
-  const { rows, style, xs, ys, hidden, frozen } = layout;
+  // Lire le tableau et ses tris coûte : une fois par changement, pas à chaque rendu.
+  const { rows, style, xs, ys, hidden, frozen } = useMemo(() => layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }), [table]);
+  const directions = useMemo(() => rows[0].map((_, column) => sortDirection(table, column)), [table, rows]);
   const group = groupColumn(dynamic, rows[0].length);
   const lanes = lanesShown && Boolean(dynamic.lanes) && group !== undefined;
   const tab = chosen ? 0 : -1;
@@ -88,10 +89,18 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
             event.currentTarget.blur();
             leave();
           }}/>}
-      {!dynamic.asking && <div className="dynamic-table__tabs" role="tablist" aria-label="Vues du tableau">
-        <button type="button" role="tab" tabIndex={tab} aria-selected={!lanes} onClick={() => showLanes(table.id, false)}><Table2 aria-hidden="true"/>Tableau</button>
-        {dynamic.lanes && group !== undefined ? <button type="button" role="tab" tabIndex={tab} aria-selected={lanes} onClick={() => { select(table.id); control?.change(null); showLanes(table.id, true); }}><Columns3 aria-hidden="true"/>Colonnes</button>
-          : control && <button type="button" className="dynamic-table__icon" tabIndex={tab} aria-label="Ajouter la vue Colonnes" title="Ajouter la vue Colonnes"
+      {!dynamic.asking && <div className="dynamic-table__tabs">
+        <div role="tablist" aria-label="Vues du tableau" onKeyDown={event => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          const other = event.currentTarget.querySelector<HTMLElement>('[aria-selected="false"]');
+          other?.focus({ preventScroll: true });
+          other?.click();
+        }}>
+          <button type="button" role="tab" tabIndex={lanes ? -1 : tab} aria-selected={!lanes} onClick={() => showLanes(table.id, false)}><Table2 aria-hidden="true"/>Tableau</button>
+          {dynamic.lanes && group !== undefined && <button type="button" role="tab" tabIndex={lanes ? tab : -1} aria-selected={lanes} onClick={() => { select(table.id); control?.change(null); showLanes(table.id, true); }}><Columns3 aria-hidden="true"/>Colonnes</button>}
+        </div>
+        {!(dynamic.lanes && group !== undefined) && control && <button type="button" className="dynamic-table__icon" tabIndex={tab} aria-label="Ajouter la vue Colonnes" title="Ajouter la vue Colonnes"
             onClick={() => { select(table.id); control.change(null); edit(addLanes); showLanes(table.id, true); }}><Plus aria-hidden="true"/></button>}
         {lanes && control && <button type="button" className="dynamic-table__icon" tabIndex={tab} aria-label="Retirer la vue Colonnes" title="Retirer la vue Colonnes"
           onClick={() => { showLanes(table.id, false); edit(removeLanes); }}><X aria-hidden="true"/></button>}
@@ -102,14 +111,14 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
     </div>
 
     {dynamic.asking && control ? <StartQuestion choose={start => { select(table.id); edit((current, now) => startDynamicTable(current, now, start)); }}/>
-      : lanes ? <TableLanes rows={rows} style={style} group={group} editable={Boolean(control)} scale={zoom} tab={tab}
-        move={(row, value) => { select(table.id); void control!.write(table.id, [{ row, column: group, before: rows[row][group], text: value, base: table.text }]); }}
+      : lanes ? <TableLanes text={table.text} rows={rows} style={style} group={group} editable={Boolean(control)} scale={zoom} tab={tab}
+        move={(row, value, seen) => { select(table.id); edit((_, now) => chooseValue(now, seen, { row, column: group }, value)); }}
         add={value => {
           select(table.id);
           edit((current, now) => {
             const change = JSON.stringify(now[0]) === JSON.stringify(rows[0]) ? addTextRows(current, now, ['Nouvelle ligne']) : 'Le tableau vient de changer. Réessayez.';
             if (typeof change === 'string') return change;
-            const row = change.rows!.findIndex((cells, index) => index && cells[0] === 'Nouvelle ligne' && !now[index]?.some(Boolean));
+            const row = change.rows!.findIndex((cells, index) => index && cells.includes('Nouvelle ligne') && !now[index]?.some(cell => cell.trim()));
             return { ...change, rows: change.rows!.map((cells, index) => index === row ? cells.map((cell, column) => column === group ? value : cell) : cells) };
           });
         }}/>
@@ -119,7 +128,7 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
         {!dynamic.asking && rows[0].map((head, column) => {
           if (hidden.columns.has(column)) return null;
           const kind = dynamic.columns[column]?.kind ?? 'text', Icon = kindIcons[kind], label = head.trim() || `colonne ${column + 1}`;
-          const direction = sortDirection(table, column), Arrow = direction === 1 ? ArrowUp : direction === -1 ? ArrowDown : ArrowDownUp;
+          const direction = directions[column], Arrow = direction === 1 ? ArrowUp : direction === -1 ? ArrowDown : ArrowDownUp;
           return <Fragment key={column}><div className="dynamic-table__head" style={{ left: xs[column + 1], top: ys[0], height: ys[1] - ys[0], ...stuck(column) }}>
             {control ? <>
               <button type="button" tabIndex={tab} aria-haspopup="menu" aria-expanded={kinds === column} title={`Type : ${kindLabels[kind]}`} aria-label={`Type de ${label} : ${kindLabels[kind]}`}
@@ -158,14 +167,16 @@ export function pickedCell(table: BoardObject, dynamic: DynamicStyle, selection:
 
 /** Valeurs proposées sous la cellule. Écrire dans la cellule reste possible : c’est ainsi qu’on ajoute un choix. */
 function CellPicker({ table, dynamic, selection, control, people, leave }: { table: BoardObject; dynamic: DynamicStyle; selection: TableCellSelection; control: TableCellsControl; people: readonly string[]; leave: () => void }) {
+  const abandoned = useRef(false);
   const cell = pickedCell(table, dynamic, selection);
   if (!cell || cell.kind === 'check') return null;
   const { row, column, kind, text } = cell;
   const { rows, cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
   const box = cells.find(entry => entry.row === row && entry.column === column);
   if (!box) return null;
+  const save = (value: string) => { void control.edit(table.id, (_, now) => chooseValue(now, table.text, { row, column }, value)); };
   const write = (value: string) => {
-    if (value !== text) void control.write(table.id, [{ row, column, before: text, text: value, base: table.text }]);
+    if (value !== text) save(value);
     control.change({ id: table.id, anchor: { row, column }, focus: { row, column }, chosen: true });
   };
   const label = rows[0][column].trim() || kindLabels[kind];
@@ -174,8 +185,8 @@ function CellPicker({ table, dynamic, selection, control, people, leave }: { tab
     onPointerDown={event => { event.stopPropagation(); if (!(event.target instanceof HTMLInputElement)) event.preventDefault(); }}
     onKeyDown={event => walkChoices(event, () => { control.change(null); leave(); })}>
     {kind === 'date' ? <input type="date" aria-label={label} defaultValue={/^\d{4}-\d{2}-\d{2}$/u.test(text) ? text : ''} max="9999-12-31"
-      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); write(event.currentTarget.value); } }}
-      onBlur={event => { const { value, validity } = event.currentTarget; if (value && validity.valid && value !== text) void control.write(table.id, [{ row, column, before: text, text: value, base: table.text }]); }}/>
+      onKeyDown={event => { abandoned.current = event.key === 'Escape'; if (event.key === 'Enter') { event.preventDefault(); write(event.currentTarget.value); } }}
+      onBlur={event => { if (abandoned.current) return; const { value, validity } = event.currentTarget; if (value && validity.valid && value !== text) save(value); }}/>
       : <>{values.map(value => <button type="button" key={value} aria-pressed={value === text.trim()} onClick={() => write(value)}>{value}</button>)}
         <small>{values.length ? 'Ou écrivez une autre valeur.' : 'Écrivez une première valeur.'}</small></>}
     {text && <button type="button" onClick={() => write('')}>Effacer</button>}

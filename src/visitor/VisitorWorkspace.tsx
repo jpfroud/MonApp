@@ -282,6 +282,12 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   // Pendant une mise à jour, un serveur plus ancien peut répondre sans la commande de modification.
   const closedToEditing = Boolean(contributionLink) && !contributes;
   useEffect(() => { if (closedToEditing) say('La modification n’est pas disponible pour le moment. Vous pouvez lire le tableau.'); }, [closedToEditing, say]);
+  // Entré pour lire, le visiteur devient visible des autres : il l’apprend au moment où cela arrive.
+  const couldContribute = useRef(contributes);
+  useEffect(() => {
+    if (contributes && !couldContribute.current) say('Vous pouvez maintenant modifier ce tableau. Les personnes présentes voient votre nom, votre vue et votre curseur.');
+    couldContribute.current = contributes;
+  }, [contributes, say]);
 
   const read = (object: BoardObject, trigger: HTMLElement | null) => { if (isReadable(object)) setReader({ id: object.id, trigger }); };
   const opened = reader && objects.find(object => object.id === reader.id);

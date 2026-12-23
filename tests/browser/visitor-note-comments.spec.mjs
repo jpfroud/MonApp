@@ -111,7 +111,7 @@ test('a guest reconnects to an open thread and a delayed page cannot survive los
     const { token } = await issued.json();
     await owner.goto(`/?board=${board.id}`);
     await expect(owner.locator('#connection-status')).toContainText('En direct');
-    await guest.goto(`/visiteur#visiteur=${token}&contribution=1`);
+    await guest.goto(`/visiteur#visiteur=${token}`);
     await guest.bringToFront();
     await button(guest, 'Entrer en visiteur').click();
     await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible();

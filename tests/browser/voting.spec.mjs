@@ -68,7 +68,7 @@ async function openVote(browser, size, cleanup, extra = []) {
   expect(joined.status()).toBe(200);
   const issued = await owner.request.post(`${path}/visitor-link`, { headers: account, data: { role: 'contribute', durationHours: 1 } });
   const { token } = await issued.json();
-  await visitor.goto(`/visiteur#visiteur=${token}&contribution=1`);
+  await visitor.goto(`/visiteur#visiteur=${token}`);
   await button(visitor, 'Entrer en visiteur').click();
   await expect(visitor.getByTestId('board-canvas')).toBeVisible();
   for (const view of [owner, member]) {

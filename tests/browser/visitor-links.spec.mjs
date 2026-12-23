@@ -147,7 +147,7 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     let redemptions = 0;
     guest.on('request', request => { if (new URL(request.url()).pathname === redeemPath) redemptions += 1; });
     await guest.goto(destination.href);
-    const open = guest.getByRole('button', { name: 'Ouvrir en lecture seule', exact: true });
+    const open = guest.getByRole('button', { name: 'Entrer en visiteur', exact: true });
     await expect(open).toBeVisible();
     await expect(guest).toHaveURL(`${origin}/visiteur`);
     expect(redemptions).toBe(0);
@@ -406,7 +406,7 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
     await visitor.goto(url);
     const [redeemed] = await Promise.all([
       visitor.waitForResponse(response => new URL(response.url()).pathname === redeemPath && response.request().method() === 'POST'),
-      visitor.getByRole('button', { name: 'Ouvrir en lecture seule', exact: true }).click(),
+      visitor.getByRole('button', { name: 'Entrer en visiteur', exact: true }).click(),
     ]);
     expect(redeemed.status()).toBe(200);
     const { linkId } = await redeemed.json();
@@ -524,7 +524,7 @@ test('a guest retries a full workshop link after a visitor frees a place', async
     const capacity = sharing.getByRole('combobox', { name: 'Capacité du lien', exact: true });
     // La capacité se choisit avant de créer le lien ; ensuite, ses réglages la rappellent.
     const current = sharing.getByText(/invités au plus/);
-    const opening = target => target.getByRole('button', { name: 'Ouvrir en lecture seule', exact: true });
+    const opening = target => target.getByRole('button', { name: 'Entrer en visiteur', exact: true });
     const board = target => target.getByRole('heading', { name, exact: true });
     async function share() {
       await owner.bringToFront();
@@ -665,7 +665,7 @@ test.describe('protected visitor link', () => {
       expect(/^#visiteur=[\w-]{43}&tableau=[\da-f-]{36}$/u.test(destination.hash)).toBe(true);
       await expect(ownerSecret).toHaveCount(0);
 
-      const open = guest.getByRole('button', { name: 'Ouvrir en lecture seule', exact: true });
+      const open = guest.getByRole('button', { name: 'Entrer en visiteur', exact: true });
       const guestSecret = guest.getByLabel('Phrase secrète du lien', { exact: true });
       async function redeem(action) {
         const [response] = await Promise.all([

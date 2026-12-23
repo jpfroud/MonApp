@@ -3,9 +3,8 @@ import { useId, useRef, useState } from 'react';
 import { AccessSelect } from './AccessSelect';
 import { LinkEndField } from './LinkEnd';
 import type { Audience } from './use-general-access';
-import type { VisitorAccess, VisitorLink, VisitorLinkCapacity, VisitorLinkState } from './use-visitor-link';
+import { linkDate, type VisitorAccess, type VisitorLink, type VisitorLinkCapacity, type VisitorLinkState } from './use-visitor-link';
 
-const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 const accessNames: Record<VisitorAccess, string> = { none: 'Aucun accès', read: 'Peut voir', contribute: 'Peut modifier' };
 
 function PassphraseField({ visitor, disabled }: { visitor: VisitorLinkState; disabled: boolean }) {
@@ -38,7 +37,7 @@ export function VisitorAccessRow({ visitor, canContribute, unavailable, noContri
   const hint = unavailable ?? (visitor.loading ? 'Lecture du lien visiteur…'
     : link === undefined ? 'L’accès par lien n’a pas pu être vérifié.'
       : link === null ? `Sans compte, personne n’entre.${visitor.settings.protect ? ' Le prochain lien demandera une phrase secrète.' : ''}`
-        : `Entre sans compte, jusqu’au ${dateFormat.format(new Date(link.expiresAt))}.${access === 'contribute' ? ' Visiteurs et personnes présentes voient leurs noms.' : ''}${link.protected ? ' Phrase secrète demandée.' : ''}`);
+        : `Entre sans compte, jusqu’au ${linkDate.format(new Date(link.expiresAt))}.${access === 'contribute' ? ' Visiteurs et personnes présentes voient leurs noms.' : ''}${link.protected ? ' Phrase secrète demandée.' : ''}`);
   return <section className="share-anyone" aria-labelledby={heading}>
     <div className="share-anyone-row">
       <span className="share-anyone-icon" aria-hidden="true"><Globe size={17}/></span>
@@ -91,7 +90,7 @@ function CurrentLinkSettings({ visitor, link, disabled }: { visitor: VisitorLink
   return <>
     <div className="share-link-options">
       <LinkEndField label="Fin du lien" value={end} maxHours={visitor.maxHours} disabled={disabled} onChange={setEnd}
-        current={dateFormat.format(new Date(link.expiresAt))}/>
+        current={linkDate.format(new Date(link.expiresAt))}/>
       {end.choice && <button type="button" className="button button-secondary" disabled={disabled}
         onClick={() => void visitor.adjust({ end }).then(saved => { if (saved) setEnd({ choice: '', day: '' }); })}>Enregistrer la durée</button>}
     </div>

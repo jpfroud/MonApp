@@ -47,17 +47,20 @@
 - Changer le droit garde l’adresse. Un droit élargi vaut tout de suite pour les visiteurs présents ; un droit réduit s’applique aussi tout de suite, côté serveur, sans les sortir s’ils peuvent encore voir. « Couper le lien » reste la façon de rendre l’adresse inutilisable.
 - Les liens déjà créés gardent leur date et leur droit. Revue de sécurité indépendante.
 
-**Résultat.** Points 1 à 6 écrits.
+**Résultat.** Points 1 à 6 et ajout du 23 décembre écrits.
 
 - **Fenêtre « Partager »** : inviter, qui a accès, deux droits par le lien, « Copier le lien ». Le reste est sous « Réglages avancés ». Un lien fermé dit pourquoi, qui peut l’ouvrir et où.
 - **Copier sans question** : le propriétaire du tableau retrouve l’adresse à chaque ouverture. Elle se recalcule avec une clé gardée à côté de la base, hors des sauvegardes. La question reste dans un seul cas : une adresse donnée avant cette version, ou une clé perdue.
 - **Visiteurs sous connexion obligatoire** : réglage dans **Administration › Partage et visiteurs**, fermé au départ, avec confirmation et journal. Il demande un contrat de base facultatif, installé par la commande du lot 18 et jamais au démarrage.
 - **Durées** : de 1 heure à 1 an, ou une date ; un mois au départ. L’organisation fixe un maximum, sept jours tant qu’elle ne l’a pas changé. « Sans date de fin » n’est ni offert ni accepté par le serveur.
+- **Droit du lien** : passer de « Peut voir » à « Peut modifier », ou l’inverse, garde l’adresse et les visiteurs présents. Le serveur relit le droit à chaque écriture. La page se relie seule ; un texte en cours est rendu au visiteur quand son droit est réduit, et un visiteur qui peut désormais modifier apprend que son nom devient visible. « Aucun accès » ou un nouveau lien rend l’adresse inutilisable.
 - **Entrée** : aucun compte, aucune page d’identité, nom facultatif. « Se connecter » pour une personne de l’organisation.
 
 Exploitation : [les trois gestes et leurs conséquences](../../../docs/operations/administration-avancee.md#ouvrir-les-visiteurs-sous-connexion-obligatoire). Menaces : TM-060 et TM-072.
 
 **Preuves.** `tests/product/organization-visitor-options.test.mjs` porte un refus par essai, la durée maximale, l’installation en une commande et le retour vers `e45dd7c` et `21e63d8` : le lien s’y ferme en mode classique, et ces images refusent de démarrer en mode roulant. `tests/browser/organization-visitor-sso.spec.mjs` joue le parcours HTTPS avec le faux fournisseur : propriétaire, membre, invité, visiteur en écriture sur téléphone, visiteur en lecture, sous les trois moteurs.
+
+Changement du droit : `tests/product/visitor-link-role.test.mjs` joue la réduction pendant des écritures, avec deux onglets, l’élargissement et l’aller-retour, le lien coupé, expiré ou d’une autre personne, la phrase secrète, la clé perdue, un second processus et le retour vers `21e63d8` et `e45dd7c`. `tests/browser/visitor-editing.spec.mjs` et `board-sharing-secure.spec.mjs` jouent la même chose à l’écran, avec un geste en route et une réponse perdue.
 
 ## Décisions prises en autonomie
 
@@ -67,6 +70,10 @@ Exploitation : [les trois gestes et leurs conséquences](../../../docs/operation
 - **Table séparée** : le contrat du lot 18 est déjà publié dans une image, il ne peut plus changer. Une image qui ne connaît que lui refuse ensuite le mode roulant.
 - **Une visite dure sept jours au plus**, même par un lien d’un an : une place abandonnée se libère, et le visiteur rouvre le lien.
 - **Un lien visiteur ne fait plus rejoindre le tableau sans geste.** Une personne connectée mais sans accès choisit « Entrer en visiteur » ou « Entrer avec mon compte ».
+- **Un lien dont le droit a changé porte une marque dans son empreinte.** Aucun changement de schéma, et une image antérieure ne le reconnaît pas : elle le refuse au lieu de lui rendre l’ancien droit.
+- **La liaison en direct se referme et se rouvre au changement de droit.** Un lecteur ne se montre pas aux autres, un contributeur si : les deux continuités restent séparées. Ce retour ne compte pas dans la limite de connexions de l’adresse.
+- **L’entrée ne dit plus d’avance si le lien permet de modifier** : l’adresse est la même pour les deux droits. Elle annonce que le nom sera visible si c’est le cas.
+- **Un lien donné avant la clé, ou une clé perdue, garde le remplacement avec sa question.**
 - **Des vues avec « Retour »** plutôt que des onglets ou des volets dans la fenêtre.
 - **Pas de clavier ouvert d’office** au doigt, pour voir la fenêtre entière.
 
@@ -74,28 +81,24 @@ Exploitation : [les trois gestes et leurs conséquences](../../../docs/operation
 
 `enterprise-security-reviewer`, 23 décembre 2026, lecture du code sans essai : aucun point bloquant, un important, neuf mineurs. Corrigés : une prolongation ne dépasse plus le maximum, compté depuis la création du lien ; l’accord tombe à la cession ; un lien créé par une image antérieure est retiré au démarrage ; le journal distingue la durée ; l’adresse rendue est toujours celle du lien affiché ; la fenêtre ne garde pas une durée devenue interdite ; le réglage demande une relance si la connexion obligatoire vient d’être posée. La seconde relecture (`session_01MM9mMbHrpCRThMgpajBjDd`) a fait ajouter le geste avant de rejoindre un tableau.
 
+Troisième relecture, 23 décembre 2026, sur le changement de droit et les durées, lecture du code sans essai : aucun point bloquant, un important, sept mineurs. Le code corrigé a été relu ensuite : rien de bloquant ni d’important, trois mineurs.
+
+- Corrigé, important : après une réponse perdue, la fenêtre « Partager » montrait l’ancien droit. Elle demande maintenant d’actualiser.
+- Corrigés, mineurs : un lien de contribution fermé avec l’option ne rouvre pas en lecture ; le retour des visiteurs ne se heurte plus à la limite de leur adresse ; une page muette est coupée après une seconde ; le visiteur est prévenu quand il devient visible ; la durée enregistrée dit sa date ; TM-072 est précisée.
+- Corrigés aussi, restes des relectures précédentes : les liens donnés sous l’accord d’un propriétaire suspendu sont retirés ; une visite ouverte sous une image antérieure est ramenée à sept jours ; le relais entre deux processus est rejoué avec une visite en direct ouverte.
+
 Restent, sans être corrigés :
 
-- si le propriétaire est suspendu puis réactivé, les liens encore valables rouvrent ;
-- une image antérieure ignore la durée maximale pour les liens créés sous elle, et une session ouverte sous elle par un lien long peut dépasser sept jours ;
-- le relais entre deux processus n’est pas rejoué avec une visite en direct ouverte.
+- une image antérieure ignore la durée maximale pour les liens créés sous elle ;
+- ni la création d’un lien ni le changement de son droit ne laissent de trace au journal ;
+- une image antérieure laisse continuer une visite entrée avec le droit actuel d’un lien changé ; elle n’en ouvre aucune nouvelle ;
+- autoriser les commentaires d’un lien déjà en contribution demande un nouveau lien ; le serveur ignore cette demande sans le dire ;
+- si l’instance est pleine quand un visiteur se relie après un changement de droit, son essai suivant compte de nouveau dans la limite de l’adresse ;
+- un visiteur dont l’onglet est caché quand son droit s’élargit devient visible avant d’avoir lu l’avis ;
+- le retour vers une image antérieure après un aller-retour du droit n’est essayé que sur un tableau personnel, et la reconnexion d’une salle complète n’est pas mesurée.
 
 ## Réservé au propriétaire
 
-- Accepter les risques de TM-072 : un lien se transmet, et un lien oublié reste ouvert jusqu’à sa date.
+- Accepter les risques de TM-072 : un lien se transmet, un lien oublié reste ouvert jusqu’à sa date, et élargir un droit l’élargit pour toute personne qui a l’adresse, et le journal n’en garde pas trace. Validation humaine : non faite.
 - Décider si « Sans date de fin » doit être offert.
 - Installer l’option, activer `MONAPP_VISITOR_LINKS` et `MONAPP_VISITOR_CONTRIBUTION`, puis ouvrir le réglage. Rien n’est activé.
-
-## Reprise
-
-**Fait de l’ajout du 23 décembre :** la durée au choix, un mois au départ. **Reste : changer le droit sans changer d’adresse.** Aujourd’hui, passer de « Peut voir » à « Peut modifier » crée un nouveau lien et fait sortir les visiteurs.
-
-Ce que le code impose, à lire avant d’écrire :
-
-- `linkDomain` (`server/visitor-links.mjs`) range le droit dans l’empreinte du lien. Le jeton, lui, ne dépend que de l’identifiant du lien : `linkKey.recall` permet de recalculer l’empreinte pour l’autre droit. Un lien d’avant la clé ne le permet pas ; il garde le remplacement, avec sa question.
-- Le témoin du visiteur porte aussi le droit (`c1.`, `oc1.`, `o1.`), et `visitor-live.mjs` compte les places et ouvre la présence d’après ce préfixe. Garder les personnes présentes demande de séparer le droit du témoin, ou de rendre un nouveau témoin à la relecture. Le droit se lit alors dans la base à chaque écriture, jamais dans le témoin.
-- L’empreinte d’organisation (`stamp`) contient le droit : la recalculer dans la même transaction, par `judge`.
-- L’adresse contient `contribution=1`, qui ne sert qu’au texte d’entrée. Elle doit devenir la même pour les deux droits.
-- Une image antérieure doit refuser un lien dont le droit a changé, jamais lui rendre l’ancien.
-
-Preuves attendues : droit réduit pendant une écriture en cours, refusé côté serveur sans sortir la personne ; droit élargi sans recharger ; retour vers `e45dd7c` et `21e63d8` ; relecture `enterprise-security-reviewer`. T63 reste ouverte jusque-là.

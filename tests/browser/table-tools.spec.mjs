@@ -37,7 +37,7 @@ async function pull(page, target, dx, dy) {
   await page.mouse.move(x + dx, y + dy, { steps: 5 });
 }
 
-test('un tableau neuf mesure 450 sur 240', async ({ page }) => {
+test('un tableau neuf mesure sept post-it sur quatre, comme dans Mural', async ({ page }) => {
   await registerByApi(page, 'Camille');
   const id = await createBoardByApi(page, 'Neuf');
   await openAtStartView(page, id);
@@ -45,7 +45,7 @@ test('un tableau neuf mesure 450 sur 240', async ({ page }) => {
   await page.getByRole('group', { name: 'Tableaux et zones', exact: true }).getByRole('button', { name: 'Tableau', exact: true }).click();
   await expect(field(page)).toBeFocused();
   const read = async () => (await (await page.request.get(`/api/boards/${id}`)).json()).objects.find(({ type }) => type === 'table');
-  await expect.poll(async () => { const { w, h } = await read() ?? {}; return [w, h]; }).toEqual([450, 240]);
+  await expect.poll(async () => { const { w, h } = await read() ?? {}; return [w, h]; }).toEqual([1110, 660]);
 });
 
 for (const zoom of [0.25, 1, 4]) {

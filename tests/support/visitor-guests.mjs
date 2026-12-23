@@ -23,11 +23,14 @@ export async function visitorServer(t, { v13Styles = false, generalAccessAccount
       else process.env[name] = value;
     }
   };
-  let app;
-  apply(Object.entries(settings));
-  try { app = await startServer(database.path, { secureCookies: true, generalAccessAccounts }); }
-  finally { apply(previous); }
-  t.after(async () => { await app.close(); await database.close(); });
+  async function start(options) {
+    apply(Object.entries(settings));
+    try { return await startServer(database.path, { secureCookies: true, generalAccessAccounts, ...options }); }
+    finally { apply(previous); }
+  }
+  let app = await start();
+  const processes = [app];
+  t.after(async () => { for (const process of processes) await process.close(); await database.close(); });
 
   function call(path, { cookie, account, method = 'GET', body, headers = {} } = {}) {
     const json = body === undefined ? undefined : JSON.stringify(body);
@@ -86,6 +89,16 @@ export async function visitorServer(t, { v13Styles = false, generalAccessAccount
   }
 
   return {
+    /** Second processus sur la même base, comme pendant une bascule : `from(run)` y adresse les demandes faites par `run`. */
+    async replica() {
+      const second = await start({ staticDir: null, rollingAsset: async () => undefined });
+      processes.push(second);
+      return { async from(run) {
+        const first = app;
+        app = second;
+        try { return await run(); } finally { app = first; }
+      } };
+    },
     call, socket, database: () => new DatabaseSync(database.path),
     async account(name) {
       const response = await call('/api/auth/register', { method: 'POST',

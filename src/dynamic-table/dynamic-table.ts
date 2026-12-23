@@ -1,11 +1,13 @@
 import type { BoardObject } from '../model';
 import { numericCell, parseTableText, serializeTableText, tableRowLimit, type TableRows } from '../table.ts';
 import type { TableContentChange } from '../table-structure';
-import { emptyTableStyle, insertIndex, readTableStyle, reorderTableStyle, writeTableStyle, type TableStyle } from '../table-style.ts';
+import { hiddenRanks } from '../table-view.ts';
+import { emptyTableStyle, followCell, insertIndex, readTableStyle, reorderTableStyle, writeTableStyle, type TableCell, type TableStyle } from '../table-style.ts';
 import { choiceLists, type ColumnKind, type DynamicColumn, type DynamicStyle } from './dynamic-table-style.ts';
 
 export const kindLabels: Record<ColumnKind, string> = { text: 'Texte', choice: 'Choix', check: 'Case à cocher', date: 'Date', person: 'Personne' };
 export const checkedCell = '☑';
+const words = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
 const columnWidth = 240, rowHeight = 56, startRows = 5;
 
 export const dynamicStyleOf = (table: Pick<BoardObject, 'type' | 'points'> | undefined): DynamicStyle | undefined =>
@@ -99,7 +101,6 @@ export function sortRows(table: BoardObject, column: number, direction: 1 | -1):
 function sortedRows(rows: TableRows, column: number, direction: 1 | -1, kind?: DynamicColumn) {
   const values = rows.map(row => row[column]?.trim() ?? '');
   const choices = kind?.kind === 'choice' ? columnChoices(rows, column, kind.list) : undefined;
-  const words = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
   const numbers = values.map(value => numericCell(value));
   const compare = (first: number, second: number) => choices ? choices.indexOf(values[first]) - choices.indexOf(values[second])
     : numbers[first] && numbers[second] ? Number(values[first].replace(',', '.')) - Number(values[second].replace(',', '.')) : words.compare(values[first], values[second]);
@@ -114,10 +115,27 @@ export function sortDirection(table: BoardObject, column: number): 1 | -1 | unde
   return ([1, -1] as const).find(direction => sortedRows(rows, column, direction, kind).every((from, index) => from === index));
 }
 
-/** Une ligne par texte : les lignes vides d’abord, puis de nouvelles en bas. */
+/** Valeur choisie d’un geste, sans saisie ouverte : elle suit sa ligne si le tableau a bougé, et se refuse si quelqu’un l’a déjà changée. `before` : valeur attendue, si la personne vient elle-même de la changer. */
+export function chooseValue(rows: TableRows, base: string | undefined, { row, column }: TableCell, text: string, before?: string): TableContentChange | string {
+  const seen = parseTableText(base).map((cells, index) => index === row && before !== undefined ? cells.map((cell, at) => at === column ? before : cell) : cells);
+  const place = followCell(seen, rows, { row, column });
+  // Des lignes en plus ou en moins : la place déduite ne vaut que si la ligne est restée la même.
+  const moved = place && rows.length !== seen.length && JSON.stringify(rows[place.row]) !== JSON.stringify(seen[row]);
+  if (!place || moved || rows[place.row][place.column] !== seen[row]?.[column]) return 'Cette cellule vient d’être modifiée par quelqu’un d’autre.';
+  return { rows: rows.map((cells, index) => index === place.row ? cells.map((cell, at) => at === place.column ? text : cell) : cells) };
+}
+
+/** Colonne qui nomme les lignes : la première qu’on voit. */
+export function leadColumn(style: TableStyle, count: number) {
+  const hidden = hiddenRanks(style.hidden?.columns, count);
+  return Math.max(0, Array.from({ length: count }, (_, column) => column).findIndex(column => !hidden.has(column)));
+}
+
+/** Une ligne par texte : les lignes vides qu’on voit d’abord, puis de nouvelles en bas. */
 export function addTextRows(table: BoardObject, rows: TableRows, texts: readonly string[]): TableContentChange | string {
   const style: TableStyle = readTableStyle(table.points);
-  const free = rows.flatMap((row, index) => index && !row.some(cell => cell.trim()) && !style.merges.some(merge => merge.row <= index && index < merge.row + merge.rows) ? [index] : []);
+  const hidden = hiddenRanks(style.hidden?.rows, rows.length), lead = leadColumn(style, rows[0].length);
+  const free = rows.flatMap((row, index) => index && !hidden.has(index) && !row.some(cell => cell.trim()) && !style.merges.some(merge => merge.row <= index && index < merge.row + merge.rows) ? [index] : []);
   const missing = Math.max(0, texts.length - free.length);
   if (rows.length + missing > tableRowLimit) {
     const room = free.length + tableRowLimit - rows.length;
@@ -125,7 +143,7 @@ export function addTextRows(table: BoardObject, rows: TableRows, texts: readonly
   }
   const next = [...rows.map(row => [...row]), ...Array.from({ length: missing }, () => rows[0].map(() => ''))];
   const places = [...free, ...Array.from({ length: missing }, (_, index) => rows.length + index)];
-  texts.forEach((text, index) => { next[places[index]][0] = text; });
+  texts.forEach((text, index) => { next[places[index]][lead] = text; });
   if (!missing) return { rows: next };
   const order = { rows: next.map((_, index) => index < rows.length ? index : null), columns: rows[0].map((_, index) => index) };
   return { rows: next, order, style: reorderTableStyle(style, order) };

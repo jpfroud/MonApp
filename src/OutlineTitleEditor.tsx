@@ -72,7 +72,7 @@ export default function OutlineTitleEditor({ target, sourceLabel, initial, acces
   }} onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
   }}>
-    <input ref={editor} aria-label="Titre du repère" value={draft} placeholder={sourceLabel} maxLength={160} readOnly={busy}
+    <input ref={editor} aria-label="Titre de l’étape" value={draft} placeholder={sourceLabel} maxLength={160} readOnly={busy}
       onChange={event => setDraft(event.currentTarget.value)}/>
     {proof.title !== null && <button type="button" className="button button-secondary" disabled={busy} onClick={() => save(null)}>
       Revenir au texte de l’objet
