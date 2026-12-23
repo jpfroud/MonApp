@@ -45,8 +45,9 @@ Code : `src/first-steps/` (guide), `src/help/` (documentation et raccourcis), `s
 | 7 fichiers du lot et voisins, trois moteurs | `eeb7638f` | 192 réussis, aucun échec |
 | Mini-carte et 8 fichiers voisins, trois moteurs | `4dece1c6` | 183 réussis, aucun échec |
 | Types, construction et 30 essais produit du lot | `b07081dc` | Réussis ; aucun parcours de navigateur rejoué |
-| 14 fichiers du lot, voisins et visiteurs, trois moteurs | correctif final sur `3ba61b4d` | 363 réussis, aucun échec |
-| Suite produit complète | correctif final sur `3ba61b4d` | 2 552 essais, 2 489 réussis, aucun échec, 63 ignorés d’avance |
+| 14 fichiers du lot, voisins et visiteurs, trois moteurs | correctif final sur `9ab5908d` | 363 réussis, aucun échec |
+| Suite produit complète | correctif final sur `9ab5908d` | 2 552 essais, 2 489 réussis, aucun échec, 63 ignorés d’avance |
+| Types, construction, 15 essais produit et 4 fichiers du lot, Chromium | `9300b1af` | Réussis, dont 40 parcours |
 | Suite navigateur complète, Chromium | `073d27c4` | 386 fichiers, 1 491 réussis, 2 échecs d’un autre lot, corrigés depuis, 4 ignorés d’avance |
 
 La suite navigateur complète n’a pas été rejouée ici sur la dernière version : la CI la joue. Écrans regardés à 1440 et 390 px : recherche de l’aide, liste des raccourcis (1440), mini-carte ouverte depuis « Trouver une action » (390).
