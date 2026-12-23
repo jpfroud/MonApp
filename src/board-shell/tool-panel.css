@@ -89,6 +89,8 @@
 .tables-panel .tool-tile__art { grid-template-columns: repeat(3, 1fr); gap: 0; border: 1.5px solid #5d7486; border-radius: 4px; overflow: hidden; }
 .tables-panel .tool-tile__art i { border: .75px solid #9fb2c0; }
 .tables-panel [data-kind='table'] i:nth-child(-n + 3) { background: #cfdceb; }
+.tables-panel [data-kind='dynamic'] i:nth-child(3n + 1) { background: #cfdceb; }
+.tables-panel [data-kind='dynamic'] i:nth-child(3n + 2) { background: #dcefe0; }
 .tables-panel [data-kind='grid'] .tool-tile__art { gap: 5px; padding: 7px; }
 .tables-panel [data-kind='grid'] i { border: 0; border-radius: 2px; background: #f7dc83; }
 .tables-panel [data-kind='planner'] .tool-tile__art { gap: 4px; padding: 5px; }

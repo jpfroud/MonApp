@@ -17,7 +17,7 @@ test('a deliberate transfer gives owner controls to the recipient and keeps the 
     async function expectRename(view, count) {
       await expect(title(view)).toBeVisible();
       await expect(rename(view)).toHaveCount(count);
-      await expect((await openBoardMenu(view)).getByRole('button', { name: 'Renommer', exact: true })).toHaveCount(count);
+      await expect((await openBoardMenu(view)).getByRole('button', { name: 'Archiver', exact: true })).toHaveCount(count);
       await view.keyboard.press('Escape');
       await expect(view.locator('#board-options-panel')).toHaveCount(0);
     }

@@ -98,3 +98,36 @@ test('« Revenir au texte » efface le croquis et ouvre la saisie ; deux clics s
   await board.canvas.press('Control+z');
   await expect.poll(async () => (await note()).drawn).toBe(true);
 });
+
+test('taper sur un post-it choisi qui porte un croquis n’écrit rien, ne lance aucun outil et propose « Revenir au texte »', async ({ page }) => {
+  const board = await open(page, { text: '', stickySketch: [[[200, 200], [800, 800]]] });
+  const { center, tools, note, canvas } = board;
+  const toast = page.locator('.toast');
+  const text = page.getByTestId('canvas-text-editor');
+  const kept = { text: '', drawn: true, tags: ['Priorité'] };
+  await page.mouse.click(...center);
+  await expect(page.getByTestId('canvas-typing-field')).toBeFocused();
+  // « n », « h » et « x » sont aussi des raccourcis.
+  await page.keyboard.type('non hexa');
+  await expect(toast).toContainText('Ce post-it porte un croquis : rien n’a été écrit.');
+  await expect(text).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Sélection/u }).first()).toHaveAttribute('aria-pressed', 'true');
+  await page.screenshot({ path: test.info().outputPath('frappe-croquis.png') });
+  expect(await note()).toEqual(kept);
+
+  // Entrée rouvre le croquis, comme deux clics.
+  await canvas.press('Enter');
+  await expect(tools).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(tools).toHaveCount(0);
+
+  await page.mouse.click(center[0] - 300, center[1]);
+  await page.mouse.click(...center);
+  await page.keyboard.type('a');
+  await toast.getByRole('button', { name: 'Revenir au texte', exact: true }).click();
+  await button(page.getByRole('dialog', { name: 'Effacer le croquis ?' }), 'Revenir au texte').click();
+  await expect(text).toBeFocused();
+  await page.keyboard.type('Décision');
+  await page.keyboard.press('Control+Enter');
+  await expect.poll(note).toEqual({ text: 'Décision', drawn: false, tags: ['Priorité'] });
+});

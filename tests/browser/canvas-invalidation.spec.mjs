@@ -165,7 +165,7 @@ function overviewFiller() {
 }
 
 async function closeBoardOptions(page) {
-  const options = page.locator('#board-options-panel');
+  const options = page.locator('#board-options-panel, .board-settings');
   await page.keyboard.press('Escape');
   // Échap referme d’abord le groupe ouvert.
   if (await options.isVisible()) await page.keyboard.press('Escape');

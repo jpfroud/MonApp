@@ -15,8 +15,9 @@ export function activityAuthors(entries: readonly ActivityEntry[]): ActivityAuth
 }
 
 /** Objet réduit à ce que les libellés et les familles regardent. */
-export function outlinedObject({ type, shape, mindMap }: NonNullable<ActivityEntry['object']>): BoardObject {
-  return { id: '', type, x: 0, y: 0, w: 0, h: 0, ...(shape && { shape }), ...(mindMap && { mindMapParentId: null }) } as BoardObject;
+export function outlinedObject({ type, shape, mindMap, color }: NonNullable<ActivityEntry['object']>): BoardObject {
+  return { id: '', type, x: 0, y: 0, w: 0, h: 0, ...(shape && { shape }), ...(mindMap && { mindMapParentId: null }),
+    ...(color && { color, fill: color }) } as BoardObject;
 }
 
 /** Type des objets que le journal a vus passer : celui qui a disparu depuis garde le sien. */

@@ -108,7 +108,7 @@ test('organization owners maintain private discovery rules and analyse contents 
     await expect(editorPage.locator('#connection-status')).toContainText('En direct');
     async function openClassification(target) {
       await button(target, 'Options du tableau').click();
-      await showBoardOptionsGroup(target, 'Gérer le tableau');
+      await showBoardOptionsGroup(target, 'Accès et collaboration');
       await button(target, boardDialogTitle).click();
       const dialog = target.getByRole('dialog', { name: boardDialogTitle, exact: true });
       await expect(dialog.getByText('Le catalogue de l’organisation apparaîtra ici après sa publication.', { exact: true })).toBeVisible();

@@ -329,9 +329,12 @@ test('phone controls fit and remain touchable at 360, 390 and 412 pixels', async
       await button(page, 'Options du tableau').tap({ timeout: 7_500 });
       await showBoardOptionsGroup(page, 'Affichage', 'touch');
       await expect(button(page, 'Vérifier l’accessibilité')).toBeVisible();
-      // Un toucher sous le menu le referme.
-      await button(page, 'Fermer les options').tap({ position: { x: 12, y: 600 }, timeout: 7_500 });
+      await button(page.getByRole('dialog', { name: 'Réglages du tableau', exact: true }), 'Fermer').tap({ timeout: 7_500 });
       await expect(button(page, 'Vérifier l’accessibilité')).toHaveCount(0);
+      // Un toucher sous le menu le referme.
+      const options = await showBoardOptionsGroup(page, 'Options', 'touch');
+      await button(page, 'Fermer les options').tap({ position: { x: 12, y: 600 }, timeout: 7_500 });
+      await expect(options).toHaveCount(0);
     }
     // Sur cette largeur, les paliers remplacent les boutons − et +.
     const zoom = page.locator('.zoom-percent');

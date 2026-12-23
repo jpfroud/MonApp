@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { contextCommand, facilitateByApi, grantByApi, openAtStartView, openBoardMenu, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { contextCommand, facilitateByApi, grantByApi, openAtStartView, openBoardMenu, openBoardSettings, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 // Menus et réglages que cite src/help/topics.ts, rôle par rôle. Une commande déplacée ou retirée se corrige ici et dans l’aide.
 const size = { width: 1440, height: 900 };
@@ -14,6 +14,13 @@ async function commandAt(view, path) {
   const steps = path.split(' › ');
   const name = steps.pop();
   const [first, folder] = steps;
+  const settings = view.getByRole('dialog', { name: 'Réglages du tableau', exact: true });
+  if (first === 'Réglages du tableau') {
+    if (folder) return button(await openBoardSettings(view, folder), name);
+    await openBoardSettings(view, 'Affichage');
+    return button(settings.getByRole('navigation'), name);
+  }
+  if (await settings.isVisible()) await button(settings, 'Fermer').click();
   if (!first) return button(view, name);
   if (first === 'Options du tableau') {
     const panel = folder ? await showBoardOptionsGroup(view, folder) : await openBoardMenu(view);
@@ -37,7 +44,7 @@ async function mismatches(view, { offers = [], hides = [] }) {
 }
 
 test('the commands named by the help are where it says, for each role', async ({ page, browser, baseURL }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const object = (x, y, w, h, rest) => ({ id: randomUUID(), x, y, w, h, color: '#ffffff', ...rest });
   const objects = [
     object(-300, -300, 280, 220, { type: 'frame', text: 'Départ' }), object(40, -300, 280, 220, { type: 'frame', text: 'Arrivée' }),
@@ -62,10 +69,11 @@ test('the commands named by the help are where it says, for each role', async ({
 
     const everyone = [
       'Plan de présentation', 'Présenter', 'Commentaires', 'Personnes', 'Partager',
-      ...inside('Options du tableau', ['Rechercher dans le tableau', 'Informations du tableau', 'Exporter', 'Discussion du tableau', 'Journal d’activité', 'Navigation']),
-      ...inside('Options du tableau › Affichage', ['Apparence du tableau', 'Afficher la grille', 'Afficher les curseurs', 'Partager mon curseur']),
-      ...inside('Options du tableau › Vues et présentation', ['Vue Kanban', 'Chronologie du tableau', 'Table des cartes', 'Ordre de présentation']),
-      'Options du tableau › Accès et collaboration › Notifications du tableau',
+      ...inside('Options du tableau', ['Rechercher dans le tableau', 'Informations', 'Options', 'Navigation', 'Exporter', 'Discussion du tableau', 'Journal d’activité']),
+      'Options du tableau › Informations › Informations du tableau', ...inside('Options du tableau › Options', ['Réglages du tableau', 'Gérer les personnes']),
+      ...inside('Réglages du tableau › Affichage', ['Apparence du tableau', 'Afficher la grille', 'Afficher les curseurs', 'Partager mon curseur']),
+      ...inside('Réglages du tableau › Vues et présentation', ['Vue Kanban', 'Chronologie du tableau', 'Table des cartes', 'Ordre de présentation']),
+      'Réglages du tableau › Accès et collaboration › Notifications du tableau',
       ...inside('Aide', ['Documentation (nouvel onglet)', 'Raccourcis clavier', 'Vérifier l’accessibilité']),
       ...inside('Mon compte', ['Activité', 'Se déconnecter']),
     ];
@@ -74,13 +82,13 @@ test('the commands named by the help are where it says, for each role', async ({
       ...inside('Animer › Vote', ['Lancer un vote', 'Résultats des votes', 'Question à choix']),
       ...inside('Animer › Verrouillage', ['Verrouiller des objets', 'Déverrouiller des objets']),
     ];
-    const participation = inside('Options du tableau › Atelier', ['Activités', 'Résultats des votes', 'Question à choix']);
-    const together = 'Options du tableau › Atelier › Lancer une présentation commune';
-    const owned = [...inside('Options du tableau › Affichage', ['Couverture du tableau', 'Vue de départ']), ...inside('Options du tableau', ['Historique des versions', 'Renommer', 'Dupliquer', 'Archiver'])];
+    const participation = inside('Réglages du tableau › Atelier', ['Activités', 'Résultats des votes', 'Question à choix']);
+    const together = 'Réglages du tableau › Atelier › Lancer une présentation commune';
+    const owned = [...inside('Réglages du tableau › Affichage', ['Couverture du tableau', 'Vue de départ']), ...inside('Options du tableau', ['Historique des versions', 'Dupliquer', 'Archiver'])];
     const [guide, leave, undo] = ['Aide › Guide de démarrage', 'Options du tableau › Quitter le tableau', 'Annuler (Ctrl+Z)'];
     expect({
-      owner: await mismatches(page, { offers: [...everyone, ...facilitation, ...owned, guide, undo], hides: ['Options du tableau › Atelier', leave] }),
-      facilitator: await mismatches(facilitator, { offers: [...everyone, ...facilitation, guide, leave, undo], hides: ['Options du tableau › Atelier', ...owned] }),
+      owner: await mismatches(page, { offers: [...everyone, ...facilitation, ...owned, guide, undo], hides: ['Réglages du tableau › Atelier', leave] }),
+      facilitator: await mismatches(facilitator, { offers: [...everyone, ...facilitation, guide, leave, undo], hides: ['Réglages du tableau › Atelier', ...owned] }),
       editor: await mismatches(editor, { offers: [...everyone, ...participation, together, guide, leave, undo], hides: ['Animer', ...owned] }),
       commenter: await mismatches(commenter, { offers: [...everyone, ...participation, leave], hides: ['Animer', together, guide, undo, ...owned] }),
       reader: await mismatches(reader, { offers: [...everyone, ...participation, leave], hides: ['Animer', together, guide, undo, ...owned] }),

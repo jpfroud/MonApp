@@ -2,6 +2,7 @@ import { canvasInk, inkOnFill, objectBodyFill, overlaidColor } from './canvas-ob
 import { parseTableText, tableColumnLimit, tableRowLimit, type TableRows } from '../server/table-text.mjs';
 import type { BoardObject, Point } from './model';
 import { frozenRanks, hiddenRanks, readTableView, reorderTableView, writeTableView, type TableViewStyle } from './table-view.ts';
+import { readDynamicStyle, reorderDynamicStyle, writeDynamicStyle, uncheckedMark, type DynamicStyle } from './dynamic-table/dynamic-table-style.ts';
 import { cellLook, patchCellFormat, readFormatPoint, writeFormatPoints, type CellFormat, type CellFormatPatch, type CellFormats, type CellLook, type TableText } from './table-cell-format.ts';
 
 // Le fond et la fusion des cellules sont rangés dans `points`, que les images plus anciennes relisent sans changement de schéma.
@@ -9,6 +10,7 @@ import { cellLook, patchCellFormat, readFormatPoint, writeFormatPoints, type Cel
 // L’adresse d’une cellule est ligne × 100 + colonne. Une entrée hors de la grille est ignorée.
 // Taille : x = (9000 + colonne) × 256 + 1 ou (9100 + ligne) × 256 + 1, y = largeur ou hauteur. Adresse 9200 : taille automatique arrêtée.
 // Mise en forme du texte d’une cellule : voir table-cell-format.ts. Rangs figés ou masqués : voir table-view.ts.
+// Tableau dynamique : voir dynamic-table/dynamic-table-style.ts.
 // Ces tailles sont des proportions du cadre : agrandir le tableau entier agrandit chaque ligne et chaque colonne.
 
 export interface TableCell { row: number; column: number }
@@ -23,6 +25,8 @@ export interface TableStyle extends TableViewStyle {
   sizes?: { columns: readonly (number | undefined)[]; rows: readonly (number | undefined)[] };
   /** Vrai quand la taille ne suit plus le contenu. */
   fixed?: true;
+  /** Nom, types des colonnes et vues d’un tableau dynamique ; absent d’un tableau simple. */
+  dynamic?: DynamicStyle;
 }
 
 const columnAddress = 9000, rowAddress = 9100, fixedAddress = 9200;
@@ -64,16 +68,17 @@ export function readTableStyle(points: readonly Point[] | undefined): TableStyle
       fills.set(cellKey(cell.row, cell.column), `#${hex(y, 6)}${alpha < 255 ? hex(alpha, 2) : ''}`);
     }
   }
-  return { fills, merges, ...(formats.size && { formats }), ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }), ...readTableView(points) };
+  const dynamic = readDynamicStyle(points);
+  return { fills, merges, ...(dynamic && { dynamic }), ...(formats.size && { formats }), ...((columns.length || heights.length) && { sizes: { columns, rows: heights } }), ...(fixed && { fixed }), ...readTableView(points) };
 }
 
-export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, hidden }: TableStyle): Point[] {
+export function writeTableStyle({ fills, merges, formats, sizes, fixed, frozen, hidden, dynamic }: TableStyle): Point[] {
   const points: Point[] = merges.map(({ row, column, rows, columns }) => ({ x: row * 100 + column, y: -(rows * 100 + columns) }));
   for (const [list, first] of [[sizes?.columns, columnAddress], [sizes?.rows, rowAddress]] as const) {
     list?.forEach((size, index) => { if (size) points.push({ x: (first + index) * 256 + 1, y: Math.max(1, Math.round(size)) }); });
   }
   if (fixed) points.push({ x: fixedAddress * 256 + 1, y: 0 });
-  points.push(...writeTableView({ frozen, hidden }));
+  points.push(...writeTableView({ frozen, hidden }), ...writeDynamicStyle(dynamic));
   for (const [key, color] of fills) {
     const match = /^#([0-9a-f]{6})([0-9a-f]{2})?$/iu.exec(color);
     if (!match) continue;
@@ -207,7 +212,8 @@ export function reorderTableStyle(style: TableStyle, order: TableOrder): TableSt
     if (!rows || !columns || rows.size * columns.size < 2) return [];
     return [{ row: rows.start, column: columns.start, rows: rows.size, columns: columns.size }];
   });
-  return { fills, merges, ...(formats.size && { formats }), ...(style.sizes && { sizes: { columns: followSizes(style.sizes.columns, order.columns), rows: followSizes(style.sizes.rows, order.rows) } }),
+  const dynamic = reorderDynamicStyle(style.dynamic, order.columns);
+  return { fills, merges, ...(dynamic && { dynamic }), ...(formats.size && { formats }), ...(style.sizes && { sizes: { columns: followSizes(style.sizes.columns, order.columns), rows: followSizes(style.sizes.rows, order.rows) } }),
     ...(style.fixed && { fixed: true }), ...reorderTableView(style, order) };
 }
 
@@ -290,7 +296,7 @@ export function insertIndex(length: number, index: number): (number | null)[] {
   return order;
 }
 
-export interface TableCellBox extends TableRange { x: number; y: number; width: number; height: number; text: string; fill?: string; /** Couleur pleine sous le texte. */ paper: string; font: number; look: CellLook; padding: number }
+export interface TableCellBox extends TableRange { x: number; y: number; width: number; height: number; text: string; /** Texte à peindre : une case vide se voit. */ shown: string; fill?: string; /** Couleur pleine sous le texte. */ paper: string; font: number; look: CellLook; padding: number }
 export const tableCellPadding = 8;
 type TableBox = { x: number; y: number; width: number; height: number };
 
@@ -344,7 +350,7 @@ export function layoutTable(object: BoardObject, box: TableBox, surface = '#ffff
     const ink = written.color ?? inkOnFill(paper);
     const look = ink === canvasInk ? written : { ...written, color: ink };
     return { ...range, x: xs[column], y: ys[row], width: xs[column + range.columns] - xs[column], height: ys[row + range.rows] - ys[row],
-      text: rows[row][column], fill, paper, padding, look, font: Math.min(look.size, heights[row] - padding * 2) };
+      text: rows[row][column], shown: rows[row][column] || (row && style.dynamic?.columns[column]?.kind === 'check' ? uncheckedMark : ''), fill, paper, padding, look, font: Math.min(look.size, heights[row] - padding * 2) };
   });
   const cells = hidden.rows.size || hidden.columns.size ? all.filter(({ row, column, rows, columns }) => ys[row + rows] > ys[row] && xs[column + columns] > xs[column]) : all;
   const maxFont = Math.max(...cells.map(({ font }) => font));

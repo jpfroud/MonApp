@@ -3,6 +3,11 @@ export type WheelGesture = { device: WheelDevice; at: number };
 
 type WheelStep = Pick<WheelEvent, 'deltaMode' | 'deltaX' | 'deltaY' | 'timeStamp'> & { wheelDeltaX?: number; wheelDeltaY?: number };
 
+let recognized: WheelDevice | undefined;
+/** Appareil du dernier défilement sur un tableau, pour le montrer dans le menu « Navigation ». */
+export const recognizedWheelDevice = () => recognized;
+export function noteWheelDevice(device: WheelDevice) { recognized = device; }
+
 const sameGestureDelay = 250;
 const near = (value: number, target: number) => Math.abs(value - target) < 0.01;
 

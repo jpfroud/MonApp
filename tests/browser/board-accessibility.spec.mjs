@@ -39,8 +39,7 @@ test('a reader can check supported findings, refresh a stale report and select a
     const before = await (await owner.request.get(boardPath)).json();
     await enterBoard(reader, boardId);
     await button(reader, 'Options du tableau').click();
-    await showBoardOptionsGroup(reader, 'Affichage');
-    await button(reader.getByRole('banner'), reportButton).click();
+    await button(await showBoardOptionsGroup(reader, 'Affichage'), reportButton).click();
 
     const dialog = dialogOf(reader);
     const results = resultsOf(dialog);

@@ -2,7 +2,7 @@ import type { BoardObject } from './model';
 import { chartSearchText } from './board-chart-view';
 import { boardDocumentPreview } from './board-document-preview';
 import { automaticPassageInk, canonicalFillColor, isAutomaticInk, objectBodyFill, labelInkAppearance } from './canvas-object-style';
-import { boardBackgrounds, type BoardBackground } from './board-background';
+import type { BoardPaper } from './board-background';
 import { connectionLabelStyle, isConnectionLine } from './connection-line';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
@@ -32,14 +32,14 @@ export function objectSearchColor(object: BoardObject, mode: 'fill' | 'stroke') 
   return color;
 }
 
-export function objectSearchInk(object: BoardObject, background: BoardBackground,
+export function objectSearchInk(object: BoardObject, paper: BoardPaper,
   format?: BoardLabelTextFormat, textBackground?: string): string[] {
   if (!hasFill(object) && object.type !== 'text' && !isConnectionLine(object)
     || object.opacity === 0 || object.type === 'frame' && object.frameTitleHidden) return [];
   const text = normalizeBoardRichTextLines(object.text ?? '');
   const label = format?.label.basis === text ? format.label : undefined;
   const base = isConnectionLine(object) ? connectionLabelStyle(object).color
-    : labelInkAppearance(object, boardBackgrounds[background], object.type === 'text' ? textBackground : undefined).foreground;
+    : labelInkAppearance(object, paper, object.type === 'text' ? textBackground : undefined).foreground;
   const colors = new Set<string>();
   function include(value: string) {
     const color = canonicalFillColor(value);
@@ -48,7 +48,7 @@ export function objectSearchInk(object: BoardObject, background: BoardBackground
   let end = 0;
   for (const run of label?.runs ?? []) {
     if (text.slice(end, run.start).trim()) include(base);
-    if (text.slice(run.start, run.end).trim()) include(!run.color ? base : isAutomaticInk(run.color) ? automaticPassageInk(object, base) : run.color);
+    if (text.slice(run.start, run.end).trim()) include(!run.color ? base : isAutomaticInk(run.color) ? automaticPassageInk(object, base, paper) : run.color);
     end = run.end;
   }
   if (text.slice(end).trim() || label?.list?.some(line => !line.continuation)) include(base);

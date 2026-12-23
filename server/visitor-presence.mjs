@@ -31,7 +31,7 @@ const none = { view: () => undefined, following: () => [], followersOf: () => []
  * et ce démarrage du serveur : ni compte, ni session, ni adresse ne s’en déduisent.
  * Rien n’est enregistré. `suspended` : une manche privée cache les curseurs ; `paused` : elle ou un vote arrête le suivi.
  */
-export function createVisitorPresence({ colorOf, timer: timerOf = () => null, report = () => {}, now = Date.now, ...reads }) {
+export function createVisitorPresence({ colorOf, timer: timerOf = () => null, theme: themeOf = () => undefined, report = () => {}, now = Date.now, ...reads }) {
   // Une lecture de la base qui échoue cache les curseurs et arrête le suivi : la minuterie, elle, continue.
   // Dix passages par seconde : une panne ne s’écrit qu’une fois dans les journaux.
   const watched = (read, otherwise) => {
@@ -49,6 +49,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
     };
   };
   const closed = read => watched(read, true);
+  const readTheme = watched(themeOf);
   const [suspended, paused] = [closed(reads.suspended), closed(reads.paused)];
   const key = randomBytes(32);
   const boards = new Map();
@@ -63,7 +64,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
   function boardOf(boardId) {
     let board = boards.get(boardId);
     if (!board) {
-      board = { guests: new Map(), clients: new Set(), people: new Map(), byUser: new Map(), followers: new Map(), views: new Set(), reactions: new Map(), roster: true, cursors: true, hidden: cursorsHidden(boardId) };
+      board = { guests: new Map(), clients: new Set(), people: new Map(), byUser: new Map(), followers: new Map(), views: new Set(), reactions: new Map(), roster: true, cursors: true, hidden: cursorsHidden(boardId), look: { theme: readTheme(boardId) } };
       boards.set(boardId, board);
       timer ??= setInterval(flush, flushInterval).unref();
       members.refresh(boardId);
@@ -135,7 +136,7 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
       // Le nom se garde par onglet : en ouvrir un second, encore sans nom, ne rebaptise pas la personne.
       if (presence.guest || identity.name || !guest.identity.name) guest.next = identity;
     } else {
-      guest = { id, identity, color: colorOf(id.slice(guestPrefix.length)), clients: new Set(), renamedAt: now(), cursor: { x: 0, y: 0, active: false, changedAt: 0 } };
+      guest = { id, identity, look: board.look, color: colorOf(id.slice(guestPrefix.length)), clients: new Set(), renamedAt: now(), cursor: { x: 0, y: 0, active: false, changedAt: 0 } };
       board.guests.set(id, guest);
       board.roster = true;
       members.changed(boardId);
@@ -202,13 +203,13 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
     // La liaison n’apprend l’ouverture d’une manche privée qu’à son passage suivant.
     if (suspended(boardId)) return;
     guest.reacted = pace;
-    const reaction = { id: randomUUID(), name: visitorName(guest.identity), ...received };
+    const reaction = { id: randomUUID(), name: visitorName(guest.identity, guest.look.theme), ...received };
     board.reactions.set(guest.id, { ...reaction, person: guest.id });
     members.reacted(boardId, { ...reaction, userId: guest.id });
   }
 
   const person = ({ id, name, color }) => ({ id, name: withoutAddress(name), color });
-  const stranger = ({ id, identity, color }) => ({ id, name: visitorName(identity), color, animal: identity.animal });
+  const stranger = ({ id, identity, look, color }) => ({ id, name: visitorName(identity, look.theme), color, animal: identity.animal });
 
   /** Les membres d’abord, puis les visiteurs dans l’ordre d’arrivée ; au-delà de la place prévue, seul leur nombre suit. */
   function rosterMessage(board) {
@@ -371,6 +372,15 @@ export function createVisitorPresence({ colorOf, timer: timerOf = () => null, re
       release(boardId, guest.id, 'left');
       members.changed(boardId);
       if (!board.clients.size) forgetBoard(boardId);
+    },
+
+    /** Le thème des avatars vient de changer : les visiteurs sans nom en changent aussi. */
+    themeChanged(boardId) {
+      const board = boards.get(boardId);
+      if (!board) return;
+      board.look.theme = readTheme(boardId);
+      board.roster = true;
+      members.changed(boardId);
     },
 
     // Côté membres.

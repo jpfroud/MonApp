@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApi } from './support.mjs';
+import { acknowledgePrivateMode, armTool, chooseContextCommand, openFacilitation, registerByApi } from './support.mjs';
 
 test.use({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
 
 /** Pixels proches de cette couleur dans cette partie de l’écran. */
-async function pixels(page, clip, color) {
-  const image = (await page.screenshot({ clip })).toString('base64');
+const pixels = async (page, clip, color) => count(page, await page.screenshot({ clip }), color);
+
+async function count(page, png, color) {
+  const image = png.toString('base64');
   return page.evaluate(async ({ image, color }) => {
     const picture = new Image();
     picture.src = `data:image/png;base64,${image}`;
@@ -48,9 +51,12 @@ test('l’encre suit le papier : posée, saisie, changée de couleur, choisie pu
   // Saisie : le champ, ou l’aperçu peint, garde la même encre.
   await page.mouse.dblclick(...at(-160, 0));
   await expect(page.locator('.monapp-canvas__editor')).toBeFocused();
-  await page.keyboard.press('Control+End');
-  await page.keyboard.type(' MM');
-  await expect.poll(() => pixels(page, area(dark), '#ffffff')).toBeGreaterThan(150);
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  await expect.poll(() => pixels(page, area(dark), '#ffffff')).toBeLessThan(200);
+  await page.keyboard.type('MMMM MMMM');
+  await expect(page.locator('.monapp-canvas__editor')).toHaveValue('MMMM MMMM');
+  await expect.poll(() => pixels(page, area(dark), '#ffffff')).toBeGreaterThan(400);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
 
@@ -86,4 +92,28 @@ test('sur un tableau sombre, un papier translucide et une cellule colorée reste
   await expect.poll(() => pixels(page, area(veil), '#ffffff')).toBeGreaterThan(150);
   await expect.poll(() => pixels(page, area(table), '#ffffff')).toBeGreaterThan(100);
   await page.screenshot({ path: test.info().outputPath('encre-sombre.png') });
+});
+
+test('sur une zone sombre, un texte exporté seul reste lisible, et un texte privé s’écrit en clair', async ({ page }) => {
+  const zone = { id: randomUUID(), type: 'frame', text: 'Zone', x: -400, y: -250, w: 800, h: 500, fill: '#17242b' };
+  const text = { id: randomUUID(), type: 'text', text: 'MMMM MMMM', x: -200, y: -40, w: 300, h: 60, fontSize: 40 };
+  const { at, area } = await open(page, [zone, text]);
+  await expect.poll(() => pixels(page, area(text), '#ffffff')).toBeGreaterThan(150);
+  await page.mouse.click(...at(-150, -10), { button: 'right' });
+  const download = page.waitForEvent('download');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Image PNG');
+  const png = await readFile(await (await download).path());
+  expect(await count(page, png, '#29263d')).toBeGreaterThan(150);
+
+  await acknowledgePrivateMode(page.context());
+  await page.reload();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await openFacilitation(page, 'Mode privé');
+  await page.getByRole('button', { name: 'Lancer le mode privé', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toBeVisible();
+  await armTool(page, 't');
+  await page.mouse.click(...at(-200, 120));
+  const field = page.getByRole('textbox', { name: 'Texte privé', exact: true });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveCSS('color', 'rgb(255, 255, 255)');
 });

@@ -30,7 +30,7 @@ export function useWorldZoom(layer: RefObject<HTMLElement | null>) {
   return zoom;
 }
 
-export default function PrivatePicture({ object, drawing, zoom, paper, editing }: { object: BoardObject; drawing: PrivateDrawing; zoom: number; paper?: BoardPaper; editing: boolean }) {
+export default function PrivatePicture({ object, drawing, zoom, paper: { surface = '', ink } = {}, editing }: { object: BoardObject; drawing: PrivateDrawing; zoom: number; paper?: Partial<BoardPaper>; editing: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [fonts, setFonts] = useState(0);
   useEffect(() => {
@@ -49,8 +49,8 @@ export default function PrivatePicture({ object, drawing, zoom, paper, editing }
     context.canvas.width = Math.max(1, Math.ceil(width * scale));
     context.canvas.height = Math.max(1, Math.ceil(height * scale));
     context.setTransform(scale, 0, 0, scale, margin * scale, margin * scale);
-    drawing.paint(context, JSON.parse(look) as BoardObject, { zoom, paper, editing });
-  }, [look, drawing, zoom, paper, editing, margin, width, height, fonts]);
+    drawing.paint(context, JSON.parse(look) as BoardObject, { zoom, paper: surface ? { surface, ink } : undefined, editing });
+  }, [look, drawing, zoom, surface, ink, editing, margin, width, height, fonts]);
   return <canvas ref={canvas} className="private-note__picture" aria-hidden="true" style={{ left: -margin, top: -margin, width, height }}/>;
 }
 

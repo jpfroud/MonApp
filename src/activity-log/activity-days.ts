@@ -11,11 +11,13 @@ export interface ActivityEntry {
   restoredFromRevision?: number;
   visitorHistoryAction?: 'undo' | 'redo';
   /** Type de l’objet, donné par le serveur quand l’action le crée ou le supprime. */
-  object?: { type: BoardObject['type']; shape?: BoardObject['shape']; mindMap?: true };
+  object?: { type: BoardObject['type']; shape?: BoardObject['shape']; mindMap?: true; color?: string };
 }
 
 /** Une ligne du journal : une action, ou plusieurs modifications de suite du même objet par la même personne, depuis la révision `since`. */
 export type ActivityRow = ActivityEntry & { changes: number; since: number; recovered: boolean };
+/** Plusieurs objets ajoutés ou supprimés d’un même geste : une ligne, qui se déplie. */
+export type ActivityBatch = { batch: ActivityRow[] };
 export type ActivityDay = { key: string; label: string; rows: ActivityRow[] };
 
 const actions = { create: 'a ajouté un objet', update: 'a modifié un objet', delete: 'a supprimé un objet' };
@@ -59,4 +61,31 @@ export function activityDays(entries: readonly ActivityEntry[], now = new Date()
     oldest = date.valueOf();
   }
   return days;
+}
+
+const batchGapMs = 1500;
+const smallestBatch = 3;
+
+function sameBatch(newer: ActivityRow, older: ActivityRow) {
+  return newer.kind !== 'update' && newer.kind === older.kind && newer.userId === older.userId && newer.authorName === older.authorName
+    && !newer.visitorHistoryAction && !older.visitorHistoryAction
+    && (newer.restoredFromRevision === undefined) === (older.restoredFromRevision === undefined)
+    && Date.parse(newer.createdAt) - Date.parse(older.createdAt) <= batchGapMs;
+}
+
+/** Réunit les ajouts ou les suppressions qui se suivent sans pause, par la même personne : coller vingt objets fait une seule ligne. */
+export function activityBatches(rows: readonly ActivityRow[]): (ActivityRow | ActivityBatch)[] {
+  const result: (ActivityRow | ActivityBatch)[] = [];
+  for (let start = 0; start < rows.length;) {
+    let end = start + 1;
+    while (end < rows.length && sameBatch(rows[end - 1], rows[end])) end++;
+    if (end - start >= smallestBatch) result.push({ batch: rows.slice(start, end) });
+    else result.push(...rows.slice(start, end));
+    start = end;
+  }
+  return result;
+}
+
+export function batchAction([{ kind, restoredFromRevision }]: readonly ActivityRow[], count: number) {
+  return `${kind === 'delete' ? 'a supprimé' : restoredFromRevision === undefined ? 'a ajouté' : 'a récupéré'} ${count} objets`;
 }
