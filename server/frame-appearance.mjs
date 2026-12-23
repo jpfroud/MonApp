@@ -22,6 +22,8 @@ export function frameOutlineDash(pattern, strokeWidth) {
 
 const titleInset = 20;
 const titleTop = 16;
+const coordinateLimit = 1e8;
+const sizeLimit = 1e6;
 
 function titleHeight(fontSize) {
   // Une ligne entière : sinon les jambages d’un grand titre sont rognés.
@@ -44,11 +46,11 @@ export function gridTitleBand(object) {
   return object.gridArea && !object.frameTitleHidden && frameTitleInside(object) ? titleTop + titleHeight(object.fontSize ?? 14) : 0;
 }
 
-/** Rectangle que montre une zone, bande du titre d’une grille comprise. */
+/** Rectangle que montre une zone, bande du titre d’une grille comprise. Il reste dans les limites du tableau, même sous un titre démesuré. */
 export function frameBox(object) {
   const { x, y, w, h } = object;
   const band = gridTitleBand(object);
-  return { x, y: y - band, w, h: h + band };
+  return band ? { x, y: Math.max(y - band, -coordinateLimit), w, h: Math.min(h + band, sizeLimit) } : { x, y, w, h };
 }
 
 /** L’objet à la place qu’on lui voit. Une grille y perd sa marque : la bande de son titre fait déjà partie du rectangle. */

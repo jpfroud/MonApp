@@ -93,7 +93,7 @@ function summary(row) {
 }
 
 // Ce qu’il faut d’un objet trop lourd pour savoir ce qu’il cache. Une seule lecture par objet : le reste de son contenu ne sort pas.
-const placeFields = ['id', 'type', 'x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'shape', 'frameParentId', 'fromId', 'toId'];
+const placeFields = ['id', 'type', 'x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'shape', 'frameParentId', 'fromId', 'toId', 'gridArea', 'fontSize', 'frameTitleHidden'];
 const placed = ({ place }) => Object.fromEntries(JSON.parse(place).map((value, index) => [placeFields[index], value]));
 
 function publicObjects(rows) {
@@ -111,6 +111,7 @@ function publicObjects(rows) {
     if (!publiclyRenderable.has(source?.type) || source.cardDependency) continue;
     const shown = shownFrame(source);
     const fields = Object.fromEntries(renderFields.filter(key => Object.hasOwn(shown, key)).map(key => [key, shown[key]]));
+    if (fields.frameTitleHidden) delete fields.text;
     const { frameParentId, fromId, toId, mindMapParentId } = source;
     candidates.set(source.id, { fields, frameParentId, fromId, toId, mindMapParentId });
   }

@@ -46,10 +46,10 @@ export function areaLayoutPlan(objects: ReadonlyMap<string, BoardObject>, observ
 
 /** Places que prendront la zone et ses post-it, pour savoir d’avance ce qui les recouvrira. Une zone redevenue libre garde les siennes. */
 export function areaLayoutPlaces({ areaId, next }: AreaLayoutPlan, objects: ReadonlyMap<string, BoardObject>) {
-  const places = new Map<string, Partial<Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>>>();
+  const places = new Map<string, Partial<Pick<BoardObject, 'x' | 'y' | 'w' | 'h' | 'gridArea'>>>();
   if (!next.noteIds) return places;
   const { w, h, placements } = layoutGridArea(next, next.noteIds.flatMap(id => objects.get(id) ?? []));
-  places.set(areaId, { y: next.y, w, h });
+  places.set(areaId, { y: next.y, w, h, gridArea: { version: 1, noteIds: next.noteIds } });
   for (const { id, x, y } of placements) places.set(id, { x, y });
   return places;
 }

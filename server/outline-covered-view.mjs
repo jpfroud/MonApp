@@ -1,3 +1,4 @@
+import { shownFrame } from './frame-appearance.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
 
 export const hiddenStepLabel = 'Étape masquée';
@@ -5,8 +6,11 @@ const nothing = { hidden: new Set(), panels: [] };
 /** Deux bords alignés que l’on déplace ensemble ne diffèrent plus que d’un arrondi. */
 const rounding = 1e-6;
 
+/** Place d’un objet telle qu’on la voit, donc celle de son rideau : le titre d’une grille neuve, au-dessus de ses post-it, en fait partie. */
+export const shownPlace = object => rotatedShapeBounds(shownFrame(object));
+
 function bounds(object) {
-  const { x, y, w, h } = rotatedShapeBounds(object);
+  const { x, y, w, h } = shownPlace(object);
   return { left: Math.min(x, x + w), right: Math.max(x, x + w), top: Math.min(y, y + h), bottom: Math.max(y, y + h) };
 }
 
@@ -89,6 +93,6 @@ export function concealCovered(objects, covers, scene = objects) {
   const { hidden, panels } = coveredView(scene, covers);
   const names = new Map(panels.map((step, rank) => [step.id, `_step-${rank + 1}`]));
   return { hidden, names, objects: hidden.size ? objects.flatMap(object => !hidden.has(object.id) ? withoutHiddenLinks(object, hidden)
-    : names.has(object.id) ? { id: names.get(object.id), type: 'frame', ...rotatedShapeBounds(object), text: hiddenStepLabel, fill: '#dde6eb', stroke: '#a9bac5' }
+    : names.has(object.id) ? { id: names.get(object.id), type: 'frame', ...shownPlace(object), text: hiddenStepLabel, fill: '#dde6eb', stroke: '#a9bac5' }
       : []) : objects };
 }

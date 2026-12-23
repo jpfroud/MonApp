@@ -1,3 +1,4 @@
+import { gridTitleBand } from './frame-appearance.mjs';
 import { drawCurtains } from './outline-covered-view.mjs';
 import { identifier, invalid, RequestError, requireRecord } from './validation.mjs';
 
@@ -8,6 +9,8 @@ export const hiddenStepLimit = 200;
 const comparedPerSecond = 40_000;
 /** Ce qui place un objet ou dessine son contour : le changer peut l’ôter d’un rideau, l’y glisser, ou déplacer ce rideau. */
 const placeFields = ['x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'type', 'shape', 'frameParentId', 'fromId', 'toId'];
+/** Avec `shape`, ce qui donne sa hauteur au titre d’une grille, que le rideau couvre aussi. */
+const titleFields = ['gridArea', 'fontSize', 'frameTitleHidden'];
 const stepHidden = message => new RequestError(409, 'presentation_outline_step_hidden', message);
 const revealFirst = cause => stepHidden(`${cause} Une personne qui anime le tableau doit d’abord révéler l’étape.`);
 
@@ -81,7 +84,7 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
      * s’il est supprimé ; `check` une fois à la fin, car une zone et son contenu bougent ensemble.
      */
     guard(boardId, userId, patch) {
-      if (patch && !placeFields.some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
+      if (patch && ![...placeFields, ...titleFields].some(field => Object.hasOwn(patch, field)) || !facesCurtain(boardId, userId)) return null;
       const read = reader(boardId);
       const steps = readSteps(boardId);
       // Objets touchés, tels qu’ils étaient avant toute l’écriture : une étape intermédiaire ne compte jamais. Rien pour un objet né depuis.
@@ -90,7 +93,8 @@ export function createOutlineCovers(db, { transaction, writeBoard, liveSteps, wi
       const before = formerly(read);
       return {
         watch(object, next) {
-          if (object && next && placeFields.every(field => (object[field] ?? null) === (next[field] ?? null))) return;
+          if (object && next && gridTitleBand(object) === gridTitleBand(next)
+            && placeFields.every(field => (object[field] ?? null) === (next[field] ?? null))) return;
           const { id } = object ?? next;
           if (!former.has(id)) former.set(id, object);
           if (next) return;

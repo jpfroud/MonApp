@@ -57,6 +57,12 @@ test('a new area holds its title, a saved one keeps it above, and a new grid sho
   assert.deepEqual(frameTitleBox(shown, 36), frameTitleBox(grid, 36));
 });
 
+test('an oversized title never takes a grid out of the limits of the board', () => {
+  for (const [area, box] of [[{ ...grid, fontSize: 1e6 }, { y: 200 - 1_350_016, h: 1e6 }], [{ ...grid, h: 1e6 }, { y: 136, h: 1e6 }], [{ ...grid, y: -1e8 }, { y: -1e8, h: 364 }]]) {
+    assert.deepEqual(frameBox(area), { x: 100, w: 400, ...box });
+  }
+});
+
 test('the title reads on the fill of its area', () => {
   assert.equal(frameTitleColor(fresh), '#676581');
   assert.equal(frameTitleColor({ ...saved, fill: '#17242b' }), '#676581', 'au-dessus, le titre est sur le fond du tableau');
