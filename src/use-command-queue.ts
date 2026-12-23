@@ -12,7 +12,7 @@ export const dropNotices: Record<DropReason, string> = {
 };
 
 /** Un texte saisi qui n’a pas pu partir. */
-export const unsavedTextNotice = (reason: DropReason) => dropNotices[reason].replace('Commande non appliquée', 'Texte non enregistré');
+export const unsavedTextNotice = (reason: DropReason) => dropNotices[reason].replace('Commande non appliquée', 'Texte non enregistré').replace('ne la permet', 'ne le permet');
 
 /** Un texte saisi, déjà parti, que le serveur refuse. */
 export const refusedTextNotice = (message: string, code: string) => code === 'text_changed' ? unsavedTextNotice('object')

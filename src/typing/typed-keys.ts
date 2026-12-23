@@ -62,6 +62,11 @@ export function typedAhead(text: string | undefined, event: PressedKey & { repea
   return Array.from(key).length === 1 ? text + key : text;
 }
 
+/** Frappe gardée, telle que la personne la relirait : les touches à rejouer y séparent les textes. */
+export function plainAhead(text: string) {
+  return text.replace(/[\t\v\x1b]+/gu, '\n').trim();
+}
+
 /** Ctrl+F depuis un texte ouvert sur le tableau : la recherche du navigateur n’y trouverait rien. */
 export function searchesFromBoardText({ target, key, altKey, ctrlKey, metaKey, shiftKey }: Pick<KeyboardEvent, 'target' | 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>) {
   // Sur Mac, Ctrl+F avance le curseur d’une lettre : seul Cmd+F cherche.

@@ -4,7 +4,14 @@ import { expectBoardFocused, gridAreaByApi, openAtStartView, openBoardSearch, re
 const surface = page => page.getByTestId('board-canvas');
 const editor = page => page.getByTestId('canvas-text-editor');
 const waiting = page => page.getByTestId('canvas-typing-field');
-const lost = page => page.getByText('Frappe non gardée : la saisie précédente s’enregistrait encore. Recommencez.', { exact: true });
+/** Frappe qui n’a pas trouvé d’objet : elle revient à la personne, à copier. */
+const returned = page => page.getByRole('dialog', { name: 'Texte non ajouté', exact: true });
+/** Vérifie le texte rendu, puis referme la fenêtre. */
+async function takeBack(page, text) {
+  await expect(returned(page).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue(text);
+  await returned(page).getByRole('button', { name: 'Fermer', exact: true }).last().click();
+  await expect(returned(page)).toHaveCount(0);
+}
 const note = (id, fields) => ({ id, type: 'sticky', x: -260, y: -100, w: 200, h: 200, text: 'Première', color: '#ffeb84', fontSize: 26, ...fields });
 const pair = [note('a'), note('b', { x: 40, text: 'Seconde ' })];
 /** Touche accentuée d’un clavier français : Playwright insère ces lettres sans appuyer sur une touche. */
@@ -148,7 +155,7 @@ for (const [name, first, key, later] of [
     await expect(editor(page)).toHaveValue(first + later);
     await page.keyboard.press('Escape');
     await expect.poll(texts).toEqual(['Première', first + later]);
-    await expect(lost(page)).toHaveCount(0);
+    await expect(returned(page)).toHaveCount(0);
   });
 }
 
@@ -268,7 +275,7 @@ test('dans une carte mentale, Entrée tapée d’avance ajoute une branche, pas 
   await expect.poll(texts).toEqual(['Stratégie', 'Un', 'Deux', 'Trois']);
 });
 
-test('connexion coupée avant l’ouverture de la note suivante : la frappe perdue est signalée, le tableau garde le clavier', async ({ page }) => {
+test('connexion coupée avant l’ouverture de la note suivante : la frappe gardée est rendue, le tableau garde le clavier', async ({ page }) => {
   const { network, at, saving } = await open(page, [note('a')]);
   await page.mouse.dblclick(...at(-160, 0));
   await expect(editor(page)).toBeFocused();
@@ -280,12 +287,12 @@ test('connexion coupée avant l’ouverture de la note suivante : la frappe perd
   network.confirm();
   await expect.poll(network.waiting).toBeGreaterThan(0);
   network.cut();
-  await expect(lost(page)).toBeVisible();
+  await takeBack(page, 'suite');
   await expect(editor(page)).toHaveCount(0);
   await expectBoardFocused(page);
 });
 
-test('une frappe qui n’a plus d’objet où aller est signalée, et ne s’écrit nulle part ailleurs', async ({ page }) => {
+test('une frappe qui n’a plus d’objet où aller est rendue, et ne s’écrit nulle part ailleurs', async ({ page }) => {
   const { network, at, texts, embolden, saving } = await open(page, pair);
   await embolden();
   await page.mouse.click(...at(140, 64));
@@ -293,9 +300,9 @@ test('une frappe qui n’a plus d’objet où aller est signalée, et ne s’éc
   await page.keyboard.type('note');
   await page.mouse.click(...at(0, 260));
   network.resume();
-  await expect(lost(page)).toBeVisible();
+  await takeBack(page, 'note');
   await expect(editor(page)).toHaveCount(0);
-  expect(await texts()).toEqual(['Première', 'Seconde ']);
+  await expect.poll(texts).toEqual(['Première', 'Seconde ']);
   // Le tableau répond de nouveau comme d’habitude.
   await page.mouse.click(...at(140, 64));
   await expect(waiting(page)).toBeFocused();
@@ -315,7 +322,7 @@ for (const place of ['sur le tableau', 'sur l’en-tête']) {
     await expect(page.locator('.zoom-percent')).toHaveText('120%');
     await page.keyboard.press('n');
     await expect(page.getByRole('button', { name: 'Post-it (N)', exact: true })).toHaveAttribute('aria-expanded', 'true');
-    await expect(lost(page)).toHaveCount(0);
+    await expect(returned(page)).toHaveCount(0);
     network.resume();
     // Le panneau de l’outil prend la place de la barre du texte dès que celui-ci se ferme.
     await expect(page.getByRole('group', { name: 'Créer un post-it', exact: true })).toBeVisible();
@@ -348,12 +355,14 @@ test('passer dans un autre champ pendant l’enregistrement : l’objet choisi n
   await page.mouse.click(...at(140, 64));
   await saving();
   await page.keyboard.type('note');
+  // Partir vers un autre champ rend d’abord la frappe restée sans objet.
+  await page.getByRole('button', { name: 'Post-it (N)', exact: true }).focus();
+  await takeBack(page, 'note');
   const search = (await openBoardSearch(page)).getByRole('searchbox', { name: 'Rechercher un objet', exact: true });
   await search.focus();
   await expect(search).toBeFocused();
   await page.keyboard.type('mot');
   network.resume();
-  await expect(lost(page)).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('mot');
