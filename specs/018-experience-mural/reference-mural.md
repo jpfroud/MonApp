@@ -196,3 +196,16 @@ Mêmes conditions que la section 15.
 - **Réactions** : huit, dans une bande au-dessus du bouton.
 - **Mode concentration** (bouton ou raccourci) : message au début et à la fin ; restent le logo, le bouton et une barre réduite à sélection, main, post-it, formes, icônes, dessin et « … ».
 - **Clic droit sur le fond** : commentaire, ajouter du contenu ›, verrouiller des objets…, coller, annuler, afficher la grille, aligner sur la grille, télécharger, importer ›.
+
+## 18. Façonner un connecteur (vidéo du propriétaire, 23 décembre 2026, 11 secondes)
+
+Connecteur à angles droits entre deux post-it, zoom 80 %.
+
+- **Survol** : le trait entier passe au bleu foncé, un peu plus épais.
+- **Un clic** : un point bleu plein à chaque bout, sans cadre. Barre : verrou, couleur, style, épaisseur, début, fin, tracé, étiquette.
+- **Curseur** : double flèche, horizontale sur un segment vertical, verticale sur un segment horizontal. Aucune poignée au milieu des segments.
+- **Glisser le segment du milieu** : il va et vient, les deux autres s’allongent.
+- **Glisser le segment d’arrivée** : le bout glisse le long du côté gauche de l’objet ; plus bas que l’objet, la flèche passe sous lui et y arrive par le milieu du dessous.
+- **Glisser le segment de départ** : même effet, par le dessous puis par le dessus de l’objet, avec un segment de plus. Près du bord, il reste sur le côté.
+- **Suite de gestes** : chaque segment garde sa place quand on en tire un autre. On obtient une forme en S sans outil ni réglage.
+- **Barre** : elle s’estompe au début du geste et revient à la fin. Angles légèrement arrondis.
