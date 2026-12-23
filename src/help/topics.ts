@@ -45,7 +45,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.',
         ] },
         { title: 'Votre compte', lines: [
-          '« Mon compte », en haut à droite, contient « Se déconnecter ». Sur l’accueil, « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs.',
+          '« Mon compte », en haut à droite, contient « Mon profil », pour changer votre nom ou votre mot de passe, et « Se déconnecter ». Sur l’accueil, « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs.',
         ] },
       ],
       who: 'Renommer, dupliquer, déplacer, archiver et choisir la couverture reviennent au propriétaire du tableau. L’accès à un salon revient au propriétaire de l’organisation.',
@@ -469,13 +469,13 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       summary: 'Donnez à chaque personne le droit dont elle a besoin.',
       parts: [
         { title: 'Inviter', lines: [
-          'Dans « Partager », tapez une ou plusieurs adresses, choisissez un droit, puis « Inviter ».',
-          'Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures.',
+          'Dans « Partager », tapez le nom d’un membre de l’espace de travail et choisissez-le : il entre aussitôt. Pour toute autre personne, tapez son adresse, choisissez un droit, puis « Inviter ».',
+          'Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. « Invitations en attente » les liste et les annule.',
           'Sans connaître l’adresse, passez par « Réglages avancés » : « Créer un lien d’invitation ».',
         ] },
         { title: 'Donner l’adresse du tableau', lines: [
           '« Copier le lien » donne l’adresse du tableau. « Accès général », en haut de « Partager », dit qui peut entrer avec elle : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.',
-          'La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager ».',
+          'La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager » et dans « Activité », où vous l’acceptez ou la refusez.',
           'Revenir à « Restreint » ferme l’entrée sans retirer les personnes déjà entrées. Pour retirer quelqu’un et l’empêcher de revenir, choisissez « Retirer et repasser à Restreint ».',
           'Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit l’adresse, pendant 7 jours au plus.',
         ] },

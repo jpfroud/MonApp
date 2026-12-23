@@ -26,8 +26,15 @@ export function typedAddresses(value: string) {
   });
 }
 
-export function invitationMail({ email, boardName, url, message }: { email: string; boardName: string; url: string; message: string }) {
+export const isAddress = (value: string) => /^[^\s@,]+@[^\s@,]+$/u.test(value);
+
+const untilFormat = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** « jusqu’au 24 déc. à 18:00 » */
+export const untilText = (expiresAt: string) => `jusqu’au ${untilFormat.format(new Date(expiresAt)).replace(', ', ' à ')}`;
+
+/** Brouillon ouvert dans la messagerie de la personne ; sans adresse connue, elle choisit le destinataire. */
+export function invitationMail({ email = '', boardName, url, message = '', expiresAt }: { email?: string; boardName: string; url: string; message?: string; expiresAt: string }) {
   const body = [message.trim(), `Ouvrir le tableau « ${boardName} » dans Canevif :\n${url}`,
-    'Ce lien sert une seule fois, dans les 24 heures.'].filter(Boolean).join('\n\n').replaceAll('\n', '\r\n');
+    `Ce lien sert une seule fois, ${untilText(expiresAt)}.`].filter(Boolean).join('\n\n').replaceAll('\n', '\r\n');
   return `mailto:${encodeURIComponent(email).replace('%40', '@')}?subject=${encodeURIComponent(`Invitation au tableau « ${boardName} »`)}&body=${encodeURIComponent(body)}`;
 }

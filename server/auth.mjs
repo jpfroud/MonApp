@@ -89,9 +89,9 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress 
     return { user, previous };
   }
 
-  function startSession(request, response, user, authMethod, oidcProof) {
+  function startSession(request, response, user, authMethod, oidcProof, passwordHash) {
     return issueSession(request, response, (previous, hash, createdAt, expiresAt) => {
-      store.replaceSession(previous, hash, user.id, createdAt, expiresAt, authMethod, oidcProof);
+      store.replaceSession(previous, hash, user.id, createdAt, expiresAt, authMethod, oidcProof, passwordHash);
       return user;
     });
   }
@@ -157,8 +157,26 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress 
     },
     async login(request, response, input) {
       const email = emailAddress(input.email);
-      const { user } = await verifyPassword(request, email, input.password);
-      return startSession(request, response, user, 'password');
+      const { user, passwordHash } = await verifyPassword(request, email, input.password);
+      return startSession(request, response, user, 'password', undefined, passwordHash);
+    },
+    /** Exige l’ancien mot de passe ; ferme toutes les autres sessions et rend leurs empreintes. */
+    async changePassword(request, { currentPassword, newPassword, ...rest }) {
+      if (Object.keys(rest).length) throw invalid('Changement de mot de passe invalide.');
+      const session = readSession(request);
+      if (!session) throw new RequestError(401, 'unauthorized', 'Connecte-toi pour continuer.');
+      const next = passwordInput(newPassword, true);
+      store.accountProfile.requirePassword(session.user.id);
+      let verified;
+      try { ({ passwordHash: verified } = await verifyPassword(request, session.user.email, currentPassword)); } catch (error) {
+        if (error.code !== 'invalid_credentials') throw error;
+        // 401 dirait à la page que la session est finie.
+        throw new RequestError(403, 'wrong_password', 'Le mot de passe actuel est incorrect.');
+      }
+      if (next === currentPassword) throw invalid('Choisissez un mot de passe différent de l’actuel.');
+      const salt = randomBytes(16).toString('hex');
+      const derived = await scrypt(next, salt, 64);
+      return store.accountProfile.changePassword(session.user.id, session.hash, verified, `${salt}:${derived.toString('hex')}`);
     },
     async confirmPassword(request, password) {
       const session = readSession(request);

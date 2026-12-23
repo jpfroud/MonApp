@@ -52,6 +52,8 @@ import { facilitatorLockV2, facilitatorLockV3 } from './facilitator-lock-contrac
 import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
+import { createAccountProfile } from './account-profile.mjs';
+import { createBoardInvitees } from './board-invitees.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
 import { createVoting } from './voting.mjs';
 import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema }
@@ -943,6 +945,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       WHERE m.user_id = ? AND b.archived = 0${predicate} ORDER BY b.updated_at DESC, b.id`;
   const statement = Object.fromEntries(Object.entries({
     userByEmail: 'SELECT * FROM users WHERE email = ?',
+    passwordHash: 'SELECT password_hash FROM users WHERE id = ?',
     oidcUser: `SELECT u.id, u.name, u.email FROM oidc_identities i JOIN users u ON u.id = i.user_id
       WHERE i.issuer = ? AND i.subject = ?`,
     oidcPrincipal: 'SELECT subject FROM oidc_identities WHERE issuer = ? AND user_id = ?',
@@ -3546,6 +3549,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const accessRequests = createAccessRequests(db, {
     requireBoard: requireBoardWithSso, transaction, updateMembership, roleLevels,
     canRequestBoard: (boardId, userId) => organizations.canJoinBoard(boardId, userId),
+    ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined,
     canSubmit(boardId, userId, principal) {
       if (!organizationSsoGate) return true;
       const organizationId = organizations.boardScope(boardId)?.organization_id ?? null;
@@ -6577,6 +6581,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     liveBoardEmbeds,
     versionReplays,
     generalAccess,
+    accountProfile: createAccountProfile(db, { transaction, requireCurrentSession, managed: scimDirectory.managed }),
+    boardInvitees: createBoardInvitees(db, {
+      requireBoard: requireBoardWithSso, boardScope: boardId => organizations.boardScope(boardId),
+      canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), accountActive, access, members, updateMembership, transaction,
+    }),
     boardSharing: createBoardSharing(db, {
       requireBoard: requireBoardWithSso, members, canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), updateMembership, transaction, recordEvent: recordBoardEvent,
       restrictGeneralAccess: generalAccess.restrict,
@@ -6616,10 +6625,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       return { id, name, email };
     },
-    replaceSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod = null, oidcProof = null) {
+    replaceSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod = null, oidcProof = null, passwordHash) {
       if (oidcProof !== null && authMethod !== 'oidc') throw new TypeError('OIDC proof requires an OIDC login');
       transaction(() => {
         if (!accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connexion indisponible.');
+        // Un mot de passe changé pendant sa vérification n’ouvre plus rien.
+        if (passwordHash !== undefined && statement.passwordHash.get(userId)?.password_hash !== passwordHash) {
+          throw new RequestError(401, 'invalid_credentials', 'Adresse e-mail ou mot de passe incorrect.');
+        }
         // Only the explicit verification path can persist signed authentication and binding fields.
         const loginProof = oidcProof && { issuer: oidcProof.issuer, verifiedAt: oidcProof.verifiedAt };
         persistSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod, loginProof);

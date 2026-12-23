@@ -1191,3 +1191,58 @@ test('a contributor commits and replays bounded notes without acquiring a member
   assert.deepEqual(await memberScene(), expectedBoard);
   assert.deepEqual(identities(), identityBefore);
 });
+
+test('the owner changes the duration or the passphrase without a new address', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const [owner, editor] = [await f.account('Nour'), await f.account('Camille')];
+  const board = await f.board(owner, 'Atelier');
+  const { link, token } = (await issue(f, board.id, owner, 1)).data;
+  const change = (body, user = owner, id = link.id, options = {}) => f.call(`${linkPath(board.id)}/${id}`, { cookie: user.cookie, account: user.id, method: 'PATCH', body, ...options });
+  const guest = await redeem(f, token);
+  const visit = cookie => f.call(visitorBoard, { cookie, visit: link.id });
+  assert.equal((await visit(guest.cookie)).status, 200);
+
+  for (const body of [{}, { durationHours: 2 }, { durationHours: 24, passphrase: null }, { passphrase: 'court' }, { role: 'contribute' }]) assert.equal((await change(body)).status, 400);
+  assert.equal((await change({ durationHours: 24 }, editor)).status, 404);
+  assert.equal((await change({ durationHours: 24 }, owner, randomUUID())).status, 409);
+  assert.equal((await change({ durationHours: 24 }, owner, link.id, { requestOrigin: 'https://ailleurs.example.test' })).status, 403);
+
+  const longer = await change({ durationHours: 168 });
+  assert.equal(longer.status, 200);
+  assert.equal(longer.data.link.id, link.id);
+  assert.ok(Date.parse(longer.data.link.expiresAt) - Date.now() > 167 * 3_600_000);
+  assert.equal((await visit(guest.cookie)).status, 200, 'prolonger ne coupe personne');
+
+  // Une phrase ajoutée vaut aussi pour les visites déjà ouvertes et pour l’adresse déjà diffusée.
+  const [first, second] = ['Une première phrase secrète', 'Une deuxième phrase secrète'];
+  assert.equal((await change({ passphrase: first })).data.link.protected, true);
+  assert.equal((await visit(guest.cookie)).status, 401);
+  assert.equal((await redeem(f, token, guest.cookie)).status, 401);
+  const entered = await redeem(f, token, undefined, first);
+  assert.equal(entered.status, 200);
+  assert.equal((await change({ passphrase: second })).status, 200);
+  assert.equal((await visit(entered.cookie)).status, 401);
+  assert.equal((await redeem(f, token, undefined, first)).status, 401);
+  assert.equal((await redeem(f, token, undefined, second)).status, 200);
+  assert.equal((await change({ passphrase: null })).data.code, 'visitor_link_replacement_required');
+  assert.equal((await redeem(f, token)).status, 401, 'la phrase n’est pas retirée à moitié');
+});
+
+test('visits that ended with the first duration leave their place on a prolonged link', { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.account('Nour');
+  const board = await f.board(owner, 'Atelier');
+  const { link, token } = (await issue(f, board.id, owner, 1)).data;
+  const fill = (name, expiresAt) => {
+    const db = f.database();
+    try {
+      const insert = db.prepare('INSERT INTO board_visitor_sessions (token_hash, link_id, expires_at) VALUES (?, ?, ?)');
+      for (let index = 0; index < 50; index++) insert.run(createHash('sha256').update(`${name}-${index}`).digest('hex'), link.id, expiresAt);
+    } finally { db.close(); }
+  };
+  assert.equal((await f.call(`${linkPath(board.id)}/${link.id}`, { cookie: owner.cookie, account: owner.id, method: 'PATCH', body: { durationHours: 168 } })).status, 200);
+  fill('ended', Date.now() - 1000);
+  assert.equal((await redeem(f, token)).status, 200);
+  fill('open', Date.now() + 3_600_000);
+  assert.equal((await redeem(f, token)).data.code, 'visitor_session_limit', 'le plafond vaut toujours pour les visites ouvertes');
+});
