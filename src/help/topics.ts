@@ -207,7 +207,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Ou ouvrez « Images », puis « Importer une image ». « Déjà sur ce tableau » reprend une image déjà posée.',
           'L’onglet « Emojis » pose un emoji, qui s’agrandit comme une image.',
           'Une image pèse 12 Mo au plus. Jusqu’à six images ajoutées ensemble se posent côte à côte.',
-          'Un dessin SVG devient une image nette, même de près. Une image animée devient fixe.',
+          'Un dessin SVG devient une image nette, même de près. Un GIF bouge ; le bouton en haut à gauche de l’image l’arrête, pour vous seul. Trop lourd, il devient fixe.',
         ] },
         { title: 'Ajouter un fichier', lines: [
           '« PDF, vidéo et fichiers », dans « Importer », ouvre « Fichiers du tableau » : des PDF, des images, des vidéos MP4 ou WebM et des fichiers TXT ou CSV, 8 Mo au plus chacun.',
@@ -215,7 +215,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un fichier Word ou Excel a sa propre ligne dans « Importer ».',
         ] },
         { title: 'Régler une image', lines: [
-          'Dans sa barre, « Recadrer l’image » ne garde que la partie utile : tirez les poignées, `Maj` garde les proportions. `Entrée` ou un clic à côté valide, `Échap` annule.',
+          'Dans sa barre, « Recadrer l’image » ne garde que la partie utile : tirez les poignées, `Maj` garde les proportions. `Entrée` ou un clic à côté valide, `Échap` annule. Une image animée ne se recadre pas.',
           'Double-cliquez-la pour la voir en grand.',
           '« Ajouter une légende », au même endroit, contient aussi sa « Description », que les lecteurs d’écran liront.',
           'Au clic droit, « Ajouter du contenu » puis « Remplacer l’image » en choisit une autre : elle garde sa place et sa taille.',
@@ -378,6 +378,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Copier', lines: [
           'Pour copier et coller : `Mod` + `C`, puis `Mod` + `V`, même sur un autre tableau. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
+          'Un texte de Word, de Google Docs ou écrit en Markdown garde sa mise en forme, avec ses titres, ses listes et ses liens. « Coller comme image », au clic droit, prend l’image copiée avec lui.',
           'Maintenez `Alt` et glissez un objet, un groupe ou une zone pour en tirer une copie.',
         ] },
         { title: 'Faire un lien', lines: [
@@ -619,6 +620,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Écrire en privé', lines: [
           'Posez vos post-it comme d’habitude, 20 au plus : personne d’autre ne les lit.',
           'Ceux des autres apparaissent comme des papiers vides.',
+          'Les étiquettes, les commentaires, le titre du tableau, les consignes de présentation et les jalons restent visibles de tous.',
           '« Mes post-it en liste » réunit les vôtres, pour les relire ou les écrire au clavier.',
         ] },
         { title: 'Révéler', lines: [

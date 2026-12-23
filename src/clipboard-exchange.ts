@@ -1,5 +1,6 @@
 import { boardTagList, type BoardTag } from '../server/board-tag-rules.mjs';
 import { clipboardCodeLimit, clipboardFormat, readableSelectionText, selectionRows } from './clipboard.ts';
+import { localImageType } from './image-formats.ts';
 import type { BoardObject } from './model';
 
 /**
@@ -41,6 +42,9 @@ export function dressClipboard(data: DataTransfer, encoded: string, objects: rea
   data.setData('text/html', html);
   if (colors) data.setData(tagsFormat, colors);
 }
+
+export const noClipboardImage = 'Le presse-papiers ne contient pas d’image.';
+export const clipboardImages = (data: DataTransfer) => Array.from(data.files).filter(file => file.type.startsWith('image/') || localImageType(file));
 
 /** Les objets Canevif du presse-papiers, encore codés ; à défaut, le texte, où les versions précédentes mettaient ce code. */
 export function clipboardCode(data: DataTransfer) {
