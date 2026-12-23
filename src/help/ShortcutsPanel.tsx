@@ -1,22 +1,24 @@
-import { ChevronDown } from 'lucide-react';
-import { Fragment, useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { ChevronDown, ExternalLink } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import PanelSearch from '../board-shell/PanelSearch';
-import { findShortcuts, keyName, shortcutSections, type ShortcutRights, type ShortcutTool } from './shortcuts';
+import { isBackToBoard } from '../keyboard/back-to-board';
+import { helpAddress } from './help-address';
+import { mac } from './key-names';
+import { Keys } from './Keys';
+import { findShortcuts, shortcutSections, type ShortcutRights, type ShortcutTool } from './shortcuts';
 import './shortcuts-panel.css';
 
-const mac = /mac|iphone|ipad/iu.test(navigator.platform);
 /** Rubriques laissées ouvertes, le temps de la visite. */
 let lastOpened: ReadonlySet<string> = new Set(['general']);
 
-const Keys = ({ value }: { value: string }) => value.split('`').map((part, index) => index % 2
-  ? <kbd key={index}>{keyName(part, mac)}</kbd> : <Fragment key={index}>{part}</Fragment>);
-
 /** Liste des raccourcis à côté du tableau, qui reste utilisable : on lit, on essaie. */
-export default function ShortcutsPanel({ can, tools, heading }: {
+export default function ShortcutsPanel({ can, tools, heading, close, focusBoard }: {
   can: ShortcutRights;
   tools: readonly ShortcutTool[];
   /** Titre du volet, qui a le focus à l’ouverture. */
   heading: RefObject<HTMLHeadingElement | null>;
+  close: () => void;
+  focusBoard: () => void;
 }) {
   const id = useId();
   const search = useRef<HTMLInputElement>(null);
@@ -38,13 +40,26 @@ export default function ShortcutsPanel({ can, tools, heading }: {
     setOpened(next);
   }
 
-  return <div className="shortcuts-panel">
+  /** Les autres touches agissent sur le tableau, sans quitter la liste. */
+  function keyDown(event: KeyboardEvent) {
+    const { key, altKey, nativeEvent } = event;
+    const typing = event.target === search.current;
+    if (nativeEvent.isComposing) return;
+    if (typing && isBackToBoard(nativeEvent)) focusBoard();
+    else if (typing && key === '?' && !query) close();
+    // Alt + ← ferait quitter le tableau. Retour arrière, pressé pour corriger une recherche, en supprimerait la sélection.
+    else if (altKey && !mac ? key !== 'ArrowLeft' && key !== 'ArrowRight' : typing || key !== 'Delete' && key !== 'Backspace') return;
+    event.preventDefault();
+  }
+
+  return <div className="shortcuts-panel" onKeyDown={keyDown}>
     <PanelSearch ref={search} label="Rechercher un raccourci" placeholder="Une action ou une touche" value={query} change={setQuery} onKeyDown={event => {
       if (event.key !== 'Escape' || !query) return;
       event.preventDefault();
       setQuery('');
     }}/>
-    <p className="sr-only" role="status">{!searching ? '' : count > 1 ? `${count} raccourcis trouvés.` : count ? 'Un raccourci trouvé.' : ''}</p>
+    <p className={searching && !count ? 'shortcuts-panel__none' : 'sr-only'} role="status">
+      {!searching ? '' : count > 1 ? `${count} raccourcis trouvés.` : count ? 'Un raccourci trouvé.' : 'Aucun raccourci ne correspond.'}</p>
     <div className="shortcuts-panel__list">
       {found.map(({ id: section, title, hint, shortcuts }) => {
         const shown = searching || opened.has(section);
@@ -57,7 +72,7 @@ export default function ShortcutsPanel({ can, tools, heading }: {
           </>}
         </section>;
       })}
-      {!count && <p className="shortcuts-panel__none" role="status">Aucun raccourci ne correspond.</p>}
     </div>
+    <a className="shortcuts-panel__help" href={helpAddress()} target="_blank" rel="noopener">Ouvrir la documentation<span className="sr-only"> dans un nouvel onglet</span><ExternalLink size={15} aria-hidden="true"/></a>
   </div>;
 }

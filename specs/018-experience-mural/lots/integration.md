@@ -27,6 +27,7 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | `12f3ffc8` | 1 397 · 5 | 1 376 · 2 | 1 375 · 3 |
 | `fbfd0cc5` | 1 480 · 7 | 1 461 · 2 | 1 460 · 3 |
 | `9c5e23df` | 1 519 · 0 | 1 495 · 0 | 1 494 · 1 |
+| `21e63d8a` | 1 546 · 1 | 1 523 · 0 | 1 523 · 0 |
 
 ## Causes établies
 
@@ -55,7 +56,9 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 - **`private-workshop:267` et `:411`, Chromium en CI, défaut de Canevif et du test** : la CI joue Chromium avec le « headless shell », qui refuse la copie par script sans autorisation ; nos essais locaux employaient le Chrome complet, qui l’accepte. Le test ne donnait plus cette autorisation. Mais Canevif taisait ce refus, et « Fermer » jetait alors le seul exemplaire du texte. Il montre maintenant le texte, déjà sélectionné. `Ctrl+C` sur un post-it privé dit aussi ce refus. Les deux cas sont testés.
 - **`visitor-note-removal:337`, Chromium en CI, défaut de Canevif** : le champ de frappe reprenait le curseur au panneau « Dimensions du post-it » qui venait de s’ouvrir. Corrigé dans `7733f9c4`. Le test force l’ordre fautif et échoue sans la correction sous les trois moteurs.
 - **`zone-palette:59`, WebKit, test à suivre** : la zone créée est sélectionnée, donc « f » s’écrit dans son titre (lot 20). Le test ne passait que si la sélection tardait ; il la quitte maintenant par Échap.
-- **`tag-colors-network:146`, WebKit, intermittent** : 1 échec sur 10 ici. Corrigé par le lot 13 (`08c13c23`) : 28 réussites sur 28 ensuite.
+- **`tag-colors-network:146`, WebKit, intermittent, défaut de Canevif** : après un refus, le nom revenait dans le champ avant que la note soit redessinée. « Entrée » croyait alors l’étiquette déjà posée, vidait le champ et n’envoyait rien. Corrigé par le lot 13 (`08c13c23`), avec un essai qui force cet ordre ; 28 réussites sur 28 ensuite.
+- **`first-steps:175`, Chromium, défaut du test** : le guide ignore « Suivant » pendant 500 ms après avoir changé d’étape seul, et le clic du test partait parfois plus tard. Corrigé par le lot 28 (`bb7ba595`) : la page donne le clic à l’instant du changement.
+- **`prototype:373`, Chromium, un à deux échecs par série de 50 sous charge, défaut de Canevif** : Chromium n’encode le JPEG et le PNG que lorsque la page est au repos, et ne voit plus ce repos après un clic tant que rien ne s’affiche. Dans un prototype de deux écrans, chaque changement attendait une seconde, parfois sept. Même attente mesurée pour certaines couvertures et un recadrage, pas pour l’export en PDF. `src/encode-canvas.ts` demande des images à l’écran pendant l’encodage : 1 004 ms deviennent 22 à 38 ms, et 54 réussites sur 54. Reste l’attente d’une seconde sur une page qui dessine sans arrêt.
 - **`canvas-shape-proportions:133`, Chromium en CI, défaut du test** (écrit ici) : il retenait les images de la page, et une image demandée juste avant la fin était perdue. La page n’affichait alors plus rien. Reproduit 2 fois sur 2 avec une image lente de 300 ms ; aucune image ne se perd plus.
 - **`shape-rotation:89` et `sticky-clear:164`, Chromium, tests à suivre** : la bibliothèque du lot 19 ajoute un bouton en bas de la barre d’outils, où le premier test cliquait dans le vide, et une entrée dans « Ajouter à », dont le second attendait la disparition. Il suit maintenant « Nouvelle zone », dans ce même sous-menu.
 - **`board-facilitators:276`, WebKit, vu une fois, défaut du test** : pour simuler un réseau lent, il retenait la création du post-it mais laissait passer la modification suivante. Le serveur les recevait dans le désordre, ce qu’une vraie liaison ne fait jamais. Tout ce qui suit la création attend maintenant derrière elle.
@@ -79,13 +82,11 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 
 ## Reprise
 
-Le commit de la prochaine préversion est `9c5e23df`, choisi le 22 décembre à 23 h 43 UTC. Sa passe manuelle (51196717363) est verte sous Chromium, sous Firefox et hors navigateur. WebKit y a un seul échec, un défaut du test `board-facilitators:276`, corrigé depuis.
+Le commit de la prochaine préversion est `21e63d8a`, à la place de `9c5e23df`. Sa passe (51203347184) est verte sous Firefox, sous WebKit et hors navigateur. Chromium y a un seul échec, le défaut du test `first-steps:175`, corrigé depuis. Le job n’a pas été relancé : dans la file de la PR, il aurait été annulé par le premier push, ou aurait pris la place du dernier commit.
 
-| Échec ouvert | Confié à | État |
-|---|---|---|
-| « Vider le contenu » refusé après un déplacement | Lot 24 | Cause et piste transmises |
+Aucun échec n’est ouvert. « Vider le contenu » refusé après un déplacement est corrigé sur la branche.
 
-Prochaine action : relever la passe des commits suivants (dernières tranches des lots 16 et 20).
+Prochaine action : relever la passe du commit suivant.
 
 ## Décisions prises en autonomie
 
@@ -102,6 +103,7 @@ Prochaine action : relever la passe des commits suivants (dernières tranches de
 | Connexion inactive | 310 s, constante ; `headersTimeout` laissé à 60 s, alors que la consigne le voulait au-dessus | Un réglage d’environnement ; monter aussi `headersTimeout` et `requestTimeout` | Node 24 compte `headersTimeout` depuis le début de la requête, ce qui est mesuré : le monter n’évite aucun 502 et laisserait cinq minutes, au lieu d’une, à un client qui envoie ses en-têtes au compte-gouttes. Node refuse d’ailleurs une valeur supérieure à `requestTimeout`. Pour revenir : `server.keepAliveTimeout` dans `server/index.mjs` |
 | Arrêt du serveur | Fermer les connexions sans requête complète une fois les réponses en cours terminées | Ne rien changer | Une seule connexion muette retenait l’arrêt 28 s, puis le processus sortait en erreur. Défaut antérieur, trouvé en vérifiant l’arrêt |
 | Bouton du milieu | Il déplace la vue et ne colle jamais, sauf dans un champ de texte | Garder le collage pour un clic sans déplacement, comme certains logiciels sous Linux | Canevif colle au centre de la vue, pas sous le pointeur : l’objet apparaissait loin du clic. Pour revenir : retirer `keepSelectedText` de `App.tsx` |
+| Images encodées après un clic | Demander des images à l’écran pendant l’encodage | Encoder tout de suite, sans rendre la main ; passer le lecteur de prototype en WebP | Aussi rapide que l’encodage direct, sans figer la page, et sans changer le format des fichiers. Pour revenir : `src/encode-canvas.ts` |
 | Copie refusée dans le mode privé | Montrer le texte, sélectionné, sous le message | Un avis seul | Un avis seul ne rend pas le texte, qui n’existe plus ailleurs. Pour revenir : `UnsavedBar` dans `PrivateBar.tsx` |
 | Passe `f241023e` annulée | À la main, une seule fois | La laisser finir | Elle était la mienne et portait la même application que `f71e6d64` et `fdab2022`, déjà relevées. La première passe avec le code des autres lots a commencé une demi-heure plus tôt |
 | Relevé de CI | Script versionné, `scripts/agent/ci-report.mjs` | Le garder hors du dépôt | La session d’intégration suivante en aura besoin |

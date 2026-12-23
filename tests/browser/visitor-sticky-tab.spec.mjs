@@ -141,6 +141,22 @@ test('Tab at the end of a guest list indents the last item instead of adding a n
   }, { text: 'Alpha\nBêta', list });
 });
 
+test('Tab where a guest list cannot be indented further leaves the note open and adds none', async ({ browser }) => {
+  const list = [{ start: 0, kind: 'bullet', depth: 1 }];
+  await visit(browser, async ({ guest, field, source, scene, writes }) => {
+    const before = await scene();
+    await field.press('Control+End');
+    await field.press('Tab');
+    await guest.keyboard.type(' et suite');
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue('Alpha et suite');
+    await button(guest, 'Terminer').click();
+    await expect.poll(async () => (await scene()).revision).toBe(before.revision + 1);
+    expect((await scene()).objects).toEqual([{ ...before.objects[0], text: 'Alpha et suite' }]);
+    expect(writes).toMatchObject([{ kind: 'rich-text', objectId: source.id, textFormat: { label: { list } } }]);
+  }, { text: 'Alpha', list });
+});
+
 test('revoking a guest link during the first save prevents a second note even after repeated Tab', async ({ browser }) => {
   await visit(browser, async ({ guest, field, scene, writes, revoke }) => {
     const before = await scene();

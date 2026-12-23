@@ -533,6 +533,11 @@
   cursor: grabbing;
 }
 
+/* Un volet occupe ce coin : la carte se range à côté de lui. */
+@media (min-width: 840px) {
+  .has-panel .monapp-minimap { right: calc(var(--board-side-panel-width) + 24px); }
+}
+
 .monapp-minimap:focus-visible {
   outline: 2px solid #007c78;
   outline-offset: 2px;

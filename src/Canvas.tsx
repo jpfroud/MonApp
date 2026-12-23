@@ -39,6 +39,7 @@ import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
 import { canvasBoundsContainPoint, canvasBoundsContainTarget } from './canvas-bounds';
 import { createCanvasImages } from './canvas-images';
+import { encodeCanvas } from './encode-canvas';
 import { isLocalImageType, localImageDropBatchLimit } from './board-files';
 import { snapGridMove, snapGridPoint, visibleGridSpacing, type GridStyle } from './grid-settings';
 import { deriveMindMapBranches, isMindMapNode } from './mind-map';
@@ -69,7 +70,7 @@ import { rebaseBoardRichTextDraft } from './board-rich-text-draft';
 import { createBoardRichTextFragment, pasteBoardRichTextFragment } from './board-rich-text-fragment';
 import { readRichTextFragment, writeRichTextFragment } from './board-rich-text-fragment-clipboard';
 import { applyBoardRichTextSelectionStyle, sampleBoardRichTextSelectionStyle, type BoardRichTextSelectionPatch } from './board-rich-text-selection';
-import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList } from './board-rich-text-list-edit';
+import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList, touchesBoardRichTextList } from './board-rich-text-list-edit';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices, withOutsideLabel } from './shape-geometry';
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
@@ -2027,13 +2028,9 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     drawObject(context, object, indexed, false, (url) => images.get(url), 1, undefined, formats?.get(object.id),
       undefined, undefined, textBackgrounds?.get(object.id), tagColors);
   }
-  const image = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      canvas.width = canvas.height = 0;
-      if (blob?.type === type) resolve(blob);
-      else reject(new Error('L’export d’image a échoué.'));
-    }, type, type === 'image/jpeg' ? 0.9 : undefined);
-  });
+  const image = await encodeCanvas(canvas, type, type === 'image/jpeg' ? 0.9 : undefined);
+  canvas.width = canvas.height = 0;
+  if (image?.type !== type) throw new Error('L’export d’image a échoué.');
   return { image, width, height };
 }
 
@@ -3360,6 +3357,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       current.current.onZoomChange?.(next.zoom);
     }
     requestDraw();
+  }
+
+  /** La vue d’ensemble suit la même règle que le parcours : ni objet invisible, ni objet hors d’atteinte. */
+  function miniatureObjects() {
+    const { objects, syncedCopies } = current.current;
+    return objects.map(object => presentedObject(object, syncedCopies)).filter(object => canvasObjectNavigable(object));
   }
 
   function navigateMinimap(point: Vector) {
@@ -8329,6 +8332,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     && Boolean(edit.rich && props.appendSticky && !richEditorBlocked
     && !richTextReadOnly && !edit.rich.conflicted
     && (!sequenceGrid || props.gridAreaControls?.createNote && props.prepareGridStickyFollower));
+  const listKeys = Boolean(edit?.rich?.format?.label.list && !stickySequence && !isMindMapNode(edit.object));
 
   return (
     <div className="monapp-canvas" style={props.background && props.background !== defaultBoardBackground ? { backgroundColor: boardBackgrounds[props.background].surface } : undefined}
@@ -8558,17 +8562,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         position: 'absolute', top: 0, left: 0, width: ERASER_RADIUS * 2, height: ERASER_RADIUS * 2, pointerEvents: 'none',
         border: `1px solid ${SELECTED}`, borderRadius: '50%', boxShadow: '0 0 0 1px #fff', background: '#2f66e81b',
       }}/>}
-      {props.showMinimap && (props.navigationFrame || props.cameraCommand?.action !== 'focus') && <Minimap ref={minimap} objects={props.objects} background={props.background} limits={props.canvasBounds} onNavigate={navigateMinimap}/>}
+      {props.showMinimap && <Minimap ref={minimap} objects={props.objects} copies={props.syncedCopies} shown={miniatureObjects} background={props.background}
+        limits={props.navigationFrame ?? props.canvasBounds} closed={Boolean(props.navigationFrame) || !props.showOutsideCanvas} onNavigate={navigateMinimap}/>}
       {cellTable && props.tableCells && <TableCellLayer layer={tableLayer} object={cellTable} control={props.tableCells} fontFamily={BOARD_FONT} ink={INK} undo={props.onUndo}
         leave={() => surface.current?.focus({ preventScroll: true })}/>}
       {field && <>
         {edit && isMindMapNode(edit.object) && <span className="sr-only" id="mind-map-editor-keys">Tab ajoute un enfant. Entrée ajoute un nœud frère ou valide le nœud racine. Maj et Entrée insèrent un saut de ligne. Maj et Tab quittent le champ.</span>}
-        {stickySequence && <span className="sr-only" id="sticky-editor-keys">Dans une note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab change le niveau. Maj et Tab permettent de sortir du champ.</span>}
+        {stickySequence && <span className="sr-only" id="sticky-editor-keys">Dans une note non vide, Tab enregistre le post-it et ouvre le suivant. Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.</span>}
+        {listKeys && <span className="sr-only" id="list-editor-keys">Dans une liste, Tab et Maj+Tab changent le niveau. Échap termine la saisie.</span>}
         <textarea
           key={field.object.id}
           {...(!edit && { [restingField]: true, tabIndex: -1 })}
           aria-label={!edit ? 'Écrire dans l’objet sélectionné' : lineObject(edit.object) ? 'Libellé de la ligne' : 'Texte de l’objet'}
-          aria-describedby={edit && isMindMapNode(edit.object) ? 'mind-map-editor-keys' : stickySequence ? 'sticky-editor-keys' : undefined}
+          aria-describedby={edit && isMindMapNode(edit.object) ? 'mind-map-editor-keys' : stickySequence ? 'sticky-editor-keys' : listKeys ? 'list-editor-keys' : undefined}
           className="monapp-canvas__editor"
           data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}
           maxLength={8192}
@@ -8691,16 +8697,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             }
             if (current.current.richTextLists && active?.rich && !event.currentTarget.readOnly
                 && !event.ctrlKey && !event.metaKey && !event.altKey && (key === 'Enter' || key === 'Tab' || key === ' ')) {
-              const result = changeBoardRichTextListWithKey(active.value, active.rich.format, textSelection(event.currentTarget), key, shiftKey);
+              const selection = textSelection(event.currentTarget);
+              const result = changeBoardRichTextListWithKey(active.value, active.rich.format, selection, key, shiftKey);
               if (applyListChange(result)) { event.preventDefault(); return; }
               if (result && key !== 'Tab') { event.preventDefault(); return; }
-              if (result && key === 'Tab' && !shiftKey) {
-                const next = barEditsText ? selectionToolbar.current?.querySelector<HTMLButtonElement>('.object-bar__button:not(:disabled, [aria-disabled="true"])')
-                  : richToolbar.current?.querySelector<HTMLButtonElement>('.monapp-rich-text-toolbar__lists button:not(:disabled)');
-                next?.focus({ preventScroll: true });
-                if (next && document.activeElement === next) event.preventDefault();
-                return;
-              }
+              // Retrait impossible : ni départ vers la barre, ni note suivante. Un nœud garde Tab pour son enfant.
+              if (key === 'Tab' && !shiftKey && (result || (!isMindMapNode(field.object)
+                  && touchesBoardRichTextList(active.value, active.rich.format, selection)))) { event.preventDefault(); return; }
             }
             if (key === 'Tab' && !shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
               if (stickyContinuation.current) { event.preventDefault(); return; }
