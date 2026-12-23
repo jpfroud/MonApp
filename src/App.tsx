@@ -18,7 +18,8 @@ import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl
 import TableControls from './object-bar/TableControls';
 import { tableCellActions } from './table-cells/table-cell-actions';
 import { settleTable } from './table-size';
-import type { TableContentChange } from './table-structure';
+import { tableObjectPatch } from '../server/table-content-patch.mjs';
+import { tableCopyPoint, type TableContentChange } from './table-structure';
 import TagControl from './object-bar/TagControl';
 import type { TagChange } from './object-bar/TagPicker';
 import ImageCaption, { type ImageCaptionText } from './object-bar/ImageCaption';
@@ -26,6 +27,7 @@ import { hasImageCaption, imageCaptionHidden, imageCaptionPatch } from './image-
 import type { TableCellEdit, TableCellSelection } from './table-cells/table-cells-model';
 import { axisOrder, followCell, layoutTable, readTableStyle, reorderTableStyle, tableRange, writeTableStyle } from './table-style';
 import { AlignControl, TextControls } from './object-bar/TextControls';
+import TableTextControls from './object-bar/TableTextControls';
 import { styledTextTarget, type TextTarget } from './object-bar/text-target';
 import { readLockLevel, useLockLevel } from './use-lock-level';
 import { LockProtectionStale, replayLockProtection, type LockMode, type LockProtection } from './lock-protection';
@@ -2543,6 +2545,7 @@ interface SyncState {
   draftScope?: string;
   writeAllowed: boolean;
   tableFieldEdits: boolean;
+  tableLookEdits: boolean;
   tableRowFormulas: boolean;
   tableRowRelations: boolean;
   nativeTableFieldArchive: boolean;
@@ -2776,7 +2779,7 @@ function applyObjectOperation(existing: BoardObject | undefined, operation: Boar
   if (operation.kind === 'create') return existing ?? operation.object;
   if (operation.kind === 'delete') return undefined;
   if (!existing) return undefined;
-  const patch = operation.expectedTableFields ? { text: operation.patch.text } : operation.patch;
+  const patch = operation.expectedTableFields ? tableObjectPatch(operation.patch) : operation.patch;
   const changedKeys = Object.keys(patch) as Array<keyof BoardObject & keyof typeof patch>;
   // Le remplacement à octets égaux invalide aussi les gestes liés à l’image précédente.
   return existing.type === 'image' && Object.hasOwn(patch, 'url') || changedKeys.some(key => !Object.is(existing[key], patch[key]))
@@ -3509,7 +3512,10 @@ function invertOperation(operation: BoardOperation, previous: BoardObject | unde
   }
   if (operation.expectedTableFields) {
     const { generation, fields, rowLayout } = operation.expectedTableFields;
-    return { kind: 'update', objectId: operation.objectId, patch: { text: operation.expectedText ?? '', tableFields: fields,
+    const { text: _, ...look } = tableObjectPatch(operation.patch);
+    const plain = { points: [], fontSize: defaultFontSize(previous), fontWeight: 'normal', fontStyle: 'normal', textColor: defaultTextColor(previous), textAlign: 'left' };
+    const before = Object.fromEntries(Object.keys(look).map(key => [key, previous[key as keyof BoardObject] ?? plain[key as keyof typeof plain]]));
+    return { kind: 'update', objectId: operation.objectId, patch: { ...before, text: operation.expectedText ?? '', tableFields: fields,
       ...(Object.hasOwn(operation.patch, 'tableRowLayout') && { tableRowLayout: rowLayout ?? null }) },
       expectedText: operation.patch.text, expectedTableFields: { generation, fields: operation.patch.tableFields ?? null,
         ...(operation.patch.tableRowLayout && { rowLayout: operation.patch.tableRowLayout }) } };
@@ -4465,7 +4471,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
     createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), gridNoteEdits: false, gridAreaRemovals: false, gridAreaOthers: false, areaLockedContent: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
-    tableFieldEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
+    tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
   }));
   /** Une étape masquée cache aussi ses commentaires. Déplacée ici, elle les couvre encore à sa place d’avant jusqu’à la réponse du serveur. */
@@ -5349,8 +5355,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         refresh();
         continue;
       }
-      if (!state.tableFieldEdits || !state.tableRowFormulas || !state.tableRowRelations) {
+      if (!state.tableFieldEdits || !state.tableLookEdits || !state.tableRowFormulas || !state.tableRowRelations) {
         const requiresNewerGrid = (item: BoardOperation) => !state.tableFieldEdits && item.kind === 'update' && item.expectedTableFields !== undefined
+          || !state.tableLookEdits && item.kind === 'update' && item.expectedTableFields !== undefined && Object.keys(tableObjectPatch(item.patch)).length > 1
           || !state.tableRowFormulas && (usesRowFormula(item) || state.formulaDrafts.has(item.id))
           || !state.tableRowRelations && (usesRowRelations(item) || state.relationDrafts.has(item.id));
         if (atomic ? atomic.operations.some(requiresNewerGrid) : requiresNewerGrid(op)) {
@@ -6311,6 +6318,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.objectShapeConversionTargets = data.objectShapeConversionTargets === true;
             state.objectShapeParagraphs = data.objectShapeParagraphs === true && state.objectShapeConversionTargets;
             state.tableFieldEdits = data.tableFieldEdits === true;
+            state.tableLookEdits = data.tableLookEdits === true;
             state.tableRowFormulas = data.tableRowFormulas === true;
             state.tableRowRelations = data.tableRowRelations === true;
             state.nativeTableFieldArchive = data.nativeTableFieldArchive === true;
@@ -11487,9 +11495,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const rowLayout = state?.rowLayout && (order ? projectTableRows(state.rowLayout, order.rows.slice(1).map(from => from ? from - 1 : null)) : state.rowLayout);
         if (fields) validateTableFieldCells(text, fields);
         operation = newOperation({ kind: 'update', objectId: id, patch: { text, ...(fields && { tableFields: fields }), ...(fields && rowLayout && { tableRowLayout: rowLayout }),
-          ...(!fields && look) }, expectedText: table.text ?? null, ...(fields && state && { expectedTableFields: state }) });
-        // Avec des colonnes typées, le serveur veut le contenu seul : le style ne part qu’une fois le contenu accepté.
-        if (fields) after = restyle;
+          ...((!fields || sync.tableLookEdits) && look) }, expectedText: table.text ?? null, ...(fields && state && { expectedTableFields: state }) });
+        // Un serveur plus ancien veut le contenu des colonnes typées seul : le style ne part qu’une fois ce contenu accepté.
+        if (fields && !sync.tableLookEdits) after = restyle;
       }
       if (!operation) return;
       const started = enqueueOperations([operation], true, undefined, { accept: () => {
@@ -11570,9 +11578,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const moved = [rows, columns].some(order => order.some((from, index) => from !== index)) || rows.length !== before.length || columns.length !== before[0].length;
     const { style, box } = settleTable(table, { rows: after, ...(moved && { order: { rows, columns }, style: reorderTableStyle(readTableStyle(table.points), { rows, columns }) }) });
     const points = style && writeTableStyle(style);
-    const restyled = points && Boolean(table.points?.length || !fieldChange && points.length);
-    // Colonnes typées : la taille part après le contenu, dans une seconde écriture. Elle ne s’ajoute qu’à une mise en forme déjà suivie ainsi.
-    if (!restyled && (!box || fieldChange)) return;
+    const restyled = points && Boolean(table.points?.length || (!fieldChange || sync.tableLookEdits) && points.length);
+    // Avec un serveur plus ancien, la taille d’un tableau aux colonnes typées demanderait une seconde écriture : elle ne suit qu’une mise en forme.
+    if (!restyled && (!box || fieldChange && !sync.tableLookEdits)) return;
     return { ...(restyled && { points }), ...box };
   }
 
@@ -11584,14 +11592,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const object = getProjectedObject(sync, id);
     if (!canEdit || object?.type !== 'table' || object.locked || status !== 'live' || !sync.tableFieldEdits) return false;
     if (fieldChange.rowLayout !== undefined && !sync.tableRowRelations) return false;
-    // Avec des colonnes typées, le serveur veut le contenu seul : la taille et les fonds suivent une fois le contenu accepté.
+    // Un serveur plus ancien veut le contenu seul : la taille et les fonds suivent une fois le contenu accepté.
     const look = tableLookAfter(object, text, fieldChange);
     const { accept } = completion;
-    if (look) completion = { ...completion, accept: revision => {
+    const together = sync.tableLookEdits ? look : undefined;
+    if (look && !together) completion = { ...completion, accept: revision => {
       accept?.(revision);
       enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: look })]);
     } };
-    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { text, tableFields: fieldChange.fields,
+    return enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: { ...together, text, tableFields: fieldChange.fields,
       ...(fieldChange.rowLayout !== undefined && { tableRowLayout: fieldChange.rowLayout }) },
       expectedText, expectedTableFields: fieldChange.expected })], true, undefined, completion);
   }
@@ -11674,14 +11683,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         throw new Error('Attendez la synchronisation de la zone en grille avant de la dupliquer.');
       }
       const portable = selectionWithTextFormats(detachExternalLinks(content, id => getProjectedObject(sync, id)), sync);
-      const duplicate = copyClipboardScene(portable, undefined, { shapeLabels: supportsShapeLabels(sync) });
+      const beside = selection.every(object => object.type === 'table') ? tableCopyPoint(portable.objects, canvasBounds?.bounds) : undefined;
+      const duplicate = copyClipboardScene(portable, beside, { shapeLabels: supportsShapeLabels(sync) });
       const ranged = sync.gridNoteEdits && areaGestures.current && !duplicate.gridAreas?.length
         ? duplicateIntoGrids(duplicate.objects, duplicate.sources, projectObjects(sync)) : undefined;
       createObjects(ranged?.objects ?? duplicate.objects, duplicate.textFormats, duplicate.gridAreas, undefined, duplicate.sources, duplicate.tables, ranged?.places);
       if (partial) setNotice('Zone dupliquée sans le contenu que le plan masque.');
     }
     catch (error) { setNotice(errorText(error)); }
-  }, [canEdit, changeTableIndependentCopy, copiedContent, createObjects, duplicateWorkshopShape, getSelection, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
+  }, [canEdit, canvasBounds, changeTableIndependentCopy, copiedContent, createObjects, duplicateWorkshopShape, getSelection, initialSnapshot.revision, linkedCopyIds, scene.observedRevision,
     selectionReplicationAccess, sync, tableCopyScope, workshopToolAllowed]);
 
   // Un texte de cellule s’enregistre d’abord : la copie part ensuite, avec la commande à jour.
@@ -16837,23 +16847,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   function tableControls(object: BoardObject) {
-    const style = textStyle(object);
+    const busy = tableWrites > 0 || sync.pendingByObject.has(object.id);
+    const change = (change: TableContentChange) => {
+      void changeTable(object.id, table => table.text === object.text && JSON.stringify(table.points) === JSON.stringify(object.points)
+        ? change : 'Le tableau vient de changer. Réessayez.');
+      if (change.order) setOpenedCells(null);
+      else if (cellSelection && change.rows) {
+        const { row, column } = tableRange(layoutTable(object, { x: 0, y: 0, width: object.w, height: object.h }).style, cellSelection.anchor, cellSelection.focus);
+        setOpenedCells({ id: object.id, anchor: { row, column }, focus: { row, column } });
+      }
+    };
     return <>
-      <TextControls size={<FontSizeControl label="Taille du texte" value={object.fontSize ?? 15} change={fontSize => { if (fontSize !== null) void changeTable(object.id, () => ({ look: { fontSize } })); }}/>}
-        ink={canonicalFillColor(object.textColor ?? canvasInk)}
-        whole={styledTextTarget({ bold: object.fontWeight === 'bold', italic: object.fontStyle === 'italic', color: object.textColor ?? '',
-          apply: patch => updateObject(labelStylePatch(patch)) })}
-        align={<AlignControl value={style.textAlign} change={textAlign => updateObject({ textAlign })}/>}/>
-      <TableControls table={object} selection={cellSelection} busy={tableWrites > 0 || sync.pendingByObject.has(object.id)} update={updateObject}
-        change={change => {
-          void changeTable(object.id, table => table.text === object.text && JSON.stringify(table.points) === JSON.stringify(object.points)
-            ? change : 'Le tableau vient de changer. Réessayez.');
-          if (change.order) setOpenedCells(null);
-          else if (cellSelection && change.rows) {
-            const { row, column } = tableRange(layoutTable(object, { x: 0, y: 0, width: object.w, height: object.h }).style, cellSelection.anchor, cellSelection.focus);
-            setOpenedCells({ id: object.id, anchor: { row, column }, focus: { row, column } });
-          }
-        }}/>
+      <TableTextControls table={object} selection={cellSelection} busy={busy} change={change}
+        update={look => { if (look.fontSize === undefined) updateObject(look); else void changeTable(object.id, () => ({ look })); }}/>
+      <TableControls table={object} selection={cellSelection} busy={busy} update={updateObject} change={change}/>
     </>;
   }
 

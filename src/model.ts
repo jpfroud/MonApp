@@ -407,6 +407,8 @@ export interface Snapshot {
   privateRoundActive?: boolean;
   workshopTimer?: WorkshopTimerState;
   tableFieldEdits?: boolean;
+  /** Les colonnes typées et l’aspect du tableau partent dans la même écriture. */
+  tableLookEdits?: boolean;
   tableRowFormulas?: boolean;
   tableRowRelations?: boolean;
   nativeTableFieldArchive?: boolean;

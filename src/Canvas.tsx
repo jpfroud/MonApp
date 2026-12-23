@@ -80,7 +80,10 @@ import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset,
 import { isCreationClick, shapeDimensionHint } from './shape-dimensions';
 import { recognizeSmartStroke } from './smart-stroke';
 import { serializeTableText } from './table';
-import { layoutTable, rangesMeet, type TableCell } from './table-style';
+import type { TableContentChange } from './table-structure';
+import { layoutTable, rangesMeet, writeTableStyle, type TableCell } from './table-style';
+import { previewTable, settleTable, squeezedTable } from './table-size';
+import { cellFont, cellRules, tableFontFormats, type CellLook } from './table-cell-format';
 import TableCellLayer from './table-cells/TableCellLayer';
 import TableTools, { type TableToolsHandle } from './table-cells/TableTools';
 import { restingField } from './typing/typed-keys';
@@ -302,7 +305,7 @@ function drawGrid(context: CanvasRenderingContext2D, viewport: Viewport, width: 
 }
 
 function drawWrappedText(context: CanvasRenderingContext2D, text: string, box: Box, size: number, leading: number,
-  align: 'left' | 'center' | 'right' = 'left', centered = false) {
+  align: 'left' | 'center' | 'right' = 'left', centered = false, look?: CellLook) {
   if (!text || box.width <= 0 || box.height <= 0) return;
   const x = box.x + (align === 'center' ? box.width / 2 : align === 'right' ? box.width : 0);
   const lines = plainCanvasLines(text, box, leading, value => context.measureText(value).width);
@@ -314,7 +317,13 @@ function drawWrappedText(context: CanvasRenderingContext2D, text: string, box: B
   context.beginPath();
   context.rect(box.x, box.y, box.width, box.height);
   context.clip();
-  for (const [index, line] of lines.entries()) context.fillText(line.replaceAll('\t', '    '), x, baseline + index * leading);
+  for (const [index, line] of lines.entries()) {
+    const shown = line.replaceAll('\t', '    ');
+    context.fillText(shown, x, baseline + index * leading);
+    if (look?.underline || look?.strikethrough) for (const rule of cellRules(look, size, box, baseline + index * leading, context.measureText(shown).width)) {
+      context.fillRect(rule.x, rule.y, rule.w, rule.h);
+    }
+  }
   context.restore();
 }
 
@@ -752,6 +761,11 @@ function syncedTableFormats(copy: SyncedCopyContent | undefined, scope: string):
   return { scope, formats };
 }
 
+/** Base d’une cellule enrichie : ses réglages propres, sans le demi-gras de la première ligne. */
+function richCellBase(object: BoardObject, look: CellLook): Pick<BoardObject, 'fontWeight' | 'fontStyle' | 'textAlign'> {
+  return { fontWeight: look.weight === 700 ? 'bold' : object.fontWeight, fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
+}
+
 function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats) {
   const { cells, lines, inner, maxFont } = layoutTable(object, box);
   if (cells.some(cell => cell.fill)) {
@@ -778,20 +792,19 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
     context.stroke();
   }
   if (maxFont * zoom < 7) return;
-  context.fillStyle = object.textColor ?? INK;
   for (const cell of cells) {
-    const { row, column, text, font } = cell;
-    const weight = object.fontWeight === 'bold' ? 700 : row === 0 ? 675 : 500;
-    context.font = `${object.fontStyle ?? 'normal'} ${weight} ${font}px ${BOARD_FONT}`;
+    const { row, column, text, font, look } = cell;
+    context.fillStyle = look.color ?? INK;
+    context.font = cellFont(look, font);
     const labelBox = inner(cell);
     if (richCells) {
       const address = `${row}:${column}`;
       const format = richCells.formats.get(address);
       if (format && drawRichCanvasText(context, {
-        ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: font,
-      }, text, format, labelBox, object.textColor ?? INK, zoom)) continue;
+        ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: font, ...richCellBase(object, look),
+      }, text, format, labelBox, look.color ?? INK, zoom)) continue;
     }
-    drawWrappedText(context, text, labelBox, font, font * 1.35, object.textAlign);
+    drawWrappedText(context, text, labelBox, font, font * 1.35, look.align, false, look);
   }
 }
 
@@ -834,8 +847,8 @@ function linkedTableCellLinkAt(object: BoardObject, point: Vector, zoom: number,
   const address = `${row}:${column}`;
   const format = formats.formats.get(address);
   if (!format) return;
-  const child = { ...object, id: `${formats.scope}:${object.id}:${address}`, type: 'text' as const, fontSize: cell.font };
-  const hit = readRichCanvasTextLinkRegions(child, text, format, inner(cell), object.textColor ?? INK, zoom)
+  const child = { ...object, id: `${formats.scope}:${object.id}:${address}`, type: 'text' as const, fontSize: cell.font, ...richCellBase(object, cell.look) };
+  const hit = readRichCanvasTextLinkRegions(child, text, format, inner(cell), cell.look.color ?? INK, zoom)
     .find(link => contains(link.box, local));
   if (hit) return { start: hit.start, end: hit.end, href: hit.href, label: hit.label, row, column, ...(frame !== undefined && { frame }) };
 }
@@ -1724,7 +1737,7 @@ function isRichShapeEdit(edit: Edit) {
   return Boolean(edit.rich && (edit.object.type === 'rect' || edit.object.type === 'ellipse'));
 }
 
-function resized({ anchor, end, grip, handle, object, keepProportions, textRevision }: Extract<Interaction, { kind: 'resize' }>): Partial<FrameBounds> & { fontSize?: number } {
+function resized({ anchor, end, grip, handle, object, keepProportions, textRevision }: Extract<Interaction, { kind: 'resize' }>): Partial<FrameBounds> & { fontSize?: number; points?: Point[] } {
   if (textRevision !== undefined && handle !== 'n' && handle !== 's') return resizeText(object, handle, grip, end);
   if (shapeRotationDegrees(object)) {
     const fixed = rotateShapePoint(object, anchor, true);
@@ -2016,7 +2029,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   const urls = new Set(visible.flatMap((object) => object.type === 'image' && object.url && EMBEDDED_IMAGE.test(object.url) ? [object.url] : []));
   const [images] = await Promise.all([
     Promise.all([...urls].map(async (url) => [url, await decodeExportImage(url)] as const)).then(entries => new Map(entries)),
-    formats?.size ? preloadRichCanvasFonts(formats).then(clearRichCanvasLayouts) : undefined,
+    preloadRichCanvasFonts(new Map([...formats ?? [], ...tableFontFormats(objects)])).then(formats?.size ? clearRichCanvasLayouts : undefined),
   ]);
   const width = Math.min(maxSide, Math.max(1, Math.ceil(bounds.width * scale)));
   const height = Math.min(maxSide, Math.max(1, Math.ceil(bounds.height * scale)));
@@ -2831,6 +2844,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const angle = shapeRotationDegrees(table);
       const { style } = layer;
       style.setProperty('--table-zoom', String(camera.zoom));
+      // Les « + » et les poignées attendent la fin du geste : ils resteraient à l’ancien bord.
+      if (layer === tableToolsLayer.current) style.visibility = action?.kind === 'resize' ? 'hidden' : '';
       style.transform = `translate(${x}px, ${y}px) scale(${camera.zoom})${angle
         ? ` translate(${table.w / 2}px, ${table.h / 2}px) rotate(${angle}deg) translate(${-table.w / 2}px, ${-table.h / 2}px)` : ''}`;
     }
@@ -3817,6 +3832,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useEffect(() => {
     if (props.richTextFormats?.size) void preloadRichCanvasFonts(props.richTextFormats);
   }, [props.richTextFormats]);
+
+  useEffect(() => {
+    const fonts = tableFontFormats(props.objects);
+    if (fonts.size) void preloadRichCanvasFonts(fonts);
+  }, [props.objects]);
 
   useEffect(() => {
     if (!props.syncedCopies?.size) return;
@@ -6432,9 +6452,28 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       && isShapeRotationTarget(object) && !linkedCopyIds?.has(object.id);
   }
 
+  /** Un coin tiré ne coupe aucun texte : chaque ligne et chaque colonne s’arrête à ce que demande son contenu. */
+  function squeezedByCorner({ object, handle }: Extract<Interaction, { kind: 'resize' }>, { w = object.w, h = object.h }: Partial<FrameBounds>) {
+    return canWriteCells(object) ? squeezedTable(object, { w, h }, { right: handle.includes('w'), bottom: handle.includes('n') }) : undefined;
+  }
+
+  /** Enregistre un tableau arrêté par son contenu, recalculé si quelqu’un l’a changé ; l’aperçu reste jusque-là. */
+  function commitSqueezedTable(object: BoardObject, change: TableContentChange) {
+    const held = previewTable(object, settleTable(object, change), writeTableStyle);
+    previewTableObject(held);
+    const [rows, columns] = [change.sizes!.rows.length, change.sizes!.columns.length];
+    void Promise.resolve(current.current.tableCells!.edit(object.id, (_, now) =>
+      now.length === rows && now[0].length === columns ? change : 'Le tableau vient de changer. Réessayez.')).finally(() => previewTableObject(null, held));
+  }
+
   /** Changer la largeur d’un texte refait ses lignes : sa hauteur suit aussitôt. */
   function resizedGeometry(action: Extract<Interaction, { kind: 'resize' }>): ReturnType<typeof resized> {
     const patch = resized(action);
+    const squeezed = squeezedByCorner(action, patch);
+    if (squeezed) {
+      const { x, y, w, h, points } = previewTable(action.object, settleTable(action.object, squeezed), writeTableStyle);
+      return { x, y, w, h, points };
+    }
     if (action.textRevision === undefined || patch.fontSize !== undefined || patch.w === action.object.w) return patch;
     const object = { ...action.object, ...patch };
     return { ...patch, ...growText(object, fittedTextHeight(object, current.current.richTextFormats?.get(object.id))) };
@@ -7881,6 +7920,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         return;
       }
       if (gridAreaParent(object)) return;
+      const squeezed = squeezedByCorner(action, resized(action));
+      if (squeezed) return commitSqueezedTable(object, squeezed);
       const patch = resizedGeometry(action);
       if (permissions) {
         if (action.note && sameNoteResizeTarget(action.note, permissions.resize?.target)) {
@@ -8025,6 +8066,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const y = center.y - h / 2;
     if (Math.abs(x) > 1e8 || Math.abs(y) > 1e8) return;
     if (object.type === 'frame' && !isGridArea(object) && areaGesturesActive()) return commitAreaResize(object, { x, y, w, h }, { keyboardShapeResize: object });
+    const squeezed = canWriteCells(object) ? squeezedTable(object, { w, h }) : undefined;
+    if (squeezed) return commitSqueezedTable(object, squeezed);
     onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch: { x, y, w, h } },
       object.type === 'sticky' ? 'sticky-resize' : { keyboardShapeResize: object });
   }
