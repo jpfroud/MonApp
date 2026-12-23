@@ -145,7 +145,7 @@ export default function AuditLog({ path, accountId, members, rooms, filters, set
 
   return <SettingsBlock title="Actions enregistrées">
     <div className="workspace-details-content">
-      <p className="workspace-help">Le journal garde les 10 000 dernières actions de l’espace.</p>
+      <p className="workspace-help">Le journal garde les 10 000 dernières actions d’administration de l’espace, les 10 000 derniers partages de tableaux et les 10 000 derniers changements de contenu.</p>
       <OrganizationAuditFilters applied={filters} members={members} eventLabels={auditLabels}
         busy={busy || exporting} onApply={applyFilters} onExport={() => void exportLog()}/>
       <Feedback error={error}/>
