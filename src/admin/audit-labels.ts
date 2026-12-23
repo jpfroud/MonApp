@@ -35,6 +35,8 @@ export const auditLabels: Record<string, string> = {
   'board.classification.automatic_changed': 'Niveau du tableau ajusté automatiquement',
   'board.synced_copy.created': 'Copie liée ajoutée',
   'board.content_saved': 'Contenu gardé dans une bibliothèque personnelle',
+  'board.template_published': 'Modèle publié pour l’espace',
+  'board.template_removed': 'Modèle retiré de l’espace',
   'space.created': 'Salon privé créé',
   'space.renamed': 'Salon renommé',
   'space.deleted': 'Salon supprimé',

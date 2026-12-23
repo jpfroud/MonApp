@@ -224,6 +224,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       stickyAppearanceBatches: true,
       connectorAttachmentActions: true, diagramMoves: true, documentMerges: true,
       contentLibrary: true,
+      templates: true,
       fileTiles: true,
       imageCropActions: true,
       ...(client.pictogramColorPrincipal && { pictogramColors: true, iconLibrary: true }),

@@ -1,0 +1,75 @@
+import { normalizeNativeGridAreas } from './board-native-grid-areas.mjs';
+import { tableRichCellPosition } from './board-rich-table-cells.mjs';
+import { detachUnavailablePrototypeBranch } from './prototype-targets.mjs';
+import { parseTableText, serializeTableText } from './table-text.mjs';
+
+// Ce qu’un tableau devient en modèle : ses objets et leur mise en forme, sans rien qui désigne une personne ni qui soit masqué.
+
+/** Colonne « Personne » d’un tableau dynamique : adresse 9510 + colonne, type 4 (src/dynamic-table/dynamic-table-style.ts). */
+const columnAddress = 9510;
+const columnEnd = 9536;
+const personKind = 4;
+
+function personColumns({ type, points }) {
+  if (type !== 'table' || !Array.isArray(points)) return new Set();
+  return new Set(points.flatMap(({ x, y }) => {
+    const address = (x - 1) / 256;
+    return Number.isInteger(address) && address >= columnAddress && address < columnEnd && y % 16 === personKind ? [address - columnAddress] : [];
+  }));
+}
+
+/** La colonne et son titre restent, les noms choisis dans ses cases partent. */
+function withoutPeople(object) {
+  const people = personColumns(object);
+  if (!people.size) return object;
+  const rows = parseTableText(object.text).map((row, index) => index ? row.map((cell, column) => people.has(column) ? '' : cell) : row);
+  return { ...object, text: serializeTableText(rows) };
+}
+
+function cellsWithoutPeople({ objectId, format }, table, layout) {
+  const people = personColumns(table);
+  if (!people.size) return [{ objectId, format }];
+  const cells = format.cells.filter(({ rowId, columnId }) => {
+    const position = tableRichCellPosition(layout.fields, layout.rowLayout, rowId, columnId);
+    return position && !(position.row > 0 && people.has(position.column));
+  });
+  return cells.length ? [{ objectId, format: { ...format, cells } }] : [];
+}
+
+/**
+ * `board` : le tableau tel que le serveur le garde ; `left(id)` : vrai pour ce qui reste sur le tableau. Ce qui dépend d’un objet laissé
+ * reste avec lui : une liaison sans son bout, une carte synchronisée sans la sienne.
+ */
+export function templateScene({ objects: all, textFormats, layouts, tableTextFormats, stickyTags, textBackgrounds }, left) {
+  let kept = all.filter(object => !left(object));
+  for (let size = -1; size !== kept.length;) {
+    size = kept.length;
+    const ids = new Set(kept.map(({ id }) => id));
+    kept = kept.filter(({ fromId, toId, cardMirrorOf }) => [fromId, toId, cardMirrorOf].every(id => id == null || ids.has(id)));
+  }
+  const byId = new Map(kept.map(object => [object.id, object]));
+  const grids = [];
+  const objects = kept.map(source => {
+    const { gridArea, locked, cardAssigneeId, ...object } = detachUnavailablePrototypeBranch(source, id => byId.get(id));
+    if (gridArea) grids.push({ objectId: object.id, noteIds: gridArea.noteIds });
+    if (object.frameParentId != null && !byId.has(object.frameParentId)) delete object.frameParentId;
+    if (object.prototypeTargetId != null && !byId.has(object.prototypeTargetId)) delete object.prototypeTargetId;
+    // L’étiquette d’une branche se lit entre deux nœuds : elle ne survit pas à celui qui reste.
+    if (object.mindMapParentId != null && !byId.has(object.mindMapParentId)) delete object.mindMapBranchLabel;
+    return withoutPeople(object);
+  });
+  const carried = entries => entries.filter(({ objectId }) => byId.has(objectId));
+  const tableLayouts = carried(layouts);
+  const layoutOf = new Map(tableLayouts.map(layout => [layout.objectId, layout]));
+  return {
+    omitted: all.length - objects.length,
+    scene: {
+      objects, layouts: tableLayouts,
+      textFormats: carried(textFormats),
+      tableTextFormats: carried(tableTextFormats).flatMap(entry => cellsWithoutPeople(entry, byId.get(entry.objectId), layoutOf.get(entry.objectId))),
+      // Une grille à laquelle il manque un post-it devient une zone libre.
+      gridAreas: grids.flatMap(grid => { try { return normalizeNativeGridAreas([grid], objects); } catch { return []; } }),
+      stickyTags, textBackgrounds: carried(textBackgrounds),
+    },
+  };
+}

@@ -51,6 +51,7 @@ import { createBoardVersionCaptureExecutor } from './board-version-capture.mjs';
 import { commentMoveInput, commentPlaceInput } from './comment-places.mjs';
 import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { answerContentLibrary, isContentLibraryPath } from './content-library-http.mjs';
+import { answerBoardTemplates, isBoardTemplatesPath } from './board-templates-http.mjs';
 import { createMutationRate } from './mutation-rate.mjs';
 import { createSceneBudget } from './scene-budget.mjs';
 import { scenePlacementBodyLimit, scenePlacementInput } from './scene-placement.mjs';
@@ -1103,6 +1104,10 @@ export function createMonAppServer({
       return answerContentLibrary({ request, response, url, user, hash, library: store.contentLibrary, withinBudget, heavyReadRate, json, readJson, segment,
         principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
     }
+    if (isBoardTemplatesPath(path)) {
+      return answerBoardTemplates({ request, response, url, user, hash, templates: store.boardTemplates, breakoutActive: live.hasActiveBreakout, withinBudget, heavyReadRate, json, readJson, segment,
+        principal: organizationMemberPrincipal(request, user, hash, { requireAccountPin: true }) });
+    }
     if (path === '/api/auth/sessions' && method === 'GET') {
       return json(response, 200, store.sessions(user.id, hash, sessionQuery(url.searchParams)));
     }
@@ -1735,7 +1740,7 @@ export function createMonAppServer({
       return response.end(zip);
     }
     if (path === '/api/boards') {
-      if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true, boardDeparture: true });
+      if (method === 'GET') return json(response, 200, { boards: store.boards(user.id, libraryPrincipal(request, user, hash)), nativeArchiveBatch: true, boardDeparture: true, templates: true });
       if (method === 'POST') {
         const { name, spaceId } = await readJson(request);
         auth.requireSession(request);

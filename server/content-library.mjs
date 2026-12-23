@@ -19,7 +19,7 @@ const sceneVersion = 1;
 const missing = () => new RequestError(404, 'library_item_not_found', 'Ce contenu n’est plus dans votre bibliothèque.');
 const megabytes = bytes => Math.round(bytes / (1024 * 1024));
 
-function storedScene(input) {
+export function storedScene(input) {
   const { objects, textFormats, gridAreas, tableFields, tableTextFormats, stickyTags, textBackgrounds } = portableScene(input);
   return {
     version: sceneVersion, objects,
