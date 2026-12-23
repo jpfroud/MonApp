@@ -1,6 +1,6 @@
 import type { BoardSummary } from '../model';
 
-export type HomeView = 'home' | 'recent' | 'favorites' | 'boards' | 'rooms' | 'room' | 'search' | 'spaces' | 'account' | 'organization';
+export type HomeView = 'home' | 'recent' | 'favorites' | 'boards' | 'rooms' | 'room' | 'search' | 'spaces' | 'account' | 'people' | 'organization';
 export type RoomRole = 'viewer' | 'commenter' | 'editor';
 export type SpaceRole = 'owner' | 'administrator' | 'member' | 'guest';
 /** `administrators` : l’installation a activé l’administration à plusieurs. */

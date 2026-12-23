@@ -37,6 +37,7 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [created, setCreated] = useState('');
+  const [elsewhere, setElsewhere] = useState(false);
   const mounted = useRef(false);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   // La copie d’un tableau d’organisation reste dans cette organisation.
@@ -67,13 +68,16 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
         : request<{ board: BoardSummary }>('/boards', 'POST', { name: title || untitledBoard, ...(space ? { organizationId: space.id } : place && { spaceId: place }) },
           AbortSignal.timeout(15_000), { 'X-MonApp-Account': accountId }));
       if (!mounted.current) return;
+      // Un serveur revenu à une version précédente range le tableau ailleurs : la personne l’apprend avant de l’ouvrir.
+      if (space && board.organizationId !== space.id) { setElsewhere(true); setCreated(board.id); return; }
       if (openBoard(board.id, board) === false) setCreated(board.id);
     } catch (failure) { setError(message(failure)); }
     finally { setBusy(false); }
   }
 
   if (created) return <Dialog title={noun} icon="boards" restoreFocus={restoreFocus} onClose={close}>
-    <p role="status">Votre tableau est créé. Des modifications de celui-ci restent à enregistrer avant de le quitter.</p>
+    <p role="status">{elsewhere ? 'Votre tableau est créé, mais dans vos tableaux personnels : l’espace n’a pas pu le recevoir.'
+      : 'Votre tableau est créé. Des modifications de celui-ci restent à enregistrer avant de le quitter.'}</p>
     <div className="dialog-actions"><button type="button" className="button button-secondary" onClick={close}>Rester ici</button>
       <button type="button" className="button button-primary" onClick={() => { openBoard(created); }}>Ouvrir le nouveau tableau</button></div>
   </Dialog>;
@@ -86,7 +90,7 @@ export function CreateBoardDialog({ request, accountId, rooms, roomId, organizat
         <option value="">{copyOf?.organizationId ? 'Sans salon' : 'Tableaux personnels'}</option>
         {open.length ? <PlaceOptions spaces={open} rooms={available}/> : <RoomOptions rooms={available}/>}
       </select></label>
-      <p className="field-hint">{missing ? copyOf ? 'Vous ne pouvez pas créer dans le salon de ce tableau. Choisissez où ranger la copie.' : 'Le salon actuel n’est pas disponible pour créer un tableau.' : space ? `Il sera rangé dans ${space.name}. Vous seul y aurez accès, jusqu’à ce que vous le partagiez.` : place ? 'Les membres du salon y auront accès.' : 'Vous seul y aurez accès, jusqu’à ce que vous le partagiez.'}</p>
+      <p className="field-hint">{missing ? copyOf ? 'Vous ne pouvez pas créer dans le salon de ce tableau. Choisissez où ranger la copie.' : 'Le salon actuel n’est pas disponible pour créer un tableau.' : space ? `Il sera rangé dans ${space.name}. Vous seul y aurez accès, jusqu’à ce que vous le partagiez. Si vous quittez l’espace, il y reste.` : place ? 'Les membres du salon y auront accès.' : 'Vous seul y aurez accès, jusqu’à ce que vous le partagiez.'}</p>
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="dialog-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={close}>Annuler</button>
         <button className="button button-primary" disabled={busy || !rooms || missing}>{busy ? copyOf ? 'Copie…' : 'Création…' : copyOf ? 'Dupliquer' : 'Créer le tableau'}</button></div>

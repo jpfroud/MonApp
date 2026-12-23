@@ -63,6 +63,8 @@ const organizationBoardLimit = 200;
 const organizationInviteLimit = 50;
 const spaceLimit = 20;
 const spaceBoardLimit = 100;
+/** Tableaux actifs qu’un membre garde hors de tout salon : à lui seul, il ne remplit pas l’espace commun. */
+export const looseBoardLimit = 40;
 export const organizationLimits = { owned: organizationLimit, members: organizationMemberLimit, boards: organizationBoardLimit, invites: organizationInviteLimit, rooms: spaceLimit };
 
 const missingOrganization = () => new RequestError(404, 'organization_not_found', 'Organisation introuvable.');
@@ -547,7 +549,12 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     },
     /** Dans l’espace, hors de tout salon : l’appartenance se vérifie avant la preuve d’identité, qui ne doit pas révéler l’espace. */
     boardPlacementWithoutSpace(organizationId, userId, principal) {
-      refuseGuest(requireOrganizationWithSso(organizationId, userId, principal).role);
+      const { role } = requireOrganizationWithSso(organizationId, userId, principal);
+      refuseGuest(role);
+      if (!administers(role) && statement.organizationBoards.all(userId, organizationId)
+        .filter(board => board.owner_id === userId && board.space_id === null).length >= looseBoardLimit) {
+        throw limited(`Vous avez déjà ${looseBoardLimit} tableaux hors salon dans cet espace. Archivez-en un, ou créez celui-ci dans un salon.`);
+      }
       return { organizationId };
     },
     boardMoveDestinations(board, userId, principal) {

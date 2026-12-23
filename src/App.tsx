@@ -265,7 +265,7 @@ import { boardStatusLabels, boardStatuses, isBoardStatus } from './board-status'
 import { accountSections, type AccountSection } from './account/account-place';
 import AccountPage from './account/AccountPage';
 import AccountSidebar from './account/AccountSidebar';
-import { addressHeld, adminSections, pageFromUrl, forgetAdminAddress, useAdminAddress, type AdminSection } from './admin/admin-place';
+import { addressHeld, adminSections, pageFromUrl, peopleHref, forgetAdminAddress, useAdminAddress, type AdminSection } from './admin/admin-place';
 import AdminSidebar from './admin/AdminSidebar';
 import InviteDialog from './admin/InviteDialog';
 import BoardTile from './home/BoardTile';
@@ -453,6 +453,7 @@ const loadStickyBatch = () => import('./StickyBatch');
 const loadNoteCluster = () => import('./NoteClusterDialog');
 const loadNoteSummary = () => import('./NoteSummaryDialog');
 const loadWorkspaceLibrary = () => import('./WorkspaceLibrary');
+const loadPeoplePage = () => import('./people/PeoplePage');
 const loadAdministration = () => import('./admin/AdminPage');
 const loadCardTable = () => import('./BoardCardTable');
 const loadFrameStage = () => import('./FrameStage');
@@ -1267,7 +1268,7 @@ function ClassificationBadge({ label, inHeader = false }: { label: Classificatio
     aria-label={`Niveau de classification ${label.name}`} title={label.description || undefined}>{label.name}</span>;
 }
 
-type HomePlace = { view: HomeView; organizationId: string; roomId?: string; query?: string; section?: AdminSection; accountSection?: AccountSection };
+type HomePlace = { view: HomeView; organizationId: string; roomId?: string; query?: string; section?: AdminSection; accountSection?: AccountSection; boardId?: string };
 type CardDialogKind = 'share' | 'details' | 'move' | 'archive';
 /** Page quittée pour ouvrir un tableau : le retour à l’accueil la retrouve. */
 let lastHomePlace: { accountId: string; place: HomePlace } | undefined;
@@ -1355,6 +1356,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const [roomFilter, setRoomFilter] = useState<RoomFilter>(preferences.roomFilter);
   const [workspaceModule, workspaceLoadError] = useBoardModule(roomSettingsOpen, loadWorkspaceLibrary);
   const [administrationModule, administrationLoadError] = useBoardModule(place.view === 'organization', loadAdministration);
+  const [peopleModule, peopleLoadError] = useBoardModule(place.view === 'people', loadPeoplePage);
   const [invitation, setInvitation] = useState<{ organization: Organization; trigger: HTMLButtonElement } | null>(null);
   const [refusedSpace, setRefusedSpace] = useState('');
   const [creation, setCreation] = useState<{ kind: 'room' | 'organization'; trigger: HTMLElement | null } | null>(null);
@@ -1487,14 +1489,14 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     const administered = place.view === 'organization';
     if (administered && (lostOrganization || lostSettings)) forgetAdminAddress();
     if (lostOrganization) {
-      go(place.view === 'room' || administered ? 'rooms' : place.view, { organizationId: '' });
+      go(place.view === 'room' || administered ? 'rooms' : place.view, { organizationId: '', accountSection: place.accountSection, boardId: place.boardId });
       // Une preuve d’identité expirée retire aussi l’espace de la liste : le message vaut pour tous et propose de la renouveler.
       if (administered) setRefusedSpace(place.organizationId);
     } else if (lostRoom || lostSettings) {
       go('rooms');
       if (lostSettings) setNotice(`L’administration de cet espace est réservée à son propriétaire${organization?.administrators ? ' et à ses administrateurs' : ''}.`);
     }
-  }, [go, lostOrganization, lostRoom, lostSettings, organization?.administrators, place.organizationId, place.view]);
+  }, [go, lostOrganization, lostRoom, lostSettings, organization?.administrators, place.accountSection, place.boardId, place.organizationId, place.view]);
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
@@ -1858,6 +1860,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const administration = adminSections.find(({ id }) => id === place.section) ?? adminSections[0];
   const accountPage = accountSections.find(({ id }) => id === (place.view === 'spaces' ? 'espaces' : place.accountSection)) ?? accountSections[0];
   const titles: Record<HomeView, string> = { home: 'Accueil', recent: 'Récents', favorites: 'Favoris', boards: 'Tableaux', rooms: 'Salons', spaces: 'Mes espaces', account: accountPage.label,
+    people: `Personnes${boards?.find(({ id }) => id === place.boardId) ? ` de «\u00a0${boards.find(({ id }) => id === place.boardId)?.name}\u00a0»` : ' du tableau'}`,
     room: selectedSpace?.name ?? 'Salon', search: `Résultats pour « ${query} »`, organization: administration.label };
   const hints: Partial<Record<HomeView, string>> = {
     recent: 'Tableaux ouverts depuis ce navigateur.',
@@ -1870,14 +1873,15 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   const shownRooms = filterRooms(rooms ?? [], roomFilter);
   const RoomAdministration = workspaceModule?.RoomAdministration;
   const AdminPage = administrationModule?.default;
-  const settingsFallback = workspaceLoadError || administrationLoadError ? <p className="error-banner" role="alert">Les réglages n’ont pas pu être chargés. Rechargez cette page pour réessayer.</p>
+  const PeoplePage = peopleModule?.default;
+  const settingsFallback = workspaceLoadError || administrationLoadError || peopleLoadError ? <p className="error-banner" role="alert">Les réglages n’ont pas pu être chargés. Rechargez cette page pour réessayer.</p>
     : <p className="muted" role="status">Chargement des réglages…</p>;
   const verifyIdentity = identity?.enabled && identity.linked && !nativeImporting ? setIdentityVerificationTrigger : undefined;
   const welcoming = welcome && place.view === 'home' && organizations.items?.length === 0 && boards?.length === 0;
-  const nothing = boards && !inSpace.length && place.view !== 'rooms' && place.view !== 'spaces' && place.view !== 'account' && place.view !== 'organization';
+  const nothing = boards && !inSpace.length && place.view !== 'rooms' && place.view !== 'spaces' && place.view !== 'account' && place.view !== 'people' && place.view !== 'organization';
   const inAccount = place.view === 'account' || place.view === 'spaces';
 
-  return <HomeShell place={[place.view, place.roomId, place.section, place.accountSection].join()} goHome={() => go('home')} compactCreate={compact && place.view !== 'organization' && !inAccount && createButtons}
+  return <HomeShell place={[place.view, place.roomId, place.section, place.accountSection, place.boardId].join()} goHome={() => go('home')} compactCreate={compact && place.view !== 'organization' && place.view !== 'people' && !inAccount && createButtons}
     onKeyDown={event => {
     const target = event.target;
     if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing || !selectingBoards
@@ -1996,6 +2000,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       {filtered && inSpace.length > 0 && !results.length && <p className="muted" role="status">Aucun tableau ne correspond aux filtres.</p>}
       {place.view === 'search' && nothing && <p className="muted" role="status">Aucun tableau ne porte ce nom.</p>}
       {place.view === 'search' && <ContentResults accountId={user.id} query={query} request={request} open={openSearchResult}/>}
+      {place.view === 'people' && place.boardId && (PeoplePage ? <PeoplePage key={place.boardId} boardId={place.boardId} accountId={user.id} request={request} openBoard={() => openBoard(place.boardId!)}/> : settingsFallback)}
       {place.view === 'account' && <AccountPage user={user} request={request} section={accountPage.id} onUser={inbox.onUser}/>}
       {place.view === 'spaces' && (organizations.items ? <SpacesView organizations={organizations.items} suspended={suspendedSpaces} accountId={user.id} verifyIdentity={verifyIdentity}
         create={trigger => setCreation({ kind: 'organization', trigger })} open={target => go('rooms', { organizationId: target.id })} manage={target => go('organization', { organizationId: target.id })}
@@ -19719,7 +19724,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         ] },
         { label: 'Options', icon: <SlidersHorizontal size={16}/>, items: [[
           { label: 'Réglages du tableau', icon: <Settings size={16}/>, opensDialog: true, run: () => openBoardSettings() },
-          { label: 'Gérer les personnes', icon: <UsersRound size={16}/>, opensDialog: true, run: () => setDialog('people') },
+          { label: 'Gérer les personnes', icon: <UsersRound size={16}/>, opensDialog: true, run: () => {
+            // La page entière du propriétaire s’ouvre à côté : le tableau et ce qui s’y écrit restent en place.
+            if (board.role === 'owner' && initialSnapshot.peoplePage) window.open(`/${peopleHref(board.id)}`, '_blank', 'noopener');
+            else setDialog('people');
+          } },
         ]] },
         !sharedCanvas && { label: 'Navigation', icon: <Hand size={16}/>, note: 'Ctrl ou ⌘ et défilement pour zoomer dans tous les cas.', items: [
           ([['auto', 'Détection automatique', recognized ? `Reconnu : ${recognized === 'mouse' ? 'souris' : 'pavé tactile'}.` : 'Selon l’appareil qui défile.'],

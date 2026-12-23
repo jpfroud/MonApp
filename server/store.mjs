@@ -58,6 +58,7 @@ import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-al
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
 import { createAccountProfile } from './account-profile.mjs';
 import { createBoardInvitees } from './board-invitees.mjs';
+import { createBoardPeople } from './board-people.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
 import { createVoting } from './voting.mjs';
 import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema }
@@ -6976,6 +6977,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     boardInvitees: createBoardInvitees(db, {
       requireBoard: requireBoardWithSso, boardScope: boardId => organizations.boardScope(boardId),
       canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), accountActive, access, members, updateMembership, transaction,
+    }),
+    boardPeople: createBoardPeople(db, {
+      requireBoard: requireBoardWithSso, members, isGuest: (boardId, memberId) => organizations.isBoardGuest(boardId, memberId),
+      accountActive: memberId => Boolean(accountActive(memberId)), transaction,
     }),
     boardSharing: createBoardSharing(db, {
       requireBoard: requireBoardWithSso, members, canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), updateMembership, transaction, recordEvent: recordBoardEvent,

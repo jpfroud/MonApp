@@ -437,6 +437,8 @@ export interface Snapshot {
   boardTags?: BoardTagRegistry;
   revision: number;
   directGrants?: boolean;
+  /** Le propriétaire a une page entière pour gérer les personnes. */
+  peoplePage?: boolean;
   memberInvitations?: boolean;
   memberRoleChanges?: true;
   /** Le serveur connaît l’accès général ; `generalAccessRaise` : il donnerait plus que le droit actuel. */

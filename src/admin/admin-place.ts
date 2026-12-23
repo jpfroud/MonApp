@@ -33,17 +33,25 @@ function write(hash: string, replace = false) {
   if (url.href !== window.location.href) window.history[replace ? 'replaceState' : 'pushState'](null, '', url);
 }
 
-type Place = { view: HomeView; organizationId: string; section?: AdminSection; accountSection?: AccountSection };
+type Place = { view: HomeView; organizationId: string; section?: AdminSection; accountSection?: AccountSection; /** Tableau dont la page « Personnes » est ouverte. */ boardId?: string };
 
-/** Page de l’accueil qui a sa propre adresse : l’administration d’un espace ou les réglages du compte. */
+export const peopleHref = (boardId: string) => `#${new URLSearchParams({ personnes: boardId })}`;
+function peopleFromUrl() {
+  return new URLSearchParams(window.location.search).has('board') ? null : new URLSearchParams(window.location.hash.slice(1)).get('personnes');
+}
+
+/** Page de l’accueil qui a sa propre adresse : l’administration d’un espace, les réglages du compte ou les personnes d’un tableau. */
 export function pageFromUrl(): Partial<Place> & Pick<Place, 'view'> | null {
   const administration = adminFromUrl();
   if (administration) return { view: 'organization', ...administration };
+  const boardId = peopleFromUrl();
+  if (boardId) return { view: 'people', boardId };
   const account = accountFromUrl();
   return account && (account === 'espaces' ? { view: 'spaces' } : { view: 'account', accountSection: account });
 }
-const pageHref = ({ view, organizationId, section, accountSection }: Pick<Place, 'view'> & Partial<Place>) => view === 'organization' ? adminHref(organizationId ?? '', section)
-  : view === 'spaces' ? accountHref('espaces') : view === 'account' ? accountHref(accountSection) : '';
+const pageHref = ({ view, organizationId, section, accountSection, boardId }: Pick<Place, 'view'> & Partial<Place>) => view === 'organization' ? adminHref(organizationId ?? '', section)
+  : view === 'spaces' ? accountHref('espaces') : view === 'account' ? accountHref(accountSection)
+    : view === 'people' && boardId ? peopleHref(boardId) : '';
 
 /** Une adresse refusée est remplacée dans l’historique. */
 export function forgetAdminAddress() { if (pageFromUrl()) write('', true); }

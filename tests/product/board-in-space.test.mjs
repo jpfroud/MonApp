@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
+import { looseBoardLimit } from '../../server/organizations.mjs';
 import { createStore } from '../../server/store.mjs';
 import { account, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -29,6 +30,11 @@ test('a board is born in a workspace without a room, for its author alone, and o
   const refused = async (person, body) => { const { status, data } = await call(person, '/api/boards', 'POST', { name: 'Refusé', ...body }); return `${status} ${data.code}`; };
   assert.equal(await refused(guest, { organizationId: organization.id }), '403 guest_forbidden');
   assert.equal(await refused(outsider, { organizationId: organization.id }), await refused(outsider, { organizationId: crypto.randomUUID() }), 'un espace existant ne se devine pas');
+  const pinned = await request(app.url, '/api/boards', { cookie: member.cookie, method: 'POST', body: { name: 'Autre compte', organizationId: organization.id }, headers: { 'X-MonApp-Account': owner.id } });
+  assert.equal(`${pinned.status} ${pinned.data.code}`, '403 library_account_changed');
+  for (let index = 1; index < looseBoardLimit; index++) assert.equal((await call(member, '/api/boards', 'POST', { name: `N${index}`, organizationId: organization.id })).status, 201);
+  assert.match(await refused(member, { organizationId: organization.id }), /^409 /u, 'un membre ne remplit pas l’espace à lui seul');
+  assert.equal((await call(owner, '/api/boards', 'POST', { name: 'Suite', organizationId: organization.id })).status, 201);
   const { data: { space } } = await call(owner, `/api/organizations/${organization.id}/spaces`, 'POST', { name: 'Projets' });
   assert.match(await refused(owner, { organizationId: organization.id, spaceId: space.id }), /^400 /u);
   assert.deepEqual((await call(outsider, '/api/boards')).data.boards, []);
