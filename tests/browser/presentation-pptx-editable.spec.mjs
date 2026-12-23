@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport, expectedDownloadFilename } from './support.mjs';
+import { grantByApi, registerByApi, openExport, chooseLibraryImport, expectedDownloadFilename } from './support.mjs';
 
 // Intercept actual export replies in the legacy-response witnesses, including in WebKit.
 test.use({ serviceWorkers: 'block' });
@@ -53,7 +53,7 @@ async function openBoard(page, id) {
 
 async function exportAction(page) {
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, command);
   return button(page, command);
 }
 
@@ -249,7 +249,7 @@ test('editable PowerPoint refuses a frame with incompatible attached objects and
   expect(downloads).toEqual([]);
 
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, 'Exporter les zones en PowerPoint');
   const [file] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter les zones en PowerPoint').click()]);
   expect(file.suggestedFilename()).toBe(expectedDownloadFilename(name + '-zones.pptx', browserName));
   expect(Object.keys(unzipSync(await readFile(await file.path()))).filter(part => part.startsWith('ppt/media/'))).toHaveLength(2);

@@ -10,6 +10,7 @@ type PageRenderer = (
   referenceScene: readonly BoardObject[],
   maxSide: number,
 ) => Promise<{ image: Blob; width: number; height: number }>;
+export type PdfProgress = (done: number, total: number) => void;
 type Page = { area: PageArea; title?: string; render: (area: PageArea, maxSide: number) => ReturnType<PageRenderer> };
 
 const pageLimit = 30;
@@ -23,12 +24,14 @@ const longestSide = 14_400;
 class ImageBudgetError extends Error {}
 
 /** Tout le contenu du tableau sur une seule page, qu’il soit rangé dans une zone ou non. */
-export async function renderBoardPdf(objects: BoardObject[], area: PageArea, renderPage: PageRenderer): Promise<Blob> {
-  return encodeBoardPdf([{ area, render: (tile, side) => renderPage(objects, tile, objects, side) }]);
+export async function renderBoardPdf(objects: BoardObject[], area: PageArea, renderPage: PageRenderer, progress?: PdfProgress,
+  referenceScene: readonly BoardObject[] = objects): Promise<Blob> {
+  return encodeBoardPdf([{ area, render: (tile, side) => renderPage(objects, tile, referenceScene, side) }], progress);
 }
 
 /** Une page par zone, dans l’ordre de la présentation. Le contenu posé hors des zones n’y figure pas : `outsideFrames` le signale. */
-export async function renderFramesPdf(objects: BoardObject[], renderPage: PageRenderer, orderedFrames?: readonly Pick<BoardObject, 'id'>[]): Promise<Blob> {
+export async function renderFramesPdf(objects: BoardObject[], renderPage: PageRenderer, orderedFrames?: readonly Pick<BoardObject, 'id'>[],
+  progress?: PdfProgress): Promise<Blob> {
   const frames = framePages(objects, orderedFrames);
   if (!frames.length) {
     throw new Error(frameRootFrames(objects).length ? 'Aucune zone incluse dans la présentation à exporter.' : 'Ce tableau n’a pas de zone à exporter.');
@@ -36,17 +39,18 @@ export async function renderFramesPdf(objects: BoardObject[], renderPage: PageRe
   if (frames.length > pageLimit) throw new Error(`Réduisez le tableau à ${pageLimit} zones pour l’export PDF.`);
   return encodeBoardPdf(frames.map(frame => ({
     area: frameBox(frame), title: frame.text, render: (tile, side) => renderPage(objects, tile, objects, side),
-  })));
+  })), progress);
 }
 
-export async function renderSelectedFramesPdf(objects: BoardObject[], selection: readonly Pick<BoardObject, 'id'>[], renderPage: PageRenderer): Promise<Blob> {
+export async function renderSelectedFramesPdf(objects: BoardObject[], selection: readonly Pick<BoardObject, 'id'>[], renderPage: PageRenderer,
+  progress?: PdfProgress, referenceScene: readonly BoardObject[] = objects): Promise<Blob> {
   const frames = known(objects.filter(object => object.type === 'frame' && object.w > 0 && object.h > 0), selection);
   if (!frames.length) throw new Error('Sélectionnez au moins une zone pour l’export PDF.');
   if (frames.length > pageLimit) throw new Error(`Sélectionnez au plus ${pageLimit} zones pour l’export PDF.`);
   return encodeBoardPdf(frames.map(frame => {
     const content = frameContentSelection(objects, [frame.id]);
-    return { area: frameBox(frame), title: frame.text, render: (tile, side) => renderPage(content, tile, objects, side) };
-  }));
+    return { area: frameBox(frame), title: frame.text, render: (tile, side) => renderPage(content, tile, referenceScene, side) };
+  }), progress);
 }
 
 export function framePages(objects: readonly BoardObject[], orderedFrames?: readonly Pick<BoardObject, 'id'>[]): BoardObject[] {
@@ -63,9 +67,9 @@ function known(frames: readonly BoardObject[], order: readonly Pick<BoardObject,
   });
 }
 
-async function encodeBoardPdf(pages: readonly Page[]): Promise<Blob> {
+async function encodeBoardPdf(pages: readonly Page[], progress?: PdfProgress): Promise<Blob> {
   for (let pixels = documentPixels / pages.length; ; pixels /= 4) {
-    try { return await encodePages(pages, Math.max(pixels, singleImage)); }
+    try { return await encodePages(pages, Math.max(pixels, singleImage), progress); }
     catch (error) {
       // Des photos sur tout le tableau : le même document, un peu moins fin, plutôt qu’aucun document.
       if (!(error instanceof ImageBudgetError) || pixels <= singleImage) throw error;
@@ -73,14 +77,18 @@ async function encodeBoardPdf(pages: readonly Page[]): Promise<Blob> {
   }
 }
 
-async function encodePages(pages: readonly Page[], pixels: number): Promise<Blob> {
+async function encodePages(pages: readonly Page[], pixels: number, progress?: PdfProgress): Promise<Blob> {
   const { jsPDF } = await import('jspdf');
   let pdf: InstanceType<typeof jsPDF> | undefined;
   let bytes = 0;
-  for (const [index, { area, title, render }] of pages.entries()) {
-    const page = pageTiles(area, pixels);
+  const layouts = pages.map(({ area }) => pageTiles(area, pixels));
+  const total = layouts.reduce((count, { tiles }) => count + tiles.length, 0);
+  let done = 0;
+  for (const [index, { title, render }] of pages.entries()) {
+    const page = layouts[index];
     let ratio = 0;
     for (const [position, tile] of page.tiles.entries()) {
+      progress?.(done++, total);
       const { image, width, height } = await render(tile.area, Math.max(tile.width, tile.height));
       if (image.type !== 'image/jpeg' || image.size === 0 ||
         !Number.isSafeInteger(width) || width < 1 || !Number.isSafeInteger(height) || height < 1) {

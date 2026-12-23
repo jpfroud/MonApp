@@ -10,6 +10,7 @@ import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
 import Minimap from './Minimap';
 import type { MinimapHandle } from './Minimap';
+import { rasterSize } from './board-export/export-choice';
 import { boardBackgrounds, defaultBoardBackground } from './board-background';
 import { bpmnContains, bpmnObjectGeometry, isBpmnShape, type BpmnGeometry } from './bpmn-shape';
 import { chartStyle, layoutBoardChart } from './board-chart-geometry';
@@ -2022,6 +2023,13 @@ function boardRasterBleed(bounds: Box, scale: number) {
   return { x: bounds.x - margin, y: bounds.y - margin, width: bounds.width + margin * 2, height: bounds.height + margin * 2 };
 }
 
+/** Objets qu’une partie cadrée montre, comme le dessin d’une image : un fichier qui garde les textes ne doit pas porter les autres. */
+export function visibleInArea({ x, y, w, h }: FrameBounds, referenceScene: readonly BoardObject[]) {
+  const indexed = new Map(referenceScene.map(object => [object.id, object]));
+  const box = { x, y, width: w, height: h };
+  return (object: BoardObject) => rasterObjectVisible(object, box, indexed);
+}
+
 function rasterObjectVisible(object: BoardObject, bleed: Box, indexed: Map<string, BoardObject>) {
   if (object.type !== 'frame' || frameTitleInside(object)) return objectIsVisible(object, bleed, indexed);
   const titleHeight = (object.fontSize ?? 14) + 8;
@@ -2049,15 +2057,18 @@ export function sameBoardPageRaster(before: readonly BoardObject[], after: reado
   return !changed.size || (!before.some(referencesChanged) && !after.some(referencesChanged));
 }
 
+/** Finesse et fond d’une image : pixels par unité au plus, couleur unie ou `null` pour la transparence, encre des textes sur un fond sombre. */
+export type BoardImageLook = { scale?: number; fill?: string | null; ink?: string };
+
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
   referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>) {
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, { scale: maxScale = 2, fill = '#ffffff', ink }: BoardImageLook = {}) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone d’export doit avoir une largeur et une hauteur positives.');
   }
   const indexed = new Map(referenceScene.map((object) => [object.id, object]));
   const bounds = area ? { x: area.x, y: area.y, width: area.w, height: area.h } : fullExportBounds(objects, indexed);
-  const scale = Math.min(2, maxSide / bounds.width, maxSide / bounds.height);
+  const { scale, width, height } = rasterSize({ w: bounds.width, h: bounds.height }, maxSide, maxScale);
   const bleed = boardRasterBleed(bounds, scale);
   const scene = [...objects, ...deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }))];
   const visible = area ? scene.filter(object => rasterObjectVisible(object, bleed, indexed)) : scene;
@@ -2066,20 +2077,19 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     Promise.all([...urls].map(async (url) => [url, await decodeExportImage(stillImage(url))] as const)).then(entries => new Map(entries)),
     preloadRichCanvasFonts(new Map([...formats ?? [], ...tableFontFormats(objects)])).then(formats?.size ? clearRichCanvasLayouts : undefined),
   ]);
-  const width = Math.min(maxSide, Math.max(1, Math.ceil(bounds.width * scale)));
-  const height = Math.min(maxSide, Math.max(1, Math.ceil(bounds.height * scale)));
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d');
   if (!context) throw new Error('L’export d’image est indisponible dans ce navigateur.');
-  context.fillStyle = '#ffffff';
+  context.fillStyle = fill ?? '#ffffff';
   context.fillRect(0, 0, width, height);
   // Safari n’avertit pas quand une surface dépasse sa mémoire : elle reste vide, et l’image aussi.
   if (maxSide > 4_096 && context.getImageData(width - 1, height - 1, 1, 1).data[3] !== 255) {
     canvas.width = canvas.height = 0;
     throw new Error('Cette image est trop grande pour ce navigateur.');
   }
+  if (fill === null) context.clearRect(0, 0, width, height);
   context.setTransform(scale, 0, 0, scale, -bounds.x * scale, -bounds.y * scale);
   if (area) {
     context.beginPath();
@@ -2087,7 +2097,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     context.clip();
   }
   for (const object of orderObjects(visible)) {
-    drawObject(context, object, indexed, false, (url) => images.get(url), 1, undefined, formats?.get(object.id),
+    drawObject(context, object, indexed, false, (url) => images.get(url), 1, ink, formats?.get(object.id),
       undefined, undefined, textBackgrounds?.get(object.id), tagColors);
   }
   const image = await encodeCanvas(canvas, type, type === 'image/jpeg' ? 0.9 : undefined);
@@ -2098,19 +2108,19 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
 
 export async function renderBoardImage(objects: BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
   referenceScene: readonly BoardObject[] = objects, area?: FrameBounds, textBackgrounds?: ReadonlyMap<string, string>,
-  tagColors?: ReadonlyMap<string, string>): Promise<Blob> {
-  return (await renderBoardRaster(objects, 'image/png', 4_096, area, referenceScene, formats, textBackgrounds, tagColors)).image;
+  tagColors?: ReadonlyMap<string, string>, look?: BoardImageLook, maxSide = 4_096): Promise<Blob> {
+  return (await renderBoardRaster(objects, 'image/png', maxSide, area, referenceScene, formats, textBackgrounds, tagColors, look)).image;
 }
 
 export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   referenceScene?: readonly BoardObject[], formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, maxSide = 2_048): Promise<{ image: Blob; width: number; height: number }> {
-  return renderBoardRaster(objects, 'image/jpeg', maxSide, area, referenceScene, formats, textBackgrounds, tagColors);
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, maxSide = 2_048, look?: BoardImageLook): Promise<{ image: Blob; width: number; height: number }> {
+  return renderBoardRaster(objects, 'image/jpeg', maxSide, area, referenceScene, formats, textBackgrounds, tagColors, look);
 }
 
-/** Tout ce que le tableau contient, titres de zones et marge compris. */
-export function boardExportArea(objects: BoardObject[]): FrameBounds {
-  const { x, y, width, height } = fullExportBounds(objects, new Map(objects.map(object => [object.id, object])));
+/** Tout ce que ces objets occupent, titres de zones et marge compris ; un lien peut mener à un objet de `referenceScene` seulement. */
+export function boardExportArea(objects: BoardObject[], referenceScene: readonly BoardObject[] = objects): FrameBounds {
+  const { x, y, width, height } = fullExportBounds(objects, new Map(referenceScene.map(object => [object.id, object])));
   return { x, y, w: width, h: height };
 }
 

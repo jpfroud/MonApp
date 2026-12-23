@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
 import { visioExportSelection } from './fixtures/visio-export.mjs';
-import { chooseLibraryImport, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { chooseLibraryImport, grantByApi, registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const exportLabel = 'Exporter la sélection en Visio';
@@ -26,7 +26,7 @@ async function select(page, right) {
 
 async function connectionStart(page) {
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, 'Exporter en SVG');
   const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
   const source = await readFile(await download.path(), 'utf8');
   return page.evaluate(xml => {
@@ -58,14 +58,14 @@ test('Visio selection stays private and reimports as editable shapes and attache
     reader.on('download', file => downloads.push(file));
     await select(reader, 15);
     await button(reader, 'Options du tableau').click();
-    await showBoardOptionsGroup(reader, 'Exporter');
+    await openExport(reader, exportLabel);
     await button(reader, exportLabel).click();
     await expect(reader.getByText('Sélectionnez aussi les deux formes reliées par chaque connecteur.', { exact: true })).toBeVisible();
     expect(downloads).toHaveLength(0);
 
     await select(reader, 235);
     await button(reader, 'Options du tableau').click();
-    await showBoardOptionsGroup(reader, 'Exporter');
+    await openExport(reader, exportLabel);
     const [download] = await Promise.all([reader.waitForEvent('download'), button(reader, exportLabel).click()]);
     expect(download.suggestedFilename()).toBe('selection.vsdx');
     const bytes = await readFile(await download.path());
@@ -158,7 +158,7 @@ test.describe('Visio module loading', () => {
     try {
       await select(page, 15);
       await button(page, 'Options du tableau').click();
-      await showBoardOptionsGroup(page, 'Exporter');
+      await openExport(page, exportLabel);
       await button(page, exportLabel).click();
       await requested.promise;
       await page.locator('#present-board').click();
@@ -178,7 +178,7 @@ test.describe('Visio module loading', () => {
       await expect((await showObjectProperties(page))
         .getByRole('textbox', { name: 'Texte', exact: true })).toHaveValue(shape.text);
       await button(page, 'Options du tableau').click();
-      await showBoardOptionsGroup(page, 'Exporter');
+      await openExport(page, exportLabel);
       const [download] = await Promise.all([page.waitForEvent('download'), button(page, exportLabel).click()]);
       expect(download.suggestedFilename()).toBe('selection.vsdx');
       expect(downloads).toHaveLength(1);

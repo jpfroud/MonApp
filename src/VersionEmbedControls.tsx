@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { ApiRequest, BoardObject } from './model';
+import './version-preview-playback.css';
 
 type Publication = { id: string; versionId?: string; name: string; parentOrigin: string; days: 1 | 7; createdAt: string; expiresAt: string; frameId?: string };
 type BoardContext = { boardId: string; accountId: string; request: ApiRequest };
@@ -28,10 +29,17 @@ async function newAttempt({ origin, days, frameId }: PublishOptions, live: boole
     parentOrigin: origin, days, ...(frameId === undefined ? {} : { frameId }) };
 }
 
-function snippet(id: string, token: string, live: boolean) {
+/** Sous le tableau en direct, un lien vers sa page : il ne porte aucun droit, l’accès général décide seul de qui entre. */
+function snippet(id: string, token: string, live: boolean, boardId: string) {
   const url = new URL(`/embed/${live ? 'live/' : ''}${encodeURIComponent(id)}`, location.origin);
   url.hash = new URLSearchParams({ publication: token }).toString();
-  return `<iframe src="${url.href}" title="Tableau Canevif" width="100%" height="480" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>`;
+  return `<iframe src="${url.href}" title="Tableau Canevif" width="100%" height="480" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>${live ? `\n<p><a href="${boardAddress(boardId)}" rel="noreferrer">Ouvrir le tableau dans Canevif</a></p>` : ''}`;
+}
+
+function boardAddress(boardId: string) {
+  const url = new URL('/', location.origin);
+  url.searchParams.set('board', boardId);
+  return url.href;
 }
 
 function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVersionObjects, request, active, live = false }:
@@ -80,7 +88,7 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
           throw new Error('La publication n’a pas pu être confirmée.');
         }
         setPublication(embed);
-        setCode(snippet(embed.id, token, live));
+        setCode(snippet(embed.id, token, live, boardId));
         setNotice('Publication créée. Copiez le code d’intégration.');
       } else {
         const removing = action === 'revoke' && options && 'id' in options;
@@ -90,7 +98,7 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
         setPublication(embed);
         if (removing) { setConfirm(undefined); attempt.current = null; setCode(''); setNotice('Publication retirée.'); }
         else setCode(embed && attempt.current?.id === embed.id && attempt.current.frameId === embed.frameId
-          ? snippet(embed.id, attempt.current.token, live) : '');
+          ? snippet(embed.id, attempt.current.token, live, boardId) : '');
       }
     } catch (failure) {
       if (!controller.signal.aborted) {
@@ -101,7 +109,7 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
     } finally {
       if (!controller.signal.aborted) { running.current = false; setBusy(false); }
     }
-  }, [accountId, live, path, request, versionId]);
+  }, [accountId, boardId, live, path, request, versionId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -151,6 +159,7 @@ function PublicationPanel({ boardId, accountId, versionId, versionObjects = noVe
         ? `Zone « ${publishedFrame.label} » et ses descendants rattachés.`
         : 'Une zone de la version et ses descendants rattachés.'}</p>}
       <p className="field-hint">Expiration {new Date(publication.expiresAt).toLocaleString('fr-FR')}.</p>
+      {live && <p className="field-hint">Le code contient aussi un lien vers le tableau, sous le cadre. Il n’ouvre qu’aux personnes ayant accès, ou couvertes par « Accès général ».</p>}
       {code && <><label>Code d’intégration<textarea ref={output} value={code} rows={4} readOnly/></label>
         <button type="button" className="button button-secondary" onClick={() => void copyCode()}>Copier le code</button></>}
       {confirm === publication.id ? <div className="version-replay-confirm" role="group" aria-label="Confirmer le retrait de la publication">

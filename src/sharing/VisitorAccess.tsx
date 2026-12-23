@@ -1,8 +1,8 @@
 import { Globe } from 'lucide-react';
-import { useId } from 'react';
+import { useId, useRef, useState } from 'react';
 import { AccessSelect } from './AccessSelect';
 import type { Audience } from './use-general-access';
-import type { VisitorAccess, VisitorLinkCapacity, VisitorLinkHours, VisitorLinkState } from './use-visitor-link';
+import type { VisitorAccess, VisitorLink, VisitorLinkCapacity, VisitorLinkHours, VisitorLinkState } from './use-visitor-link';
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
 const accessNames: Record<VisitorAccess, string> = { none: 'Aucun accès', read: 'Peut voir', contribute: 'Peut modifier' };
@@ -62,33 +62,65 @@ export function VisitorAccessRow({ visitor, canContribute, unavailable, openEntr
   </section>;
 }
 
+/** Ce qui se change sans donner de nouvelle adresse. */
+function CurrentLinkSettings({ visitor, link, disabled }: { visitor: VisitorLinkState; link: VisitorLink; disabled: boolean }) {
+  const [hours, setHours] = useState('');
+  const [editing, setEditing] = useState(false);
+  const secret = useRef<HTMLInputElement>(null);
+  const hint = useId();
+  return <>
+    <div className="share-link-options">
+      <label>Fin du lien<select value={hours} disabled={disabled} onChange={event => setHours(event.currentTarget.value)}>
+        <option value="">{dateFormat.format(new Date(link.expiresAt))}</option>
+        <option value="1">Dans 1 heure</option><option value="24">Dans 24 heures</option><option value="168">Dans 7 jours</option>
+      </select></label>
+      {hours && <button type="button" className="button button-secondary" disabled={disabled}
+        onClick={() => void visitor.adjust({ durationHours: Number(hours) as VisitorLinkHours }).then(saved => { if (saved) setHours(''); })}>Enregistrer la durée</button>}
+    </div>
+    {editing ? <form className="share-link-passphrase" onSubmit={event => {
+      event.preventDefault();
+      void visitor.adjust({ passphrase: secret.current?.value ?? '' }).then(saved => { if (saved) setEditing(false); });
+    }}>
+      <label>Nouvelle phrase secrète<input ref={secret} type="password" autoComplete="new-password" autoFocus disabled={disabled} aria-describedby={hint}/></label>
+      <p id={hint} className="field-hint">Au moins 12 caractères visibles. Les visiteurs présents devront la saisir pour continuer.</p>
+      <div className="button-row"><button type="button" className="button button-secondary" onClick={() => setEditing(false)}>Annuler</button>
+        <button className="button button-primary" disabled={disabled}>Enregistrer la phrase</button></div>
+    </form> : <button type="button" className="button button-secondary" disabled={disabled} onClick={() => setEditing(true)}>{link.protected ? 'Changer la phrase secrète' : 'Ajouter une phrase secrète'}</button>}
+  </>;
+}
+
 export function VisitorLinkSettings({ visitor }: { visitor: VisitorLinkState }) {
   const heading = useId();
   const commentsHint = useId();
   const { settings, link } = visitor;
   const disabled = visitor.loading || visitor.busy || link === undefined;
+  const renewing = visitor.replacement?.from === 'settings';
   return <section className="share-link-settings" aria-labelledby={heading}>
     <h3 id={heading}>Réglages du lien visiteur</h3>
-    <div className="share-link-options">
-      <label>Expiration du lien<select value={settings.hours} disabled={disabled}
-        onChange={event => visitor.changeSettings({ hours: Number(event.currentTarget.value) as VisitorLinkHours })}>
-        <option value="1">1 heure</option><option value="24">24 heures</option><option value="168">7 jours</option>
-      </select></label>
-      {visitor.largeWorkshopAvailable && <label>Capacité du lien<select value={settings.capacity} disabled={disabled}
-        onChange={event => visitor.changeSettings({ capacity: Number(event.currentTarget.value) as VisitorLinkCapacity })}>
-        <option value="50">50 invités</option><option value="120">120 invités</option>
-      </select></label>}
-    </div>
-    <label className="checkbox-field"><input type="checkbox" checked={settings.protect} disabled={disabled}
-      onChange={event => visitor.changeSettings({ protect: event.currentTarget.checked })}/> Protéger par une phrase secrète</label>
-    {settings.protect && !link && <PassphraseField visitor={visitor} disabled={disabled}/>}
-    {visitor.commentsAvailable && <label className="checkbox-field" aria-describedby={commentsHint}><input type="checkbox" checked={settings.noteComments} disabled={disabled} aria-describedby={commentsHint}
-      onChange={event => visitor.changeSettings({ noteComments: event.currentTarget.checked })}/> Autoriser les commentaires visiteurs</label>}
-    {visitor.commentsAvailable && <p id={commentsHint} className="field-hint">Avec « Peut modifier » seulement.</p>}
-    {link ? <>
-      <p className="field-hint">Un lien garde les réglages de sa création.</p>
-      {visitor.replacement?.from === 'settings' ? <ReplacementPrompt visitor={visitor}/>
-        : <button type="button" className="button button-secondary" disabled={disabled} onClick={visitor.renew}>Créer un nouveau lien</button>}
-    </> : <p className="field-hint">Ces réglages s’appliquent au prochain lien.</p>}
+    {link && !renewing && <>
+      <CurrentLinkSettings key={link.id} visitor={visitor} link={link} disabled={disabled}/>
+      {(visitor.largeWorkshopAvailable || link.noteComments) && <p className="field-hint">{link.maxSessions ?? 50} invités au plus.{link.noteComments ? ' Commentaires visiteurs autorisés.' : ''} Un nouveau lien permet de le changer.</p>}
+      <button type="button" className="text-button" disabled={disabled} onClick={visitor.renew}>Créer un nouveau lien</button>
+      <p className="field-hint">L’adresse actuelle cessera alors de fonctionner.{link.protected ? ' Il faut un nouveau lien pour retirer la phrase secrète.' : ''}</p>
+    </>}
+    {(!link || renewing) && <>
+      <div className="share-link-options">
+        <label>Expiration du lien<select value={settings.hours} disabled={disabled}
+          onChange={event => visitor.changeSettings({ hours: Number(event.currentTarget.value) as VisitorLinkHours })}>
+          <option value="1">1 heure</option><option value="24">24 heures</option><option value="168">7 jours</option>
+        </select></label>
+        {visitor.largeWorkshopAvailable && <label>Capacité du lien<select value={settings.capacity} disabled={disabled}
+          onChange={event => visitor.changeSettings({ capacity: Number(event.currentTarget.value) as VisitorLinkCapacity })}>
+          <option value="50">50 invités</option><option value="120">120 invités</option>
+        </select></label>}
+      </div>
+      <label className="checkbox-field"><input type="checkbox" checked={settings.protect} disabled={disabled}
+        onChange={event => visitor.changeSettings({ protect: event.currentTarget.checked })}/> Protéger par une phrase secrète</label>
+      {settings.protect && !link && <PassphraseField visitor={visitor} disabled={disabled}/>}
+      {visitor.commentsAvailable && <label className="checkbox-field" aria-describedby={commentsHint}><input type="checkbox" checked={settings.noteComments} disabled={disabled} aria-describedby={commentsHint}
+        onChange={event => visitor.changeSettings({ noteComments: event.currentTarget.checked })}/> Autoriser les commentaires visiteurs</label>}
+      {visitor.commentsAvailable && <p id={commentsHint} className="field-hint">Avec « Peut modifier » seulement.</p>}
+      {link ? <ReplacementPrompt visitor={visitor}/> : <p className="field-hint">Ces réglages s’appliquent au prochain lien.</p>}
+    </>}
   </section>;
 }

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { registerByApi, showObjectProperties, openVersionHistory, openVersionDetails } from './support.mjs';
+import { registerByApi, showObjectProperties, openVersionHistory, automaticVersionName, openVersionDetails } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const combo = (scope, name) => scope.getByRole('combobox', { name, exact: true });
@@ -88,7 +88,7 @@ test('the last editor leaving captures a typed grid in an automatic version and 
   expect(current.objects[0].text).toBe(serializeTableText(liveRows));
 
   await combo(await openVersionHistory(page), 'Afficher').selectOption('automatic');
-  const preview = await openVersionDetails(page, automatic.name);
+  const preview = await openVersionDetails(page, await automaticVersionName(page, automatic));
   const outline = preview.getByRole('region', { name: 'Objets de la version', exact: true });
   const types = preview.getByRole('region', { name: 'Types des colonnes enregistrés', exact: true });
   await outline.getByRole('button', { name: /Montant de la revue/u }).click();

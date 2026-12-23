@@ -302,6 +302,27 @@ export async function showBoardOptionsGroup(view, name, input = 'click') {
   return panel;
 }
 
+const exportContents = { 'les zones': /^Une page par zone/u, 'les zones sélectionnées': /^La sélection/u, 'la sélection': /^La sélection/u, 'cette partie': /partie/u };
+
+/** Ouvre la fenêtre d’export depuis le menu du titre et y choisit ce que dit la commande ; le bouton du même nom lance l’export. */
+export async function openExport(view, command, input = 'click') {
+  const dialog = view.getByRole('dialog', { name: 'Exporter', exact: true });
+  if (!await dialog.isVisible()) await activate((await openBoardMenu(view, input)).getByRole('button', { name: /^Exporter/u }), input);
+  await expect(dialog).toBeVisible();
+  await chooseExport(dialog, command);
+  return dialog;
+}
+
+export async function chooseExport(dialog, command) {
+  const [, content, name] = /^Exporter (?:(.+) )?en (.+)$/u.exec(command) ?? [];
+  const format = command === 'Exporter le tableau (JSON)' ? 'JSON' : content === 'l’organigramme' ? 'Organigramme (CSV)' : name;
+  // Le bouton radio couvre toute sa case, sans être dessiné.
+  await dialog.getByRole('radio', { name: format, exact: true }).check();
+  const contents = dialog.getByRole('group', { name: 'Contenu', exact: true });
+  if (await contents.count()) await contents.getByRole('radio', { name: exportContents[content] ?? 'Tout le tableau' }).check();
+  await expect(dialog.getByRole('button', { name: command, exact: true })).toBeVisible();
+}
+
 export function outlineActionsTrigger(plan, label) {
   return plan.getByRole('button', { name: `Actions pour ${label}`, exact: true });
 }
@@ -408,9 +429,15 @@ export async function showVersion(page, name) {
   const flag = history.getByRole('button', { name: `Afficher la version ${name}`, exact: true });
   const slider = history.getByRole('slider', { name: 'Version affichée' });
   if (await flag.count()) await flag.click();
-  else while (!(await slider.getAttribute('aria-valuetext')).startsWith(`${name},`)) await history.getByRole('button', { name: 'Version précédente', exact: true }).click();
-  await expect(slider).toHaveAttribute('aria-valuetext', new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')},`));
+  else while (await slider.getAttribute('aria-valuetext') !== name) await history.getByRole('button', { name: 'Version précédente', exact: true }).click();
+  await expect(slider).toHaveAttribute('aria-valuetext', new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(,|$)`));
   return history;
+}
+
+/** Nom affiché d’une version automatique : sa date, à l’heure du navigateur. */
+export async function automaticVersionName(page, { createdAt }) {
+  return `Version automatique du ${await page.evaluate(at => new Intl.DateTimeFormat('fr',
+    { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(at)), createdAt)}`;
 }
 
 export const versionActions = (page, name) => page.getByRole('dialog', { name: 'Historique des versions', exact: true })

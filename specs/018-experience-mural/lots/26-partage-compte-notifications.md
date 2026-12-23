@@ -21,7 +21,22 @@
 - Passer par la messagerie de la personne. Écarté : attendre un service d’envoi. Le geste de Mural, sans fournisseur ni clé.
 - Le lien visiteur ne se recopie pas. Écarté : le garder lisible sur le serveur. Seule son empreinte est gardée : une fuite de la base ne donne aucun accès.
 - Une demande refusée n’est pas annoncée. Écarté : l’annoncer, ce qui demande une donnée nouvelle.
+- Adresse inconnue en HTTPS : une invitation, jamais un accès direct. Écarté : lever `invite_required`, protection gardée.
+- La recherche rend le nom et une adresse masquée ; une adresse saisie ne désigne que son compte exact. Écarté : montrer les adresses, que tout propriétaire d’un tableau aurait pu relever.
+- L’adresse et le lien d’une invitation ne vivent que dans l’onglet ; le serveur connaît le rôle et l’échéance. Écarté : les garder, donnée nouvelle.
+- La phrase du lien visiteur s’ajoute et se change sur la même adresse ; l’enlever demande un nouveau lien. Écarté : l’enlever sur place, le lien est lié à sa protection.
+- Prolonger un lien ne prolonge pas les visites ouvertes : le visiteur rouvre la même adresse.
+- Une demande acceptée avec un droit plus faible n’est pas annoncée ; « vu » se retient par navigateur. Écarté : une colonne nouvelle.
+- Accueil : la cloche se relit toutes les 4 s, contre 30 s sur un tableau, déjà prévenu en direct.
+- « Archives d’un membre retiré » : rien changé. Les remettre au propriétaire de l’espace lui ouvrirait des tableaux privés. La fenêtre de retrait dit déjà que seule cette personne peut les restaurer, si elle revient sous 90 jours.
 
 **Vérifier.** Tout en HTTPS, certificat jetable, puis en HTTP. Propriétaire, membre, personne sans compte, visiteur : inviter un membre, une adresse inconnue, soi-même. Refus côté serveur : éditeur qui invite, membre d’un autre espace, invitation annulée puis employée, deux personnes sur le même lien, compte suspendu. Mot de passe : ancien faux, trop court, compte SSO. 390 px, clavier. Relecture par `enterprise-reviewer`, puis `enterprise-security-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat.** Livré le 23 décembre 2026. Serveur : `server/board-invitees.mjs`, `server/account-profile.mjs`. Interface : `src/sharing/`, `src/account/`. Aucun changement du schéma SQLite.
+
+- **Contrôles, sur la branche fusionnée.** `pnpm check`, `pnpm build`. Suite produit : 2 612 réussis, 63 ignorés, 0 échec. Dix fichiers navigateur touchés ou voisins du partage, de la cloche, de la classification et de l’intégration, verts sous Chromium, Firefox et WebKit ; accès général, sessions du compte, accueil et groupes sous Chromium seul. HTTPS avec certificat jetable et HTTP. Écrans regardés à 1440 et 390 px.
+- **Trouvé par ces essais et corrigé** : confirmation perdue après la dernière demande traitée dans la cloche ; point de « Partager » invisible, vert sur vert ; capacité du lien visiteur en cours qui ne s’affichait plus.
+- **Relecture de sécurité** (`enterprise-security-reviewer`) : aucun bloquant, trois points importants, corrigés avec leurs essais : lien prolongé et rempli par des visites échues ; Entrée qui ajoutait un membre dont l’adresse contenait celle saisie ; adresses de l’espace relevables par recherche. Recherches et changements de nom limités en fréquence. Les corrections n’ont pas été relues une seconde fois.
+- **Noté sans corriger.** Un nom accepte des caractères invisibles, comme à l’inscription. Un jeton de lecture d’API survit au changement de mot de passe jusqu’à son échéance. La demande d’un compte suspendu peut être acceptée : le droit n’agit qu’à sa réactivation. Le code d’intégration contient l’adresse du tableau.
+- **Non essayé.** Coupure du direct d’une autre session au changement de mot de passe, et connexion lancée pendant ce changement (lues, sans essai) ; cloche avec un SSO d’organisation réel.
+- **Au propriétaire** : service d’envoi de courriels ; notifications « ajouté à un tableau » et par type ; photo, nom affiché, adresse vérifiée ; sort des archives d’un membre retiré.

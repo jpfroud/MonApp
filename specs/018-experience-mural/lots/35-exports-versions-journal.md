@@ -38,10 +38,29 @@
 - **Relecture indépendante du point 1** (`enterprise-reviewer`) : dix constats, tous corrigés. Les principaux : le PowerPoint modifiable compte maintenant ce qui n’est pas rattaché à une zone ; un plan plein de photos s’exporte de nouveau, la finesse baisse au lieu d’échouer ; un grand titre de zone n’est plus coupé ; un objet transparent oublié au loin n’écrase plus la page ; le nom de chaque zone devient un signet du PDF ; copies liées et objets seulement posés sur une zone choisie sont annoncés. Rejoué ensuite : onze fichiers de parcours, 24 scénarios par moteur, et la suite produit.
 - Limites connues : le texte du PDF est une image, donc ni cherché ni copié ; par Ctrl+E, le nombre d’objets laissés de côté n’apparaît qu’après le téléchargement, en attendant la fenêtre.
 
-**Reprise.** À faire, dans l’ordre :
-1. **Fenêtre d’export (point 2)**, code nouveau dans `src/board-export/` : `ExportDialog.tsx`, sa feuille de style, un module pur (formats, contenus permis, taille annoncée, nombre de pages, et les comptes de `src/export-coverage.ts` : `objectsOutsidePages` par zone, `objectsOutsideBranches` pour la version modifiable, `objectsLaidOver` pour des zones choisies) et le dernier choix gardé dans le navigateur. `Dialog` de `src/ui.tsx` accepte `initialFocus`. Contenus : tout, sélection, partie à cadrer, plan (une page par zone). Format et contenu en listes, bouton « Télécharger ».
-2. Branchements dans `src/App.tsx`, chercher les noms : raccourci Ctrl+E et `exportCommandMode` (remplacer la palette par la fenêtre, sans toucher à `CommandDialog`, zone du lot 32) ; `boardMenuSections`, groupe « Exporter » → une seule entrée « Exporter… » ; `canvasContextActions` → « Télécharger » ; dossier « Télécharger » du menu d’un objet → « Autres formats… » avec la sélection. Les fonctions existent : `exportImage`, `exportSvg`, `exportPdf(byFrame)`, `exportPptx(editable, byFrame)`, `downloadTextCsv`, `exportBoard`, `exportSelectionImage`.
-3. **54 fichiers de parcours** passent par `showBoardOptionsGroup(page, 'Exporter')` : écrire d’abord une aide commune dans `tests/browser/support.mjs` qui choisit le format dans la fenêtre, puis les convertir en une fois.
-4. PNG : `renderBoardImage` (`src/Canvas.tsx`) reçoit son côté comme `renderBoardPage` ; « haut » passe par `largestImage`. Fond blanc, transparent ou couleur du tableau. Annulation : modèle dans `exportPptx` (`AbortController`).
-5. Partie à cadrer : rectangle tiré sur le canevas, puis retour dans la fenêtre ; `renderBoardPdf` et `renderBoardImage` acceptent déjà une surface.
-6. Points 4 à 6 au signal de la session parente. Versions ouvertes aux éditeurs : règle de Mural demandée par la session parente, contrôlée par le serveur, supprimer réservé au propriétaire ; à noter comme décision et à faire relire par `enterprise-security-reviewer`.
+**Résultat de la suite (points 2 à 6).**
+- **Point 2.** Une fenêtre « Exporter » (`src/board-export/`), par Ctrl+E, le menu du titre, le clic droit sur le fond et « Autres formats » d’une sélection. Format, contenu (tout, sélection, partie cadrée, une page par zone), taille, fond. Le dernier choix revient. Le nombre d’objets laissés de côté se lit avant de télécharger. L’avancement et « Annuler l’export » restent en bas de l’écran.
+- **Point 3.** PNG normal (4 096 pixels de côté au plus) ou haut (8 192), dimensions annoncées ; le fichier a ces dimensions.
+- **Point 4.** Renommer, supprimer et l’écran d’historique venaient du lot 09. Corrigé ici : le nom se tape dès l’ouverture, Entrée enregistre ; à vingt versions nommées, la raison du bouton éteint est écrite ; une version automatique porte sa date à l’heure de la personne.
+- **Point 5.** Livré par le lot 09, rien à ajouter.
+- **Point 6.** Heure, type, début du texte et accès à l’objet venaient du lot 09. Ajoutés : filtres par personne et par type, « Afficher la suite » au-delà de cent lignes.
+
+**Décisions prises en autonomie, suite.**
+- La fenêtre se ferme au lancement, l’export continue. Écarté : la garder ouverte, ce qui bloquerait le tableau. Retour en arrière : `runExport`.
+- Le bouton dit ce qu’il fait (« Exporter les zones en PDF »). Écarté : « Télécharger », qui ne dit ni le format ni le contenu.
+- Fond au choix pour le PNG, le PDF et le PowerPoint en images ; transparent pour le PNG seul. Écarté : le SVG, qui garde son fond blanc.
+- Une sélection ou une partie cadrée ne revient pas comme dernier choix : elle ne vaut que pour son tableau.
+- La liste d’actions (Ctrl+/) garde ses commandes d’export directes. Écarté : les faire passer par la fenêtre.
+- Un objet supprimé donne son type au journal, jamais son texte. Écarté : le montrer, ce qui rouvrirait un contenu effacé.
+- Les filtres du journal s’appliquent dans la page ; sous un filtre sans résultat, elle charge d’elle-même les lignes plus anciennes, dix pages au plus. Écarté : un filtre du serveur.
+- Récupérer garde le clic qui pose la copie (lot 09). Écarté : la place d’origine, souvent occupée depuis.
+- Une partie cadrée suit l’écran : ni étape masquée, ni branche repliée, ni objet hors des limites du tableau. En SVG, un objet coupé par le cadre garde tout son contenu, et la fenêtre le dit. Écarté : retirer la partie du SVG.
+- Un seul export long à la fois. Écarté : plusieurs en parallèle, la mémoire du navigateur n’y suffit pas.
+
+**Relecture indépendante de la suite** (`enterprise-security-reviewer`) : un défaut bloquant et quatre importants, corrigés avec leurs essais. Le SVG d’une partie contenait tout le tableau ; le PDF de zones choisies montrait les étapes masquées ; une sélection pouvait s’élargir à tout le tableau ; un PNG haut et un PDF s’annulaient en silence ; le journal relisait à chaque passage les objets supprimés en entier. Non repris, mineur : après un retrait de droits, un PDF ou un PNG haut finit son étape en cours avant de s’arrêter ; aucun fichier ne sort.
+
+**Reste.**
+- Attend le propriétaire, rien n’est construit : versions ouvertes aux éditeurs, versions automatiques gardées un an.
+- Le texte du PDF est une image, donc ni cherché ni copié.
+- `/history` n’a pas de limite de débit par compte, comme avant ce lot.
+- Hors de ce lot : une quinzaine d’autres fenêtres s’ouvrent sans doute aussi avec le focus sur « Fermer » (lu dans le code, non essayé), car `autoFocus` n’agit pas dans `Dialog` ; `initialFocus` les corrige. Chercher `autoFocus` dans `src/`.

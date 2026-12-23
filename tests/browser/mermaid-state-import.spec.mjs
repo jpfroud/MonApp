@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseLibraryImport, openBoardSearch, registerByApi, selectFromSearch, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { chooseLibraryImport, openBoardSearch, registerByApi, selectFromSearch, openExport, showObjectProperties } from './support.mjs';
 import { connectionGeometry, connectionLineBounds, isConnectionLine } from '../../src/connection-line.ts';
 import { connectBoard } from '../product/support.mjs';
 
@@ -19,7 +19,7 @@ const diagram = [
 
 async function svgLabelPosition(page, text) {
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, 'Exporter en SVG');
   const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
   const source = await readFile(await download.path(), 'utf8');
   return page.evaluate(({ source, text }) => {
@@ -90,7 +90,7 @@ test('a Mermaid state file previews and creates editable states, markers and an 
 
 async function svgLabelPositions(page, labels) {
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, 'Exporter en SVG');
   const [download] = await Promise.all([page.waitForEvent('download'), button(page, 'Exporter en SVG').click()]);
   const source = await readFile(await download.path(), 'utf8');
   return page.evaluate(({ source, labels }) => {

@@ -172,7 +172,37 @@ export function useVisitorLink({ boardId, accountId, request, enabled, canContri
     }
   }
 
+  /** Durée ou phrase d’un lien en service : son adresse ne change pas. Rend vrai si le changement est enregistré. */
+  async function adjust(change: { durationHours: VisitorLinkHours } | { passphrase: string }) {
+    const current = lifecycle.current;
+    if (!current || running.current || loading || !link) return false;
+    setNotice('');
+    if ('passphrase' in change && !acceptsPassphrase(change.passphrase)) {
+      setFailure('La phrase secrète doit compter au moins 12 caractères visibles.');
+      return false;
+    }
+    running.current = true;
+    setBusy(true);
+    setFailure('');
+    let saved = false;
+    try {
+      const result = await request<{ link: VisitorLink }>(`${path}/${encodeURIComponent(link.id)}`, 'PATCH', change, AbortSignal.timeout(8000), { 'X-MonApp-Account': accountId });
+      if (current.signal.aborted) return true;
+      expiryChecked.current = null;
+      setLink(result.link);
+      setSettings(value => ({ ...value, protect: result.link.protected === true }));
+      setNotice('passphrase' in change ? 'Phrase secrète enregistrée. Les visiteurs présents doivent la saisir.' : 'Durée enregistrée. Le lien reste le même.');
+      saved = true;
+    } catch (error) {
+      if (!current.signal.aborted) setFailure(errorText(error, 'Le lien visiteur est momentanément indisponible.'));
+    } finally {
+      if (!current.signal.aborted) { running.current = false; setBusy(false); }
+    }
+    return saved;
+  }
+
   return {
+    adjust,
     link, access, settings, replacement, loading, busy, failure, notice, passphrase, commentsAvailable, largeWorkshopAvailable,
     /** Adresse à diffuser ; vide si elle n’est plus connue ici ou si la contribution vient d’être fermée. */
     address: access === 'contribute' && !canContribute ? '' : address,

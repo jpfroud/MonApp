@@ -98,7 +98,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T37 Aucune commande perdue sur un réseau lent
 - [ ] T38 Guide de démarrage, aide, mini-carte
 - [ ] T39 Zones et grilles ; reste à centrer le canevas borné
-- [ ] T40 Exports complets, versions et journal
+- [x] T40 Exports complets, versions et journal
 - [ ] T41 Deux personnes dans le même texte sans perte, texte des autres visible pendant la frappe
 - [ ] T42 Mode privé lancé pendant une saisie, compléments du menu Animer
 - [x] T43 Accueil et salons : un tableau garde son salon ; renommer, quitter, supprimer un salon ; quitter un espace ; tableau archivé en lecture
@@ -112,7 +112,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T51 Cartes mentales au clavier et à la souris
 - [ ] T52 Formes, liaisons, dessin
 - [ ] T53 Barre d’objet, menus, verrous visibles
-- [ ] T54 Inviter, être prévenu, compte
+- [x] T54 Inviter, être prévenu, compte
 - [ ] T55 Documents
 - [ ] T56 Objets dans les cellules
 - [ ] T57 Tableau dynamique, planificateur

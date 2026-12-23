@@ -254,7 +254,13 @@ export type InboxNotification = {
   | { kind: 'card-assignment'; commentId: null; objectId: string }
 );
 
+export interface ReceivedRequest { id: string; boardId: string; boardName: string; requestedRole: Exclude<Role, 'owner'>; requester: { name: string; email: string }; createdAt: string }
+export interface AcceptedRequest { id: string; boardId: string; boardName: string; role: Role; decidedAt: string }
+export interface AccessNotices { received: ReceivedRequest[]; accepted: AcceptedRequest[] }
+
 export interface InboxPage {
+  /** Absent sans demande, au-delà de la première page, ou d’un serveur plus ancien. */
+  accessRequests?: AccessNotices;
   notifications: InboxNotification[];
   unreadCount: number;
   nextCursor: string | null;
@@ -383,6 +389,7 @@ export interface Snapshot {
   boardTags?: BoardTagRegistry;
   revision: number;
   directGrants?: boolean;
+  memberInvitations?: boolean;
   memberRoleChanges?: true;
   /** Le serveur connaît l’accès général ; `generalAccessRaise` : il donnerait plus que le droit actuel. */
   generalAccess?: true;
@@ -578,6 +585,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'workshop-timer'; timer: WorkshopTimerState }
   | { type: 'workshop-tools'; workshopTools: WorkshopToolsState }
   | { type: 'notifications-changed' }
+  | { type: 'account-renamed'; userId: string; name: string }
   | { type: 'comment-follows-changed' }
   | { type: 'attachments-changed' }
   | { type: 'timeline-milestones-changed'; version: number }
