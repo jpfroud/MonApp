@@ -17865,7 +17865,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const latestLockToggle = useRef(toggleLockNow);
   useLayoutEffect(() => { latestLockToggle.current = toggleLockNow; });
   // Rien d’observable à l’appui, faute de réponse du serveur : l’état affiché au relâchement décide, sinon le clic se perdrait.
-  const toggleSelectedLock = useQueued(commands, (seen?: typeof seenLock, level?: 'member') => (observedGroupLock ? toggleLockNow : latestLockToggle.current)(seen, level),
+  // Un objet seul, sans changement en attente, garde l’état de l’appui : modifié entre-temps par une autre personne, il n’est pas verrouillé.
+  const toggleSelectedLock = useQueued(commands, (seen?: typeof seenLock, level?: 'member') => (observedGroupLock || lockTarget && seen && !seen.settling ? toggleLockNow : latestLockToggle.current)(seen, level),
     (_seen?: typeof seenLock, _level?: 'member') => untouchedRule());
   /** Le cadenas reprend le dernier niveau employé ; Ctrl+Maj+L, annoncé « Tout membre », garde le sien. */
   function toggleLockNow(seen?: typeof seenLock, level?: 'member') {
