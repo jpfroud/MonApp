@@ -47,9 +47,9 @@ test('a rotated sticky keeps its sketch, editable text and handle geometry', asy
   await surface.press('Enter');
   const input = page.getByTestId('canvas-text-editor');
   await expect(input).toHaveCSS('transform', /^matrix\(0\.5, 0\.866/);
-  await input.fill('Décisions confirmées');
+  await input.fill('Décisions confirmées par toutes les équipes du projet');
   await input.press('Control+Enter');
-  const edited = { ...rotated, text: 'Décisions confirmées' };
+  const edited = { ...rotated, text: 'Décisions confirmées par toutes les équipes du projet' };
   await expect.poll(readNote).toEqual(edited);
 
   const frame = await surface.boundingBox();
@@ -79,8 +79,10 @@ test('a rotated sticky keeps its sketch, editable text and handle geometry', asy
   const [file] = await Promise.all([page.waitForEvent('download'), button(exports, 'Exporter en SVG').click()]);
   const svg = await readFile(await file.path(), 'utf8');
   expect(svg).toContain('transform="rotate(60 0 -10)"');
-  expect(svg).toContain('>Décisions</tspan>');
-  expect(svg).toContain('>confirmées</tspan>');
+  // Le texte passe à la ligne ; l’endroit de la coupure dépend de la police.
+  const lines = Array.from(svg.matchAll(/<tspan[^>]*>([^<]*)<\/tspan>/gu), ([, line]) => line);
+  expect(lines.length).toBeGreaterThan(1);
+  expect(lines.join(' ')).toBe('Décisions confirmées par toutes les équipes du projet');
   expect(svg).toContain('<path d="M -78 -35.2 L 78 6.8"');
 });
 
@@ -133,7 +135,8 @@ test('a keyboard command rotates a shape for both roles and preserves it in SVG 
       y: (transform.b * x + transform.d * y + transform.f) * transform.ratio,
     });
     const corner = bodyPoint(shape.x + 23, shape.y + shape.h / 2);
-    await page.mouse.click(frame.x + 20, frame.y + frame.height - 70);
+    // À droite de la barre d’outils, qui descend presque jusque-là.
+    await page.mouse.click(frame.x + 120, frame.y + frame.height - 70);
     const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
     await expect(toolbar).toHaveCount(0);
     await page.mouse.click(frame.x + corner.x, frame.y + corner.y);

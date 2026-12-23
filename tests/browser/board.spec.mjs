@@ -6,7 +6,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import {
-  armTool, chooseContextCommand, chooseLibraryImport, grantByApi, makeBoard, openBoardSearch, openFacilitation,
+  armTool, chooseContextCommand, chooseLibraryImport, grantByApi, makeBoard, openBoardSearch, openFacilitation, openWorkshopEntry,
   register, registerByApi, selectFromSearch, setTimerDuration, share, showBoardOptionsGroup, showObjectProperties,
 } from './support.mjs';
 
@@ -181,17 +181,15 @@ test('two participants share a timer and only see vote counts after closure', as
     await audience.goto(page.url());
     await expect(audience.locator('#connection-status')).toContainText('En direct');
     await openFacilitation(page, 'Minuteur');
-    await openFacilitation(audience, 'Minuteur');
     await setTimerDuration(page.getByRole('dialog', { name: 'Minuteur', exact: true }), 60);
     await page.getByRole('button', { name: 'Démarrer le minuteur' }).click();
     await expect(audience.getByRole('timer', { name: 'Temps restant de l’atelier' })).toBeVisible();
     await page.getByRole('button', { name: 'Régler le minuteur' }).click();
     await page.getByRole('button', { name: 'Arrêter le minuteur' }).click();
-    for (const view of [page, audience]) {
-      await view.getByRole('button', { name: 'Animer', exact: true }).click();
-      await view.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
-      await view.getByRole('menuitem', { name: 'Question à choix', exact: true }).click();
-    }
+    await page.getByRole('button', { name: 'Animer', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
+    await page.getByRole('menuitem', { name: 'Question à choix', exact: true }).click();
+    await openWorkshopEntry(audience, 'Question à choix');
     await page.getByRole('button', { name: 'Créer un vote' }).click();
     await page.getByLabel('Question', { exact: true }).fill('Quel parcours examiner ?');
     await page.getByLabel('Option 1', { exact: true }).fill('Navigation');
@@ -307,7 +305,8 @@ test('finds accented board text, centers the object and opens its link for a vie
   await expect(search).toBeFocused();
   await search.fill('echeance');
   await search.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Propriétés' })).toBeFocused();
+  await expect(page.getByRole('navigation', { name: 'Résultats de recherche' })).toContainText('Résultat 1 sur 1');
+  await expect(search).toBeFocused();
   await showObjectProperties(page, 'Disposition et position');
   const position = page.getByRole('spinbutton', { name: 'Position horizontale' });
   await expect(position).toHaveValue('12000');
@@ -394,9 +393,10 @@ test('a reader steps through outline matches with arrow keys and buttons across 
     await search.fill('introuvable');
     await expect(results).toHaveCount(0);
     await expect(reader.getByText('Aucun objet correspondant.')).toBeVisible();
-    const selectResults = reader.getByRole('button', { name: 'Sélectionner les résultats', exact: true });
-    await expect(selectResults).toHaveCount(0);
+    const selectResults = reader.getByRole('button', { name: 'Tout sélectionner', exact: true });
+    await expect(selectResults).toBeDisabled();
     await search.fill('echeance');
+    await expect(selectResults).toBeEnabled();
     await selectResults.press('Enter');
     await expect(selectResults).toBeFocused();
     await showSelectionProperties(reader);
@@ -433,9 +433,9 @@ test('selects matching objects across outline pages and packs them only after a 
   await expect(page.locator('#connection-status')).toHaveText('En direct');
   await page.keyboard.press('Control+f');
   const search = page.getByRole('searchbox', { name: 'Rechercher un objet' });
-  const selectResults = page.getByRole('button', { name: 'Sélectionner les résultats', exact: true });
+  const selectResults = page.getByRole('button', { name: 'Tout sélectionner', exact: true });
   await expect(search).toBeFocused();
-  await expect(selectResults).toHaveCount(0);
+  await expect(selectResults).toBeDisabled();
   await search.fill('revue');
   await expect(page.getByRole('navigation', { name: 'Pages des objets' })).toContainText('Page 1 / 2');
   await expect(page.getByRole('navigation', { name: 'Résultats de recherche' })).toContainText('52 résultats');
@@ -543,8 +543,7 @@ test('copies connected objects between boards and tracks a group as a single und
   await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, target)).length).toBe(3);
   // The server acknowledges the redo independently of the visible client projection.
-  await openBoardSearch(page);
-  await expect(page.locator('.outline-count')).toHaveText('3 éléments');
+  await expect((await openBoardSearch(page)).getByText('3 éléments', { exact: true })).toBeVisible();
   await canvas.press('Control+a');
   await showSelectionProperties(page);
   await expect(page.getByText('3 objets', { exact: true })).toBeVisible();
@@ -578,7 +577,7 @@ test('detaches an external connector, cuts safely and keeps normal clipboard com
   await expect.poll(async () => (await boardObjects(page, board.id)).length).toBe(2);
   expect((await boardObjects(page, board.id)).find(object => object.id === line.id).fromId).toBe(note.id);
   expect((await clipboard(canvas, 'paste', [['text/plain', 'Retour de séance\nÀ compléter']])).handled).toBe(true);
-  await page.getByRole('menuitem', { name: 'Un bloc de texte', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Options de collage', exact: true }).getByRole('button', { name: 'Coller en un paragraphe', exact: true }).click();
   await expect.poll(async () => (await boardObjects(page, board.id)).find(object => object.type === 'text')?.text).toBe('Retour de séance\nÀ compléter');
   await showObjectProperties(page, 'Disposition et position');
   const editor = page.getByRole('textbox', { name: 'Texte', exact: true });
@@ -739,22 +738,22 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
 
     const avatar = viewer.getByRole('button', { name: 'Camille', exact: true });
     const options = viewer.getByRole('menu', { name: 'Options pour Camille', exact: true });
-    const follow = options.getByRole('menuitem', { name: 'Suivre la vue de Camille', exact: true });
+    const follow = options.getByRole('menuitem', { name: 'Suivre Camille', exact: true });
     const stopFollowing = options.getByRole('menuitem', { name: 'Arrêter de suivre Camille', exact: true });
-    const viewerDialog = viewer.getByRole('dialog', { name: 'Participants en ligne' });
-    const following = viewer.getByRole('status').filter({ hasText: 'Suivi de Camille' });
+    const viewerPeople = viewer.getByRole('complementary', { name: 'Personnes', exact: true });
+    const following = viewer.getByRole('status').filter({ hasText: 'Vous suivez Camille' });
     async function expectFollowOption(item) {
-      await avatar.press('Enter');
-      await expect(item).toBeVisible();
+      await avatar.press('ArrowUp');
+      await expect(item).toBeFocused();
       await viewer.keyboard.press('Escape');
       await expect(options).toHaveCount(0);
       await expect(avatar).toBeFocused();
     }
     await avatar.press('Enter');
-    await expect(follow).toBeFocused();
-    await viewer.keyboard.press('Enter');
-    await expect(viewerDialog).toHaveCount(0);
+    await expect(options).toHaveCount(0);
     await expect(following).toBeVisible();
+    await expect(avatar).toHaveAttribute('aria-pressed', 'true');
+    await expect(avatar).toBeFocused();
     await expectFollowOption(stopFollowing);
     await openBoardSearch(page);
     const offset = await freeCentreOffset(page);
@@ -780,12 +779,16 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     expect(await boardCenterShows(viewer, [247, 220, 147], offset)).toBe(true);
 
     await avatar.click();
-    await follow.click();
     await expect(following).toBeVisible();
     await avatar.click();
-    await stopFollowing.click();
     await expect(following).toHaveCount(0);
+    await expect(avatar).toHaveAttribute('aria-pressed', 'false');
     await expectFollowOption(follow);
+    await avatar.press('ArrowDown');
+    await viewer.keyboard.press('Enter');
+    await expect(following).toBeVisible();
+    await viewer.getByRole('button', { name: 'Arrêter de suivre Camille', exact: true }).click();
+    await expect(following).toHaveCount(0);
 
     const desktop = viewer.viewportSize();
     const shareButton = viewer.getByRole('button', { name: 'Partager', exact: true });
@@ -803,15 +806,17 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     }
     await overflow.click();
     await people.click();
-    await expect(viewerDialog.getByRole('button', { name: 'Suivre Camille', exact: true })).toBeVisible();
-    await expect(viewerDialog.getByRole('button', { name: 'Rassembler tout le monde' })).toHaveCount(0);
-    await viewerDialog.getByRole('searchbox').fill('Camille');
-    await viewerDialog.getByRole('button', { name: 'Suivre Camille', exact: true }).click();
+    await viewerPeople.getByRole('button', { name: /^Camille/u }).click();
+    await expect(viewerPeople.getByRole('button', { name: 'Suivre sa vue', exact: true })).toBeVisible();
+    await expect(viewerPeople.getByRole('button', { name: /^Rassembler|^Amener|^Proposer|^Demander/u })).toHaveCount(0);
+    await viewerPeople.getByRole('button', { name: 'Suivre sa vue', exact: true }).click();
     await expect(following).toBeVisible();
-    await expect(overflow).toBeFocused();
+    await expect(viewerPeople).toHaveCount(0);
+    await expect(viewer.getByTestId('board-canvas')).toBeFocused();
     await overflow.press('Enter');
     await people.press('Enter');
-    await viewerDialog.getByRole('button', { name: 'Arrêter de suivre Camille', exact: true }).click();
+    await viewerPeople.getByRole('button', { name: /^Camille/u }).press('Enter');
+    await viewerPeople.getByRole('button', { name: 'Arrêter de suivre', exact: true }).press('Enter');
     await expect(following).toHaveCount(0);
     await viewer.setViewportSize(desktop);
 
@@ -819,8 +824,10 @@ test('a reader follows a live view, resumes navigation and joins a targeted gath
     const viewerSearch = viewer.getByRole('searchbox', { name: 'Rechercher un objet' });
     await viewerSearch.focus();
     await page.getByRole('button', { name: 'Personnes', exact: true }).click();
-    await page.getByRole('dialog', { name: 'Participants en ligne' }).getByRole('button', { name: 'Rassembler Céleste sur ma vue' }).click();
-    await expect(viewer.getByRole('status').filter({ hasText: 'Camille vous invite à suivre sa vue' })).toBeVisible();
+    const ownerPeople = page.getByRole('complementary', { name: 'Personnes', exact: true });
+    await ownerPeople.getByRole('button', { name: /^Céleste/u }).click();
+    await ownerPeople.getByRole('button', { name: 'Amener ici', exact: true }).click();
+    await expect(viewer.getByRole('status').filter({ hasText: 'Camille vous propose de suivre sa vue' })).toBeVisible();
     await expect(viewerSearch).toBeFocused();
     await viewer.getByRole('button', { name: 'Suivre', exact: true }).click();
     await expect(following).toBeVisible();

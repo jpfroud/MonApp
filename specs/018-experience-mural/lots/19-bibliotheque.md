@@ -1,0 +1,84 @@
+# Lot 19 · Bibliothèque de contenu
+
+**But.** Garder un contenu et le reposer dans n’importe quel tableau, comme dans Mural. Lignes « 19 » du [relevé](../../../docs/project/ecarts-mural.md). En parallèle de tous les lots : aucune table nouvelle, donc inutile d’attendre le lot 14. Le choix que le lot 12 voulait soumettre au propriétaire est fait ici.
+
+**Zone de l’interface.** Barre de gauche et clic droit. **Ce qui se voit le plus** : l’outil n’existe pas, tout contenu se refait dans chaque tableau.
+
+**Référence publique.** [Bibliothèque de contenu](https://support.mural.co/s/article/create-and-reuse-content-with-the-content-library), [enregistrer un tableau](https://support.mural.co/s/article/Save-a-table) : clic droit › Ajouter à › Bibliothèque de contenu, un nom ; panneau avec recherche et vignettes ; un clic ajoute, un glisser pose ; contenu personnel, 98 objets au plus.
+
+1. **Enregistrer** un objet, une zone, un tableau, une carte mentale ou une sélection, liaisons et croquis compris : clic droit › « Ajouter à › Bibliothèque de contenu », nom prérempli par le premier texte, Entrée. Un message propose d’ouvrir la bibliothèque.
+2. **Panneau** « Bibliothèque de contenu » entre Dessiner et Importer (`ToolPanel`) : recherche, vignettes du vrai contenu, du plus récent au plus ancien, « ⋮ » pour renommer ou supprimer. États vide, chargement et erreur.
+3. **Reposer** : un clic au centre de la vue, un glisser à l’endroit choisi, contenu sélectionné, une seule annulation. Il entre dans la zone où il tombe. Modifier la copie ne change pas la bibliothèque.
+4. **Droits** : contenu personnel. Enregistrer demande le droit de copier, reposer celui de modifier. Pas d’outil pour un visiteur. Outils masqués par l’animation respectés.
+5. **Limites** annoncées : 200 objets et 6 Mo par contenu (décision 6), 100 contenus et 100 Mo par compte. À 390 px, le panneau s’ouvre depuis « Plus d’outils ».
+
+**Données, sans table nouvelle.** Un contenu est une ligne de `boards` à l’état `archived = 3`, comme un import en attente emploie l’état 2. Vérifié le 22 décembre 2026 sur une base jetable : absent des listes et 404 à l’ouverture, dans la version actuelle et dans `856a63a`, intact après le démarrage des deux. Effacer dans cet ordre : `board_rich_text` et `board_rich_table_cells`, `board_objects`, `boards`.
+
+**Dans le code.** À créer : `server/content-library.mjs`, `src/board-shell/LibraryPanel.tsx` ; chaque requête filtre `owner_id` et `archived = 3`. Écrire par `insertStagedBoard` (`server/store.mjs`, 955), pas par `createBoardRows`. Contenu au format `ClipboardScene` (`src/clipboard.ts`), plus `tableFields` et `tableTextFormats`, qu’il perd aujourd’hui. Aucun verrou d’animateur : `server/facilitator-locks.mjs` (105) empêcherait le serveur de démarrer. Drapeau `contentLibrary` dans `snapshot`. Version longue : `git show c27b175b:specs/018-experience-mural/lots/19-bibliotheque.md`.
+
+**Décisions prises en autonomie.**
+- Ligne `boards` à l’état 3. Écarté : une table, qui bloque la mise à jour continue ; le stockage du navigateur, perdu au changement d’appareil.
+- Bibliothèque personnelle et vide au départ, comme la page publique la décrit. Écarté : la partager (droits nouveaux) ; la remplir d’illustrations (voir lot 21).
+- Ni vidéo, ni contenu privé ou anonyme, ni commentaires, votes ou réactions ; la fenêtre le dit. Écarté : tout copier, ce qui sortirait des données de leur tableau.
+
+**Vérifier.** Post-it, image de 2 Mo, tableau fusionné, grille, carte repliée, schéma de 40 formes : enregistrer, reposer ailleurs, comparer, annuler, recharger. Refus côté serveur, un test par cas : contenu d’un autre compte lu, renommé, supprimé ou ouvert comme un tableau ; visiteur ; limites ; identifiant d’un vrai tableau. Effacer ne laisse aucune ligne. Retour à la version précédente, sauvegarde. Clavier, 1440 et 390 px. Relecture par `enterprise-reviewer`, puis `enterprise-security-reviewer`.
+
+## Résultat
+
+Développé le 22 décembre 2026. Code : `server/content-library.mjs` et `server/content-library-http.mjs` (bibliothèque), `server/portable-scene.mjs` (contenu admis), `server/scene-placement.mjs` et `server/scene-budget.mjs` (pose), `src/content-library/` ; branchements dans `server/index.mjs`, `server/live.mjs`, `server/store.mjs`, `server/board-tags.mjs`, `src/history-copies.ts` et `src/App.tsx`. Le panneau emploie les mécanismes communs : `ToolPanel`, `PanelSearch`, le glisser du lot 20 (`src/use-placement-drag.ts`) et l’appui maintenu du lot 21 (`src/icon-library/use-icon-drag.ts`).
+
+- **Enregistrer** : clic droit › Ajouter à › Bibliothèque de contenu, sur un objet, une zone, un tableau, une carte mentale ou une sélection. Le nom proposé est le premier texte, celui de la zone ou du centre de la carte d’abord. Entrée enregistre. Un message propose d’ouvrir la bibliothèque. Un lecteur peut garder ce qu’il a le droit de copier.
+- **Retrouver** : outil de la barre de gauche, entre Dessiner et Importer ; « Plus d’outils » à 390 px. Recherche par nom, vignettes du vrai contenu, du plus récent au plus ancien, ⋮ › Renommer ou Retirer de la bibliothèque.
+- **Reposer** : un clic au centre de la vue, un glisser à l’endroit choisi, dans la zone qui s’y trouve. Au doigt, un toucher pose et un appui maintenu permet de glisser. Le contenu arrive en une fois, sélectionné, au-dessus des autres ; une seule annulation le retire, une seule le rend.
+- **Ce qui voyage** : zones, grilles, liaisons, croquis, images, cartes et dépendances, cartes mentales, mises en forme, colonnes, formules, cellules fusionnées et colorées, couleurs d’étiquettes et fonds de texte.
+- **Quand la pose tarde** : au bout d’une seconde, un message dit ce qu’elle attend (le serveur, la connexion, la fin du mode privé ou du vote). Elle repart seule, et « Abandonner » l’arrête à tout moment. Quitter la page prévient.
+
+**Contrôles réellement passés** : voir la fin de cette fiche.
+
+## Décisions prises en autonomie
+
+22 décembre 2026. À revoir par le propriétaire si l’une d’elles ne convient pas.
+
+1. **Ligne `boards` à l’état 3.** Écarté : une table, qui bloque la mise à jour continue ; le stockage du navigateur, perdu au changement d’appareil. Revenir en arrière : supprimer ces lignes ; l’ancienne version les ignore. Toute requête nouvelle sur `boards` doit filtrer `archived`.
+2. **Bibliothèque personnelle, vide au départ**, comme la page publique la décrit. Écarté : la partager (droits nouveaux) ; la remplir d’illustrations (lot 21).
+3. **Ni vidéo, ni copie liée, ni commentaire, vote ou réaction, ni personne chargée d’une carte** ; la fenêtre le dit. Écarté : tout copier, ce qui sortirait des données de leur tableau.
+4. **Pose par une route dédiée** (`POST /api/boards/:id/scene-placements`), pas par le collage : les messages en direct ne transportent ni les colonnes d’un tableau posé ailleurs, ni plusieurs images. Le lot 31 peut la reprendre pour copier un tableau vers un autre. Elle demande le seul droit de modifier. Revenir en arrière : retirer la route et l’outil ; les contenus posés sont des objets ordinaires.
+5. **L’annulation garde tout ce que quelqu’un a ajouté depuis** : objet changé, verrouillé, commenté, relié, voté, confié à une personne, inscrit au plan ou à un classement de quiz en cours, noté pour la présentation, ou vue d’un tableau partagée. Le message le dit et l’étape quitte l’historique, sinon elle bloquerait les précédentes. Écarté : retirer quand même. Un réglage changé puis annulé ne compte pas comme un changement, ni un texte dont la hauteur s’est ajustée seule.
+6. **6 Mo par contenu au lieu de 8**, et une pose refusée si le tableau dépasse alors 6 Mo, mises en forme et colonnes comprises, ou 7 Mo pour un contenu de 512 Ko au plus, du poids d’un collage. Raison mesurée : au-delà de 8 Mio, un tableau se déconnecte dès l’ouverture, en boucle (défaut d’avant ce lot, voir les écarts). Revenir en arrière : `portableSceneLimits`, `librarySceneLimits` et `lightScene`.
+7. **Un compte envoie quatre contenus à la fois**, 64 Mo par minute au plus, la plus petite demande comptant 256 Ko et un retrait le poids de ce qu’il relit ; un envoi muet est coupé au bout de 15 secondes. Écarté : aucune borne, car chaque contenu se vérifie sur le fil principal du serveur ; une file, où un envoi arrêté retenait tous les suivants. Revenir en arrière : les valeurs par défaut de `server/scene-budget.mjs`.
+8. **Une copie survit au retrait d’accès**, comme un tableau dupliqué ou un export. L’enregistrement exige le droit de copier, respecte la classification et s’inscrit au journal de l’organisation, sans nom ni contenu, une fois par jour, par personne et par tableau : les copies suivantes de la journée n’ajoutent pas de ligne. Écarté : une ligne à chaque fois, qui laissait une seule personne chasser du journal les autres événements. Rouvrir un contenu venu d’une organisation exige toujours sa preuve d’identité. À valider par une personne responsable : ces copies échappent à la rétention réglée par l’organisation.
+9. **Origine déclarée par la page.** Le serveur vérifie le droit de copier du tableau nommé, sans prouver que le contenu en vient : en nommer un personnel évite la classification et le journal. Écarté : relire chaque objet dans le tableau, contournable puisqu’un lecteur peut déjà recopier ce qu’il voit.
+10. **Rien ne s’affiche avant la réponse du serveur**, puis tout arrive ensemble. Écarté : un aperçu local à défaire en cas de refus.
+11. **Le panneau se ferme après la pose**, comme les autres panneaux de la barre.
+12. **Couleurs d’étiquettes** : elles arrivent avec le contenu, sans changer celles que le tableau emploie déjà, et repartent à l’annulation si plus personne ne les porte.
+13. **Au doigt, comme les icônes** : balayer fait défiler, toucher pose, maintenir puis glisser choisit l’endroit. Écarté : prendre le contenu au premier mouvement, car au téléphone le tableau est au-dessus de la liste et le geste se confond avec le défilement.
+14. **Rétablir reprend les mêmes identifiants**, sauf si le contenu a des cartes liées, qui en reçoivent de nouveaux. Les gestes suivants de l’historique suivent le contenu revenu, et se rétablissent après lui. Un outil retiré par l’animation n’empêche pas de rétablir (lot 14), sauf ces cartes liées, que le serveur voit comme un ajout. Le serveur ne reconnaît que le retour exact du même contenu par la même personne.
+15. **Un contenu retiré par annulation n’entre pas dans les objets récupérables** : la bibliothèque et « Rétablir » le rendent. Écarté : l’y inscrire, ce qui chasserait des objets que d’autres peuvent encore récupérer.
+16. **Mode privé** : la bibliothèque n’y est pas proposée, et une pose en attente part à la fin. Écarté : poser un contenu visible de tous pendant la manche.
+17. **« Abandonner » coupe aussi une demande déjà partie.** Le serveur l’a peut-être écrite : le message le dit. Écarté : attendre sa réponse, ce qui bloquait l’historique une minute devant un serveur muet.
+18. **Une demande peut-être écrite garde son numéro** et attend la fin d’un refus passager (session à rouvrir, mode privé, outil retiré, trop d’envois). Écarté : la rendre à l’historique, où la refaire créait un doublon.
+19. **« Annuler » ferme la fenêtre d’enregistrement même pendant l’envoi**, et retire le contenu s’il a été enregistré malgré tout. Si la connexion est tombée, ce retrait échoue sans message : le contenu se retire alors depuis le panneau. Écarté : une fenêtre fermée au clavier et à la souris jusqu’à la réponse.
+20. **Un retrait refusé laisse deviner un ajout que la personne ne voit pas**, un vote ou une note privée, sans dire lequel ni de qui. S’il n’y a rien, le contenu part vraiment : sonder un vote se voit. Écarté : retirer quand même, ce qui effacerait le travail d’une autre personne ; refuser tout retrait pendant un vote. À valider avec la décision 8.
+21. **Pendant un vote, l’attente passe en bas de l’écran** : en haut, elle couvrait le bouton qui rend le tableau modifiable.
+
+**Écarts qui restent**
+
+- Mural limite un contenu à 98 objets ; ici 200, mais 6 Mo.
+- Pas de contenu partagé entre personnes : Mural n’en décrit pas non plus.
+- Une vidéo et une copie liée restent sur leur tableau.
+- Un tableau de plus de 8 Mio ne s’ouvre plus en direct, quelle que soit la façon dont il a grossi. La pose ne peut plus l’y conduire ; les collages et imports ordinaires, si. À reprendre hors de ce lot (`durableBufferLimit`, `server/live.mjs`).
+
+## Contrôles réellement passés
+
+22 décembre 2026, sur la version fusionnée avec la branche commune `9c5e23df`, sauf mention contraire.
+
+| Contrôle | Résultat |
+|---|---|
+| 31 scénarios de la bibliothèque | 31 sur 31 sous Chromium, sous Firefox et sous WebKit |
+| Suite produit | 2 317 essais : 2 256 réussis, aucun échec, 61 laissés de côté par leur propre condition (ancien serveur ou certificats absents ici) |
+| 34 parcours voisins sous Chromium : collage, copie, glisser, historique, icônes, étiquettes, tableaux, vote, mode privé, outils des participants, visiteurs | 257 sur 257 |
+| Types, syntaxe et structure du dépôt, comme la CI | conformes |
+| Retour à `856a63a`, à la main, sur une base jetable avant les dernières corrections, qui ne changent rien au stockage | l’ancienne version démarre, ouvre et modifie les tableaux ; les contenus restent intacts et invisibles, et reviennent avec la version actuelle |
+| Écrans à 1440 et 390 px | regardés : panneau, enregistrement, pose, attentes, vote, contenu tenu au doigt |
+
+Pas rejoué ici : la suite navigateur complète et les parcours voisins sous Firefox et WebKit, joués par la CI ; un vrai téléphone, une vraie tablette et un vrai réseau lent, que les scénarios simulent.

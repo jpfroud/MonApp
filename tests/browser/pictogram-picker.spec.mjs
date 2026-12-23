@@ -33,7 +33,7 @@ async function show(page) {
   await expect(search(page)).toBeVisible();
   // Le panneau s’ouvre sans quitter la sélection : le focus va au champ quand on le demande.
   await search(page).focus();
-  await expect(button(palette(page), 'Ampoule')).toBeVisible();
+  await expect(button(palette(page), 'Ampoule')).toBeEnabled();
 }
 async function drag(page, label, drop) {
   const box = await button(palette(page), label).boundingBox();
@@ -47,7 +47,8 @@ test('recherche, clavier, clic et annulations successives de la couleur', async 
   const { scene } = await open(page);
   await show(page);
   // Le panneau défile au lieu de tourner des pages.
-  const choices = palette(page).locator('.icons-panel__grid button');
+  await palette(page).locator('summary').filter({ hasText: 'Personnes et gestes' }).click();
+  const choices = palette(page).getByRole('group', { name: 'Personnes et gestes' }).getByRole('button');
   await choices.last().scrollIntoViewIfNeeded();
   await expect(button(palette(page), 'Ampoule')).not.toBeInViewport();
   await button(palette(page), 'Ampoule').scrollIntoViewIfNeeded();
@@ -127,8 +128,7 @@ test('changer la couleur, déplacer et annuler les deux actions dans le bon ordr
   const field = page.getByRole('searchbox', { name: 'Rechercher une action' });
   await field.fill('Icônes');
   await field.press('Enter');
-  await expect(search(page)).toBeVisible();
-  await expect(page.locator(':focus')).toHaveCount(1);
+  await expect(search(page)).toBeFocused();
   await button(palette(page), 'Ampoule').click();
   await expect(colors(page)).toBeVisible();
   const original = (await scene()).objects[0];
@@ -188,6 +188,7 @@ test('sur téléphone le choix reste visible et un toucher ajoute une seule icô
   try {
     const page = await context.newPage();
     const { scene } = await open(page);
+    await button(page, 'Plus d’outils').tap();
     await button(page, 'Icônes').tap();
     await expect(button(palette(page), 'Ampoule')).toBeVisible();
     const box = await palette(page).boundingBox();

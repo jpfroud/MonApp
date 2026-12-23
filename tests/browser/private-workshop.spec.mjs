@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { temporaryDatabase } from '../product/support.mjs';
-import { openBoardHistory, openBoardSearch, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, copyText, openBoardHistory, openBoardSearch, openFacilitation, pastedText, registerByApi, showObjectProperties } from './support.mjs';
 import { makeVisitorApp } from './visitor-app.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -76,7 +76,7 @@ async function openWorkshop(browser, cleanup, memberSize = { viewport: { width: 
     await page.goto(`/?board=${board.id}`);
     await expect(page.locator('#connection-status')).toContainText('En direct');
   }
-  const read = async (view, suffix = '') => (await view.page.request.get(path + suffix)).json();
+  const read = async (view, suffix = '') => (await view.page.request.get(path + suffix, { maxRetries: 1 })).json();
   return { owner, member, reader, visitor, path, read };
 }
 
@@ -279,9 +279,11 @@ test('a note still unsent when the round ends stays with its author instead of b
     await button(owner.page.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
     const ended = member.page.getByRole('region', { name: 'Mode privé terminé', exact: true });
     await expect(ended).toBeVisible();
-    await member.page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    // Le Chromium sans fenêtre de la CI refuse la copie par script sans cette autorisation, que les autres moteurs ne connaissent pas.
+    if (browser.browserType().name() === 'chromium') await member.page.context().grantPermissions(['clipboard-write']);
     await button(ended, 'Copier le texte').click();
-    await expect.poll(() => member.page.evaluate(() => navigator.clipboard.readText())).toBe('Phrase bloquée');
+    await expect(ended.getByRole('status')).toHaveText('Texte copié.');
+    await expect.poll(() => pastedText(member.page)).toBe('Phrase bloquée');
     expect(JSON.stringify(await read(owner))).not.toContain('Phrase bloquée');
     await button(ended, 'Fermer').click();
     await expect(ended).toHaveCount(0);
@@ -318,8 +320,15 @@ test('typing, copying, pasting and revealing its own notes never lose or double 
     await page.keyboard.press('Escape');
     await expect.poll(saved).toEqual(['Bonjour monde\nentier']);
 
+    // Une copie refusée par le navigateur se dit : la personne collerait sinon un ancien texte.
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException('Refus', 'NotAllowedError')); });
+    await page.keyboard.press('ControlOrMeta+c');
+    const refusedCopy = bar(page).getByText('Le navigateur a refusé la copie. Ouvrez le post-it, puis copiez son texte.', { exact: true });
+    await expect(refusedCopy).toBeVisible();
+
     // La copie prend le clavier : la retirer laisse l’original.
     await page.keyboard.press('Control+d');
+    await expect(refusedCopy).toHaveCount(0);
     await expect(mine(page)).toHaveCount(2);
     await expect(mine(page).nth(1)).toBeFocused();
     await page.keyboard.press('Delete');
@@ -337,8 +346,7 @@ test('typing, copying, pasting and revealing its own notes never lose or double 
 
     // Un texte collé devient un post-it privé, pas un bloc visible de tous.
     await page.keyboard.press('Escape');
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-    await page.evaluate(() => navigator.clipboard.writeText('Collé en privé'));
+    await copyText(page, 'Collé en privé');
     await page.keyboard.press('Control+v');
     await expect.poll(saved).toEqual(['Bonjour monde\nentier', 'Collé en privé']);
     expect((await read(owner)).objects).toHaveLength(2);
@@ -435,9 +443,15 @@ test('a note refused by a round that ends before the page reads it is given back
     await expect(given).toBeVisible();
     await page.locator('.home-mark').click();
     await expect(page.getByText('Un texte du mode privé reste à copier. Copiez-le ou fermez son message avant de quitter le tableau.', { exact: true })).toBeVisible();
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    // Copie refusée par le navigateur : le texte s’affiche, déjà sélectionné, et se copie au clavier.
+    await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new DOMException('Refus', 'NotAllowedError')); });
     await button(given, 'Copier le texte').click();
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('Refusé puis fini');
+    await expect(given.getByText('Le navigateur a refusé la copie. Le texte est sélectionné : copiez-le depuis ce champ.', { exact: true })).toBeVisible();
+    const kept = given.getByRole('textbox', { name: 'Texte à copier', exact: true });
+    await expect(kept).toBeFocused();
+    await expect(kept).toHaveValue('Refusé puis fini');
+    await kept.press('ControlOrMeta+c');
+    await expect.poll(() => pastedText(page)).toBe('Refusé puis fini');
     await button(given, 'Fermer').click();
     await expect(bar(page)).toBeVisible();
     await expect(mine(page)).toHaveCount(0);
@@ -467,7 +481,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await expect(bar(page)).toHaveCount(0);
 
     // Texte mis en forme : le mode privé suspend la mise en forme, le brouillon reste à copier.
-    await page.keyboard.press('n');
+    await armTool(page, 'n');
     await page.mouse.click(960, 560);
     await page.keyboard.type('Un mot ');
     await page.keyboard.press('Control+b');
@@ -484,7 +498,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     // Post-it refusé : la page apprend la manche, puis le refus. La frappe continue dans la note privée.
     live.hold();
     await startRound(owner.page);
-    await page.keyboard.press('n');
+    await armTool(page, 'n');
     await page.mouse.click(500, 640);
     await page.keyboard.type('Refusé');
     await live.waitFor('sticky_private_workshop');
@@ -511,13 +525,13 @@ test('a table cell and a visitor’s note survive the start of a round while som
   await withWorkshop(browser, undefined, async ({ owner, member, visitor, read }) => {
     const texts = async type => (await read(owner)).objects.filter(object => object.type === type).map(object => object.text);
     const editor = visitor.page.getByTestId('canvas-text-editor');
-    const write = async (x, y, text) => {
+    const write = async text => {
       await button(visitor.page, 'Post-it').tap();
-      await visitor.page.touchscreen.tap(x, y);
+      await button(visitor.page, 'Post-it Rose').tap();
       await expect(editor).toBeFocused();
       await visitor.page.keyboard.type(text);
     };
-    await write(120, 560, 'Avant la pause');
+    await write('Avant la pause');
     await member.page.evaluate(id => { location.hash = `object=${id}`; }, table.id);
     await showObjectProperties(member.page);
     const cell = member.page.getByRole('textbox', { name: 'Cellule B2', exact: true });
@@ -542,7 +556,7 @@ test('a table cell and a visitor’s note survive the start of a round while som
     await expect(bar(visitor.page)).toHaveCount(0);
 
     // Laissé ouvert, il reprend où il en était.
-    await write(260, 560, 'Pendant ');
+    await write('Pendant ');
     await startRound(owner.page);
     await expect(editor).toHaveJSProperty('readOnly', true);
     await revealAll(owner.page);
@@ -685,5 +699,39 @@ test('a late refusal never blocks the next round, and a removal that came too la
     await button(ended, 'Fermer').click();
     await expect(ended).toHaveCount(0);
     expect((await read(owner)).objects.map(object => object.text).sort()).toEqual(['Déjà là', 'Idées', 'Manche suivante', 'Écrite puis retirée']);
+  });
+});
+
+test('during a round, typing on the outline of another person writes nothing and a note dragged from the toolbar stays private', async ({ browser }) => {
+  test.setTimeout(60_000);
+  await withWorkshop(browser, undefined, async ({ owner, member, read }) => {
+    await startRound(owner.page);
+    await expect(bar(member.page)).toBeVisible();
+    const common = await read(owner);
+    await owner.page.keyboard.press('n');
+    await owner.page.mouse.click(700, 560);
+    await owner.page.keyboard.type('Idée du propriétaire');
+    await owner.page.keyboard.press('Escape');
+
+    await expect(outlines(member.page)).toHaveCount(1);
+    const outline = await outlines(member.page).boundingBox();
+    await member.page.mouse.click(outline.x + outline.width / 2, outline.y + outline.height / 2);
+    await expect(member.page.getByTestId('board-canvas')).toBeFocused();
+    await member.page.keyboard.type('xy');
+    await expect(member.page.getByTestId('canvas-text-editor')).toHaveCount(0);
+    await expect(mine(member.page)).toHaveCount(0);
+
+    const tool = await button(member.page, 'Post-it (N)').boundingBox();
+    await member.page.mouse.move(tool.x + tool.width / 2, tool.y + tool.height / 2);
+    await member.page.mouse.down();
+    await member.page.mouse.move(1060, 640, { steps: 6 });
+    await member.page.mouse.up();
+    await expect(field(member.page)).toBeFocused();
+    await member.page.keyboard.type('Glissée');
+    await member.page.keyboard.press('Escape');
+    await expect(mine(member.page)).toHaveAttribute('aria-label', 'Mon post-it privé : Glissée');
+    await expect.poll(async () => (await read(member, '/private-workshop')).notes.map(note => note.text)).toEqual(['Glissée']);
+    await expect(outlines(owner.page)).toHaveCount(1);
+    expect(await read(owner)).toMatchObject({ revision: common.revision, objects: common.objects });
   });
 });

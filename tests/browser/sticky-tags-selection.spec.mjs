@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
+import { stickyTagLimit } from '../../server/sticky-tags.mjs';
 import { chooseContextCommand, grantByApi, registerByApi } from './support.mjs';
 
 test.use({ viewport: { width: 1360, height: 860 } });
@@ -10,7 +11,7 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 async function expectCount(dialog, tag, count) {
   await expect(button(dialog, tag)).toHaveAttribute('aria-pressed', { '2/2': 'true', '1/2': 'mixed', none: 'false' }[count]);
   if (count === 'none') await expect(button(dialog, tag).locator('small')).toHaveCount(0);
-  else await expect(button(dialog, tag).locator('small')).toHaveText('· ' + count);
+  else await expect(button(dialog, tag).locator('small')).toHaveText(count);
 }
 
 async function fixture(page, extras = {}) {
@@ -118,8 +119,8 @@ test('one tag action affects a selection, with counts, reuse and grouped undo an
   } finally { await context.close(); }
 });
 
-test('an eight-tag note prevents partial additions, and one locked note prevents bulk editing', async ({ page }) => {
-  const tags = Array.from({ length: 8 }, (_, index) => `Étiquette ${index + 1}`);
+test('a note with twenty tags prevents partial additions, and one locked note prevents bulk editing', async ({ page }) => {
+  const tags = Array.from({ length: stickyTagLimit }, (_, index) => `Étiquette ${index + 1}`);
   const { board, first, second, saved } = await fixture(page, { tags });
   const canvas = await open(page, board);
   await select(page, canvas, first, second);
@@ -128,7 +129,7 @@ test('an eight-tag note prevents partial additions, and one locked note prevents
   const input = dialog.getByRole('textbox', { name: 'Nouvelle étiquette' });
   await input.fill('Nouvelle');
   await expect(button(dialog, 'Créer « Nouvelle »')).toHaveAttribute('aria-disabled', 'true');
-  await expect(dialog.getByText('Un post-it a déjà 8 étiquettes, le maximum.', { exact: true })).toBeVisible();
+  await expect(dialog.getByText('Un post-it a déjà 20 étiquettes, le maximum.', { exact: true })).toBeVisible();
   await input.press('Enter');
   await expect.poll(saved).toEqual([['Terrain'], tags, ['Feedback']]);
   await page.keyboard.press('Escape');

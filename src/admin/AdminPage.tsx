@@ -1,0 +1,73 @@
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import DirectoryGroups from '../DirectoryGroups';
+import type { Organization, Room } from '../home/home-data';
+import { organizationsPath, useCollection } from '../home/workspace-api';
+import OrganizationActivityAudience from '../OrganizationActivityAudience';
+import { emptyAuditFilters } from '../OrganizationAuditFilters';
+import OrganizationClassification from '../OrganizationClassification';
+import OrganizationClassificationAutomation from '../OrganizationClassificationAutomation';
+import OrganizationDiscovery from '../OrganizationDiscovery';
+import OrganizationRetention from '../OrganizationRetention';
+import OrganizationSsoPreflight from '../OrganizationSsoPreflight';
+import OrganizationVisitorLinkPolicy from '../OrganizationVisitorLinkPolicy';
+import type { AdminSection } from './admin-place';
+import AdminMembers, { type AdminMember } from './AdminMembers';
+import AdminOverview, { type Overview } from './AdminOverview';
+import AuditLog from './AuditLog';
+import { accountRequest, useRead } from './shared';
+import '../workspace-library.css';
+import './admin.css';
+
+/** Une rubrique déjà ouverte reste en place, cachée : une saisie en cours survit au passage par une autre rubrique. */
+function Kept({ open, children }: { open: boolean; children: ReactNode }) {
+  const visited = useRef(open);
+  visited.current ||= open;
+  return <div className="admin-section" hidden={!open}>{visited.current && children}</div>;
+}
+
+/** Page Administration d’un espace, réservée à son propriétaire. Le serveur vérifie ce droit à chaque lecture. */
+export default function AdminPage({ organization, accountId, section, rooms, roomError, refreshRooms, openRooms, onClassificationPublished, onVerifyIdentity }: {
+  organization: Organization; accountId: string; section: AdminSection; rooms: readonly Room[] | null; roomError: string; refreshRooms: () => void;
+  openRooms: () => void; onClassificationPublished: () => void; onVerifyIdentity?: (button: HTMLButtonElement) => void;
+}) {
+  const path = `${organizationsPath}/${encodeURIComponent(organization.id)}`;
+  const request = useMemo(() => accountRequest(accountId), [accountId]);
+  const overview = useRead<Overview>(`${path}/overview`, 'overview', accountId, section === 'apercu');
+  const members = useCollection<AdminMember>(`${path}/members?details=1`, 'members', accountId);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const [auditFilters, setAuditFilters] = useState(emptyAuditFilters);
+  const needsProof = overview.failure?.code === 'organization_sso_required' || members.code === 'organization_sso_required';
+  return <div className="admin-page">
+    {needsProof && onVerifyIdentity && <button type="button" className="button button-secondary workspace-fit"
+      onClick={event => onVerifyIdentity(event.currentTarget)}>Vérifier mon identité</button>}
+    {section === 'apercu' && <div className="admin-section"><AdminOverview organizationId={organization.id} overview={overview.data} failure={overview.failure}
+      refresh={overview.refresh} openRooms={openRooms}/></div>}
+    <Kept open={section === 'membres'}>
+      <AdminMembers visible={section === 'membres'} organization={organization} accountId={accountId} members={members.items} error={members.error} rooms={rooms} roomError={roomError}
+        refreshRooms={refreshRooms} refresh={members.refresh}
+        removed={userId => {
+          members.update(items => items.filter(member => member.userId !== userId));
+          members.refresh();
+        }}/>
+    </Kept>
+    <Kept open={section === 'connexion'}>
+      {section === 'connexion' && <DirectoryGroups organizationId={organization.id} accountId={accountId}/>}
+      <OrganizationSsoPreflight path={`${path}/sso/preflight`} request={request} onVerifyIdentity={onVerifyIdentity}/>
+    </Kept>
+    <Kept open={section === 'partage'}>
+      <OrganizationVisitorLinkPolicy path={`${path}/visitor-link-policy`} open={section === 'partage'} request={request}/>
+      <OrganizationActivityAudience path={`${path}/activity-audience-policy`} open={section === 'partage'} request={request}/>
+    </Kept>
+    <Kept open={section === 'donnees'}>
+      <OrganizationClassification path={`${path}/classification`} onPublished={() => {
+        setCatalogRevision(value => value + 1);
+        onClassificationPublished();
+      }} request={request}/>
+      <OrganizationDiscovery open={section === 'donnees'} path={`${path}/data-discovery`} catalogRevision={catalogRevision} request={request}/>
+      <OrganizationClassificationAutomation path={`${path}/classification/automation`} request={request}/>
+      {section === 'donnees' && <OrganizationRetention path={`${path}/retention`} request={request} onVerifyIdentity={onVerifyIdentity}/>}
+    </Kept>
+    {section === 'journal' && <div className="admin-section"><AuditLog path={path} accountId={accountId} members={members.items} rooms={rooms}
+      filters={auditFilters} setFilters={setAuditFilters}/></div>}
+  </div>;
+}

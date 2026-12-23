@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Prépare les fichiers d'une préversion à partir d'un commit exact : image Linux amd64, guide, SBOM, empreintes. Ne publie rien.
+#   scripts/agent/preversion.sh <commit> <dossier neuf> [<contrôles.md>]
+# <contrôles.md> : les contrôles réellement passés sur ce commit ; il termine le guide. Sans lui, le script s'arrête après l'image.
+# PREVERSION_IMAGE désigne une image déjà construite pour ce commit, par exemple celle que garde .github/workflows/preversion.yml :
+# le paquet contient alors exactement celle qui a été contrôlée.
+# Docker doit tourner. MONAPP_NODE_IMAGE remplace l'image de construction, par exemple pour y ajouter le certificat d'un proxy :
+# elle doit prolonger celle du Dockerfile, car son programme Node est livré. TRIVY_IMAGE et TRIVY_CACHE désignent un scanner et
+# sa base déjà téléchargés. PREVERSION_GUIDE remplace le guide du commit, quand il a été écrit après lui.
+set -euo pipefail
+repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
+commit=$(git -C "$repo" rev-parse --verify "$1^{commit}")
+out=$2 checks=${3:+$(realpath -e "$3")}
+short=${commit:0:7} image=canevif:recette-${commit:0:7} tag=recette-canevif-${commit:0:7}
+[ ! -e "$out" ] || { echo "Le dossier $out existe déjà."; exit 1; }
+[ -z "$checks" ] || [ -s "$checks" ] || { echo "Le fichier des contrôles est vide : $checks"; exit 1; }
+mkdir -p "$out"; out=$(realpath "$out"); source=$out/source package=$out/paquet
+mkdir "$source" "$package"
+git -C "$repo" archive --format=tar "$commit" | tar -x -C "$source"
+
+layers() { docker image inspect --format '{{range .RootFS.Layers}}{{println .}}{{end}}' "$1"; }
+if [ -n "${MONAPP_NODE_IMAGE:-}" ]; then
+  pinned=$(sed -n 's/^ARG MONAPP_NODE_IMAGE=//p' "$source/Dockerfile")
+  docker image inspect "$pinned" > /dev/null 2>&1 || docker pull --quiet "$pinned" > /dev/null
+  expected=$(layers "$pinned")
+  [ "$(layers "$MONAPP_NODE_IMAGE" | head -n "$(wc -l <<< "$expected")")" = "$expected" ] \
+    || { echo "MONAPP_NODE_IMAGE ne prolonge pas $pinned."; exit 1; }
+fi
+[ -z "${PREVERSION_IMAGE:-}" ] || docker load --input "$PREVERSION_IMAGE" > /dev/null
+if [ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image" 2>/dev/null)" != "$commit" ]; then
+  [ -z "${PREVERSION_IMAGE:-}" ] || { echo "$PREVERSION_IMAGE ne contient pas l'image de $commit."; exit 1; }
+  docker buildx build --platform linux/amd64 --load --provenance=false --sbom=false --progress=plain --network host \
+    ${MONAPP_NODE_IMAGE:+--build-arg MONAPP_NODE_IMAGE="$MONAPP_NODE_IMAGE"} ${HTTPS_PROXY:+--build-arg HTTPS_PROXY --build-arg HTTP_PROXY="$HTTPS_PROXY"} \
+    --label "org.opencontainers.image.revision=$commit" --target production --tag "$image" "$source" > "$out/construction.log" 2>&1 \
+    || { tail -15 "$out/construction.log"; exit 1; }
+fi
+docker save --output "$package/canevif-linux-amd64.tar" "$image"
+config=sha256:$(tar -xOf "$package/canevif-linux-amd64.tar" manifest.json | jq -er '.[0].Config' | grep -oE '[0-9a-f]{64}')
+[ -n "$checks" ] || { echo "$tag · image $config"; exit 0; }
+
+docker run --rm --network none -v "$package:/paquet:ro" -v "${TRIVY_CACHE:?}:/cache" "${TRIVY_IMAGE:?}" \
+  image --cache-dir /cache --offline-scan --skip-db-update --skip-java-db-update --skip-version-check --quiet \
+  --format cyclonedx --input /paquet/canevif-linux-amd64.tar > "$out/SBOM-CANEVIF.cdx.json"
+
+# Les liens du guide mènent aux documents de ce commit, qu'il soit lu dans le paquet ou sur GitHub.
+site=$(git -C "$repo" remote get-url origin | sed -E 's#^.*[:/]([^/]+/[^/]+)$#https://github.com/\1#; s#\.git$##')
+sed -E "s#@COURT@#$short#g; s#@COMMIT@#$commit#g; s#@CONFIG@#$config#g; s#\]\(([a-z-]+\.md)\)#](${site}/blob/$tag/docs/operations/\1)#g" \
+  "${PREVERSION_GUIDE:-$source/docs/operations/guide-preversion.md}" | tr -d '\r' | sed -e "/^@CONTROLES@$/{r $checks" -e 'd}' > "$out/GUIDE-ESSAI-BASCULE.md"
+if grep -nE '@[A-Z]+@' "$out/GUIDE-ESSAI-BASCULE.md"; then echo 'Un repère du guide reste à remplir.'; exit 1; fi
+
+cd "$source"
+cp --parents compose.yaml compose.oidc.yaml openshift/{monapp-template.json,render-oidc.mjs,render-rolling.mjs,render-group-calls.mjs,group-call-init.mjs} \
+  server/organization-sso-proof.mjs docs/operations/{rolling,sso-installation,runbook}.md \
+  specs/001-tableau-collaboratif/{facilitator-lock-v3-transition,mind-map-branch-appearance,palette-personnelle-transition,sticky-clear}.md \
+  specs/015-contribution-visiteur/history-v13-transition.md "$package"
+cp openshift/monapp-template.json "$out/GUIDE-ESSAI-BASCULE.md" "$out/SBOM-CANEVIF.cdx.json" "$package"
+cd "$package"
+find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
+zip -q -X -r "$out/canevif-essai-$short.zip" .
+cd "$out"
+sha256sum "canevif-essai-$short.zip" GUIDE-ESSAI-BASCULE.md SBOM-CANEVIF.cdx.json > SHA256-TELECHARGEMENTS.txt
+echo "$tag · image $config"; cat SHA256-TELECHARGEMENTS.txt

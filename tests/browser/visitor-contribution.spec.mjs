@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, openBoardHistory, openBoardSearch, registerByApi, replaceThroughMember, selectFromSearch, showObjectProperties } from './support.mjs';
+import { createBoardByApi, openBoardHistory, openBoardSearch, registerByApi, replaceThroughMember, selectFromSearch, showObjectProperties, writeAs } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const visitorCookie = '__Host-monapp_visitor';
@@ -297,8 +297,9 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await expectMemberPosition(relocated);
 
     await guest.bringToFront();
+    // Dans la marge : sur le texte d’une note déjà choisie, un clic place le curseur.
     await guestCanvas.click({ position: { x: bounds.width / 2 + relocated.x + relocated.w / 2,
-      y: bounds.height / 2 + relocated.y + relocated.h / 2 } });
+      y: bounds.height / 2 + relocated.y + 12 } });
     await button(guest, 'Couleur du post-it').press('Enter');
     const palette = guest.getByRole('group', { name: 'Couleur du post-it', exact: true });
     const mintButton = button(palette, 'Appliquer la couleur Menthe');
@@ -383,7 +384,7 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     });
     await guestCanvas.dblclick({ position: guestPoint });
     await expect(field).toHaveValue(memberText);
-    await field.press('End');
+    await field.press('Control+End');
     await field.press('x');
     await expect(field).toHaveValue(`${memberText}x`);
     await field.press('Control+z');
@@ -548,7 +549,8 @@ test('a guest edits a live board over HTTPS without an account and immediately l
     await expect.poll(guestScene).toEqual(beforeKeyboard);
 
     await expect(field).toHaveCount(0);
-    await guestCanvas.click({ position: pointInside(rememberedNote) });
+    // Dans la marge : cette note est déjà choisie, un clic sur son texte y placerait le curseur.
+    await guestCanvas.click({ position: local(rememberedNote.x + rememberedNote.w / 2, rememberedNote.y + 12) });
     const sizeButton = button(guest, 'Taille du post-it');
     await expect(sizeButton).toBeEnabled();
     const toolbarBeforePan = await sizeButton.boundingBox();
@@ -1843,6 +1845,21 @@ test('a guest places, moves, and resizes shapes while a reader follows', async (
     await expect(shapes).toBeEnabled();
     expect((await snapshot()).revision).toBe(beforeReconnect);
 
+    // Les deux formes choisies, le vide entre elles se tire aussi : seule suit celle que le visiteur a le droit de déplacer.
+    await writeAs(owner, boardId, { kind: 'update', objectId: oval.object.id, patch: { locked: true } });
+    await expect.poll(async () => (await snapshot()).objects.find(({ id }) => id === oval.object.id)?.locked).toBe(true);
+    await button(actions, 'Sélection').click();
+    const middle = object => ({ x: view.width / 2 + object.x + object.w / 2, y: view.height / 2 + object.y + object.h / 2 });
+    await surface.click({ position: middle(movedRectangle) });
+    await surface.click({ position: middle(grown), modifiers: ['Shift'] });
+    const between = { x: view.width / 2 + (movedRectangle.x + movedRectangle.w + grown.x) / 2, y: middle(movedRectangle).y };
+    const pullRequest = writeResponse(guest, command => command.kind === 'update' && command.objectId === square.object.id);
+    await drag(between, { x: between.x - 30, y: between.y + 40 });
+    const pulled = await confirm(pullRequest);
+    const carried = { ...movedRectangle, x: movedRectangle.x - 30, y: movedRectangle.y + 40 };
+    expect(pulled.command.patch).toEqual({ x: carried.x, y: carried.y });
+    await expect.poll(async () => (await memberScene()).objects.map(geometry)).toEqual([carried, grown].map(geometry));
+
     expect((await owner.request.delete(`${boardPath}/visitor-link/${writeLink.link.id}`, { headers: account })).status()).toBe(200);
     await expect(surface).toHaveCount(0);
     const readLink = await issue('read');
@@ -1850,7 +1867,7 @@ test('a guest places, moves, and resizes shapes while a reader follows', async (
     await button(guest, 'Ouvrir en lecture seule').click();
     await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
     await expect(shapes).toHaveCount(0);
-    await expect.poll(guestShapes).toEqual(expect.arrayContaining([painted(movedRectangle), painted(grown)]));
+    await expect.poll(guestShapes).toEqual(expect.arrayContaining([painted(carried), painted(grown)]));
   } finally {
     releaseHeldWrite();
     releaseReads();

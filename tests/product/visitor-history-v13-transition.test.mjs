@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { createStore, inspectFacilitatorV3Migration, inspectVisitorHistoryV13Migration, installFacilitatorV3Migration, installVisitorHistoryV13Migration } from '../../server/store.mjs';
 import { migrateVisitorHistoryV13 } from '../../scripts/migrate-visitor-history-v13.mjs';
 import { migrateFacilitatorLockV3 } from '../../scripts/migrate-facilitator-lock-v3.mjs';
+import { stickyTagLimit } from '../../server/sticky-tags.mjs';
 import { visitorNoteOperation } from '../../server/visitor-note-operations.mjs';
 import { visitorSessionHash } from '../../server/visitor-links.mjs';
 import { visitorHistoryV13Table, visitorHistoryV13Trigger } from '../../server/visitor-note-history.mjs';
@@ -457,7 +458,7 @@ test('initial visitor tag writes compare the exact list, enforce limits and refu
   }
   assert.throws(() => parse(null, ['X', 'x']));
   assert.throws(() => parse(null, ['---']));
-  assert.throws(() => parse(null, Array.from({ length: 9 }, (_, i) => `Étiquette ${i}`)));
+  assert.throws(() => parse(null, Array.from({ length: stickyTagLimit + 1 }, (_, i) => `Étiquette ${i}`)));
   assert.throws(() => parse(null, ['x'.repeat(33)]));
   const readBoard = first.createBoard(owner.id, 'Lecture seule');
   const readLink = first.visitorLinks.create(readBoard.id, owner.id, 60 * 60 * 1000, null, 'view');

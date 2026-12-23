@@ -19,8 +19,8 @@ type Bar = {
   close: (restoreFocus?: boolean) => void;
   /** Rend la main au texte en cours de saisie, sinon au canevas. */
   leave: () => void;
-  /** Lance la commande à son tour, tant que la barre vise le même objet et la même nature. */
-  request: (command: QueuedCommand) => void;
+  /** Lance la commande à son tour, tant que la barre vise le même objet et la même nature. Rend de quoi y renoncer. */
+  request: (command: QueuedCommand) => () => boolean;
   /** Les écritures précédentes laissent agir sur la cible ; `confirmed` : plus aucune n’est en route sur elle. */
   settled: (confirmed: boolean) => boolean;
   /** Annonce une commande retenue que le dernier état ne permet plus. */
@@ -61,10 +61,14 @@ type Readiness = {
 /**
  * Retient une commande demandée pendant une saisie ou un enregistrement, puis l’exécute une seule fois à partir de l’état confirmé.
  * Plusieurs commandes retenues partent une à une, dans l’ordre des demandes. Un changement de sélection ou une attente trop longue
- * les abandonne, en le disant.
+ * les abandonne, en le disant. L’appel rend de quoi retirer la commande : faux si elle est déjà partie.
  */
 export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unknown,
-  { busy, disabled = false, endsText = false, aside = false, view = false, guard }: Readiness & { view?: boolean }) {
+  { busy, disabled = false, endsText = false, aside = false, view = false, guard, dropped }: Readiness & {
+    view?: boolean;
+    /** Appelée à la place de la commande si elle est abandonnée. */
+    dropped?: (...args: Args) => void;
+  }) {
   const { request, settled } = useObjectBar();
   const editing = useContext(TextEditingContext);
   const mounted = useRef(true);
@@ -74,18 +78,19 @@ export function useWhenReady<Args extends unknown[]>(run: (...args: Args) => unk
   }, []);
   // Sans `busy`, la commande n’attend que la fin de la saisie et des écritures en lot.
   const ready = () => !disabled && !(endsText && editing) && (view || !busy && settled(busy !== undefined));
-  const latest = useRef({ run, ready });
-  latest.current = { run, ready };
+  const latest = useRef({ run, ready, dropped });
+  latest.current = { run, ready, dropped };
   return (...args: Args) => {
-    if (view && ready()) { run(...args); return; }
+    if (view && ready()) { run(...args); return () => false; }
     // Le texte est demandé avant la commande qui le termine.
     if (endsText) editing?.commit();
     let waited = false;
     const lost = guard?.();
-    request({ kind: view ? 'view' : aside ? 'aside' : undefined, ready: () => latest.current.ready(),
-      run: () => (waited ? latest.current.run : run)(...args),
+    const withdraw = request({ kind: view ? 'view' : aside ? 'aside' : undefined, ready: () => latest.current.ready(),
+      run: () => (waited ? latest.current.run : run)(...args), dropped: () => latest.current.dropped?.(...args),
       lost: step => mounted.current ? lost?.(step) : 'late' });
     waited = true;
+    return withdraw;
   };
 }
 
@@ -142,7 +147,7 @@ export default function ObjectBar({ label, description, owner, kind = '', locked
   const enqueue = useCallback((command: QueuedCommand) => {
     // Une commande retenue vise l’objet et sa nature : elle ne part pas sur un objet converti entre-temps.
     const { target } = latest.current;
-    commands.request({ ...command, lost: step => target === latest.current.target ? command.lost?.(step) : 'late' });
+    return commands.request({ ...command, lost: step => target === latest.current.target ? command.lost?.(step) : 'late' });
   }, [commands]);
   const context = useMemo<Bar>(() => ({ open, host, show, close, leave, request: enqueue,
     settled: confirmed => latest.current.settled?.(confirmed) ?? true, drop: () => commands.environment.report('late') }),
@@ -443,7 +448,8 @@ function watchInterruption(button: HTMLButtonElement, interrupted: () => void) {
   document.addEventListener('pointercancel', release);
 }
 
-function moveInMenu(event: KeyboardEvent<HTMLDivElement>) {
+/** Flèches, début et fin dans une liste de choix. */
+export function moveInMenu(event: KeyboardEvent<HTMLDivElement>) {
   const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
   if (!step && event.key !== 'Home' && event.key !== 'End') return;
   const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
@@ -454,7 +460,19 @@ function moveInMenu(event: KeyboardEvent<HTMLDivElement>) {
   items[next].focus({ preventScroll: false });
 }
 
-export function ChoiceList({ choices, done }: { choices: readonly BarChoice[]; done: () => void }) {
+/** Un choix attend comme toute commande, puis se cherche dans la liste à jour. */
+export function useReadyChoices(choices: readonly BarChoice[], readiness: Readiness): readonly BarChoice[] {
+  const { drop } = useObjectBar();
+  const choose = useWhenReady((name: string) => {
+    const choice = choices.find(({ label, disabled }) => label === name && !disabled);
+    if (choice) choice.run();
+    else drop();
+  }, readiness);
+  return choices.map(choice => ({ ...choice, run: () => choose(choice.label) }));
+}
+
+/** `tabbable` : dans un panneau, chaque choix s’atteint aussi avec Tab ; un menu se parcourt aux flèches. */
+export function ChoiceList({ choices, tabbable, done }: { choices: readonly BarChoice[]; tabbable?: boolean; done: () => void }) {
   const press = usePressAction();
   return choices.map((choice, index) => {
     const separated = index > 0 && choice.group !== choices[index - 1].group;
@@ -462,7 +480,7 @@ export function ChoiceList({ choices, done }: { choices: readonly BarChoice[]; d
     const { interrupted } = choice;
     return <button key={choice.label} type="button" className="object-bar__choice" data-separated={separated || undefined}
       role={choice.checked === undefined ? 'menuitem' : 'menuitemradio'} aria-checked={choice.checked} aria-label={choice.label}
-      aria-keyshortcuts={choice.shortcut} disabled={choice.disabled} tabIndex={-1}
+      aria-keyshortcuts={choice.shortcut} disabled={choice.disabled} tabIndex={tabbable ? undefined : -1}
       {...pressing} onPointerDown={event => {
         pressing.onPointerDown?.(event);
         if (interrupted && !choice.disabled && event.isPrimary && event.button === 0) watchInterruption(event.currentTarget, interrupted);
@@ -491,11 +509,7 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
   const expanded = bar.open?.id === id && !disabled;
   const show = useWhenReady((keyboard: boolean) => bar.show(id, keyboard, guard?.()), { disabled, endsText, view: true });
   const done = () => bar.close(true);
-  const choose = useWhenReady((name: string) => {
-    const choice = choices.find(({ label: named, disabled: refused }) => named === name && !refused);
-    if (choice) choice.run();
-    else bar.drop();
-  }, { busy, disabled, aside, guard });
+  const ready = useReadyChoices(choices, { busy, disabled, aside, guard });
   return <>
     <button ref={trigger} type="button" className={`object-bar__button${text ? ' object-bar__button--text' : ''}${chevron ? ' object-bar__button--menu' : ''} ${className}`.trimEnd()}
       aria-label={label} aria-haspopup="menu" aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} aria-pressed={pressed}
@@ -507,10 +521,10 @@ export function BarMenu({ id, label, hint, icon, text, pressed, busy, disabled, 
       }}>{icon}{text && <span>{text}</span>}{chevron && <ChevronDown size={11} strokeWidth={2.4} aria-hidden="true"/>}</button>
     {expanded && <PanelSurface id={panelId} role="menu" trigger={trigger} label={menuLabel ?? label} align={align}
       className={inline ? 'object-bar__icons' : 'object-bar__menu'} onKeyDown={moveInMenu}>
-      {inline ? choices.map(choice => <button key={choice.label} type="button" className="object-bar__button" role="menuitemradio" tabIndex={-1}
+      {inline ? ready.map(choice => <button key={choice.label} type="button" className="object-bar__button" role="menuitemradio" tabIndex={-1}
         aria-label={choice.label} aria-checked={choice.checked ?? false} data-tooltip={choice.text ?? choice.label} disabled={choice.disabled}
-        {...press(() => { done(); choose(choice.label); }, choice.disabled)}>{choice.icon}</button>)
-        : <ChoiceList choices={choices.map(choice => ({ ...choice, run: () => choose(choice.label) }))} done={done}/>}
+        {...press(() => { done(); choice.run(); }, choice.disabled)}>{choice.icon}</button>)
+        : <ChoiceList choices={ready} done={done}/>}
     </PanelSurface>}
   </>;
 }

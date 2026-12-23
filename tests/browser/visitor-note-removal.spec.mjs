@@ -7,7 +7,7 @@ import { expect, test } from '@playwright/test';
 import { WebSocket } from 'ws';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { contextCommand, registerByApi } from './support.mjs';
+import { contextCommand, expectBoardFocused, registerByApi } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const commandsPath = '/api/visitors/notes';
@@ -175,8 +175,10 @@ async function pointOn(page, note) {
   return { x: bounds.width / 2 + note.x + note.w / 2, y: bounds.height / 2 + note.y + note.h / 2 };
 }
 
+/** Dans la marge du haut : sur le texte d’une note déjà choisie, un clic de plus placerait le curseur. */
 async function select(page, note, modifiers = []) {
-  await canvas(page).click({ position: await pointOn(page, note), modifiers });
+  const { x, y } = await pointOn(page, note);
+  await canvas(page).click({ position: { x, y: y - note.h / 2 + 12 }, modifiers });
 }
 
 async function openMenu(page, note) {
@@ -292,7 +294,7 @@ test('guest sticky menu opens the existing text, size and color controls without
     await mode.press('Escape');
     await expect(button(page, 'Format du texte du post-it')).toBeFocused();
     await page.keyboard.press('Escape');
-    await expect(canvas(page)).toBeFocused();
+    await expectBoardFocused(page);
 
     await canvas(page).press('Shift+F10');
     await page.keyboard.press('d');
@@ -332,6 +334,26 @@ test('guest sticky menu opens the existing text, size and color controls without
   } finally { await Promise.all(cleanup.map(fn => fn())); }
 });
 
+/**
+ * Retient les images jusqu’à Entrée, puis les fait passer juste avant la tâche où le champ de frappe prend le clavier.
+ * La CI rencontre parfois cet ordre ; ici il est certain, dans les trois moteurs.
+ */
+const framesBeforeTyping = page => page.evaluate(() => {
+  const [frame, later] = [window.requestAnimationFrame.bind(window), window.setTimeout.bind(window)];
+  let frames = [];
+  let released = false;
+  window.addEventListener('keyup', event => { released ||= event.key === 'Enter'; }, true);
+  window.requestAnimationFrame = callback => frames ? -frames.push(callback) : frame(callback);
+  window.setTimeout = (callback, delay, ...values) => later(() => {
+    if (released && !delay && frames) {
+      const ready = frames;
+      frames = undefined;
+      ready.forEach(run => run(performance.now()));
+    }
+    callback(...values);
+  }, delay);
+});
+
 test('guest sticky menu keeps formatting independent of comments and removal and withdraws access on lock', async ({ browser }) => {
   test.skip(!certificates, 'Requires the short-lived loopback HTTPS fixture certificates.');
   const cleanup = [];
@@ -362,9 +384,17 @@ test('guest sticky menu keeps formatting independent of comments and removal and
     await width.fill('210');
     await f.memberEdit({ kind: 'update', objectId: f.second.id, patch: { groupId: randomUUID() } });
     await expect(width).toHaveCount(0);
-    await expect(canvas(page)).toBeFocused();
+    await expectBoardFocused(page);
     await canvas(page).press('Shift+F10');
     await expect(menu).toHaveCount(0);
+    // Le panneau garde le clavier qu’il vient de prendre : la largeur tapée n’irait pas dans le post-it.
+    await framesBeforeTyping(page);
+    await openMenu(page, f.intact);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect(width).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(width).toHaveCount(0);
     await openMenu(page, f.intact);
     expect((await f.owner.request.delete(f.path + '/visitor-link/' + grant.link.id, { headers: f.headers })).status()).toBe(200);
     await expect(menu).toHaveCount(0);
@@ -489,7 +519,7 @@ test('keyboard removal respects selection, protected notes and a concurrent edit
     await expect(menu.getByRole('menuitem', { name: deleteLabel, exact: true })).toBeVisible();
     await writer.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
-    await expect(canvas(writer)).toBeFocused();
+    await expectBoardFocused(writer);
     const secondGeneration = initial.contribution.notes.find(entry => entry.id === f.second.id).createdRevision;
     const keyboardDeletion = commandResponse(writer, command => command.kind === 'delete');
     await canvas(writer).press('Delete');

@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { detachVideoAttachment, identifier, invalid, RequestError, requireRecord, stripCardAssignee } from './validation.mjs';
 import { projectVersionEmbedFrame } from './version-embed-scene.mjs';
+import { carriedTagColors } from './board-tag-rules.mjs';
 
 const dayMs = 86_400_000;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
@@ -136,7 +137,7 @@ function summary(row) {
     createdAt: iso(row.created_at), expiresAt: iso(row.expires_at), ...(row.frame_id && { frameId: row.frame_id }) };
 }
 
-export function createVersionEmbeds(db, { transaction, requireOwner, appOrigin = null, now = Date.now }) {
+export function createVersionEmbeds(db, { transaction, requireOwner, readTags = () => [], appOrigin = null, now = Date.now }) {
   const personal = 'b.archived = 0 AND NOT EXISTS (SELECT 1 FROM organization_boards o WHERE o.board_id = b.id)';
   const metadata = `SELECT e.*, v.name, s.frame_id FROM board_version_embeds e
     JOIN board_versions v ON v.id = e.version_id AND v.board_id = e.board_id
@@ -239,16 +240,20 @@ export function createVersionEmbeds(db, { transaction, requireOwner, appOrigin =
         const version = content.get(row.board_id, row.version_id);
         if (!version) throw unavailable();
         const objects = JSON.parse(version.snapshot);
+        const colors = visible => {
+          const tagColors = carriedTagColors(readTags(row.board_id), visible);
+          return tagColors.length ? { tagColors } : {};
+        };
         if (row.frame_id) {
           const scoped = projectVersionEmbedFrame(objects, row.frame_id);
           if (!scoped) throw unavailable();
           const frame = scoped.find(object => object.id === row.frame_id);
           const title = Array.from(frame.text?.trim() || 'Zone publiée').slice(0, 120).join('');
-          return { title, objects: scoped.map(portableObject), frameId: row.frame_id, frameIds: [row.frame_id], expiresAt };
+          return { title, objects: scoped.map(portableObject), frameId: row.frame_id, frameIds: [row.frame_id], ...colors(scoped), expiresAt };
         }
         const presentation = version.presentation ? JSON.parse(version.presentation) : null;
         return { title: row.name, objects: objects.map(portableObject), frameIds: presentation?.frameIds ?? [],
-          ...(presentation?.background !== undefined && { background: presentation.background }), expiresAt };
+          ...(presentation?.background !== undefined && { background: presentation.background }), ...colors(objects), expiresAt };
       }, 'DEFERRED');
     },
     pruneExpired() { return expireBatch.run(now()).changes; },

@@ -7,4 +7,91 @@
 - Recherche : résultats comptés, ‹ ›, remplacement, filtres par type, couleur, étiquette et dernier éditeur, autres objets estompés.
 - Les fonctions existent déjà en grande partie (`ParticipantsDialog`, `CommentsPanel`, `PresenceBar`) : garder les données et refaire la présentation dans les volets flottants.
 
-**Résultat.** À remplir par la sous-session.
+## Relevé des pages publiques, 22 décembre 2026
+
+- **Suivre** : un clic sur l’avatar d’une personne, en bas, la suit ; le survol ouvre un menu qui le propose aussi. Message en bas avec « arrêter ». Faire défiler le canevas arrête le suivi.
+- **Être suivi** : depuis son propre avatar. Les autres voient une proposition, qu’ils acceptent ou ferment. La personne suivie voit la liste de ceux qui la suivent, avec « libérer ».
+- **Rassembler** : animateurs seulement, depuis son avatar. Chacun voit aussitôt la même vue et peut la quitter. « Prendre la main » les y retient ; « libérer » les rend à leur navigation.
+- **Curseurs** : partager le sien, afficher ceux des autres, et pour les animateurs seulement, masquer pour tous ceux des non-animateurs.
+- **Commentaire** : clic droit sur un objet ou sur le canevas, ou glissé depuis le panneau Texte. Mention avec @, envoi par Entrée. Il se déplace vers un autre endroit ou un autre objet. Dans le volet : onglet des résolus, flèches précédent et suivant en haut, clic qui amène la vue et ouvre une réponse, coche pour résoudre à côté du nom, ⋮ pour modifier ou supprimer. Un commentaire résolu quitte le canevas.
+- **Rechercher** : champ en haut, ‹ › en haut ou flèches du clavier ; filtres par type, couleur, étiquette, dernier éditeur, le nombre d’objets sous chaque choix ; les autres objets s’estompent. Ce qui vient d’un mode privé anonyme n’a pas d’auteur.
+- Non décrit : le contenu exact du volet Personnes, les bandeaux au pixel près, le téléphone, « remplacer ».
+
+## Plan
+
+**Cadre commun.** `src/board-panels/BoardPanel.tsx` : titre, fermeture, Échap, mêmes classes qu’avant. Un seul volet à la fois.
+
+**A. Personnes et suivi** (`PeoplePanel`, `PresenceBar`, `FollowBar`, `server/follow-control.mjs`)
+
+- Volet : « En ligne » (soi d’abord), « Hors ligne », recherche au-delà de sept personnes. Un clic déplie la fiche : rôle en toutes lettres, suivre, amener ici. Aucune activité par personne : ni saisie, ni nombre de notes, ni dernière action.
+- Messages : `focus-request` reçoit `mode` (`ask`, `gather`) ; `follow-release`, `follow-hold`, `cursor-policy` ; réponses `followers`, `follow-hold`, `cursor-policy`, `follow-ended` avec sa raison. Négociés par `followControls`. Rien n’est écrit en base : l’état vit avec la salle.
+- Droits : demander à être suivi, éditeurs, comme aujourd’hui ; rassembler, retenir, masquer les curseurs, `canAnimate(role)`, propriétaire seul tant que le lot 14 n’ouvre pas le rôle ; libérer, la personne suivie. Le serveur vérifie tout et n’envoie plus les curseurs masqués.
+- Une vue retenue est rendue dès que l’animateur part, libère, perd sa connexion vingt secondes, reste dix minutes sans un geste, ou qu’un mode privé, un vote, une présentation ou des groupes commencent. Un mode privé et un vote arrêtent aussi les suivis ordinaires, et n’en laissent pas commencer.
+
+**B. Commentaires** (`CommentsPanel`, `CommentCard`, `server/comment-places.mjs`)
+
+- Un commentaire se pose sur un objet ou à un point libre. Le point tient dans `comments.object_id`, sous la forme `canvas-point_<x>_<y>` ; aucun changement de schéma. L’API l’expose en `position` et laisse `objectId` vide. L’image `856a63a` montre ce commentaire dans son volet, sans place, et sait y répondre. Négocié par `commentPlaces`.
+- Déplacer un fil : son auteur ou un éditeur, avec la version attendue ; les réponses suivent.
+- Bulle sur le canevas avec les initiales ; un clic ouvre le fil sur place, avec réponse, coche et ⋮.
+
+**C. Recherche** (`SearchPanel`)
+
+- Les familles de filtres se voient dès l’ouverture, chaque choix avec son nombre ; un second clic l’enlève. ‹ › et le compteur juste sous le champ. La liste des objets reste en dessous pour le clavier et le lecteur d’écran.
+- Aucun nouveau calcul d’auteur : le filtre « dernière modification par » garde la lecture existante et son silence sur les manches anonymes.
+
+## Décisions prises en autonomie
+
+| Choix | Autres options | Raison | Pour revenir en arrière |
+|---|---|---|---|
+| Un clic sur l’avatar d’une autre personne la suit ; le survol, le clic droit, un appui long ou ↑ ouvrent ses options | Garder le clic qui ouvre un menu | C’est le geste de Mural | `activatePerson` dans `PresenceBar.tsx` : ne plus appeler `toggleFollow` |
+| « Demander à être suivi » reste ouvert aux éditeurs ; « Rassembler », « Prendre la main » et « Masquer les curseurs » sont réservés à la personne qui anime | Laisser les éditeurs rassembler, comme avant | Règle de Mural ; un éditeur propose, il n’impose plus sa vue | `canAnimate` dans `server/follow-control.mjs`, seul endroit à changer pour le lot 14 |
+| « Prendre la main » retient vraiment la vue, sans bouton pour en sortir : ni l’avatar, ni le volet, ni « Présenter », ni un diagramme n’en font sortir ; modifier reste possible, et un geste en cours fige la vue jusqu’à sa fin | Ajouter « Reprendre ma vue » | Mural n’offre pas de sortie. Une retenue oubliée tombe seule : vingt secondes après une connexion coupée, dix minutes après le dernier geste de la personne qui guide | Ajouter un bouton à `FollowBar` : le serveur accepte déjà qu’on cesse de suivre pendant une retenue |
+| Une personne qui écrit ou qui a une fenêtre ouverte reçoit une proposition au lieu d’être déplacée | Déplacer tout le monde | Ne jamais faire perdre une saisie ; règle déjà en place | Condition `editing` du message `focus-request` dans `App.tsx` |
+| Un mode privé ou un vote arrête tous les suivis, et rien ne reprend avant sa fin | Garder le suivi d’une personne à l’autre pendant un vote | Une vue suivie dirait ce que regarde une personne qui réfléchit ou qui vote | `pausedBy` dans `server/follow-control.mjs` et `pauseFollowing` dans `server/live.mjs` |
+| Le masquage des curseurs vit avec la salle et tombe trente secondes après le départ de la dernière personne qui anime | L’enregistrer avec le tableau | Aucun changement de schéma ; personne ne reste masqué sans personne pour lever le réglage | `cursorPolicyGrace` dans `server/follow-control.mjs` |
+| Le laser reste visible quand les curseurs sont masqués | Le masquer aussi | Montrer au laser est un geste voulu | `cursorHidden` à tester aussi pour les traits de laser |
+| Le volet Personnes montre nom, rôle et présence, jamais une adresse ni une activité | Montrer l’adresse aux propriétaires | Mural n’en dit rien ; les accès détaillés sont dans « Partager » | `panelPeople` dans `App.tsx` |
+| Le survol d’une réaction de post-it nomme les personnes à tout membre du tableau | Garder les seuls compteurs, comme le voulait la spec 016 | Mural le montre. Les noms ne partent qu’à la demande, jamais pendant un mode privé, et la palette prévient avant de réagir | `MONAPP_STICKY_REACTION_NAMES=0` ferme l’annonce et la lecture, sans changer le code |
+| Un post-it révélé sans auteur garde ses nombres, sans aucun nom | Nommer comme ailleurs | Dans un petit groupe, la seule personne absente des réactions serait celle qui a écrit | `anonymousNote` dans `server/sticky-reactions.mjs` |
+| Une personne partie, suspendue ou devenue lectrice est comptée, pas nommée | Nommer tous ceux qui ont réagi | Elle ne pourrait plus retirer sa réaction | Jointure `board_members` de la requête `names`, même fichier |
+| Les visiteurs ne sont ni rassemblés ni comptés ici | Les inclure | Leur canal est à part et son option reste fermée | Lot 11 |
+| Rechercher : un choix par famille, les familles se combinent, un second clic enlève | Plusieurs choix dans une famille | Le nombre affiché est celui des objets que ce choix montre à lui seul | `BoardSearch` et `findObjects` dans `search-filters.ts` |
+| Rechercher : les seize types tiennent en onze familles. Rectangles et ellipses sont des Formes ; connecteurs, flèches et lignes vont ensemble ; code, documents, graphiques et vidéos aussi ; les cartes mentales ont la leur | Garder un choix par type | Ce sont les familles déjà utilisées pour filtrer une sélection et verrouiller par type | Dans `search-filters.ts`, compter et comparer `object.type` au lieu de `objectKind(object)` ; dans `SearchPanel.tsx`, une icône et un nom par type |
+| Un groupe retenu dans sa zone ne trouve, ne compte et ne remplace que les objets dont le centre y est ; sa liste sans recherche reste entière | Chercher partout, et refuser seulement d’y aller | « Tout remplacer » réécrivait le travail des autres groupes sans le montrer | `reachableScene` dans `App.tsx` |
+| Entrée sur un résultat unique le montre et garde Rechercher ouvert ; sur un écran étroit, le volet se ferme sur lui | Ouvrir Propriétés, comme avant | Mural amène la vue sur l’objet et laisse chercher | `enterOutlineResult` dans `App.tsx` : passer `'properties'` à `selectAndCenter` |
+| Les nombres suivent le type choisi, pas le texte saisi | Les recalculer à chaque lettre | On lit ce que le tableau contient avant de filtrer ; la saisie reste fluide | Passer `outlineObjects` aux calculs de `SearchPanel` |
+| « Dernière modification par » disparaît tant qu’aucun auteur n’est connu, et pendant une manche privée | Montrer « Attribution indisponible » seule | Une famille sans vrai choix n’aide pas ; rien ne se déduit d’un nombre | `editorChoices` dans `search-filters.ts` |
+| Un auteur choisi que l’on ne peut plus lire n’écarte rien, et reprend dès qu’il est relu | Ne rien montrer en attendant | Une coupure ne vide pas les résultats | `activeSearch` dans `App.tsx` |
+| Les auteurs se relisent cinq secondes après une modification tant qu’aucun n’est choisi ; sinon, après quatre fois la durée de la dernière lecture. La dernière réponse reste affichée | Relire à chaque modification | Pour 5 000 objets attribués, une lecture occupe le serveur 0,11 s et pèse 700 ko. Relire sans attendre prenait près de la moitié d’un cœur par volet ouvert ; un cinquième au plus désormais | Dernier argument de `useNoteLastEditors` dans `App.tsx`, `restAfter` dans `use-note-last-editors.ts` |
+| Le champ, les filtres et le remplacement gardent les touches seules ; Échap n’efface la recherche que depuis son champ | Laisser les raccourcis du tableau dans tout le volet | Retour arrière sur un filtre supprimait l’objet montré | `ownKeys` dans `SearchPanel.tsx` |
+| « Remplacer » réécrit toutes les occurrences du résultat montré, puis passe au suivant ; il montre d’abord le premier | Réécrire le premier résultat sans le montrer | Rien ne change sans avoir été vu | `replaceMatchingText` dans `App.tsx` |
+| « Vérifier l’accessibilité » quitte Rechercher et reste dans Options › Affichage | Garder les deux entrées | Mural n’a que la recherche dans ce volet | Remettre le bouton dans `SearchPanel` |
+
+## Résultat
+
+| Tranche | État | Preuves |
+|---|---|---|
+| A. Personnes, suivi, rassemblement, curseurs (T17) | livrée | `people-follow` (8 parcours à deux ou trois comptes), `board:723`, `canvas-remote-presence`, `tests/product/follow-control.test.mjs` |
+| Noms au survol d’une réaction de post-it | livrée | `sticky-reactions` sous les trois moteurs, `sticky-reactions.test.mjs`, `sticky-reaction-names-access.test.mjs` |
+| B. Commentaires (moitié de T18) | en cours | |
+| C. Recherche et remplacement (moitié de T18) | livrée | `search-panel` (8 parcours), `breakout-navigation-lock`, `board-outline-focus`, `find-replace`, `sticky-search-color`, `sticky-search-editor` et `object-search-editor` sous les trois moteurs, `tests/product/search-filters.test.mjs` |
+
+**Défauts trouvés en chemin et corrigés** : un clic pendant qu’une vue guidée bougeait déplaçait l’objet pour tout le monde ; un diagramme ouvert laissait le curseur figé chez les autres ; un éditeur qui rechargeait pendant une retenue n’était pas rassemblé ; une proposition reçue au retour de la connexion disparaissait ; un éditeur guidé pouvait mettre fin à la retenue en lançant une présentation commune.
+
+**À valider par le propriétaire à la recette**
+
+- « Prendre la main » n’offre aucune sortie aux personnes guidées, comme Mural.
+- Un éditeur ne peut plus rassembler les autres : il propose sa vue, et seule la personne qui anime rassemble.
+- Les réactions déjà posées sur un post-it l’ont été sans que les noms soient visibles. Elles deviennent signées à la mise en service ; la base ne garde pas leur date, elles ne peuvent donc pas être traitées à part. Une page ouverte avant la mise à jour ne prévient pas que les réactions sont signées.
+- Mural ne décrit pas le contenu de son volet Personnes. Celui-ci montre nom, rôle et présence.
+
+**Mesuré** : sur le post-it le plus chargé que le serveur accepte (8 192 réactions de 1 366 personnes), les noms d’une réaction se lisent en 5 ms, ceux des six en 13 ms (médianes, conteneur de développement chargé). La réponse reste sous 3 Ko : vingt noms au plus par réaction. Pour la recherche, lire les auteurs de 5 000 objets attribués à dix personnes prend 112 ms (médiane) et 700 Ko.
+
+**Reste**
+
+- Les visiteurs ne sont ni rassemblés ni comptés (lot 11).
+- Ouvrir ces commandes aux animateurs qui ne sont pas propriétaires (lot 14, `canAnimate`).
+- Inviter une personne en la mentionnant dans un commentaire, nouveauté de Mural du 22 décembre 2026 : ici la mention ne propose que les membres du tableau. L’invitation dépend des droits du lot 14.
+- Un objet créé ou importé, puis jamais modifié, n’a pas de dernier éditeur : la table existante n’attribue que les modifications.
+- Juste après un remplacement dans un bloc de texte, l’application ajuste sa hauteur ; un Ctrl+Z pressé pendant cet envoi est refusé avec un message, et passe à la seconde pression (taille automatique du texte, lot 16).
+- L’inscription accepte dans un nom des caractères qui inversent le sens d’écriture (`server/auth.mjs`). Les noms des réactions sont isolés à l’affichage ; le refus à l’inscription revient au lot 15.

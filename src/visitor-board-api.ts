@@ -1,5 +1,7 @@
+import type { ParticipantToolId } from '../server/participant-tools.mjs';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardBackground } from './board-background';
+import type { BoardTag } from './board-tags';
 import type { BoardNoteTextStyle, BoardObject, BoardView } from './model';
 
 export interface VisitorNotePermission {
@@ -62,9 +64,13 @@ export interface VisitorSnapshot {
   revision: number;
   objects: BoardObject[];
   textFormats?: { objectId: string; format: BoardLabelTextFormat }[];
+  /** Étiquettes en couleur des post-it visibles. */
+  tagColors?: BoardTag[];
   role?: 'contribute';
   contribution?: {
     writable: boolean;
+    /** Outils que l’animation a retirés ; absent, aucun. */
+    hiddenTools?: ParticipantToolId[];
     notes: VisitorNotePermission[];
     history?: Record<VisitorNoteHistoryAction, string | null>;
     noteColor?: true;

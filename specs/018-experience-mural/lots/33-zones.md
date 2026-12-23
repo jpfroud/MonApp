@@ -1,0 +1,62 @@
+# Lot 33 · Zones et grilles
+
+**But.** Lever les refus et les surprises qui restent dans les zones. Lignes « 33 » du [relevé](../../../docs/project/ecarts-mural.md). Le point 2 passe avant les lots 29 et 38 ; pas en même temps que 38, 39 et 41.
+
+**Zone de l’interface.** Zones libres et en grille. **Ce qui se voit le plus** : un post-it rangé dans une grille ne peut pas être supprimé.
+
+**Référence publique.** [Modifier une zone](https://support.mural.co/s/article/Customize-an-area). [Zone libre ou en grille](https://support.mural.co/s/article/change-an-area-s-layout) : la grille s’étend et se resserre quand on ajoute ou retire un post-it ; on passe de l’une à l’autre à tout moment. [Supprimer](https://support.mural.co/s/article/delete-an-area) : la zone seule ou avec son contenu, au menu comme avec Suppr. [Ajouter à une zone](https://support.mural.co/s/article/add-objects-into-an-area).
+
+1. **Supprimer ou couper un post-it d’une grille**, seul ou à plusieurs : la grille se resserre, une annulation le remet à sa place. **Supprimer une grille** propose le même choix qu’une zone libre, même dans une autre zone.
+2. **Dupliquer une sélection qui contient un tableau**, seul, dans une zone ou avec d’autres objets, au clavier comme au menu.
+3. **Dupliquer ou coller un post-it dans une grille** le range juste après l’original, ou à la fin.
+4. **Entrée termine le titre** d’une zone. Une ligne vide en fin de titre, déjà enregistrée, ne s’affiche plus.
+5. **Passer en grille une zone mêlée** : les post-it se rangent, les autres objets restent dans la zone, sous la grille, et un message le dit. Un texte ou une forme lâchés dans une grille y entrent de la même façon.
+6. **La vue ne bouge pas** après la pose d’une grille ni après « Ajouter à › Zone », qui crée la zone autour de la sélection sans fenêtre.
+7. **Zones neuves** : fond de la zone blanc plein, titre à l’intérieur, en haut, taille 36. Les zones existantes ne changent pas.
+8. **Objets verrouillés** : une zone qu’on agrandit prend aussi ceux qu’elle recouvre ; ils la suivent quand elle bouge. **Canevas borné** : le cadre se centre sur le contenu, et dit combien d’objets resteraient dehors avant de fixer la taille ; un objet sorti reste sélectionnable.
+
+**Dans le code.** Retrait : aucune commande ne retire un post-it d’une grille, refus `gridAreaManaged` (`server/store.mjs`, 3 577) ; ajouter `delete` à `server/grid-area-command.mjs`, annoncé par un drapeau de `snapshot`. Copie : `duplicateSelection` (`src/App.tsx`, 10 568) envoie toute sélection avec un tableau vers une voie réservée aux tableaux seuls, hors zone. Garder cette voie pour eux : elle conserve le type des colonnes et la mise en forme des cellules, que le copier-coller perd (`src/clipboard.ts`, 23). Pour les autres, copier-coller, en lui faisant porter ces deux données si les lots 19 ou 31 ne l’ont pas déjà fait. Ajout : `gridAreaPlan` crée déjà une note. Vue : `selectAndCenter` (`src/App.tsx`, 8 053 et 7 092). Titre : touches (`src/Canvas.tsx`, 8 223), `frameTitleBox` et `newFrameTitle` (`server/frame-appearance.mjs`). Zone mêlée : `src/area-layout.ts` (32), `server/grid-area-layout.mjs`. Bornes : `src/canvas-bounds.ts`.
+
+**Décisions prises en autonomie.**
+- Les objets qui ne sont pas des post-it restent sous la grille. Écarté : les sortir, ou refuser comme aujourd’hui. L’aide dit que tout peut changer de disposition, mais ne décrit que les post-it.
+- Titre intérieur pour les zones neuves seulement. Écarté : le déplacer partout, il recouvrirait un contenu déjà placé.
+- Une zone agrandie prend les objets verrouillés. Écarté : les laisser dehors, comme l’a livré le lot 01. [Note du 14/10/2025](https://www.mural.co/blog/product-release-notes-2025), plus récente.
+- **Le serveur range la grille.** Supprimer ou rétablir un post-it de grille est une opération ordinaire ; le serveur resserre la grille dans la même transaction. Écarté : un `delete` dans le plan `grid-areas`, comparé à toute la grille, qui aurait refusé dès que deux personnes agissent ensemble. Retour en arrière : retirer le drapeau `gridNoteEdits` du message `snapshot`, l’ancienne consigne revient.
+- Un post-it verrouillé ne se supprime pas, une grille verrouillée ne perd aucun post-it, mais un voisin verrouillé suit le rangement. Écarté : le laisser en place, ce qui ferait un trou.
+- Un post-it que sa grille ne peut plus reprendre (disparue, verrouillée, pleine) revient sur le tableau, à côté d’elle, et la page le dit. Écarté : refuser, ce qui bloquait aussi toutes les annulations précédentes.
+- Récupéré depuis le volet Historique, un post-it revient en fin de grille : sa place n’est connue que de la page qui l’a supprimé.
+- Les déplacements ajoutés par le serveur n’apparaissent pas dans l’historique : ils en chasseraient les cent lignes utiles. L’auteur affiché reste celui du geste.
+- Une commande déplace au plus 1 200 post-it, et ces écritures comptent dans le débit de la connexion. Au-delà, elle est refusée avec sa raison.
+- Une grille qu’une copie, une archive ou une version ne sait pas décrire y devient une zone libre. Écarté : refuser toute la copie, comme avant.
+- Sans connexion, supprimer ou rétablir un post-it de grille attend la reconnexion et le dit. Écarté : le garder dans les brouillons, qu’une page plus ancienne ne saurait pas relire.
+- Le visiteur ne supprime toujours pas un post-it de grille (lot 11). Il reçoit désormais un refus clair ; avant, le serveur répondait par une erreur interne.
+- Deux gestes au même moment sur une grille restent tous les deux, à l’envoi comme à l’annulation : le geste est reporté sur la grille à jour, après le même voisin. Écarté : garder le refus « La zone ou un post-it a changé », fréquent maintenant qu’un post-it peut disparaître à tout moment. Seuls deux déplacements de la même grille ou du même post-it se refusent encore. Retour en arrière : `src/grid-area-carry.ts`, appelé par `applyGridArea` dans `src/App.tsx`.
+- L’auteur voit la grille rangée sans attendre le serveur. Si le serveur refuse un retour ou un retrait groupé, la page le reprend objet par objet ; un post-it mis en forme revient alors depuis l’historique, avec son style, mais cette annulation ne peut plus être rétablie.
+- **Une copie décrit elle-même ses tableaux** : type des colonnes, calculs, lignes et cellules mises en forme partent avec elle, et le serveur les compare au texte du tableau. Écarté : les faire recopier par le serveur depuis l’original, impossible d’un tableau blanc à l’autre. Retour en arrière : retirer `tableLayouts` du message `snapshot`, la page redonne l’ancienne consigne.
+- Des tableaux libres, seuls dans la sélection, gardent leur voie d’avant. Écarté : tout passer par la nouvelle, sans rien gagner pour eux.
+- Une page ouverte avant la mise à jour refuse de coller une copie qui décrit un tableau (presse-papiers en version 4). Écarté : la laisser coller, elle perdrait le type des colonnes sans le dire.
+- Annuler une copie est refusé si quelqu’un a changé depuis les colonnes, une cellule ou la vue enregistrée du tableau, ou l’a commenté. Écarté : effacer son travail. La copie reste, un message le dit, et les gestes d’avant s’annulent encore.
+- Annuler longtemps après rend ses colonnes à un tableau dont le texte n’a pas changé, même quand ses cellules mises en forme sont parties. Écarté : refuser toute l’annulation.
+- Un tableau blanc dont les colonnes dépassent 2 Mio s’ouvre sans elles : on y copie encore les tableaux seuls. Écarté : alourdir chaque ouverture. Un lot lourd compte dans le débit de la connexion même s’il est refusé.
+- Un tableau aux cellules mises en forme se supprime désormais, par le lot réversible seulement : l’annulation rend tout. Avant, il ne se supprimait pas.
+- Copier, dupliquer ou couper une zone libre emporte les grilles posées dedans, avec leurs post-it. Une grille suit la plus petite zone qui la contient ; entre une zone et sa copie superposées, chacune garde la sienne, placée au même endroit.
+- Là où la copie est restreinte, ou sur un serveur plus ancien, le tableau arrive avec son texte seul et un message le dit. Écarté : refuser toute la copie. Sans connexion, un tableau typé attend la reconnexion, comme un texte mis en forme.
+
+**Vérifier.** Grille de 1, 2, 12 et 60 post-it : supprimer le premier, un du milieu, le dernier, cinq d’un coup ; annuler, rétablir, recharger ; post-it verrouillé, privé, commenté, voté. L’une supprime pendant que l’autre déplace. Dupliquer : tableau seul, avec post-it, zone avec tableau, zone dans une zone ; types de colonnes et cellules mises en forme gardés. Titre : Entrée, Maj+Entrée, Échap, clic dehors, exports. Page ancienne ouverte. 1440 et 390 px. Relecture par `enterprise-reviewer`.
+
+**Résultat.** En cours. Livrés les 22 et 23 décembre 2026 : le point 1 pour les post-it, puis le point 2.
+
+| Point | Ce qu’on voit |
+|---|---|
+| Supprimer ou couper un post-it d’une grille | `Suppr`, `Retour arrière`, `Ctrl+X` et le menu marchent, pour un ou plusieurs post-it, seuls ou avec d’autres objets. La grille se resserre aussitôt. |
+| Annuler, rétablir | Le post-it revient à sa place, avec son style, ses votes et ses commentaires comme un post-it libre. Si sa grille ne peut plus le reprendre, il revient à côté et un message le dit. |
+| À plusieurs | L’une supprime pendant que l’autre déplace la grille ou un post-it : les deux gestes restent, et le post-it tenu ne quitte pas la souris. |
+| Copier, archiver, restaurer une version | Une grille aux positions décimales passe désormais dans une copie ; avant, tout le tableau était refusé. |
+| Dupliquer une sélection qui contient un tableau | `Ctrl+D`, le menu, copier et coller marchent pour un tableau avec d’autres objets, dans une zone ou dans une zone d’une autre zone, y compris d’un tableau blanc à l’autre. Le type des colonnes, les calculs et les cellules mises en forme restent. |
+| Dupliquer, copier ou couper une zone qui contient une grille | La grille et ses post-it suivent ; avant, ils restaient sur place. |
+| Supprimer ou couper un tableau aux cellules mises en forme, ou la zone qui le contient | Il part, et une annulation le rend tel quel. |
+| Glisser dans une grille au moment où quelqu’un la change | Un second geste fait pendant l’attente ne fait plus échouer le premier. |
+
+**Contrôles du point 2**, 23 décembre 2026 : suite produit complète, 2 280 essais réussis, aucun échec, 61 ignorés faute de réglage ; neuf fichiers de parcours sous Chromium, Firefox et WebKit, aucun échec ; relectures `enterprise-reviewer` et `enterprise-security-reviewer`. Les corrections faites après ces relectures seront relues avec la tranche suivante. Pas essayé : une session expirée pendant l’envoi d’un tableau, et la réserve commune de 2 048 tableaux mis en forme pleine.
+
+Reste : supprimer une grille entière avec le choix « Zone seule » ou « Zone et son contenu », puis les points 3 à 8.

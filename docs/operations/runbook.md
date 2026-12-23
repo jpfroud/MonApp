@@ -10,6 +10,8 @@ Les images importées depuis l’app sont intégrées au tableau. L’applicatio
 
 Le serveur regroupe par défaut les modifications WebSocket individuelles de texte ou de position des notes à la racine dans les salles d’au moins 24 connexions. Il suspend le regroupement pendant une présentation partagée, un atelier privé ou une session en sous-groupes. Il vérifie la session, les droits et la preuve SSO requise pour chaque écriture. SQLite garde `WAL/FULL` et le serveur confirme les opérations après la validation de la transaction. Pour revenir aux écritures unitaires, définir `MONAPP_CANVAS_WRITE_BATCHING=0` et redémarrer le service. Retirer cette variable puis redémarrer rétablit le regroupement sans migration.
 
+Les membres d’un tableau voient qui a réagi à un post-it. `MONAPP_STICKY_REACTION_NAMES=0` retire ces noms au prochain démarrage ; les réactions et leurs nombres restent.
+
 ## Installer le paquet de livraison
 
 Vérifier l’inventaire SHA-256 de `monapp-production`, puis installer ses dépendances avec `pnpm install --prod --frozen-lockfile --ignore-scripts`. Le paquet contient `dist`, `server`, les scripts de sauvegarde et de contrôle du retour arrière ainsi que les fichiers pnpm. Lancer la CLI avec `NODE_ENV=production`, `MONAPP_DB` sur le volume persistant et l’écoute sur l’interface privée du proxy. Le contrôle `runtime-package` de la CI vérifie le paquet depuis un dossier vierge, le lance et exerce les scripts livrés.
@@ -91,6 +93,25 @@ Qualifier le paquet de secours avec les formats susceptibles d’être écrits d
 ### Retour avec des contrôles de prototype
 
 Sur des copies synthétiques, le retour de `d94b3b0` à `1c84572` conserve les définitions de case dans le tableau et les copies de version. L’ancienne image accepte les modifications ordinaires. Elle refuse l’import ou le collage enrichi ainsi que le rétablissement d’une case supprimée. Après un tel refus, reprendre sur une image qui reconnaît la définition pour rétablir la case. Garder la sauvegarde et le reçu du test avec les deux digests utilisés. [Retour sur volume](../../.local/recette-prototype-controles/retour-volume.json) · [Import et collage](../../.local/recette-prototype-controles/retour-format-navigateur.json)
+
+### Retour avec des post-it de plus de 8 étiquettes
+
+Un paquet qui précède les couleurs d’étiquettes accepte 8 étiquettes par post-it au lieu de 20. Avant d’y revenir, chercher ces post-it sur une copie en lecture seule, dans les tableaux puis dans les zones publiées, qui gardent leur propre copie :
+
+```sql
+SELECT board_id, COUNT(*) AS post_it FROM board_objects
+WHERE deleted = 0 AND json_array_length(payload, '$.tags') > 8 GROUP BY board_id;
+
+SELECT e.board_id, e.version_id, s.frame_id FROM board_version_embeds e
+JOIN board_version_embed_scopes s ON s.embed_id = e.id
+JOIN board_versions v ON v.id = e.version_id AND v.board_id = e.board_id
+WHERE e.retired_at IS NULL AND e.expires_at > unixepoch() * 1000 AND EXISTS (
+  SELECT 1 FROM json_each(v.snapshot) o WHERE json_array_length(o.value, '$.tags') > 8);
+```
+
+Sans résultat aux deux, rien à faire : l’ancien paquet ignore les couleurs et les laisse intactes. Une zone publiée trouvée par la seconde requête peut devenir indisponible sous l’ancien paquet, même si le tableau a changé depuis : publier d’abord une version où ces post-it ont 8 étiquettes au plus, ou accepter l’interruption, limitée à 7 jours par l’expiration du lien.
+
+Pour les tableaux trouvés par la première, réduire d’abord ces étiquettes avec le paquet courant, ou prévenir les propriétaires de ces tableaux de **ne pas supprimer ces post-it**. L’ancien paquet accepte la suppression, mais ni l’annulation ni « Récupérer » ne rendent le post-it, et sa copie de récupération expire après 30 minutes ; il faut alors une version du tableau ou la sauvegarde. Il refuse aussi, sans rien effacer, de changer les étiquettes de ces post-it, de les dupliquer, d’importer l’archive de leur tableau et de montrer une zone publiée qui les contient. La remise à niveau rétablit ces fonctions et les couleurs.
 
 ## Précontrôle du paquet de retour
 
@@ -263,6 +284,8 @@ L’image de production installe les dépendances verrouillées et compile l’i
 
 Pour un accès partagé, terminer TLS sur le proxy ou la Route OpenShift. Configurer `MONAPP_PUBLIC_ORIGIN` avec l’origine HTTPS canonique et `MONAPP_SECURE_COOKIES=1`. Les requêtes du proxy, les WebSockets et les sondes de disponibilité préservent le `Host` canonique. La configuration Docker Compose de recette locale publie le port uniquement sur la boucle locale. [Modèle OpenShift](../../openshift/README.md)
 
+Le serveur garde une connexion HTTP inactive 310 secondes. Le relais d’OpenShift garde les siennes 300 secondes, plus 5 secondes d’inspection : il ferme donc le premier, sans risquer de réutiliser une connexion que le serveur ferme au même instant et de répondre 502. Devant un autre relais, garder son délai d’inactivité sous 310 secondes. Un client dispose toujours de 60 secondes pour envoyer ses en-têtes. À l’arrêt, le serveur termine les requêtes en cours, puis ferme aussitôt les connexions restantes. [Délais du relais OpenShift](https://docs.okd.io/latest/networking/networking_operators/ingress-operator.html)
+
 SQLite WAL utilise un système de fichiers POSIX sur un volume local ou bloc. Déployer une seule réplique et remplacer le processus lors de la mise à jour avant de remonter le même volume. Une sauvegarde indépendante est nécessaire pour la reprise sur un deuxième volume. Qualifier les performances et le cycle sauvegarde, restauration et retour sur le stockage choisi avant l’ouverture du service partagé. [SQLite WAL](https://www.sqlite.org/wal.html)
 
 Depuis le conteneur, `node scripts/backup.mjs --db /var/lib/monapp/monapp.sqlite --out /var/lib/monapp/sauvegarde.sqlite` réalise la sauvegarde SQLite. Utiliser un nom dédié à chaque capture et copier le résultat vers le stockage de sauvegarde protégé. Rejouer la restauration dans un volume distinct avant de démarrer le service dessus. La copie restaurée `monapp.sqlite` doit être en mode `0660` avec le groupe du volume cible. Vérifier la cohérence et les accès avant de rediriger le trafic.
@@ -305,3 +328,25 @@ Le propriétaire de l’organisation utilise une session active, l’en-tête `X
 Le gel protège les pièces jointes et les versions déjà stockées, y compris les versions automatiques. Une suppression antérieure reste définitive. Les droits et l’échéance ordinaire de restauration s’appliquent toujours. La procédure conserve le gel après une restauration et journalise sa pose ou sa levée. L’appel de levée n’efface aucune donnée. La maintenance ordinaire peut ensuite reprendre pour les contenus qui dépassent leur échéance. Les quotas de versions et de fichiers continuent de compter les données conservées.
 
 Pour revenir à un paquet précédent avec un gel actif, garder un volume sauvegardé et isolé. Les gardes SQLite font échouer un ancien nettoyage qui toucherait une archive gelée. Le paquet compatible reprend les nettoyages en sautant les données protégées. [Parcours de référence des archives](https://help.miro.com/hc/en-us/articles/38445082353426-Manage-boards-in-the-Trash-view)
+
+## Bibliothèque de contenu
+
+Chaque compte garde ses contenus dans la même base que les tableaux, à l’état `archived = 3`. La sauvegarde ordinaire les contient. Un paquet précédent les ignore et les laisse intacts.
+
+Un contenu copié depuis une organisation reste au compte qui l’a gardé, même après son départ, et la rétention de l’organisation ne l’atteint pas. Pour savoir quelles copies existent, sur une sauvegarde ouverte en lecture seule :
+
+```sql
+SELECT b.id AS contenu, b.owner_id AS compte, b.created_at AS date, json_extract(a.payload, '$.boardId') AS tableau
+FROM boards b JOIN board_objects a ON a.board_id = b.id AND a.id = 'about'
+WHERE b.archived = 3 AND json_extract(a.payload, '$.organizationId') = '<organisation>'
+ORDER BY b.created_at;
+```
+
+Les effacer demande l’accord de la personne responsable des données et une sauvegarde vérifiée. Service arrêté, dans une transaction et dans cet ordre, pour chaque contenu trouvé :
+
+```sql
+DELETE FROM board_objects WHERE board_id = '<contenu>';
+DELETE FROM boards WHERE id = '<contenu>' AND archived = 3;
+```
+
+Un contenu déjà posé dans un tableau est devenu un contenu de ce tableau : ces requêtes ne le retirent pas.

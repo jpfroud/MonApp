@@ -7,6 +7,8 @@ test.use({ viewport: { width: 1360, height: 860 } });
 const sticky = (text, x, y, w, h, extra = {}) => ({ id: randomUUID(), type: 'sticky', text, x, y, w, h, ...extra });
 const geometry = ({ x, y, w, h }) => ({ x, y, w, h });
 const withDelta = (note, dw, dh) => ({ ...note, w: note.w + dw, h: note.h + dh });
+/** Notes et intervalles changent ensemble d’échelle ; `x` et `y` désignent le coin qui reste en place. */
+const scaledFrom = (x, y, scale) => note => ({ ...note, x: x + (note.x - x) * scale, y: y + (note.y - y) * scale, w: note.w * scale, h: note.h * scale });
 const properties = page => page.getByRole('complementary', { name: 'Propriétés', exact: true });
 
 async function importedBoard(page, objects) {
@@ -61,10 +63,11 @@ async function selectPair(page, canvas, first, second) {
   await expect(properties(page).getByText('2 objets', { exact: true })).toBeVisible();
 }
 
-async function hoverGrip(page, canvas, object, corner) {
-  const { x, y } = await screenPoint(canvas, {
-    x: object.x + object.w + 5, y: object.y + (corner ? object.h + 5 : object.h / 2),
-  });
+/** Poignée d’un coin : celui d’une note seule, ou celui du cadre qui réunit plusieurs notes. */
+async function hoverGrip(page, canvas, objects, corner = 'se') {
+  const left = Math.min(...objects.map(({ x }) => x)), right = Math.max(...objects.map(({ x, w }) => x + w));
+  const top = Math.min(...objects.map(({ y }) => y)), bottom = Math.max(...objects.map(({ y, h }) => y + h));
+  const { x, y } = await screenPoint(canvas, { x: corner.includes('w') ? left - 5 : right + 5, y: corner.includes('n') ? top - 5 : bottom + 5 });
   await page.mouse.move(x, y);
   return { x, y };
 }
@@ -83,10 +86,10 @@ async function expectPeerGeometry(page, canvas, object) {
   }
 }
 
-test('resizing two differently sized sticky notes is one confirmed change and keeps the individual creation size', async ({ page, browser, baseURL }) => {
+test('pulling a corner of two selected sticky notes scales them together in one confirmed change and keeps the individual creation size', async ({ page, browser, baseURL }) => {
   await registerByApi(page, 'Anne Redimensionnement');
-  const first = sticky('Premier post-it', -245, -132, 138, 104);
-  const second = sticky('Second post-it', 86, -62, 196, 132);
+  const first = sticky('Premier post-it', -400, -130, 140, 100);
+  const second = sticky('Second post-it', -160, -60, 160, 130);
   const board = await importedBoard(page, [first, second]);
   const socketOpening = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === `/api/boards/${board}/live` });
   const canvas = await openBoard(page, board);
@@ -102,35 +105,42 @@ test('resizing two differently sized sticky notes is one confirmed change and ke
     await expectPeerGeometry(peer, peerCanvas, second);
 
     await clickObject(page, canvas, first);
-    const individualGrip = await hoverGrip(page, canvas, first, true);
+    const individualGrip = await hoverGrip(page, canvas, [first]);
     await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
-    await drag(page, individualGrip, { x: 31, y: 18 });
-    const remembered = withDelta(first, 31, 18);
+    await drag(page, individualGrip, { x: 30, y: 20 });
+    const remembered = withDelta(first, 30, 20);
     await expectGeometry(page, board, remembered, second);
 
+    // Les poignées sont aux coins de l’ensemble, pas sur chaque note ni au milieu des côtés.
     await selectPair(page, canvas, remembered, second);
-    const east = await hoverGrip(page, canvas, second, false);
-    await expect(canvas).toHaveCSS('cursor', 'ew-resize');
-    await drag(page, east, { x: 40, y: 16 });
-    const firstWide = withDelta(remembered, 40, 0), secondWide = withDelta(second, 40, 0);
-    await expectGeometry(page, board, firstWide, secondWide);
+    for (const corner of ['nw', 'ne', 'sw']) {
+      await hoverGrip(page, canvas, [remembered, second], corner);
+      await expect(canvas).toHaveCSS('cursor', corner === 'nw' ? 'nwse-resize' : 'nesw-resize');
+    }
+    await hoverGrip(page, canvas, [remembered]);
+    await expect(canvas).toHaveCSS('cursor', 'default');
+    const east = await screenPoint(canvas, { x: second.x + second.w + 5, y: -30 });
+    await page.mouse.move(east.x, east.y);
+    await expect(canvas).toHaveCSS('cursor', 'default');
 
-    const southEast = await hoverGrip(page, canvas, firstWide, true);
+    // L’ensemble mesure 400 × 200 : tirer son coin de (200, 100) l’agrandit une fois et demie, intervalle compris.
+    const southEast = await hoverGrip(page, canvas, [remembered, second]);
     await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
-    await drag(page, southEast, { x: 26, y: 22 });
-    const firstFinal = withDelta(firstWide, 26, 22), secondFinal = withDelta(secondWide, 26, 22);
+    await drag(page, southEast, { x: 200, y: 100 });
+    const [firstFinal, secondFinal] = [remembered, second].map(scaledFrom(-400, -130, 1.5));
+    expect(geometry(secondFinal)).toEqual({ x: -40, y: -25, w: 240, h: 195 });
     await expectGeometry(page, board, firstFinal, secondFinal);
     await expectPeerGeometry(peer, peerCanvas, firstFinal);
     await expectPeerGeometry(peer, peerCanvas, secondFinal);
 
     await page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true }).click();
-    await expectGeometry(page, board, firstWide, secondWide);
+    await expectGeometry(page, board, remembered, second);
     await page.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true }).click();
     await expectGeometry(page, board, firstFinal, secondFinal);
     await expectPeerGeometry(peer, peerCanvas, firstFinal);
     await expectPeerGeometry(peer, peerCanvas, secondFinal);
 
-    const position = await screenPoint(canvas, { x: -156, y: 161 });
+    const position = await screenPoint(canvas, { x: -156, y: 200 });
     await page.mouse.dblclick(position.x, position.y);
     const text = page.getByTestId('canvas-text-editor');
     await expect(text).toBeFocused();
@@ -141,7 +151,7 @@ test('resizing two differently sized sticky notes is one confirmed change and ke
 
     // Let the already-open peer move one selected note while the resize gesture is held.
     await selectPair(page, canvas, firstFinal, secondFinal);
-    const heldGrip = await hoverGrip(page, canvas, firstFinal, true);
+    const heldGrip = await hoverGrip(page, canvas, [firstFinal, secondFinal]);
     await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
     const moved = { ...secondFinal, x: secondFinal.x + 14 };
     const received = socket.waitForEvent('framereceived', { predicate: ({ payload }) => {
@@ -157,6 +167,7 @@ test('resizing two differently sized sticky notes is one confirmed change and ke
       await x.press('Tab');
       await received;
       await expectGeometry(page, board, firstFinal, moved);
+      await expect(page.getByText('La sélection a changé pendant le redimensionnement. Réessayez.')).toBeVisible();
       await page.mouse.move(heldGrip.x + 42, heldGrip.y + 33, { steps: 4 });
     } finally { await page.mouse.up(); }
     await expectPeerGeometry(peer, peerCanvas, firstFinal);
@@ -165,7 +176,7 @@ test('resizing two differently sized sticky notes is one confirmed change and ke
   } finally { await peerContext.close(); }
 });
 
-test('mixed, locked and read-only selections do not offer a shared sticky resize', async ({ page, browser, baseURL }) => {
+test('locked and read-only selections do not offer a shared resize', async ({ page, browser, baseURL }) => {
   await registerByApi(page, 'Anne Sélection');
   const first = sticky('Post-it A', -245, -180, 138, 104);
   const second = sticky('Post-it B', 85, -180, 196, 132);
@@ -174,13 +185,15 @@ test('mixed, locked and read-only selections do not offer a shared sticky resize
   const board = await importedBoard(page, [first, second, locked, rect]);
   const canvas = await openBoard(page, board);
   const initial = await scene(page, board);
-  for (const other of [rect, locked]) {
-    await selectPair(page, canvas, first, other);
-    await hoverGrip(page, canvas, first, false);
-    await expect(canvas).toHaveCSS('cursor', 'default');
-    await hoverGrip(page, canvas, first, true);
+  await selectPair(page, canvas, first, locked);
+  for (const corner of ['nw', 'se']) {
+    await hoverGrip(page, canvas, [first, locked], corner);
     await expect(canvas).toHaveCSS('cursor', 'default');
   }
+  // Une forme et un post-it s’agrandissent ensemble.
+  await selectPair(page, canvas, first, rect);
+  await hoverGrip(page, canvas, [first, rect]);
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
 
   const readerContext = await browser.newContext({ baseURL, viewport: { width: 1360, height: 860 } });
   try {
@@ -190,7 +203,7 @@ test('mixed, locked and read-only selections do not offer a shared sticky resize
     const readerCanvas = await openBoard(reader, board);
     await expect(reader.getByRole('banner').getByText('Lecture seule', { exact: true })).toBeVisible();
     await selectPair(reader, readerCanvas, first, second);
-    const grip = await hoverGrip(reader, readerCanvas, second, false);
+    const grip = await hoverGrip(reader, readerCanvas, [first, second]);
     await expect(readerCanvas).toHaveCSS('cursor', 'default');
     await drag(reader, grip, { x: 25, y: -17 });
     expect((await scene(page, board)).revision).toBe(initial.revision);
@@ -198,10 +211,10 @@ test('mixed, locked and read-only selections do not offer a shared sticky resize
   } finally { await readerContext.close(); }
 });
 
-test('a west grip stops at the smallest note and preserves both opposite edges after reload', async ({ page }) => {
+test('a north-west corner stops at the smallest note and keeps the opposite corner after reload', async ({ page }) => {
   await registerByApi(page, 'Anne Ancrage');
-  const first = sticky('Note étroite', -218, -140, 62, 89);
-  const second = sticky('Note large', 66, -124, 170, 114);
+  const first = sticky('Note étroite', -230, -140, 64, 96);
+  const second = sticky('Note large', 70, -120, 160, 128);
   const board = await importedBoard(page, [first, second]);
   const opened = page.waitForEvent('websocket', { predicate: socket => new URL(socket.url()).pathname === `/api/boards/${board}/live` });
   const canvas = await openBoard(page, board);
@@ -212,16 +225,17 @@ test('a west grip stops at the smallest note and preserves both opposite edges a
     if (frame.type === 'op' || frame.type === 'op-batch') edits.push(frame);
   });
   await selectPair(page, canvas, first, second);
-  const grip = await screenPoint(canvas, { x: second.x - 5, y: second.y + second.h / 2 });
-  await page.mouse.move(grip.x, grip.y);
-  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  const grip = await hoverGrip(page, canvas, [first, second], 'nw');
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
   await page.mouse.down();
   try {
-    await page.mouse.move(grip.x + 82, grip.y, { steps: 4 });
+    await page.mouse.move(grip.x + 420, grip.y + 140, { steps: 4 });
     expect(edits).toHaveLength(0);
     await expectGeometry(page, board, first, second);
   } finally { await page.mouse.up(); }
-  const shrink = object => ({ ...object, x: object.x + 46, w: object.w - 46 });
+  // La plus petite note passe de 64 à 16 : tout l’ensemble s’arrête au quart de sa taille.
+  const shrink = scaledFrom(230, 8, 1 / 4);
+  expect(geometry(shrink(first))).toEqual({ x: 115, y: -29, w: 16, h: 24 });
   await expectGeometry(page, board, shrink(first), shrink(second));
   // The HTTP snapshot may arrive before Playwright delivers the WebSocket frame event.
   await expect.poll(() => edits.map(frame => [frame.type, frame.operations?.length])).toEqual([['op-batch', 2]]);
@@ -233,8 +247,8 @@ test('a west grip stops at the smallest note and preserves both opposite edges a
 test('the first frame after release keeps both previews while the server response is pending', async ({ page }) => {
   await registerByApi(page, 'Anne Aperçu');
   const fill = '#76c7a2';
-  const first = sticky('Premier', -230, -145, 110, 92, { fill });
-  const second = sticky('Second', 55, -121, 165, 104, { fill });
+  const first = sticky('Premier', -230, -145, 110, 90, { fill });
+  const second = sticky('Second', 50, -145, 170, 110, { fill });
   const board = await importedBoard(page, [first, second]);
   let releaseBatch;
   await page.routeWebSocket(url => url.pathname === `/api/boards/${board}/live`, route => {
@@ -247,8 +261,8 @@ test('the first frame after release keeps both previews while the server respons
   });
   const canvas = await openBoard(page, board);
   await selectPair(page, canvas, first, second);
-  const grip = await hoverGrip(page, canvas, second, false);
-  await expect(canvas).toHaveCSS('cursor', 'ew-resize');
+  const grip = await hoverGrip(page, canvas, [first, second]);
+  await expect(canvas).toHaveCSS('cursor', 'nwse-resize');
   await canvas.evaluate((surface, points) => {
     const readInk = () => {
       const box = surface.getBoundingClientRect();
@@ -262,11 +276,11 @@ test('the first frame after release keeps both previews while the server respons
     window.__stickyResizeReleased = new Promise(resolve => {
       window.addEventListener('pointerup', () => requestAnimationFrame(() => resolve(readInk())), { once: true });
     });
-  }, [first, second].map(note => ({ x: note.x + note.w + 25, y: note.y + 16 })));
+  }, [first, second].map(note => ({ x: note.x + note.w + 40, y: note.y + 16 })));
   const paper = [[118, 199, 162], [118, 199, 162]];
   await page.mouse.down();
   try {
-    await page.mouse.move(grip.x + 48, grip.y, { steps: 4 });
+    await page.mouse.move(grip.x + 225, grip.y + 55, { steps: 4 });
     await expect.poll(() => page.evaluate(() => window.__stickyResizeSample())).toEqual(paper);
   } finally { await page.mouse.up(); }
   const released = await page.evaluate(() => window.__stickyResizeReleased);
@@ -274,5 +288,23 @@ test('the first frame after release keeps both previews while the server respons
   await expectGeometry(page, board, first, second);
   expect(released).toEqual(paper);
   releaseBatch();
-  await expectGeometry(page, board, withDelta(first, 48, 0), withDelta(second, 48, 0));
+  await expectGeometry(page, board, ...[first, second].map(scaledFrom(-230, -145, 1.5)));
+});
+
+test('the keyboard scales the selected sticky notes around their middle in one change', async ({ page }) => {
+  await registerByApi(page, 'Anne Clavier');
+  const first = sticky('Premier', -200, -100, 100, 100);
+  const second = sticky('Second', 100, -100, 100, 100);
+  const board = await importedBoard(page, [first, second]);
+  const canvas = await openBoard(page, board);
+  await selectPair(page, canvas, first, second);
+  await canvas.press('Control+Alt+Shift+Equal');
+  const width = async () => (await scene(page, board)).objects.map(({ x, w }) => [Math.round(x), Math.round(w)]);
+  await expect.poll(width).toEqual([[-220, 110], [110, 110]]);
+  await canvas.press('Control+Alt+Shift+Minus');
+  await expect.poll(width).toEqual([[-200, 100], [100, 100]]);
+  await canvas.press('Control+z');
+  await expect.poll(width).toEqual([[-220, 110], [110, 110]]);
+  await canvas.press('Control+z');
+  await expectGeometry(page, board, first, second);
 });

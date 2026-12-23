@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { makeVisitorApp } from './visitor-app.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { contextCommand, createBoardByApi, registerByApi, replaceThroughMember, showObjectProperties } from './support.mjs';
+import { armTool, contextCommand, createBoardByApi, registerByApi, replaceThroughMember, showObjectProperties } from './support.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -306,6 +306,8 @@ test('a guest discards a pending size draft when the member replaces its note be
       release.resolve();
       expect((await creationReceipt).ok()).toBe(true);
       await expect(form).toHaveCount(0);
+      // La note reste choisie : la désélectionner d’abord, sinon ce clic place le curseur dans son texte.
+      await canvas.press('Escape');
       await canvas.click();
       await trigger.click();
       await expect(form.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue(String(note.w));
@@ -714,8 +716,45 @@ test('a guest can dismiss the palette, tap a color on a phone and cannot complet
   });
 });
 
+/** Deux notes du membre, à 140 px de part et d’autre du centre : la vue du visiteur se cadre sur elles. */
+const memberNotes = async (owner, path, scene) => {
+  await owner.goto('/?board=' + path.split('/').at(-1));
+  await expect(owner.locator('#connection-status')).toContainText('En direct');
+  const canvas = owner.getByTestId('board-canvas');
+  const box = await canvas.boundingBox();
+  for (const [offset, text] of [[-140, 'Matin'], [140, 'Soir']]) {
+    await canvas.dblclick({ position: { x: box.width / 2 + offset, y: box.height / 2 } });
+    await owner.getByTestId('canvas-text-editor').fill(text);
+    await owner.getByTestId('canvas-text-editor').press('Control+Enter');
+  }
+  await expect.poll(async () => (await scene()).objects.map(item => item.text)).toEqual(['Matin', 'Soir']);
+};
+
+test('a guest types on a chosen note, then places the caret where the text is clicked', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ guest, canvas, scene, field }) => {
+    const texts = async () => (await scene()).objects.map(item => item.text);
+    const box = await canvas.boundingBox();
+    const at = (dx, dy) => ({ x: box.width / 2 + dx, y: box.height / 2 + dy });
+    await canvas.click({ position: at(-140, 0) });
+    await expect(guest.getByTestId('canvas-typing-field')).toBeFocused();
+    await guest.keyboard.type('note');
+    await expect(field).toHaveValue('Matinnote');
+    await guest.keyboard.press('Escape');
+    await expect.poll(texts).toEqual(['Matinnote', 'Soir']);
+
+    await canvas.click({ position: at(140, 0) });
+    await expect(guest.getByTestId('canvas-typing-field')).toBeFocused();
+    await canvas.click({ position: at(140, 0) });
+    await expect(field).toBeFocused();
+    const caret = await field.evaluate(input => [input.selectionStart, input.selectionEnd]);
+    expect(caret[0]).toBe(caret[1]);
+    expect(caret[0]).toBeGreaterThan(0);
+    expect(caret[0]).toBeLessThan(4);
+  }, memberNotes);
+});
+
 test('a read-only guest never receives the palette or writes a note', async ({ browser }) => {
-  await visit(browser, 'read', false, async ({ guest, canvas, scene, palette, writes, paletteRequests }) => {
+  await visit(browser, 'read', false, async ({ guest, canvas, scene, palette, writes, paletteRequests, field }) => {
     const before = (await scene()).objects;
     expect(before).toHaveLength(1);
     await expect(button(guest, 'Post-it')).toHaveCount(0);
@@ -724,6 +763,11 @@ test('a read-only guest never receives the palette or writes a note', async ({ b
     await canvas.click();
     await expect(button(guest, 'Format du texte du post-it')).toHaveCount(0);
     await expect(button(guest, 'Couleur du texte')).toHaveCount(0);
+    // La note est sous le clic : ni la frappe, ni un second clic dans son texte n’ouvrent rien.
+    await guest.keyboard.type('note');
+    await canvas.click();
+    await expect(guest.getByTestId('canvas-typing-field')).toHaveCount(0);
+    await expect(field).toHaveCount(0);
     await canvas.dblclick({ position: { x: 350, y: 170 } });
     expect(writes).toHaveLength(0);
     expect(paletteRequests).toEqual([]);
@@ -763,7 +807,7 @@ test('a guest palette reuses a confirmed size for keyboard and canvas creation',
       await expect(form).toHaveCount(0);
       await expect.poll(async () => (await scene()).objects).toMatchObject([{ w: 232, h: 126, color: '#d8d2fc' }]);
       await expect(button(guest, 'Taille du post-it')).toBeEnabled();
-      await canvas.press('n');
+      await armTool(guest, 'n');
       await expect(palette).toBeVisible();
       await expect(button(guest, 'Annuler')).toBeDisabled();
     } finally { receipt.resolve(); }
@@ -897,7 +941,7 @@ test('a guest round note keeps its confirmed geometry for the palette and double
     const size = { type: 'sticky', shape: 'ellipse', w: 228, h: 124 };
     await expect.poll(async () => (await scene()).objects).toMatchObject([{ ...note, ...size }]);
     await expect(button(guest, 'Annuler')).toBeEnabled();
-    await canvas.press('n');
+    await armTool(guest, 'n');
     await expect(button(palette, 'Rond')).toHaveAttribute('aria-pressed', 'true');
     await button(palette, 'Post-it Abricot').press('Enter');
     await expect(field).toBeFocused();
@@ -993,7 +1037,7 @@ test('a round resize confirmed without the option is remembered when it returns 
     await guest.route('**/api/visitors/board*', withoutRoundNotes);
     await member.getByTestId('board-canvas').dblclick({ position: { x: 140, y: 165 } });
     await member.getByTestId('canvas-text-editor').press('Escape');
-    await canvas.press('n');
+    await armTool(guest, 'n');
     await expect(palette).toBeVisible();
     await expect(button(palette, 'Rond')).toHaveCount(0);
     await button(palette, 'Post-it Jaune').press('Escape');
@@ -1006,7 +1050,7 @@ test('a round resize confirmed without the option is remembered when it returns 
     const size = { type: 'sticky', shape: 'ellipse', w: 218, h: 116 };
     await expect.poll(async () => (await scene()).objects[0]).toMatchObject(size);
     await expect(button(guest, 'Annuler')).toBeEnabled();
-    await canvas.press('n');
+    await armTool(guest, 'n');
     await expect(palette).toBeVisible();
     await expect(button(palette, 'Rond')).toHaveCount(0);
     await expect(button(palette, 'Rectangle')).toHaveAttribute('aria-pressed', 'true');
@@ -1078,7 +1122,7 @@ test('guest note size presets preserve outline, coordinates, history and confirm
     await button(presets, 'Taille par défaut').press('Enter');
     await expect.poll(async () => (await scene()).objects[0]).toMatchObject(note);
     await expect(button(guest, 'Annuler')).toBeEnabled();
-    await canvas.press('n');
+    await armTool(guest, 'n');
     await expect(button(palette, 'Rond')).toHaveAttribute('aria-pressed', 'true');
     await button(palette, 'Post-it Abricot').press('Enter');
     await field.press('Escape');
@@ -1188,5 +1232,30 @@ test('guest note size presets reject stale geometry from a concurrent member and
     await expect(button(guest, 'Format du texte du post-it')).toHaveCount(0);
     await expect(button(guest, 'Couleur du post-it')).toBeVisible();
     expect(writes).toHaveLength(count);
+  });
+});
+
+test('a guest keeps only the tools the facilitator leaves to participants', async ({ browser }) => {
+  await visit(browser, 'contribute', false, async ({ owner, path, guest, canvas, scene, palette }) => {
+    const { user } = await (await owner.request.get('/api/auth/me')).json();
+    const { draftScope } = await scene();
+    const limit = async (expectedVersion, hidden) => expect((await owner.request.patch(path + '/workshop/tools?participantTools=1', {
+      headers: { 'X-MonApp-Account': user.id, Origin: new URL(guest.url()).origin },
+      data: { draftScope, expectedVersion, active: true, hidden },
+    })).status()).toBe(200);
+    const tools = guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
+    await button(tools, 'Post-it').click();
+    await expect(palette).toBeVisible();
+    await limit(0, ['sticky']);
+    await expect(button(tools, 'Post-it')).toHaveCount(0);
+    await expect(palette).toHaveCount(0);
+    const selection = button(tools, 'Sélection');
+    await expect(selection).toHaveAttribute('aria-pressed', 'true');
+    await button(tools, 'Main').click();
+    await expect(button(tools, 'Main')).toHaveAttribute('aria-pressed', 'true');
+    await canvas.press('n');
+    await expect(button(tools, 'Main')).toHaveAttribute('aria-pressed', 'true');
+    await limit(1, ['shapes']);
+    await expect(button(tools, 'Post-it')).toBeEnabled();
   });
 });

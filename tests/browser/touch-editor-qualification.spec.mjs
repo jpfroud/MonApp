@@ -134,8 +134,9 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     expect(await page.evaluate(() => visualViewport.scale)).toBe(environment.scale);
     await noMutation(fixture, boardWire.operations, initial, 0);
 
-    // Le bouton ouvre le panneau sans armer d’outil : la note tirée du panneau se pose sous le doigt.
-    await button(page, note).tap();
+    // « Plus d’outils » ouvre le panneau sans armer d’outil : la note tirée du panneau se pose sous le doigt.
+    await button(page, 'Plus d’outils').tap();
+    await button(page, 'Post-it : couleurs et formats').tap();
     await expect(button(page, note)).toHaveAttribute('aria-expanded', 'true');
     const panel = await notePalette(page).boundingBox();
     const yellow = await button(notePalette(page), 'Post-it Jaune').boundingBox();
@@ -143,7 +144,7 @@ test('phone touch places, writes and revisits a note while navigation publishes 
     await touch.start({ x: yellow.x + yellow.width / 2, y: yellow.y + yellow.height / 2, id: 1 });
     await touch.move({ ...insertion, id: 1 });
     await touch.end();
-    await expect(button(page, note)).toHaveAttribute('aria-expanded', 'false');
+    await expect(notePalette(page)).toHaveCount(0);
     const text = page.getByRole('textbox', { name: 'Texte de l’objet' });
     await expect(text).toBeFocused();
     await page.keyboard.insertText(original);
@@ -223,12 +224,16 @@ test('keyboard reaches the canvas and tools, edits a note and restores focus wit
   await expect(button(page, hand)).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(button(page, note)).toBeFocused();
+  const more = button(page, 'Plus d’outils');
+  await tabTo(page, more, 'ArrowRight');
+  await page.keyboard.press('Enter');
+  await tabTo(page, button(page, 'Post-it : couleurs et formats'));
   await page.keyboard.press('Enter');
   await expect(button(page, note)).toHaveAttribute('aria-expanded', 'true');
   await expect(button(notePalette(page), 'Post-it Jaune')).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(button(page, note)).toHaveAttribute('aria-expanded', 'false');
-  await expect(button(page, note)).toBeFocused();
+  await expect(notePalette(page)).toHaveCount(0);
+  await expect(more).toBeFocused();
 
   // Sur cette largeur, la recherche se trouve dans le menu du titre.
   await tabTo(page, button(page, 'Options du tableau'));
@@ -286,11 +291,12 @@ test('a phone tap keeps the inline text editor ready until the user leaves it', 
     await button(page.getByRole('group', { name: 'Ajouter du texte', exact: true }), 'Paragraphe').tap();
     const text = page.getByRole('textbox', { name: 'Texte de l’objet' });
     await expect(text).toBeFocused();
-    await text.fill('Bloc de texte tactile');
+    // Une seule ligne quelle que soit la police : deux lignes ajusteraient la hauteur dans une troisième écriture.
+    await text.fill('Bloc');
     await surface.tap({ position: { x: Math.round(box.width * 0.25), y: Math.round(box.height * 0.65) } });
     await expect(text).toHaveCount(0);
     await expect.poll(async () => (await fixture.snapshot()).objects.map(object => [object.type, object.text]))
-      .toEqual([['text', 'Bloc de texte tactile']]);
+      .toEqual([['text', 'Bloc']]);
     expect((await fixture.snapshot()).revision).toBe(2);
   } finally { await context.close(); }
 });
@@ -306,7 +312,7 @@ test('phone controls fit and remain touchable at 360, 390 and 412 pixels', async
     for (const width of [360, 390, 412]) {
       await page.setViewportSize({ width, height: 844 });
       await expect.poll(async () => Math.round((await surface.boundingBox()).width)).toBe(width);
-      const unreachable = await page.evaluate(() => {
+      const unreachable = () => page.evaluate(() => {
         const selectors = ['.board-header', '.board-toolbar', '.board-bottom'];
         const width = visualViewport.width;
         // Une barre absente rendrait le contrôle vide.
@@ -318,7 +324,8 @@ test('phone controls fit and remain touchable at 360, 390 and 412 pixels', async
           return left < -0.5 || right > width + 0.5 || !control.contains(target) ? [control.getAttribute('aria-label') || control.title] : [];
         })];
       });
-      expect(unreachable, String(width)).toEqual([]);
+      // La barre recompte ses boutons après le redimensionnement.
+      await expect.poll(unreachable, String(width)).toEqual([]);
       await button(page, 'Options du tableau').tap({ timeout: 7_500 });
       await showBoardOptionsGroup(page, 'Affichage', 'touch');
       await expect(button(page, 'Vérifier l’accessibilité')).toBeVisible();

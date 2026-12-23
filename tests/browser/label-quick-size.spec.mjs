@@ -63,7 +63,7 @@ for (const [kind, box] of [['une note', { type: 'sticky', x: -80, y: -80, w: 160
 
 test('paragraph settings stay concise and size is available directly on paragraph and native shape selections', async ({ page, browser, baseURL }) => {
   await page.setViewportSize({ width: 1360, height: 860 });
-  const paragraph = { id: randomUUID(), type: 'text', x: -250, y: -70, w: 240, h: 160, text: 'Un paragraphe', fontSize: 30 };
+  const paragraph = { id: randomUUID(), type: 'text', x: -250, y: -70, w: 320, h: 160, text: 'Un\nparagraphe', fontSize: 30 };
   const shape = { id: randomUUID(), type: 'rect', x: 80, y: -70, w: 180, h: 140, text: 'Une forme', fontSize: 17 };
   const { board, read } = await seed(page, [paragraph, shape]);
   await open(page, board, paragraph);
@@ -91,7 +91,7 @@ test('paragraph settings stay concise and size is available directly on paragrap
   await showObjectProperties(page, 'Apparence et format du texte');
   await expect(properties.getByRole('spinbutton', { name: 'Taille du texte', exact: true })).toHaveValue('41');
   await showObjectProperties(page, 'Disposition et position');
-  await expect(properties.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('240');
+  await expect(properties.getByRole('spinbutton', { name: 'Largeur', exact: true })).toHaveValue('320');
   await showObjectProperties(page, 'Liens et actions');
   await expect(properties.getByRole('region', { name: 'Lien associé' })).toBeVisible();
 

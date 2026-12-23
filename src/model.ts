@@ -8,8 +8,10 @@ import type { ReactNode, Ref, RefObject } from 'react';
 import type { BrushPresets } from './brush-settings';
 import type { CardDates, CardDetails, CardFields } from './card-fields';
 import type { LaserOverlay, LaserTrail } from './laser-trail';
+import type { TimerSound } from './facilitation/timer-sound';
 import type { MindMapRelation } from './mind-map';
 import type { BoardBackground } from './board-background';
+import type { BoardTag, BoardTagRegistry, BoardTagsChange } from './board-tags';
 import type { BoardCanvasBoundsState } from '../server/board-canvas-bounds.mjs';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import type { WorkshopToolsState } from '../server/workshop-tools.mjs';
@@ -17,15 +19,18 @@ import type { ClassificationLabel } from './board-classification';
 import type { CallRoster, CallSignal, CallTurnCredentials, GroupScreenRequest, OutgoingCallSignal } from './boardCallMedia';
 import type { GridStyle } from './grid-settings';
 import type { GridAreaEdit, GridAreaMarker, GridAreaPreview } from './grid-area';
+import type { GridPlace } from '../server/grid-area-settle.mjs';
 import type { CanvasWheelMode } from './canvas-navigation-settings';
 import type { BpmnShapeKind } from './bpmn-shape';
 import type { BreakoutSession } from './BreakoutFrames';
+import type { NativeTable } from '../server/board-native-tables.mjs';
 import type { BoardCellTextFormat, BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { BoardRichTextStyleSample } from './board-rich-text-selection';
 import type { TableRowLayout } from '../server/table-row-layout.mjs';
 import type { TableFieldLayout, TableFieldState } from '../server/table-field-data.mjs';
 import type { StickySketch } from '../server/sticky-sketch.mjs';
 import type { ImageSizeGuard } from '../server/image-sizing.mjs';
+import type { FollowControlMessage } from './board-panels/follow-state';
 
 export type ApiRequest = <T>(path: string, method?: string, body?: unknown, signal?: AbortSignal,
   headers?: Record<string, string>, inspectHeaders?: (headers: Headers) => void) => Promise<T>;
@@ -76,6 +81,8 @@ export interface Member {
   directRole?: Role | null;
   inheritedRole?: Exclude<Role, 'owner'> | null;
   groupRole?: Exclude<Role, 'owner'>;
+  /** Éditeur que le propriétaire a désigné pour animer avec lui. */
+  facilitator?: true;
 }
 
 export interface Point { x: number; y: number }
@@ -83,6 +90,12 @@ export interface BoardView extends Point { zoom: number }
 export interface PresenterNote { text: string | null; version: string | null; frameRevision: number }
 export type ReactionKind = 'approve' | 'love' | 'laugh' | 'surprise' | 'think' | 'celebrate';
 export type StickyReactionCount = { kind: ReactionKind; count: number };
+/** Réaction peinte sous le pointeur ; sa boîte est en coordonnées de la fenêtre. */
+export type StickyReactionHover = StickyReactionCount & {
+  objectId: string;
+  observedRevision: number;
+  box: { x: number; y: number; width: number; height: number };
+};
 export type StickyReactionCounts = ReadonlyMap<string, readonly StickyReactionCount[]>;
 export type StickyReactionCountMessage = { type: 'sticky-reaction-counts-changed' | 'sticky-reaction-counts-retry'; watchId: string }
   | { type: 'sticky-reaction-counts'; watchId: string; notes: { objectId: string; reactions: StickyReactionCount[] }[] };
@@ -283,9 +296,9 @@ type BoardObjectPatch = BoardObjectChanges & BoardNoteTextStylePatch & Connectio
 };
 
 export type BoardOperation =
-  | { id: string; kind: 'create'; object: BoardObject; prototypeBranchVersion?: 2 }
+  | { id: string; kind: 'create'; object: BoardObject; prototypeBranchVersion?: 2; gridPlace?: GridPlace }
   | { id: string; kind: 'update'; objectId: string; patch: BoardObjectPatch;
-      expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
+      expectedText?: string | null; expectedDocumentRevision?: number; expectedImageAlt?: string | null; expectedTags?: string[]; boardTags?: BoardTagsChange; expectedCardDates?: CardDates; expectedCardDetails?: CardDetails;
       expectedTextBackground?: { observedRevision: number; expectedColor: string | null; color: string | null };
       expectedImageSizing?: ImageSizeGuard;
       expectedConnectionStyle?: { observedRevision: number; type: 'line' | 'arrow' | 'connector'; fields: ConnectionStyleWitness; legacyColor?: string | null };
@@ -340,6 +353,8 @@ type BoardRichTextSnapshot = {
     cells?: boolean; cellLists?: boolean; cellLinks?: boolean };
   textFormats: { objectId: string; format: BoardLabelTextFormat }[];
   tableTextFormats?: { objectId: string; format: BoardCellTextFormat }[];
+  /** Présent dès que le serveur garde les colonnes et les cellules des tableaux copiés avec d’autres objets. */
+  tableLayouts?: Omit<NativeTable, 'format'>[];
 };
 
 export interface WorkshopTimerState {
@@ -347,14 +362,18 @@ export interface WorkshopTimerState {
   durationSeconds: number;
   serverNow: number;
   pausedRemainingMs?: number;
+  sound?: TimerSound;
 }
 
 export interface Snapshot {
   board: BoardSummary;
+  /** Le serveur connaît les animateurs désignés, une case par outil, le son commun et le départ volontaire. */
+  facilitation?: true;
   objects: BoardObject[];
   members: Member[];
   comments: Comment[];
   startView?: BoardView | null;
+  boardTags?: BoardTagRegistry;
   revision: number;
   directGrants?: boolean;
   visitorLinks?: boolean;
@@ -367,6 +386,7 @@ export interface Snapshot {
   objectActivity?: true;
   imageCropActions?: true;
   pictogramColors?: true;
+  iconLibrary?: true;
   connectorAttachmentActions?: true;
   activityAudience?: boolean;
   audienceQuizRanking?: boolean;
@@ -389,7 +409,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; pasteChanges?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -487,8 +507,8 @@ export interface TableIndependentCopyReceipt {
 }
 
 export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCountMessage
-  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
-    canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
+  | ({ type: 'snapshot'; organizationProofRemainingMs?: number; presentationIdle?: boolean; stickyReactions?: true; stickyReactionNames?: true; stickyReactionCounts?: true; stickyReactionToggle?: true;
+    canvasBounds?: BoardCanvasBoundsState; workshopTools?: WorkshopToolsState; contentLibrary?: true; workshopShapeCopy?: true; workshopShapeBatch?: true; workshopShapeBatchMixed?: true; workshopShapePaste?: true;
     textBackgrounds?: { objectId: string; color: string }[]; textBackgroundEdits?: true;
     stickyLockBatches?: true;
     selectionLockBatches?: true;
@@ -498,13 +518,16 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     stickyUnlockAll?: true;
     imageSizeBatches?: true;
     layerStepBatches?: true;
+    followControls?: true;
     stickyClearBatches?: true;
     stickyTagBatches?: true;
+    boardTags?: BoardTagRegistry;
     stickyAppearanceBatches?: true;
     tableIndependentCopies?: true; tableIndependentCopyBatches?: true;
     objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
+  | { type: 'board-tags'; version: number; tags: BoardTag[] }
   | { type: 'board-canvas-bounds'; canvasBounds: BoardCanvasBoundsState }
   | { type: 'board-cover-changed'; tag: string | null }
   | { type: 'board-classification-changed'; label: ClassificationLabel | null }
@@ -528,8 +551,9 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | ({ type: 'shared-presentation-comment-result'; requestId: string } & ({ accepted: true } | { accepted: false; code: string }))
   | { type: 'members'; members: Member[]; draftScope?: string }
   | { type: 'follow-view'; userId: string; view: BoardView }
-  | { type: 'follow-ended'; userId: string }
-  | { type: 'focus-request'; userId: string; name: string }
+  | { type: 'follow-ended'; userId: string; reason?: 'left' | 'released' | 'paused' | 'replaced' | 'cycle' }
+  | { type: 'focus-request'; userId: string; name: string; mode?: 'ask' | 'gather' }
+  | FollowControlMessage
   | { type: 'reactions'; reactions: BoardReaction[] }
   | { type: 'private-workshop-changed'; active: boolean }
   | { type: 'workshop-timer'; timer: WorkshopTimerState }
@@ -612,11 +636,21 @@ export type CanvasPlacement = {
   refusal: string;
   create: (origin: Point) => boolean;
 };
+type PlaceOnCanvas<Target> = (target: Target, position: { clientX: number; clientY: number } | undefined, commit: boolean) =>
+  (Point & { width: number; height: number }) | undefined;
+/** Dernier post-it et dernier texte choisis dans leur panneau. */
+export type LastPaletteChoices = { sticky?: StickyGeometry & { color: string }; text?: 'heading' | 'paragraph' };
 export type CanvasPlacementSurface = {
-  place: (target: CanvasPlacement, position: { clientX: number; clientY: number } | undefined, commit: boolean) =>
-    (Point & { width: number; height: number }) | undefined;
+  place: PlaceOnCanvas<CanvasPlacement>;
+  /** Un post-it ou un texte, sans passer par son panneau. */
+  placeSticky: PlaceOnCanvas<NonNullable<LastPaletteChoices['sticky']>>;
+  placeText: PlaceOnCanvas<NonNullable<LastPaletteChoices['text']>>;
+  /** Téléphone : pose la note au centre, s’en approche et ouvre le clavier dans le geste même. */
+  writeSticky: (choice: NonNullable<LastPaletteChoices['sticky']>) => void;
   /** Ferme la saisie ouverte sur cet objet sans l’enregistrer, et rend son texte. */
   takeText: (id: string) => string | undefined;
+  /** Écrit cette touche dans l’objet sélectionné ; faux si elle n’est pas un caractère ou si rien ne peut la recevoir. */
+  write: (event: KeyboardEvent) => boolean;
 };
 
 export interface CanvasProps {
@@ -626,11 +660,14 @@ export interface CanvasProps {
   onOpenCommentPin?: (pin: CanvasCommentPin, object: BoardObject, trigger: HTMLButtonElement) => void;
   stickyReactionCounts?: StickyReactionCounts;
   stickyReactionAction?: { observedRevision: number; activate: (objectId: string, kind: ReactionKind, observedRevision: number) => void };
+  /** Reçoit la réaction survolée, puis `null` quand le pointeur la quitte. */
+  stickyReactionNames?: { observedRevision: number; show: (target: StickyReactionHover | null) => void };
   reportStickyReactionViewport?: (objectIds: readonly string[]) => void;
   noteEditorLabels?: ReadonlyMap<string, string>;
   objects: BoardObject[];
   richTextFormats?: ReadonlyMap<string, BoardLabelTextFormat>;
   textBackgrounds?: ReadonlyMap<string, string>;
+  tagColors?: ReadonlyMap<string, string>;
   richTextLists?: boolean;
   richTextLinks?: boolean;
   richTextShapeLabels?: boolean;
@@ -658,6 +695,8 @@ export interface CanvasProps {
   positionChanges?: ScenePositionChanges;
   syncedCopies?: ReadonlyMap<string, SyncedCopyContent>;
   linkedCopyIds?: ReadonlySet<string>;
+  /** Retrait envoyé au serveur, pas encore confirmé : cet objet ne reçoit plus la frappe. */
+  awaitsRemoval?: (id: string) => boolean;
   selectedIds: string[];
   searchMatchIds?: ReadonlySet<string>;
   selectAllIncludesLocked?: boolean;
@@ -671,6 +710,8 @@ export interface CanvasProps {
   /** Mode privé : un nouveau post-it reste hors de la scène commune. */
   placePrivateNote?: (note: BoardObject) => boolean;
   selectionToolbar?: ReactNode;
+  /** Petit bouton posé au coin bas droit de la sélection. */
+  selectionCorner?: ReactNode;
   /** La barre met aussi en forme le texte en cours de saisie et reste affichée pendant celle-ci. */
   selectionToolbarEditsText?: boolean;
   /** Poignée de déplacement ; un clic sans glisser confie l’objet au pointeur, s’il s’y prête. */
@@ -712,6 +753,8 @@ export interface CanvasProps {
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;
   /** Absent chez un visiteur : ses gestes s’appliquent toujours tout de suite. */
   ownWrites?: OwnWrites;
+  /** Opérations indépendantes d’un même geste : envoyées une à une, annulées ensemble. */
+  onSeparateOperations?: (operations: BoardOperation[]) => void;
   onMoveFinished?: () => void;
   /** Un texte saisi vient d’être accepté : la scène peut le montrer tout de suite. */
   onTextFinished?: () => void;
@@ -761,6 +804,8 @@ export interface CanvasProps {
   onPresence: (point: Point | null) => void;
   onViewCenter?: (point: Point, zoom: number) => void;
   onManualNavigate?: () => void;
+  /** Une personne guide la vue : seules ses positions déplacent la caméra. */
+  viewLocked?: boolean;
   onZoomChange?: (zoom: number) => void;
   cameraCommand?: CameraCommand;
   wheelMode?: CanvasWheelMode;
@@ -777,6 +822,9 @@ export interface CanvasProps {
   toolPanelFooter?: ReactNode;
   onToolPanelClose?: (restoreFocus?: boolean) => void;
   placement?: Ref<CanvasPlacementSurface>;
+  onPaletteChoice?: (choice: LastPaletteChoices) => void;
+  /** Annuler demandé dans un texte ouvert où rien n’a changé : revient sur le geste d’avant. */
+  onUndo?: () => void;
   onToggleStickyLock?: () => void;
   onFacilitatorLock?: () => void;
   onNavigateToObject?: (objectId: string, scoped?: { announcement?: string }) => void | boolean;

@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
 import type { CanvasNoteGeneration, CanvasNoteGeometry, CanvasNoteObservation, CanvasNoteResizeObservation, CanvasNoteResizeTarget } from './Canvas';
 import { canonicalFillColor, objectBodyFill, textStyle } from './canvas-object-style';
+import { workshopToolUnavailable } from './facilitation/participant-limits';
 import { isGridArea } from './grid-area';
 import { nextStickyX, stickyFormatPatch, type StickyFormat } from './sticky-appearance';
 import { applyOperation, type BoardNoteTextStylePatch, type BoardObject, type BoardOperation, type CanvasProps,
@@ -273,6 +274,7 @@ function latestPendingConnectorLabel(entries: Pending[]) {
 
 function noticeFor(error: VisitorRequestError, objectType?: VisitorObjectType) {
   if (error.code === 'visitor_private_workshop') return 'La contribution reprend à la fin de l’atelier privé.';
+  if (error.code === 'workshop_tool_restricted') return workshopToolUnavailable;
   if (objectType === 'text') {
     if (error.code === 'visitor_free_text_style_unavailable') return 'Le réglage du texte reprend à la fin des sous-groupes.';
     if (error.code === 'object_locked') return 'Cette zone de texte est verrouillée.';
@@ -818,8 +820,7 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
     const state = runtime.current;
     const { snapshot: live, connection: peer } = state;
     if (state.inFlight || state.blocked || state.entries.length || !live?.contribution?.writable || !peer?.writable
-      || state.snapshotRead?.scope !== peer.scope || state.snapshotRead.sequence < state.historyReadMinimum
-      || live.revision < peer.revision) return false;
+      || state.snapshotRead?.scope !== peer.scope || state.snapshotRead.sequence < state.historyReadMinimum) return false;
     const targetOperationId = live.contribution.history?.[kind];
     if (!targetOperationId) return false;
     const target = historyTarget(live, kind);
@@ -1161,9 +1162,9 @@ export function useVisitorNotes(snapshot: VisitorSnapshot | null, connection: Vi
   }
 
   const history = snapshot?.contribution?.history;
+  // Une modification d’une autre personne ne retarde pas l’historique : le serveur vérifie la dernière action de cette visite.
   const canUseHistory = Boolean(writable && !retryable && !entries.length && snapshot && connection
-    && snapshotRead?.scope === connection.scope && snapshotRead.sequence >= runtime.current.historyReadMinimum
-    && snapshot.revision >= connection.revision);
+    && snapshotRead?.scope === connection.scope && snapshotRead.sequence >= runtime.current.historyReadMinimum);
   const confirmingDestructiveWrite = entries.some(entry => entry.kind === 'history' || entry.kind === 'removal');
   function capabilityReady(capability: NegotiatedCapability | undefined) {
     if (capability === 'shapeColors') return shapeColorsWritable;

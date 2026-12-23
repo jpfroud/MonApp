@@ -76,7 +76,7 @@ test('la sélection se lit à son contour bleu, ses poignées et ses points de c
   await painted([at(line.x, line.y), at(line.x + line.w, line.y)], 'bleu');
   await painted([at(line.x + 60, line.y - 5), at(line.x + 60, line.y + 5)], 'vide');
 
-  // Plusieurs objets : un contour pointillé les réunit, sans point de connexion.
+  // Plusieurs objets : un contour pointillé, collé à eux, les réunit, sans point de connexion.
   await page.mouse.click(middle.x, middle.y);
   const other = at(shape.x + shape.w / 2, shape.y + shape.h / 2);
   await page.keyboard.down('Shift');
@@ -85,7 +85,7 @@ test('la sélection se lit à son contour bleu, ses poignées et ses points de c
   await expect(button(bar(page), 'Filtrer par type')).toBeVisible();
   await page.mouse.move(at(0, 300).x, at(0, 300).y);
   await painted([sides(note, 16)[0]], 'vide');
-  const dots = await marks(page, Array.from({ length: 60 }, (_, index) => at(note.x + 40 + index, note.y - 12)));
+  const dots = await marks(page, Array.from({ length: 60 }, (_, index) => at(note.x + 40 + index, note.y - 5)));
   expect(dots.filter(mark => mark === 'bleu').length).toBeGreaterThan(10);
   expect(dots.filter(mark => mark === 'vide').length).toBeGreaterThan(20);
 });

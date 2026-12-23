@@ -198,6 +198,7 @@ test('duplicates a selection of grids atomically, retries a lost confirmation an
         const message = JSON.parse(String(raw));
         if (message.type === 'snapshot' && legacy) {
           delete message.tableIndependentCopyBatches;
+          delete message.tableLayouts;
           socket.send(JSON.stringify(message));
           return;
         }
@@ -330,7 +331,8 @@ test('a real grid drag leaves the properties closed and keeps the intended point
     await page.mouse.move(pointer.x + delta.x, pointer.y + delta.y, { steps: 4 });
   } finally { await page.mouse.up(); }
   await expect.poll(async () => (await read()).objects).toEqual([{ ...grid, x: grid.x + delta.x, y: grid.y + delta.y }]);
-  expect(writes).toHaveLength(1);
+  // Le serveur peut répondre avant que Playwright n’ait signalé le message envoyé.
+  await expect.poll(() => writes.length).toBe(1);
   expect(writes[0].patch).toEqual({ x: grid.x + delta.x, y: grid.y + delta.y });
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(async () => (await read()).objects).toEqual(before.objects);

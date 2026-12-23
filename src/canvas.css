@@ -100,6 +100,26 @@
 
 .canvas-comment-pin[hidden] { display: none; }
 
+/* Au-dessus des objets et de leurs repères ; la souris la traverse. */
+.canvas-hint {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  left: 0;
+  display: flex;
+  box-sizing: border-box;
+  max-width: min(420px, calc(100% - 16px));
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 9px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #1d2a351f, 0 6px 18px #1d2a3533;
+  pointer-events: none;
+}
+
+.canvas-hint .tag-chip { overflow-wrap: anywhere; white-space: normal; }
+
 .canvas-comment-pin button {
   display: flex;
   align-items: center;
@@ -152,6 +172,16 @@
 }
 
 .monapp-canvas__selection-toolbar[data-dimmed] { opacity: .25; pointer-events: none; }
+
+.monapp-canvas__selection-corner {
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+}
+
+.monapp-canvas__selection-corner[data-positioned] { visibility: visible; }
 
 .monapp-canvas__selection-toolbar:has(> :is(.selection-formatting--member, .object-bar)) {
   max-width: calc(100% - 16px - var(--selection-toolbar-side-inset, 0px));
@@ -447,6 +477,9 @@
   outline-width: 2px;
 }
 
+/* Au repos, le champ attend la première touche au milieu de la vue, sans se voir ni prendre un clic. */
+.monapp-canvas__editor[data-typing-field] { top: 50%; left: 50%; opacity: 0; pointer-events: none; }
+
 /* Le canevas peint le texte mis en forme ; le champ ne garde que la frappe. */
 .monapp-canvas__editor[data-rich-preview] {
   background-color: transparent !important;
@@ -485,10 +518,10 @@
   aspect-ratio: 8 / 5;
   box-sizing: border-box;
   overflow: hidden;
-  border: 1px solid #c4dcd9;
-  border-radius: 9px;
-  background: #f9fdfc;
-  box-shadow: 0 4px 13px #1b44501a;
+  border: 3px solid #fff;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #20324412, 0 2px 6px #20324414, 0 8px 22px #20324418;
   cursor: grab;
   touch-action: none;
 }
@@ -506,8 +539,12 @@
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: 9px;
   pointer-events: none;
 }
+
+/* Une fois la carte ouverte, l’infobulle de son bouton la couvrirait. */
+.board-app:has(.monapp-minimap) .board-navigation-area [aria-pressed='true'][data-tooltip]::after { display: none; }
 
 .monapp-minimap__help {
   position: absolute;

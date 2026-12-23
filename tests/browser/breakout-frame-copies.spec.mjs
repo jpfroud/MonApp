@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, openFacilitation, registerByApi, showObjectProperties } from './support.mjs';
+import { grantByApi, openFacilitation, openWorkshopEntry, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const groups = page => page.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
@@ -117,7 +117,7 @@ function inspectCopies(snapshot, original, fixture) {
 async function expectBatch(ownerWire, editorWire, index, kind, firstRevision, ids, generations, sentIndex = index) {
   const outgoing = `op-batch-${kind}`;
   await expect.poll(() => editorWire.commits.length).toBe(index + 1);
-  expect(ownerWire.sent).toHaveLength(sentIndex + 1);
+  await expect.poll(() => ownerWire.sent.length).toBe(sentIndex + 1);
   const sent = ownerWire.sent[sentIndex];
   expect(sent.type).toBe(outgoing);
   expect(sent.operations).toHaveLength(ids.length);
@@ -213,7 +213,7 @@ test('owners copy a complete frame in one commit, redo with fresh identities, an
     await expect(stop).toBeVisible();
     await expect.poll(() => editorWire.sessions.at(-1)?.frameId).toBe(firstRoom.id);
     expect(new Set(editorWire.sessions.at(-1).rooms.map(room => room.frameId))).toEqual(new Set(redone.roots.map(root => root.id)));
-    await openFacilitation(editor, 'Groupes d’atelier');
+    await openWorkshopEntry(editor, 'Groupes d’atelier');
     await expect(groups(editor).getByRole('status')).toHaveText(`Vous êtes dans « ${firstRoom.text} ».`);
     await expect(groups(editor).getByText('Créer des copies d’une zone', { exact: true })).toHaveCount(0);
     await expect(button(groups(editor), 'Créer les copies')).toHaveCount(0);

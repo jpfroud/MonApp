@@ -173,6 +173,9 @@
 .tool-button:is([aria-pressed='true'], [data-open]):enabled { background: var(--selection); color: #fff; }
 .tool-button:focus-visible { outline-color: #a5c4ff; outline-offset: -2px; }
 .tool-button:disabled { opacity: .4; }
+.tool-button[data-draggable] { touch-action: none; user-select: none; }
+.tool-button[data-draggable]:active { cursor: grabbing; }
+.tool-button[data-draggable]:active::after { display: none; }
 .tool-panel-host { display: flex; min-height: 0; max-height: calc(100% - var(--tool-panel-top, 0px)); align-self: flex-start; margin-top: var(--tool-panel-top, 0px); pointer-events: none; }
 .tool-panel-host:empty { display: none; }
 
@@ -190,11 +193,13 @@
 .board-presence { grid-column: 2; }
 .board-navigation-area { grid-column: 3; display: flex; justify-self: end; gap: 8px; }
 .board-bottom .board-bar { height: 44px; }
+.presence-person { display: flex; }
 .presence-avatar { position: relative; display: grid; width: 36px; height: 36px; flex: none; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; }
 .presence-avatar .avatar { width: 30px; height: 30px; }
-.presence-avatar + .presence-avatar { margin-inline-start: -7px; }
+.presence-person + .presence-person { margin-inline-start: -7px; }
 .presence-avatar:is(:hover, :focus-visible, [aria-expanded='true']) { z-index: 1; }
 .presence-avatar[data-following='true'] .avatar { box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--selection); }
+.presence-avatar[data-following='true']::after { display: none; }
 .presence-role { position: absolute; right: 1px; bottom: 1px; display: grid; width: 14px; height: 14px; place-items: center; border-radius: 50%; background: #fff; color: #b3740b; }
 .presence-more { min-width: 34px; padding-inline: 6px; font-size: 12px; }
 .zoom-percent { min-width: 54px; height: 36px; padding: 0 5px; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 13px; font-weight: 650; font-variant-numeric: tabular-nums; }
@@ -248,9 +253,10 @@
 .board-lens > span { color: #c9d6df; font-weight: 550; }
 .canvas-empty { position: absolute; z-index: 2; top: 46%; left: 50%; display: grid; width: min(90%, 360px); justify-items: center; gap: 8px; translate: -50% -50%; color: var(--muted); text-align: center; pointer-events: none; }
 .canvas-empty h2 { color: #34495a; font-size: 22px; letter-spacing: -.03em; }
-.canvas-empty p { font-size: 14px; }
+.canvas-empty p { font-size: 14px; text-wrap: balance; }
 .canvas-area[data-dark='true'] .canvas-empty, .canvas-area[data-dark='true'] .canvas-empty h2 { color: #e2e9f2; }
-.canvas-area:has(> .placement-preview, .monapp-canvas .placement-preview) .canvas-empty { visibility: hidden; }
+/* Pendant un glisser, rien ne cache l’endroit où l’objet va se poser. */
+.canvas-area:has(> .placement-preview, .monapp-canvas .placement-preview) :is(.canvas-empty, .monapp-canvas__selection-toolbar) { visibility: hidden; }
 
 /* Mode concentration : le logo, les outils et le bouton de sortie restent. */
 .is-canvas-only :is(.board-actions, .board-presence, .side-panel-column, .board-identity > :not(.home-mark), .board-navigation > :not(.focus-mode-button), .board-fit),
@@ -264,6 +270,8 @@
 @media (pointer: coarse) {
   .board-app { --tool-size: 44px; }
   .bar-button, .zoom-percent { min-width: 40px; height: 40px; }
+  .presence-avatar { width: 40px; height: 40px; }
+  .presence-person + .presence-person { margin-inline-start: 0; }
 }
 
 @media (max-width: 1180px) {
@@ -277,7 +285,7 @@
 
 /* Petits écrans : les outils passent en bas, leurs panneaux au-dessus. */
 @media (max-width: 839px) {
-  .board-app { --shell-gap: 8px; --shell-bar: 46px; --board-side-panel-width: min(360px, calc(100vw - 16px)); }
+  .board-app { --shell-gap: 8px; --shell-bar: 46px; --tool-size: 44px; --board-side-panel-width: min(360px, calc(100vw - 16px)); }
   .board-header { gap: 6px; }
   .board-title button { max-width: 26vw; }
   .board-title:not(:has(button)) { max-width: 30vw; }
@@ -299,7 +307,6 @@
   .side-panel-column { inset: var(--shell-top) var(--shell-gap) var(--shell-gap); z-index: 6; justify-content: flex-end; }
 }
 @media (max-width: 420px) {
-  .board-app { --tool-size: 38px; }
   .board-identity:has(.board-access-mode) { gap: 0; }
   .board-identity:has(.board-access-mode) .board-title { min-width: 0; max-width: 20vw; padding-inline: 6px 0; }
   .board-identity:has(.board-access-mode) .connection-status { flex: none; }

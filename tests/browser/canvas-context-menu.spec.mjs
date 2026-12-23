@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { contextCommand, createBoardByApi, expectedDownloadFilename, grantByApi, openBoardHistory, openBoardSearch, registerByApi, showObjectProperties, undoReady } from './support.mjs';
+import { armTool, contextCommand, createBoardByApi, expectBoardFocused, expectedDownloadFilename, grantByApi, openBoardHistory, openBoardSearch, registerByApi, searchChoice, showObjectProperties, undoReady } from './support.mjs';
+import { announcedKeys, shortcutsPanel } from './shortcuts-support.mjs';
 
 const boardActions = page => page.getByRole('menu', { name: 'Actions du tableau', exact: true });
 const objectActions = page => page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
@@ -89,7 +90,7 @@ test('object actions put editing first and group or ungroup in one reversible st
     await expect(action(menu, 'Supprimer')).toBeFocused();
     await expect(action(menu, 'Supprimer')).toHaveClass('board-context-menu__danger');
     await editor.keyboard.press('Escape');
-    await expect(canvas).toBeFocused();
+    await expectBoardFocused(editor);
 
     await canvas.press('Control+a');
     await rightAt(canvas, view(), notePoint);
@@ -464,7 +465,7 @@ test('a letter finds and cycles matching context actions without invoking them',
   }
   await page.keyboard.press('Escape');
   await expect(selection).toHaveCount(0);
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   expect(await snapshot(page, boardId)).toEqual(initial);
   expect(writes).toEqual([]);
 });
@@ -599,7 +600,7 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     const [editorBoard, readerBoard] = await Promise.all([openBoard(page, boardId), openBoard(reader, boardId)]);
     const focusSelection = async ({ canvas, view }) => {
       await canvas.click({ position: await positionAt(canvas, view(), { x: 0, y: 0 }) });
-      await expect(canvas).toBeFocused();
+      await expectBoardFocused(canvas.page());
     };
     const layer = async () => (await snapshot(page, boardId)).objects.find(object => object.id === moved.id).layer;
     const initial = await snapshot(page, boardId);
@@ -619,7 +620,7 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     await expect.poll(layer).toBeGreaterThan(front.layer);
     await editorBoard.canvas.press('Control+[');
     await expect.poll(layer).toBeLessThan(rear.layer);
-    await expect(editorBoard.canvas).toBeFocused();
+    await expectBoardFocused(page);
     await undoReady(page);
     await editorBoard.canvas.press('Control+z');
     await expect.poll(layer).toBeGreaterThan(front.layer);
@@ -632,7 +633,7 @@ test('layer shortcuts reorder a focused canvas selection and leave viewers and t
     await expect.poll(layer).toBeGreaterThan(front.layer);
     await editorBoard.canvas.press('Control+Shift+ArrowDown');
     await expect.poll(layer).toBeLessThan(rear.layer);
-    await expect(editorBoard.canvas).toBeFocused();
+    await expectBoardFocused(page);
 
     const altGraphWasIgnored = await editorBoard.canvas.evaluate(node => {
       const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ctrlKey: true, key: ']' });
@@ -807,6 +808,8 @@ test('adding a heading from the background menu opens native text at the pointer
     await editor.press('Control+Enter');
     await expect.poll(async () => (await snapshot(page, boardId)).objects)
       .toMatchObject([{ type: 'text', text: 'Préparer la revue', fontSize: 30, fontWeight: 'bold' }]);
+    // La hauteur suit le texte dans une seconde écriture.
+    await expect(page.locator('#connection-status')).toHaveText('En direct');
     const [title] = (await snapshot(page, boardId)).objects;
     expect(Math.abs(title.x - point.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(title.y - point.y)).toBeLessThanOrEqual(1);
@@ -893,9 +896,9 @@ test('maintenir C enchaîne les liaisons et rend la main après le dernier gliss
     .map(object => [object.fromId, object.toId]);
 
   await canvas.press('?');
-  const shortcuts = page.getByRole('dialog', { name: 'Raccourcis clavier' });
-  await expect(shortcuts.getByText('Maintenir C et glisser', { exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
+  await expect(await announcedKeys(page, 'Relier plusieurs objets à la suite')).toHaveText('Maintenir C et glisser');
+  await canvas.press('?');
+  await expect(shortcutsPanel(page)).toHaveCount(0);
   await canvas.press('h');
   await expect(hand).toHaveAttribute('aria-pressed', 'true');
   await moveTo(first);
@@ -970,7 +973,7 @@ test('C respecte la saisie, Échap, la perte du focus et le retrait du droit', a
     const start = await positionAt(canvas, view(), { x: -160, y: 0 });
     const end = await positionAt(canvas, view(), { x: 160, y: 0 });
     const hand = editor.getByRole('button', { name: 'Déplacer la vue (H)', exact: true });
-    await canvas.press('h');
+    await armTool(editor, 'h');
     for (const cancel of ['Escape', 'focus', 'blur', 'viewer']) {
       await canvas.focus();
       await editor.keyboard.down('c');
@@ -999,8 +1002,8 @@ test('C respecte la saisie, Échap, la perte du focus et le retrait du droit', a
     await expect(hand).toHaveAttribute('aria-pressed', 'true');
     await editor.keyboard.up('c');
     await canvas.press('?');
-    await expect(editor.getByRole('dialog', { name: 'Raccourcis clavier' })).toBeVisible();
-    await expect(editor.getByText('Maintenir C et glisser', { exact: true })).toHaveCount(0);
+    await expect(await announcedKeys(editor, 'Voir tout le contenu')).toBeVisible();
+    await expect(await announcedKeys(editor, 'Relier plusieurs objets à la suite')).toHaveCount(0);
     expect(writes).toHaveLength(saved);
     expect(await snapshot(page, boardId)).toEqual(original);
   } finally { await context.close(); }
@@ -1125,7 +1128,7 @@ test('a reader exports only the selected scene in PNG and SVG from the context m
     const scene = [
       { id: randomUUID(), type: 'sticky', text: 'AtlasVert', x: -250, y: -70, w: 175, h: 140 },
       frame,
-      { id: randomUUID(), type: 'rect', text: 'DansLeCadre', x: 42, y: -28, w: 135, h: 66, frameParentId: frame.id },
+      { id: randomUUID(), type: 'rect', text: 'DansLeCadre', x: 20, y: -28, w: 170, h: 66, frameParentId: frame.id },
       { id: randomUUID(), type: 'sticky', text: 'TémoinTransparent', x: 49, y: -17, w: 55, h: 40, opacity: 0, frameParentId: frame.id },
       { id: randomUUID(), type: 'sticky', text: 'TémoinHorsLimites', x: 950, y: -8, w: 100, h: 88, frameParentId: frame.id },
       { id: randomUUID(), type: 'sticky', text: 'TémoinEnDehors', x: 280, y: 170, w: 180, h: 130 },
@@ -1204,7 +1207,7 @@ test('Control and Command plus Alt restore canvas zoom without accepting AltGr',
       expect(writes).toEqual([]);
     }
     await openShortcuts(reader);
-    await expect(reader.getByRole('dialog', { name: 'Raccourcis clavier' }).getByText('Ctrl / ⌘ + Alt + 0', { exact: true })).toBeVisible();
+    await expect(await announcedKeys(reader, 'Revenir à 100 %')).toHaveText(/^(?:Ctrl|⌘) \+ (?:Alt|Option) \+ 0$/u);
     expect(await snapshot(page, boardId)).toEqual(before);
   } finally { await context.close(); }
 });
@@ -1532,7 +1535,8 @@ test('Alt drag places copies of the selected notes without moving either source 
     stickySketch: source.stickySketch, x: source.x + delta.x, y: source.y + delta.y, w: source.w, h: source.h,
     ...(source.rotationActive && { rotation: source.rotation, rotationActive: true }) }));
   expect((await read()).slice(2)).toEqual(copies);
-  expect(writes).toEqual(['op-batch-duplicate-notes']);
+  // Le serveur peut répondre avant que Playwright n’ait signalé le message envoyé.
+  await expect.poll(() => writes).toEqual(['op-batch-duplicate-notes']);
   await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
   await canvas.press('Control+z');
   await expect.poll(read).toEqual(before.objects);
@@ -1576,7 +1580,8 @@ test('Alt drag places a paragraph, a shape and a note as one copy', async ({ pag
   }));
   await expect.poll(async () => (await readObjects()).slice(sources.length)).toEqual(expected);
   expect((await readObjects()).slice(0, sources.length)).toEqual(before.objects);
-  expect(writes).toEqual(['op-batch-duplicate-notes']);
+  // Le serveur peut répondre avant que Playwright n’ait signalé le message envoyé.
+  await expect.poll(() => writes).toEqual(['op-batch-duplicate-notes']);
   await expect(page.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
   await canvas.press('Control+z');
   await expect.poll(readObjects).toEqual(before.objects);
@@ -1686,7 +1691,7 @@ test('the keyboard opens the background or selected object menu and Escape resto
   await expect(selectionMenu.locator('[role="menuitem"]:focus')).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(selectionMenu).toHaveCount(0);
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   expect(await snapshot(page, boardId)).toEqual(before);
   expect(writes).toEqual([]);
 });
@@ -1822,17 +1827,17 @@ test('a reader returns to the canvas from the outline and pans without writing',
     await expect(search).toBeFocused();
     await search.press('Alt+Equal');
     await expect(search).toBeFocused();
-    const filters = reader.getByRole('button', { name: 'Filtres', exact: true });
-    await filters.focus();
-    await filters.press('Alt+Equal');
+    const filter = searchChoice(reader, 'Type', 'Formes');
+    await filter.focus();
+    await filter.press('Alt+Equal');
     await expect(canvas).toBeFocused();
     await openShortcuts(reader);
-    const shortcutsDialog = reader.getByRole('dialog', { name: 'Raccourcis clavier', exact: true });
-    const closeShortcuts = shortcutsDialog.getByRole('button', { name: 'Fermer', exact: true });
-    await closeShortcuts.press('Alt+Equal');
-    await expect(closeShortcuts).toBeFocused();
-    await closeShortcuts.press('Escape');
-    await expect(shortcutsDialog).toHaveCount(0);
+    // La liste reste à côté du tableau : la même touche en revient, sans la fermer.
+    await shortcutsPanel(reader).getByRole('button', { name: 'Fermer le volet', exact: true }).press('Alt+Equal');
+    await expect(canvas).toBeFocused();
+    await expect(shortcutsPanel(reader)).toBeVisible();
+    await canvas.press('?');
+    await expect(shortcutsPanel(reader)).toHaveCount(0);
 
     await canvas.click({ position: await positionAt(canvas, view(), { x: object.x + 60, y: object.y + 60 }) });
     await canvas.press('ArrowRight');
@@ -1869,7 +1874,7 @@ test('the owner keeps the object keyboard step after navigating with arrows', as
   await bold.focus();
   await expect(bold).toBeFocused();
   await page.keyboard.press('Alt+Equal');
-  await expect(canvas).toBeFocused();
+  await expectBoardFocused(page);
   await page.keyboard.press('ArrowRight');
   await expect.poll(async () => (await snapshot(page, boardId)).objects.find(object => object.id === movable.id)?.x).toBe(movable.x + 1);
   await canvas.press('Shift+ArrowUp');

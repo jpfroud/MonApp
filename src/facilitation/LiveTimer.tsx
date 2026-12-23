@@ -2,10 +2,10 @@ import { Pause, Timer, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { WorkshopTimerState } from '../model';
 import { clockLabel } from './clock';
-import { playTimerSound } from './timer-sound';
+import { playTimerEnd, type TimerSound } from './timer-sound';
 import './live-timer.css';
 
-export type WorkshopLiveDeadline = { endsAt: number; deadline: number } | { pausedRemainingMs: number };
+export type WorkshopLiveDeadline = ({ endsAt: number; deadline: number } | { pausedRemainingMs: number }) & { sound?: TimerSound };
 const finishDisplayMs = 10_000;
 
 export function workshopLiveDeadline(timer?: WorkshopTimerState): WorkshopLiveDeadline | null {
@@ -13,15 +13,17 @@ export function workshopLiveDeadline(timer?: WorkshopTimerState): WorkshopLiveDe
       || !Number.isInteger(timer.durationSeconds) || timer.durationSeconds < 1 || timer.durationSeconds > 7200) return null;
   const paused = timer.pausedRemainingMs;
   if (timer.endsAt === null && typeof paused === 'number' && Number.isSafeInteger(paused) && paused > 0
-      && paused <= timer.durationSeconds * 1000) return { pausedRemainingMs: paused };
+      && paused <= timer.durationSeconds * 1000) return { pausedRemainingMs: paused, sound: timer.sound };
   if (timer.endsAt == null || !Number.isSafeInteger(timer.endsAt)) return null;
   const remaining = Math.min(timer.endsAt - timer.serverNow, timer.durationSeconds * 1000);
-  return remaining > 0 ? { endsAt: timer.endsAt, deadline: performance.now() + remaining } : null;
+  return remaining > 0 ? { endsAt: timer.endsAt, deadline: performance.now() + remaining, sound: timer.sound } : null;
 }
 
 /** Compte à rebours visible de tous ; un clic ouvre ses réglages, ou le masque une fois le temps écoulé. */
-export default function LiveTimer({ timer, open, toggle, onHide }: {
+export default function LiveTimer({ timer, shared, open, toggle, onHide }: {
   timer: WorkshopLiveDeadline;
+  /** Le serveur partage le son de fin ; sinon, chaque appareil garde le sien. */
+  shared: boolean;
   open: boolean;
   toggle: (anchor: HTMLButtonElement) => void;
   onHide: () => void;
@@ -33,6 +35,8 @@ export default function LiveTimer({ timer, open, toggle, onHide }: {
   const counted = useRef<number>(undefined);
   const hide = useRef(onHide);
   hide.current = onHide;
+  const endSound = useRef<TimerSound>(undefined);
+  endSound.current = shared ? timer.sound ?? 'chime' : undefined;
 
   useLayoutEffect(() => {
     if (deadline === undefined) return;
@@ -47,7 +51,7 @@ export default function LiveTimer({ timer, open, toggle, onHide }: {
       else if (counted.current === end) {
         counted.current = undefined;
         // Un onglet réveillé longtemps après la fin reste silencieux.
-        if (remaining > -finishDisplayMs) void playTimerSound();
+        if (remaining > -finishDisplayMs) playTimerEnd(endSound.current);
       }
       if (remaining <= -finishDisplayMs) return;
       const seconds = Math.max(0, Math.ceil(remaining / 1000));

@@ -160,30 +160,33 @@ export class CommandQueue {
     return () => { this.#listeners.delete(listener); };
   };
 
-  /** Agit tout de suite si l’état le permet et que rien n’attend ; sinon prend rang. */
-  request(command: QueuedCommand) {
+  /** Agit tout de suite si l’état le permet et que rien n’attend ; sinon prend rang. Rend de quoi y renoncer : faux si elle est déjà partie. */
+  request(command: QueuedCommand): () => boolean {
     const parent = this.#running?.kind === 'view' ? undefined : this.#running;
-    if (this.#writing || parent && this.environment.fresh() && command.ready(this.#top())) { command.run(this.#top()); return; }
+    if (this.#writing || parent && this.environment.fresh() && command.ready(this.#top())) { command.run(this.#top()); return () => false; }
     if (parent) {
       // Une commande lancée par une autre en fait partie : celle-ci reprend sa place en tête, aux conditions de celle qu’elle a lancée.
       const { ready, run, target, lost } = command;
       Object.assign(parent, { ready, run, target, lost });
       this.#held.unshift(parent);
-      return;
+      return () => this.#withdraw(parent);
     }
     this.#observe();
     const last = this.#held.at(-1);
-    if (last && (command.joins?.(last) || command.once !== undefined && last.once === command.once && last.target === command.target)) return;
+    if (last && (command.joins?.(last) || command.once !== undefined && last.once === command.once && last.target === command.target)) {
+      return () => this.#withdraw(last);
+    }
     const held: Held = { ...command, at: ++this.#rank, orders: [], context: this.environment.context(), later: new Set() };
     const view = command.kind === 'view';
     if (!view && command.kind !== 'aside') this.#actions.push(held);
     const step = command.kind === 'undo' ? this.#top() : 0;
     if ((view || !last) && this.environment.fresh() && command.ready(step)) {
       this.#start(held, step);
-      if (this.#held[0] !== held) return;
+      if (this.#held[0] !== held) return () => false;
     } else (view ? this.#views : this.#held).push(held);
     if (this.#poll === undefined) this.#watch();
     this.#changed();
+    return () => this.#withdraw(held);
   }
 
   /** Le serveur a refusé l’action de ce numéro : une annulation demandée ensuite visera la précédente. */
@@ -356,10 +359,23 @@ export class CommandQueue {
     return done;
   }
 
+  /** La personne renonce à une commande qui attend encore : elle n’aura pas lieu, et il n’y a rien à annoncer. */
+  #withdraw(held: Held) {
+    if (![...this.#held, ...this.#views].includes(held)) return false;
+    this.#remove([held]);
+    this.#changed();
+    return true;
+  }
+
+  #remove(gone: readonly Held[]) {
+    for (const held of gone) held.failedAt = ++this.#rank;
+    this.#held = this.#held.filter(held => !gone.includes(held));
+    this.#views = this.#views.filter(view => !gone.includes(view));
+    if (!this.waiting) this.#rest();
+  }
+
   #drop(dropped: Held[], reason: DropReason) {
-    for (const held of dropped) held.failedAt = ++this.#rank;
-    this.#held = this.#held.filter(held => !dropped.includes(held));
-    this.#views = this.#views.filter(view => !dropped.includes(view));
+    this.#remove(dropped);
     this.environment.report(reason);
     for (const held of dropped) held.dropped?.();
     this.#changed();

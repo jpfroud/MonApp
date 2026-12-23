@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import type { BoardObject } from '../model';
 import { parseTableText, tableCellLimit } from '../table';
 import { followCell, layoutTable, neighbourCell, nextCell, tableRange, type TableCell } from '../table-style';
+import { searchesFromBoardText } from '../typing/typed-keys';
 import type { TableCellsControl } from './table-cells-model';
 import './table-cells.css';
 
@@ -10,12 +11,14 @@ const range = ({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) => 
 });
 
 /** Saisie en place dans un tableau : la couche suit le tableau peint, en unités du canevas. */
-export default function TableCellLayer({ layer, object, control, fontFamily, ink, leave }: {
+export default function TableCellLayer({ layer, object, control, fontFamily, ink, undo, leave }: {
   layer: Ref<HTMLDivElement>;
   object: BoardObject;
   control: TableCellsControl;
   fontFamily: string;
   ink: string;
+  /** Annule le dernier geste sur le tableau ; absent quand rien ne s’annule ici. */
+  undo?: () => void;
   leave: () => void;
 }) {
   const { selection, change, write } = control;
@@ -113,6 +116,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   };
 
   function press(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (searchesFromBoardText(event)) return;
     event.stopPropagation();
     if (event.nativeEvent.isComposing || !selection || !chosen || !cell) return;
     const { key, shiftKey } = event;
@@ -121,6 +125,14 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       save();
       change(null);
       leave();
+      return;
+    }
+    // Rien d’écrit dans cette cellule : Annuler revient sur le geste d’avant, qui peut être la pose du tableau.
+    if (undo && !draft.current && (event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'z') {
+      event.preventDefault();
+      change(null);
+      leave();
+      undo();
       return;
     }
     if (key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {

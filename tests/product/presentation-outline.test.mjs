@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { account, connectBoard, request, startServer, temporaryDatabase } from './support.mjs';
+import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
 const boardPath = id => `/api/boards/${id}`;
 const outlinePath = id => `${boardPath(id)}/presentation-outline`;
@@ -31,7 +31,11 @@ async function fixture(t) {
     { cookie: actor?.cookie, method, body, headers: { ...(pin && { 'X-MonApp-Account': pin }), ...headers } });
   const importBoard = async objects => (await status(call(owner, '/api/boards/import', 'POST',
     { name: 'Plan de présentation', objects }), 201)).board.id;
-  const share = (id, actor, role) => status(call(owner, `${boardPath(id)}/share`, 'POST', { email: actor.email, role }), 200);
+  /** Modifier le plan demande le rôle d’animateur : un éditeur le reçoit ici, sauf demande contraire. */
+  const share = async (id, actor, role, facilitator = role === 'editor') => {
+    await status(call(owner, `${boardPath(id)}/share`, 'POST', { email: actor.email, role }), 200);
+    if (facilitator) await designate(app.url, id, owner, actor);
+  };
   const read = (id, actor = owner) => call(actor, outlinePath(id));
   const patch = (id, actor, body, headers) => call(actor, outlinePath(id), 'PATCH', body, actor.id, headers);
   const scene = (id, actor = owner) => status(call(actor, boardPath(id)), 200);
@@ -267,6 +271,7 @@ test('private workshops suppress the outline and classification reserves changes
   await status(f.call(f.owner, `${path}/classification/publish`, 'POST', { expectedVersion: state.version }), 200);
   const { board } = await status(f.call(f.owner, '/api/boards', 'POST', { name: 'Présentation restreinte', spaceId: space.id }), 201);
   const id = board.id;
+  await status(f.call(f.owner, `${boardPath(id)}/facilitators/${f.editor.id}`, 'PUT', { facilitator: true }), 200);
   const client = await f.open(id);
   const note = object('sticky', 'Note publique du tableau');
   const area = object('frame', 'Zone du tableau');

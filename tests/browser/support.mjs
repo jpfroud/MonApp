@@ -40,6 +40,14 @@ export async function grantByApi(page, boardId, email, role) {
   expect(response.ok()).toBe(true);
 }
 
+/** Le propriétaire fait de cette personne une animatrice ; `facilitator` à faux lui retire le rôle. */
+export async function facilitateByApi(owner, boardId, person, facilitator = true) {
+  const account = async view => (await (await view.request.get('/api/auth/me')).json()).user.id;
+  const [from, to] = await Promise.all([account(owner), account(person)]);
+  const response = await owner.request.put(`/api/boards/${boardId}/facilitators/${to}`, { headers: { 'X-MonApp-Account': from }, data: { facilitator } });
+  expect(response.status()).toBe(200);
+}
+
 export async function createBoardByApi(page, name) {
   const response = await page.request.post('/api/boards', { data: { name } });
   expect(response.status()).toBe(201);
@@ -105,6 +113,15 @@ export async function openBoardSearch(view, input = 'click') {
   return search;
 }
 
+/** Famille de filtres de la recherche : « Type », « Couleur », « Étiquettes » ou « Dernière modification par ». */
+export const searchFamily = (search, name) => search.getByRole('group', { name, exact: true });
+
+/** Un choix de cette famille. Son nom finit par son nombre d’objets : « Post-it, 14 objets ». */
+export function searchChoice(search, family, label) {
+  const name = label.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  return searchFamily(search, family).getByRole('button', { name: new RegExp(`^${name}, \\d[\\d\\s]*objets?$`, 'u') });
+}
+
 export async function openCommandPalette(view) {
   const palette = view.getByRole('dialog', { name: 'Actions', exact: true });
   const actions = view.getByRole('button', { name: 'Actions (Ctrl+/)', exact: true });
@@ -133,7 +150,7 @@ const contextFolders = {
     'Rotation de la forme', 'Rotation du post-it', 'Rotation du texte', 'Raccorder une extrémité', 'Entrer dans la zone', 'Entrer dans le groupe', 'Sortir du conteneur', 'Zoomer sur la sélection'],
   'Copier': ['Copier', 'Couper', 'Copier le texte', 'Coller ici', 'Copier le style', 'Appliquer le style', 'Dupliquer la zone sans son contenu'],
   'Télécharger': ['Image PNG', 'Image SVG', 'Post-it en CSV'],
-  'Ajouter à': ['Nouvelle zone', 'Plan de présentation'],
+  'Ajouter à': ['Nouvelle zone', 'Plan de présentation', 'Bibliothèque de contenu'],
   'Verrouiller': ['Seuls les animateurs peuvent déverrouiller', 'Tout membre peut déverrouiller'],
 };
 const contextFolder = name => Object.keys(contextFolders).find(folder => contextFolders[folder].includes(name));
@@ -187,6 +204,12 @@ export async function openFacilitation(view, section) {
   }
 }
 
+/** Entrée « Atelier » du menu du titre : ce que garde une personne qui n’anime pas, et qui n’a pas le menu « Animer ». */
+export async function openWorkshopEntry(view, name) {
+  await expect(view.getByRole('button', { name: 'Animer', exact: true })).toHaveCount(0);
+  await (await showBoardOptionsGroup(view, 'Atelier')).getByRole('button', { name, exact: true }).click();
+}
+
 /** Restreint « Verrouiller des objets » ou « Déverrouiller des objets » à ces types. */
 export async function chooseLockTypes(card, names) {
   await card.getByRole('radio', { name: 'Seulement certains types', exact: true }).check();
@@ -206,10 +229,17 @@ export async function openActivity(view) {
 }
 
 /** Arme un outil comme le fait sa touche, sans passer par le panneau. */
+/** Un raccourci d’une lettre choisit un outil quand rien n’est sélectionné ; sinon la lettre s’écrit dans l’objet. */
 export async function armTool(view, key) {
   const canvas = view.getByTestId('board-canvas');
   await canvas.focus();
+  await canvas.press('Escape');
   await canvas.press(key);
+}
+
+/** Le tableau reçoit le clavier : par son canevas, ou par le champ discret d’un objet choisi à la souris, prêt pour la frappe. */
+export async function expectBoardFocused(view) {
+  await expect(view.locator('[data-testid="board-canvas"]:focus, [data-testid="canvas-typing-field"]:focus')).toHaveCount(1);
 }
 
 export async function showObjectProperties(page, section) {
@@ -325,13 +355,20 @@ export async function openAtStartView(page, boardId, view = { x: 0, y: 0, zoom: 
   return views;
 }
 
-/** Une frappe d’annulation est ignorée tant qu’un enregistrement est en cours : attendre que la commande soit offerte. */
+/** Une frappe d’annulation est ignorée tant qu’un enregistrement est en cours : attendre que l’écran montre l’action précédente et offre la commande. */
+async function historyReady(view, name) {
+  const painted = () => view.evaluate(() => new Promise(resolve => { requestAnimationFrame(() => requestAnimationFrame(resolve)); }));
+  await painted();
+  await expect(view.getByRole('button', { name, exact: true })).toBeEnabled();
+  await painted();
+}
+
 export async function undoReady(view) {
-  await expect(view.getByRole('button', { name: 'Annuler (Ctrl+Z)', exact: true })).toBeEnabled();
+  await historyReady(view, 'Annuler (Ctrl+Z)');
 }
 
 export async function redoReady(view) {
-  await expect(view.getByRole('button', { name: 'Rétablir (Ctrl+Maj+Z)', exact: true })).toBeEnabled();
+  await historyReady(view, 'Rétablir (Ctrl+Maj+Z)');
 }
 
 export async function openBoardHistory(page) {
@@ -375,8 +412,75 @@ export async function slowReceipts(page, sent) {
   });
   const confirm = () => late.splice(0).forEach(wire => live.send(wire));
   const waiting = type => late.filter(wire => !type || JSON.parse(String(wire)).type === type).length;
-  return { hold: () => { slow = true; }, waiting, confirm, resume: () => { slow = false; confirm(); } };
+  return { hold: () => { slow = true; }, waiting, confirm, resume: () => { slow = false; confirm(); }, cut: () => live.close() };
+}
+
+/** Range des notes déjà créées dans une zone en grille. */
+export async function gridAreaByApi(page, boardId, noteIds, area) {
+  const path = `/api/boards/${boardId}`;
+  const { board, draftScope, revision, objects } = await (await page.request.get(path)).json();
+  const response = await page.request.post(`${path}/grid-areas`, { headers: { 'X-MonApp-Account': board.ownerId }, data: {
+    id: randomUUID(), draftScope, observedRevision: revision,
+    areas: [{ id: randomUUID(), expected: null, next: { ...area, noteIds } }],
+    notes: objects.filter(({ id }) => noteIds.includes(id)).map(({ id, x, y, w, h }) => ({ id, expected: { x, y, w, h, parentId: null } })),
+  } });
+  expect(response.status()).toBe(200);
+}
+
+/** Une autre personne écrit sur le tableau, sans passer par l’écran testé. */
+export function writeAs(member, boardId, body) {
+  return member.evaluate(({ boardId, op }) => new Promise((resolve, reject) => {
+    const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/api/boards/${boardId}/live`);
+    const timer = setTimeout(() => reject(new Error('Member write timed out')), 5_000);
+    const finish = (settle, value) => { clearTimeout(timer); socket.close(); settle(value); };
+    socket.addEventListener('error', () => finish(reject, new Error('Member connection interrupted')));
+    socket.addEventListener('message', ({ data }) => {
+      const message = JSON.parse(data);
+      if (message.type === 'snapshot') socket.send(JSON.stringify({ type: 'op', draftScope: message.draftScope, op }));
+      if (message.type === 'error') finish(reject, new Error(message.code));
+      if (message.type === 'op' && message.op.id === op.id) finish(resolve, message.revision);
+    });
+  }), { boardId, op: { id: randomUUID(), ...body } });
 }
 
 /** Message qui annonce une commande de la barre abandonnée. */
+/** Presse-papiers employé au clavier dans une autre page, comme par une personne : l’autorisation de le lire n’existe que sous Chromium. */
+async function inAnotherPage(page, act) {
+  const other = await page.context().newPage();
+  try {
+    await other.setContent('<textarea></textarea>');
+    return await act(other.locator('textarea'));
+  } finally {
+    await other.close();
+    await page.bringToFront();
+  }
+}
+export const pastedText = page => inAnotherPage(page, async field => {
+  await field.press('ControlOrMeta+v');
+  return field.inputValue();
+});
+export const copyText = (page, text) => inAnotherPage(page, async field => {
+  await field.fill(text);
+  await field.press('ControlOrMeta+a');
+  await field.press('ControlOrMeta+c');
+});
+
 export const droppedCommand = page => page.getByText('Commande non appliquée : un texte ou un enregistrement précédent reste à terminer. Réessayez ensuite.', { exact: true });
+
+/** Remplace la sortie audio, absente en CI, et retient chaque note que la page demande à jouer. À poser avant d’ouvrir la page. */
+export const recordNotes = view => view.addInitScript(() => {
+  window.notes = [];
+  const parameter = () => ({ value: 0, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+  window.AudioContext = class {
+    state = 'running';
+    currentTime = 0;
+    destination = {};
+    createGain() { return { gain: parameter(), connect: node => node }; }
+    createOscillator() {
+      const frequency = parameter();
+      return { frequency, connect: node => node, start: () => window.notes.push(frequency.value), stop() {} };
+    }
+  };
+});
+export const playedNotes = view => view.evaluate(() => window.notes);
+export const marimba = [392, 494, 587, 784];

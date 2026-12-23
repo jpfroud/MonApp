@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
+import { armTool, createBoardByApi, grantByApi, openBoardSearch, registerByApi, showObjectProperties } from './support.mjs';
 
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const palette = page => page.getByRole('group', { name: 'Créer un post-it', exact: true });
@@ -21,6 +21,13 @@ async function open(page, snap = false) {
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect(page.locator('.zoom-percent')).toHaveText('150%');
   return { id, scene: async () => (await page.request.get(`/api/boards/${id}`)).json() };
+}
+
+/** Au téléphone, le bouton Post-it pose la note aussitôt. Ses couleurs et formats sont dans « Plus d’outils ». */
+async function openPhonePalette(page) {
+  await button(page, 'Plus d’outils').tap();
+  await button(page, 'Post-it : couleurs et formats').tap();
+  await expect(palette(page)).toBeVisible();
 }
 
 async function startDrag(page, color, target) {
@@ -142,7 +149,7 @@ test('expanded creation palette stays within a phone and creates an additional c
   try {
     const page = await context.newPage();
     const { scene } = await open(page);
-    await note(page).tap();
+    await openPhonePalette(page);
     await button(palette(page), 'Plus de couleurs').tap();
     const extra = palette(page).getByRole('group', { name: 'Couleurs supplémentaires', exact: true });
     const box = await palette(page).boundingBox();
@@ -162,7 +169,8 @@ test('keyboard and tap create at the center on a phone, preserving the existing 
   try {
     const page = await context.newPage();
     const { scene } = await open(page);
-    await note(page).press('Enter');
+    await button(page, 'Plus d’outils').press('Enter');
+    await button(page, 'Post-it : couleurs et formats').press('Enter');
     await expect(button(palette(page), 'Post-it Jaune')).toBeFocused();
     const box = await palette(page).boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);
@@ -175,27 +183,27 @@ test('keyboard and tap create at the center on a phone, preserving the existing 
     await expect.poll(async () => (await scene()).objects).toMatchObject([
       { type: 'sticky', color: '#f5c8d3', shape: 'ellipse', w: 160, h: 160, x: view.x - 80, y: view.y - 80 },
     ]);
-    await note(page).tap();
+    await openPhonePalette(page);
     await button(palette(page), 'Post-it Bleu').tap();
     await expect(editor(page)).toBeFocused();
     await editor(page).press('Escape');
     await expect.poll(async () => (await scene()).objects[1]).toMatchObject({ color: '#cbdcfa', w: 212, h: 128 });
     // Au doigt, le panneau ouvert n’arme pas l’outil : toucher le tableau le referme sans rien poser.
-    await note(page).tap();
+    await openPhonePalette(page);
     await button(palette(page), 'Carré').tap();
     await surface(page).tap({ position: { x: 56, y: 170 } });
     await expect(palette(page)).toHaveCount(0);
     await expect(editor(page)).toHaveCount(0);
     expect((await scene()).objects).toHaveLength(2);
     // N arme l’outil : le toucher suivant pose la note à cet endroit.
-    await surface(page).press('n');
+    await armTool(page, 'n');
     await button(palette(page), 'Carré').tap();
     await surface(page).tap({ position: { x: 56, y: 170 } });
     await expect(editor(page)).toBeFocused();
     await editor(page).press('Escape');
     await expect.poll(async () => (await scene()).objects[2]).toMatchObject({ w: 160, h: 160 });
     if (browserName === 'chromium') await verifyTouchDrag(page, scene);
-    await note(page).tap();
+    await openPhonePalette(page);
     await button(palette(page), 'Ajouter des post-it en série').tap();
     await expect(page.getByRole('dialog', { name: 'Ajouter des notes en série' })).toBeVisible();
   } finally { await context.close(); }
@@ -203,7 +211,7 @@ test('keyboard and tap create at the center on a phone, preserving the existing 
 
 // Playwright exposes native multi-contact input via Chromium DevTools Protocol.
 async function verifyTouchDrag(page, scene) {
-  await note(page).tap();
+  await openPhonePalette(page);
   const cdp = await page.context().newCDPSession(page);
   const send = (type, ...touchPoints) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
   await button(palette(page), 'Post-it Lilas').scrollIntoViewIfNeeded();
@@ -245,6 +253,11 @@ async function createGrid(page, scene) {
 }
 
 test('a snap near the grid edge preserves the pointed area and a drawn round sticky stays round', async ({ page }) => {
+  const late = [];
+  let holding = false;
+  await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
+    socket.connectToServer().onMessage(message => { if (holding) late.push(() => socket.send(message)); else socket.send(message); });
+  });
   const { id, scene } = await open(page);
   const { area, grid, center } = await createGrid(page, scene);
   expect(area.x).toBe(-90);
@@ -263,9 +276,15 @@ test('a snap near the grid edge preserves the pointed area and a drawn round sti
   await expect(editor(page)).toBeFocused();
   await editor(page).press('Escape');
   await expect.poll(async () => (await scene()).objects.find(item => item.type === 'sticky')).toMatchObject({ frameParentId: area.id });
+  // La réponse du serveur tarde : la note annulée n’attend déjà plus la frappe, et N reprend l’outil.
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+  holding = true;
   await button(page, 'Annuler (Ctrl+Z)').click();
   await expect.poll(grid).toMatchObject({ gridArea: { noteIds: [] } });
   await surface(page).press('n');
+  await expect(palette(page)).toBeVisible();
+  holding = false;
+  for (const send of late.splice(0)) send();
   await button(palette(page), 'Rond').click();
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();

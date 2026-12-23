@@ -470,6 +470,28 @@ test('une répétition ne rejoint que le dernier rang : une autre commande deman
   assert.equal(state.places.a, 11);
 });
 
+test('renoncer à une commande qui attend la retire sans rien annoncer ; déjà partie, elle le fait savoir', () => {
+  const { move, queue, state, undo } = board();
+  move('a', 1);
+  pass(300);
+  move('a', 10);
+  const calls = [];
+  const ask = () => queue.request({ target: 'a', ready: () => !state.flights.size, run: () => calls.push('partie'), dropped: () => calls.push('abandonnée') });
+  const withdraw = ask();
+  assert.equal(withdraw(), true);
+  assert.equal(withdraw(), false, 'une seule fois');
+  // L’annulation demandée ensuite vise le déplacement, pas la commande retirée.
+  undo();
+  pass(1000);
+  assert.deepEqual([calls, state.places.a, state.reports], [[], 1, []]);
+  assert.equal(ask()(), false, 'partie aussitôt');
+  move('a', 100);
+  const late = ask();
+  pass(400);
+  assert.equal(late(), false, 'partie à son tour');
+  assert.deepEqual([calls, queue.size], [['partie', 'partie'], 0]);
+});
+
 test('un panneau s’ouvre quand il est prêt, sans retenir les commandes', () => {
   const { move, queue, state } = board();
   let editing = true;

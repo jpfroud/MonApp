@@ -12,6 +12,7 @@ import { gridColorName } from './color-grid';
 import { VisitorColorPalette } from './SelectionColorSwatches';
 import VisitorConnectorPicker from './VisitorConnectorPicker';
 import VisitorConnectorStyleActions from './VisitorConnectorStyleActions';
+import { readTagColors } from './board-tags';
 import StickyTags from './StickyTags';
 import { stickyTagKey } from './sticky-tags';
 import { stickyBorderInk, type StickyFormat } from './sticky-appearance';
@@ -27,10 +28,12 @@ import { passphraseRequiredCode, VisitorRequestError, visitorRequest as request,
   type UnchangedVisitorSnapshot, type VisitorBasicShapeType, type VisitorConnectorStyleTarget, type VisitorNoteHistoryAction, type VisitorNoteTextStyleChange,
   type VisitorSnapshot, type VisitorSnapshotRead } from './visitor-board-api';
 import { useCompactBoard } from './use-compact-board';
+import { holdsBoardFocus } from './typing/typed-keys';
 import { acceptsVote } from '../server/voting-objects.mjs';
 import { useVoting } from './facilitation/use-voting';
 import { visitorVoting } from './facilitation/voting-api';
 import PrivateNotice from './facilitation/PrivateNotice';
+import { canvasToolAllowed, noHiddenTool, type HiddenTools } from './facilitation/participant-limits';
 import VotingBar from './facilitation/VotingBar';
 import './visitor-board.css';
 
@@ -439,6 +442,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
   const textFormats = snapshot?.textFormats;
   const richTextFormats = useMemo(() => textFormats?.length
     ? new Map(textFormats.map(({ objectId, format }) => [objectId, format])) : undefined, [textFormats]);
+  const tagColors = useMemo(() => readTagColors(snapshot?.tagColors), [snapshot]);
   const openedObject = snapshot && readTarget && snapshot.board.id === readTarget.boardId && snapshot.linkId === readTarget.linkId
     ? findReadable(snapshot.objects, readTarget.id) : undefined;
   const commentRead = useRef({ connection, snapshotRead });
@@ -518,7 +522,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     };
     // A right click can change the selection. Canvas positions its toolbar on the next paint.
     if (toolbar.hasAttribute('data-positioned')) open();
-    else requestAnimationFrame(() => { if (document.activeElement instanceof HTMLCanvasElement) open(); });
+    else requestAnimationFrame(() => { if (holdsBoardFocus(document.activeElement)) open(); });
   }
 
   function focusNoteColor(field: 'color' | 'stroke' = 'color') {
@@ -590,6 +594,11 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
     if (contributionLink) setTool('select');
   }, [contributionLink]);
 
+  const hiddenTools = snapshot?.contribution?.hiddenTools ?? noHiddenTool;
+  const offers = (id: HiddenTools[number]) => !hiddenTools.includes(id);
+  useEffect(() => {
+    setTool(current => canvasToolAllowed(hiddenTools, current) ? current : 'select');
+  }, [hiddenTools]);
   useEffect(() => {
     setTool(current => (current === 'text' && !notes.freeTextAvailable
       || (current === 'rect' || current === 'ellipse') && !notes.basicShapesAvailable
@@ -860,7 +869,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
       || !(event.target instanceof HTMLCanvasElement) || !event.target.classList.contains('monapp-canvas__surface')) return;
     const key = event.key.toLowerCase();
     if (!event.ctrlKey && !event.metaKey) {
-      if (key === 'l' && !event.shiftKey && connectorEpoch) {
+      if (key === 'l' && !event.shiftKey && connectorEpoch && offers('shapes')) {
         event.preventDefault();
         setTool('connector');
       }
@@ -952,10 +961,10 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
         </div><a href="/" className="button button-secondary">Mes tableaux</a>
         <button type="button" className="button button-secondary" disabled={busy} onClick={() => void leave()}>Fermer la visite</button></header>
       <main ref={canvasArea} aria-label={`Tableau ${snapshot.board.name}`} onKeyDown={onCanvasShortcut}>
-        <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background}
+        <Canvas objects={contributionLink ? notes.objects : snapshot.objects} background={snapshot.board.background} tagColors={tagColors}
           richTextFormats={richTextFormats} richTextScope={richTextScope} richTextLists={Boolean(richTextScope)}
           beginRichText={notes.beginRichText}
-          appendSticky={snapshot.contribution?.noteRichText && !commentTarget && !openedObject
+          appendSticky={snapshot.contribution?.noteRichText && offers('sticky') && !commentTarget && !openedObject
             ? (id, value, signal, observed) => selectedIds.length === 1 && selectedIds[0] === id
               ? notes.appendSticky(id, value, signal, observed) : undefined
             : undefined}
@@ -983,6 +992,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
           wheelMode="auto" touchPans={compactBoard} shape={canvasTool === 'rect' ? 'rectangle' : undefined}
           brushPresets={defaultBrushPresets} cameraCommand={cameraCommand} showCursors={false} showMinimap={minimap}
           onSelection={setSelectedIds} onToolChange={next => {
+            if (!canvasToolAllowed(hiddenTools, next)) return;
             if (next === 'hand' || next === 'select' || next === 'sticky' && notes.writable
               || next === 'text' && notes.writable && notes.freeTextWritable
               || next === 'connector' && connectorEpoch
@@ -1006,11 +1016,11 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               aria-pressed={tool === 'hand'} onClick={() => setTool('hand')}>
               <Hand className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Main</span>
             </button>
-            <button type="button" className="button button-secondary" aria-label="Post-it" title="Post-it (N)" aria-keyshortcuts="N" aria-pressed={tool === 'sticky'}
+            {offers('sticky') && <button type="button" className="button button-secondary" aria-label="Post-it" title="Post-it (N)" aria-keyshortcuts="N" aria-pressed={tool === 'sticky'}
               disabled={!notes.writable} onClick={() => setTool('sticky')}>
               <StickyNote className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Post-it</span>
-            </button>
-            {notes.freeTextAvailable && <button type="button" className="button button-secondary" aria-label="Texte" title="Texte"
+            </button>}
+            {notes.freeTextAvailable && offers('text') && <button type="button" className="button button-secondary" aria-label="Texte" title="Texte"
               aria-pressed={tool === 'text'} disabled={!notes.writable || !notes.freeTextWritable} onClick={() => setTool('text')}>
               <Type className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Texte</span>
             </button>}
@@ -1018,7 +1028,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
               aria-pressed={tool === 'pen'} disabled={!penEpoch} onClick={() => { setTool('pen'); focusCanvas(); }}>
               <Pen className="visitor-command-icon" aria-hidden="true" size={16}/><span className="visitor-command-label">Stylo</span>
             </button>}
-            {notes.basicShapesAvailable && <div className="visitor-shapes-control">
+            {notes.basicShapesAvailable && offers('shapes') && <div className="visitor-shapes-control">
               {shapeTool === 'rect' ? <RectangleHorizontal aria-hidden="true" size={16}/> : shapeTool === 'ellipse'
                 ? <Circle aria-hidden="true" size={16}/> : <Shapes aria-hidden="true" size={16}/>}
               <select className="button button-secondary visitor-shapes-picker" aria-label="Formes"
@@ -1033,7 +1043,7 @@ export default function VisitorBoard({ initialToken, invalidLink, contributionHi
                 <option value="ellipse">Ellipse</option>
               </select>
             </div>}
-            {notes.connectorsAvailable && <>
+            {notes.connectorsAvailable && offers('shapes') && <>
               <button type="button" className="button button-secondary" aria-label="Connecteur" aria-pressed={tool === 'connector'}
                 aria-keyshortcuts="L" title="Connecteur (L)" disabled={!connectorEpoch}
                 onClick={() => { setTool('connector'); focusCanvas(); }}>

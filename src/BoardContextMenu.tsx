@@ -1,5 +1,6 @@
-import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { Check } from 'lucide-react';
 import { usePressAction } from './use-press-action';
 import './board-context-menu.css';
 
@@ -34,8 +35,10 @@ function shortcutLabel(shortcut: string) {
     .replace('Delete', 'Suppr').replace('Backspace', '⌫');
 }
 
-export function blocksCanvasShortcuts(target: EventTarget | null) {
-  return target instanceof Element && Boolean(target.closest('[data-block-canvas-shortcuts]'));
+/** `plain` : un volet posé à côté du tableau retient les touches seules et laisse passer Annuler, Copier ou Rechercher. */
+export function blocksCanvasShortcuts(target: EventTarget | null, modified = false) {
+  const area = target instanceof Element && target.closest<HTMLElement>('[data-block-canvas-shortcuts]');
+  return Boolean(area) && !(modified && area && area.dataset.blockCanvasShortcuts === 'plain');
 }
 
 /** Boutons du menu lui-même, sans ceux du sous-menu ouvert. */
@@ -114,7 +117,7 @@ function MenuItems({ actions, finish }: { actions: BoardContextAction[]; finish:
         className: action.danger ? 'board-context-menu__danger' : undefined,
         onPointerEnter: (event: ReactPointerEvent) => hoverItem(event, action),
       } as const;
-      const content = <>{action.icon}<span>{action.label}</span></>;
+      const content = <>{action.icon}<span>{action.label}</span>{action.checked && <Check className="board-context-menu__check" size={16} aria-hidden="true"/>}</>;
       if (action.submenu) return <Fragment key={action.label}>
         <button {...common} role="menuitem" aria-haspopup="menu" aria-expanded={expanded} ref={node => {
           if (node) triggers.current.set(action.label, node);
@@ -200,21 +203,21 @@ function Submenu({ label, actions, focus, trigger, hold, back, finish }: {
   </div>;
 }
 
-export default function BoardContextMenu({ x, y, anchor, align = 'center', downward = false, label, preview, header, actions, focusChecked, close }: BoardContextMenuPosition & {
+export default function BoardContextMenu({ x, y, anchor, align = 'center', downward = false, label, header, actions, focusChecked, passive = false, close }: BoardContextMenuPosition & {
   /** Alignement horizontal sur l’ancre. */
   align?: 'start' | 'center' | 'end';
   /** Préfère s’ouvrir vers le bas quand la place suffit. */
   downward?: boolean;
   label: string;
-  preview?: string;
   header?: ReactNode;
   actions: BoardContextAction[];
   focusChecked?: boolean;
+  /** Ouvert au survol : le clavier reste où il est. */
+  passive?: boolean;
   close: (restoreFocus: boolean) => void;
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const pressed = useRef<{ button: HTMLButtonElement; interrupted: () => void } | null>(null);
-  const previewId = useId();
   const actionLabels = actions.map(action => `${action.group ?? ''}|${action.label}`).join('\n');
 
   useLayoutEffect(() => {
@@ -240,11 +243,11 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
     }
     element.style.left = `${clamp(left, bounds.width, window.innerWidth)}px`;
     element.style.top = `${clamp(top, bounds.height, window.innerHeight)}px`;
-    if (!element.contains(document.activeElement)) {
+    if (!passive && !element.contains(document.activeElement)) {
       const checkedItem = focusChecked ? element.querySelector<HTMLButtonElement>('button[role=menuitemradio][aria-checked=true]:enabled') : null;
       (checkedItem ?? element.querySelector<HTMLButtonElement>('button:enabled'))?.focus({ preventScroll: true });
     }
-  }, [x, y, anchor, align, downward, label, preview, actionLabels, focusChecked]);
+  }, [x, y, anchor, align, downward, label, actionLabels, focusChecked, passive]);
 
   useEffect(() => {
     const release = (event: PointerEvent) => {
@@ -264,14 +267,23 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
     const dismissOutside = (event: PointerEvent) => {
       if (event.target instanceof Node && !menu.current?.contains(event.target) && !anchor?.contains(event.target)) close(false);
     };
-    const dismissOnResize = () => close(true);
+    const dismissOnResize = () => close(!passive);
+    // Ouvert au survol, il n’a pas le clavier : Échap le ferme d’où que vienne la touche, et seulement lui.
+    const dismissPassive = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || menu.current?.contains(document.activeElement)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close(false);
+    };
     document.addEventListener('pointerdown', dismissOutside, true);
     window.addEventListener('resize', dismissOnResize);
+    if (passive) document.addEventListener('keydown', dismissPassive, true);
     return () => {
       document.removeEventListener('pointerdown', dismissOutside, true);
       window.removeEventListener('resize', dismissOnResize);
+      document.removeEventListener('keydown', dismissPassive, true);
     };
-  }, [anchor, close]);
+  }, [anchor, close, passive]);
 
   function navigate(event: KeyboardEvent<HTMLDivElement>) {
     event.stopPropagation();
@@ -292,13 +304,12 @@ export default function BoardContextMenu({ x, y, anchor, align = 'center', downw
   }
 
   const container = anchor?.closest('dialog[open]') ?? document.body;
-  return createPortal(<div className="board-context-menu" ref={menu} role="menu" aria-label={label} aria-describedby={preview ? previewId : undefined}
+  return createPortal(<div className="board-context-menu" ref={menu} role="menu" aria-label={label}
     data-block-canvas-shortcuts={anchor && blocksCanvasShortcuts(anchor) ? true : undefined}
     onKeyDown={navigate} onBlur={event => {
       if (event.relatedTarget instanceof Node && !event.currentTarget.contains(event.relatedTarget)
         && !anchor?.contains(event.relatedTarget)) close(false);
     }} onContextMenu={event => event.preventDefault()}>
-    {preview && <div id={previewId} className="board-context-menu__preview">{preview}</div>}
     {header}
     <PressContext value={pressed}><MenuItems actions={actions} finish={() => close(true)}/></PressContext>
   </div>, container);
