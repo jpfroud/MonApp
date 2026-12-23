@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ApiRequest, BoardSummary } from '../model';
 import { Dialog } from '../ui';
-import { proposedSpaceName, untitledBoard, type Organization, type Room, type RoomRecord } from './home-data';
+import { administers, proposedSpaceName, untitledBoard, type Organization, type Room, type RoomRecord } from './home-data';
 import { organizationsPath, request as workspaceRequest, useWorkspaces } from './workspace-api';
 
 const message = (error: unknown) => error instanceof Error ? error.message : 'Une erreur est survenue.';
@@ -121,7 +121,7 @@ export function CreateRoomDialog({ accountId, userName, organizations, organizat
   const opened = useRef<Organization | undefined>(undefined);
   const name = useRef<HTMLInputElement>(null);
   const { busy, error, run } = useCreation(close);
-  const owned = organizations.filter(item => item.role === 'owner');
+  const owned = organizations.filter(administers);
   const [chosen, setChosen] = useState(owned.some(item => item.id === organizationId) ? organizationId : owned[0]?.id ?? '');
   return <Dialog title="Nouveau salon" icon="lock" initialFocus={name} restoreFocus={restoreFocus} onClose={close}>
     <form className="stack-form" onSubmit={event => {

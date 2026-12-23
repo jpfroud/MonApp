@@ -9,7 +9,7 @@ import type { AdminMember } from './AdminMembers';
 import { auditLabels } from './audit-labels';
 import SettingsBlock, { Feedback } from './shared';
 
-type AuditRole = RoomRole | 'owner' | 'member';
+type AuditRole = RoomRole | 'owner' | 'administrator' | 'member';
 type AuditEvent = {
   id: string;
   type: string;
@@ -27,7 +27,7 @@ type AuditEvent = {
 };
 type AuditPage = { events: AuditEvent[]; nextCursor: string | null };
 
-const roleLabels: Record<AuditRole, string> = { ...roomRoleLabels, owner: 'Propriétaire', member: 'Membre' };
+const roleLabels: Record<AuditRole, string> = { ...roomRoleLabels, owner: 'Propriétaire', administrator: 'Administrateur', member: 'Membre' };
 const auditDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' });
 
 /** Journal d’audit : filtres, pages et fichier CSV. Les filtres appliqués survivent à un changement de rubrique, pas la lecture. */

@@ -30,6 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Les essais de retour en arrière exécutent d’anciennes versions prises dans l’historique ; sans lui, ils seraient ignorés.
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-monapp
       - run: node --experimental-test-coverage --test tests/product/*.test.mjs
@@ -56,6 +58,7 @@ jobs:
             scripts/migrate-account-color-palette.mjs
             scripts/migrate-facilitator-lock-v3.mjs
             scripts/migrate-visitor-history-v13.mjs
+            scripts/migrate-workspace-administration.mjs
             scripts/check-classification-rollback.mjs
             scripts/managed-release-preflight.mjs
             scripts/prepare-facilitator-lock-return.mjs
@@ -79,7 +82,7 @@ jobs:
       - name: Vérifier le contenu de livraison
         run: |
           manifest=.local/build-record/sha256.txt
-          for file in dist/index.html server/index.mjs scripts/backup.mjs scripts/migrate-account-color-palette.mjs scripts/migrate-facilitator-lock-v3.mjs scripts/migrate-visitor-history-v13.mjs scripts/check-classification-rollback.mjs scripts/managed-release-preflight.mjs scripts/prepare-facilitator-lock-return.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml .local/build-record/sbom.json .local/build-record/build.json; do
+          for file in dist/index.html server/index.mjs scripts/backup.mjs scripts/migrate-account-color-palette.mjs scripts/migrate-facilitator-lock-v3.mjs scripts/migrate-visitor-history-v13.mjs scripts/migrate-workspace-administration.mjs scripts/check-classification-rollback.mjs scripts/managed-release-preflight.mjs scripts/prepare-facilitator-lock-return.mjs package.json pnpm-lock.yaml pnpm-workspace.yaml .local/build-record/sbom.json .local/build-record/build.json; do
             test -f "$file"
             awk -v path="$file" 'substr($0, 67) == path { count++ } END { exit count != 1 }' "$manifest"
           done

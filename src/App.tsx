@@ -243,7 +243,7 @@ import { useScenePlacement, type PlacedScene } from './content-library/use-scene
 import ContentResults, { type SearchResult } from './home/ContentResults';
 import WelcomePanel, { expectWelcome, welcomeDone, welcomeExpected } from './home/WelcomePanel';
 import StandaloneCreateBoard, { CreateBoardDialog, CreateOrganizationDialog, CreateRoomDialog } from './home/CreateDialogs';
-import { countBoards, filterRooms, homeSections, matchesBoard, openedFirst, openedBoards, readOpenings, recentRoomsFirst, rememberOpening, type HomeView, type Organization, type Room, type RoomFilter } from './home/home-data';
+import { administers, countBoards, filterRooms, homeSections, matchesBoard, openedFirst, openedBoards, readOpenings, recentRoomsFirst, rememberOpening, type HomeView, type Organization, type Room, type RoomFilter } from './home/home-data';
 import { useFirstSteps } from './first-steps/use-first-steps';
 import { helpAddress, openHelp } from './help/help-address';
 import { isBackToBoard } from './keyboard/back-to-board';
@@ -1434,7 +1434,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   // Une organisation ou un salon retiré du compte ne laisse pas une page vide.
   const lostOrganization = Boolean(place.organizationId) && !organization && Boolean(organizations.items || organizations.denied);
   const lostRoom = place.view === 'room' && !selectedSpace && allRooms !== null;
-  const lostSettings = place.view === 'organization' && organizations.items !== null && organization?.role !== 'owner';
+  const lostSettings = place.view === 'organization' && organizations.items !== null && !administers(organization);
   useEffect(() => {
     const administered = place.view === 'organization';
     if (administered && (lostOrganization || lostSettings)) forgetAdminAddress();
@@ -1444,9 +1444,9 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       if (administered) setRefusedSpace(place.organizationId);
     } else if (lostRoom || lostSettings) {
       go('rooms');
-      if (lostSettings) setNotice('L’administration de cet espace est réservée à son propriétaire.');
+      if (lostSettings) setNotice(`L’administration de cet espace est réservée à son propriétaire${organization?.administrators ? ' et à ses administrateurs' : ''}.`);
     }
-  }, [go, lostOrganization, lostRoom, lostSettings, place.organizationId, place.view]);
+  }, [go, lostOrganization, lostRoom, lostSettings, organization?.administrators, place.organizationId, place.view]);
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
@@ -1791,7 +1791,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
   ] : [];
   function newRoom(trigger: HTMLElement | null) { setCreation({ kind: 'room', trigger }); }
 
-  const roomOwned = organizations.items?.find(item => item.id === selectedSpace?.organizationId)?.role === 'owner';
+  const roomOwned = administers(organizations.items?.find(item => item.id === selectedSpace?.organizationId));
   const roomAction = (kind: 'rename' | 'remove' | 'leave-room') => () => { if (selectedSpace && roomMenu) setDeparture({ kind, room: selectedSpace, trigger: roomMenu }); };
   const roomActions: BoardContextAction[] = place.view !== 'room' || !selectedSpace ? [] : [
     ...(roomOwned ? [{ group: 'Salon', label: 'Renommer le salon', icon: <Pencil size={16}/>, run: roomAction('rename') }] : []),
@@ -1853,7 +1853,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
     navigation={place.view === 'organization' ? 'Navigation de l’administration' : undefined}
     sidebar={close => place.view === 'organization' && (organization || !organizations.items) ? <AdminSidebar organizationId={place.organizationId} section={administration.id}
       menu={organization && <SpaceMenu organizations={organizations.items ?? []} organization={organization} showAll={() => { close(); go('spaces'); }}
-        choose={id => { close(); if (organizations.items?.find(item => item.id === id)?.role === 'owner') go('organization', { organizationId: id, section: administration.id }); else go('rooms', { organizationId: id }); }}
+        choose={id => { close(); if (administers(organizations.items?.find(item => item.id === id))) go('organization', { organizationId: id, section: administration.id }); else go('rooms', { organizationId: id }); }}
         create={trigger => { close(); setCreation({ kind: 'organization', trigger }); }} invite={(target, trigger) => { close(); setInvitation({ organization: target, trigger }); }}
         leave={(target, trigger) => { close(); setDeparture({ kind: 'leave-space', organization: target, trigger }); }}/>}
       leave={() => { close(); go('home'); }} close={close}/> : <HomeSidebar create={!compact && createButtons} view={place.view} room={selectedSpace} rooms={rooms}
@@ -1872,7 +1872,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         <div className="library-actions">
           {place.view === 'rooms' && !!rooms?.length && <button type="button" className="button button-secondary" onClick={event => newRoom(event.currentTarget)}>
             <Icon name="plus" size={17}/> Nouveau salon</button>}
-          {place.view === 'room' && selectedSpace && organizations.items?.find(item => item.id === selectedSpace.organizationId)?.role === 'owner'
+          {place.view === 'room' && selectedSpace && administers(organizations.items?.find(item => item.id === selectedSpace.organizationId))
             && <button type="button" className="button button-secondary" aria-expanded={roomSettingsOpen} onClick={() => setRoomSettingsOpen(value => !value)}>
               <Icon name="people" size={17}/> Accès et réglages</button>}
           {roomActions.length > 0 && <button type="button" className="button button-secondary room-menu-button" aria-label="Actions du salon" title="Actions du salon" aria-haspopup="menu" aria-expanded={!!roomMenu}
@@ -1894,7 +1894,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       {place.view === 'room' && roomSettingsOpen && selectedSpace && (RoomAdministration
         ? <RoomAdministration key={selectedSpace.id} room={selectedSpace} accountId={user.id} refreshRooms={refreshRooms}/> : settingsFallback)}
       {place.view === 'organization' && !organizations.items && !organizations.error && <p className="muted" role="status">Chargement de l’espace…</p>}
-      {place.view === 'organization' && organization?.role === 'owner' && (AdminPage
+      {place.view === 'organization' && organization && administers(organization) && (AdminPage
         ? <AdminPage key={organization.id} organization={organization} accountId={user.id} section={administration.id} rooms={roomsOf(organization.id)} roomError={roomFailure} refreshRooms={refreshRooms} openRooms={() => go('rooms')}
           onClassificationPublished={() => setLoadAttempt(value => value + 1)} onVerifyIdentity={verifyIdentity}/> : settingsFallback)}
       {filtered && inSpace.length > 0 && <div className="library-filters">
@@ -1947,7 +1947,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
       {place.view === 'search' && <ContentResults accountId={user.id} query={query} request={request} open={openSearchResult}/>}
       {place.view === 'spaces' && (organizations.items ? <SpacesView organizations={organizations.items} accountId={user.id} verifyIdentity={verifyIdentity}
         open={target => go('rooms', { organizationId: target.id })} manage={target => go('organization', { organizationId: target.id })}
-        leave={(target, trigger) => setDeparture({ kind: 'leave-space', organization: target, trigger })}/>
+        leave={(target, trigger) => setDeparture({ kind: 'leave-space', organization: target, trigger })} changed={refreshOrganizations}/>
         : !organizations.error && <p className="muted" role="status">Chargement de vos espaces…</p>)}
       {place.view === 'rooms' && (rooms === null ? !organizations.error && <p className="muted" role="status">Chargement des salons…</p>
         : !rooms.length ? <HomeEmpty icon={<DoorOpen size={30}/>} title="Aucun salon pour l’instant"

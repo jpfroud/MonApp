@@ -1,7 +1,7 @@
 import { Building2, Check, ChevronDown, LayoutGrid, List, LogOut, Plus, Settings, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
-import { spaceInitial, type Organization } from './home-data';
+import { administers, spaceInitial, type Organization } from './home-data';
 
 const everySpace = 'Tous les espaces';
 
@@ -14,9 +14,9 @@ export default function SpaceMenu({ organizations, organization, choose, create,
 }) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
   const label = organization?.name ?? (organizations.length ? everySpace : 'Personnel');
-  const owned = organizations.filter(item => item.role === 'owner');
-  // Sans espace choisi, le seul espace que l’on possède reste administrable d’ici.
-  const managed = organization ? owned.find(item => item.id === organization.id) : owned.length === 1 ? owned[0] : undefined;
+  const administered = organizations.filter(administers);
+  // Sans espace choisi, le seul espace que l’on administre le reste d’ici.
+  const managed = organization ? administered.find(item => item.id === organization.id) : administered.length === 1 ? administered[0] : undefined;
   const joined = organization ? [organization] : organizations;
   const departing = joined.length === 1 && joined[0].role !== 'owner' ? joined[0] : undefined;
   const actions = (anchor: HTMLButtonElement): BoardContextAction[] => [

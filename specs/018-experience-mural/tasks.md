@@ -91,7 +91,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T21 Visiteur dans la même coquille
 - [x] T30 Administration : navigation, vue d’ensemble, table des membres
 - [x] T32 Audit des écarts avec Mural et fiches des lots à ajouter, bibliothèque de contenu comprise
-- [ ] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités
+- [ ] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités — faits : transfert des contenus, plusieurs administrateurs (contrat éteint par défaut) ; restent : comptes désactivés, membres et invités, fichiers, couleurs
 
 ## Tranche 5 · Écarts relevés avec Mural
 

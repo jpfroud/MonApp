@@ -48,3 +48,12 @@ export function requireOrganizationSsoRuntimeRegistry(db, registry, profile) {
     throw error;
   }
 }
+
+/** La même exigence qu’au démarrage, avant de changer de propriétaire : sans elle, la prochaine relance serait refusée. */
+export function organizationSsoOwnerReady(db, registry, organizationId, userId) {
+  if (!registry) return true;
+  const policy = db.prepare('SELECT issuer FROM main.organization_sso_policies WHERE organization_id = ? AND enforced = 1').get(organizationId);
+  if (!policy) return true;
+  const subject = db.prepare('SELECT subject FROM main.oidc_identities WHERE user_id = ? AND issuer = ?').get(userId, policy.issuer)?.subject;
+  return Boolean(organizationSsoSubjectFingerprint(policy.issuer, subject));
+}
