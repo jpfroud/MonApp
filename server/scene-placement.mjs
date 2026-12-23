@@ -31,7 +31,7 @@ const invalidRemoval = () => invalid('La demande de retrait est invalide.');
 
 /** Ce que la page peut déclarer remis à sa valeur par défaut : une apparence ou une place, jamais ce que quelqu’un a écrit. */
 const looks = new Set(['color', 'fill', 'stroke', 'strokeWidth', 'opacity', 'textColor', 'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'shape', 'rotation',
-  'layer', 'points', 'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow']);
+  'layer', 'points', 'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition']);
 /** État d’une carte qui n’en porte pas. */
 const cardDefaults = { cardStatus: 'todo', cardPriority: 'normal' };
 

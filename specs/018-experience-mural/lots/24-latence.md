@@ -191,6 +191,19 @@ Chaque essai neuf de cette tranche échoue sans sa correction, sauf ceux ajouté
 
 Relecture indépendante : deux constats importants (vidéo qui prenait la sélection ou se posait deux fois, disposition inversée par une double demande) et trois mineurs, tous corrigés. **Pas relu par un tiers :** ces corrections et les conflits des trois fusions suivantes, dont la pose des pages d'un PDF refaite par le lot 37. **Pas rejoué :** la suite navigateur entière, laissée à la CI, et 800 ms.
 
+### Deux défauts ajoutés par la session parente
+
+- **Une bascule faisait l'inverse de ce que le bouton annonçait** (`facilitator-lock:231`). L'appui figeait bien l'action, mais si le clic devait attendre, la file relançait celle du dernier affichage. Un verrou posé pendant l'appui était donc levé. Le clic garde maintenant le verrou vu à l'appui, et le serveur explique le refus. Même défaut corrigé sur Gras, les décorations, les listes et les titres : la commande est abandonnée avec un message.
+- **Un tableau de plus de 8 Mo ne s'ouvrait plus, pour personne.** Le serveur coupe un client qui a plus de 8 Mo en attente, et comptait comme retard le contenu complet qu'il venait de lui envoyer. La page se reconnectait sans fin. Un contenu complet, un seul à la fois, ne compte plus tant qu'il part ; un client qui ne lit plus est toujours coupé (`tests/product/live-heavy-board.test.mjs`).
+
+Une relecture de sécurité indépendante a trouvé trois défauts dans la première version : des contenus complets pouvaient s'empiler sans borne, un verrou posé par une autre personne pendant l'attente était encore levé, et la taille était comptée dans une autre unité que celle du tampon. Les trois sont corrigés, les deux premiers avec un essai ; ces reprises n'ont pas été relues.
+
+En essayant ces reprises, un clic perdu est apparu : si le serveur confirmait un déplacement pendant l'appui sur « Verrouiller la sélection », le relâchement ne faisait rien et ne disait rien. L'état affiché au relâchement décide maintenant. Les autres boutons n'ont pas été examinés pour ce cas précis.
+
+Contrôles de cette tranche, sans délai ajouté : `slow-results` et `facilitator-lock` sous trois navigateurs, 33 réussis chacun ; les fichiers voisins (`slow-commands`, `slow-menus`, `slow-shared`, `facilitator-lock-batches`, `canvas-selection-formatting`, `canvas-context-menu`) sous Chromium seulement, sans échec.
+
+Essayé avec 50 images de 300 Ko, 15 Mo : le tableau s'ouvre en deux secondes environ et reste « En direct ». Sur un lien très lent, une autre limite demeure : sans réponse pendant 75 secondes, le serveur coupe. 15 Mo demandent donc au moins 1,6 Mbit/s.
+
 ### Limites connues
 
 - Une commande partie avant que la page reçoive le changement d'une autre personne garde la règle d'avant : le dernier écrit l'emporte.
@@ -241,6 +254,8 @@ Retour en arrière commun : `git revert` des commits « Lot 24 ». La dernière 
 | Le bouton de disposition demande « grille » ou « libre », et ne fait rien si c'est déjà le cas | Inverser l'état du moment | Deux demandes, ou celle d'une autre personne, se défaisaient | `changeAreaLayout` |
 | « Tout remplacer » retenu est abandonné si la recherche ou le texte de remplacement change entre-temps | L'appliquer avec les nouvelles valeurs | La personne n'a pas demandé ce remplacement-là | `replaceSettled` |
 | La fenêtre des fichiers se ferme dès « Placer », même si la vidéo attend | La fermer à la pose | Un second clic posait une seconde vidéo | `onPlaceFile` |
+| Une bascule retenue garde ce que la personne voyait à l'appui | La recalculer au départ | Elle ferait l'inverse du bouton | `seenLock`, `pressed` dans `ObjectBar.tsx` |
+| Le contenu complet ne compte pas dans le retard d'un client | Relever la limite de 8 Mo | Une limite plus haute déplace le défaut et protège moins la mémoire du serveur | `lagging` dans `server/live.mjs` |
 
 ## Reprise
 

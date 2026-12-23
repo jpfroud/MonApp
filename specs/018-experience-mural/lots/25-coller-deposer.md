@@ -66,7 +66,7 @@ Essais existants modifiés :
 - Un GIF reste fixe s’il est affiché à moins de 56 px, si tous ses coins sont couverts, ou au-delà de 60 visibles : il ne bouge jamais sans son bouton.
 - Un visiteur qui peut modifier n’a pas le crayon au survol d’une légende ; il passe par la barre de l’image.
 - Pas de commande « Coller sans mise en forme » pour un texte Markdown.
-- 50 images de 300 Ko (15 Mo) laissent le tableau « Hors ligne », GIF ou non. Défaut antérieur, cause non cherchée.
+- 50 images de 300 Ko (15 Mo) laissent le tableau « Hors ligne », GIF ou non. Défaut antérieur, corrigé avec le lot 24.
 - « Recadrer » n’est pas proposé pour un GIF animé (l’aide le dit), ni pour une image verrouillée ou groupée.
 - Si le HTML copié ne dit pas la même chose que le texte simple, il est ignoré : on colle ce que l’on a vu.
 - Word et Google Docs sont joués avec des copies écrites à la main, pas avec les logiciels.

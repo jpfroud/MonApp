@@ -101,6 +101,7 @@ export function operationInput(input, allowStickyBatch = false) {
     if (!allowStickyBatch) throw invalid('Utilisez la commande groupée de style de connexion.');
     return connectionStyleOperationInput(input);
   }
+  if (Object.hasOwn(input, 'expectedMindMapLink')) throw invalid('Utilisez la commande de liaison de carte mentale.');
   if (Object.hasOwn(requireRecord(input), 'expectedStickyStyle')) throw invalid('Utilisez la commande groupée de style de post-it.');
   const { id: operationId, kind, object, objectId, patch, expectedText, expectedImageAlt, expectedTags, expectedCardDates,
     expectedCardDetails, expectedCreatedRevision, expectedFrameLayout, expectedPrototypeTargetId, expectedPrototypeBranch, expectedPrototypeRevision,
@@ -188,6 +189,7 @@ export function operationInput(input, allowStickyBatch = false) {
         fields = validateObjectFields(patch, currentTags, { allowFontSizeReset: true, allowSketchReset: true, allowFillReset, allowTypographyReset, allowMindMapStyleReset, allowLineEndReset: true });
       }
       if (Object.hasOwn(fields, 'mindMapParentId')) throw invalid('Le parent d’un nœud de carte mentale ne peut pas être modifié.');
+      if (Object.hasOwn(fields, 'mindMapBranchLabel')) throw invalid('Utilisez la commande de liaison de carte mentale.');
       if (Object.hasOwn(fields, 'cardDependency')) throw invalid('Une dépendance est définie à la création du connecteur.');
       if (Object.hasOwn(fields, 'attachmentId')) throw invalid('La référence vidéo est définie à la création de l’objet.');
       if (Object.hasOwn(fields, 'prototypeControl')) throw invalid('Le contrôle du prototype est défini à la création de l’objet.');
@@ -610,6 +612,12 @@ export function boardObjectInput(input) {
     throw invalid('Le style de liaison doit viser un nœud de carte mentale.');
   }
   if (validated.mindMapParentId === null || validated.mindMapBranchStyle === null) delete validated.mindMapBranchStyle;
+  if (Object.hasOwn(validated, 'mindMapBranchLabel') && (type !== 'rect' || validated.mindMapParentId === undefined)) {
+    throw invalid('L’étiquette de liaison doit viser un nœud de carte mentale.');
+  }
+  // Une page plus ancienne garde le « null » d’un libellé retiré et le renvoie en rétablissant l’objet.
+  if (validated.mindMapParentId === null || validated.mindMapBranchLabel === null) delete validated.mindMapBranchLabel;
+  if (validated.labelPosition === null) delete validated.labelPosition;
   validatePrototypeControl({ type, ...validated });
   validatePrototypeBranchMode({ type, ...validated });
   if (validated.prototypeBranch === null) delete validated.prototypeBranch;
@@ -734,7 +742,7 @@ export function validateCardDateRange({ cardStartDate, cardDueDate }) {
 export function validateLineStyleTarget(type, fields) {
   if ((fields.fromId === null || fields.toId === null) && !lineTypes.has(type)) throw invalid('Seule une ligne peut détacher ses extrémités.');
   const hasLineGeometry = Object.hasOwn(fields, 'lineRoute') || Object.hasOwn(fields, 'lineStartArrow')
-    || Object.hasOwn(fields, 'lineEndArrow') || Object.hasOwn(fields, 'lineAnchors');
+    || Object.hasOwn(fields, 'lineEndArrow') || Object.hasOwn(fields, 'lineAnchors') || Object.hasOwn(fields, 'labelPosition');
   const hasPattern = Object.hasOwn(fields, 'linePattern');
   const hasFrameTitle = Object.hasOwn(fields, 'frameTitleHidden');
   if ((hasLineGeometry || hasPattern && type !== 'frame') && !lineTypes.has(type)) {
@@ -1225,6 +1233,19 @@ function mindMapBranchStyleInput(input) {
     lineEndArrow: styleOption(style.lineEndArrow, lineArrows) };
 }
 
+/** Fraction de la longueur du trait, depuis son départ. Sans elle, le libellé reste au milieu. */
+function labelPosition(value) {
+  return value === null ? null : styleNumber(value, 1);
+}
+
+export function mindMapBranchLabelInput(input) {
+  if (input === null) return null;
+  const { text, labelPosition: position, ...unknown } = requireRecord(input);
+  if (Object.keys(unknown).length) throw invalid('Étiquette de liaison invalide.');
+  const value = requiredText(text, 'L’étiquette de liaison', 512);
+  return { text: value, ...(position !== undefined && { labelPosition: styleNumber(position, 1) }) };
+}
+
 const fieldValidators = new Map([
   ['x', coordinate], ['y', coordinate], ['w', dimension], ['h', dimension],
   ['text', (value) => boundedString(value, 8192)],
@@ -1236,6 +1257,7 @@ const fieldValidators = new Map([
   ['lineRoute', (value) => styleOption(value, lineRoutes)],
   ['lineAnchors', (value) => styleOption(value, lineAnchors)],
   ['linePattern', (value) => styleOption(value, linePatterns)],
+  ['labelPosition', labelPosition],
   ['lineStartArrow', (value) => styleOption(value, lineArrows)],
   ['lineEndArrow', (value) => styleOption(value, lineArrows)],
   ['fontWeight', (value) => styleOption(value, fontWeights)],
@@ -1261,6 +1283,7 @@ const fieldValidators = new Map([
   ['linkUrl', objectLink],
   ['mindMapParentId', (value) => value === null ? null : identifier(value)],
   ['mindMapBranchStyle', mindMapBranchStyleInput],
+  ['mindMapBranchLabel', mindMapBranchLabelInput],
   ['frameParentId', (value) => value === null ? null : identifier(value)],
   ['frameTitleHidden', (value) => {
     if (typeof value !== 'boolean') throw invalid('Visibilité du titre invalide.');

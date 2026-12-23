@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { arrangeMindMap, createMindMapBranch, mindMapBranchIds, mindMapDirection, mindMapNeighbour, nextMindMapSide, placeMindMapBranch,
-  resizeMindMapNode } from '../../src/mind-map-tools/branch-layout.ts';
+  pullBackMindMap, resizeMindMapNode, sizedByText } from '../../src/mind-map-tools/branch-layout.ts';
 import { createMindMapRoot } from '../../src/mind-map.ts';
 
 const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -169,4 +169,29 @@ test('children keep their side when two sides line up by chance', () => {
   for (const [index, a] of nodes.entries()) for (const b of nodes.slice(index + 1)) {
     assert.ok(a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h, `${a.id} × ${b.id}`);
   }
+});
+
+test('a node back to its size calls back the branches it pushed, not those moved since', () => {
+  const map = builder();
+  const [first, second, third] = [map.add('root', 'child', 'right'), map.add('root', 'child', 'right'), map.add('root', 'child', 'right')];
+  const leaf = map.add(second, 'child', 'right');
+  const before = map.nodes, { w, h } = map.at(first);
+  const grown = resizeMindMapNode(before, first, { w: 300, h: 260 });
+  assert.ok(grown.moves.size, 'le texte long écarte ses voisins');
+  const pushed = new Map([...grown.moves].map(([id, to]) => { const { x, y } = map.at(id); return [id, { from: { x, y }, to }]; }));
+  const large = moved(before, grown.moves).map(node => node.id === first ? { ...node, ...grown.box } : node);
+  assertClear(large);
+  const back = nodes => {
+    const next = resizeMindMapNode(nodes, first, { w, h });
+    const moves = pullBackMindMap(nodes, first, next.box, next.moves, pushed);
+    return moved(nodes, moves).map(node => node.id === first ? { ...node, ...next.box } : node);
+  };
+  assert.deepEqual(back(large).map(({ id, x, y }) => [id, x, y]), before.map(({ id, x, y }) => [id, x, y]));
+  const taken = [...pushed.keys()].find(id => id === third) ?? [...pushed.keys()].find(id => id !== leaf);
+  const elsewhere = large.map(node => node.id === taken ? { ...node, x: node.x + 900, y: node.y + 900 } : node);
+  const after = back(elsewhere);
+  assertClear(after);
+  assert.equal(after.find(({ id }) => id === taken).x, elsewhere.find(({ id }) => id === taken).x);
+  assert.equal(sizedByText({ w: 176.4, h: 56 }, { w: 176, h: 56 }), true);
+  assert.equal(sizedByText({ w: 240, h: 56 }, { w: 176, h: 56 }), false);
 });

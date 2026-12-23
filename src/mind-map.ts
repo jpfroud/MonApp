@@ -37,7 +37,7 @@ export function deriveMindMapBranches(objects: readonly BoardObject[]): BoardObj
     const parent = indexed.get(child.mindMapParentId);
     if (!isMindMapNode(parent)) continue;
     branches.push({ id: `mind-map-branch:${child.id}`, type: 'line', x: 0, y: 0, w: 0, h: 0,
-      fromId: parent.id, toId: child.id, ...mindMapBranchStyle(child) });
+      fromId: parent.id, toId: child.id, ...mindMapBranchStyle(child), ...child.mindMapBranchLabel });
   }
   return branches;
 }

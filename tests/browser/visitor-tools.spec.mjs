@@ -160,6 +160,27 @@ test('a table a guest duplicates sits on the right, or below when the board ends
   });
 });
 
+test('a guest’s mind-map node grows with its text for everyone, and one undo gives everything back', async ({ browser }) => {
+  const centre = { id: newId(), type: 'rect', shape: 'rounded-rectangle', mindMapParentId: null, text: 'Centre', x: -300, y: -28, w: 176, h: 56 };
+  const branch = (text, y) => ({ ...centre, id: newId(), mindMapParentId: centre.id, text, x: 0, y });
+  const first = branch('Première', -120), next = branch('Suivante', -40);
+  await visit(browser, { objects: [centre, first, next] }, async ({ guest, objects, stage }) => {
+    const read = async id => (await objects('rect')).find(object => object.id === id);
+    const place = async () => Promise.all([first, next].map(({ id }) => read(id).then(({ text, x, y, w, h }) => [text, x, y, w, h])));
+    const start = await place();
+    await stage.dblclick(first.x + 12, first.y + 12);
+    await expect(editor(guest)).toBeFocused();
+    await guest.keyboard.press('Control+a');
+    await guest.keyboard.insertText('Une idée bien plus longue, qui demande plusieurs lignes pour tenir dans la largeur du nœud sans recouvrir ses voisines');
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(async () => (await read(first.id)).h).toBeGreaterThan(56);
+    const [large, below] = [await read(first.id), await read(next.id)];
+    expect(below.y).toBeGreaterThanOrEqual(large.y + large.h);
+    await stage.canvas.press('Control+z');
+    await expect.poll(place).toEqual(start);
+  });
+});
+
 test('mind map, table and area: branches, cells and content stay together', async ({ browser }) => {
   const inside = { id: newId(), type: 'sticky', text: 'Dedans', x: -80, y: 120, w: 160, h: 160, color: '#fff1a5' };
   await visit(browser, { objects: [inside] }, async ({ guest, objects, panel, stage }) => {

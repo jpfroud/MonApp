@@ -246,6 +246,38 @@ export function resizeMindMapNode(objects: readonly BoardObject[], nodeId: strin
   return { box: { x, y, w, h }, moves };
 }
 
+/** Une branche écartée par un nœud qui grandissait : d’où elle venait et où elle a été posée. */
+export type MindMapPush = ReadonlyMap<string, { from: Point; to: Point }>;
+
+/**
+ * Le nœud reprend la taille d’avant : les branches qu’il avait écartées reviennent, sauf celles qu’on a déplacées depuis. Si leur place
+ * n’est plus libre, elles restent où elles sont. `box` et `moves` viennent de `resizeMindMapNode`.
+ */
+export function pullBackMindMap(objects: readonly BoardObject[], nodeId: string, box: Box, moves: MindMapMoves, pushed: MindMapPush,
+  fixed?: (node: MindMapNode) => boolean): MindMapMoves {
+  const before = new MindMapScene(objects, fixed);
+  const scene = new MindMapScene(objects.map(object => object.id === nodeId ? { ...object, ...box } : { ...object, ...moves.get(object.id) }), fixed);
+  const still = (node?: MindMapNode) => {
+    const to = node && pushed.get(node.id)?.to;
+    return Boolean(to && node.x === to.x && node.y === to.y);
+  };
+  for (const [id, { from }] of pushed) {
+    const node = before.nodes.get(id);
+    // Un descendant suit la branche qui le porte.
+    if (!node || !still(node) || still(before.parent(node))) continue;
+    const { x, y } = scene.nodes.get(id)!;
+    scene.shift(id, from.x - x, from.y - y);
+  }
+  if (!scene.clear(before)) return moves;
+  const all = scene.moves(before);
+  all.delete(nodeId);
+  return all;
+}
+
+type Size = Pick<Box, 'w' | 'h'>;
+/** La taille d’un nœud vient-elle de son texte ? Sinon elle a été choisie à la main, et le nœud ne rétrécit pas en dessous. */
+export const sizedByText = (node: Size, fitted: Size) => Math.abs(fitted.w - node.w) <= 1 && Math.abs(fitted.h - node.h) <= 1;
+
 export function resizedMindMapBox(objects: readonly BoardObject[], node: MindMapNode, { w, h }: Pick<Box, 'w' | 'h'>): Box {
   const side = node.mindMapParentId === null ? undefined : new MindMapScene(objects).side(node);
   return { x: side === 'right' ? node.x : side === 'left' ? node.x + node.w - w : node.x + (node.w - w) / 2,
