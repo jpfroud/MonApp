@@ -1,0 +1,548 @@
+import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, DoorOpen, Ellipsis, Expand, Frame, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
+  Pencil, Redo2, Scissors, Spline, StickyNote, Trash2, Type, Undo2, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { canvasToolAllowed } from '../facilitation/participant-limits';
+import { acceptsVote } from '../../server/voting-objects.mjs';
+import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from '../BoardContextMenu';
+import { boardBackgrounds, defaultBoardBackground } from '../board-background';
+import { boardTagList, tagColorsOf } from '../board-tags';
+import { AreaRemovalDialog } from '../board-shell/AreaRemovalDialog';
+import BarButton from '../board-shell/BarButton';
+import BoardMenu from '../board-shell/BoardMenu';
+import BoardTitle from '../board-shell/BoardTitle';
+import DrawBar from '../board-shell/DrawBar';
+import NavigationBar from '../board-shell/NavigationBar';
+import PasteOptions from '../board-shell/PasteOptions';
+import PresenceBar, { type PresencePerson } from '../board-shell/PresenceBar';
+import type { LastChoices } from '../board-shell/quick-place';
+import { connectorChoices, type ConnectorChoice } from '../board-shell/ShapesPanel';
+import { defaultBrushPresets, type BrushTool } from '../brush-settings';
+import { isConnectionLine } from '../connection-line';
+import PrivateNotice from '../facilitation/PrivateNotice';
+import { useVoting } from '../facilitation/use-voting';
+import { visitorVoting } from '../facilitation/voting-api';
+import VotingBar from '../facilitation/VotingBar';
+import { readGridPreferences, visibleGridSpacing } from '../grid-settings';
+import type { BoardObject, CameraCommand, CanvasContextRequest, CanvasPlacementSurface, Point, ShapeKind, Tool } from '../model';
+import { visitorConnectorObject } from '../visitor-connector';
+import { shapeOptions } from '../shape-options';
+import { defaultStickyDimensions } from '../sticky-appearance';
+import ObjectBar, { BarGroup } from '../object-bar/ObjectBar';
+import { coveredView, withoutCovered } from '../outline/covers';
+import OutlineCovers from '../outline/OutlineCovers';
+import { holdsBoardFocus } from '../typing/typed-keys';
+import { Mark } from '../ui';
+import { useCompactBoard } from '../use-compact-board';
+import VisitorNoteComments, { sameCommentTarget, type VisitorCommentDraft, type VisitorCommentTarget } from '../VisitorNoteComments';
+import type { VisitorSnapshot } from '../visitor-board-api';
+import { VisitorAvatar, visitorName, type VisitorIdentity } from './identity';
+import { visitorView } from './scene';
+import type { VisitorEditing } from './use-visitor-edits';
+import { useVisitorGestures } from './use-visitor-gestures';
+import type { VisitorVisit } from './use-visitor-visit';
+import VisitorLeaveDialog from './VisitorLeaveDialog';
+import VisitorLinkDialog, { canBeLinked } from './VisitorLinkDialog';
+import VisitorNameDialog from './VisitorNameDialog';
+import VisitorObjectBar from './VisitorObjectBar';
+import VisitorReader, { isReadable, readingLabels } from './VisitorReader';
+import VisitorShortcuts from './VisitorShortcuts';
+import VisitorTools, { type VisitorPanel } from './VisitorTools';
+
+type CanvasModule = typeof import('../Canvas');
+type Dialog = 'shortcuts' | 'name' | 'leave';
+const toolShortcuts = new Map<string, Tool>([['v', 'select'], ['h', 'hand'], ['n', 'sticky'], ['t', 'text'], ['f', 'frame'], ['r', 'rect'], ['o', 'ellipse'],
+  ['l', 'connector'], ['p', 'pen'], ['e', 'eraser']]);
+const insertShortcuts = new Map<string, Parameters<CanvasModule['createCanvasObjectAt']>[1]>([['KeyH', 'heading'], ['KeyT', 'paragraph'], ['KeyR', 'rect'], ['KeyO', 'ellipse']]);
+const lens = new Map<Tool, string>([['frame', 'Zone libre'], ['ellipse', 'Ellipse'], ['connector', 'Connecteur'], ['line', 'Ligne'], ['arrow', 'Flèche']]);
+const editsField = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/u.test(target.tagName));
+const inDialog = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('dialog[open]'));
+const noAction = () => {};
+
+/** Note que cet invité peut commenter, d’après la dernière lecture faite par la liaison en cours. */
+export function currentCommentTarget(snapshot: VisitorSnapshot | null, connection: VisitorVisit['connection'], read: VisitorVisit['snapshotRead'],
+  id: string): VisitorCommentTarget | undefined {
+  const permissions = snapshot?.contribution;
+  if (!snapshot || !connection?.writable || snapshot.linkId !== connection.linkId || read?.scope !== connection.scope
+    || read.connectionEpoch !== connection.epoch || !permissions?.noteComments || !permissions.writable) return;
+  const note = snapshot.objects.find(object => object.id === id);
+  const permission = permissions.notes.find(object => object.id === id);
+  if (!permission || !note || note.type !== 'sticky' || note.locked || note.groupId) return;
+  return { linkId: snapshot.linkId, scope: connection.scope, objectId: id, createdRevision: permission.createdRevision };
+}
+
+/** Le tableau d’un invité, dans la coquille des membres : mêmes barres, mêmes panneaux, mêmes gestes, moins ce que le serveur lui refuse. */
+export default function VisitorWorkspace({ visit, snapshot, module, editing, identity, rename, commentDraft, setCommentDraft }: {
+  visit: VisitorVisit;
+  snapshot: VisitorSnapshot;
+  module: CanvasModule;
+  editing: VisitorEditing;
+  identity: VisitorIdentity;
+  rename: (name: string) => void;
+  commentDraft: VisitorCommentDraft | undefined;
+  setCommentDraft: (draft: VisitorCommentDraft | undefined) => void;
+}) {
+  const { default: Canvas } = module;
+  const { connection, contributionLink, liveLink, snapshotRead, readyEpoch, currentSnapshot, watchComments, setCameraCommand, cameraCommand } = visit;
+  const compact = useCompactBoard();
+  const [chosenTool, setTool] = useState<Tool>('select');
+  const [temporaryConnector, setTemporaryConnector] = useState(false);
+  const [shape, setShape] = useState<ShapeKind>('rounded-rectangle');
+  const [connector, setConnector] = useState<ConnectorChoice>(connectorChoices[2]);
+  const [connectionPoints, setConnectionPoints] = useState(true);
+  const [brushes, setBrushes] = useState(defaultBrushPresets);
+  const [assistedDrawing, setAssistedDrawing] = useState(false);
+  const [chosenPanel, setPanel] = useState<VisitorPanel | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [nodeToEdit, setNodeToEdit] = useState<string | null>(null);
+  const [lastChoices, setLastChoices] = useState<LastChoices>({});
+  const rememberChoice = useCallback((choice: LastChoices) => setLastChoices(previous => ({ ...previous, ...choice })), []);
+  const [labelRequest, setLabelRequest] = useState<{ object: BoardObject }>();
+  const [grid, setGrid] = useState(() => readGridPreferences(''));
+  const [minimap, setMinimap] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const focusTrigger = useRef<HTMLButtonElement>(null);
+  const [zoom, setZoom] = useState(1);
+  const [menu, setMenu] = useState(false);
+  const [barMenu, setBarMenu] = useState<{ id: 'help' | 'visitor' | 'more'; anchor: HTMLButtonElement }>();
+  const [context, setContext] = useState<CanvasContextRequest & { anchor?: HTMLButtonElement }>();
+  const [dialog, setDialog] = useState<Dialog>();
+  const [linkFrom, setLinkFrom] = useState<BoardObject>();
+  const [reader, setReader] = useState<{ id: string; trigger: HTMLElement | null }>();
+  const [commentTarget, setCommentTarget] = useState<VisitorCommentTarget>();
+  const [touch, setTouch] = useState(false);
+  const [placing, setPlacing] = useState<BoardObject>();
+  const canvasArea = useRef<HTMLDivElement>(null);
+  const [surface, setSurface] = useState<HTMLDivElement | null>(null);
+  const header = useRef<HTMLElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+  const panelHost = useRef<HTMLDivElement>(null);
+  const panelTrigger = useRef<HTMLButtonElement | null>(null);
+  const focusPanel = useRef(false);
+  const placement = useRef<CanvasPlacementSurface>(null);
+  const imageInput = useRef<HTMLInputElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const viewCenter = useRef<Point>({ x: 0, y: 0 });
+  const commentRetryUntil = useRef(0);
+
+  const { tools, hiddenTools, setNotice, drafting } = editing;
+  const say = useCallback((text: string) => setNotice(text ? { text } : undefined), [setNotice]);
+  const focusCanvas = useCallback(() => canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true }), []);
+  const center = useCallback(() => viewCenter.current, []);
+  const command = useCallback((action: CameraCommand['action'], extra?: Partial<CameraCommand>) =>
+    setCameraCommand(previous => ({ action, ...extra, token: (previous?.token ?? 0) + 1 })), [setCameraCommand]);
+
+  // Le vote garde sa portée pendant une coupure : le lien n’a pas changé.
+  const votingScope = connection?.scope ?? snapshotRead?.scope;
+  const votingAccess = useMemo(() => contributionLink && votingScope ? visitorVoting(contributionLink, votingScope) : null, [contributionLink, votingScope]);
+  const voting = useVoting(votingAccess);
+  const voteMarks = useMemo(() => {
+    if (!voting.joined) return voting.closed ? new Map(voting.closed.entries.map(entry => [entry.objectId, entry.count])) : undefined;
+    const counts = new Map<string, number>();
+    for (const id of voting.mine) counts.set(id, (counts.get(id) ?? 0) + 1);
+    return counts;
+  }, [voting.joined, voting.closed, voting.mine]);
+
+  const contributes = tools !== undefined;
+  const canEdit = editing.scope !== null && !voting.joined;
+  const tool = temporaryConnector ? 'connector' : chosenTool;
+  const allowed = useCallback((next: Tool) => next === 'select' || next === 'hand' || contributes && next !== 'laser' && canvasToolAllowed(hiddenTools, next),
+    [contributes, hiddenTools]);
+  const shownTool = canEdit && allowed(tool) || tool === 'hand' ? tool : 'select';
+  const chosen: VisitorPanel | null = tool === 'sticky' || tool === 'text' ? tool : chosenPanel;
+  // L’animation peut retirer un outil pendant que son volet est ouvert.
+  const panel = !canEdit || !tools || chosen && chosen !== 'more' && !tools[chosen] ? null : chosen;
+  const drawing = shownTool === 'pen' || shownTool === 'highlight' || shownTool === 'eraser';
+  const brush: BrushTool = shownTool === 'highlight' ? 'highlight' : 'pen';
+
+  const scene = useMemo(() => contributes ? visitorView(editing.objects, editing.editable) : editing.objects, [contributes, editing.editable, editing.objects]);
+  const covered = useMemo(() => coveredView(scene, snapshot.outlineCovers), [scene, snapshot.outlineCovers]);
+  /** Ce qui se voit et se choisit : une étape masquée garde sous son rideau ce qu’elle porte. */
+  const objects = useMemo(() => withoutCovered(scene, covered.hidden), [scene, covered]);
+  const selection = useMemo(() => {
+    const chosen = new Set(selectedIds);
+    return voting.joined ? [] : objects.filter(object => chosen.has(object.id));
+  }, [objects, selectedIds, voting.joined]);
+  const selected = selection.length === 1 ? selection[0] : undefined;
+  const writable = canEdit && selection.length > 0 && selection.every(object => !object.locked);
+  // La poignée déplace toute la sélection ; un simple clic confie un objet seul au pointeur, posé au clic suivant.
+  const moving = !writable || selected && isConnectionLine(selected) ? undefined
+    : selection.find(object => !isConnectionLine(object) && object.type !== 'pen') ?? selection[0];
+  const canPlace = selected !== undefined && writable && (selected.type === 'sticky' ? !selected.groupId : ['text', 'rect', 'ellipse'].includes(selected.type));
+  const placed = canPlace && placing === selected && !context ? placing : undefined;
+  const gestures = useVisitorGestures({ editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
+    show: bounds => command('center', { bounds }) });
+  const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
+  const background = snapshot.board.background ?? defaultBoardBackground;
+  const tags = useMemo(() => boardTagList(snapshot.tagColors) ?? [], [snapshot.tagColors]);
+
+  const busyTyping = () => {
+    if (drafting.current) say('Terminez la saisie en cours avant de changer d’outil.');
+    return drafting.current;
+  };
+  const chooseTool = (next: Tool) => {
+    setPanel(null);
+    setTool(next);
+  };
+  const closePanel = useCallback((restoreFocus = false) => {
+    setPanel(null);
+    if (!restoreFocus) return;
+    if (panelTrigger.current?.isConnected) panelTrigger.current.focus({ preventScroll: true });
+    else focusCanvas();
+  }, [focusCanvas]);
+  function togglePanel(id: VisitorPanel, trigger: HTMLButtonElement, keyboard: boolean) {
+    setMenu(false);
+    setContext(undefined);
+    setTool('select');
+    if (panel === id) return closePanel(true);
+    if (busyTyping()) return;
+    // Depuis « Plus d’outils », le bouton choisi disparaît avec son volet : le focus reviendra au bouton de la barre.
+    if (!trigger.closest('.tool-panel')) panelTrigger.current = trigger;
+    focusPanel.current = keyboard;
+    setPanel(id);
+  }
+  useLayoutEffect(() => {
+    if (!panel || !focusPanel.current) return;
+    focusPanel.current = false;
+    // Le contenu d’abord : le bouton de fermeture le précède dans le document.
+    (panelHost.current?.querySelector<HTMLElement>('.tool-panel__body button:enabled')
+      ?? panelHost.current?.querySelector<HTMLElement>('.tool-panel button:enabled'))?.focus({ preventScroll: true });
+  }, [panel]);
+
+  // Le clavier agit sur le tableau dès l’ouverture.
+  useEffect(() => { if (!document.activeElement || document.activeElement === document.body) focusCanvas(); }, [focusCanvas]);
+  // Pendant une mise à jour, un serveur plus ancien peut répondre sans la commande de modification.
+  const closedToEditing = Boolean(contributionLink) && !contributes;
+  useEffect(() => { if (closedToEditing) say('La modification n’est pas disponible pour le moment. Vous pouvez lire le tableau.'); }, [closedToEditing, say]);
+
+  const read = (object: BoardObject, trigger: HTMLElement | null) => { if (isReadable(object)) setReader({ id: object.id, trigger }); };
+  const opened = reader && objects.find(object => object.id === reader.id);
+  // Un objet supprimé puis rendu ne rouvre pas sa lecture tout seul.
+  useEffect(() => { if (reader && !opened) setReader(undefined); }, [opened, reader]);
+  const { w: noteWidth, h: noteHeight } = defaultStickyDimensions;
+  const createSticky = (point: Point) => gestures.create([module.createCanvasSticky({ x: point.x - noteWidth / 2, y: point.y - noteHeight / 2 }, undefined, spacing)], 'type');
+
+  const commentRead = useRef({ connection, snapshotRead });
+  useLayoutEffect(() => { commentRead.current = { connection, snapshotRead }; }, [connection, snapshotRead]);
+  const commentAuthorized = useCallback((target: VisitorCommentTarget, epoch: symbol) => {
+    const observed = commentRead.current;
+    if (readyEpoch.current !== epoch || observed.connection?.epoch !== epoch) return false;
+    const current = currentCommentTarget(currentSnapshot.current, observed.connection, observed.snapshotRead, target.objectId);
+    return current !== undefined && sameCommentTarget(target, current);
+  }, [currentSnapshot, readyEpoch]);
+  const closeComments = useCallback(() => setCommentTarget(undefined), []);
+  const commentable = selected?.type === 'sticky' && !voting.joined ? currentCommentTarget(snapshot, connection, snapshotRead, selected.id) : undefined;
+  const commentCurrent = commentTarget && currentCommentTarget(snapshot, connection, snapshotRead, commentTarget.objectId);
+  const commentEpoch = commentTarget && commentCurrent && sameCommentTarget(commentTarget, commentCurrent) ? connection?.epoch : undefined;
+  const readIsCurrent = connection !== null && snapshotRead?.connectionEpoch === connection.epoch;
+  useLayoutEffect(() => {
+    if (commentTarget && connection && (connection.linkId !== commentTarget.linkId || connection.scope !== commentTarget.scope || !connection.writable
+      || readIsCurrent && !commentEpoch)) closeComments();
+  }, [closeComments, commentEpoch, commentTarget, connection, readIsCurrent]);
+
+  function objectActions(): BoardContextAction[] {
+    const connectorLine = selected && isConnectionLine(selected) && writable;
+    const linkable = selected && writable && tools?.shapes && canBeLinked(selected) ? selected : undefined;
+    return [
+      ...(isReadable(selected) ? [{ group: 'Contenu', label: readingLabels[selected.type].open, icon: <BookOpen size={16}/>,
+        run: () => read(selected, canvasArea.current?.querySelector('canvas[tabindex="0"]') ?? null) }] : []),
+      ...(commentable ? [{ group: 'Contenu', label: 'Commenter la note', icon: <MessageSquare size={16}/>, run: () => { setReader(undefined); setCommentTarget(commentable); } }] : []),
+      ...(linkable ? [{ group: 'Contenu', label: 'Relier à un autre objet', icon: <Spline size={16}/>, run: () => setLinkFrom(linkable) }] : []),
+      ...(connectorLine ? [{ group: 'Contenu', label: 'Modifier le libellé', icon: <Type size={16}/>, run: () => setLabelRequest({ object: selected }) }] : []),
+      ...(writable ? [
+        { group: 'Ordre', label: 'Mettre au premier plan', icon: <Layers size={16}/>, shortcut: 'Control+] Meta+]', run: () => gestures.arrangeSelection('front') },
+        { group: 'Ordre', label: 'Mettre à l’arrière-plan', icon: <Layers size={16}/>, shortcut: 'Control+[ Meta+[', run: () => gestures.arrangeSelection('back') }] : []),
+      { group: 'Ordre', label: 'Zoomer sur la sélection', icon: <Expand size={16}/>, shortcut: 'Alt+2', run: () => command('selection', { selectionIds: selection.map(({ id }) => id) }) },
+      ...(canEdit ? [
+        { group: 'Copie', label: 'Dupliquer', icon: <CopyPlus size={16}/>, shortcut: 'Control+D Meta+D', run: gestures.duplicate },
+        { group: 'Copie', label: 'Copier', icon: <Copy size={16}/>, shortcut: 'Control+C Meta+C', run: () => gestures.keep() },
+        ...(writable ? [{ group: 'Copie', label: 'Couper', icon: <Scissors size={16}/>, shortcut: 'Control+X Meta+X', run: () => gestures.keep(true) }] : [])] : []),
+      ...(canEdit && selection.some(object => !object.locked) ? [{ group: 'Suppression', label: 'Supprimer', icon: <Trash2 size={16}/>, danger: true, shortcut: 'Delete', run: () => gestures.remove() }] : []),
+    ];
+  }
+  const boardActions = (point: Point): BoardContextAction[] => [
+    ...(canEdit ? [
+      ...(tools?.sticky ? [{ group: 'Ajout', label: 'Ajouter un post-it', icon: <StickyNote size={16}/>, run: () => void createSticky(point) }] : []),
+      ...(tools?.text ? [{ group: 'Ajout', label: 'Ajouter un titre', icon: <Type size={16}/>, run: () => void gestures.insert(point, 'heading') }] : []),
+      ...(tools?.tables ? [{ group: 'Ajout', label: 'Ajouter une zone', icon: <Frame size={16}/>, run: () => void gestures.insert(point, 'frame') }] : []),
+      { group: 'Copie', label: 'Coller ici', icon: <ClipboardPaste size={16}/>, run: () => void gestures.pasteHere(point) }] : []),
+    { group: 'Affichage', label: 'Tout afficher', icon: <Maximize size={16}/>, shortcut: 'Alt+1', run: () => command('fit') },
+    { group: 'Affichage', label: 'Afficher la grille', icon: <Table2 size={16}/>, checked: grid.style !== 'none', checkType: 'checkbox',
+      run: () => setGrid(current => ({ ...current, style: current.style === 'none' ? 'dots' : 'none' })) },
+  ];
+
+  function openContext(request: CanvasContextRequest & { anchor?: HTMLButtonElement }) {
+    const { objectId } = request;
+    if (!objectId) setSelectedIds([]);
+    else if (!selectedIds.includes(objectId)) {
+      const group = objects.find(({ id }) => id === objectId)?.groupId;
+      setSelectedIds(group ? objects.filter(object => object.groupId === group).map(({ id }) => id) : [objectId]);
+    }
+    setMenu(false);
+    setPanel(null);
+    setContext(request);
+  }
+  const closeContext = useCallback((restoreFocus: boolean) => {
+    setContext(undefined);
+    if (restoreFocus) focusCanvas();
+  }, [focusCanvas]);
+
+  const shortcut = useRef<(event: KeyboardEvent) => void>(noAction);
+  useLayoutEffect(() => {
+    shortcut.current = event => {
+      const { key, code, altKey, shiftKey, repeat, target } = event;
+      if (event.defaultPrevented || event.isComposing || dialog || linkFrom || opened || inDialog(target) || editsField(target)) return;
+      const act = (run?: () => unknown, once = true) => {
+        event.preventDefault();
+        if (!repeat || !once) run?.();
+      };
+      const modified = event.ctrlKey || event.metaKey;
+      const altGraph = event.getModifierState('AltGraph');
+      if (altKey && !modified && !shiftKey && !altGraph && (key === '=' || code === 'Equal')) return act(focusCanvas);
+      if (blocksCanvasShortcuts(target)) {
+        if (key === 'Delete' || key === 'Backspace') event.preventDefault();
+        return;
+      }
+      const onCanvas = holdsBoardFocus(target) || target === document.body;
+      const letter = key.toLowerCase();
+      if (modified && altKey && !shiftKey && !altGraph && onCanvas) {
+        if (code === 'Digit0') return act(() => command('reset'));
+        const kind = event.ctrlKey ? insertShortcuts.get(code) : undefined;
+        if (kind && canEdit && (kind === 'heading' || kind === 'paragraph' ? tools?.text : tools?.shapes)) act(() => gestures.insert(viewCenter.current, kind, true));
+        return;
+      }
+      if (modified && !altKey) {
+        if (letter === 'z') return act(() => (shiftKey ? editing.redo : editing.undo)(event.repeat), false);
+        if (letter === 'y') return act(() => editing.redo(event.repeat), false);
+        if (!onCanvas || !canEdit || !selection.length) return;
+        if (letter === 'd') return act(gestures.duplicate);
+        if (!writable) return;
+        if (key === (shiftKey ? 'ArrowUp' : ']')) act(() => gestures.arrangeSelection('front'));
+        else if (key === (shiftKey ? 'ArrowDown' : '[')) act(() => gestures.arrangeSelection('back'));
+        return;
+      }
+      if (canEdit && onCanvas && placement.current?.write(event)) return;
+      if (altKey && !modified && !shiftKey && onCanvas) {
+        if (code === 'Digit1') act(() => command('fit'));
+        else if (code === 'Digit2' && selection.length) act(() => command('selection', { selectionIds: selection.map(({ id }) => id) }));
+        return;
+      }
+      if (modified || altKey) return;
+      if (key === 'Delete' || key === 'Backspace') {
+        act(() => { if (canEdit && !(target instanceof Element && target.closest('.tool-panel'))) gestures.remove(); });
+      } else if (key === 'Escape') {
+        setSelectedIds([]);
+        chooseTool('select');
+        setMenu(false);
+      } else if (key === '?') act(() => setDialog('shortcuts'));
+      else if (key === '0') act(() => command('fit'));
+      else if (key === '=' || key === '+') act(() => command('in'), false);
+      else if (key === '-') act(() => command('out'), false);
+      else {
+        const next = toolShortcuts.get(letter);
+        if (!next || next === 'hand' && (repeat || shiftKey) || !allowed(next) || !canEdit && next !== 'select' && next !== 'hand') return;
+        if (next === 'rect') setShape('rounded-rectangle');
+        setPanel(null);
+        setTool(next);
+      }
+    };
+  });
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => shortcut.current(event);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, []);
+
+  const clipboard = useRef<(event: ClipboardEvent) => void>(noAction);
+  useLayoutEffect(() => {
+    clipboard.current = event => {
+      const { target, clipboardData: data } = event;
+      if (!data || !canEdit || dialog || linkFrom || opened || inDialog(target) || editsField(target) || blocksCanvasShortcuts(target)) return;
+      const handled = event.type === 'paste' ? gestures.paste(data, viewCenter.current)
+        : window.getSelection()?.isCollapsed !== false && gestures.copy(data, event.type === 'cut');
+      if (handled) event.preventDefault();
+    };
+  });
+  useEffect(() => {
+    const listen = (event: ClipboardEvent) => clipboard.current(event);
+    const kinds = ['copy', 'cut', 'paste'] as const;
+    for (const kind of kinds) window.addEventListener(kind, listen);
+    return () => { for (const kind of kinds) window.removeEventListener(kind, listen); };
+  }, []);
+
+  const pickImage = () => imageInput.current?.click();
+  const leave = () => {
+    setDialog(undefined);
+    void visit.leave();
+  };
+  const helpActions: BoardContextAction[] = [{ label: 'Raccourcis clavier', icon: <Keyboard size={16}/>, shortcut: '?', run: () => setDialog('shortcuts') }];
+  const visitorActions: BoardContextAction[] = [
+    { label: 'Changer de nom', icon: <Pencil size={16}/>, run: () => setDialog('name') },
+    { label: 'Se connecter ou créer un compte', icon: <LogIn size={16}/>, run: () => window.location.assign('/') },
+    { label: 'Fermer la visite', icon: <DoorOpen size={16}/>, disabled: visit.busy, run: () => { if (editing.saving) setDialog('leave'); else leave(); } },
+  ];
+  const ownName = visitorName(identity);
+  const own: PresencePerson = { id: 'visitor', name: ownName, role: contributes ? 'Visiteur' : 'Visiteur en lecture seule', own: true,
+    avatar: <VisitorAvatar identity={identity}/>, actions: visitorActions };
+  const status = !liveLink ? undefined : connection ? 'live' : 'connecting';
+  const paused = Boolean(contributionLink && connection && !connection.writable);
+  const focused = focusMode && !paused;
+  const leaveFocusMode = () => {
+    flushSync(() => setFocusMode(false));
+    focusTrigger.current?.focus({ preventScroll: true });
+  };
+  const openBarMenu = (id: 'help' | 'visitor' | 'more') => (event: { currentTarget: HTMLButtonElement }) => {
+    setMenu(false);
+    setBarMenu(barMenu?.id === id ? undefined : { id, anchor: event.currentTarget });
+  };
+  const more = touch && selection.length > 0 && <button key="more" type="button" className="object-bar__button" data-touch-target aria-haspopup="menu"
+    aria-label="Autres actions" title="Autres actions" aria-expanded={Boolean(context?.anchor)}
+    onClick={event => { const { left, bottom: top } = event.currentTarget.getBoundingClientRect();
+      openContext({ clientX: left, clientY: top, point: viewCenter.current, objectId: selection[0].id, anchor: event.currentTarget }); }}><Ellipsis size={18} aria-hidden="true"/></button>;
+  const armed = canEdit && !panel && !drawing && (shownTool === 'rect' ? shapeOptions[shape] : lens.get(shownTool));
+
+  return <div className={`board-app${drawing ? ' is-drawing' : ''}${focused ? ' is-canvas-only' : ''}`} id="board-app" data-visitor>
+    <header className="board-header" ref={header}>
+      <div className="board-bar board-identity">
+        <button type="button" className="home-mark" data-tooltip="Mes tableaux" aria-label="Mes tableaux" onClick={() => window.location.assign('/')}><Mark/></button>
+        <BoardTitle name={snapshot.board.name}/>
+        <BarButton ref={menuButton} label="Options du tableau" className="board-menu-trigger" icon={<ChevronDown size={18} aria-hidden="true"/>}
+          expanded={menu} controls={menu ? 'board-options-panel' : undefined} onClick={() => { setBarMenu(undefined); setPanel(null); setMenu(!menu); }}/>
+        {menu && <BoardMenu sections={[
+          [{ label: 'Tout afficher', icon: <Maximize size={16}/>, shortcut: '0', run: () => { setMenu(false); command('fit'); } },
+            { label: 'Vue d’ensemble', icon: <MapIcon size={16}/>, checked: minimap, run: () => setMinimap(value => !value) },
+            { label: 'Afficher la grille', icon: <Table2 size={16}/>, checked: grid.style !== 'none',
+              run: () => setGrid(current => ({ ...current, style: current.style === 'none' ? 'dots' : 'none' })) }],
+          [{ label: 'Raccourcis clavier', icon: <Keyboard size={16}/>, shortcut: '?', opensDialog: true, run: () => { setMenu(false); setDialog('shortcuts'); } }],
+        ]} dismiss={restoreFocus => {
+          setMenu(false);
+          if (restoreFocus) menuButton.current?.focus({ preventScroll: true });
+        }}/>}
+        {!contributes && <span className="board-access-mode">Lecture seule</span>}
+        {status && <div id="connection-status" className={`connection-status connection-${status}`} role="status"><span/>{status === 'live' ? paused ? 'Contribution en pause' : 'En direct' : 'Reconnexion…'}</div>}
+        {contributes && <>
+          <span className="board-bar__divider"/>
+          <BarButton label="Annuler (Ctrl+Z)" icon={<Undo2 size={19} aria-hidden="true"/>} onClick={editing.undo} disabled={!editing.canUndo}/>
+          <BarButton label="Rétablir (Ctrl+Maj+Z)" className="bar-narrow-hidden" icon={<Redo2 size={19} aria-hidden="true"/>} onClick={editing.redo} disabled={!editing.canRedo}/>
+        </>}
+      </div>
+      <div className="board-bar board-actions" role="group" aria-label="Commandes du tableau">
+        {!compact && <BarButton label="Aide" icon={<CircleQuestionMark size={20} aria-hidden="true"/>} popup="menu" expanded={barMenu?.id === 'help'} onClick={openBarMenu('help')}/>}
+        <BarButton label={`Votre visite : ${ownName}`} hint={ownName} className="account-button" icon={<VisitorAvatar identity={identity}/>}
+          popup="menu" expanded={barMenu?.id === 'visitor'} onClick={openBarMenu('visitor')}/>
+      </div>
+      {barMenu && <BoardContextMenu anchor={barMenu.anchor} align="end" label={barMenu.id === 'help' ? 'Aide' : 'Votre visite'}
+        actions={barMenu.id === 'help' ? helpActions : compact ? [...visitorActions, ...helpActions] : visitorActions}
+        close={restoreFocus => { if (restoreFocus) barMenu.anchor.focus({ preventScroll: true }); setBarMenu(undefined); }}/>}
+    </header>
+    <main className="work-area" aria-label={`Tableau ${snapshot.board.name}`}>
+      <div className="canvas-area" ref={element => { canvasArea.current = element; setSurface(element); }} data-dark={'ink' in boardBackgrounds[background] || undefined}
+        onPointerDownCapture={event => {
+          setTouch(event.pointerType === 'touch');
+          if (holdsBoardFocus(event.target) && chosenPanel) setPanel(null);
+        }}>
+        <Canvas objects={objects} layoutObjects={covered.hidden.size ? scene : undefined} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} background={background} tagColors={tagColorsOf(tags)} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
+          richTextLists={contributes} richTextShapeLabels={contributes} beginRichText={editing.beginRichText} submitRichText={editing.submitRichText}
+          onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts} onExitCanvasOnly={focused ? leaveFocusMode : undefined}
+          appendSticky={canEdit && tools?.sticky && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}
+          tableCells={canEdit ? gestures.tableCells : undefined}
+          selectedIds={selection.map(({ id }) => id)} peers={[]} canEdit={canEdit} tool={shownTool} shape={shape}
+          voting={voting.joined && voting.round ? { press: voting.press, accepts: object => acceptsVote(voting.round!, object) } : undefined} voteMarks={voteMarks}
+          workshopCreation={{ drawing: tools?.drawing ?? false, shapes: tools?.shapes ?? false, allows: allowed }}
+          brushPresets={brushes} assistedDrawing={assistedDrawing} areaBatches={canEdit}
+          getStickySizeForDoubleClick={gestures.stickySize} canReuseStickyPaper={() => canEdit} freeNotesOverGrids
+          stickyResizeRevision={canEdit ? snapshot.revision : undefined} textResizeRevision={canEdit ? snapshot.revision : undefined}
+          onSelection={setSelectedIds} onToolChange={next => { if (allowed(next)) setTool(next); }}
+          onOperation={gestures.operation} onOperations={gestures.operations} onSeparateOperations={next => gestures.operations(next)} onEraseStrokes={gestures.erase} onDeleteSelection={() => gestures.remove()}
+          onMindMapBranch={tools?.mindMaps ? gestures.growMindMap : undefined} nodeToEdit={nodeToEdit}
+          connectionLabelEditRequest={labelRequest && selected?.id === labelRequest.object.id ? labelRequest : undefined}
+          onDropLocalImage={canEdit && tools?.images ? (file, point) => void gestures.importImages([file], point) : undefined}
+          onDropLocalImageBatch={canEdit && tools?.images ? (files, point) => void gestures.importImages(files, point) : undefined}
+          objectDragCopies={canEdit} prepareObjectDragCopy={canEdit ? sources => ({ current: () => true, place: translation => gestures.placeCopy(sources, translation) }) : undefined}
+          notePlacement={placed} onNotePlacementDone={source => { setPlacing(undefined); return placed === source; }}
+          selectionToolbar={placed || context && !context.anchor ? undefined : writable ? <VisitorObjectBar selection={selection} objects={objects} editing={editing} background={background} tags={tags}
+            noteSize={(note, format) => Math.round(module.stickyLabelFontSize(note, format))} focusCanvas={focusCanvas} select={setSelectedIds}
+            editConnectionLabel={object => setLabelRequest({ object })} gestures={gestures} more={more} report={say}
+            move={moving && { object: moving, run: () => { if (canPlace) { setPlacing(selected); focusCanvas(); } } }}/>
+            : isReadable(selected) ? <ObjectBar label="Lecture de l’objet" owner={selected.id} kind={selected.type} focusCanvas={focusCanvas}>
+              <BarGroup><button type="button" className="object-bar__button object-bar__button--text" onClick={event => read(selected, event.currentTarget)}>
+                <BookOpen size={17} aria-hidden="true"/>{readingLabels[selected.type].open}</button></BarGroup></ObjectBar> : undefined}
+          selectionToolbarEditsText selectionToolbarMove={moving && { object: moving, place: canPlace ? () => { setPlacing(selected); focusCanvas(); } : undefined }}
+          selectionToolbarTopBoundary={header} selectionToolbarBottomBoundary={compact ? toolbar : bottom} selectionToolbarSideBoundary={compact ? undefined : toolbar}
+          wheelMode="auto" touchPans={compact} keyboardPan={!dialog} keyboardCreation={canEdit && !dialog}
+          onCreationShortcut={(action, point) => {
+            if (action === 'line') gestures.insert(point, 'line');
+            else if (busyTyping()) return;
+            else if (action === 'connector') { if (allowed('connector')) chooseTool('connector'); } else if (tools?.images) pickImage();
+          }}
+          onPlaceText={(point, variant) => gestures.insert(point, variant)}
+          onTemporaryConnector={setTemporaryConnector} toolBeforeConnector={temporaryConnector ? chosenTool : undefined}
+          toolPanel={panel === 'sticky' || panel === 'text' ? panel : undefined} toolPanelHost={panelHost}
+          onToolPanelClose={restoreFocus => { setTool(current => current === 'sticky' || current === 'text' ? 'select' : current); closePanel(restoreFocus); }}
+          placement={placement} onPaletteChoice={rememberChoice} onUndo={editing.undo} connectorStyle={connector.style} connectionPoints={connectionPoints}
+          cameraCommand={cameraCommand} onZoomChange={setZoom} onViewCenter={point => { viewCenter.current = point; }}
+          gridStyle={grid.style} snapToGrid={grid.snap} alignObjects={grid.align} showCursors={false} showMinimap={minimap}
+          onContextMenu={voting.joined ? undefined : openContext} onInteractionError={say} onPresence={noAction}
+          onCodeRequest={read} onDocumentRequest={read} onChartRequest={read}/>
+        {armed && <div className="board-lens" role="status">{armed}
+          <span>{shownTool === 'connector' ? 'Tracez d’un objet à l’autre · Échap pour annuler' : 'Cliquez ou tracez sur le tableau · Échap pour annuler'}</span></div>}
+      </div>
+      {objects.length === 0 && <div className="canvas-empty"><span className="canvas-empty-icon"><StickyNote size={28} aria-hidden="true"/></span>
+        <h2>{canEdit ? 'Un tableau à remplir' : 'Le tableau est vide'}</h2>{canEdit && <p>{compact ? 'Touchez le post-it, en bas, pour écrire votre première idée.'
+          : 'Double-cliquez où vous voulez pour ajouter un post-it.'}</p>}</div>}
+      <VisitorTools module={module} editing={editing} enabled={canEdit} tool={shownTool} connector={connector} panel={panel} compact={compact} objects={objects}
+        surface={surface} placement={placement} bar={toolbar} host={panelHost} connectionPoints={{ enabled: connectionPoints, change: setConnectionPoints }}
+        chooseTool={chooseTool} toggle={togglePanel} show={setPanel} close={() => { setTool('select'); closePanel(true); }} dismiss={() => { setPanel(null); focusCanvas(); }}
+        arm={choice => { setConnector(choice); setTool('connector'); }} last={lastChoices} remember={rememberChoice} stickySize={gestures.stickySize} report={say}
+        create={(object, then) => { if (busyTyping()) return false; return gestures.create([object], then); }}
+        pickImage={pickImage} dropImages={files => void gestures.importImages(files, viewCenter.current)} center={center}/>
+      {drawing && <DrawBar tool={shownTool} choose={setTool} pens={tools?.drawing ?? false} brush={brushes[brush]}
+        change={preset => setBrushes(current => ({ ...current, [brush]: preset }))}
+        assisted={tools?.shapes ? { active: assistedDrawing, toggle: () => setAssistedDrawing(value => !value) } : undefined}
+        history={{ undo: editing.undo, redo: editing.redo, canUndo: editing.canUndo, canRedo: editing.canRedo }}
+        done={() => { setTool('select'); focusCanvas(); }}/>}
+      <div className="board-bottom" ref={bottom}>
+        <PresenceBar people={[own]} total={Math.max(1, connection?.participants ?? 1)} limit={compact ? 2 : 6}>
+          {connection && connection.participants > 1 && <span className="presence-visitors">{connection.participants} visiteurs</span>}
+        </PresenceBar>
+        <NavigationBar percent={Math.round(zoom * 100)} fit={() => command('fit')} zoomIn={() => command('in')} zoomOut={() => command('out')}
+          setZoom={level => level === 100 ? command('reset') : command('zoom', { zoomScale: level / 100 })} minimap={{ shown: minimap, toggle: () => setMinimap(value => !value) }}
+          focusMode={paused ? undefined : { active: focused, ref: focusTrigger, toggle: () => {
+            if (focused) { leaveFocusMode(); return; }
+            setMenu(false);
+            setBarMenu(undefined);
+            setPanel(null);
+            closeContext(false);
+            setFocusMode(true);
+            say('Mode concentration. Appuyez sur Échap pour retrouver les barres.');
+            focusCanvas();
+          } }}/>
+      </div>
+      {paused ? <PrivateNotice detail="Votre contribution reprend à la fin"/>
+        : <VotingBar voting={{ ...voting, join: () => { setSelectedIds([]); chooseTool('select'); voting.join(); } }} objects={editing.objects} touch={touch || compact}
+          shown={voting.closed ?? undefined} hideResults={voting.dismissEnded}/>}
+      {context && <BoardContextMenu {...(context.anchor ? { anchor: context.anchor } : { x: context.clientX, y: context.clientY })}
+        label={context.objectId ? 'Actions de la sélection' : 'Actions du tableau'} actions={context.objectId ? objectActions() : boardActions(context.point)} close={closeContext}/>}
+      {commentTarget && <VisitorNoteComments target={commentTarget} epoch={commentEpoch} readyEpoch={readyEpoch} watch={watchComments}
+        draft={commentDraft && sameCommentTarget(commentTarget, commentDraft.target) ? commentDraft : undefined} changeDraft={setCommentDraft}
+        retryUntil={commentRetryUntil} isAuthorized={commentAuthorized} unavailable={closeComments} close={closeComments} restoreFocus={focusCanvas}/>}
+    </main>
+    <input type="file" ref={imageInput} accept="image/png,image/jpeg,image/webp,image/gif,image/avif" multiple hidden onChange={event => {
+      const files = Array.from(event.currentTarget.files ?? []);
+      event.currentTarget.value = '';
+      void gestures.importImages(files, viewCenter.current);
+    }}/>
+    {gestures.externalPaste && canEdit && <PasteOptions plan={gestures.externalPaste.plan} error={gestures.externalPaste.error}
+      restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')} choose={gestures.applyExternalPaste} close={gestures.closeExternalPaste}/>}
+    {opened && isReadable(opened) && <VisitorReader key={opened.id} object={opened} trigger={reader.trigger} close={() => setReader(undefined)}/>}
+    {gestures.areaRemoval && <AreaRemovalDialog {...gestures.areaRemoval} onClose={() => { gestures.cancelRemoval(); focusCanvas(); }}
+      onRemove={content => { gestures.remove(selection, content); focusCanvas(); }}/>}
+    {linkFrom && canEdit && <VisitorLinkDialog from={linkFrom} objects={objects.filter(object => editing.editable.has(object.id) && canBeLinked(object))}
+      connect={to => { gestures.create([{ ...visitorConnectorObject(crypto.randomUUID(), linkFrom, { x: 0, y: 0 }, to), ...connector.style }]); }}
+      close={() => { setLinkFrom(undefined); focusCanvas(); }}/>}
+    {dialog === 'shortcuts' && <VisitorShortcuts tools={tools} close={() => setDialog(undefined)}/>}
+    {dialog === 'leave' && <VisitorLeaveDialog saving={editing.saving} leave={leave} close={() => setDialog(undefined)}/>}
+    {dialog === 'name' && <VisitorNameDialog identity={identity} rename={rename} close={() => setDialog(undefined)}/>}
+  </div>;
+}

@@ -109,5 +109,5 @@ export function useAccountColorPalette(open: boolean) {
     }
   }
 
-  return { palette: open && transport ? palette : undefined, busy, message, save };
+  return { available: transport !== null, palette: open && transport ? palette : undefined, busy, message, save };
 }

@@ -70,6 +70,8 @@ export interface VisitorSnapshot {
   /** Étiquettes en couleur des post-it visibles. */
   tagColors?: BoardTag[];
   role?: 'contribute';
+  /** Lecture seule suivie en direct ; absent d’un serveur antérieur. */
+  live?: true;
   contribution?: {
     writable: boolean;
     /** Outils que l’animation a retirés ; absent, aucun. */
@@ -82,6 +84,9 @@ export interface VisitorSnapshot {
     noteTextStyle?: true;
     noteRichText?: true;
     noteComments?: true;
+    /** Modification générale : objets ouverts à l’invité et tête de sa propre pile. */
+    edits?: { writable: boolean; appearance: boolean;
+      objects: [id: string, createdRevision: number][]; linkedTexts?: string[]; history: Record<VisitorNoteHistoryAction, string | null> };
     noteRemoval?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyTagsHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };
     stickyStrokeHistory?: { history: Record<VisitorNoteHistoryAction, boolean> };
@@ -134,15 +139,7 @@ export async function visitorRequest<T>(path: string, method = 'GET', body?: obj
       ...(linkId && { 'X-MonApp-Visit': linkId }),
       ...(scope && { 'X-MonApp-Visit-Scope': scope }),
       ...(projectionChannel && { 'X-MonApp-Visit-Projection-Channel': projectionChannel }),
-      ...(negotiateEditing && {
-        'X-MonApp-Visitor-Free-Text': '1', 'X-MonApp-Visitor-Basic-Shapes': '1', 'X-MonApp-Visitor-Shape-Colors': '1',
-        'X-MonApp-Visitor-Connectors': '1', 'X-MonApp-Visitor-Connector-Styles': '1', 'X-MonApp-Visitor-Note-Removal': '1',
-        'X-MonApp-Visitor-Pen': '1', 'X-MonApp-Visitor-Round-Notes': '1',
-        'X-MonApp-Visitor-Free-Text-Style': '1', 'X-MonApp-Visitor-Sticky-Tags-History': '1', 'X-MonApp-Visitor-Sticky-Tags': '1',
-        'X-MonApp-Visitor-Sticky-Stroke-History': '1', 'X-MonApp-Visitor-Sticky-Stroke': '1',
-        'X-MonApp-Visitor-Sticky-Stroke-Width-History': '1', 'X-MonApp-Visitor-Sticky-Stroke-Width': '1',
-        'X-MonApp-Visitor-Sticky-Shape-History': '1', 'X-MonApp-Visitor-Sticky-Shape': '1',
-      }),
+      ...(negotiateEditing && { 'X-MonApp-Visitor-Edits': '1' }),
     },
     ...(body && { body: JSON.stringify(body) }),
   });

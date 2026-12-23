@@ -136,6 +136,14 @@ test('only the pinned owner manages read grants and each lifecycle invalidates t
   await f.issue(board.id, { actor: f.member, status: 401, code: 'unauthorized' });
 });
 
+test('a token reads four hundred times a minute, not at the pace given to a room of guests', { timeout: 18_000 }, async t => {
+  const f = await fixture(t);
+  const board = await f.create('Suivi');
+  const { token } = await f.issue(board.id);
+  for (let read = 0; read < 400; read += 40) await Promise.all(Array.from({ length: 40 }, () => f.read(token)));
+  await f.read(token, '/boards', { status: 429 });
+});
+
 test('delegated item pages keep their creation watermark and expose only portable metadata', { timeout: 18_000 }, async t => {
   const f = await fixture(t);
   const privateLink = 'https://example.test/annexe-privee';

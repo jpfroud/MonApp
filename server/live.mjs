@@ -2077,6 +2077,19 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     publishContributionOperations(boardId, operations) {
       broadcastOperationBatch(rooms.get(boardId), operations, broadcastContribution);
     },
+    /** Un geste d’invité arrive d’un bloc, avec ses mises en forme. Seul un style retiré demande une relecture complète. */
+    publishVisitorEdits(boardId, commits) {
+      const room = rooms.get(boardId);
+      const clears = ({ op }) => op.kind === 'update' && Object.entries(op.patch)
+        .some(([field, value]) => value === null && !['frameParentId', 'fromId', 'toId'].includes(field));
+      const operations = commits.map(({ op, revision, userId }) => ({ op, revision, userId }));
+      if (commits.some(clears)) return broadcastOperationBatch(room, operations, (target, message) => broadcastNoteStyleReset(target, message, null));
+      const formatted = commits.filter(({ textFormat }) => textFormat !== undefined);
+      if (!formatted.length) return broadcastOperationBatch(room, operations, broadcastContribution);
+      const shapes = formatted.filter(({ objectType }) => richTextShapeLabelTypes.includes(objectType)).map(({ op }) => op.objectId);
+      broadcastRichBatch(room, operations, formatted.map(({ op, textFormat }) => ({ objectId: op.objectId ?? op.object.id, format: textFormat })),
+        false, false, new Set(shapes));
+    },
     publishVisitorNoteOperation(boardId, commit, textFormat, shapeColor, connectorField, freeTextStyle, stickyAppearanceField) {
       const { op } = commit;
       const room = rooms.get(boardId);
