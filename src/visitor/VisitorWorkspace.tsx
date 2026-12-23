@@ -1,3 +1,4 @@
+import { localImageAccept } from '../image-formats';
 import { ChevronDown, CircleQuestionMark, Copy, CopyPlus, Radio, DoorOpen, Ellipsis, Expand, Eye, EyeOff, Frame, Keyboard, Layers, LogIn, Maximize, Map as MapIcon, MessageSquare,
   MousePointer2, Pencil, Redo2, Scissors, Spline, StickyNote, Trash2, Type, Undo2, UsersRound, ClipboardPaste, BookOpen, Table2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -207,7 +208,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
   const canPlace = selected !== undefined && writable && (selected.type === 'sticky' ? !selected.groupId : ['text', 'rect', 'ellipse'].includes(selected.type));
   const placed = canPlace && placing === selected && !context ? placing : undefined;
   const gestures = useVisitorGestures({ editing, objects: scene, covered, selection, module, say, select: setSelectedIds, type: setNodeToEdit,
-    show: bounds => command('center', { bounds }) });
+    show: bounds => command('center', { bounds }), holdView: () => placement.current?.holdView() });
   const spacing = grid.snap && grid.style !== 'none' ? visibleGridSpacing(zoom) : 0;
   const background = snapshot.board.background ?? defaultBoardBackground;
   const tags = useMemo(() => boardTagList(snapshot.tagColors) ?? [], [snapshot.tagColors]);
@@ -632,7 +633,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
         draft={commentDraft && sameCommentTarget(commentTarget, commentDraft.target) ? commentDraft : undefined} changeDraft={setCommentDraft}
         retryUntil={commentRetryUntil} isAuthorized={commentAuthorized} unavailable={closeComments} close={closeComments} restoreFocus={focusCanvas}/>}
     </main>
-    <input type="file" ref={imageInput} accept="image/png,image/jpeg,image/webp,image/gif,image/avif" multiple hidden onChange={event => {
+    <input type="file" ref={imageInput} accept={localImageAccept} multiple hidden onChange={event => {
       const files = Array.from(event.currentTarget.files ?? []);
       event.currentTarget.value = '';
       void gestures.importImages(files, viewCenter.current);

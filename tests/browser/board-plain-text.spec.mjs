@@ -67,7 +67,7 @@ test('right-click exports only visible labels in reading order and keeps the nat
   expect(native).toContain(sticky.id);
   expect(native).toContain('https://example.test/projet');
   await page.evaluate(() => {
-    window.addEventListener('copy', event => { window.nativeText = event.clipboardData?.getData('text/plain'); }, { once: true });
+    window.addEventListener('copy', event => { window.nativeText = event.clipboardData?.getData('application/x-monapp-selection'); }, { once: true });
   });
   await canvas.press('ControlOrMeta+c');
   await expect.poll(() => page.evaluate(() => window.nativeText)).toBe(native);

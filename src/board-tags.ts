@@ -74,6 +74,26 @@ export function registersTag(tags: readonly BoardTag[], tag: BoardTag, created: 
   return { expected: [], next: [tag] };
 }
 
+/** Un collage n’apporte que les étiquettes colorées que ce tableau ignore, par quatre au plus, chacune sur un post-it qui la porte. */
+export function pastedTagChanges(tags: readonly BoardTag[], pasted: readonly BoardTag[], notes: readonly BoardObject[]) {
+  const known = new Set(tags.map(({ label }) => stickyTagKey(label)));
+  const missing = new Map(pasted.filter(({ label, color }) => color && !known.has(stickyTagKey(label)))
+    .slice(0, Math.max(0, boardTagLimit - tags.length)).map(tag => [stickyTagKey(tag.label), tag]));
+  const changes: { note: BoardObject & { tags: string[] }; change: BoardTagsChange }[] = [];
+  for (const note of notes) {
+    if (note.type !== 'sticky' || !note.tags?.length) continue;
+    const next = note.tags.flatMap(label => {
+      const tag = missing.get(stickyTagKey(label));
+      missing.delete(stickyTagKey(label));
+      return tag ?? [];
+    });
+    for (let index = 0; index < next.length; index += 4) {
+      changes.push({ note: { ...note, tags: note.tags }, change: { expected: [], next: next.slice(index, index + 4) } });
+    }
+  }
+  return changes;
+}
+
 /** Vrai pour une opération qu’une version antérieure ne sait pas relire : un post-it y porte plus d’étiquettes qu’elle n’en accepte. */
 export function crowdsNote(operation: BoardOperation) {
   const crowded = (tags: readonly string[] | null | undefined) => (tags?.length ?? 0) > historicalNoteTagLimit;

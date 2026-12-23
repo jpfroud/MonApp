@@ -258,6 +258,7 @@ test('a concurrent rich format edit leaves a pending contextual cut as a clipboa
 
     await page.bringToFront();
     await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: undefined });
       const originalWrite = navigator.clipboard.writeText.bind(navigator.clipboard);
       const state = { started: false, written: false, release: undefined };
       const gate = new Promise(resolve => { state.release = resolve; });
