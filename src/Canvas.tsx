@@ -8,6 +8,9 @@ import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
+import { drawFileTile } from './files/draw-file-tile';
+import { isFileTile } from './files/file-tiles';
+import FileUploads, { type FileUploadsHandle } from './files/FileUploads';
 import Minimap from './Minimap';
 import type { MinimapHandle } from './Minimap';
 import { rasterSize } from './board-export/export-choice';
@@ -1023,7 +1026,9 @@ function drawObject(
   context.lineJoin = 'round';
   context.lineWidth = strokeWidth || 1;
   context.strokeStyle = object.stroke ?? object.color ?? '#8065e9';
-  if (object.type === 'video') {
+  if (isFileTile(object)) {
+    drawFileTile(context, object, zoom, BOARD_FONT, strokeWidth);
+  } else if (object.type === 'video') {
     const { radius, fontSize, disc, center, play, label, labelBaseline, labelWidth } = videoTileLayout(object);
     if (box.width > 0 && box.height > 0) {
       roundedRect(context, box, radius);
@@ -2243,6 +2248,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const voteMarkLayer = useRef<HTMLDivElement>(null);
   const hint = useRef<CanvasHintHandle>(null);
   const captionPencil = useRef<CaptionPencilHandle>(null);
+  const fileUploads = useRef<FileUploadsHandle>(null);
+  const placeUpload = useCallback((point: Point) => toScreen(point, viewport.current), []);
   const movingLayer = useRef<HTMLDivElement>(null);
   const movingControls = useRef<HTMLDivElement>(null);
   const movingImages = useRef<MovingImages>(undefined);
@@ -3172,6 +3179,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     positionMindMapTools(camera);
     hint.current?.refresh();
     captionPencil.current?.refresh();
+    fileUploads.current?.refresh();
     placeMovingImages(camera);
     placeWorld(camera);
     if (repaintScene || commentPinsNeedPosition.current) {
@@ -4091,7 +4099,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   useEffect(() => {
     requestDraw();
   }, [props.selectedIds, props.gridStyle, props.background, props.showMinimap, props.showShapeDimensions, props.canEdit, props.shape,
-    props.richTextFormats, props.textBackgrounds, props.tagColors, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
+    props.richTextFormats, props.textBackgrounds, props.tagColors, props.filesVersion, props.noteEditorLabels, props.stickyReactionCounts, stickyReactionActionAvailable, stickyReactionNamesAvailable, props.reportStickyReactionViewport, props.tool,
     props.prototypeLink, props.notePlacement, props.gridAreaPreview, props.shapeRotationDrag?.objectId, props.connectionPoints,
     props.lineEndDrag, stickyResizeAvailable, textResizeAvailable, props.textResizeBusy, held]);
 
@@ -4682,13 +4690,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const data = event.dataTransfer;
     // The browser hides the File objects until the drop. Hover checks only the advertised items.
     const files = Array.from(data.items).filter(item => item.kind === 'file');
-    const { onDropLocalImage, onDropLocalImageBatch, onDropLocalPdf } = current.current;
+    const { onDropLocalImage, onDropLocalImageBatch, onDropLocalFiles } = current.current;
     const type = files[0]?.type;
     const singleFile = files.length === 1 || (files.length === 0 && data.types.includes('Files'));
-    const acceptsType = type ? type === 'application/pdf' ? onDropLocalPdf : isLocalImageType(type) && onDropLocalImage
-      : onDropLocalImage || onDropLocalPdf;
-    const acceptsBatch = files.length > 1 && files.length <= localImageDropBatchLimit && onDropLocalImageBatch
-      && files.every(item => !item.type || isLocalImageType(item.type));
+    const acceptsType = onDropLocalFiles || (!type || isLocalImageType(type)) && onDropLocalImage;
+    const acceptsBatch = files.length > 1 && (onDropLocalFiles || files.length <= localImageDropBatchLimit && onDropLocalImageBatch
+      && files.every(item => !item.type || isLocalImageType(item.type)));
     const acceptsAddress = !files.length && !data.types.includes('Files') && data.types.includes('text/uri-list') && current.current.onDropAddress;
     const accepted = ((singleFile && acceptsType) || acceptsBatch || acceptsAddress) && localFileDropPoint(event);
     // Certains sites n’autorisent que le geste « lien ».
@@ -4702,15 +4709,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const address = files.length ? undefined : event.dataTransfer.getData('text/uri-list').split(/\r?\n/u).find(line => line && !line.startsWith('#'));
     if (!files.length && !address) return;
     const point = localFileDropPoint(event);
-    if (!point) return;
+    if (!point) { if (files.length) current.current.onDropLocalFiles?.(Array.from(files)); return; }
     if (address) { current.current.onDropAddress?.(address, point); return; }
-    if (files.length > 1) {
-      current.current.onDropLocalImageBatch?.(Array.from(files), point);
-      return;
-    }
-    const file = files[0];
-    if (file.type === 'application/pdf') current.current.onDropLocalPdf?.(file, point);
-    else current.current.onDropLocalImage?.(file, point);
+    const { onDropLocalFiles, onDropLocalImage, onDropLocalImageBatch } = current.current;
+    if (onDropLocalFiles) onDropLocalFiles(Array.from(files), point);
+    else if (files.length > 1) onDropLocalImageBatch?.(Array.from(files), point);
+    else onDropLocalImage?.(files[0], point);
   }
 
   function hitTest(point: Vector, omitLines = false, omitStrokes = false, paintedOnly = false,
@@ -9581,6 +9585,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }}/>}
       {props.objectLinks && <div className="canvas-object-links" ref={objectLinkLayer} data-inert={props.tool !== 'select' && props.tool !== 'hand' || undefined}>{props.objectLinks}</div>}
       <CanvasHint surface={surface} read={hintAt} handle={hint}/>
+      {!!props.fileUploads?.length && props.onRetryUpload && props.onDismissUpload && <FileUploads uploads={props.fileUploads} place={placeUpload}
+        retry={props.onRetryUpload} dismiss={props.onDismissUpload} handle={fileUploads}/>}
       {props.onEditCaption && <CaptionPencil surface={surface} read={captionAt} edit={props.onEditCaption} handle={captionPencil}/>}
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">

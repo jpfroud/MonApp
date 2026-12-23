@@ -116,7 +116,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [ ] T52 Formes, liaisons, dessin
 - [ ] T53 Barre d’objet, menus, verrous visibles
 - [x] T54 Inviter, être prévenu, compte
-- [ ] T55 Documents
+- [x] T55 Documents
 - [ ] T56 Objets dans les cellules
 - [ ] T57 Tableau dynamique, planificateur
 - [x] T58 Grande organisation : milliers de comptes SSO, annuaire, pics de connexion

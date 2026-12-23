@@ -39,7 +39,7 @@ export function recoveredScene(content: VersionContent, ids: readonly string[]):
       ...(content.tableFields?.some(kept) || content.tableTextFormats?.some(kept)
         ? ['Les tableaux reviennent avec leur texte, sans types de colonnes ni mise en forme des cellules.'] : []),
       ...(objects.some(object => object.type === 'card') ? ['Les cartes reviennent sans leur responsable.'] : []),
-      ...(objects.some(object => object.type === 'video' && object.attachmentId) ? ['Les vidéos reviennent sans leur fichier.'] : []),
+      ...(objects.some(object => object.type === 'video' && object.attachmentId) ? ['Les fichiers et les vidéos reviennent sans leur contenu.'] : []),
     ],
   };
 }

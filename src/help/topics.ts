@@ -210,9 +210,13 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un dessin SVG devient une image nette, même de près. Un GIF bouge ; le bouton en haut à gauche de l’image l’arrête, pour vous seul. Trop lourd, il devient fixe.',
         ] },
         { title: 'Ajouter un fichier', lines: [
-          '« PDF, vidéo et fichiers », dans « Importer », ouvre « Fichiers du tableau » : des PDF, des images, des vidéos MP4 ou WebM et des fichiers TXT ou CSV, 8 Mo au plus chacun.',
-          'Une vidéo peut se placer sur le tableau. Les pages d’un PDF s’extraient en images.',
-          'Un fichier Word ou Excel a sa propre ligne dans « Importer ».',
+          'Glissez un ou plusieurs fichiers depuis l’ordinateur, collez-les, ou choisissez « Fichier de l’ordinateur » dans « Importer ». Chacun devient une tuile, à l’endroit choisi.',
+          'Types acceptés : PDF, Word, Excel, PowerPoint, OpenDocument, TXT, CSV, Markdown, ZIP, MP3, WAV, M4A, MP4 et WebM. 8 Mo au plus par fichier, 50 fichiers et 40 Mo par tableau.',
+          'Double-cliquez sur la tuile pour lire un PDF ou écouter un son. Un autre fichier se télécharge.',
+          '« Extraire les pages », dans la barre d’un PDF, pose à sa droite toutes les pages ou celles que vous choisissez, 30 au plus. `Mod` + `Z` les retire toutes.',
+          'Un document avec macros est refusé, comme les anciens formats DOC, XLS et PPT. Canevif ne recherche pas les virus.',
+          'Supprimer une tuile garde le fichier. « Fichiers du tableau », dans « Importer », montre la liste complète et permet de le retirer.',
+          'Pour changer un fichier Word ou Excel en objets modifiables, passez par sa ligne dans « Importer ».',
         ] },
         { title: 'Régler une image', lines: [
           'Dans sa barre, « Recadrer l’image » ne garde que la partie utile : tirez les poignées, `Maj` garde les proportions. `Entrée` ou un clic à côté valide, `Échap` annule. Une image animée ne se recadre pas.',

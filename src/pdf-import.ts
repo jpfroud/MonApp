@@ -15,6 +15,10 @@ const encoder = new TextEncoder();
 export interface LocalPdfImport {
   pageCount: number;
   preview: (page: number, signal: AbortSignal) => Promise<string>;
+  /** Une page assez nette pour être lue. */
+  read: (page: number, signal: AbortSignal) => Promise<string>;
+  /** Première page en petit, aux bornes de `attachment-previews.mjs`. */
+  thumbnail: (signal: AbortSignal) => Promise<string>;
   build: (pages: number[], signal: AbortSignal, progress?: (done: number, total: number) => void) => Promise<BoardObject[]>;
   compactPages: (pages: number[], signal: AbortSignal, progress?: (done: number, total: number) => void) => Promise<PdfCanvasPage[]>;
   close: () => Promise<void>;
@@ -192,6 +196,8 @@ export async function openPdfImport(file: File, signal: AbortSignal): Promise<Lo
     return {
       pageCount: pdf.numPages,
       async preview(number, task) { return (await raster(number, [640], imageUrlLimit, task)).url; },
+      async read(number, task) { return (await raster(number, [1600, 1150, 800], 4 * imageUrlLimit, task)).url; },
+      async thumbnail(task) { return (await raster(1, [560, 400, 280], 120_000, task)).url; },
       async build(pages, task, progress) {
         const objects: BoardObject[] = [];
         let sceneBytes = 0;
@@ -209,8 +215,8 @@ export async function openPdfImport(file: File, signal: AbortSignal): Promise<Lo
       },
       async compactPages(pages, task, progress) {
         const picked: PdfCanvasPage[] = [];
-        // Keep room in the atomic publication for geometry and operation metadata.
-        const maxUrlChars = Math.floor(460 * 1024 / Math.max(1, pages.length));
+        // Les pages rejoignent un tableau vivant : ensemble, elles n’en prennent qu’une part.
+        const maxUrlChars = Math.min(300_000, Math.floor(1536 * 1024 / Math.max(1, pages.length)));
         const maxSide = Math.min(1600, Math.floor(Math.sqrt(40_000_000 / Math.max(1, pages.length))));
         const sides = [...new Set([1600, 1150, 800, 560, 400, 280].map(side => Math.min(side, maxSide)))];
         await renderSelection(pages, task, sides, maxUrlChars, (page, index) => {
