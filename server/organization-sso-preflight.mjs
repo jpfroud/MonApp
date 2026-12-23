@@ -1,3 +1,5 @@
+import { personalInvite } from './general-access.mjs';
+
 export function createOrganizationSsoPreflight(db, { transaction, requireOwner, requireCurrentSession }) {
   const memberships = db.prepare(`
     SELECT COUNT(*) AS activeMembers, COUNT(linked.user_id) AS linkedMembers,
@@ -18,7 +20,7 @@ export function createOrganizationSsoPreflight(db, { transaction, requireOwner, 
     SELECT
       (SELECT COUNT(*) FROM organization_invites WHERE organization_id = $organizationId AND expires_at > $time)
         AS pendingOrganizationInvites,
-      (SELECT COUNT(*) FROM active_boards JOIN board_invites USING (board_id) WHERE expires_at > $time)
+      (SELECT COUNT(*) FROM active_boards JOIN board_invites USING (board_id) WHERE expires_at > $time AND ${personalInvite})
         AS pendingBoardInvites,
       (SELECT COUNT(*) FROM active_boards JOIN board_read_grants USING (board_id) WHERE expires_at > $time)
         AS unexpiredBoardReadGrants

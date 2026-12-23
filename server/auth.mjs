@@ -59,6 +59,14 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress 
     increment(`email:${email}`, 12);
   }
 
+  /** Entrées par l’adresse d’un tableau : bornées par compte et par adresse réseau, comme les connexions. */
+  function limitBoardJoin(request, userId) {
+    if (!authRateLimit) return;
+    // Le compte d’abord : ses essais déjà refusés n’entament pas la part de ses voisins de réseau.
+    increment(`join:${userId}`, 60);
+    increment(`join-ip:${clientAddress(request)}`, 1000);
+  }
+
   function cookie(request, token, maxAge) {
     const secure = secureCookies || request.socket.encrypted;
     return `${cookieName}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
@@ -103,6 +111,7 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress 
   }
 
   return {
+    limitBoardJoin,
     readSession,
     startSession,
     async completeOidcLogin(request, response, identity, confirmation) {

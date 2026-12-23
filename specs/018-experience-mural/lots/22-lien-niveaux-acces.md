@@ -27,4 +27,12 @@
 
 **Vérifier.** En HTTPS, chaque niveau et chaque rôle avec : propriétaire, éditeur, commentateur, lecteur, membre, ancien membre, personne extérieure, compte suspendu, SSO exigé, visiteur, personne sans compte ; un refus testé côté serveur par cas. Personne retirée qui rouvre le lien ; visiteur en lecture, lien coupé, puis compte neuf ; propriétaire suspendu ; lien rouvert cent fois, une seule ligne au journal ; rôle baissé par un salon ou un groupe pendant qu’on travaille ; deux arrivées ensemble ; tableau archivé, déplacé, cédé, dupliqué. Retour à la version précédente : le lien redevient restreint. 390 px, clavier. Relecture par `enterprise-reviewer`, puis `enterprise-security-reviewer`, obligatoire.
 
-**Résultat.** À remplir par la sous-session.
+**Décisions prises en autonomie pendant le lot (23 décembre 2026).**
+- **Lien fermé et connexions ouvertes.** Repasser à « Restreint » fait relire ses droits à chaque page ouverte ; une personne déjà entrée est membre et reste, comme le demande le point 5. « Retirer et repasser à Restreint » coupe sa page. Un lien visiteur supprimé coupe les visites ouvertes. Écarté : retirer d’un coup toutes les personnes entrées par le lien, car aucune donnée ne les distingue sans changer le schéma.
+- **Le droit remonte.** Une personne qui a moins que l’accès général reçoit ce droit en rouvrant le tableau ; la fenêtre le dit et propose « Baisser et repasser à Restreint ». Écarté : garder un droit moindre choisi à la main, impossible à distinguer d’une entrée plus ancienne.
+- **Éteindre le réglage du serveur** suspend le niveau « comptes » sans l’effacer. La fenêtre le montre au propriétaire. Écarté : effacer au démarrage, qui écrirait dans la base pendant une bascule.
+- **`MONAPP_GENERAL_ACCESS_ACCOUNTS=1`** l’allume ; le modèle OpenShift ne l’expose pas. Retour en arrière : retirer la variable.
+- **Le choix se lit par tout membre**, pour que la phrase à côté de « Copier le lien » soit exacte ; seul le propriétaire le règle.
+- **Limite** : 60 entrées par compte et 1 000 par adresse réseau toutes les cinq minutes.
+
+**Résultat.** Livré le 23 décembre 2026. `server/general-access.mjs` garde la règle ; `src/sharing/` la montre (`GeneralAccess`, `use-general-access`, `enter-board`, `board-sign-in`, `ArrivalNotice`).

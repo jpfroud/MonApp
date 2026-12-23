@@ -1,6 +1,7 @@
 import { Globe } from 'lucide-react';
 import { useId } from 'react';
 import { AccessSelect } from './AccessSelect';
+import type { Audience } from './use-general-access';
 import type { VisitorAccess, VisitorLinkCapacity, VisitorLinkHours, VisitorLinkState } from './use-visitor-link';
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium', timeStyle: 'short' });
@@ -26,13 +27,13 @@ function ReplacementPrompt({ visitor }: { visitor: VisitorLinkState }) {
 }
 
 /** « Toute autre personne avec le lien » : le choix s’applique aussitôt. `unavailable` dit pourquoi le réglage manque. */
-export function VisitorAccessRow({ visitor, canContribute, unavailable }: { visitor: VisitorLinkState; canContribute: boolean; unavailable?: string }) {
+export function VisitorAccessRow({ visitor, canContribute, unavailable, openEntry }: { visitor: VisitorLinkState; canContribute: boolean; unavailable?: string; openEntry?: Audience }) {
   const heading = useId();
   const description = useId();
   const { access, link } = visitor;
   const hint = unavailable ?? (visitor.loading ? 'Lecture du lien visiteur…'
     : link === undefined ? 'L’accès par lien n’a pas pu être vérifié.'
-      : link === null ? `Seules les personnes ci-dessus peuvent ouvrir ce tableau.${visitor.settings.protect ? ' Le prochain lien demandera une phrase secrète.' : ''}`
+      : link === null ? `${openEntry ? 'Sans compte, personne ne peut ouvrir ce tableau.' : 'Seules les personnes ci-dessus peuvent ouvrir ce tableau.'}${visitor.settings.protect ? ' Le prochain lien demandera une phrase secrète.' : ''}`
         : `Sans compte, jusqu’au ${dateFormat.format(new Date(link.expiresAt))}.${access === 'contribute'
           ? ' Les visiteurs ajoutent et modifient des objets. Les personnes présentes et eux se voient, par leur nom affiché.' : ''}${link.protected ? ' Phrase secrète demandée.' : ''}`);
   return <section className="share-anyone" aria-labelledby={heading}>
@@ -49,6 +50,7 @@ export function VisitorAccessRow({ visitor, canContribute, unavailable }: { visi
         {(canContribute || access === 'contribute') && <option value="contribute">{accessNames.contribute}</option>}
       </AccessSelect>}
     </div>
+    {openEntry === 'accounts' && access !== 'none' && <p className="field-hint">Un visiteur connaît l’adresse du tableau : même après la fin de son lien, il peut créer un compte et entrer par l’accès général.</p>}
     {access === 'contribute' && !canContribute && <p className="field-hint">La contribution est indisponible sur ce tableau : ce lien ne permet plus d’écrire.</p>}
     {visitor.replacement?.from === 'access' && <ReplacementPrompt visitor={visitor}/>}
     {visitor.failure && <p className="form-error" role="alert">{visitor.failure}</p>}

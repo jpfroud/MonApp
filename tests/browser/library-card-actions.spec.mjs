@@ -62,7 +62,7 @@ for (const width of [390, 1280]) {
       const address = fallback.getByRole('textbox', { name: 'Adresse du tableau', exact: true });
       await expect(address).toHaveValue(url);
       await expect(address).toBeFocused();
-      await expect(fallback.getByText('Réservé aux personnes qui ont déjà accès.', { exact: true })).toBeVisible();
+      await expect(fallback.getByText('« Partager » indique qui peut entrer avec ce lien.', { exact: true })).toBeVisible();
       await page.keyboard.press('Escape');
       await expect(trigger).toBeFocused();
 

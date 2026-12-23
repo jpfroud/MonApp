@@ -21,6 +21,8 @@ export type BoardSpaceMovePreview = {
   access: { gained: number; lost: number; promoted: number; demoted: number; unchanged: number };
   classification: { effective: Level | null; manual: Level | null };
   invitationsToExpire: number;
+  /** L’accès général est ouvert : le déplacement le referme. */
+  closesGeneralAccess?: true;
   destinationActiveBoards: number;
   destinationBoardLimit: number;
   canMove: boolean;
@@ -94,6 +96,7 @@ function MoveImpact({ review, heading }: { review: BoardSpaceMovePreview; headin
     <dl>
       {accessKeys.map(key => <div key={key}><dt>{accessLabels[key]}</dt><dd>{review.access[key]}</dd></div>)}
       <div><dt>Liens d’invitation qui expireront</dt><dd>{review.invitationsToExpire}</dd></div>
+      {review.closesGeneralAccess && <div><dt>Accès général</dt><dd>Repassera à « Restreint »</dd></div>}
       {Boolean(review.syncedCopiesToCut) && <div><dt>Copies liées avec d’autres tableaux qui s’arrêteront</dt><dd>{review.syncedCopiesToCut}</dd></div>}
       <div><dt>Tableaux actifs dans la destination</dt><dd>{review.destinationActiveBoards} / {review.destinationBoardLimit}</dd></div>
     </dl>
