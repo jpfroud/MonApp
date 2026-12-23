@@ -16,7 +16,7 @@ const hook = registerHooks({
 });
 const { emptyTableStyle, layoutTable, mergeCells, neighbourCell, nextCell, readTableStyle, writeTableStyle } = await import('../../src/table-style.ts');
 const { previewTable, settleTable, tableSizes } = await import('../../src/table-size.ts');
-const { duplicateTableLine, insertTableLine, moveTableLine, removeTableLines } = await import('../../src/table-structure.ts');
+const { duplicateTableLine, insertTableLine, moveTableLine, pasteTableRange, removeTableLines } = await import('../../src/table-structure.ts');
 const { freezeTable, hiddenRuns, hideTableLines, showTableLines, stuckTable, underStuck } = await import('../../src/table-view.ts');
 const { cellLinks, linkedLines, tableCellLinks } = await import('../../src/table-cells/table-cell-links.ts');
 const { renderBoardSvg } = await import('../../src/board-svg.ts');
@@ -132,4 +132,10 @@ test('web addresses of a cell are found where its lines paint them', () => {
   assert.deepEqual(cellLinks('javascript://alert(1) file:///etc'), []);
   const object = table({ ...emptyTableStyle, hidden: { rows: [1], columns: [] } }, [['Lien', 'https://exemple.test/x'], ['https://masque.test', '']]);
   assert.deepEqual(tableCellLinks(object).map(({ href, context }) => [href, context]), [['https://exemple.test/x', 'Ligne 1, colonne 2']]);
+});
+
+test('a pasted range steps over hidden lines instead of overwriting them', () => {
+  const start = table({ ...emptyTableStyle, hidden: { rows: [1], columns: [1] } });
+  const { rows: next } = pasteTableRange(start, 0, 0, [['a', 'b'], ['c', 'd'], ['e', 'f'], ['g', 'h']]);
+  assert.deepEqual(next, [['a', 'Qui', 'b'], ['Affiche', 'Ana', 'Prêt'], ['c', 'Luc', 'd'], ['e', 'Zoé', 'f'], ['g', '', 'h']]);
 });

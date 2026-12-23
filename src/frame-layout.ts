@@ -1,6 +1,6 @@
 import type { BoardObject, FrameDropGuard, Point } from './model';
 import { frameBox, newFrameTitleBottom, titledFrameBox } from '../server/frame-appearance.mjs';
-import { isPlannerColumn } from '../server/planner.mjs';
+import { isPlanner, isPlannerColumn, plannersOf } from '../server/planner.mjs';
 import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import { rotatedShapeBounds } from '../server/shape-rotation.mjs';
 import { fitsGridBlock, othersOf, overGrid, placeInGrid } from './grid-others.ts';
@@ -626,6 +626,12 @@ export function prepareAreaDrag(scene: AreaScene, ids: readonly string[], known?
       for (const member of unit.members) picked.set(member.id, id);
       add(unit);
       populated = true;
+    }
+    // Un planificateur part entier ou pas du tout : une colonne retenue par un verrou en sortirait.
+    if (isPlanner(frame)) {
+      const planner = plannersOf([...scene.objects.values()].filter(object => object.type === 'frame')).find(({ zone }) => zone.id === id);
+      const held = planner?.columns.find(column => !scene.grids.some(grid => grid.id === column.id));
+      if (held) return lockedFailure((scene.children.get(held.id) ?? []).find(child => child.locked) ?? scene.objects.get(held.id)!);
     }
     for (const grid of scene.grids) {
       if (moving.has(grid.id) || known && !known.has(grid.id) || scene.gridHolders.get(grid.id) !== frame) continue;

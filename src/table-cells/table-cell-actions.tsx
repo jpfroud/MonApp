@@ -28,11 +28,13 @@ export function tableCellActions(table: BoardObject | undefined, control: TableC
   const topRow = firstShown(rows.length, hidden.rows), leftColumn = firstShown(columns, hidden.columns);
   const toCell = { rows: row + range.rows, columns: column + range.columns };
   const hide = { row: shownIn(row, range.rows, hidden.rows), column: shownIn(column, range.columns, hidden.columns) };
+  // Un rang masqué pris dans le choix part avec lui : le menu le dit.
+  const removed = (count: number, masked: number, name: string) => masked > 0 ? `Supprimer ${count} ${name}s, dont ${masked} masquée${masked > 1 ? 's' : ''}` : count > 1 ? `Supprimer les ${name}s` : `Supprimer la ${name}`;
   return [
     { group: 'Lignes', label: 'Insérer une ligne au-dessus', icon: <Rows3 size={16}/>, disabled: full, run: edit(current => insertTableLine(current, 'row', row)) },
     { group: 'Lignes', label: 'Insérer une ligne au-dessous', icon: <Rows3 size={16}/>, disabled: full, run: edit(current => insertTableLine(current, 'row', row + range.rows)) },
     { group: 'Lignes', label: 'Dupliquer la ligne', icon: <Copy size={16}/>, disabled: full, run: edit(current => duplicateTableLine(current, 'row', row + range.rows - 1)) },
-    { group: 'Lignes', label: several(range.rows, 'Supprimer la ligne', 'Supprimer les lignes'), icon: <Trash2 size={16}/>, danger: true, disabled: range.rows >= rows.length,
+    { group: 'Lignes', label: removed(range.rows, range.rows - hide.row, 'ligne'), icon: <Trash2 size={16}/>, danger: true, disabled: range.rows >= rows.length,
       run: edit(current => removeTableLines(current, 'row', row, range.rows)) },
     ...(views ? [{ group: 'Lignes', label: several(hide.row, 'Masquer la ligne', 'Masquer les lignes'), icon: <EyeOff size={16}/>, disabled: hide.row >= rows.length - hidden.rows.size,
       run: edit(current => hideTableLines(current, 'row', row, range.rows)) }] : []),
@@ -41,7 +43,7 @@ export function tableCellActions(table: BoardObject | undefined, control: TableC
     { group: 'Colonnes', label: 'Insérer une colonne à gauche', icon: <Columns3 size={16}/>, disabled: wide, run: edit(current => insertTableLine(current, 'column', column)) },
     { group: 'Colonnes', label: 'Insérer une colonne à droite', icon: <Columns3 size={16}/>, disabled: wide, run: edit(current => insertTableLine(current, 'column', column + range.columns)) },
     { group: 'Colonnes', label: 'Dupliquer la colonne', icon: <Copy size={16}/>, disabled: wide, run: edit(current => duplicateTableLine(current, 'column', column + range.columns - 1)) },
-    { group: 'Colonnes', label: several(range.columns, 'Supprimer la colonne', 'Supprimer les colonnes'), icon: <Trash2 size={16}/>, danger: true, disabled: range.columns >= rows[0].length,
+    { group: 'Colonnes', label: removed(range.columns, range.columns - hide.column, 'colonne'), icon: <Trash2 size={16}/>, danger: true, disabled: range.columns >= rows[0].length,
       run: edit(current => removeTableLines(current, 'column', column, range.columns)) },
     ...(views ? [{ group: 'Colonnes', label: several(hide.column, 'Masquer la colonne', 'Masquer les colonnes'), icon: <EyeOff size={16}/>, disabled: hide.column >= columns - hidden.columns.size,
       run: edit(current => hideTableLines(current, 'column', column, range.columns)) }] : []),

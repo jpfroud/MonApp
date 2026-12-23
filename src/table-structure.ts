@@ -46,19 +46,31 @@ export function removeTableLines(table: BoardObject, axis: TableAxis, index: num
     : identity(lengthOf(table, axis)).filter(position => position < index || position >= index + count));
 }
 
+/** Rangs que remplit une plage collée : les rangs masqués restent intacts, elle passe par-dessus. */
+export function pastedRanks(table: BoardObject, row: number, column: number, block: TableRows) {
+  const { hidden } = content(table);
+  const from = (start: number, count: number, masked: ReadonlySet<number>) => {
+    const ranks: number[] = [];
+    for (let rank = start; ranks.length < count; rank++) if (!masked.has(rank)) ranks.push(rank);
+    return ranks;
+  };
+  return { rows: from(row, block.length, hidden.rows), columns: from(column, block[0].length, hidden.columns) };
+}
+
 /**
  * Répartit une plage de tableur à partir d’une cellule, en ajoutant les lignes et les colonnes qui manquent.
  * Renvoie la raison du refus quand la plage ne tient pas.
  */
 export function pasteTableRange(table: BoardObject, row: number, column: number, block: TableRows): TableContentChange | string {
   const { rows, style } = content(table);
-  const height = Math.max(rows.length, row + block.length), width = Math.max(rows[0].length, column + block[0].length);
+  const { rows: toRows, columns: toColumns } = pastedRanks(table, row, column, block);
+  const height = Math.max(rows.length, toRows[toRows.length - 1] + 1), width = Math.max(rows[0].length, toColumns[toColumns.length - 1] + 1);
   if (height > tableRowLimit || width > tableColumnLimit) return `La plage ne tient pas : un tableau compte au plus ${tableRowLimit} lignes et ${tableColumnLimit} colonnes.`;
-  if (style.merges.some(merge => rangesMeet(merge, { row, column, rows: block.length, columns: block[0].length }))) {
+  if (style.merges.some(merge => toRows.some(line => toColumns.some(rank => rangesMeet(merge, { row: line, column: rank, rows: 1, columns: 1 }))))) {
     return 'La plage recouvre des cellules fusionnées. Défusionnez-les, puis collez de nouveau.';
   }
   const next = Array.from({ length: height }, (_, line) => Array.from({ length: width }, (_, rank) =>
-    block[line - row]?.[rank - column]?.replace(/\r\n?/gu, '\n') ?? rows[line]?.[rank] ?? ''));
+    block[toRows.indexOf(line)]?.[toColumns.indexOf(rank)]?.replace(/\r\n?/gu, '\n') ?? rows[line]?.[rank] ?? ''));
   if (height === rows.length && width === rows[0].length) return { rows: next };
   const extend = (length: number, total: number) => Array.from({ length: total }, (_, index) => index < length ? index : null);
   const order = { rows: extend(rows.length, height), columns: extend(rows[0].length, width) };

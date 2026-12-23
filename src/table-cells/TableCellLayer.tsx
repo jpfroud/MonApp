@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import type { BoardObject } from '../model';
 import { csvFileByteLimit, parseTableText, readDelimitedRows, tableCellLimit, type TableRows } from '../table';
 import { previewTable, settleTable } from '../table-size';
-import { duplicateTableLine, pasteTableRange, removeTableLines, tableAxisFull } from '../table-structure';
+import { duplicateTableLine, pastedRanks, pasteTableRange, removeTableLines, tableAxisFull } from '../table-structure';
 import { followCell, layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
 import { frozenPlace } from '../table-view';
 import { cellFontFamily } from '../table-cell-format';
@@ -200,14 +200,15 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     const planned = usable ? pasteTableRange(object, row, column, usable) : 'La plage à coller est trop grande ou mal formée.';
     if (typeof planned === 'string') { void control.edit(object.id, () => planned); return; }
     // Ce qui était déjà tapé s’enregistre d’abord : rien ne se perd si le collage est refusé.
+    const ranks = pastedRanks(object, row, column, usable!);
     editSame((current, _, fields) => {
-      if (row + usable!.length > 1 && fields?.slice(column, column + usable![0].length).some(field => field.formula)) {
+      if (row + usable!.length > 1 && ranks.columns.some(rank => fields?.[rank]?.formula)) {
         return 'La plage recouvre une colonne calculée. Collez-la dans des colonnes à saisir.';
       }
       return pasteTableRange(current, row, column, usable!);
     }, save());
     const pasted: TableCellSelection = { id: object.id, chosen: true, anchor: { row, column }, focus: { row, column } };
-    awaited.current = { selection: pasted, arrived: rows => usable!.every((cells, down) => cells.every((text, right) => rows[row + down]?.[column + right] === text)) };
+    awaited.current = { selection: pasted, arrived: rows => usable!.every((cells, down) => cells.every((text, right) => rows[ranks.rows[down]]?.[ranks.columns[right]] === text)) };
     change(pasted);
   }
 

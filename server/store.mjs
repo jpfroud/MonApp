@@ -2376,7 +2376,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (object.type !== 'frame' || object.frameParentId != null || object.groupId != null
           || object.gridArea?.version !== 1 || !Array.isArray(object.gridArea.noteIds)) throw gridAreaChanged();
         editable(row, object);
-        if (signature(gridAreaState(object)) !== signature(expected)) throw gridAreaChanged();
+        // La hauteur d’une colonne de planificateur suit les autres colonnes : elle ne dit rien de ce que la page visait ici.
+        const now = gridAreaState(object);
+        if (signature(isPlannerColumn(object) ? { ...now, h: expected.h } : now) !== signature(expected)) throw gridAreaChanged();
         const { notes: members, others } = gridMembers(frameHierarchy.gridContents(boardId, id));
         const expectedIds = new Set(expected.noteIds);
         if (members.length !== expectedIds.size || members.some(member => !expectedIds.has(member.id))) throw gridAreaChanged();
@@ -2784,6 +2786,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const revision = session.revision + 1;
     const time = revisionTime();
     const objectId = operation.objectId ?? operation.object.id;
+    if (plannerWrites.refusesVisitor(session.id, operation)) throw gridAreaManaged();
     const write = () => {
       try {
         writeSceneOperation(session.id, null, operation, revision, time, {
@@ -5365,7 +5368,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     isLinkedStep: (boardId, objectId, generation) => Boolean(linkedStep.get(boardId, objectId, generation)),
     hasCellRules: (boardId, { id, text }, generation) => tableFields.read(boardId, id, generation, text).fields !== null
       || Boolean(boardRichCells.read(boardId, id, generation)),
-    areaAround, areaHolds, managedByGrid: inGrid, gridAreaManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired: gridAreaPermitRequired,
+    areaAround, areaHolds, managedByGrid: inGrid, gridAreaManaged, plannerManaged: (boardId, operation) => plannerWrites.refusesVisitor(boardId, operation), objectReplaced, syncedCopyReadOnly, gridPermitRequired: gridAreaPermitRequired,
     coverGuard: presentationOutline.coverGuard,
     requireCovered: (boardId, saved, object, cutoff) => presentationOutline.requireRecoverable(boardId, null, saved, object, beforeRemoval(boardId, cutoff)),
   });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { newPlanner } from '../../server/planner.mjs';
 import { serializeTableText } from '../../server/table-text.mjs';
 import { firstIcon } from '../support/icons.mjs';
 import { accepted, create, pixel, sticky, visitorBoardPath, visitorServer, visitorWorkshop as workshop } from '../support/visitor-guests.mjs';
@@ -314,4 +315,16 @@ test('typed columns and formatted cells survive whatever a guest does to their t
   await refused(async () => guest.edit([await remove(table)]), 'rich_cell_edit_required', 'cellules mises en forme');
   await accepted(guest.edit([await update(table, { x: 80 })]));
   assert.equal(database.prepare('SELECT count(*) AS cells FROM board_rich_table_cells WHERE board_id = ? AND object_id = ?').get(boardId, table.id).cells, 1);
+});
+
+test('a guest cannot rename, move or resize a planner or its columns', async t => {
+  const { zone, columns: [column] } = newPlanner({ x: 0, y: 0 }, randomUUID);
+  const { guest, refused, scene, member, update, current } = await stage(t, [sticky(3000, 0)]);
+  const { gridArea, ...frameOnly } = column;
+  await member('/scene-placements', 'POST', { id: randomUUID(), draftScope: (await scene()).draftScope, action: 'place',
+    scene: { objects: [zone, frameOnly], gridAreas: [{ objectId: column.id, noteIds: [] }] } });
+  for (const [object, patch] of [[column, { text: 'Prêt' }], [zone, { x: 500 }], [zone, { w: 900 }]]) {
+    const operation = await update(await current(object.id), patch);
+    await refused(() => guest.edit([operation]), 'grid_area_managed', JSON.stringify(patch));
+  }
 });

@@ -23,4 +23,32 @@
 
 **Vérifier.** Planificateur : ajouter, déplacer, renommer, supprimer une colonne pleine ; annuler ; deux personnes en même temps ; note verrouillée, privée ou en cours de vote. Figer : 25 à 400 %, tableau dans une zone, cellules fusionnées, saisie sous un en-tête figé. Tableau synchronisé et vue publiée inchangés. Page ancienne ouverte. 390 px, clavier. Relecture par `enterprise-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Décisions prises pendant la réalisation.**
+- Le planificateur est une zone libre qui contient des zones en grille marquées dans `points[0]`. Une version précédente garde ce point sans le lire. Écarté : un champ nouveau.
+- Le serveur range et étiquette dans la transaction de chaque écriture, quelle que soit la page. Les colonnes ont la même largeur et la même hauteur ; vingt au plus.
+- Une note qui entre dans une colonne perd les étiquettes des autres colonnes ; sortie vers le tableau, elle perd celle de sa colonne. Les notes d’une colonne supprimée se posent sous le planificateur et gardent leur étiquette.
+- Une étiquette reprend le titre, coupé à 32 caractères. Elle n’entre pas dans la liste des étiquettes du tableau.
+- Une note verrouillée garde ses étiquettes quand sa colonne change de nom : le verrou passe avant. Pendant un tour privé, les étiquettes ne suivent pas.
+- Un objet verrouillé ne change pas de place : le geste qui le déplacerait est refusé, même parti d’une autre colonne. Seule la hauteur commune peut changer autour de lui ; un verrou d’animateur la retient aussi quand il porte sur la zone ou une colonne.
+- Un visiteur ne peut ni renommer, ni déplacer, ni redimensionner un planificateur ou une colonne.
+- Une plage collée passe par-dessus les rangs masqués. Supprimer un choix qui en contient l’annonce dans le menu.
+- Pas de tuile pour les visiteurs, ni pour eux de commandes « Figer » et « Masquer » ; ils voient le résultat.
+- Une fusion à cheval sur la limite est figée en entier. Un en-tête qui prendrait plus de la moitié de la vue ne se fige pas ; un tableau tourné, trop petit pour être lu ou synchronisé non plus.
+- Une ligne masquée réduit le tableau et garde son contenu et sa taille. Un bouton au bord la rend, ainsi que le menu. Elle ne paraît pas dans les exports en image ; le CSV la contient.
+- Seules les adresses `http` et `https` écrites en entier deviennent des liens. Un clic montre l’adresse avant de l’ouvrir ; deux clics ouvrent la saisie.
+
+**Résultat**, 23 décembre 2026. Les points 1 à 5 sont livrés, avec les drapeaux `planners` et `tableViews`. Le schéma SQLite n’a pas changé.
+RESULTATS
+**Limites.**
+- Une note verrouillée empêche ses voisines de quitter leur colonne : c’est la règle de toutes les grilles.
+- Renommer une étiquette depuis son éditeur ne renomme pas la colonne.
+- Une note libre étiquetée « Fait » à la main perd cette étiquette en entrant dans « À faire ». Une note verrouillée pendant un renommage garde l’ancien nom, même une fois déverrouillée.
+- Après un retour à une version précédente, une note déplacée garde l’ancienne étiquette jusqu’à son prochain déplacement, et les lignes masquées reparaissent, resserrées. Une ancienne page qui change l’aspect d’un tableau efface ses réglages figés et masqués.
+- Sous un rang figé, les poignées et les « + » du bord disparaissent jusqu’au retour en haut du tableau.
+- Un objet posé devant le tableau passe devant l’en-tête figé. Un lien reste un simple texte dans les exports.
+
+**Reprise pour le lot 38 (objets dans les cellules).**
+- `layoutTable` (`src/table-style.ts`) donne `cells`, les cellules visibles, `all`, toutes, puis `hidden` et `frozen`. Un rang masqué a deux traits au même endroit dans `xs` ou `ys` : ne pas diviser par sa largeur. `widths` et `heights` gardent sa taille d’avant.
+- Adresses prises dans `points` : 9201 et 9202 (figé), 9300 et plus (colonnes masquées), 9400 et plus (lignes masquées), après 9000, 9100 et 9200 du lot 31. La suite est libre à partir de 9500, sous 10000.
+- Un objet rangé dans une cellule masquée doit se cacher avec elle. Dans une cellule figée, il doit suivre `stuckOf` et `drawStuckTable` (`src/Canvas.tsx`), qui ne repeignent que le tableau : l’objet passerait devant l’en-tête.
+- Pour savoir quelle cellule est sous un point de l’écran, passer par `cellAt`, jamais par `tableCellAt` seul.

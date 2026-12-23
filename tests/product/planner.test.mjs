@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { layoutGridArea } from '../../server/grid-area-layout.mjs';
 import { columnTag, isPlanner, isPlannerColumn, movedTags, newPlanner, nextColumn, plannersOf } from '../../server/planner.mjs';
+import { areaScene, prepareAreaDrag } from '../../src/frame-layout.ts';
 import { gridAreaPlan } from '../../src/grid-area.ts';
 import { gridBoard, sticky } from './grid-board-support.mjs';
 
@@ -216,4 +217,75 @@ test('during a private round, a rename leaves the tags of the notes alone', { ti
   assert.equal(started.status, 200, JSON.stringify(started.data));
   await live.operate({ kind: 'update', objectId: todo.id, patch: { text: 'Prêt' } });
   assert.deepEqual((await state()).byId.get('p1').tags, ['À faire']);
+});
+
+test('a lock holds its place in the planner, whoever moves the other columns', { timeout: 30_000 }, async t => {
+  const { columns: [todo, doing, over], expectArranged, state, move, done, open, owner } = await plannerBoard(t);
+  done(await move('p1', doing.id));
+  const live = await open(owner);
+  assert.equal((await live.operate({ kind: 'update', objectId: 'p1', patch: { locked: true } })).code, undefined);
+  const before = await state();
+  const { zone } = before.planner;
+  // « Fait » amené devant : la note verrouillée de « En cours » changerait de place.
+  const { byId } = before;
+  const [from, note] = [byId.get(over.id), byId.get('p1')];
+  assert.equal((await live.operate({ kind: 'update', objectId: from.id, patch: { x: zone.x + 21 } })).code !== undefined, true);
+  const after = await state();
+  assert.deepEqual([after.titles, after.byId.get('p1').x], [before.titles, note.x]);
+  // La hauteur commune, elle, peut changer.
+  for (const id of ['p2', 'p3']) done(await move(id, todo.id));
+  await expectArranged();
+});
+
+test('two deleted columns leave their notes side by side, never on top of each other', { timeout: 30_000 }, async t => {
+  const { columns: [todo, , over], state, expectArranged, move, done, open, owner } = await plannerBoard(t, 4);
+  for (const [id, column] of [['p1', todo], ['p2', todo], ['p3', over], ['p4', over]]) done(await move(id, column.id));
+  const live = await open(owner);
+  for (const [column, notes] of [[todo, ['p1', 'p2']], [over, ['p3', 'p4']]]) {
+    const { byId } = await state();
+    const reply = await live.batch([...notes.map(id => ({ kind: 'update', objectId: id, patch: { frameParentId: null },
+      expectedFrameLayout: { x: byId.get(id).x, y: byId.get(id).y, parentId: column.id } })), { kind: 'delete', objectId: column.id }]);
+    assert.equal(reply.code, undefined, reply.message);
+  }
+  const { byId, planner } = await expectArranged();
+  const notes = ['p1', 'p2', 'p3', 'p4'].map(id => byId.get(id));
+  for (const [index, first] of notes.entries()) {
+    assert.ok(first.y >= planner.zone.y + planner.zone.h);
+    for (const other of notes.slice(index + 1)) {
+      assert.ok(first.x >= other.x + other.w || other.x >= first.x + first.w || first.y >= other.y + other.h || other.y >= first.y + first.h, `${first.id} et ${other.id} se couvrent`);
+    }
+  }
+});
+
+test('undoing a move still works after another column made them all taller', { timeout: 30_000 }, async t => {
+  const { columns: [todo, doing, over], expectArranged, state, move, organize, done, editor } = await plannerBoard(t, 5);
+  const first = done(await move('p1', todo.id));
+  const height = (await state()).planner.columns[0].h;
+  for (const id of ['p2', 'p3', 'p4', 'p5']) done(await organize(byId => ({ kind: 'note', source: byId.get(id), destination: { areaId: over.id, index: 0 } }), editor));
+  assert.ok((await state()).planner.columns[0].h > height);
+  done(await organize({ inverse: first.inverse }));
+  assert.deepEqual((await expectArranged()).held.map(held => held.length), [0, 0, 4]);
+  assert.ok(doing);
+});
+
+test('a planner moved without its columns takes them back', { timeout: 30_000 }, async t => {
+  const { zone, expectArranged, move, done, open, owner, columns: [todo] } = await plannerBoard(t);
+  done(await move('p1', todo.id));
+  const live = await open(owner);
+  const reply = await live.operate({ kind: 'update', objectId: zone.id, patch: { x: 5000, y: 4000 } });
+  assert.equal(reply.code, undefined, reply.message);
+  const { titles, planner } = await expectArranged();
+  assert.deepEqual([titles, planner.zone.x, planner.zone.y], [['À faire', 'En cours', 'Fait'], 5000, 4000]);
+});
+
+test('a planner that holds a locked note does not leave without its column', () => {
+  const { zone, columns } = newPlanner({ x: 0, y: 0 }, randomUUID);
+  const drag = locked => {
+    const note = sticky('p1', { x: 240, y: 100, frameParentId: columns[1].id, locked });
+    const objects = [zone, ...columns.map((column, index) => index === 1 ? { ...column, gridArea: { version: 1, noteIds: ['p1'] } } : column), note];
+    return prepareAreaDrag(areaScene(objects, { carryGrids: true, lockedContent: true }), [zone.id]);
+  };
+  const free = drag(false);
+  assert.equal(free.ok && free.drag.objects.length, 5);
+  assert.equal(drag(true).code ?? drag(true).error?.code, 'frame_layout_locked');
 });
