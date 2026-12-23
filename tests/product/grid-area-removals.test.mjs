@@ -140,6 +140,9 @@ test('a leaving note never slips into another grid, and no other note enters a r
   // Un post-it d’une autre grille ne la quitte pas non plus par ce détour.
   assert.equal((await author.batch([back, attach(loose.byId.get('b1'), 'grille')])).code, 'grid_area_managed');
   assert.equal((await author.batch([back, attach({ id: 'absent', x: 0, y: 0 }, 'grille')])).code, 'object_not_found');
+  // Ni un post-it que le même geste rendrait impossible à ranger.
+  const flat = attach(loose.byId.get('n1'), 'grille');
+  assert.equal((await author.batch([back, { ...flat, patch: { ...flat.patch, w: 0 } }])).code, 'grid_area_managed');
   assert.deepEqual((await read()).byId, loose.byId);
 });
 
@@ -170,7 +173,7 @@ test('a grid deleted from the board comes back as a grid from the history', { ti
   const author = await open(owner);
   const before = await read();
   assert.equal((await author.batch([...ids(2).map(id => attach(before.byId.get(id), null)), remove('grille')])).code, undefined);
-  const { data } = await call(owner, `${path}/history?deleted=1`);
+  const { data } = await call(owner, `${path}/history?kind=deleted`);
   const entry = (data.history ?? data.entries ?? data).find(({ kind, objectId }) => kind === 'delete' && objectId === 'grille');
   assert.equal(entry.restorable, true);
   const restored = await call(owner, `${path}/history/${entry.revision}`, 'POST', { operationId: randomUUID(), draftScope: author.snapshot.draftScope });

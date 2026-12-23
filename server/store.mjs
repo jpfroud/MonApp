@@ -5640,6 +5640,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (Math.abs(x - dx) > 1e-6 || Math.abs(y - dy) > 1e-6) throw gridAreaManaged();
         permitted.add(id);
       }
+      // Même borne que pour un déplacement direct ; une grille qui la dépasse déjà peut revenir.
+      if (dx > 0) coordinate(grid.x + dx + grid.w);
+      if (dy > 0) coordinate(grid.y + dy + grid.h);
     }
     return permitted;
   }
@@ -5815,7 +5818,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           usedTools,
           ...(target && { richTextEdit: true, noteFormatChanged: target.formatChanged }),
           requireUnlocked: true, validatedFrameBatch, validatedConnectionStyle, validatedStickyStyle, validatedFrameDrop: Boolean(frameDropBatch), previousBoardRevision: board.revision,
-          restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds?.has(operation.objectId),
+          // Une copie annulée revient par son reçu : elle ne chasse pas ce que d’autres peuvent encore récupérer.
+          restoredFrameParents, settledGrids: gridChanges?.grids, captureForRecovery: !gridIds || Boolean(cutScopeHash) && !gridIds.has(operation.objectId),
           verifiedRecovery: Boolean(richCopy?.localRemoval && richCopy.deletions), areaMembers,
           verifiedTableCopyRemoval: tables.has(operation.objectId), ...(richCopy?.deletions && { restoresCells: true }),
         });
@@ -5941,7 +5945,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, statement, revisionTime, writeOperation, areaHolds, textFormats: boardRichText, boardTags,
     privateRound: boardId => privateWorkshop.isActive(boardId),
     requireTool: (boardId, userId) => workshopTools.requireTool(boardId, userId, 'library'),
-    withGridPermits: (boardId, ids, write) => gridAreas.withPermits(boardId, ids, write),
+    withGridPermits(boardId, ids, write) {
+      if (ids.some(id => gridAreas.heldByUndo(boardId, id))) throw gridAreaManaged();
+      return gridAreas.withPermits(boardId, ids, write);
+    },
     requireBoard: (boardId, userId, principal) => requireBoardWithSso(boardId, userId, canEdit, principal),
     requireWriteBoard(boardId, userId, scope, principal) {
       requireCurrentSession(userId, principal.sessionHash, Date.now());
