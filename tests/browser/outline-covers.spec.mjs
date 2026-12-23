@@ -69,7 +69,8 @@ test('whoever facilitates hides a step for everyone, from the first image, until
     await expect(selectionMenu(editor)).toHaveCount(0);
     await expect(editor.getByRole('textbox', { name: /Texte/u })).toHaveCount(0);
     await armTool(editor, 'n');
-    await editor.mouse.click(inner.x, inner.y);
+    // La palette ouverte recouvre la gauche de l’étape : la pose se tente à côté d’elle.
+    await editor.mouse.click(covered.x + covered.width * .65, inner.y);
     await expect(editor.getByText('Rien ne peut être ajouté ici tant que cette étape est masquée.')).toBeVisible();
 
     // L’éditeur suit le plan sans y toucher. Désigné animateur, il révèle aussitôt l’étape pour tout le monde.

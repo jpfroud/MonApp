@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { answer, boardActions, bubble, button, card, field, message, panel, pin, pins, screenPoint, unloadHeld, viewport, workshop } from './comment-support.mjs';
 import { chooseAccountCommand } from './home-support.mjs';
-import { chooseContextCommand, commentOption, openBoardHistory } from './support.mjs';
+import { chooseContextCommand, commentOption, openVersionDetails } from './support.mjs';
 
 test.use({ viewport, reducedMotion: 'reduce' });
 
@@ -310,8 +310,7 @@ test('changer de tableau rend les textes au retour ; fermer la page ou se décon
   const revision = card(page).getByRole('textbox', { name: 'Modifier le commentaire', exact: true });
   await revision.fill('Qui s’en occupe ?');
   expect(await unloadHeld(page)).toBe(true);
-  await openBoardHistory(page);
-  await button(page, 'Ouvrir la version Avant l’atelier').click();
+  await button(await openVersionDetails(page, 'Avant l’atelier'), 'Restaurer en copie privée').click();
   await button(page.getByRole('dialog', { name: 'Restaurer en copie privée', exact: true }), 'Créer la copie privée').click();
   await expect(page).toHaveURL(url => url.searchParams.has('board') && url.searchParams.get('board') !== id);
   await expect(page.locator('#connection-status')).toContainText('En direct');
