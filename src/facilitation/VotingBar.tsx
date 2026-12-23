@@ -83,7 +83,8 @@ export default function VotingBar({ voting, objects, touch, shown, steps, openRe
     <VoteIcon size={20} aria-hidden="true"/>
     <p role="status"><strong>{round.name}</strong><span>{voteCount(round.votes)} par personne</span></p>
     <div>{closeButton}<button type="button" className="voting-bar__main" aria-describedby="voting-bar-warning" onClick={participate}>{mine.length ? 'Reprendre' : 'Participer'}</button></div>
-    <p id="voting-bar-warning" className="voting-bar__hint">Vote anonyme. {fewVotersWarning}</p>
+    {/* La fenêtre d’invitation l’a déjà montré : la barre le garde pour les lecteurs d’écran. */}
+    <p id="voting-bar-warning" className="sr-only">Vote anonyme. {fewVotersWarning}</p>
     {closing}
     {!mine.length && postponed !== round.id && !busy && <VotingInvitation key={round.id} round={round} touch={touch} start={participate} later={() => { moveFocus.current = true; setPostponed(round.id); bar.current?.focus({ preventScroll: true }); }}/>}
   </section>;
@@ -97,8 +98,8 @@ export default function VotingBar({ voting, objects, touch, shown, steps, openRe
       <button type="button" className="voting-bar__main" onClick={() => { moveFocus.current = true; voting.leave(); }}>Revenir au tableau</button>
     </div>
     {error && !closeAnchor ? <p className="voting-bar__hint" role="alert">{error}</p>
-      : <p className="voting-bar__hint">{touch ? 'Touchez un objet pour voter, appuyez longuement pour retirer un vote.' : 'Cliquez un objet pour voter, sa pastille pour retirer un vote.'}
-        {fewVoters(round.voters) && ` ${fewVotersWarning}`}</p>}
+      // La consigne s’efface au premier vote : la barre tient alors sur une ligne.
+      : !mine.length && <p className="voting-bar__hint">{touch ? 'Touchez un objet pour voter, appuyez longuement pour retirer un vote.' : 'Cliquez un objet pour voter, sa pastille pour retirer un vote.'}</p>}
     {closing}
     {listAnchor && <FacilitationWindow anchor={listAnchor} title="Mes votes" align="center" close={restore => { setListAnchor(null); if (restore) listAnchor.focus(); }}><VotingList objects={objects} voting={voting}/></FacilitationWindow>}
   </section>;
