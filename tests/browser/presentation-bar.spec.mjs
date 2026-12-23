@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { openPlan, plannedBoard } from './planned-board.mjs';
-import { chooseOutlineAction, createBoardByApi, grantByApi, presentationOutlinePanel, presentInWindow, registerByApi, setTimerDuration } from './support.mjs';
+import { chooseOutlineAction, createBoardByApi, facilitateByApi, grantByApi, presentationOutlinePanel, presentInWindow, registerByApi, setTimerDuration } from './support.mjs';
 
 // Un travailleur de service actif répondrait à la place des attentes posées sur le réseau.
 test.use({ serviceWorkers: 'block' });
@@ -358,6 +358,37 @@ test('a board that changes while its plan is being read says so, and nothing sta
     await expect(bar(page)).toHaveCount(0);
     await button(page, 'Présenter').click();
     await shown(page, 'Ouverture');
+  } finally { await context.close(); }
+});
+
+test('a facilitator whose role ends keeps the plan open and the text they were typing', async ({ page: owner, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, reducedMotion: 'reduce' });
+  try {
+    const page = await context.newPage();
+    const [, email] = await Promise.all([registerByApi(owner, 'Lou Organisation'), registerByApi(page, 'Jo Animation')]);
+    const steps = [zone('Ouverture', 0), zone('Bilan', 520)];
+    const board = await plannedBoard(owner, steps, steps);
+    await grantByApi(owner, board.id, email, 'editor');
+    await facilitateByApi(owner, board.id, page);
+    const plan = await openPlan(page, board.id);
+    await chooseOutlineAction(plan, 'Ouverture', 'Ajouter la consigne');
+    const draft = plan.getByRole('textbox', { name: 'Texte de la consigne', exact: true });
+    await draft.fill('Posez vos questions');
+    await expect(button(plan, 'Enregistrer la consigne')).toBeEnabled();
+
+    await facilitateByApi(owner, board.id, page, false);
+    await expect(plan.getByText('Vous ne pouvez plus modifier le plan pour le moment. Votre texte reste ici : copiez-le si besoin.', { exact: true })).toBeVisible();
+    await expect(draft).toHaveValue('Posez vos questions');
+    await expect(draft).not.toBeEditable();
+    await expect(button(plan, 'Enregistrer la consigne')).toHaveCount(0);
+    await expect(plan.getByRole('button', { name: /^(Masquer|Révéler) / })).toHaveCount(0);
+    await expect(plan.getByRole('listitem')).toHaveCount(2);
+
+    await facilitateByApi(owner, board.id, page);
+    await expect(draft).toBeEditable();
+    await button(plan, 'Enregistrer la consigne').click();
+    await expect(plan.getByText('Consigne enregistrée.', { exact: true })).toBeVisible();
+    await expect(draft).toHaveValue('Posez vos questions');
   } finally { await context.close(); }
 });
 

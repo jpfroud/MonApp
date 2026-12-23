@@ -4933,6 +4933,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     mayReveal: (boardId, userId) => facilitates(boardId, userId) && !replicationRestricted(access(boardId, userId)),
     privateRoundActive: boardId => privateWorkshop.isActive(boardId),
     linkedCopy: (boardId, id, generation) => boardSyncedCopies.isLinked(boardId, id, generation),
+    readableElsewhere: boardId => boardReadGrants.hasActive(boardId) || versionEmbeds.isPublished(boardId),
     recordEvent: recordBoardEvent,
   });
   const versionReplays = createVersionReplays(db, {

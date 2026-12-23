@@ -87,6 +87,7 @@ import BoardReadGrants from './BoardReadGrants';
 import ArchiveLibrary from './ArchiveLibrary';
 import { RequestBoardAccess } from './AccessRequests';
 import ShareDialog from './sharing/ShareDialog';
+import { roleNames } from './sharing/access';
 import { useBoardModule } from './use-board-module';
 import BoardContextMenu, { blocksCanvasShortcuts, type BoardContextAction } from './BoardContextMenu';
 import BoardReactions, { reactionChoices, ReactionsPicker } from './BoardReactions';
@@ -252,7 +253,7 @@ import type { ActivityEntry } from './activity-log/activity-days';
 import PlaceRecovered from './versions/PlaceRecovered';
 import type { RecoveredScene } from './versions/recovered-scene';
 import { outlineSources, type OutlineRow } from './outline-branches';
-import { coveredView, underCover, underCoverNotice, withoutCovered, type OutlineCover } from './outline/covers';
+import { coveredView, readableElsewhereNotice, underCover, underCoverNotice, withoutCovered, type OutlineCover } from './outline/covers';
 import { outlineObjectKinds } from '../server/outline-step-kinds.mjs';
 import OutlineCovers from './outline/OutlineCovers';
 import type { OutlineInstructionRecord, OutlineInstructionTarget } from './OutlineInstruction';
@@ -392,7 +393,6 @@ function AuthPreview() {
   </div>;
 }
 
-const roles: Record<Role, string> = { owner: 'Propriétaire', editor: 'Éditeur', commenter: 'Commentateur', viewer: 'Lecteur' };
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' });
 
 function formatDate(value: string) {
@@ -1593,7 +1593,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
 
   const tiles = (items: readonly BoardSummary[], label?: string) => <ul className="board-grid" aria-label={label}>{items.map(board => <li key={board.id}>
     <BoardTile board={board} accountId={user.id} userName={user.name} coverUrl={boardCoverUrl(board)} place={placeOf(board)}
-      role={board.role === 'owner' ? undefined : roles[board.role]} badge={board.classification && <ClassificationBadge label={board.classification}/>}
+      role={board.role === 'owner' ? undefined : roleNames[board.role]} badge={board.classification && <ClassificationBadge label={board.classification}/>}
       selected={selectingBoards ? selectedBoardIds.has(board.id) : undefined} disabled={selectionBusy} favoriteBusy={favoriteRequests.has(board.id)}
       menuOpen={cardMenu?.boardId === board.id} open={event => activateBoard(event, board.id)} toggleFavorite={() => void toggleFavorite(board)}
       toggleMenu={trigger => setCardAction(current => current?.kind === 'menu' && current.boardId === board.id
@@ -3780,7 +3780,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const tableCopyReply = useRef<(result: TableIndependentCopyReceipt | TableIndependentCopyGroupReceipt | { code: string; message: string }) => void>(() => {});
   useLayoutEffect(() => { selectionContext.current = { selectedIds, tool, panel }; }, [selectedIds, tool, panel]);
   const [areaRemoval, setAreaRemoval] = useState({ title: '', count: 1, mixed: false });
-  const [librarySave, setLibrarySave] = useState<{ ids: string[]; suggestion: string; omitted: number; covered: boolean }>();
+  const [librarySave, setLibrarySave] = useState<{ ids: string[]; suggestion: string }>();
   const [librarySaved, setLibrarySaved] = useState('');
   const [dialog, setDialog] = useState<DialogMode | 'area-removal' | 'library-save' | 'sticky-unlock-all' | 'facilitator-batch' | null>(linkedReplayId ? 'shared-replay' : linkedPrototypeId ? 'prototype' : null);
   const [stickySketchTarget, setStickySketchTarget] = useState<{ note: BoardObject; scope: string; observedRevision: number }>();
@@ -7987,8 +7987,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     setOutlineOrderStatus('');
     // Le tableau de chacun, celui-ci compris, change à l’annonce du serveur.
     void runPresentationOutlineAction(true, async signal => {
-      await request(`${presentationOutlinePath}/covers`, 'PATCH', { action: hide ? 'hide' : 'reveal', objectId: id, generation, draftScope },
+      const { readableElsewhere } = await request<{ readableElsewhere?: true }>(`${presentationOutlinePath}/covers`, 'PATCH',
+        { action: hide ? 'hide' : 'reveal', objectId: id, generation, draftScope },
         AbortSignal.any([signal, AbortSignal.timeout(8000)]), { 'X-MonApp-Account': user.id });
+      if (readableElsewhere) setOutlineOrderStatus(readableElsewhereNotice);
     }, error => setOutlineOrderStatus(errorText(error)));
   }
 
@@ -14977,6 +14979,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           throw new Error(workshopToolUnavailable);
         }
         const copy = copyLibraryScene(content, { x: x + choice.w / 2, y: y + choice.h / 2 }, { above: projectObjects(sync) });
+        if (copy.objects.some(object => underCover(coverPanels.current, object))) throw new Error(underCoverNotice);
         // Une zone en grille n’entre dans aucune autre zone.
         const grids = new Set(copy.gridAreas?.map(({ objectId }) => objectId));
         return { ...copy, objects: placeInAreas(copy.objects).map((object, index) => grids.has(object.id) ? copy.objects[index] : object) };
@@ -15686,11 +15689,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const canSaveToLibrary = sync.contentLibrary && canReplicateContent && contentReady && status === 'live' && !presenting && !privateRoundActive;
   /** Une vidéo garde son fichier et une copie liée sa source : toutes deux restent sur ce tableau, comme ce que le plan masque. */
   function libraryContent(ids: readonly string[]) {
-    const whole = librarySelection(projectObjects(sync), ids, mindMapView.hidden);
+    const whole = librarySelection(projectObjects(sync), ids, unfoldedView.hidden);
     const chosen = withoutCovered(whole, coveredSteps.hidden);
     const saved = chosen.filter(object => object.type !== 'video' && !linkedCopyIds.has(object.id));
     return { saved, omitted: chosen.length - saved.length, covered: chosen.length < whole.length };
   }
+  const libraryChoice = dialog === 'library-save' && librarySave && { ...librarySave, ...libraryContent(librarySave.ids) };
 
   /** Quelques entrées directes ; le reste est rangé par intention, comme dans la barre de l’objet. */
   function contextActions(context: BoardContext): BoardContextAction[] {
@@ -15828,9 +15832,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } else if (canEditOutline && settledSingle && presentationOutlineSource(settledSingle.id)) {
       destinations.push(menuItem('Destination', 'Plan de présentation', 'layers', () => changePresentationOutline('add', settledSingle.id), { captureOnPress: true }));
     }
-    const { saved: librarySources, omitted, covered } = canSaveToLibrary ? libraryContent(selection.map(({ id }) => id)) : { saved: [], omitted: 0, covered: false };
+    const librarySources = canSaveToLibrary ? libraryContent(selection.map(({ id }) => id)).saved : [];
     if (librarySources.length) destinations.push({ group: 'Destination', label: 'Bibliothèque de contenu', icon: <LibraryBig size={16}/>, run: () => {
-      setLibrarySave({ ids: selection.map(({ id }) => id), suggestion: suggestedName(librarySources), omitted, covered });
+      setLibrarySave({ ids: selection.map(({ id }) => id), suggestion: suggestedName(librarySources) });
       setDialog('library-save');
     } });
 
@@ -16677,7 +16681,6 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
   }
 
-  /** Sans étape ni zone, « Présenter » mène au plan, qui explique comment en préparer. */
   function openWorkshop(section: WorkshopSection) {
     setWorkshopSection(section);
     setCanvasOnly(false);
@@ -16943,7 +16946,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   const cursorsMasked = followControls.cursorsRestricted && !facilitating;
-  const ownPresence: PresencePerson = { id: user.id, name: user.name, role: board.role !== 'owner' && facilitating ? 'Animateur' : roles[board.role], animator: facilitating, own: true, actions: [
+  const ownPresence: PresencePerson = { id: user.id, name: user.name, role: board.role !== 'owner' && facilitating ? 'Animateur' : roleNames[board.role], animator: facilitating, own: true, actions: [
     ...(canAskFocus && followControls.available && peers.length ? [{ label: 'Demander à être suivi', icon: <Eye size={16}/>,
       disabled: Boolean(followBlocked), run: () => requestFocus('ask') }] : []),
     ...(canGather && peers.length ? [{ label: 'Rassembler les participants ici', icon: <Megaphone size={16}/>,
@@ -16969,7 +16972,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const animator = animates(peer.userId, role);
     const blocked = Boolean(followBlocked) && !(followed && !viewIsHeld);
     const follow = () => toggleParticipantFollowing(peer);
-    return { id: peer.userId, name: peer.name, color: peer.color, role: !role ? '' : role !== 'owner' && animator ? 'Animateur' : roles[role], animator, following: followed,
+    return { id: peer.userId, name: peer.name, color: peer.color, role: !role ? '' : role !== 'owner' && animator ? 'Animateur' : roleNames[role], animator, following: followed,
       toggleFollow: blocked ? undefined : follow, actions: [
         { label: followed ? `Arrêter de suivre ${peer.name}` : `Suivre ${peer.name}`, icon: followed ? <EyeOff size={16}/> : <Eye size={16}/>, disabled: blocked, run: follow },
         ...(canAskFocus ? [{ label: canGather ? `Amener ${peer.name} ici` : `Proposer à ${peer.name} de me suivre`, icon: <Megaphone size={16}/>,
@@ -18002,8 +18005,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       close={closeProtection} complete={message => { setNotice(message); closeProtection(); }}
       render={(content, busy) => <Dialog title="Verrou d’animation" icon="shield" onClose={closeProtection} dismissible={!busy}
         restoreFocus={canvasArea.current?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')}>{content}</Dialog>}/>}
-    {dialog === 'library-save' && librarySave && !accessLost && !loggingOut && <SaveToLibrary accountId={user.id} boardId={board.id} suggestion={librarySave.suggestion}
-      omitted={librarySave.omitted} covered={librarySave.covered} capture={() => captureScene(() => libraryContent(librarySave.ids).saved, {
+    {libraryChoice && !accessLost && !loggingOut && <SaveToLibrary accountId={user.id} boardId={board.id} suggestion={libraryChoice.suggestion}
+      omitted={libraryChoice.omitted} covered={libraryChoice.covered} capture={() => captureScene(() => libraryContent(libraryChoice.ids).saved, {
         settled: id => objectSettled(sync, id), object: id => getProjectedObject(sync, id), tableFields: currentTableFields,
         formats: () => ({ texts: sync.richTextFormats, cells: sync.tableTextFormats, tags: sync.boardTags?.tags ?? [], backgrounds: sync.textBackgrounds }) })}
       close={() => { setDialog(null); focusBoardSurface(); }} saved={({ name }) => { setDialog(null); focusBoardSurface(); setNotice(''); setLibrarySaved(name); }}/>}

@@ -8,6 +8,7 @@ export function withoutCovered(objects: BoardObject[], hidden: ReadonlySet<strin
 }
 
 export const underCoverNotice = 'Rien ne peut être ajouté ici tant que cette étape est masquée.';
+export const readableElsewhereNotice = 'L’étape est masquée sur le tableau. Un jeton de lecture ou une version publiée sur un site, ouverts plus tôt, peuvent encore montrer son contenu : le propriétaire du tableau peut les retirer.';
 
 const span = (start: number, size: number) => ({ from: Math.min(start, start + size), to: Math.max(start, start + size, Math.min(start, start + size) + 1) });
 

@@ -139,7 +139,7 @@ const outlineObjectChanged = () => new RequestError(409, 'presentation_outline_o
 const outlineChanged = () => new RequestError(409, 'presentation_outline_changed',
   'Le plan de présentation a changé. Relisez-le avant de réessayer.');
 
-export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, canFacilitate, mayReveal, replicationRestricted, privateRoundActive, linkedCopy, recordEvent }) {
+export function createPresentationOutline(db, { transaction, requireBoard, requireWriteBoard, canFacilitate, mayReveal, replicationRestricted, privateRoundActive, linkedCopy, recordEvent, readableElsewhere }) {
   const currentSteps = db.prepare(`
     -- Preserve the pinned type while its object is converted. Only a matching type can expose the step.
     SELECT item.id, item.created_revision AS generation, NULLIF(${stepType}, 'sticky') AS kind,
@@ -187,7 +187,7 @@ export function createPresentationOutline(db, { transaction, requireBoard, requi
     return currentSteps.all(boardId).filter(({ id, generation }) => !linkedCopy(boardId, id, generation));
   }
 
-  const covers = createOutlineCovers(db, { transaction, writeBoard, liveSteps, linkedCopy, saveOutline, mayReveal, recordEvent });
+  const covers = createOutlineCovers(db, { transaction, writeBoard, liveSteps, linkedCopy, saveOutline, mayReveal, recordEvent, readableElsewhere });
 
   function currentOutline(boardId, options) {
     return publicOutline(boardId, liveSteps(boardId), options);

@@ -127,12 +127,31 @@ test('copies leave out what the plan hides, and an area that hides something can
   await page.keyboard.press('Shift+F10');
   await (await contextCommand(selectionMenu(page), 'Bibliothèque de contenu')).press('Enter');
   const naming = page.getByRole('dialog', { name: 'Ajouter à la bibliothèque', exact: true });
-  await expect(naming.getByText('Le contenu que le plan masque n’est pas enregistré.', { exact: true })).toBeVisible();
+  const left = naming.getByText('Le contenu que le plan masque n’est pas enregistré.', { exact: true });
+  await expect(left).toBeVisible();
+  // La fenêtre ouverte suit le plan : ce qu’elle annonce est ce qu’elle enregistrera.
+  await board.cover('reveal', inside);
+  await expect(left).toHaveCount(0);
+  await board.cover('hide', inside);
+  await expect(left).toBeVisible();
   await button(naming, 'Enregistrer').click();
   await expect(naming).toHaveCount(0);
   const library = async (suffix = '') => (await page.request.get(`/api/content-library${suffix}`, { headers: { 'X-MonApp-Account': board.headers['X-MonApp-Account'] } })).json();
   const { items: [{ id }] } = await library();
   expect((await library(`/${id}`)).scene.objects.map(({ text }) => text).sort()).toEqual(['Budget 2027', 'Décision', 'Réponse 42']);
+
+  // Un contenu de la bibliothèque ne se pose pas davantage sous un rideau.
+  await button(page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Bibliothèque de contenu').click();
+  const held = page.locator('[data-library-item]');
+  await expect(held.locator('img')).toBeVisible();
+  const [from, to] = [await held.boundingBox(), await curtains(page).boundingBox()];
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 3);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 });
+  await expect(page.getByTestId('placement-preview')).toBeVisible();
+  await page.mouse.up();
+  await expect(page.getByText('Rien ne peut être ajouté ici tant que cette étape est masquée.', { exact: true })).toBeVisible();
+  expect(await texts()).toEqual(before);
 });
 
 test('a refused curtain replaces the last message of the plan', async ({ browser, baseURL }) => {
@@ -153,6 +172,15 @@ test('a refused curtain replaces the last message of the plan', async ({ browser
     await button(plan, 'Masquer Réponse 42').click();
     await expect(curtains(page)).toHaveCount(1);
     await expect(plan.getByText(message, { exact: true })).toHaveCount(0);
+
+    // Un accès remis plus tôt lit encore l’étape : la personne qui la masque l’apprend.
+    const elsewhere = plan.getByText(/^L’étape est masquée sur le tableau\. Un jeton de lecture/u);
+    await expect(elsewhere).toHaveCount(0);
+    expect((await page.request.post(`${board.path}/read-grants`, { headers: board.headers, data: { label: 'Export du soir', lifetime: '1h' } })).status()).toBe(201);
+    await button(plan, 'Masquer Question libre').click();
+    await expect(elsewhere).toBeVisible();
+    await button(plan, 'Révéler Question libre').click();
+    await expect(elsewhere).toHaveCount(0);
   } finally { await context.close(); }
 });
 

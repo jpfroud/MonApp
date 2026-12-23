@@ -559,6 +559,19 @@ test('a private round and a breakout suspend the command, then the plan is as it
   assert.deepEqual(await f.covered(), []);
 });
 
+test('whoever hides a step learns that a read token given earlier still shows it', async t => {
+  const answer = object('sticky', 'Réponse');
+  const f = await fixture(t, [answer]);
+  await f.pin(answer);
+  const hide = async () => (await status(f.cover(f.owner, 'hide', answer), 200)).readableElsewhere;
+  assert.equal(await hide(), undefined);
+  const { grant } = await status(f.call(f.owner, `${f.path}/read-grants`, 'POST', { label: 'Export du soir', lifetime: '1h' }), 201);
+  assert.equal(await hide(), true);
+  assert.equal((await status(f.cover(f.owner, 'reveal', answer), 200)).readableElsewhere, undefined);
+  await status(f.call(f.owner, `${f.path}/read-grants/${grant.id}`, 'DELETE'), 200);
+  assert.equal(await hide(), undefined);
+});
+
 test('a malformed, unpinned or outdated hide command is refused without touching the plan', async t => {
   const [note, free] = [object('sticky', 'Étape'), object('sticky', 'Hors du plan')];
   const f = await fixture(t, [note, free]);
