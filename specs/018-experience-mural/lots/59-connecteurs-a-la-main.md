@@ -1,0 +1,21 @@
+# Lot 59 · Façonner un connecteur à la main
+
+**But.** Demande du propriétaire en recette, 23 décembre 2026, vidéo à l’appui : « permettre l’édition des connecteurs aussi facilement que sur la vidéo Mural. » Tâche T74. Relevé des gestes : [référence](../reference-mural.md), section 18. Écart connu et non comblé : « tirer un segment ne change rien » ([écarts](../../../docs/project/ecarts-mural.md)).
+
+1. **Survol.** Le trait entier se colore, large à viser (au moins 12 px à tout zoom, 24 au doigt).
+2. **Un clic** choisit le connecteur : une pastille pleine à chaque bout et sa barre d’objet. Pas de cadre.
+3. **Tirer un segment**, du premier au dernier, sans poignée à trouver : au-dessus d’un segment, le curseur montre le sens permis ; le glisser déplace ce segment, les voisins s’allongent, les angles restent droits et arrondis. Un seul geste suffit, même sur un connecteur pas encore choisi si cela ne gêne pas la sélection ; sinon, au premier clic puis glisser.
+4. **Segment de bout.** Tiré le long d’un côté, son point d’attache glisse sur ce côté. Tiré au-delà de l’objet, le connecteur change de côté : il part du dessous ou du dessus, avec un segment de plus. L’inverse le ramène. Le changement se voit pendant le geste.
+5. **La barre s’efface pendant le geste** et revient à la fin.
+6. **Bouts.** Tirer une pastille rattache à un autre objet, à un autre côté ou à un point du bord, ou laisse le bout libre.
+7. **Ensuite.** Le tracé choisi à la main suit quand un objet bouge ou change de taille ; un segment devenu impossible reprend le tracé automatique. « Tracé automatique » dans la barre et au clic droit le remet à zéro. Un geste, une annulation.
+8. **Tracé droit et courbe.** Tirer le milieu d’une ligne droite : proposer ce que dit la documentation publique de Mural, sinon garder l’actuel. La courbe se tire déjà.
+9. **Départ.** Regarder quel tracé Mural donne à un connecteur neuf entre deux post-it, et suivre la préférence déjà choisie par la personne.
+
+**Partout.** Visiteur qui peut modifier, téléphone, clavier (flèches sur un segment choisi), objets tournés, groupes, cellules de tableau, organigrammes, cartes mentales inchangées ; vu en direct par les autres pendant le geste ; exports PNG, SVG, PDF, PowerPoint et Visio, miniature, présentation, copie, duplication, style copié.
+
+**Contraintes.** Aucun changement du schéma SQLite : un champ facultatif de l’objet, validé et borné par le serveur, absent tant que personne ne façonne. Retour à la troisième et à la quatrième préversion essayé : le connecteur y garde ses deux bouts et reprend le tracé automatique, sans perte ni refus. Fluidité mesurée avec 1 000 connecteurs façonnés. Verrou, mode privé, vote et rôles inchangés.
+
+**Calendrier.** Préversion suivante : la quatrième se fige sans l’attendre.
+
+## Décisions prises en autonomie
