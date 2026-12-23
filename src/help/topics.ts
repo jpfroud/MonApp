@@ -774,7 +774,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Touchez un objet pour le sélectionner, touchez-le deux fois pour écrire dedans.',
           'Un appui long ouvre le menu de l’objet, ou celui du tableau : il remplace le clic droit. Le bouton …, au bout de la barre de l’objet, ouvre le même menu.',
           '« Choisir plusieurs », dans ce menu : touchez chaque objet, puis « Terminé ».',
-          'Un appui long sur un endroit libre propose aussi « Coller » et « Rétablir ».',
+          'Un appui long sur un endroit libre propose aussi « Coller ici » et « Rétablir ».',
           'Pendant un vote, l’appui long retire un vote.',
         ] },
         { title: 'Les commandes', lines: [

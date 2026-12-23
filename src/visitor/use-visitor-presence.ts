@@ -142,6 +142,8 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
     return () => {
       stop();
       live.current = undefined;
+      // Le serveur ne le redit qu’à la liaison suivante, pas après un changement de nom.
+      sendsSize.current = false;
       cursorPace.cancel();
       viewPace.cancel();
       cursors = [];
@@ -167,7 +169,6 @@ export function useVisitorPresence({ connection, identity, silent, suspended, sh
   // Se présenter vient avant tout autre message, et se refait à chaque liaison et à chaque changement de nom.
   useEffect(() => {
     if (!channel) return;
-    sendsSize.current = false;
     channel.send({ type: 'visitor-identity', name: identity.name, animal: identity.animal });
     live.current = channel;
     if (view.current) shareView(view.current, true);

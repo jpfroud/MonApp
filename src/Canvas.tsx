@@ -7339,7 +7339,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       requestDraw();
       return;
     }
-    const lineEnd = event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey
+    const lineEnd = !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey
       ? lineEndAt(screen, touching) : undefined;
     if (lineEnd) {
       interaction.current = { kind: 'line-end', ...lineEnd, start, end: start, spacing };
@@ -7348,7 +7348,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       requestDraw();
       return;
     }
-    const connection = event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+    const connection = !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
       ? connectionGripAt(screen) : undefined;
     if (connection) {
       const guest = current.current.notePermissions;

@@ -10,11 +10,11 @@ const boardMenu = page => page.getByRole('menu', { name: 'Actions du tableau', e
 const choosing = page => page.getByRole('group', { name: 'Choisir plusieurs objets', exact: true });
 const objectBar = page => page.locator('.object-bar');
 
-async function open(page) {
+async function open(page, more = []) {
   await registerByApi(page, 'Anne au doigt');
   const note = (text, x, y) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 90, h: 90 });
   const notes = [note('Un', -150, -200), note('Deux', -45, -200), note('Trois', 60, -200)];
-  const imported = await page.request.post('/api/boards/import', { data: { name: 'Au doigt', objects: notes } });
+  const imported = await page.request.post('/api/boards/import', { data: { name: 'Au doigt', objects: [...notes, ...more] } });
   expect(imported.status()).toBe(201);
   const { board: { id } } = await imported.json();
   await openAtStartView(page, id);
@@ -142,6 +142,25 @@ test.describe('ce que l’appui long laisse en paix', () => {
     await touch.move(x + 40, y + 90);
     await touch.up(x + 40, y + 90);
     await expect.poll(async () => (await objects())[0].y).toBeGreaterThan(notes[0].y + 50);
+  });
+
+  test('en choisissant, un point de connexion ou un bout de ligne ne prend pas le toucher', async ({ page }) => {
+    const line = { id: randomUUID(), type: 'line', x: -60, y: 60, w: 120, h: 0 };
+    const { over, at, tap, objects } = await open(page, [line]);
+    const before = await objects();
+    await holdFor(page, over(0), objectMenu(page));
+    await objectMenu(page).getByRole('menuitem', { name: 'Choisir plusieurs', exact: true }).tap();
+    const count = choosing(page).getByRole('status');
+    // Le point de droite de la première note se trouve sur le bord de la deuxième.
+    await tap(at(-43, -155));
+    await expect(count).toHaveText('2 objets choisis');
+    await button(choosing(page), 'Terminé').tap();
+    await holdFor(page, at(0, 60), objectMenu(page));
+    await objectMenu(page).getByRole('menuitem', { name: 'Choisir plusieurs', exact: true }).tap();
+    await expect(count).toHaveText('1 objet choisi');
+    await tap(at(59, 60));
+    await expect(count).toHaveText('Touchez les objets à choisir');
+    expect(await objects()).toEqual(before);
   });
 
   test('un choix à plusieurs se déplace d’un bloc', async ({ page }) => {

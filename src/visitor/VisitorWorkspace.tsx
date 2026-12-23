@@ -640,7 +640,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
             setPanel(null);
             closeContext(false);
             setFocusMode(true);
-            say('Mode concentration. Appuyez sur Échap pour retrouver les barres.');
+            say(`Mode concentration. ${touchScreen ? 'Touchez de nouveau ce bouton' : 'Appuyez sur Échap'} pour retrouver les barres.`);
             focusCanvas();
           } }}/>
       </div>

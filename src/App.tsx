@@ -18236,7 +18236,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setToolPanel(null);
             setBoardContext(null);
             setCanvasOnly(true);
-            setNotice('Mode concentration. Appuyez sur Échap pour retrouver les barres.');
+            setNotice(`Mode concentration. ${touchScreen ? 'Touchez de nouveau ce bouton' : 'Appuyez sur Échap'} pour retrouver les barres.`);
             focusBoardSurface();
           } } : undefined}/>
       </div>}

@@ -26,10 +26,15 @@ export function useFollowedView(following: boolean, show: (view: BoardView) => v
       frame = requestAnimationFrame(catchUp);
     };
     window.addEventListener('resize', refit);
+    // Le volet d’appel réduit le tableau sans changer la fenêtre.
+    const surface = document.querySelector('[data-testid="board-canvas"]');
+    const observer = new ResizeObserver(refit);
+    if (surface) observer.observe(surface);
     window.addEventListener('pointerup', catchUp);
     window.addEventListener('pointercancel', catchUp);
     return () => {
       cancelAnimationFrame(frame);
+      observer.disconnect();
       window.removeEventListener('resize', refit);
       window.removeEventListener('pointerup', catchUp);
       window.removeEventListener('pointercancel', catchUp);
