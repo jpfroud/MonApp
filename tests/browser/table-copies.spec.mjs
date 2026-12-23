@@ -121,6 +121,31 @@ test.describe('sur un écran large', () => {
     await board.expectContents(rows);
   });
 
+  test('un tableau aux colonnes typées, sans mise en forme, revient avec elles, seul ou avec sa zone', async ({ page }) => {
+    const zone = item('frame', 'Suivi', -600, -300, 560, 420);
+    const { format, ...table } = typedTable(-560, -220, 440, 220, { frameParentId: zone.id });
+    const board = await areaBoard(page, { objects: [zone, table.object], tables: [table] }, { x: 0, y: 0, zoom: 1 });
+    const { format: cells, ...typed } = complete;
+    const rows = [['Suivi', -600, -300, null], ['Tableau', -560, -220, 'Suivi', typed]];
+    await board.expectContents(rows);
+    await page.mouse.click(...await board.point({ x: -540, y: -20 }));
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Delete');
+    await board.expectContents(rows.slice(0, 1));
+    await board.undo();
+    await board.expectContents(rows);
+
+    await board.select({ x: -300, y: 80 });
+    await page.keyboard.press('Delete');
+    await page.getByRole('button', { name: 'Zone et son contenu', exact: true }).click();
+    await board.expectContents([]);
+    await board.undo();
+    await board.expectContents(rows);
+    await page.reload();
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await board.expectContents(rows);
+  });
+
   test('copié ou coupé, un tableau garde ses colonnes d’un tableau blanc à l’autre', async ({ page }) => {
     const table = typedTable(-400, -200, 440, 220);
     const board = await areaBoard(page, { objects: [table.object, item('sticky', 'Libre', 100, -200, 160, 160)], tables: [table] }, { x: 0, y: 0, zoom: 1 });

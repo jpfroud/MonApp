@@ -24,7 +24,7 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
   const headers = { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Cell-Formats': '1' };
   const imported = await page.request.post('/api/boards/import', { headers, data: { format: 'canevif-board', version: 3, name: 'Zones de recette',
     scene: { objects, textFormats, ...portableTableFields(tables.map(({ object, fields, rowLayout }) => ({ objectId: object.id, fields, rowLayout }))),
-      tableTextFormats: tables.map(({ object, format }) => ({ objectId: object.id, format })), gridAreas } } });
+      tableTextFormats: tables.flatMap(({ object, format }) => format ? [{ objectId: object.id, format }] : []), gridAreas } } });
   expect(imported.status()).toBe(201);
   const { board } = await imported.json();
   // La vue que la page annonce aux autres : elle ne change que si la caméra bouge.
@@ -73,8 +73,13 @@ export async function areaBoard(page, { objects, gridAreas = [], textFormats = [
     await page.mouse.click(...await point(place), { button: 'right' });
     return page.getByRole('menu', { name: 'Actions de la sélection', exact: true });
   };
-  return { id: board.id, headers, archive, contents, point, select, undo, redo, openMenu, camera: () => camera,
-    expectContents: expected => expect.poll(() => contents()).toEqual(byName(expected)) };
+  // Le serveur a ces objets, et la page a reçu sa réponse : le geste suivant porte sur ce qu’elle montre.
+  const expectContents = async expected => {
+    await expect.poll(() => contents()).toEqual(byName(expected));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+  };
+  return { id: board.id, headers, archive, contents, point, select, undo, redo, openMenu, camera: () => camera, expectContents };
 }
 
 /** Un serveur d’avant : sa première réponse n’annonce pas ces possibilités. */
