@@ -146,6 +146,7 @@ import { createOrganizationSsoPreflight } from './organization-sso-preflight.mjs
 import { createOrganizationSsoGate, organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
 import { openOrganizationSsoPolicyRegistry, organizationSsoPolicySchema } from './organization-sso-policy.mjs';
 import { isOrganizationSsoFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
+import { createGeneralAccess, personalInvite } from './general-access.mjs';
 import { requireOrganizationSsoRuntimeRegistry, organizationSsoStartupError } from './organization-sso-runtime.mjs';
 import { createPresentationSequences, presentationSequenceSchema } from './presentation-sequence.mjs';
 import { createPresentationOutline, presentationOutlineSchema } from './presentation-outline.mjs';
@@ -759,7 +760,7 @@ export function installAccountColorPaletteMigration(db) {
 }
 
 export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Date.now } = {}, deletedObjectOptions, {
-  visitorLinksEnabled = false, visitorContributionEnabled = false, visitorHistoryV13StylesEnabled = false, activityAudienceEnabled = false,
+  generalAccessAccounts = false, visitorLinksEnabled = false, visitorContributionEnabled = false, visitorHistoryV13StylesEnabled = false, activityAudienceEnabled = false,
   visitorBreakoutActive = () => false, publishComments = () => {},
   audienceQuizRankingEnabled = false, directoryScope = null,
   versionEmbedsOrigin = null, liveBoardEmbedsOrigin = null, discoveryScheduleNow, keywordPlanner,
@@ -3533,7 +3534,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const insertInvite = db.prepare('INSERT INTO board_invites (token_hash, board_id, role, expires_at) VALUES (?, ?, ?, ?)');
   const clearInvites = db.prepare('DELETE FROM board_invites WHERE expires_at <= ?');
-  const inviteCount = db.prepare('SELECT COUNT(*) AS count FROM board_invites WHERE board_id = ?');
+  const inviteCount = db.prepare(`SELECT COUNT(*) AS count FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
   const findInvite = db.prepare(`SELECT i.board_id, i.role FROM board_invites i
     JOIN boards b ON b.id = i.board_id WHERE i.token_hash = ? AND i.expires_at > ? AND b.archived = 0`);
   const useInvite = db.prepare('DELETE FROM board_invites WHERE token_hash = ?');
@@ -3557,6 +3558,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, roleLevels, projectMember, projectGroupRevocations,
     audit: organizationAudit, boardGroupGrants, spaceGroupGrants,
     ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso,
+  });
+  const generalAccess = createGeneralAccess(db, {
+    accountsEnabled: generalAccessAccounts, transaction, requireBoard: requireBoardWithSso, access, requireOrganizationSso, accountActive,
+    boardScope: boardId => organizations.boardScope(boardId), canJoinBoard: (boardId, userId) => organizations.canJoinBoard(boardId, userId),
+    updateMembership, roleLevels, recordEvent: recordBoardEvent, missingBoard,
   });
   const spaceMoveReceipts = createBoardSpaceMoveReceipts(db);
   const noteClusterReceipts = createNoteClusterReceipts(db);
@@ -3956,7 +3962,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const syncedCopiesToCut = board.organization_id ? 0 : boardSyncedCopies.outerCount(board.id);
     const basis = [binding, version, syncedCopiesToCut, plan.source, destination, plan.rows, plan.destinationActiveBoards, plan.organizationFull, classification,
       state.version, state.catalogVersion, state.labelId, state.automatic?.baseLabelId ?? null, invitations];
-    return { plan, basis, classification, syncedCopiesToCut, invitationsToExpire: invitations.length };
+    return { plan, basis, classification, syncedCopiesToCut,
+      invitationsToExpire: invitations.filter(({ token_hash: token }) => !token.startsWith('general:')).length,
+      closesGeneralAccess: invitations.some(({ token_hash: token }) => token.startsWith('general:')) };
   }
 
   function boardMoveBinding(board, userId, sessionHash, destinationId) {
@@ -6568,8 +6576,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     versionEmbeds,
     liveBoardEmbeds,
     versionReplays,
+    generalAccess,
     boardSharing: createBoardSharing(db, {
       requireBoard: requireBoardWithSso, members, canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), updateMembership, transaction, recordEvent: recordBoardEvent,
+      restrictGeneralAccess: generalAccess.restrict,
     }),
     versionManagement: createVersionManagement(db, {
       requireBoard: requireBoardWithSso, requireOrganizationSso, requireCurrentSession, transaction, recordEvent: recordBoardEvent, versionReplays,
@@ -7597,9 +7607,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (destination.id === board.space_id) throw boardSpaceMoveChanged();
         const binding = boardMoveBinding(board, userId, sessionHash, destination.id);
         const version = spaceMoveReceipts.read(boardId)?.version ?? 0;
-        const { plan, basis, classification, syncedCopiesToCut, invitationsToExpire } = inspectBoardMove(board, destination, binding, version, time);
+        const { plan, basis, classification, syncedCopiesToCut, invitationsToExpire, closesGeneralAccess } = inspectBoardMove(board, destination, binding, version, time);
         return { source: plan.source, destination, access: boardSpaceMoveImpact(plan.rows, roleLevels), classification,
-          invitationsToExpire, destinationActiveBoards: plan.destinationActiveBoards, destinationBoardLimit: plan.destinationBoardLimit,
+          invitationsToExpire, ...(closesGeneralAccess && { closesGeneralAccess }), destinationActiveBoards: plan.destinationActiveBoards, destinationBoardLimit: plan.destinationBoardLimit,
           canMove: plan.destinationActiveBoards < plan.destinationBoardLimit && !plan.organizationFull,
           ...(!board.organization_id && { entersOrganization: true, syncedCopiesToCut }), ...spaceMoveReceipts.issue(time, basis) };
       }, 'DEFERRED');
@@ -7820,11 +7830,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return boardSummary(updated);
       });
     },
-    revoke(boardId, userId, email, principal) {
+    revoke(boardId, userId, email, principal, { restrict = false } = {}) {
       return transaction(() => {
         requireBoardWithSso(boardId, userId, (role) => role === 'owner', principal);
         const member = statement.userByEmail.get(email);
         if (member?.id === userId) throw forbidden();
+        if (restrict) generalAccess.restrict(boardId, userId);
         const notified = member && organizations.canJoinBoard(boardId, member.id)
           && updateMembership(boardId, member.id, null, { auditActorId: userId }).notificationsChanged;
         return { members: members(boardId, userId, 'owner'), notificationRecipients: notified ? [member.id] : [] };

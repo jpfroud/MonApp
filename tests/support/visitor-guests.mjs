@@ -12,7 +12,7 @@ export const visitorBoardPath = '/api/visitors/board';
 export const visitorNotesPath = '/api/visitors/notes';
 
 /** Serveur réel, comptes et invités de test : aucun navigateur, aucune donnée hors du dossier temporaire. */
-export async function visitorServer(t, { v13Styles = false } = {}) {
+export async function visitorServer(t, { v13Styles = false, generalAccessAccounts = false } = {}) {
   const database = await temporaryDatabase();
   const settings = { MONAPP_PUBLIC_ORIGIN: origin, MONAPP_VISITOR_LINKS: '1', MONAPP_VISITOR_CONTRIBUTION: '1',
     MONAPP_VISITOR_HISTORY_V13_STYLES: v13Styles ? '1' : undefined };
@@ -25,7 +25,7 @@ export async function visitorServer(t, { v13Styles = false } = {}) {
   };
   let app;
   apply(Object.entries(settings));
-  try { app = await startServer(database.path, { secureCookies: true }); }
+  try { app = await startServer(database.path, { secureCookies: true, generalAccessAccounts }); }
   finally { apply(previous); }
   t.after(async () => { await app.close(); await database.close(); });
 

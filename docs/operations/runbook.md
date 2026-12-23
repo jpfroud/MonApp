@@ -78,6 +78,14 @@ Les quatre réglages d’apparence V13 disposent de leur propre commutateur `MON
 
 Avant un retour d’image, sauvegarder la base et retirer les liens contributeurs à fermer durablement depuis le candidat qui les gère. Vérifier qu’une session visiteur ouverte perd son accès et que les post-it confirmés sont toujours présents. Régénérer le modèle avec `MONAPP_VISITOR_CONTRIBUTION=0` pour suspendre cette fonction. Une suspension conserve les liens contributeurs encore valides. Une réactivation peut rouvrir leur accès, d’où le retrait préalable des liens concernés. [Contrat de contribution](../../specs/015-contribution-visiteur/contracts/contribution.md)
 
+## Accès général par le lien du tableau
+
+En tête de **Partager**, le propriétaire choisit qui entre avec la simple adresse du tableau : **Restreint** (d’office), **Membres de** l’espace de travail, ou **Toute personne ayant un compte**. Ce dernier niveau est éteint par défaut. `MONAPP_GENERAL_ACCESS_ACCOUNTS=1` sur le conteneur l’allume pour les tableaux personnels seulement ; le modèle OpenShift n’expose pas ce réglage. L’inscription étant libre et l’adresse non vérifiée, l’allumer permet d’ouvrir un tableau à quiconque reçoit son lien : décision du propriétaire de l’installation.
+
+Éteindre le réglage ferme aussitôt l’entrée, sans retirer les personnes déjà entrées ni effacer le choix : le rallumer rouvre les tableaux concernés. Pour une fermeture durable, repasser chaque tableau à « Restreint ». Archiver, déplacer ou céder un tableau le remet à « Restreint ».
+
+Le choix occupe une ligne réservée de `board_invites`, jeton `general:members:` ou `general:accounts:` suivi du tableau, sans nouvelle table. La version précédente ne reconnaît pas ce jeton : après un retour d’image, personne n’entre par ce lien. Une remontée de version rouvre l’entrée sans geste : repasser les tableaux à « Restreint » avant le retour si elle doit rester fermée. La ligne compte alors parmi les invitations actives et disparaît avec « Annuler les invitations en attente ». Le journal d’une organisation inscrit `board.general_access.changed` et `board.general_access.joined`.
+
 ## Sauvegarde et restauration
 
 ```powershell

@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { errorText } from '../error-text';
 import type { ApiRequest, Member } from '../model';
 import { Avatar, IconButton } from '../ui';
-import { directRole, roleNames, roleOf, roleRights, type AccessRight, type GrantedRole } from './access';
+import { directRole, grantedRoles, roleNames, roleOf, roleRights, type AccessRight, type GrantedRole } from './access';
 import { AccessSelect } from './AccessSelect';
 import { roleOptions } from './InviteForm';
 
@@ -12,12 +12,17 @@ type Answer = { members: Member[] };
  * Personnes ayant accès. Le propriétaire change le droit sur la ligne, animation comprise ; un accès hérité d’un salon ou
  * d’un groupe s’affiche sans se modifier ici, mais qui en tient le droit de modifier peut animer.
  */
-export function PeopleList({ boardId, accountId, request, members, unavailable, canManage, canChangeRoles, canDesignate, onMembers, notify }: {
+export function PeopleList({ boardId, accountId, request, members, unavailable, canManage, canChangeRoles, canDesignate, openRole, checkEntry, onEntryClosed, onMembers, notify }: {
   boardId: string; accountId: string; request: ApiRequest; members?: Member[]; unavailable: boolean; canManage: boolean; canChangeRoles: boolean; canDesignate: boolean;
+  /** Droit que l’accès général rendrait à une personne retirée ou abaissée ; `null` si l’entrée est fermée. */
+  openRole: GrantedRole | 'unknown' | null; checkEntry: () => void; onEntryClosed: () => void;
   onMembers: (members: Member[]) => void; notify: (message: string) => void;
 }) {
   const heading = useId();
   const [removing, setRemoving] = useState<string | null>(null);
+  const [lowering, setLowering] = useState<{ userId: string; right: GrantedRole } | null>(null);
+  const openEntry = openRole !== null;
+  const unknown = openRole === 'unknown';
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
@@ -34,6 +39,7 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
     try {
       await task((answer, message) => { onMembers(answer.members); setStatus(message); });
       setRemoving(null);
+      setLowering(null);
     } catch (failure) {
       setError(errorText(failure));
       // Un accès changé ailleurs, ou un envoi dont la réponse s’est perdue : hors du tableau, rien n’annonce la liste. Elle se relit.
@@ -45,9 +51,9 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
   /** Droit modifiable de la personne ; aucun quand elle ne tient son accès que d’un salon ou d’un groupe. */
   const changeableRole = (member: Member) => canManage && canChangeRoles && member.role !== 'owner' ? directRole(member) : null;
   const rightOf = (member: Member): AccessRight => member.facilitator ? 'facilitator' : changeableRole(member) ?? 'editor';
-  const setRole = (member: Member, expectedRole: GrantedRole, role: GrantedRole) => request<Answer>(path, 'PATCH', { userId: member.userId, role, expectedRole }, undefined, headers);
+  const setRole = (member: Member, expectedRole: GrantedRole, role: GrantedRole, restrict = false) => request<Answer>(path, 'PATCH', { userId: member.userId, role, expectedRole, ...(restrict && { restrict }) }, undefined, headers);
   const designate = (member: Member, facilitator: boolean) => request<Answer>(`${board}/facilitators/${encodeURIComponent(member.userId)}`, 'PUT', { facilitator }, undefined, headers);
-  const changeRight = (member: Member, right: AccessRight) => change(async step => {
+  const changeRight = (member: Member, right: AccessRight, restrict = false) => change(async step => {
     const granted = changeableRole(member);
     const finish = (answer: Answer) => {
       const current = answer.members.find(({ userId }) => userId === member.userId);
@@ -68,10 +74,23 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
       if (!granted || right === granted) return finish(answer);
       step(answer, `${member.name} n’anime plus le tableau.`);
     }
-    finish(await setRole(member, granted, right));
+    const answer = await setRole(member, granted, right, restrict);
+    if (restrict) onEntryClosed();
+    finish(answer);
   });
-  const remove = (member: Member) => change(async step => {
-    const answer = await request<Answer>(`${path}?email=${encodeURIComponent(member.email)}`, 'DELETE', undefined, undefined, headers);
+  /** Un droit plus faible que l’accès général ne tiendrait pas : la personne le retrouverait en rouvrant le tableau. */
+  function chooseRight(member: Member, right: AccessRight) {
+    setRemoving(null);
+    setLowering(null);
+    if (right !== 'facilitator' && openRole && changeableRole(member) && (unknown ? right !== 'editor' : grantedRoles.indexOf(right) > grantedRoles.indexOf(openRole))) {
+      setError('');
+      setStatus('');
+      setLowering({ userId: member.userId, right });
+    } else void changeRight(member, right);
+  }
+  const remove = (member: Member, restrict: boolean) => change(async step => {
+    const answer = await request<Answer>(`${path}?email=${encodeURIComponent(member.email)}${restrict ? '&restrict=1' : ''}`, 'DELETE', undefined, undefined, headers);
+    if (restrict) onEntryClosed();
     const remaining = answer.members.find(item => item.userId === member.userId);
     const message = remaining ? `Accès direct retiré. Rôle actif · ${roleNames[remaining.role]}.` : 'Accès retiré.';
     step(answer, message);
@@ -91,16 +110,27 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
           {member.inheritedRole && <small>Salon · {roleNames[member.inheritedRole]}</small>}
           {member.groupRole && <small>Groupe · {roleNames[member.groupRole]}</small>}</span>
         {changeable || canDesignate && member.role === 'editor' ? <AccessSelect<AccessRight> aria-label={`Droit ${granted ? scope : ''}de ${member.name}`} busy={busy}
-          value={rightOf(member)} onChoose={right => void changeRight(member, right)}>
+          value={rightOf(member)} onChoose={right => chooseRight(member, right)}>
           {canDesignate && <option value="facilitator">Peut animer</option>}
           {changeable ? roleOptions : <option value="editor">{roleRights.editor}</option>}
         </AccessSelect> : <span className="access-role">{roleOf(member)}</span>}
-        {granted && <IconButton icon="trash" label={`Retirer l’accès ${scope}de ${member.name}`} onClick={() => { setError(''); setStatus(''); setRemoving(member.userId); }} disabled={busy}/>}
+        {granted && <IconButton icon="trash" label={`Retirer l’accès ${scope}de ${member.name}`} onClick={() => { setError(''); setStatus(''); setLowering(null); setRemoving(member.userId); checkEntry(); }} disabled={busy}/>}
+        {lowering?.userId === member.userId && <div className="share-confirm" role="group" aria-label={`Baisser le droit de ${member.name} ?`}>
+          <p>{unknown ? `L’accès général n’a pas pu être vérifié : ${member.name} pourrait retrouver un droit plus large en rouvrant le tableau.`
+            : `L’accès général donne « ${openRole ? roleRights[openRole] : ''} » : ${member.name} retrouvera ce droit en rouvrant le tableau.`} Pour que « {roleRights[lowering.right]} » tienne, repassez aussi à « Restreint ».</p>
+          <div className="button-row">
+            <button type="button" className="button button-secondary" onClick={() => setLowering(null)}>Annuler</button>
+            <button type="button" className="button button-secondary" disabled={busy} onClick={() => void changeRight(member, lowering.right)}>Baisser seulement</button>
+            <button type="button" className="button button-danger" disabled={busy} onClick={() => void changeRight(member, lowering.right, true)}>Baisser et repasser à Restreint</button>
+          </div>
+        </div>}
         {removing === member.userId && <div className="share-confirm" role="group" aria-label={`Retirer l’accès ${scope}de ${member.name} ?`}>
           <p>Retirer l’accès {scope}de {member.name} à ce tableau ?</p>
+          {openEntry && <p>{unknown ? 'L’accès général n’a pas pu être vérifié : cette personne pourrait revenir en rouvrant le lien.' : 'L’accès général est ouvert : cette personne pourra revenir en rouvrant le lien.'} Pour l’empêcher, repassez aussi à « Restreint ».</p>}
           <div className="button-row">
             <button type="button" className="button button-secondary" onClick={() => setRemoving(null)}>Annuler</button>
-            <button type="button" className="button button-danger" disabled={busy} onClick={() => void remove(member)}>Retirer l’accès{inherited ? ' direct' : ''}</button>
+            <button type="button" className={`button ${openEntry ? 'button-secondary' : 'button-danger'}`} disabled={busy} onClick={() => void remove(member, false)}>Retirer l’accès{inherited ? ' direct' : ''}</button>
+            {openEntry && <button type="button" className="button button-danger" disabled={busy} onClick={() => void remove(member, true)}>Retirer et repasser à Restreint</button>}
           </div>
         </div>}
       </li>;

@@ -383,6 +383,9 @@ export interface Snapshot {
   revision: number;
   directGrants?: boolean;
   memberRoleChanges?: true;
+  /** Le serveur connaît l’accès général ; `generalAccessRaise` : il donnerait plus que le droit actuel. */
+  generalAccess?: true;
+  generalAccessRaise?: true;
   /** Étapes du plan masquées sur le tableau ; absent d’un serveur qui ne sait pas les masquer. */
   outlineCovers?: { id: string; generation: number }[];
   visitorLinks?: boolean;
