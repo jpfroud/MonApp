@@ -112,7 +112,7 @@ test('the container runtime inventory covers its packaged tools and is accepted 
   const lockPreparationPath = 'scripts/prepare-facilitator-lock-return.mjs';
   f.write(lockPreparationPath, 'offline facilitator lock preparation for the container');
   f.write('scripts/managed-release-preflight.mjs', 'the packaged rollback gate');
-  for (const file of ['lucide-react-1.83.0.txt', 'tabler-icons-3.52.0.txt', 'emojibase-data-18.0.0.txt']) {
+  for (const file of ['lucide-react-1.83.0.txt', 'tabler-icons-3.52.0.txt', 'emojibase-data-18.0.0.txt', 'iconify-twemoji-1.2.5.txt']) {
     f.write('dist/licenses/' + file, readFileSync(new URL('../../public/licenses/' + file, import.meta.url), 'utf8'));
   }
   const recorder = fileURLToPath(new URL('../../scripts/build-record.mjs', import.meta.url));
