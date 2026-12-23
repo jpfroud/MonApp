@@ -58,7 +58,8 @@ import { deriveMindMapBranches, isMindMapNode, type MindMapRelation } from './mi
 import { mindMapBranchIds, mindMapNeighbour, resizedMindMapBox, type MindMapSide } from './mind-map-tools/branch-layout';
 import { branchDrag, branchTarget, type BranchDrag } from './mind-map-tools/attach-branch';
 import MindMapTools, { type MindMapToolsHandle } from './mind-map-tools/MindMapTools';
-import { readsTagNames, showsTagColors, stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, tagChipOutline } from './sticky-tag-badge';
+import { alignedLeft, drawLineMark, drawLineMarks, drawTextLine, forgetLineWidths, lineWidth, remember, writesText } from './distant-text';
+import { stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, tagChipOutline } from './sticky-tag-badge';
 import { stickyTagKey } from './sticky-tags';
 import CanvasHint, { type CanvasHintHandle, type Hint } from './CanvasHint';
 import CaptionPencil, { type CaptionPencilHandle, type CaptionTarget } from './images/CaptionPencil';
@@ -66,7 +67,7 @@ import { canViewImage } from './images/ImageViewer';
 import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
-import { wheelGesture, type WheelGesture } from './wheel-device';
+import { isPinch, wheelGesture, wheelNotches, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
 import TextPalette, { type TextChoice } from './TextPalette';
@@ -142,7 +143,9 @@ type CameraMotion = { from: Viewport; to: Viewport; start: number; kind: CameraM
 type Box = Vector & { width: number; height: number };
 type FrameBounds = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
 type CursorSprite = { source: HTMLCanvasElement; width: number; height: number; name: string; color: string; ratio: number };
-type OverviewTile = { x: number; y: number; ids: Set<string>; dirty: boolean; bitmap?: HTMLCanvasElement };
+type OverviewTile = { x: number; y: number; ids: Set<string>; dirty: boolean; scale?: number; live?: boolean; bitmap?: HTMLCanvasElement };
+/** Peint un objet dans une tuile à l’échelle donnée ; `live` rassemble ceux qu’une saisie change sans changer le tableau. */
+type OverviewPainter = { paint: (context: CanvasRenderingContext2D, placed: BoardObject, zoom: number) => void; live: ReadonlySet<string> };
 type Overview = Map<string, OverviewTile>;
 type OverviewPaint = {
   tiles: Overview;
@@ -165,13 +168,15 @@ const selectionStrokeWidth = 1.45;
 const searchUnmatchedOpacity = 0.30;
 const drawingPointLimit = 1800;
 const BOARD_FONT = 'Inter, Segoe UI, sans-serif';
-const MIN_ZOOM = 0.12;
+const MIN_ZOOM = 0.05;
 const MIN_FRAME_ZOOM = 0.0001;
 const MAX_ZOOM = 4;
 const MAX_INTERACTION_CHANGES = 200;
 const smallestSpacedSide = 28;
 const spacingCursor: Record<SpacingAxis, string> = { x: 'ew-resize', y: 'ns-resize' };
 const CAMERA_DURATION = { command: 180, wheel: 72, follow: 80, keyboard: 125 };
+/** Un cran vers le bas garde 83 % du zoom. */
+const wheelNotchZoom = 0.83;
 const KEYBOARD_PAN_STEP = 48;
 type ObjectNavigationStep = { direction: WalkStep; byType?: true };
 const readingModes = {
@@ -200,7 +205,10 @@ const menuHoldDelay = 500;
 const maximumReactionNotesInView = 120;
 const reactionEmoji = new Map(reactionChoices.map(({ kind, emoji }) => [kind, emoji]));
 const OVERVIEW_TILE_SIZE = 1024;
-const OVERVIEW_TILE_PIXELS = 256;
+/** Temps accordé, à chaque image, aux tuiles qui changent seulement de finesse. */
+const overviewSharpening = 6;
+/** Les coins arrondis et les bords ne se distinguent plus d’un rectangle. */
+const flatZoom = 0.2;
 const gridPatterns = new WeakMap<CanvasRenderingContext2D, { style: GridStyle; color: string; pattern: CanvasPattern }>();
 const strokeExtents = new WeakMap<BoardObject, Box>();
 const noPeers: readonly Presence[] = [];
@@ -331,23 +339,45 @@ function drawGrid(context: CanvasRenderingContext2D, viewport: Viewport, width: 
   context.fillRect(0, 0, width, height);
 }
 
-function drawWrappedText(context: CanvasRenderingContext2D, text: string, box: Box, size: number, leading: number,
+type WrappedLabel = { lines: string[]; widths: number[]; baseline: number };
+const wrappedLabels = new Map<string, WrappedLabel>();
+/** Une police arrivée après coup change les largeurs. */
+function forgetMeasures() {
+  wrappedLabels.clear();
+  forgetLineWidths();
+}
+
+function wrappedLabel(context: CanvasRenderingContext2D, font: string, text: string, box: Box, size: number, leading: number): WrappedLabel {
+  const key = `${font}\n${box.width}\n${box.height}\n${leading}\n${text}`;
+  const known = wrappedLabels.get(key);
+  if (known) return known;
+  context.font = font;
+  const width = (value: string) => context.measureText(value).width;
+  const lines = plainCanvasLines(text, box, leading, width).map(line => line.replaceAll('\t', '    '));
+  const label = { lines, widths: lines.map(line => Math.min(box.width, width(line))), baseline: plainCanvasBaseline(size, leading, context.measureText('Égj')) };
+  return text.length > 2000 ? label : remember(wrappedLabels, key, label);
+}
+
+function drawWrappedText(context: CanvasRenderingContext2D, font: string, text: string, box: Box, size: number, leading: number, zoom: number,
   align: 'left' | 'center' | 'right' = 'left', centered = false, look?: CellLook) {
   if (!text || box.width <= 0 || box.height <= 0) return;
   const x = box.x + (align === 'center' ? box.width / 2 : align === 'right' ? box.width : 0);
-  const lines = plainCanvasLines(text, box, leading, value => context.measureText(value).width);
-  const baseline = box.y + plainCanvasBaseline(size, leading, context.measureText('Égj'))
-    + (centered ? Math.max(0, (box.height - lines.length * leading) / 2) : 0);
+  const { lines, widths, baseline: first } = wrappedLabel(context, font, text, box, size, leading);
+  const baseline = box.y + first + (centered ? Math.max(0, (box.height - lines.length * leading) / 2) : 0);
+  if (!writesText(size, zoom)) {
+    drawLineMarks(context, widths, width => alignedLeft(x, width, align), baseline, leading, size);
+    return;
+  }
   context.save();
+  context.font = font;
   context.textAlign = align;
   context.textBaseline = 'alphabetic';
   context.beginPath();
   context.rect(box.x, box.y, box.width, box.height);
   context.clip();
   for (const [index, line] of lines.entries()) {
-    const shown = line.replaceAll('\t', '    ');
-    context.fillText(shown, x, baseline + index * leading);
-    if (look?.underline || look?.strikethrough) for (const rule of cellRules(look, size, box, baseline + index * leading, context.measureText(shown).width)) {
+    context.fillText(line, x, baseline + index * leading);
+    if (look?.underline || look?.strikethrough) for (const rule of cellRules(look, size, box, baseline + index * leading, widths[index])) {
       context.fillRect(rule.x, rule.y, rule.w, rule.h);
     }
   }
@@ -355,24 +385,29 @@ function drawWrappedText(context: CanvasRenderingContext2D, text: string, box: B
 }
 
 /** Légende d’une image, sur un bandeau clair au bas de son cadre. */
-function imageCaptionAt(context: CanvasRenderingContext2D, object: BoardObject, zoom: number) {
+function imageCaptionAt(context: CanvasRenderingContext2D, object: BoardObject) {
   if (!hasImageCaption(object) || imageCaptionHidden(object)) return;
   const text = object.text!;
   const { fontSize: size, fontStyle, fontWeight, textColor } = textStyle({ ...object, fontSize: object.fontSize ?? 14 });
-  if (size * zoom < 5) return;
-  context.font = `${fontStyle} ${fontWeight} ${size}px ${BOARD_FONT}`;
+  const font = `${fontStyle} ${fontWeight} ${size}px ${BOARD_FONT}`;
   return { ...imageCaptionLayout(object, width =>
-    plainCanvasLines(text, { width, height: object.h }, size * 1.35, value => context.measureText(value).width).length), words: text, textColor };
+    wrappedLabel(context, font, text, { x: 0, y: 0, width, height: object.h }, size, size * 1.35).lines.length), words: text, textColor, font };
+}
+
+/** La légende qu’un clic peut encore viser : trop petite, elle laisse l’image répondre. */
+function captionReached(context: CanvasRenderingContext2D, object: BoardObject, zoom: number) {
+  const caption = imageCaptionAt(context, object);
+  return caption && caption.size * zoom >= 5 ? caption : undefined;
 }
 
 function drawImageCaption(context: CanvasRenderingContext2D, object: BoardObject, zoom: number) {
-  const caption = imageCaptionAt(context, object, zoom);
+  const caption = imageCaptionAt(context, object);
   if (!caption) return;
-  const { band, text: area, leading, size, words, textColor } = caption;
+  const { band, text: area, leading, size, words, textColor, font } = caption;
   context.fillStyle = imageCaptionBand;
   context.fillRect(band.x, band.y, band.w, band.h);
   context.fillStyle = textColor;
-  drawWrappedText(context, words, { x: area.x, y: area.y, width: area.w, height: area.h }, size, leading, object.textAlign ?? 'center');
+  drawWrappedText(context, font, words, { x: area.x, y: area.y, width: area.w, height: area.h }, size, leading, zoom, object.textAlign ?? 'center');
 }
 
 function stickyLabelBox(object: BoardObject): Box {
@@ -404,10 +439,16 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
       textStyle(object).textColor, zoom)) return;
   }
   const layout = stickyTextLayout(object, text);
-  if (!layout.lines.length || layout.size * zoom < 4) return;
+  if (!layout.lines.length) return;
   const left = object.x + layout.padding;
   const top = object.y + layout.paddingTop;
   const x = left + (layout.align === 'center' ? layout.width / 2 : layout.align === 'right' ? layout.width : 0);
+  const baseline = top + layout.offset + layout.baseline;
+  if (!writesText(layout.size, zoom)) {
+    context.fillStyle = textStyle(object).textColor;
+    drawLineMarks(context, layout.widths, width => alignedLeft(x, width, layout.align), baseline, layout.leading, layout.size);
+    return;
+  }
   context.save();
   context.beginPath();
   context.rect(left, top, layout.width, layout.height);
@@ -416,7 +457,6 @@ function drawStickyLabel(context: CanvasRenderingContext2D, object: BoardObject,
   context.textAlign = layout.align;
   context.textBaseline = 'alphabetic';
   context.fillStyle = textStyle(object).textColor;
-  const baseline = top + layout.offset + layout.baseline;
   for (const [index, line] of layout.lines.entries()) {
     context.fillText(line.replaceAll('\t', '    '), x, baseline + index * layout.leading);
   }
@@ -572,21 +612,29 @@ function hitPolygon(vertices: readonly (readonly [number, number])[], box: Box, 
   return inside;
 }
 
+/** Couleur d’un corps qui se réduit, vu de loin, à un rectangle et son bord. Le texte se peint à part. */
 function distantFill(object: BoardObject, zoom: number) {
-  if (zoom >= 0.55 || object.type === 'text' || object.type === 'pen' || lineObject(object) || shapeRotationDegrees(object) || gridTitleBand(object)) return null;
-  if (object.shape && object.shape !== 'rectangle' && object.shape !== 'rounded-rectangle' && object.w * zoom >= 8 && object.h * zoom >= 8) return null;
-  if (object.w * zoom >= 54 && object.h * zoom >= 42) return null;
-  if (object.type === 'code') return codeBlockColors.surface;
-  if (object.type === 'document') return documentPreviewStyle.paper;
-  if (object.type === 'chart') return chartStyle.paper;
+  if (zoom >= flatZoom || object.type !== 'sticky' && object.type !== 'card' && object.type !== 'rect' && object.type !== 'ellipse') return null;
+  if (shapeRotationDegrees(object) || object.tags?.length || object.stickySketch?.length || bpmnObjectGeometry(object)) return null;
+  const rectangular = object.type !== 'ellipse' && !roundedSticky(object) && (!object.shape || object.shape === 'rectangle' || object.shape === 'rounded-rectangle');
+  if (!rectangular && Math.max(object.w, object.h) * zoom >= 5) return null;
   // Sans fond, ce rectangle ne montrerait rien : une icône, un simple contour ou une forme importée gardent leur dessin.
   if (object.fill === 'transparent' || object.fill?.length === 9 && object.fill.endsWith('00')) return null;
-  if (object.type === 'sticky') return object.fill ?? object.color ?? '#fff1a5';
-  return object.fill ?? (object.type === 'frame' ? '#ffffffc9' : object.color ?? '#e3e8f0');
+  return objectBodyFill(object);
 }
 
+/** Objets qui tiennent dans leur boîte et ne dépendent d’aucun autre. */
+const tiledTypes = new Set<BoardObject['type']>(['sticky', 'text', 'card', 'rect', 'ellipse', 'code', 'document', 'chart']);
+/** Un miroir de carte change avec sa source : il se peint toujours en direct. */
 function canTile(object: BoardObject) {
-  return Math.max(object.w, object.h) <= OVERVIEW_TILE_SIZE / 2 && Boolean(distantFill(object, OVERVIEW_ZOOM));
+  return Math.max(object.w, object.h) <= OVERVIEW_TILE_SIZE / 2 && tiledTypes.has(object.type) && !isCardMirror(object) && !shapeRotationDegrees(object);
+}
+
+const unpaintedFields = new Set<string>(['locked', 'groupId']);
+/** Vrai si la tuile de l’objet garde la même image. */
+function samePaint(before: BoardObject, after: BoardObject) {
+  const [first, second] = [before, after] as unknown as Record<string, unknown>[];
+  return Object.keys({ ...first, ...second }).every(field => first[field] === second[field] || unpaintedFields.has(field));
 }
 
 const projectedObjects = new WeakMap<SyncedCopyContent, WeakMap<BoardObject, BoardObject>>();
@@ -611,10 +659,12 @@ function presentedObject(placed: BoardObject, copies?: ReadonlyMap<string, Synce
 }
 
 function updateOverview(overview: Overview, object: BoardObject, add: boolean, captureDamage = false): Box | null {
-  const left = Math.floor(object.x / OVERVIEW_TILE_SIZE);
-  const top = Math.floor(object.y / OVERVIEW_TILE_SIZE);
-  const right = Math.floor((object.x + object.w) / OVERVIEW_TILE_SIZE);
-  const bottom = Math.floor((object.y + object.h) / OVERVIEW_TILE_SIZE);
+  // Le bord déborde de l’objet, donc parfois dans la tuile voisine.
+  const edge = object.type === 'text' ? 0 : outlineWidth(object) / 2;
+  const left = Math.floor((object.x - edge) / OVERVIEW_TILE_SIZE);
+  const top = Math.floor((object.y - edge) / OVERVIEW_TILE_SIZE);
+  const right = Math.floor((object.x + object.w + edge) / OVERVIEW_TILE_SIZE);
+  const bottom = Math.floor((object.y + object.h + edge) / OVERVIEW_TILE_SIZE);
   for (let col = left; col <= right; col += 1) {
     for (let row = top; row <= bottom; row += 1) {
       const key = `${col},${row}`;
@@ -636,43 +686,36 @@ function updateOverview(overview: Overview, object: BoardObject, add: boolean, c
   } : null;
 }
 
+/** Finesse des tuiles à ce zoom, par paliers : jamais moins de points qu’à l’écran, ni le double. */
+function overviewScale(zoom: number, ratio: number) {
+  let scale = OVERVIEW_ZOOM;
+  while (scale / Math.SQRT2 >= zoom) scale /= Math.SQRT2;
+  return Math.ceil(OVERVIEW_TILE_SIZE * scale * ratio) / OVERVIEW_TILE_SIZE;
+}
+
 function tileBitmap(
   tile: OverviewTile,
   indexed: Map<string, BoardObject>,
   order: Map<string, number>,
-  copies?: ReadonlyMap<string, SyncedCopyContent>,
+  scale: number,
+  ratio: number,
+  { paint, live }: OverviewPainter,
 ) {
-  if (!tile.bitmap) {
-    tile.bitmap = document.createElement('canvas');
-    tile.bitmap.width = tile.bitmap.height = OVERVIEW_TILE_PIXELS;
-  }
-  if (!tile.dirty) return tile.bitmap;
+  tile.bitmap ??= document.createElement('canvas');
   const texture = tile.bitmap.getContext('2d');
   if (!texture) return undefined;
-  const scale = OVERVIEW_TILE_PIXELS / OVERVIEW_TILE_SIZE;
-  texture.setTransform(1, 0, 0, 1, 0, 0);
-  texture.clearRect(0, 0, OVERVIEW_TILE_PIXELS, OVERVIEW_TILE_PIXELS);
+  const pixels = Math.round(OVERVIEW_TILE_SIZE * scale);
+  // Changer la largeur efface aussi l’image.
+  tile.bitmap.width = tile.bitmap.height = pixels;
   texture.setTransform(scale, 0, 0, scale, -tile.x * scale, -tile.y * scale);
   const ids = [...tile.ids].sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
-  let fill = '';
-  let opacity = -1;
   for (const id of ids) {
     const placed = indexed.get(id);
-    if (!placed) continue;
-    const object = presentedObject(placed, copies);
-    const color = distantFill(object, OVERVIEW_ZOOM);
-    if (!color) continue;
-    if (color !== fill) {
-      texture.fillStyle = color;
-      fill = color;
-    }
-    if ((object.opacity ?? 1) !== opacity) {
-      opacity = object.opacity ?? 1;
-      texture.globalAlpha = opacity;
-    }
-    texture.fillRect(object.x, object.y, object.w, object.h);
+    if (placed) paint(texture, placed, scale / ratio);
   }
   tile.dirty = false;
+  tile.scale = scale;
+  tile.live = ids.some(id => live.has(id));
   return tile.bitmap;
 }
 
@@ -694,10 +737,14 @@ function paintOverview(
   view: Box,
   indexed: Map<string, BoardObject>,
   order: Map<string, number>,
+  { zoom, ratio }: { zoom: number; ratio: number },
+  painter: OverviewPainter,
   backing?: Box,
   damage?: Box,
-  copies?: ReadonlyMap<string, SyncedCopyContent>,
 ) {
+  const scale = overviewScale(zoom, ratio);
+  let sharpening = 0;
+  let settled = true;
   const retained: Box = {
     x: view.x - OVERVIEW_TILE_SIZE, y: view.y - OVERVIEW_TILE_SIZE,
     width: view.width + 2 * OVERVIEW_TILE_SIZE, height: view.height + 2 * OVERVIEW_TILE_SIZE,
@@ -712,9 +759,19 @@ function paintOverview(
       continue;
     }
     if ((backing && !intersects(bounds, backing)) || (damage && !intersects(bounds, damage))) continue;
-    const bitmap = tileBitmap(tile, indexed, order, copies);
+    const { live } = painter;
+    const stale = tile.dirty || !tile.bitmap || tile.live || [...live].some(id => tile.ids.has(id));
+    const rough = tile.scale !== scale;
+    // Au moins une tuile s’affine à chaque image : le dessin s’arrête toujours.
+    const late = rough && !stale && sharpening > overviewSharpening;
+    if (late) settled = false;
+    const started = performance.now();
+    const bitmap = stale || rough && !late ? tileBitmap(tile, indexed, order, scale, ratio, painter) : tile.bitmap;
+    if (rough && !stale && !late) sharpening += performance.now() - started;
     if (bitmap) context.drawImage(bitmap, tile.x, tile.y, OVERVIEW_TILE_SIZE, OVERVIEW_TILE_SIZE);
   }
+  /** Faux tant qu’une tuile garde la finesse d’un autre zoom. */
+  return settled;
 }
 
 function overviewDamageClip(damage: Box, viewport: Viewport, { width, height, ratio }: CanvasDimensions) {
@@ -763,20 +820,32 @@ function strokeConnection(context: CanvasRenderingContext2D, { path, heads, dash
   }
 }
 
-function measuredConnectionLabel(context: CanvasRenderingContext2D, object: BoardObject, area: NonNullable<ReturnType<typeof connectionLabelArea>>) {
+function connectionLabelFont(object: BoardObject) {
   const { italic, weight, size } = connectionLabelStyle(object);
-  context.font = `${italic} ${weight} ${size}px ${BOARD_FONT}`;
-  return layoutConnectionLabel(area, text => context.measureText(text).width);
+  return `${italic} ${weight} ${size}px ${BOARD_FONT}`;
+}
+
+function measuredConnectionLabel(context: CanvasRenderingContext2D, object: BoardObject, area: NonNullable<ReturnType<typeof connectionLabelArea>>) {
+  const font = connectionLabelFont(object);
+  return layoutConnectionLabel(area, text => lineWidth(context, font, text));
 }
 
 function drawConnectionLabel(context: CanvasRenderingContext2D, object: BoardObject, start: Vector, end: Vector, zoom: number, loopRight?: number, labelCenter?: Vector) {
-  const area = connectionLabelArea(object, start, end, zoom, loopRight, labelCenter);
+  // De loin, le libellé rapetisse avec sa liaison au lieu de disparaître ; seul le clic s’arrête plus tôt.
+  const area = connectionLabelArea(object, start, end, Math.max(1, zoom), loopRight, labelCenter);
   const label = area && measuredConnectionLabel(context, object, area);
   if (!label) return;
   roundedRect(context, bounds(label), 5);
   context.fillStyle = connectionLabelBackground;
   context.fill();
-  context.fillStyle = connectionLabelStyle(object).color;
+  const { color, size } = connectionLabelStyle(object);
+  context.fillStyle = color;
+  if (!writesText(size, zoom)) {
+    const width = lineWidth(context, connectionLabelFont(object), label.text);
+    drawLineMark(context, label.center.x - width / 2, label.center.y + size * 0.3, width, size);
+    return;
+  }
+  context.font = connectionLabelFont(object);
   context.textAlign = 'center';
   context.textBaseline = 'middle';
   context.fillText(label.text, label.center.x, label.center.y);
@@ -801,7 +870,7 @@ function richCellBase(look: CellLook): Pick<BoardObject, 'fontWeight' | 'fontSty
 }
 
 function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats) {
-  const { cells, lines, inner, maxFont } = layoutTable(object, box);
+  const { cells, lines, inner } = layoutTable(object, box);
   if (cells.some(cell => cell.fill)) {
     context.save();
     roundedRect(context, box, 10);
@@ -825,11 +894,9 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
     }
     context.stroke();
   }
-  if (maxFont * zoom < 7) return;
   for (const cell of cells) {
     const { row, column, text, font, look } = cell;
     context.fillStyle = look.color ?? INK;
-    context.font = cellFont(look, font);
     const labelBox = inner(cell);
     if (richCells) {
       const address = `${row}:${column}`;
@@ -838,7 +905,7 @@ function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: 
         ...object, id: `${richCells.scope}:${object.id}:${address}`, type: 'text', fontSize: font, ...richCellBase(look),
       }, text, format, labelBox, look.color ?? INK, zoom)) continue;
     }
-    drawWrappedText(context, text, labelBox, font, font * 1.35, look.align, false, look);
+    drawWrappedText(context, cellFont(look, font), text, labelBox, font, font * 1.35, zoom, look.align, false, look);
   }
 }
 
@@ -912,33 +979,29 @@ function drawCode(context: CanvasRenderingContext2D, object: BoardObject, box: B
   roundedRect(context, box, radius);
   context.fillStyle = colors.surface;
   context.fill();
-  const showText = fontSize * zoom >= 7;
-  const layout = layoutCodeBlock(showText ? object.text : undefined, object);
+  const layout = layoutCodeBlock(object.text, object);
   if (!layout) return;
   const { header, textClip, label, lineNumberX, lines } = layout;
   context.save();
   context.clip();
   context.fillStyle = colors.header;
   context.fillRect(header.x, header.y, header.w, header.h);
-  if (headerFontSize * zoom >= 7) {
-    context.font = `600 ${headerFontSize}px ${fontFamily}`;
-    context.textBaseline = 'alphabetic';
-    context.textAlign = 'left';
-    context.fillStyle = colors.label;
-    context.fillText('Bloc de code', label.x, label.baseline);
+  context.fillStyle = colors.label;
+  drawTextLine(context, { text: 'Bloc de code', x: label.x, y: label.baseline, font: `600 ${headerFontSize}px ${fontFamily}`, size: headerFontSize }, zoom);
+  const font = `${fontSize}px ${fontFamily}`;
+  context.fillStyle = colors.muted;
+  if (writesText(fontSize, zoom)) for (const line of lines) {
+    drawTextLine(context, { text: String(line.number), x: lineNumberX, y: line.baseline, font, size: fontSize, align: 'right' }, zoom);
   }
-  if (showText && lines.length) {
-    context.font = `${fontSize}px ${fontFamily}`;
-    context.textBaseline = 'alphabetic';
-    context.textAlign = 'right';
-    context.fillStyle = colors.muted;
-    for (const line of lines) context.fillText(String(line.number), lineNumberX, line.baseline);
-    context.beginPath();
-    context.rect(textClip.x, textClip.y, textClip.w, textClip.h);
-    context.clip();
-    context.textAlign = 'left';
-    context.fillStyle = colors.text;
-    for (const line of lines) context.fillText(line.text, textClip.x, line.baseline);
+  context.beginPath();
+  context.rect(textClip.x, textClip.y, textClip.w, textClip.h);
+  context.clip();
+  context.fillStyle = colors.text;
+  for (const line of lines) {
+    // Le trait d’une ligne en retrait commence où elle commence.
+    const words = writesText(fontSize, zoom) ? line.text : line.text.trim();
+    const indent = words === line.text ? 0 : lineWidth(context, font, line.text) - lineWidth(context, font, line.text.trimStart());
+    drawTextLine(context, { text: words, x: textClip.x + indent, y: line.baseline, font, size: fontSize }, zoom);
   }
   context.restore();
   roundedRect(context, box, radius);
@@ -955,18 +1018,13 @@ function drawDocument(context: CanvasRenderingContext2D, object: BoardObject, bo
   context.lineWidth = 1;
   context.strokeStyle = style.border;
   context.stroke();
-  if (zoom * 23 < 7) return;
   const { clip, lines } = layoutDocumentPreview(object);
   context.beginPath();
   context.rect(clip.x, clip.y, clip.w, clip.h);
   context.clip();
-  context.textAlign = 'left';
-  context.textBaseline = 'alphabetic';
   for (const line of lines) {
-    if (line.size * zoom < 7) continue;
     context.fillStyle = line.color;
-    context.font = `${line.weight} ${line.size}px ${BOARD_FONT}`;
-    context.fillText(line.text, line.x, line.y);
+    drawTextLine(context, { ...line, font: `${line.weight} ${line.size}px ${BOARD_FONT}` }, zoom);
   }
 }
 
@@ -977,7 +1035,7 @@ function drawChart(context: CanvasRenderingContext2D, object: BoardObject, box: 
   context.lineWidth = 1;
   context.strokeStyle = chartStyle.border;
   context.stroke();
-  const chart = zoom >= .32 && readBoardChart(object);
+  const chart = readBoardChart(object);
   if (!chart) return;
   context.clip();
   const layout = layoutBoardChart(chart, object);
@@ -1009,14 +1067,47 @@ function drawChart(context: CanvasRenderingContext2D, object: BoardObject, box: 
     context.fillStyle = dot.color;
     context.fill();
   }
-  context.textBaseline = 'alphabetic';
   for (const item of layout.texts) {
-    if (item.size * zoom < 6) continue;
-    context.font = `${item.weight ?? 500} ${item.size}px ${BOARD_FONT}`;
     context.fillStyle = item.color;
-    context.textAlign = item.align ?? 'left';
-    context.fillText(item.text, item.x, item.y);
+    drawTextLine(context, { ...item, font: `${item.weight ?? 500} ${item.size}px ${BOARD_FONT}` }, zoom);
   }
+}
+
+/** L’ombre s’efface peu à peu en dézoomant, au lieu de disparaître d’un coup. */
+const shadowStrength = (width: number, zoom: number) => clamp((zoom - 0.4) / 0.25, 0, 1) * clamp((width * zoom - 40) / 15, 0, 1);
+
+type LabelLook = { bpmn?: ReturnType<typeof bpmnObjectGeometry>; surfaceInk?: string; background?: string; format?: BoardLabelTextFormat };
+
+/** Le texte d’un post-it, d’une forme, d’une carte, d’un texte ou d’une zone, à toutes les distances. */
+function drawObjectLabel(context: CanvasRenderingContext2D, object: BoardObject, text: string, zoom: number, { bpmn, surfaceInk, background, format }: LabelLook) {
+  if (!text && !format?.label.list?.length) return;
+  if (object.type === 'sticky') { drawStickyLabel(context, object, text, zoom, format); return; }
+  const isFrame = object.type === 'frame';
+  const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
+  const onBoardSurface = object.type === 'text' || isFrame && !titleOnFill(object) || (bpmn && bpmn.outline !== 'rounded-rectangle');
+  const ink = renderedLabelColor(object, textColor, background ? textBackgroundInk(background) : onBoardSurface ? surfaceInk : undefined);
+  const font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
+  context.fillStyle = ink;
+  const labelBox = isFrame ? frameTitleBox(object, fontSize) : insetShapeLabelBox(object, padding, bpmn?.label);
+  if (format && drawRichCanvasText(context, object, text, format, labelBox, ink, zoom)) return;
+  const label = isFrame ? frameTitleLine(text, labelBox.width, fontSize, value => lineWidth(context, font, value)) : text;
+  drawWrappedText(context, font, label, labelBox, fontSize, fontSize * 1.35, zoom, textAlign, centersShapeLabel(object));
+}
+
+const outlineWidth = (object: BoardObject) => object.strokeWidth
+  ?? (lineObject(object) || object.type === 'pen' ? 2.5 : object.type === 'sticky' || object.type === 'frame' ? 1 : 1.8);
+
+/** Vue de loin : un rectangle, son bord s’il se voit encore, et le texte. */
+function drawDistantObject(context: CanvasRenderingContext2D, object: BoardObject, fill: string, zoom: number, editing: boolean, look: LabelLook) {
+  context.fillStyle = fill;
+  context.fillRect(object.x, object.y, object.w, object.h);
+  const width = outlineWidth(object);
+  if (width * zoom >= 0.1) {
+    context.lineWidth = width;
+    context.strokeStyle = object.stroke ?? (object.type === 'sticky' ? stickyBorderInk(object) : object.type === 'card' ? '#d7d9e9' : object.color ?? '#8065e9');
+    context.strokeRect(object.x, object.y, object.w, object.h);
+  }
+  if (!editing) drawObjectLabel(context, object, fieldText(object), zoom, look);
 }
 
 function drawObject(
@@ -1042,7 +1133,7 @@ function drawObject(
   const bpmn = isShape ? bpmnObjectGeometry(object) : undefined;
   const isPen = object.type === 'pen';
   const isLine = lineObject(object);
-  const strokeWidth = object.strokeWidth ?? (isLine || isPen ? 2.5 : isSticky || isFrame ? 1 : 1.8);
+  const strokeWidth = outlineWidth(object);
   context.save();
   const angle = shapeRotationDegrees(object);
   if (angle) rotateContext(context, object.x + object.w / 2, object.y + object.h / 2, angle);
@@ -1061,7 +1152,7 @@ function drawObject(
       context.fill();
       context.strokeStyle = object.stroke ?? videoTileColors.border;
       if (strokeWidth) context.stroke();
-      if (disc * zoom >= 3) {
+      if (disc > 0) {
         context.beginPath();
         context.arc(center.x, center.y, disc, 0, Math.PI * 2);
         context.fillStyle = videoTileColors.disc;
@@ -1074,12 +1165,8 @@ function drawObject(
         context.fillStyle = object.attachmentId ? videoTileColors.play : videoTileColors.border;
         context.fill();
       }
-      if (fontSize * zoom >= 7) {
-        context.font = `600 ${fontSize}px ${BOARD_FONT}`;
-        context.textAlign = 'center';
-        context.fillStyle = object.textColor ?? videoTileColors.label;
-        context.fillText(label, center.x, labelBaseline, labelWidth);
-      }
+      context.fillStyle = object.textColor ?? videoTileColors.label;
+      drawTextLine(context, { text: label, x: center.x, y: labelBaseline, font: `600 ${fontSize}px ${BOARD_FONT}`, size: fontSize, align: 'center', limit: labelWidth }, zoom);
     }
   } else if (object.type === 'chart') {
     drawChart(context, object, box, zoom);
@@ -1112,10 +1199,11 @@ function drawObject(
       else roundedRect(context, box, isSticky ? 7 : isFrame ? 8 : 10);
       const picture = object.type === 'image' && object.url ? loadImage(object.url) : undefined;
       const pictureReady = Boolean(picture?.complete && picture.naturalWidth);
-      if ((isSticky || object.type === 'card') && zoom >= 0.65 && box.width * zoom >= 55) {
-        context.shadowColor = '#34365419';
-        context.shadowBlur = 13;
-        context.shadowOffsetY = 5;
+      const shadow = isSticky || object.type === 'card' ? shadowStrength(box.width, zoom) : 0;
+      if (shadow) {
+        context.shadowColor = `rgba(52, 54, 84, ${0.098 * shadow})`;
+        context.shadowBlur = 13 * shadow;
+        context.shadowOffsetY = 5 * shadow;
       }
       if (object.url === emptyPicture) {
         // Le GIF joue sous le canevas : ce qui était peint ici s’ouvre, ce qui vient ensuite passe devant lui.
@@ -1173,31 +1261,14 @@ function drawObject(
     }
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
     const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.type === 'image' ? imageLabel : fieldText(object) || imageLabel;
-    const tag = !editing && isSticky && readsTagNames(zoom) ? stickyTagBadge(object) : null;
-    const hasRichList = Boolean(richTextFormat?.label.list?.length);
-    if (!editing && (text || hasRichList) && isSticky) drawStickyLabel(context, object, text, zoom, richTextFormat);
-    else if (!editing && (text || hasRichList)) {
-      const { fontSize, padding, fontWeight, fontStyle, textColor, textAlign } = textStyle(object, !!bpmn);
-      const onBoardSurface = object.type === 'text' || isFrame && !titleOnFill(object) || (bpmn && bpmn.outline !== 'rounded-rectangle');
-      const ink = renderedLabelColor(object, textColor,
-        explicitBackground ? textBackgroundInk(explicitBackground) : onBoardSurface ? surfaceInk : undefined);
-      if (fontSize * zoom >= 7) {
-        context.font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
-        context.fillStyle = ink;
-        const labelBox = isFrame ? frameTitleBox(object, fontSize) : insetShapeLabelBox(object, padding, bpmn?.label);
-        if (!richTextFormat || !drawRichCanvasText(context, object, text, richTextFormat, labelBox, ink, zoom)) {
-          const label = isFrame ? frameTitleLine(text, labelBox.width, fontSize, value => context.measureText(value).width) : text;
-          drawWrappedText(context, label, labelBox, fontSize, fontSize * 1.35, textAlign, centersShapeLabel(object));
-        }
-      } else if (object.type === 'text') {
-        const width = Math.min(box.width, text.length * fontSize * 0.45);
-        const x = box.x + (textAlign === 'center' ? (box.width - width) * 0.5 : textAlign === 'right' ? box.width - width : 0);
-        context.fillStyle = ink;
-        context.globalAlpha *= 0.5;
-        context.fillRect(x, box.y + fontSize / 4, width, fontSize / 3);
-      }
-    }
-    const chips = !editing && isSticky && showsTagColors(zoom) ? stickyTagChips(object, tagColors) : undefined;
+    const tag = !editing && isSticky ? stickyTagBadge(object) : null;
+    if (!editing) drawObjectLabel(context, object, text, zoom, { bpmn, surfaceInk, background: explicitBackground, format: richTextFormat });
+    const chips = !editing && isSticky ? stickyTagChips(object, tagColors) : undefined;
+    const writeTag = (label: string, x: number, middle: number, limit: number) => {
+      const { size } = stickyTagBadgeStyle;
+      if (writesText(size, zoom)) context.fillText(label, x, middle, limit);
+      else drawLineMark(context, x, middle + size * 0.26, Math.min(limit, lineWidth(context, `650 ${size}px ${BOARD_FONT}`, label)), size);
+    };
     if (chips) {
       const opacity = context.globalAlpha;
       context.font = `650 ${stickyTagBadgeStyle.size}px ${BOARD_FONT}`;
@@ -1205,18 +1276,16 @@ function drawObject(
       context.textBaseline = 'middle';
       context.lineWidth = 1;
       for (const chip of chips) {
-        if (!tag && chip.fill === stickyTagBadgeStyle.fill) continue;
         roundedRect(context, { x: chip.x, y: chip.y, width: chip.w, height: chip.h }, 5);
         context.fillStyle = chip.fill;
         context.fill();
-        if (!tag) continue;
         roundedRect(context, { x: chip.x + 0.5, y: chip.y + 0.5, width: chip.w - 1, height: chip.h - 1 }, 4.5);
         context.strokeStyle = chip.ink;
         context.globalAlpha = opacity * tagChipOutline;
         context.stroke();
         context.globalAlpha = opacity;
         context.fillStyle = chip.ink;
-        context.fillText(chip.label, chip.x + 7, chip.y + chip.h / 2, chip.labelWidth);
+        writeTag(chip.label, chip.x + 7, chip.y + chip.h / 2, chip.labelWidth);
       }
     } else if (tag) {
       const style = stickyTagBadgeStyle;
@@ -1227,8 +1296,8 @@ function drawObject(
       context.textAlign = 'left';
       context.textBaseline = 'middle';
       context.fillStyle = style.ink;
-      context.fillText(tag.label, tag.x + 7, tag.y + tag.h / 2, tag.labelWidth);
-      if (tag.count) {
+      writeTag(tag.label, tag.x + 7, tag.y + tag.h / 2, tag.labelWidth);
+      if (tag.count && writesText(style.size, zoom)) {
         context.textAlign = 'right';
         context.fillText(tag.count, tag.x + tag.w - 7, tag.y + tag.h / 2);
       }
@@ -2128,7 +2197,10 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   const urls = new Set(visible.flatMap((object) => object.type === 'image' && object.url && EMBEDDED_IMAGE.test(object.url) ? [object.url] : []));
   const [images] = await Promise.all([
     Promise.all([...urls].map(async (url) => [url, await decodeExportImage(stillImage(url))] as const)).then(entries => new Map(entries)),
-    preloadRichCanvasFonts(new Map([...formats ?? [], ...tableFontFormats(objects)])).then(formats?.size ? clearRichCanvasLayouts : undefined),
+    preloadRichCanvasFonts(new Map([...formats ?? [], ...tableFontFormats(objects)])).then(() => {
+      forgetMeasures();
+      if (formats?.size) clearRichCanvasLayouts();
+    }),
   ]);
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -2660,8 +2732,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     context.scale(camera.zoom, camera.zoom);
     const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape'
       || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
+    const editingId = editing.current?.object.id;
+    const typingPreviews = current.current.typing?.overlay.byObject;
+    const live = new Set([...typingPreviews?.keys() ?? [], ...editingId ? [editingId] : []]);
     let useOverview = !sketch && !searchMatchIds && !previewingPosition && !focusedFrame.current
-      && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300;
+      && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300
+      // Un texte ou un nœud grandit pendant sa saisie : il sortirait de sa tuile.
+      && ![...live].some(id => objects.get(id)?.type === 'text' || isMindMapNode(objects.get(id)));
     if (useOverview && syncedCopies) {
       for (const id of syncedCopies.keys()) {
         const placed = objects.get(id);
@@ -2680,6 +2757,25 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     const tiles = useOverview ? overview.current : null;
     const paintedDraft = draftLabel(camera.zoom);
+    const paintObject = (target: CanvasRenderingContext2D, placed: BoardObject, object: BoardObject, zoom: number, alpha: number) => {
+      const labelDraft = paintedDraft?.object.id === object.id ? paintedDraft : undefined;
+      const copy = syncedCopies?.get(placed.id);
+      const typed = copy || editingId === object.id ? undefined : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id));
+      const format = labelDraft ? labelDraft.format : typed ? undefined
+        : copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
+      const shown = labelDraft ? labelDraft.object : typed ?? object;
+      const written = editingId === object.id && !labelDraft;
+      const fill = distantFill(shown, zoom);
+      target.globalAlpha = fill ? alpha * (shown.opacity ?? 1) : alpha;
+      if (fill) {
+        drawDistantObject(target, shown.type === 'card' ? resolveCardMirror(shown, objects) : shown, fill, zoom, written, { surfaceInk, format });
+        return;
+      }
+      drawObject(target, shown, objects, written, makeImage, zoom, surfaceInk, format, current.current.noteEditorLabels?.get(placed.id),
+        syncedTableFormats(copy, placed.id), copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
+      if (copy?.type === 'frame') drawSyncedFramePreview(target, object, copy.framePreview, zoom);
+    };
+    let settled = true;
     grownMindMapNode.current = isMindMapNode(paintedDraft?.object) ? paintedDraft.object : undefined;
     const reactionCandidates = reportStickyReactionViewport && camera.zoom >= reactionCountMinimumZoom ? [] as string[] : undefined;
     const reactionReader = stickyReactionAction ?? current.current.stickyReactionNames;
@@ -2689,12 +2785,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (tiles) {
       drawMindMapBranches(context, shownBranches(action), objects, view, makeImage, current.current.selectedMindMapBranchId, camera.zoom);
       const backing = !mindMapBranches.current.length && !current.current.canvasBounds ? overviewBackingView(context.canvas, camera, ratio) : undefined;
-      paintOverview(context, tiles, view, objects, orderedIndices.current, backing, damage?.world, syncedCopies);
+      settled = paintOverview(context, tiles, view, objects, orderedIndices.current, { zoom: camera.zoom, ratio }, {
+        paint: (target, placed, zoom) => paintObject(target, placed, presentedObject(placed, syncedCopies), zoom, 1),
+        live,
+      }, backing, damage?.world);
+      if (canEdit && !hideLocks) for (const placed of orderedObjects.current) {
+        if (placed.locked && placed.opacity !== 0 && !selected.has(placed.id) && objectIsVisible(placed, view, objects)) drawRestingLock(context, placed, camera.zoom);
+      }
     } else {
-      const editingId = editing.current?.object.id;
-      const typingPreviews = current.current.typing?.overlay.byObject;
-      let fill = '';
-      let opacity = 1;
       let branchesDrawn = !mindMapBranches.current.length;
       for (const original of orderedObjects.current) {
         if (!branchesDrawn && original.type !== 'frame') {
@@ -2715,29 +2813,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         const reactionNote = reactionCandidates && reactionCandidates.length < maximumReactionNotesInView && placed.type === 'sticky'
           && placed.opacity !== 0 && placed.w * camera.zoom >= 56 && !linkedCopyIds?.has(placed.id);
         if (reactionNote) reactionCandidates.push(placed.id);
-        const simpleColor = distantFill(object, camera.zoom);
         const emphasized = !searchMatchIds || searchMatchIds.has(placed.id) || selected.has(placed.id) || editingId === placed.id;
-        const objectAlpha = (emphasized ? 1 : searchUnmatchedOpacity) * (simpleColor ? object.opacity ?? 1 : 1);
-        if (objectAlpha !== opacity) {
-          opacity = objectAlpha;
-          context.globalAlpha = opacity;
-        }
-        if (simpleColor) {
-          if (simpleColor !== fill) {
-            context.fillStyle = simpleColor;
-            fill = simpleColor;
-          }
-          context.fillRect(object.x, object.y, object.w, object.h);
-        } else {
-          const labelDraft = paintedDraft?.object.id === object.id ? paintedDraft : undefined;
-          const copy = syncedCopies?.get(placed.id);
-          const typed = copy || editingId === object.id ? undefined : withTyping(object, previousObjects.current, typingPreviews?.get(placed.id));
-          const format = copy ? (copy.type === 'frame' ? undefined : copy.textFormat) : richTextFormats?.get(object.id);
-          drawObject(context, labelDraft ? labelDraft.object : typed ?? object, objects, editingId === object.id && !labelDraft, makeImage, camera.zoom, surfaceInk,
-            labelDraft ? labelDraft.format : typed ? undefined : format, current.current.noteEditorLabels?.get(placed.id), syncedTableFormats(copy, placed.id),
-            copy ? undefined : current.current.textBackgrounds?.get(placed.id), current.current.tagColors);
-          if (copy?.type === 'frame') drawSyncedFramePreview(context, object, copy.framePreview, camera.zoom);
-        }
+        const alpha = emphasized ? 1 : searchUnmatchedOpacity;
+        paintObject(context, placed, object, camera.zoom, alpha);
+        context.globalAlpha = alpha;
         if (placed.locked && placed.opacity !== 0 && canEdit && !hideLocks && !selected.has(placed.id)) {
           drawRestingLock(context, placed, camera.zoom, lineObject(placed) ? toWorld(lineScreenEnds(placed, objects, camera)[1], camera) : undefined);
         }
@@ -2795,7 +2874,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         for (const source of action.sources) {
           if (!objectIsVisible(source, origin, action.scene, camera.zoom)) continue;
           const copy = syncedCopies?.get(source.id);
-          context.globalAlpha = 0.68 * (distantFill(source, camera.zoom) ? source.opacity ?? 1 : 1);
+          context.globalAlpha = 0.68;
           drawObject(context, presentedObject(source, syncedCopies), action.scene, false, makeImage, camera.zoom, surfaceInk,
             copy ? copy.type === 'frame' ? undefined : copy.textFormat : richTextFormats?.get(source.id),
             undefined, syncedTableFormats(copy, source.id), copy ? undefined : current.current.textBackgrounds?.get(source.id), current.current.tagColors);
@@ -3127,7 +3206,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Un collage qui change de forme n’est dessiné qu’à l’image suivante. Masqué d’ici là, le bouton perdrait le focus : il garde sa place.
     if (!cornerShown || whole) positionSelectionCorner(cornerShown ? whole : null, camera);
     if (damage) context.restore();
-    return tiles;
+    if (!settled) requestDraw();
+    return settled ? tiles : null;
   }
 
   function reportViewCenter(camera: Viewport) {
@@ -3421,7 +3501,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         }
         const context = surface.current?.getContext('2d');
         context?.save();
-        const band = context && imageCaptionAt(context, image, camera.zoom)?.band;
+        const band = context && captionReached(context, image, camera.zoom)?.band;
         context?.restore();
         return [...covers, ...(band ? [bounds(rotatedShapeBounds(image, band))] : [])].map(screenBox);
       };
@@ -4042,7 +4122,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             captureDamage = false;
             needsDraw = true;
           } else if (object.x !== before.x || object.y !== before.y || object.w !== before.w || object.h !== before.h
-            || object.opacity !== before.opacity || distantFill(object, OVERVIEW_ZOOM) !== distantFill(before, OVERVIEW_ZOOM)) {
+            || !samePaint(before, object)) {
             const beforeDamage = updateOverview(overview.current, before, false, captureDamage);
             const afterDamage = updateOverview(overview.current, object, true, captureDamage);
             if (view && beforeDamage && intersects(beforeDamage, view)) tileDamage = unionBoxes(tileDamage, beforeDamage);
@@ -4189,9 +4269,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       if (modifiedZoom || mouseWheelZoom) {
         if (!event.deltaY) return;
         const bounds = canvas.getBoundingClientRect();
-        const delta = clamp(event.deltaY * multiplier, -200, 200);
-        const sensitivity = modifiedZoom ? 0.009 : 0.0025;
-        zoomAt({ x: event.clientX - bounds.left, y: event.clientY - bounds.top }, Math.exp(-delta * sensitivity), 'wheel');
+        const factor = modifiedZoom && isPinch(event, window.devicePixelRatio) ? Math.exp(-event.deltaY * 0.009)
+          : wheelNotchZoom ** clamp(wheelNotches(event), -2, 2);
+        zoomAt({ x: event.clientX - bounds.left, y: event.clientY - bounds.top }, factor, 'wheel');
       } else {
         const camera = cameraTarget('wheel');
         const dx = (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * multiplier;
@@ -4247,11 +4327,28 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     requestDraw();
   }, [props.searchMatchIds]);
 
+  useLayoutEffect(() => {
+    // Le fond change l’encre d’un texte posé dessus ; une étiquette a sa couleur.
+    for (const tile of overview.current?.values() ?? []) tile.dirty = true;
+  }, [props.background, props.textBackgrounds, props.tagColors]);
+
+  const previousFormats = useRef(props.richTextFormats);
+  useLayoutEffect(() => {
+    const previous = previousFormats.current;
+    previousFormats.current = props.richTextFormats;
+    if (!overview.current || previous === props.richTextFormats) return;
+    for (const id of new Set([...previous?.keys() ?? [], ...props.richTextFormats?.keys() ?? []])) {
+      const placed = objectsById.current.get(id);
+      if (placed && previous?.get(id) !== props.richTextFormats?.get(id)) updateOverview(overview.current, placed, true);
+    }
+  }, [props.richTextFormats]);
+
   useEffect(() => {
     if (!document.fonts) return;
     const repaint = () => {
-      if (!current.current.richTextFormats?.size && !editing.current?.rich?.format) return;
-      clearRichCanvasLayouts();
+      forgetMeasures();
+      for (const tile of overview.current?.values() ?? []) tile.dirty = true;
+      if (current.current.richTextFormats?.size || editing.current?.rich?.format) clearRichCanvasLayouts();
       requestDraw();
     };
     document.fonts.addEventListener('loadingdone', repaint);
@@ -7366,7 +7463,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const camera = viewport.current;
     const point = toWorld(screen, camera);
     const object = hitTest(point, false, false, true);
-    if (object?.type !== 'sticky' || distantFill(object, camera.zoom)) return;
+    if (object?.type !== 'sticky') return;
     const painted = stickyTagsAt(object, tagColors, camera.zoom, rotateShapePoint(object, point, true));
     if (!painted) return;
     const box = rotatedShapeBounds(object, painted);
@@ -7384,7 +7481,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const context = surface.current?.getContext('2d');
     if (object?.type !== 'image' || object.locked || linkedCopyIds?.has(object.id) || object.w * camera.zoom < 64 || !context) return;
     context.save();
-    const band = imageCaptionAt(context, object, camera.zoom)?.band;
+    const band = captionReached(context, object, camera.zoom)?.band;
     context.restore();
     if (!band) return;
     const box = rotatedShapeBounds(object, band);

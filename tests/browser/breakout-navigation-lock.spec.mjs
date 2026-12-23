@@ -218,7 +218,7 @@ test('locked breakout navigation clamps the editor viewport until leaving and do
     const zoomed = await lockedMove(editor, wire, first, async () => {
       await editor.mouse.move(point.x, point.y);
       await editor.keyboard.down('Control');
-      try { await editor.mouse.wheel(0, -185); }
+      try { for (let notch = 0; notch < 9; notch++) await editor.mouse.wheel(0, -100); }
       finally { await editor.keyboard.up('Control'); }
     }, view => view.zoom > fitZoom * 2);
     const keyboardView = await lockedMove(editor, wire, first, () => canvas(editor).press('Shift+ArrowRight'), view => view.x > zoomed.x + 30);

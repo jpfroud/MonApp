@@ -83,7 +83,7 @@ test('a second wheel gesture at a new pointer anchors the displayed view during 
     }
   }, [first, second]);
 
-  await expect.poll(() => views.at(-1)?.zoom).toBeCloseTo(Math.exp(.5), 3);
+  await expect.poll(() => views.at(-1)?.zoom).toBeCloseTo(0.83 ** -2, 3);
   const destination = worldAtSecond(views.at(-1));
   expect(Math.abs(destination.x - anchor.x)).toBeLessThan(1);
   expect(Math.abs(destination.y - anchor.y)).toBeLessThan(1);
@@ -122,7 +122,7 @@ test('wheel input before the initial content arrives keeps its view when objects
   const zoom = page.getByRole('button', { name: /^Niveau de zoom/ });
   await canvas.hover();
   await page.mouse.wheel(0, -100);
-  await expect(zoom).toHaveText('128%');
+  await expect(zoom).toHaveText('120%');
 
   releaseSnapshot();
   await expect(page.locator('#connection-status')).toHaveText('En direct');
@@ -130,7 +130,7 @@ test('wheel input before the initial content arrives keeps its view when objects
     const context = element.getContext('2d');
     return Array.from(context.getImageData(element.width >> 1, element.height >> 1, 1, 1).data);
   })).toEqual([213, 44, 90, 255]);
-  await expect(zoom).toHaveText('128%');
+  await expect(zoom).toHaveText('120%');
 });
 
 test('switching to reduced motion during a wheel animation keeps the zoom label accurate', async ({ page }) => {
@@ -155,10 +155,10 @@ test('switching to reduced motion during a wheel animation keeps the zoom label 
   await page.clock.runFor(32);
   const during = Number.parseInt(await zoom.innerText(), 10);
   expect(during).toBeGreaterThan(100);
-  expect(during).toBeLessThan(128);
+  expect(during).toBeLessThan(120);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect.poll(() => canvas.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(true);
   await canvas.evaluate(wheel, { x: 60, y: 0 });
-  await expect(zoom).toHaveText('128%');
+  await expect(zoom).toHaveText('120%');
 });

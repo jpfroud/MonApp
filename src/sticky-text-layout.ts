@@ -1,4 +1,5 @@
 import { textStyle } from './canvas-object-style.ts';
+import { remember } from './distant-text.ts';
 import type { BoardObject } from './model';
 import { stickyTagBadge } from './sticky-tag-badge.ts';
 import { roundedSticky } from './sticky-appearance.ts';
@@ -17,6 +18,7 @@ export function wrapsBetweenCharacters(text: string) {
 }
 
 type TextLayout = {
+  widths: number[];
   lines: string[];
   padding: number;
   paddingTop: number;
@@ -138,15 +140,12 @@ export function stickyTextLayout(object: BoardObject, text = object.text ?? ''):
   const metrics = size > 0 ? context?.measureText('Égj') : undefined;
   const ascent = metrics?.fontBoundingBoxAscent ?? size * 0.8;
   const descent = metrics?.fontBoundingBoxDescent ?? size * 0.2;
-  const layout = { lines, padding, paddingTop, width, height, size, leading, weight, italic, align,
+  const widths = lines.map(line => context?.measureText(line.replaceAll('\t', '    ')).width ?? [...line].length * size * 0.55);
+  const layout = { lines, widths, padding, paddingTop, width, height, size, leading, weight, italic, align,
     offset: complete ? Math.max(0, (height - lines.length * leading) / 2) : 0,
     baseline: ascent + (leading - ascent - descent) / 2,
   };
   // Movement produces fresh object instances. Keep a bounded cache independent of position and zoom.
-  if (!last && layouts.size >= 1024) {
-    const oldest = layouts.keys().next().value;
-    if (oldest !== undefined) layouts.delete(oldest);
-  }
-  layouts.set(object.id, { text, width: object.w, height: object.h, round, tag: !!tag, size: object.fontSize, weight, italic, align, layout });
+  remember(layouts, object.id, { text, width: object.w, height: object.h, round, tag: !!tag, size: object.fontSize, weight, italic, align, layout });
   return layout;
 }
