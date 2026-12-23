@@ -17,15 +17,15 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [09 Plan, partage, versions](lots/09-plan-partage.md) | T18, T19 | 08 | `high` | en cours |
 | [10 Accueil](lots/10-accueil.md) | T20 | | – | livré |
 | [11 Visiteur](lots/11-visiteur.md) | T21 | 01, 03 | `high` | en cours |
-| [13 Couleur des étiquettes](lots/13-couleur-etiquettes.md) | T28 | 04 | `medium` | en cours, accord du propriétaire pour un champ nouveau |
-| [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | `max` | en cours, accord du propriétaire pour des droits et champs nouveaux |
+| [13 Couleur des étiquettes](lots/13-couleur-etiquettes.md) | T28 | 04 | `medium` | livré, écarts dans la fiche |
+| [14 Droits et animation](lots/14-droits-animation.md) | T29 | 04, 06, 07 | `max` | livré, écarts dans la fiche |
 | [15 Administration](lots/15-administration.md) | T30 | 04 | `high` | livré, écarts dans la fiche |
 | [16 Collage et taille automatique](lots/16-collage.md) | T31 | 04, en premier | `high` | en cours |
 | [17 Audit des écarts avec Mural](../../docs/project/ecarts-mural.md) | T32 | | `max` | livré, 237 écarts et 21 fiches |
 | [18 Administration avancée](lots/18-administration-avancee.md) | T33 | 15 | `max` | à faire |
 | [19 Bibliothèque de contenu](lots/19-bibliotheque.md) | T34, T04 |  | `max` | en cours |
-| 20 Gestes directs | T35 |  | `high` | en cours, fiche écrite par le lot |
-| 21 Icônes | T36 |  | `medium` | en cours, fiche écrite par le lot |
+| [20 Gestes directs](lots/20-gestes-directs.md) | T35 |  | `high` | en cours |
+| [21 Icônes](lots/21-icones.md) | T36 |  | `medium` | livré, écarts dans la fiche |
 | 24 Aucune commande perdue sur un réseau lent | T37 |  | `max` | en cours, fiche écrite par le lot |
 | [28 Premiers pas, aide, mini-carte](lots/28-premiers-pas-aide.md) | T38 |  | `medium` | en cours |
 | [33 Zones et grilles](lots/33-zones.md) | T39 |  | `high` | en cours, point 1 livré ; points 2 à 8 pour une nouvelle session |
