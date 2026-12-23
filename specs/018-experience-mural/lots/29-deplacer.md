@@ -38,3 +38,15 @@ Dix fichiers de parcours vérifient au point près où un geste dépose un objet
 - Défilement au bord : essayé à la souris, pas au doigt, au stylet ni sur un tableau borné.
 - 2 000 objets : fluidité des repères non mesurée.
 - La page n’envoie plus `op-batch-duplicate-notes` ; le serveur l’accepte toujours, et le paramètre `noteDrag` de `createObjects` peut être retiré.
+
+## Reprise
+
+Le lot est livré. Trois travaux confiés à la même session restent à faire, dans des commits à part :
+
+1. **Fin du lot 33** : canevas borné centré sur le contenu, sélection d’un objet sorti ; voir « Reprise » de [33](33-zones.md). Non commencé. T39 reste ouverte.
+2. **Point 5 du lot 28** : `docs/plans/pause/lot-28-clavier.patch`. Non commencé. T38 reste ouverte. `shortcuts-panel.spec.mjs` et `src/help/shortcuts.ts` ont encore changé ici (« glisser la zone »).
+3. **`area-content`, « redimensionner un objet le fait entrer dans la zone »**, sous WebKit. Reproduit 3 fois sur 200 environ, avec 4 à 8 passes simultanées (`--repeat-each`), avant et après ce lot ; cause non trouvée.
+   - Le premier redimensionnement part et son accusé arrive. Le clic suivant a lieu 3 ms après cet accusé, puis le second glisser.
+   - Ce second glisser n’envoie aucune opération. Sept secondes plus tard, rien n’est sélectionné, le curseur est `default` et aucun message n’est affiché.
+   - Écarté : l’accusé tardif. Retenu puis rendu avant le clic, après le clic, à l’appui ou pendant le glisser, l’essai passe sous Chromium et WebKit.
+   - À regarder : où vont le clic et l’appui (canevas ou barre d’objet, qui se replace alors), et quel chemin de `onPointerDown` vide la sélection.
