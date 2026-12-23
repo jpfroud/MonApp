@@ -33,7 +33,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [53 Tableau dynamique](lots/53-tableau-dynamique-canevas.md) | T68 | 38, 39 | `medium` | livré |
 | [54 Une seule façon de présenter](lots/54-une-seule-presentation.md) | T69 | 12 (comparaison) | `medium` | livré |
 | [55 Direct et place libre](lots/55-direct-et-place-libre.md) | T70 | 12 (comparaison) | `medium` | livré |
-| [56 Saisie visible et gardée](lots/56-saisie-visible-et-gardee.md) | T71 | 42, 55 | `medium` | en cours |
+| [56 Saisie visible et gardée](lots/56-saisie-visible-et-gardee.md) | T71 | 42, 55 | `medium` | livré |
 | [57 Carte mentale et cellules](lots/57-carte-mentale-et-cellules.md) | T72 | 41, 53 | `medium` | livré, délai du vote restant |
 | [58 Administration générale](lots/58-administration-generale.md) | T73 | 18, 48, 50 | `medium` | en cours |
 | [50 Compte, espaces, personnes](lots/50-compte-espaces-personnes.md) | T65 | 18, 26, 48 | `medium` | livré |
