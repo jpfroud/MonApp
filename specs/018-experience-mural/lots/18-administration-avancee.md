@@ -547,3 +547,64 @@ Corrections de la session précédente : un tableau fermé et un tableau inexist
 - Un fichier envoyé avant ces contrôles garde le type reçu à l’envoi.
 - Un invité suspendu peut être rattaché par l’annuaire ; un compte géré, pas encore dans l’espace, peut utiliser un lien d’invité. Aucun des deux n’y gagne de droit.
 - L’import d’une archive native ne relit pas le rôle d’invité dans sa transaction.
+
+### Matrice des droits du point 10, écrite avant le code
+
+Sans le contrat : 404 sur les deux adresses, et aucun sélecteur ne change.
+
+| Commande | Propriétaire | Administrateur | Membre | Invité | Extérieur, sans compte |
+|---|---|---|---|---|---|
+| Lire la palette dans l’administration | oui | oui | 403 | 403 | 404, 401 |
+| Ajouter, modifier, retirer, ranger | oui | oui | 403 | 403 | 404, 401 |
+
+| Depuis un tableau | Écrit dans le tableau, invité compris | Lit seulement | Aucun accès | Visiteur par lien, même contributeur |
+|---|---|---|---|---|
+| Lire les couleurs de l’espace du tableau | oui | 403 | 404 | jamais |
+
+- L’adresse du tableau ne nomme pas d’espace : le serveur prend celui du tableau, dans la même transaction. Un tableau personnel rend une palette vide.
+- La connexion d’organisation exigée par le tableau l’est aussi pour ses couleurs.
+- La réponse au tableau porte les couleurs seules, sans révision ni auteur.
+- Un visiteur ne les reçoit pas : son lien ouvre un tableau, pas les réglages de l’espace. Les couleurs déjà posées restent visibles.
+
+### Livré, point 10
+
+- Rubrique « Couleurs » de l’administration : jusqu’à 24 couleurs, ajoutées, modifiées, retirées et rangées en les glissant ou avec ↑ et ↓, puis enregistrées en une fois.
+- « Couleurs de l’espace » avant « Mes couleurs » dans le sélecteur commun et la palette des post-it ; aussi dans l’outil Dessiner et le panneau Icônes. Les quatre champs natifs du volet Propriétés les proposent dans le sélecteur du navigateur.
+- Elles sont relues à chaque ouverture : une couleur ajoutée arrive sans recharger le tableau. Un tableau personnel n’en montre pas et ne les demande pas.
+
+### Décisions prises en autonomie, point 10
+
+- Un visiteur par lien ne reçoit pas les couleurs, même s’il contribue.
+- Les couleurs n’ont pas de nom : la table prévue n’en garde pas, et le code hexadécimal les annonce.
+- Un administrateur dispose des mêmes droits que le propriétaire sur les couleurs : rien ici ne donne un accès.
+
+### Limites, point 10
+
+- Les thèmes de Mural, jeux de couleurs nommés, ne sont pas repris.
+- Dans le volet Propriétés, l’affichage des couleurs proposées dépend du navigateur.
+- Le champ « Taille du texte » de la barre d’objet porte `aria-expanded`, refusé par axe sur un champ numérique. Défaut antérieur à ce point, laissé au lot 40.
+- Une ligne au journal par enregistrement, sans plafond : comme le renommage d’un salon, elle use la réserve des gestes d’administration.
+- Après un déplacement sur un serveur sans ce contrat, une seule demande de couleurs reçoit 404.
+
+### Relecture de sécurité, point 10
+
+Aucun bloquant, trois importants corrigés avec leur essai :
+
+1. « Réessayer » effaçait les couleurs non enregistrées après une panne : la saisie reste.
+2. Un tableau personnel déplacé dans un salon, sans rechargement, ne montrait pas les couleurs.
+3. Fichiers : un son renommé en `.mp4` passait pour une vidéo. Refusé. Un `.mp4` qui ne contient que du son l’est donc aussi : le renommer en `.m4a`.
+
+Corrigés aussi : une teinte en cours de réglage quand la liste change ailleurs, une demande inutile pour un lecteur, la table de retour en arrière.
+
+Notés, non corrigés :
+
+- Un WebM sans image reste rangé parmi les vidéos ; un `.m4a` à images de chapitres est refusé.
+- Un MP3 suivi d’un PDF, ou un en-tête de PDF sans numéro de version, garde sa famille déclarée.
+- L’essai des partages d’un invité propriétaire ne couvre pas l’audience d’une activité ni le retour au statut de membre.
+
+### Contrôles de la cinquième session
+
+- `pnpm check` et `pnpm build` passent après fusion. Essais serveur des fichiers touchés : passent. Suites entières laissées à la CI.
+- Parcours des fichiers et des couleurs sous Chromium et WebKit : passent. Sous Firefox, l’analyse axe fait tomber la page du conteneur ; les mêmes parcours sans cette analyse passent. À confirmer par la CI.
+- Écrans regardés à 1440 et 390 px : réglage des fichiers, liste d’un invité, rubrique Couleurs, sélecteur, palette des post-it, outil Dessiner. Pas de capture du panneau Icônes ni du volet Propriétés avec ces couleurs.
+- Aucune table modifiée, contrat éteint par défaut. Rien n’est déployé.
