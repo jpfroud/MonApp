@@ -325,9 +325,10 @@ test('un schéma de quarante formes et trois photos lourdes se pose, se retire e
   const origin = await createBoardByApi(page, 'Origine');
   const id = await createBoardByApi(page, 'Arrivée');
   await open(page, id);
+  // 390 pixels : à 400, ce bruit dépasse parfois sous WebKit les 750 000 caractères admis pour une image.
   const photos = await page.evaluate(() => Array.from({ length: 3 }, () => {
-    const context = Object.assign(document.createElement('canvas'), { width: 400, height: 400 }).getContext('2d');
-    const noise = context.createImageData(400, 400);
+    const context = Object.assign(document.createElement('canvas'), { width: 390, height: 390 }).getContext('2d');
+    const noise = context.createImageData(390, 390);
     for (let start = 0; start < noise.data.length; start += 65_536) crypto.getRandomValues(noise.data.subarray(start, start + 65_536));
     for (let alpha = 3; alpha < noise.data.length; alpha += 4) noise.data[alpha] = 255;
     context.putImageData(noise, 0, 0);
@@ -1072,7 +1073,7 @@ test.describe('quand le réseau tombe', () => {
     return state;
   }
   /**
-   * Annonce des contenus si lourds qu’ils ne restent pas ensemble en mémoire, et les rend l’un après l’autre : le premier lu se relit au
+   * Annonce deux contenus si lourds qu’ils ne restent pas ensemble en mémoire, et les rend l’un après l’autre : le premier lu se relit au
    * moment de le poser. `answer` répond aux lectures.
    */
   async function crowded(page) {
@@ -1082,11 +1083,11 @@ test.describe('quand le réseau tombe', () => {
       const { items } = await response.json();
       await route.fulfill({ response, json: { items: items.map(item => ({ ...item, bytes: 40 * 1024 * 1024 })) } });
     });
-    let last = Promise.resolve();
-    await page.route(url => /^\/api\/content-library\/./u.test(url.pathname), route => {
+    await page.route(url => /^\/api\/content-library\/./u.test(url.pathname), async route => {
       state.reads.push(route.request().url().split('/').at(-1));
-      last = last.then(() => state.answer(route));
-      return last;
+      // La bibliothèque oublie le premier arrivé, pas le premier demandé : les deux lectures ne doivent pas se croiser.
+      if (state.reads.length === 2) await expect(tiles(page).locator('img')).toHaveCount(1);
+      await state.answer(route);
     });
     return state;
   }

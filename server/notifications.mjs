@@ -1,5 +1,6 @@
 import { organizationSsoBoardVisibility } from './organization-sso-gate.mjs';
 import { randomUUID } from 'node:crypto';
+import { commentPlaceSummary } from './comment-places.mjs';
 import { identifier, invalid, RequestError } from './validation.mjs';
 
 const notificationKinds = ['mention', 'board-mention', 'thread-reply', 'board-comment'];
@@ -167,7 +168,8 @@ export function notificationQuery(params) {
 function summary(row) {
   return {
     id: row.id, kind: row.kind, boardId: row.board_id, boardName: row.board_name, commentId: row.comment_id,
-    objectId: row.object_id, authorName: row.author_name, snippet: row.snippet, createdAt: row.created_at, read: Boolean(row.read),
+    ...(row.comment_id === null ? { objectId: row.object_id } : commentPlaceSummary(row.object_id)),
+    authorName: row.author_name, snippet: row.snippet, createdAt: row.created_at, read: Boolean(row.read),
   };
 }
 

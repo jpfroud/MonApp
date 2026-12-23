@@ -88,6 +88,17 @@ test('après Tab, la frappe attend la note suivante, même refermée ou suivie d
   await expect(editor(page)).toHaveCount(0);
 });
 
+/** Tab dans une note écrite : la suivante s’ouvrira quand le serveur aura répondu. */
+async function awaitNext(page) {
+  const board = await open(page, [note('a')]);
+  await page.mouse.dblclick(...board.at(-160, 0));
+  await expect(editor(page)).toBeFocused();
+  board.network.hold();
+  await page.keyboard.press('Tab');
+  await board.saving();
+  return board;
+}
+
 for (const [name, typed, written, list] of [
   ['un plus', '+ rapide', '+ rapide'],
   ['un moins', '-10 %', '-10 %'],
@@ -96,18 +107,48 @@ for (const [name, typed, written, list] of [
   ['une puce', '- cher\nlent', 'cher\nlent', [{ start: 0, kind: 'bullet', depth: 1 }, { start: 5, kind: 'bullet', depth: 1 }]],
 ]) {
   test(`après Tab, ${name} en tête de la frappe ne se perd pas`, async ({ page }) => {
-    const { network, at, texts, formats, saving } = await open(page, [note('a')]);
-    await page.mouse.dblclick(...at(-160, 0));
-    await expect(editor(page)).toBeFocused();
-    network.hold();
-    await page.keyboard.press('Tab');
-    await saving();
+    const { network, texts, formats } = await awaitNext(page);
     await page.keyboard.type(typed);
     network.resume();
     await expect(editor(page)).toHaveValue(written);
     await page.keyboard.press('Escape');
     await expect.poll(texts).toEqual(['Première', written]);
     expect((await formats()).map(({ format }) => format.label.list)).toEqual(list ? [list] : []);
+  });
+}
+
+test('une liste tapée d’avance garde ses niveaux, et tout ce qui suit Tab ou Maj+Tab', async ({ page }) => {
+  const { network, texts, formats } = await awaitNext(page);
+  await page.keyboard.type('- Salle');
+  // Première puce : ce Tab ne change rien.
+  await page.keyboard.press('Tab');
+  await page.keyboard.type(' haute\nSon');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type(' clair\nMicro');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.type(' sans fil');
+  network.resume();
+  const written = 'Salle haute\nSon clair\nMicro sans fil';
+  await expect(editor(page)).toHaveValue(written);
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Première', written]);
+  expect((await formats()).map(({ format }) => format.label.list.map(({ depth }) => depth))).toEqual([[1, 2, 1]]);
+});
+
+for (const [name, first, key, later] of [
+  ['Maj+Tab hors d’une liste', 'Suite', 'Shift+Tab', ' et fin'],
+  ['Tab dans une note encore vide', ' ', 'Tab', 'Suite'],
+]) {
+  test(`${name}, tapé d’avance : la suite s’écrit dans la même note`, async ({ page }) => {
+    const { network, texts } = await awaitNext(page);
+    await page.keyboard.type(first);
+    await page.keyboard.press(key);
+    await page.keyboard.type(later);
+    network.resume();
+    await expect(editor(page)).toHaveValue(first + later);
+    await page.keyboard.press('Escape');
+    await expect.poll(texts).toEqual(['Première', first + later]);
+    await expect(lost(page)).toHaveCount(0);
   });
 }
 
@@ -263,19 +304,42 @@ test('une frappe qui n’a plus d’objet où aller est signalée, et ne s’éc
   await expect.poll(texts).toEqual(['Première', 'Seconde note']);
 });
 
-test('rien de choisi pendant un enregistrement : une lettre prend l’outil, sans message', async ({ page }) => {
+for (const place of ['sur le tableau', 'sur l’en-tête']) {
+  test(`rien de choisi pendant un enregistrement, dernier clic ${place} : signes et lettres restent des commandes, sans message`, async ({ page }) => {
+    const { network, at, texts, embolden, saving } = await open(page, pair);
+    await embolden();
+    await page.mouse.click(...at(0, 260));
+    if (place === 'sur l’en-tête') await page.locator('#connection-status').click();
+    await saving();
+    await page.keyboard.press('+');
+    await expect(page.locator('.zoom-percent')).toHaveText('120%');
+    await page.keyboard.press('n');
+    await expect(page.getByRole('button', { name: 'Post-it (N)', exact: true })).toHaveAttribute('aria-expanded', 'true');
+    await expect(lost(page)).toHaveCount(0);
+    network.resume();
+    // Le panneau de l’outil prend la place de la barre du texte dès que celui-ci se ferme.
+    await expect(page.getByRole('group', { name: 'Créer un post-it', exact: true })).toBeVisible();
+    await expect(editor(page)).toHaveCount(0);
+    expect(await texts()).toEqual(['Première', 'Seconde ']);
+  });
+}
+
+test('autre note choisie pendant un enregistrement : « + », « - » et l’espace commandent la vue, sans s’écrire', async ({ page }) => {
   const { network, at, texts, embolden, saving } = await open(page, pair);
+  const zoom = page.locator('.zoom-percent');
   await embolden();
-  await page.mouse.click(...at(0, 260));
+  await page.mouse.click(...at(140, 64));
   await saving();
-  await page.keyboard.press('n');
-  await expect(page.getByRole('button', { name: 'Post-it (N)', exact: true })).toHaveAttribute('aria-expanded', 'true');
-  await expect(lost(page)).toHaveCount(0);
+  await page.keyboard.press('+');
+  await expect(zoom).toHaveText('120%');
+  await page.keyboard.press('-');
+  await expect(zoom).toHaveText('100%');
+  await page.keyboard.press('Space');
+  await page.keyboard.type('note');
   network.resume();
-  // Le panneau de l’outil prend la place de la barre du texte dès que celui-ci se ferme.
-  await expect(page.getByRole('group', { name: 'Créer un post-it', exact: true })).toBeVisible();
-  await expect(editor(page)).toHaveCount(0);
-  expect(await texts()).toEqual(['Première', 'Seconde ']);
+  await expect(editor(page)).toHaveValue('Seconde note');
+  await page.keyboard.press('Escape');
+  await expect.poll(texts).toEqual(['Première', 'Seconde note']);
 });
 
 test('passer dans un autre champ pendant l’enregistrement : l’objet choisi ne reprend pas le curseur', async ({ page }) => {

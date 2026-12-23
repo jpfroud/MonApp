@@ -10,6 +10,7 @@ import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { createBoardByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { leaveVisit, visitorTool } from './visitor-board.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const guestCookie = '__Host-monapp_visitor';
@@ -160,8 +161,9 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     await expect(guest.getByRole('heading', { name, exact: true })).toBeVisible();
     await expect(guest.getByText('Lecture seule', { exact: true })).toBeVisible();
     await expect(canvas).toBeVisible();
-    await expect(guest.getByRole('toolbar', { name: 'Navigation du tableau', exact: true })).toBeVisible();
-    await expect(guest.getByRole('button', { name: 'Formes et connecteurs', exact: true })).toHaveCount(0);
+    await expect(guest.getByRole('group', { name: 'Navigation dans le tableau', exact: true })).toBeVisible();
+    await expect(guest.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button')).toHaveCount(2);
+    for (const tool of ['sticky', 'shapes']) await expect(visitorTool(guest, tool)).toHaveCount(0);
     await canvas.press('Control+a');
     await canvas.press('Delete');
     expect((await memberBoard()).revision).toBe(before.revision);
@@ -185,14 +187,13 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
 
     async function openVisitorObject(view, target, openName, dialogName) {
       const surface = view.getByTestId('board-canvas');
-      const navigation = view.getByRole('toolbar', { name: 'Navigation du tableau', exact: true });
-      const selection = navigation.getByRole('button', { name: 'Sélection', exact: true });
+      const selection = visitorTool(view, 'select');
       await expect(selection).toBeVisible();
       if (await selection.getAttribute('aria-pressed') !== 'true') await selection.click();
       await expect(selection).toHaveAttribute('aria-pressed', 'true');
       // The reader's Delete command retains the selection from the Ctrl+A check above.
       await surface.press('Escape');
-      await navigation.getByRole('button', { name: 'Ajuster au contenu', exact: true }).click();
+      await view.getByRole('button', { name: 'Tout afficher (0)', exact: true }).click();
       const viewport = await surface.boundingBox();
       expect(viewport).toBeTruthy();
       const { width, height } = viewport;
@@ -205,7 +206,7 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
         x: width / 2 + (target.x + target.w / 2 - (left + right) / 2) * zoom,
         y: height / 2 + (target.y + target.h / 2 - (top + bottom) / 2) * zoom,
       } });
-      const opener = navigation.getByRole('button', { name: openName, exact: true });
+      const opener = view.getByRole('button', { name: openName, exact: true });
       await expect(opener).toBeVisible();
       await opener.press('Enter');
       const dialog = view.getByRole('dialog', { name: dialogName, exact: true });
@@ -463,7 +464,7 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
       x: 300, y: 100, w: 320, h: newNoteY + blank.h + 20 - area.y, gridArea: { version: 1, noteIds: [...area.noteIds, blank.id] },
     });
 
-    await expect.poll(() => visitReads.has(after.revision), { timeout: 15_000 }).toBe(true);
+    // Le texte arrive en direct, avec ou sans relecture du tableau selon ce que la grille a déplacé.
     await expect.poll(() => visitor.evaluate(() => [...window.visitorGridLabels].sort())).toEqual(['Plan A', 'Plan B', newText]);
     expect(await visitor.evaluate(() => performance.timeOrigin)).toBe(activeDocument);
     const updated = await visitor.request.get(publicBoard);
@@ -568,7 +569,7 @@ test('a guest retries a full workshop link after a visitor frees a place', async
     await admitted.bringToFront();
     const left = admitted.waitForResponse(response => new URL(response.url()).pathname === '/api/visitors/session'
       && response.request().method() === 'DELETE' && response.ok());
-    await admitted.getByRole('button', { name: 'Fermer la visite', exact: true }).click();
+    await leaveVisit(admitted);
     await left;
     await waiting.bringToFront();
     await opening(waiting).click();

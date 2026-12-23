@@ -28,6 +28,7 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | `fbfd0cc5` | 1 480 · 7 | 1 461 · 2 | 1 460 · 3 |
 | `9c5e23df` | 1 519 · 0 | 1 495 · 0 | 1 494 · 1 |
 | `21e63d8a` | 1 546 · 1 | 1 523 · 0 | 1 523 · 0 |
+| `f8f30784` | 1 663 · 1 | 1 633 · 6 | 1 632 · 7 |
 
 ## Causes établies
 
@@ -58,6 +59,12 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 - **`zone-palette:59`, WebKit, test à suivre** : la zone créée est sélectionnée, donc « f » s’écrit dans son titre (lot 20). Le test ne passait que si la sélection tardait ; il la quitte maintenant par Échap.
 - **`tag-colors-network:146`, WebKit, intermittent, défaut de Canevif** : après un refus, le nom revenait dans le champ avant que la note soit redessinée. « Entrée » croyait alors l’étiquette déjà posée, vidait le champ et n’envoyait rien. Corrigé par le lot 13 (`08c13c23`), avec un essai qui force cet ordre ; 28 réussites sur 28 ensuite.
 - **`first-steps:175`, Chromium, défaut du test** : le guide ignore « Suivant » pendant 500 ms après avoir changé d’étape seul, et le clic du test partait parfois plus tard. Corrigé par le lot 28 (`bb7ba595`) : la page donne le clic à l’instant du changement.
+- **`touch-object-context-menu:186`, Chromium, régression de `3fdfc8dd`** : le dessin immédiat plaçait la barre de l’objet avec ses mesures d’avant. Trop large pour la fenêtre rétrécie, elle était masquée et perdait le focus. Elle est mesurée juste avant ce dessin (`57832fd6`). J’avais rejoué une partie des parcours seulement ; les 74 fichiers qui changent la taille de la fenêtre le sont maintenant : 561 réussis, 0 échec.
+- **`outline-nesting`, « une réorganisation du plan plat… », WebKit, un tiers des essais sous charge, défaut de Canevif** : fermer la consigne raccourcit la liste, qui remonte ; le navigateur l’annonce à l’image suivante, et cette annonce refermait le menu ouvert entre-temps. Seul un défilement postérieur à l’ouverture le ferme : 24 réussites sur 24, contre 16 avant.
+- **`content-library`, « un contenu relu au moment de la pose… », Firefox, intermittent, défaut du test** : il prenait pour ancien le premier contenu demandé, alors que la bibliothèque oublie le premier arrivé. Les deux lectures partent à une milliseconde l’une de l’autre ; la seconde attend maintenant la première.
+- **`board-tools:94`, `board:134` et `:845`, `canvas-remote-presence:299`, `first-steps:418`, `shortcuts-panel:171`, Firefox et WebKit, tests à suivre** : une présentation s’ouvre maintenant en plein écran (lot 09), et le navigateur y garde le premier Échap. Ces parcours n’en envoyaient qu’un. Ils quittent d’abord le plein écran (`presentInWindow`). Sous Chromium piloté, la touche arrive quand même à la page : rien ne s’y voyait.
+- **`presentation-bar:256`, Chromium, défaut de Canevif depuis la première version** : changer la taille du tableau l’efface, et le dessin attendait l’image suivante. Le tableau clignotait à l’ouverture d’un volet et restait vide pendant qu’on redimensionnait la fenêtre : 40 images vides sur 40 sous les trois moteurs, 0 après correction (`3fdfc8dd`).
+- **`content-library:249`, WebKit, une fois sur quatre, défaut du test** : ses photos de bruit aléatoire faisaient de 745 834 à 751 582 caractères, pour 750 000 admis. Elles sont un peu plus petites.
 - **`prototype:373`, Chromium, un à deux échecs par série de 50 sous charge, défaut de Canevif** : Chromium n’encode le JPEG et le PNG que lorsque la page est au repos, et ne voit plus ce repos après un clic tant que rien ne s’affiche. Dans un prototype de deux écrans, chaque changement attendait une seconde, parfois sept. Même attente mesurée pour certaines couvertures et un recadrage, pas pour l’export en PDF. `src/encode-canvas.ts` demande des images à l’écran pendant l’encodage : 1 004 ms deviennent 22 à 38 ms, et 54 réussites sur 54. Reste l’attente d’une seconde sur une page qui dessine sans arrêt.
 - **`canvas-shape-proportions:133`, Chromium en CI, défaut du test** (écrit ici) : il retenait les images de la page, et une image demandée juste avant la fin était perdue. La page n’affichait alors plus rien. Reproduit 2 fois sur 2 avec une image lente de 300 ms ; aucune image ne se perd plus.
 - **`shape-rotation:89` et `sticky-clear:164`, Chromium, tests à suivre** : la bibliothèque du lot 19 ajoute un bouton en bas de la barre d’outils, où le premier test cliquait dans le vide, et une entrée dans « Ajouter à », dont le second attendait la disparition. Il suit maintenant « Nouvelle zone », dans ce même sous-menu.
@@ -84,9 +91,15 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 
 Le commit de la prochaine préversion est `21e63d8a`, à la place de `9c5e23df`. Sa passe (51203347184) est verte sous Firefox, sous WebKit et hors navigateur. Chromium y a un seul échec, le défaut du test `first-steps:175`, corrigé depuis. Le job n’a pas été relancé : dans la file de la PR, il aurait été annulé par le premier push, ou aurait pris la place du dernier commit.
 
-Aucun échec n’est ouvert. « Vider le contenu » refusé après un déplacement est corrigé sur la branche.
+Aucun échec n’est ouvert. La passe de `f8f30784` (51209309104), la première avec le plein écran du lot 09, a montré huit échecs distincts, tous corrigés depuis.
 
-Prochaine action : relever la passe du commit suivant.
+À retenir : après un changement dans `src/`, rejouer aussi les essais hors navigateur qui chargent le module (`tests/product`). Je ne l’avais pas fait pour `src/encode-canvas.ts`, et `visio-image-budgets` ne se chargeait plus ; le lot 09 l’a réparé (`16ce2402`).
+
+De même, après un changement dans `Canvas.tsx` qui touche la taille ou le dessin, rejouer tous les fichiers qui appellent `setViewportSize`, avec `browser-suite.sh` : un seul serveur pour plus de 360 essais refuse les inscriptions suivantes (500 en cinq minutes).
+
+La passe 51214100249 (`dc74ab8d`) a montré les trois échecs du haut de la liste, corrigés depuis.
+
+Prochaine action : relever la passe de `23648ad0` ou du commit suivant.
 
 ## Décisions prises en autonomie
 

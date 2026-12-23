@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { makeBoard, register, share } from './support.mjs';
+import { commentOption, makeBoard, register, share } from './support.mjs';
 
 const account = page => page.getByRole('button', { name: /^Mon compte(?:$| \()/u });
 /** « Activité » se trouve dans le menu du compte, dont le bouton porte le nombre de notifications non lues. */
@@ -27,10 +27,10 @@ test('editing preserves a draft on conflict, and deleting hides only the origina
 
     const thread = reader.locator('.comment-thread').filter({ hasText: 'Première remarque' });
     await thread.getByRole('button', { name: 'Répondre', exact: true }).click();
-    await reader.getByRole('textbox', { name: 'Commentaire', exact: true }).fill('Message de suivi');
-    await reader.getByRole('button', { name: 'Publier', exact: true }).click();
+    await thread.getByRole('textbox', { name: 'Votre réponse', exact: true }).fill('Message de suivi');
+    await thread.getByRole('button', { name: 'Envoyer', exact: true }).click();
     const root = page.locator('.comment-thread > .comment-message');
-    await root.getByRole('button', { name: 'Modifier', exact: true }).click();
+    await (await commentOption(root, 'Modifier')).click();
     const draft = root.getByRole('textbox', { name: 'Modifier le commentaire' });
     await draft.fill('Conclusion après relecture');
 
@@ -49,11 +49,11 @@ test('editing preserves a draft on conflict, and deleting hides only the origina
     const inbox = reader.getByRole('dialog', { name: 'Activité' });
     await expect(inbox.getByText('Conclusion après relecture', { exact: true })).toBeVisible();
     await inbox.getByRole('button', { name: 'Fermer', exact: true }).click();
-    const remove = root.getByRole('button', { name: 'Supprimer', exact: true });
-    await remove.click();
+    await (await commentOption(root, 'Supprimer')).click();
+    await expect(root.getByRole('button', { name: 'Annuler', exact: true })).toBeFocused();
     await root.getByRole('button', { name: 'Annuler', exact: true }).click();
-    await expect(remove).toBeFocused();
-    await remove.click();
+    await expect(root.getByRole('button', { name: 'Options du commentaire', exact: true })).toBeFocused();
+    await (await commentOption(root, 'Supprimer')).click();
     await root.getByRole('button', { name: 'Confirmer la suppression' }).click();
     await expect(reader.getByText('Commentaire supprimé', { exact: true })).toBeVisible();
     await expect(reader.getByText('Message de suivi', { exact: true })).toBeVisible();

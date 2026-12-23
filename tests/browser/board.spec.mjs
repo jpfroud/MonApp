@@ -7,7 +7,7 @@ import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import {
   armTool, chooseContextCommand, chooseLibraryImport, chooseVersionAction, closeVersionHistory, grantByApi, makeBoard, openBoardSearch, openFacilitation,
-  openVersionHistory, openWorkshopEntry, register, registerByApi, selectFromSearch, setTimerDuration, share, showBoardOptionsGroup, showObjectProperties,
+  openVersionHistory, openWorkshopEntry, presentInWindow, register, registerByApi, selectFromSearch, setTimerDuration, share, showBoardOptionsGroup, showObjectProperties,
 } from './support.mjs';
 
 async function boardObjects(page, id) {
@@ -136,7 +136,7 @@ test('present example frames, export a PNG and import a private JSON copy', asyn
   await page.locator('#demo-entry').click();
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await expect(page.locator('#present-board')).toBeVisible();
-  await page.locator('#present-board').click();
+  await presentInWindow(page);
   const presentation = page.getByRole('region', { name: 'Commandes de présentation' });
   await expect(presentation).toBeVisible();
   const framePicker = presentation.getByRole('combobox', { name: 'Zone présentée' });
@@ -857,7 +857,7 @@ test('people exchange temporary reactions while a frame is being presented', asy
     await expect(audience.locator('#connection-status')).toContainText('En direct');
     const revision = (await boardSnapshot(page, board.id)).revision;
 
-    await page.getByRole('button', { name: 'Présenter', exact: true }).click();
+    await presentInWindow(page);
     const reactInPresentation = page.getByRole('region', { name: 'Commandes de présentation' }).getByRole('button', { name: 'Réagir' });
     await reactInPresentation.click();
     await expect(page.getByRole('dialog', { name: 'Réagir' })).toBeVisible();

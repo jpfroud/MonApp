@@ -2,8 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, 
 import { flushSync } from 'react-dom';
 import type { ClipboardEvent as ReactClipboardEvent, CSSProperties, DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent,
   PointerEvent as ReactPointerEvent } from 'react';
-import { MessageCircle } from 'lucide-react';
-import type { BoardObject, BoardOperation, CanvasCommentPin, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
+import type { BoardObject, BoardOperation, CanvasContextRequest, CanvasCreationShortcut, CanvasNoteGeneration, CanvasPlacement, CanvasPlacementKind, CanvasProps, CommentPlace, LinkedCellLink, ObjectType, Point, Presence, ReactionKind, ShapeKind,
   ConnectorDropDraft, PrototypeCanvasLink, StickyGeometry, StickyReactionCount, SyncedCopyContent, SyncedFramePreview, Tool } from './model';
 import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
@@ -29,6 +28,7 @@ import { framePreviewDrawing, linkedCellLinks, syncedCellFormatMap } from './syn
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
 import { hiddenMembersOfSelectedGroups } from './arrange';
 import { areaMemberLimit, areaUpdates, createArea, frameDropParent, frameLayoutGuard, frameMoveSelection, frameObjectDropGuard, frameTranslation, prepareAreaDrag, resizeArea, resolveAreaDrag, selectionFrameDropParents, type AreaDrag, type AreaDrop, type AreaScene } from './frame-layout';
+import { underCoverNotice } from './outline/covers';
 import { boardAreaScene, placedBoardMembers } from './board-areas';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
@@ -52,6 +52,10 @@ import { wheelGesture, type WheelGesture } from './wheel-device';
 import { nearbyStickyPaper } from './sticky-proximity';
 import StickyPalette, { type StickyChoice } from './StickyPalette';
 import TextPalette, { type TextChoice } from './TextPalette';
+import CommentPins, { type CommentAim, type CommentPinsHandle } from './board-panels/CommentPins';
+import { commentCursor } from './board-panels/comment-cursor';
+import { pointPinSpot } from './board-panels/comment-pin-layout';
+import { commentAnchor, commentPoint, placeLeftBy, type CommentAnchor } from './board-panels/comment-threads';
 import type { PlacementPointer } from './use-placement-drag';
 import { appendStickySketchPoint, eraseStickySketchStroke, pointOnStickySketch, projectStickySketch,
   stickySketchInk, stickySketchStrokeWidth } from './sticky-sketch';
@@ -1529,7 +1533,7 @@ type KeyboardContainer = { kind: 'frame'; id: string }
 type KeyboardContainerLevel = { container: KeyboardContainer; anchor: BoardObject; children: BoardObject[] };
 
 type Interaction =
-  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; areaId?: string; vote?: { hold?: number; done?: true } }
+  | { kind: 'pan'; screen: Vector; origin: Viewport; secondary?: true; background?: true; areaId?: string; vote?: { hold?: number; done?: true }; comment?: boolean }
   | { kind: 'context-menu'; screen: Vector }
   | { kind: 'marquee'; start: Vector; end: Vector; add: boolean; includeLocked: boolean }
   | { kind: 'zoom-area'; start: Vector; end: Vector; out: boolean }
@@ -1900,6 +1904,7 @@ function toolCursor({ tool, canEdit, canLaser, notePlacement, voting }: Pick<Can
   if (voting) return 'pointer';
   if (notePlacement && canEdit && tool === 'select') return 'crosshair';
   if (tool === 'hand') return 'grab';
+  if (tool === 'comment') return commentCursor;
   if (tool === 'laser') return canLaser ? 'crosshair' : 'default';
   if (tool === 'select' || !canEdit) return 'default';
   return tool === 'text' ? 'text' : 'crosshair';
@@ -2087,45 +2092,6 @@ type CanvasNotePermissions = {
 };
 
 
-function CommentPinButton({ pin, read, open, focusSurface }: {
-  pin: CanvasCommentPin;
-  read: () => BoardObject | undefined;
-  open: (source: BoardObject, trigger: HTMLButtonElement) => void;
-  focusSurface: () => void;
-}) {
-  const button = useRef<HTMLButtonElement>(null);
-  const pressed = useRef<{ source: BoardObject | undefined; commentId: string } | undefined>(undefined);
-  const label = pin.count === 1 ? 'Ouvrir 1 fil de commentaires' : `Ouvrir ${pin.count} fils de commentaires`;
-
-  useLayoutEffect(() => {
-    const trigger = button.current;
-    return () => { if (trigger && document.activeElement === trigger) focusSurface(); };
-  }, [focusSurface]);
-
-  function prepare() {
-    pressed.current = { source: read(), commentId: pin.commentId };
-  }
-
-  return <div className="canvas-comment-pin" hidden>
-    <button ref={button} type="button" tabIndex={-1} aria-label={label}
-      data-testid="canvas-comment-pin" data-object-id={pin.objectId} data-pin-label={label}
-      title={pin.preview ? `${pin.authorName} · ${pin.preview}` : pin.authorName}
-      onPointerDown={event => { if (event.isPrimary && event.button === 0) prepare(); }}
-      onPointerCancel={() => { pressed.current = undefined; }}
-      onKeyDown={event => { if (!event.repeat && (event.key === 'Enter' || event.key === ' ')) prepare(); }}
-      onClick={event => {
-        const observed = pressed.current;
-        pressed.current = undefined;
-        const source = read();
-        if (!source || (observed && (observed.source !== source || observed.commentId !== pin.commentId))) return;
-        open(source, event.currentTarget);
-      }}>
-      <MessageCircle aria-hidden="true" size={16}/>
-      <span aria-hidden="true">{pin.count}</span>
-    </button>
-  </div>;
-}
-
 export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNotePermissions }) {
   const chosenTool = props.toolBeforeConnector ?? props.tool;
   const noteResizeTarget = props.notePermissions?.resize?.target;
@@ -2190,18 +2156,19 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (textLinkPreview && !displayedTextLink) setTextLinkPreview(null);
   }, [textLinkPreview, displayedTextLink]);
   const selectionToolbar = useRef<HTMLDivElement>(null);
-  const commentPinLayer = useRef<HTMLDivElement>(null);
+  const commentPins = useRef<CommentPinsHandle>(null);
   const voteMarkLayer = useRef<HTMLDivElement>(null);
   const hint = useRef<CanvasHintHandle>(null);
   const selectionCorner = useRef<HTMLDivElement>(null);
   const worldLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
   const commentPinObstacles = useRef<Box[]>([]);
+  const commentAnchors = useRef(new Map<string, CommentAnchor>());
   const selectionToolbarBounds = useRef<Box | undefined>(undefined);
-  const hasCommentPins = Boolean(props.commentPins?.length);
-  const focusSurface = useCallback(() => surface.current?.focus({ preventScroll: true }), []);
+  const hasCommentPins = Boolean(props.commentPins);
   // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0, rightInset: 0 });
+  const measureControls = useRef<(() => void) | undefined>(undefined);
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
   const selectionToolbarKey = useMemo(() => hasSelectionToolbar ? JSON.stringify(props.selectedIds) : undefined,
     [hasSelectionToolbar, props.selectedIds]);
@@ -2289,7 +2256,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const doubleClickStartedOnBackground = useRef(false);
   const zoomKey = useRef<{ code: string; out: boolean } | null>(null);
   const inspectKey = useRef<string | null>(null);
-  const connectorKey = useRef<{ code: string; released?: boolean } | null>(null);
+  const connectorKey = useRef<{ code: string; released?: boolean; used?: boolean } | null>(null);
+  const commentTap = useRef(false);
   const [suggestion, setSuggestion] = useState<ConnectorSuggestion>();
   const pendingSuggestion = useRef<ConnectorSuggestion>(undefined);
   const closeSuggestion = useCallback(() => setSuggestion(undefined), []);
@@ -2319,10 +2287,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const object = props.canEdit && props.tool === 'select' && props.selectedIds.length === 1
       ? props.objects.find(entry => entry.id === props.selectedIds[0]) : undefined;
     // Le texte d’une carte miroir vient de sa source : il n’est lu qu’à l’ouverture.
-    return object && writesOnType(object) && !isCardMirror(object) && !props.linkedCopyIds?.has(object.id) ? object : undefined;
-  }, [props.canEdit, props.tool, props.selectedIds, props.objects, props.linkedCopyIds]);
+    return object && writesOnType(object) && !isCardMirror(object) && !props.linkedCopyIds?.has(object.id) && !props.readOnlyTexts?.has(object.id) ? object : undefined;
+  }, [props.canEdit, props.tool, props.selectedIds, props.objects, props.linkedCopyIds, props.readOnlyTexts]);
   const typing = useTypingField({
-    canvas: surface, field: editor, target: () => typingTarget()?.id, next: () => editing.current ? nextTypingTarget()?.id : undefined,
+    canvas: surface, field: editor, target: () => typingTarget()?.id, next: () => editing.current ? nextTypingTarget()?.id ?? null : undefined,
     edited: () => {
       if (editing.current) return { id: editing.current.object.id, saving: Boolean(editing.current.rich?.saving) };
       const { selectedIds } = current.current;
@@ -3144,63 +3112,53 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function positionCommentPins(camera: Viewport) {
-    const layer = commentPinLayer.current;
-    if (!layer) return;
+    const known = commentAnchors.current;
+    commentAnchors.current = new Map();
+    if (!commentPins.current) return;
     const { width, height } = dimensions.current;
-    const hide = Boolean(interaction.current || editing.current || touchGesture.current.navigating || current.current.stickySketchMode);
     const view = sceneView(camera, width, height, 0);
-    const index = objectsById.current;
-    const hitSize = 44;
-    const edge = 8;
-    const occupied = commentPinObstacles.current.slice();
-    if (selectionToolbarBounds.current) occupied.push(selectionToolbarBounds.current);
+    const index = mappedObjects(interaction.current);
+    const area = current.current.navigationFrame ?? activeBoardBounds();
+    const toolbar = selectionToolbarBounds.current;
+    const pointVisible = (point: Point) => contains(view, point) && (!area || canvasBoundsContainPoint(area, point));
+    commentPins.current.position({
+      width, height, free: freeArea(), settled: !cameraMotion.current,
+      hidden: Boolean(touchGesture.current.navigating || current.current.stickySketchMode),
+      obstacles: toolbar ? [...commentPinObstacles.current, toolbar] : commentPinObstacles.current,
+      locate: (id, place) => {
+        const anchor = commentAnchor(place, index, known.get(id));
+        if (!anchor) return;
+        commentAnchors.current.set(id, anchor);
+        if ('position' in anchor) return { box: { ...toScreen(anchor.position, camera), width: 0, height: 0 }, visible: pointVisible(anchor.position) };
+        const { object } = anchor;
+        if (!canvasObjectNavigable(object, index)) return;
+        const box = commentedBox(object, index, camera);
+        return {
+          box: lineObject(object) ? { x: box.x + box.width / 2, y: box.y + box.height / 2, width: 0, height: 0 } : box,
+          visible: 'position' in place ? pointVisible(place.position) : objectIsVisible(object, view, index, camera.zoom),
+          text: index.has(object.id) ? object.text : undefined,
+        };
+      },
+    });
+  }
 
-    function openSlot(object: BoardObject) {
-      const box = objectBounds(object, index, camera.zoom);
-      const screen = toScreen({ x: box.x, y: box.y + box.height / 2 }, camera);
-      const right = screen.x + box.width * camera.zoom + edge;
-      const left = screen.x - hitSize - edge;
-      const sides = right + hitSize <= width - edge || left < edge ? [right, left] : [left, right];
-      const dockEdge = selectionToolbarSize.current.leftInset;
-      if (dockEdge && right < dockEdge + edge) sides.push(dockEdge + edge);
-      const centerY = screen.y - hitSize / 2;
-      for (const y of [centerY, centerY - hitSize - edge, centerY + hitSize + edge]) {
-        for (const x of sides) {
-          const slot = {
-            x: Math.round(clamp(x, edge, width - hitSize - edge)),
-            y: Math.round(clamp(y, edge, height - hitSize - edge)),
-            width: hitSize,
-            height: hitSize,
-          };
-          if (!occupied.some(obstacle => intersects(slot, obstacle))) return slot;
-        }
-      }
-      return undefined;
-    }
+  function commentedBox(object: BoardObject, index: Map<string, BoardObject>, camera: Viewport) {
+    const { x, y, width, height } = objectBounds(object, index, camera.zoom);
+    return { ...toScreen({ x, y }, camera), width: width * camera.zoom, height: height * camera.zoom };
+  }
 
-    for (const element of layer.children) {
-      if (!(element instanceof HTMLDivElement)) continue;
-      const button = element.firstElementChild;
-      if (!(button instanceof HTMLButtonElement)) continue;
-      const object = index.get(button.dataset.objectId ?? '');
-      const slot = !hide && object && width >= hitSize + 2 * edge && height >= hitSize + 2 * edge
-        && canvasObjectNavigable(object) && objectIsVisible(object, view, index, camera.zoom) ? openSlot(object) : undefined;
-      if (!object || !slot) {
-        if (button === document.activeElement) focusSurface();
-        if (!element.hidden) element.hidden = true;
-        if (button.tabIndex !== -1) button.tabIndex = -1;
-        continue;
-      }
-      occupied.push(slot);
-      const transform = `translate(${slot.x}px, ${slot.y}px)`;
-      if (element.style.transform !== transform) element.style.transform = transform;
-      const label = button.dataset.pinLabel ?? '';
-      const subject = object.text?.trim().replace(/\s+/gu, ' ').slice(0, 60);
-      const description = subject ? `${label} sur « ${subject} »` : label;
-      if (button.getAttribute('aria-label') !== description) button.setAttribute('aria-label', description);
-      if (element.hidden) element.hidden = false;
-      if (button.tabIndex !== 0) button.tabIndex = 0;
-    }
+  /** Objet ou point libre sous une pastille glissée. */
+  function aimComment(pointer: PlacementPointer): CommentAim | undefined {
+    const canvas = surface.current;
+    if (!canvas) return;
+    const [target] = canvas.ownerDocument.elementsFromPoint(pointer.clientX, pointer.clientY)
+      .filter(element => !element.closest('.canvas-comment-pins, .comment-card'));
+    const camera = viewport.current;
+    const point = toWorld(localPoint(pointer, canvas), camera);
+    if (target !== canvas || !pointInCanvas(point)) return;
+    const object = hitTest(point, false, false, true);
+    if (object && canvasObjectNavigable(object)) return { place: { objectId: object.id }, box: commentedBox(object, objectsById.current, camera) };
+    return { place: { position: commentPoint(point) } };
   }
 
   function positionSelectionToolbar(anchor: Box | undefined, parentTop?: number) {
@@ -3621,7 +3579,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     previousObjects.current = next;
     const activeEdit = editing.current;
     if (activeEdit && !activeEdit.connectorLabel && (lineObject(activeEdit.object) || activeEdit.object.type === 'card')
-      && !hasEditableTextTarget(activeEdit.object)) stopEditing(false);
+      && !hasEditableTextTarget(activeEdit.object)) {
+      if (activeEdit.value !== (activeEdit.object.text ?? '')) props.onDraftKept?.(activeEdit.value);
+      stopEditing(false);
+    }
     if (props.objects.length && !initialViewEstablished.current && dimensions.current.width) {
       initialViewEstablished.current = true;
       const command = current.current.cameraCommand;
@@ -3745,7 +3706,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         if (dx || dy) setCamera({ ...camera, x: camera.x - dx, y: camera.y - dy }, 'wheel');
       }
     };
-    const observer = new ResizeObserver(resize);
+    const observer = new ResizeObserver(() => {
+      const before = dimensions.current;
+      resize();
+      // Un changement de taille efface le canevas. Le redessiner à l’image suivante en afficherait une vide.
+      if (dimensions.current === before || !pendingFrame.current) return;
+      // Avec ses mesures d’avant, la barre de l’objet semblerait trop large : elle serait masquée et perdrait le focus.
+      measureControls.current?.();
+      cancelAnimationFrame(pendingFrame.current);
+      render(performance.now());
+    });
     observer.observe(canvas);
     canvas.addEventListener('wheel', wheel, { passive: false });
     const cancelConnector = () => endConnectorKey(canvas);
@@ -3842,8 +3812,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (!active || !draft || props.richTextScope === active.session.scope) return;
     // Le mode privé suspend la mise en forme, pas la frappe : un texte simple continue dans le même champ, un texte mis en forme reste à copier.
-    if (!props.placePrivateNote || !props.canEdit || active.saving) stopEditing(false);
-    else if (!active.format && !active.session.expectedFormat && !props.richTextFormats?.has(draft.object.id)) updateEdit({ ...draft, rich: undefined });
+    if (!props.placePrivateNote || !props.canEdit || active.saving) {
+      if (!active.saving && draft.value !== (draft.object.text ?? '')) props.onDraftKept?.(draft.value);
+      stopEditing(false);
+    } else if (!active.format && !active.session.expectedFormat && !props.richTextFormats?.has(draft.object.id)) updateEdit({ ...draft, rich: undefined });
     else if (!richDraftChanged(draft, active)) stopEditing(false);
     else if (!active.conflicted) {
       clearRichComposition();
@@ -3863,7 +3835,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   useLayoutEffect(() => () => {
     const active = editing.current;
-    if (active?.connectorLabel && active.value !== (active.object.text ?? '')) active.connectorLabel.preserve(active.value);
+    if (!active || active.value === (active.object.text ?? '')) return;
+    if (active.connectorLabel) active.connectorLabel.preserve(active.value);
+    else current.current.onDraftKept?.(active.value);
   }, []);
 
   useLayoutEffect(() => {
@@ -3873,12 +3847,6 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   useLayoutEffect(() => {
     if (surface.current) surface.current.style.cursor = toolCursor(current.current);
   }, [Boolean(props.voting)]);
-
-  useLayoutEffect(() => {
-    if (!props.commentPins?.length) return;
-    commentPinsNeedPosition.current = true;
-    requestDraw(false);
-  }, [props.commentPins]);
 
   useLayoutEffect(() => {
     const toolbar = selectionToolbar.current;
@@ -3918,19 +3886,24 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         selectionToolbarSize.current = { width, height, topInset, bottomInset, leftInset, rightInset };
       }
       if (hasCommentPins) {
+        // Sous la barre du bas se rangent les outils d’un petit écran.
         commentPinObstacles.current = [topBounds, rightBounds, bottomBounds, sideBounds].flatMap(box => box?.width && box.height
-          ? [{ x: box.left - canvasBounds.left, y: box.top - canvasBounds.top, width: box.width, height: box.height }]
+          ? [{ x: box.left - canvasBounds.left, y: box.top - canvasBounds.top, width: box.width, height: box === bottomBounds ? bottomInset : box.height }]
           : []);
         commentPinsNeedPosition.current = true;
       }
       requestDraw(Boolean(toolbar));
     };
+    measureControls.current = measure;
     const observer = new ResizeObserver(measure);
     if (toolbar) observer.observe(toolbar);
     observer.observe(canvas);
     for (const control of controls) if (control) observer.observe(control);
     measure();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      measureControls.current = undefined;
+    };
   }, [selectionToolbarKey, hasCommentPins, edit?.rich?.session, props.selectionToolbarTopBoundary, props.selectionToolbarRightBoundary, props.selectionToolbarBottomBoundary, props.selectionToolbarSideBoundary, props.selectionToolbarBars]);
 
   useEffect(() => {
@@ -3938,7 +3911,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       interaction.current = null;
       requestDraw();
     }
-    if (!props.canEdit && editing.current && !editing.current.rich) stopEditing(Boolean(props.notePermissions));
+    if (!props.canEdit && editing.current && !editing.current.rich) stopEditing(Boolean(props.notePermissions || props.onDraftKept));
   }, [props.tool, props.canEdit]);
 
   useLayoutEffect(() => {
@@ -4863,12 +4836,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function gridAreaAt(point: Vector) {
+    const { notePermissions, freeNotesOverGrids = Boolean(notePermissions) } = current.current;
     const objects = orderedObjects.current;
     for (let index = objects.length - 1; index >= 0; index -= 1) {
       const object = objects[index];
       // A visitor can only create a free note. Never preview or request membership in a grid.
       if (isGridArea(object) && contains(bounds(object), point)) {
-        return current.current.notePermissions && !object.locked ? undefined : object;
+        return freeNotesOverGrids && !object.locked ? undefined : object;
       }
     }
   }
@@ -5003,6 +4977,28 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     return { ...toScreen(corner, camera), width: size.w * camera.zoom, height: size.h * camera.zoom };
+  }
+
+  function placePaletteComment(pointer: PlacementPointer | undefined, commit: boolean) {
+    const canvas = surface.current;
+    const { tool, onPlaceComment, onToolPanelClose, onInteractionError } = current.current;
+    if (!canvas || !onPlaceComment || editing.current || interaction.current || activePointer.current !== null || touchGesture.current.navigating) return;
+    const { width, height } = dimensions.current;
+    const center = toWorld({ x: width / 2, y: height / 2 }, viewport.current);
+    const aim: CommentAim | undefined = pointer ? aimComment(pointer)
+      : pointInCanvas(center) ? { place: { position: commentPoint(center) } } : undefined;
+    if (commit) {
+      if (aim) {
+        manualNavigation();
+        onPlaceComment(aim.place);
+        onToolPanelClose?.();
+      } else if (!pointer || tool === 'comment') onInteractionError?.('Posez le commentaire à l’intérieur du canevas.');
+      return;
+    }
+    if (!aim || !pointer) return;
+    const size = 36;
+    const { x, y } = localPoint(pointer, canvas);
+    return { ...pointPinSpot({ x, y }, size), width: size, height: size, target: aim.box };
   }
 
   function placePaletteSticky(choice: StickyChoice, position: PlacementPointer | undefined, commit: boolean, direct = false) {
@@ -5213,6 +5209,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         expectedArea: preview.expectedArea } });
     } else if (!keepParent) {
       const parent = frameDropParent(layoutObjects ?? previousObjects.current, source, { x, y, w: source.w, h: source.h }, areaLimit());
+      if (parent && isHiddenArea(parent.id)) {
+        onInteractionError?.(underCoverNotice);
+        return true;
+      }
       gridAreaControls.edit({ kind: 'note', source, destination: { outside: { x, y, parentId: parent?.id ?? null,
         ...(parent && { frame: { ...frameLayoutGuard(parent), w: parent.w, h: parent.h } }) } } });
     }
@@ -5262,6 +5262,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       && (source.frameParentId ?? null) === (latest.frameParentId ?? null);
   }
 
+  /** Une zone que le plan masque garde sa place sans s’afficher : rien n’y entre avant qu’on la révèle. */
+  function isHiddenArea(id: string | null) {
+    return !objectsById.current.has(id ?? '') && Boolean(current.current.layoutObjects?.some(object => object.id === id));
+  }
+
   function dropWitnessFrames(sourceParentId: string | null, targetParentId: string | null) {
     const frames: BoardObject[] = [];
     for (const id of new Set([sourceParentId, targetParentId])) {
@@ -5292,7 +5297,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const originalParent = update.expectedFrameLayout.parentId;
       const parentId = parents ? parents.get(source.id) ?? null : originalParent;
       const frames = dropWitnessFrames(originalParent, parentId);
-      if (!frames) return onInteractionError?.('Une zone du déplacement a changé. Faites glisser la sélection de nouveau.');
+      if (!frames) return onInteractionError?.(isHiddenArea(parentId) ? underCoverNotice : 'Une zone du déplacement a changé. Faites glisser la sélection de nouveau.');
       operations.push({ id: crypto.randomUUID(), ...update, patch: { ...update.patch, ...(parentId !== originalParent && { frameParentId: parentId }) },
         expectedFrameLayout: { ...update.expectedFrameLayout,
           drop: { ...frameObjectDropGuard(source, selection.revision, frames), groupId: source.groupId ?? null } } });
@@ -5345,7 +5350,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (parentId === (source.frameParentId ?? null)) return false;
     const frames = dropWitnessFrames(source.frameParentId ?? null, parentId);
     if (!frames) {
-      onInteractionError?.('La zone de départ a changé. Sélectionnez de nouveau l’objet.');
+      onInteractionError?.(isHiddenArea(parentId) ? underCoverNotice : 'La zone de départ a changé. Sélectionnez de nouveau l’objet.');
       return true;
     }
     onOperation({ id: crypto.randomUUID(), kind: 'update', objectId: source.id,
@@ -5477,12 +5482,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function nextTypingTarget() {
-    const { selectedIds, canEdit, tool, voting, prototypeLink, notePlacement, stickySketchMode, linkedCopyIds, awaitsRemoval, selectedMindMapBranchId } = current.current;
+    const { selectedIds, canEdit, tool, voting, prototypeLink, notePlacement, stickySketchMode, linkedCopyIds, readOnlyTexts, awaitsRemoval, selectedMindMapBranchId } = current.current;
     if (!canEdit || tool !== 'select' || selectedIds.length !== 1 || voting || prototypeLink || notePlacement || stickySketchMode || selectedMindMapBranchId
       || interaction.current || activePointer.current !== null || touchGesture.current.navigating || pendingSuggestion.current
       || space.current || zoomKey.current || inspectKey.current !== null || connectorKey.current || laserKey.current) return;
     const object = objectsById.current.get(selectedIds[0]);
-    if (!object || !writesOnType(object) || linkedCopyIds?.has(object.id) || awaitsRemoval?.(object.id)) return;
+    if (!object || !writesOnType(object) || linkedCopyIds?.has(object.id) || readOnlyTexts?.has(object.id) || awaitsRemoval?.(object.id)) return;
     const { width, height } = dimensions.current;
     const start = toScreen(object, viewport.current);
     const end = toScreen({ x: object.x + object.w, y: object.y + object.h }, viewport.current);
@@ -5556,7 +5561,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const submit = richScope ? beginRichText?.(object.id) ?? submitRichText : undefined;
     if (richScope && submit) {
       const format = richTextFormats?.get(object.id) ?? null;
-      rich = { session: { scope: richScope, submit, expectedFormat: format, ...(noteRichPermission === false && { textReadOnly: true }) }, format };
+      const textReadOnly = noteRichPermission === false || current.current.readOnlyTexts?.has(object.id);
+      rich = { session: { scope: richScope, submit, expectedFormat: format, ...(textReadOnly && { textReadOnly: true }) }, format };
     }
     const stickyGridId = rich && object.type === 'sticky' ? gridAreaParent(object)?.id : undefined;
     updateEdit({ object, value: object.text ?? '', rich, stickyGridId, ...(typed && { typed }), ...(passage && { passage }), ...(generation !== undefined && { noteObservation: { generation } }) });
@@ -5963,10 +5969,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   /** Quitte la saisie en gardant le texte. Un brouillon que l’on ne peut plus enregistrer reste abandonnable. */
   function leaveEditing() {
-    const { canEdit, notePermissions } = current.current;
+    const { canEdit, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
     const active = editing.current;
     // Contribution en pause : le champ se ferme sans pouvoir enregistrer, son texte reste à copier.
-    if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) notePermissions?.preserveDraft(active.value);
+    if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) onDraftKept?.(active.value);
     stopEditing(canEdit || !active?.rich, { explicit: true });
   }
 
@@ -6039,16 +6045,17 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     requestDraw();
     if (!sameScope || !save) return;
     if ((object.text ?? '') === value) { afterSave?.(); return; }
-    const { canEdit, notePermissions } = current.current;
-    if (!canEdit) { notePermissions?.preserveDraft(value); return; }
+    const { canEdit, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
+    if (!canEdit) { onDraftKept?.(value); return; }
     const guarded = lineObject(object) || object.type === 'card' || isRichShapeEdit(active);
-    if (guarded && !hasEditableTextTarget(object)) return;
+    if (guarded && !hasEditableTextTarget(object)) { onDraftKept?.(value); return; }
     const patch = { text: value };
     const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
-      ...(guarded || notePermissions ? { expectedText: object.text ?? null } : {}),
+      // Une page qui sait garder un brouillon refuse aussi d’écraser un texte écrit entre-temps par quelqu’un d’autre.
+      ...(guarded || onDraftKept ? { expectedText: object.text ?? null } : {}),
     };
     const accepted = notePermissions ? notePermissions.commit(operation, active.noteObservation) : current.current.onOperation(operation);
-    if (accepted === false) notePermissions?.preserveDraft(value);
+    if (accepted === false) onDraftKept?.(value);
     // Le champ se ferme : sans le nouveau texte dans la même image, l’objet se vide et sa barre bouge un instant.
     else current.current.onTextFinished?.();
   }
@@ -6120,6 +6127,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       endArrow: object.lineEndArrow === 'none' ? 'none' : 'arrow', ...(side && { side }) } })) return;
     if (!temporary) onToolChange('select');
     surface.current?.focus({ preventScroll: true });
+  }
+
+  function toggleCommentTool() {
+    const { tool, toolBeforeConnector = tool, selectedIds, onPlaceComment, onToolChange } = current.current;
+    if (toolBeforeConnector === 'comment') onToolChange('select');
+    else if (onPlaceComment && !selectedIds.length) onToolChange('comment');
   }
 
   function endConnectorKey(canvas: HTMLCanvasElement) {
@@ -6853,7 +6866,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.currentTarget.focus({ preventScroll: true });
       return;
     }
-    temporaryToolClick.current = Boolean(connectorKey.current);
+    temporaryToolClick.current = Boolean(connectorKey.current) || current.current.tool === 'comment';
+    if (connectorKey.current) connectorKey.current.used = true;
     if (laserKey.current) {
       if (event.button === 0) {
         event.preventDefault();
@@ -6945,8 +6959,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       event.preventDefault();
       return;
     }
-    if (current.current.voting || tool === 'hand' || space.current || event.button === 1) {
-      const pan: Extract<Interaction, { kind: 'pan' }> = { kind: 'pan', screen, origin: viewport.current };
+    if (current.current.voting || tool === 'hand' || tool === 'comment' || space.current || event.button === 1) {
+      const comment = tool === 'comment' && event.button === 0 && !space.current;
+      const pan: Extract<Interaction, { kind: 'pan' }> = { kind: 'pan', screen, origin: viewport.current, comment };
       if (current.current.voting && event.button === 0 && !space.current) {
         const vote: NonNullable<typeof pan.vote> = {};
         pan.vote = vote;
@@ -6959,7 +6974,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       interaction.current = pan;
       placeEraserCursor();
-      canvas.style.cursor = 'grabbing';
+      if (!comment) canvas.style.cursor = 'grabbing';
       event.preventDefault();
       return;
     }
@@ -7357,6 +7372,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       return;
     }
     if (eraserCursor.current) placeEraserCursor(action?.kind === 'erase' || (action?.kind !== 'pan' && !space.current && !zoomKey.current) ? screen : undefined);
+    if (action?.kind === 'pan' && action.comment && distance(action.screen, screen) > voteDragThreshold) {
+      action.comment = false;
+      canvas.style.cursor = 'grabbing';
+    }
     if (action?.kind === 'pan' && !current.current.viewLocked) {
       viewport.current = limitNavigation({ ...action.origin, x: action.origin.x + screen.x - action.screen.x, y: action.origin.y + screen.y - action.screen.y });
     }
@@ -7486,7 +7505,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         touch.navigating = false;
         canvas.style.cursor = space.current ? 'grab' : toolCursor(current.current);
         if (selectionCorner.current) requestDraw();
-        if (commentPinLayer.current) {
+        if (commentPins.current) {
           commentPinsNeedPosition.current = true;
           requestDraw(false);
         }
@@ -7524,6 +7543,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!save || touching) placeEraserCursor();
     refreshResizeCursor(canvas);
     if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId);
+    if (save && action?.kind === 'pan' && action.comment) {
+      commentTap.current = touching;
+      placePaletteComment(event, true);
+    }
     if (reaction) {
       if (save && !reaction.dragged) {
         const currentTarget = stickyReactionAt(localPoint(event, canvas))?.target;
@@ -7801,6 +7824,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       if (action.type === 'connector' && !click) {
         const from = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
+        // L’objet de départ a disparu pendant le tracé : il n’y a plus rien à relier.
+        if (action.sourceId && !from) return;
         const target = connectorTargetAt(action.end, from?.id);
         const to = target?.object;
         // Relâcher sur l'objet de départ, son libellé peint compris, annule le geste.
@@ -8152,6 +8177,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         && (!event.shiftKey || current.current.selectAllIncludesLocked)) {
         onSelection(selectableCanvasObjects(current.current.objects, event.shiftKey, true).map(object => object.id));
       }
+    } else if (event.key === 'Enter' && tool === 'comment') {
+      event.preventDefault();
+      const object = selectedIds.length === 1 && objectsById.current.get(selectedIds[0]);
+      if (object) current.current.onPlaceComment?.({ objectId: object.id });
+      else placePaletteComment(undefined, true);
     } else if (event.key === 'Enter' && selectedIds.length === 1) {
       const object = objectsById.current.get(selectedIds[0]);
       if (object && (canEdit || object.type === 'code' || object.type === 'document' || object.type === 'chart' || object.type === 'video')) {
@@ -8245,6 +8275,14 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     if (!active || active.connectorLabel || active.object.id !== id) return undefined;
     stopEditing(false);
     return active.value;
+  }, bounds: id => {
+    const object = objectsById.current.get(id);
+    const box = object && objectBounds(object, objectsById.current);
+    return box && { x: box.x, y: box.y, w: box.width, h: box.height };
+  }, commentPlace: (id, place) => {
+    const anchor = commentAnchors.current.get(id);
+    if ('position' in place || objectsById.current.has(place.objectId) || !anchor || 'position' in anchor) return place;
+    return placeLeftBy(anchor.object, objectsById.current);
   } }));
 
   const activeRichPermission = edit?.rich && props.notePermissions?.richTextWritable?.(edit.object.id);
@@ -8297,10 +8335,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     updateRichEdit({ format: next, error: undefined });
     return true;
   };
+  const passage = edit?.rich?.selection ?? { start: 0, end: edit?.value.length ?? 0 };
   const textTarget = edit?.rich && richTextTarget({
-    text: edit.value, format: edit.rich.format, selection: edit.rich.selection ?? { start: 0, end: edit.value.length },
+    text: edit.value, format: edit.rich.format, selection: passage,
     base: baseMarks, typing: edit.rich.typing, ink: textInk,
-    disabled: Boolean(edit.rich.saving || edit.rich.composing || edit.rich.conflicted || richEditorBlocked || richTextReadOnly),
+    // Un texte fermé à la réécriture accepte encore un style sur le passage choisi, pas sur une frappe à venir.
+    disabled: Boolean(edit.rich.saving || edit.rich.composing || edit.rich.conflicted || richEditorBlocked || richTextReadOnly && passage.start === passage.end),
     change: format => updateRichEdit({ format, error: undefined }),
     setTyping: patch => updateRichEdit({ typing: { ...editing.current?.rich?.typing, ...patch } }),
     toggleList: props.richTextLists ? toggleTextList : undefined,
@@ -8376,6 +8416,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           placeEraserCursor();
           current.current.onPresence(null);
         }}
+        onTouchEnd={event => {
+          // Le clic de ce toucher tomberait sur la carte qui vient de s’ouvrir.
+          if (commentTap.current) event.preventDefault();
+          commentTap.current = false;
+        }}
         onContextMenu={event => {
           textLinkPress.current = null;
           // A native contextmenu can arrive before or after pointerup.
@@ -8425,6 +8470,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               const cell = canWriteCells(object) && current.current.tableCells?.selection?.id !== object.id
                 ? tableCellAt(object, point, viewport.current.zoom) : undefined;
               if (cell) openTableCell(object, cell);
+              // Le second appui a rendu le focus au canevas : la frappe doit arriver dans la cellule, pas dans les raccourcis.
+              else tableLayer.current?.querySelector('textarea')?.focus({ preventScroll: true });
               return;
             }
             beginEditing(object, { passage: clickedLabel(object, point, 2) });
@@ -8443,6 +8490,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
             if (action?.kind === 'create' && action.type === 'connector') held.released = true;
             else endConnectorKey(event.currentTarget);
           }
+          // Un appui sur C qui n’a rien tracé arme l’outil Commentaire, ou le quitte.
+          if (held && !held.used && !connectorKey.current) toggleCommentTool();
           if (event.code === 'Space') clearSpace(event.currentTarget);
           if (event.code === inspectKey.current) clearObjectPreview();
           const zoom = zoomKey.current;
@@ -8477,7 +8526,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       <canvas className="monapp-canvas__surface" aria-hidden="true" ref={cursorSurface} style={{ pointerEvents: 'none' }}/>
       {(chosenTool === 'text' || props.toolPanel === 'text') && props.canEdit && props.keyboardCreation && props.onPlaceText && !props.prototypeLink
         && !props.notePlacement && !props.stickySketchMode && paletteControls &&
-        <TextPalette controls={paletteControls} place={placePaletteText} suspended={placementPaletteSuspended} close={leavePlacementPalette}/>}
+        <TextPalette controls={paletteControls} place={placePaletteText} placeComment={props.onPlaceComment && placePaletteComment}
+          suspended={placementPaletteSuspended} close={leavePlacementPalette}/>}
       {(chosenTool === 'sticky' || props.toolPanel === 'sticky') && props.canEdit && (props.keyboardCreation || stickyEpoch) && !props.prototypeLink && !props.notePlacement
         && !props.stickySketchMode && paletteControls &&
         <StickyPalette controls={paletteControls} visitorEpoch={stickyEpoch} roundNotes={roundNotes}
@@ -8497,15 +8547,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         {stickySketchLimit && <span role="status">Le croquis a atteint sa limite.</span>}
       </div>}
       <canvas className="monapp-canvas__object-preview" aria-hidden="true" data-testid="canvas-object-preview" ref={objectPreview} hidden/>
-      {hasCommentPins && <div className="canvas-comment-pins" ref={commentPinLayer}>
-        {props.commentPins?.map(pin => <CommentPinButton key={pin.objectId} pin={pin} focusSurface={focusSurface}
-          read={() => objectsById.current.get(pin.objectId)}
-          open={(source, trigger) => {
-            if (source !== objectsById.current.get(pin.objectId) || !canvasObjectNavigable(source)
-              || !current.current.commentPins?.includes(pin)) return;
-            current.current.onOpenCommentPin?.(pin, source, trigger);
-          }}/>)}
-      </div>}
+      {props.commentPins && <CommentPins ref={commentPins} pins={props.commentPins} card={props.commentCard} focusRequest={props.commentPinFocus} placing={props.tool === 'comment'}
+        surface={() => surface.current} open={props.onOpenCommentPin} move={props.onMoveCommentPin} aim={aimComment}
+        reposition={() => {
+          commentPinsNeedPosition.current = true;
+          requestDraw(false);
+        }}
+        scroll={distance => {
+          manualNavigation();
+          setCamera({ ...viewport.current, y: viewport.current.y - distance }, 'command');
+        }}/>}
       <CanvasHint surface={surface} read={hintAt} handle={hint}/>
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
@@ -8692,7 +8743,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               if (applyListChange(result)) { event.preventDefault(); return; }
               if (result && key !== 'Tab') { event.preventDefault(); return; }
               // Retrait impossible : ni départ vers la barre, ni note suivante. Un nœud garde Tab pour son enfant.
-              if (key === 'Tab' && !shiftKey && (result || (!isMindMapNode(field.object)
+              if (key === 'Tab' && !shiftKey && (result || (!(isMindMapNode(field.object) && current.current.onMindMapBranch)
                   && touchesBoardRichTextList(active.value, active.rich.format, selection)))) { event.preventDefault(); return; }
             }
             if (key === 'Tab' && !shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {

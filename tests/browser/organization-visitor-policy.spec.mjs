@@ -7,6 +7,7 @@ import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import { openBoardSearch, registerByApi } from './support.mjs';
 import { chooseOrganization, manageOrganization } from './home-support.mjs';
+import { visitorTool } from './visitor-board.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -143,12 +144,11 @@ test('opening an organization visitor policy enables contribution on an already-
     await Promise.all([guest.waitForEvent('websocket', socket => {
       const url = new URL(socket.url());
       return url.protocol === 'wss:' && url.host === destination.host && url.pathname === '/api/visitors/live' && !url.search;
-    }), button(guest, 'Ouvrir pour contribuer').click()]);
+    }), button(guest, 'Entrer en visiteur').click()]);
     await expect(guest.getByRole('heading', { name: boardName, exact: true })).toBeVisible();
     await expect(guest.getByText('En direct', { exact: true })).toBeVisible();
     expect(await json(await guest.request.get('/api/auth/me'))).toEqual({ user: null });
-    const tools = guest.getByRole('toolbar', { name: 'Outils de contribution', exact: true });
-    await button(tools, 'Sélection').click();
+    await visitorTool(guest, 'select').click();
     const canvas = guest.getByTestId('board-canvas');
     const bounds = await canvas.boundingBox();
     expect(bounds).toBeTruthy();

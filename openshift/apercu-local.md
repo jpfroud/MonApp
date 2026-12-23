@@ -269,7 +269,7 @@ curl --fail --silent --show-error --cacert "$ROUTE_CA" "https://$ROUTE_HOST/api/
 ### Vérifier qu’un invité peut rejoindre sans compte
 
 1. Sur un tableau personnel synthétique, ouvrir **Partager → Lien visiteur sans compte**. Créer un lien **Lecture seule** et cliquer sur **Copier le lien visiteur** dans cette section. Dans une fenêtre privée, ouvrir ce lien et choisir **Ouvrir en lecture seule**. Vérifier que le tableau s’affiche et que les outils d’édition sont absents.
-2. Retirer le lien depuis le tableau du propriétaire. La fenêtre privée doit perdre l’accès. Si la contribution est activée, créer un lien **Peut contribuer**, l’ouvrir dans la fenêtre privée puis choisir **Ouvrir pour contribuer**. Au double-clic sur le fond, saisir un post-it. Vérifier que le propriétaire le voit sans recharger.
+2. Retirer le lien depuis le tableau du propriétaire. La fenêtre privée doit perdre l’accès. Si la contribution est activée, créer un lien **Peut contribuer**, l’ouvrir dans la fenêtre privée puis choisir **Entrer en visiteur**. Au double-clic sur le fond, saisir un post-it. Vérifier que le propriétaire le voit sans recharger.
 3. Retirer le lien de contribution. Vérifier que l’accès se ferme et que le propriétaire retrouve le post-it confirmé. Consigner le résultat sans copier les liens ou les cookies dans les reçus. Pour un tableau d’organisation, vérifier aussi la politique visiteurs de sa classification. [Procédure et politique](README.md#recette-du-partage-dun-tableau-sans-compte)
 
 ### Vérifier les gestes du tableau

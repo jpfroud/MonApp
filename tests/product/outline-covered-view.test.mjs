@@ -13,7 +13,7 @@ const hook = registerHooks({
     return nextResolve(specifier, context);
   },
 });
-const { coveredView, underCover, withoutCovered } = await import('../../src/outline/covers.ts');
+const { coveredView, slipsUnderCover, underCover, withoutCovered } = await import('../../src/outline/covers.ts');
 hook.deregister();
 const { concealCovered } = await import('../../server/outline-covered-view.mjs');
 
@@ -85,10 +85,48 @@ test('une vue publique remplace l’étape masquée par une zone neutre et ne tr
   assert.equal(concealCovered(secret, []).objects, secret);
 });
 
+test('un objet visible ne nomme aucun objet masqué', () => {
+  const secret = item('secret', 'sticky', 100, 100, 80, 80);
+  const other = item('autre', 'sticky', 900, 0, 80, 80);
+  const linked = [
+    item('miroir', 'card', 600, 0, 80, 80, { cardMirrorOf: 'secret' }),
+    item('bouton', 'rect', 600, 100, 80, 80, { prototypeTargetId: 'zone' }),
+    item('question', 'rect', 600, 200, 80, 80, { prototypeBranch: { yesId: 'autre', noId: 'zone' } }),
+    item('grille', 'frame', 600, 300, 200, 200, { gridArea: { columns: 2, noteIds: ['secret', 'autre'] } }),
+    item('branche', 'mind', 600, 600, 80, 40, { mindMapParentId: 'secret', mindMapBranchStyle: 'curve' }),
+  ];
+  const kept = [item('lien', 'rect', 900, 100, 80, 80, { prototypeTargetId: 'autre' }), item('feuille', 'mind', 900, 200, 80, 40, { mindMapParentId: 'branche' })];
+  const { objects, hidden } = concealCovered([area, secret, other, ...linked, ...kept], [{ id: 'zone', generation: 0 }]);
+  assert.deepEqual([...hidden], ['zone', 'secret']);
+  const sent = new Map(objects.map(object => [object.id, object]));
+  assert.equal(/"(zone|secret)"/u.test(JSON.stringify(objects)), false);
+  assert.deepEqual(['cardMirrorOf', 'prototypeTargetId', 'prototypeBranch'].filter(field => objects.some(object => object.id !== 'lien' && field in object)), []);
+  assert.deepEqual([sent.get('grille').gridArea, sent.get('branche').mindMapParentId], [{ columns: 2, noteIds: ['autre'] }, null]);
+  for (const object of kept) assert.deepEqual(sent.get(object.id), object);
+  assert.deepEqual(linked[3].gridArea.noteIds, ['secret', 'autre'], 'la scène d’origine reste intacte');
+});
+
 test('un objet naît sous un cache quand son centre y tombe', () => {
   assert.equal(underCover([area], item('neuf', 'sticky', 350, 250, 80, 80)), true);
   assert.equal(underCover([area], item('neuf', 'sticky', 380, 250, 80, 80)), false);
   assert.equal(underCover([], away), false);
+});
+
+test('un objet visible ne glisse pas sous un cache ; une étape masquée, elle, se déplace avec ce qu’elle cache', () => {
+  const secret = item('secret', 'sticky', 1000, 0, 200, 200);
+  const objects = [...board, secret];
+  const slips = (moves, panels = [area, secret]) => slipsUnderCover(objects, panels, new Map(Object.entries(moves)));
+  assert.equal(slips({ ailleurs: { x: 1050, y: 50 } }), true);
+  assert.equal(slips({ ailleurs: { x: 1150, y: 50 } }), false, 'un objet qui dépasse du cache reste visible');
+  assert.equal(slips({ ailleurs: { x: 1050 } }), true);
+  assert.equal(slips({ 'à cheval': { w: 10, h: 10 } }), true, 'réduit, il tient tout entier sous le cache');
+  assert.equal(slips({ ailleurs: { frameParentId: 'zone' } }), true);
+  assert.equal(slips({ ailleurs: { x: 700, frameParentId: null } }), false);
+  assert.equal(slips({ ailleurs: { text: 'réécrit' } }), false);
+  // L’étape masquée passe par-dessus un objet, ou son contenu bouge sous elle : personne ne glisse rien.
+  assert.equal(slips({ secret: { x: 580, y: -20 } }), false);
+  assert.equal(slips({ zone: { x: 500 }, fond: { x: 530 }, 'sous-zone': { x: 520 } }), false);
+  assert.equal(slips({ ailleurs: { x: 1050, y: 50 } }, []), false);
 });
 
 const step = (type, x, y, w, h) => ({ id: 'step', type, x, y, w, h, text: '' });

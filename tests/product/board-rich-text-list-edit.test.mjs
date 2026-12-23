@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { rebaseBoardRichTextDraft } from '../../src/board-rich-text-draft.ts';
-import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList } from '../../src/board-rich-text-list-edit.ts';
+import { changeBoardRichTextListWithKey, pasteBoardRichTextList, toggleBoardRichTextList, touchesBoardRichTextList } from '../../src/board-rich-text-list-edit.ts';
 
 const at = (start, end = start) => ({ start, end });
 const lines = (starts, kind = 'bullet') => starts.map(start => ({ start, kind, depth: 1 }));
@@ -34,6 +34,15 @@ test('Shift+Enter continues an item, Enter starts a new item, and Enter on an em
   assert.equal(plain.value, 'Un\nSuite\n');
   assert.deepEqual(plain.format.label.list, next.format.label.list.slice(0, 2));
   assert.equal(changeBoardRichTextListWithKey(plain.value, plain.format, plain.selection, 'Enter'), undefined);
+});
+
+test('a list line is recognized even where Tab cannot change its level', () => {
+  const text = 'Titre\nUn\nDeux\nFin';
+  const list = format(text, lines([6, 9]));
+  assert.equal(changeBoardRichTextListWithKey(text, list, at(7), 'Tab'), undefined);
+  for (const selection of [at(6), at(8), at(13), at(2, 7), at(10, 16)]) assert.equal(touchesBoardRichTextList(text, list, selection), true);
+  for (const selection of [at(0), at(5), at(0, 6), at(14), at(17)]) assert.equal(touchesBoardRichTextList(text, list, selection), false);
+  assert.equal(touchesBoardRichTextList(text, null, at(6)), false);
 });
 
 test('Tab indents up to three levels, keeps continuation lines aligned, and Shift+Tab can leave the first level', () => {

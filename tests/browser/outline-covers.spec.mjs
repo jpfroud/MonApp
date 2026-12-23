@@ -13,7 +13,7 @@ const scene = () => {
   const area = { id: randomUUID(), type: 'frame', text: 'Décision', x: 0, y: 0, w: 420, h: 300 };
   return { area, inside: { id: randomUUID(), type: 'sticky', text: 'On garde le pilote', x: 60, y: 80, w: 140, h: 140, frameParentId: area.id },
     answer: { id: randomUUID(), type: 'sticky', text: 'Réponse 42', x: 520, y: 0, w: 140, h: 140 },
-    question: { id: randomUUID(), type: 'sticky', text: 'Question libre', x: 520, y: 200, w: 140, h: 140 } };
+    question: { id: randomUUID(), type: 'sticky', text: 'Question libre', x: 520, y: 200, w: 100, h: 100 } };
 };
 
 test('whoever facilitates hides a step for everyone, from the first image, until it is revealed', async ({ browser, baseURL, page: owner }) => {
@@ -35,6 +35,7 @@ test('whoever facilitates hides a step for everyone, from the first image, until
     await button(ownerPlan, 'Masquer Décision').click();
     await button(ownerPlan, 'Masquer Réponse 42').click();
     await expect(button(ownerPlan, 'Révéler Réponse 42')).toHaveAttribute('aria-pressed', 'true');
+    await expect(ownerPlan.getByText('les membres et les visiteurs qui peuvent modifier la reçoivent')).toBeVisible();
     for (const page of [owner, reader]) await expect(curtains(page)).toHaveCount(2);
     // Le nom d’une zone reste lisible ; le texte d’un post-it en est le contenu, il disparaît aussi du plan.
     await expect(readerPlan.getByRole('listitem')).toContainText(['Décision', 'Étape masquée']);
@@ -58,25 +59,43 @@ test('whoever facilitates hides a step for everyone, from the first image, until
     await expect(selectionMenu(reader)).toHaveCount(0);
 
     // Une personne qui arrive après coup voit le rideau, et rien ne trahit son contenu.
+    const sent = [];
+    editor.on('websocket', socket => socket.on('framesent', ({ payload }) => { if (String(payload).startsWith('{"type":"op')) sent.push(String(payload)); }));
     await openPlan(editor, board.id);
     await expect(curtains(editor)).toHaveCount(2);
     const search = await openBoardSearch(editor);
     await expect(search.getByRole('button', { name: /Question libre/u })).toBeVisible();
     await expect(search.getByText(/pilote|Réponse 42/u)).toHaveCount(0);
     const covered = await curtains(editor).first().boundingBox();
-    const inner = { x: covered.x + covered.width * .3, y: covered.y + covered.height * .5 };
+    // À côté du panneau des post-it, qui recevrait le clic, et assez loin du bord pour que le post-it naisse sous le rideau.
+    const inner = { x: covered.x + covered.width * .65, y: covered.y + covered.height * .5 };
+    const closed = 'Rien ne peut être ajouté ici tant que cette étape est masquée.';
     await editor.mouse.dblclick(inner.x, inner.y);
     await expect(selectionMenu(editor)).toHaveCount(0);
     await expect(editor.getByRole('textbox', { name: /Texte/u })).toHaveCount(0);
     await armTool(editor, 'n');
     await editor.mouse.click(inner.x, inner.y);
-    await expect(editor.getByText('Rien ne peut être ajouté ici tant que cette étape est masquée.')).toBeVisible();
+    await expect(editor.getByText(closed, { exact: true })).toBeVisible();
+    const count = async () => (await (await owner.request.get(board.path)).json()).objects.length;
+    expect(await count()).toBe(4);
 
     // L’éditeur suit le plan sans y toucher. Désigné animateur, il révèle aussitôt l’étape pour tout le monde.
     const editorPlan = await openPlan(editor, board.id);
     await expect(editorPlan.getByRole('listitem')).toContainText(['Décision', 'Étape masquée']);
     await expect(editorPlan.getByRole('button', { name: /^(Masquer|Révéler) / })).toHaveCount(0);
     await facilitateByApi(owner, board.id, editor);
+    await expect(button(editorPlan, 'Révéler Décision')).toBeVisible();
+    // Personne ne glisse un objet sous un rideau, zone ou post-it : il disparaîtrait. Rien ne part au serveur.
+    const curtain = await curtains(editor).first().boundingBox();
+    const at = (x, y) => [curtain.x + x * curtain.width / area.w, curtain.y + y * curtain.height / area.h];
+    for (const to of [[210, 150], [answer.x + 70, answer.y + 70]]) {
+      await editor.mouse.move(...at(question.x + 50, question.y + 50));
+      await editor.mouse.down();
+      await editor.mouse.move(...at(...to), { steps: 8 });
+      await editor.mouse.up();
+      await expect(editor.getByText(closed, { exact: true })).toBeVisible();
+    }
+    expect(sent).toEqual([]);
     await button(editorPlan, 'Révéler Décision').click();
     for (const page of [owner, reader, editor]) await expect(curtains(page)).toHaveCount(1);
     await button(ownerPlan, 'Révéler Réponse 42').click();
@@ -85,7 +104,7 @@ test('whoever facilitates hides a step for everyone, from the first image, until
     await button(readerPlan, 'Liste').click();
     await expect(readerPlan.getByText(instruction, { exact: true })).toBeVisible();
     await expect((await openBoardSearch(editor)).getByRole('button', { name: /On garde le pilote/u })).toBeVisible();
-    expect((await (await owner.request.get(board.path)).json()).objects).toHaveLength(4);
+    expect(await count()).toBe(4);
   } finally { await Promise.all(contexts.map(context => context.close())); }
 });
 
@@ -127,12 +146,31 @@ test('copies leave out what the plan hides, and an area that hides something can
   await page.keyboard.press('Shift+F10');
   await (await contextCommand(selectionMenu(page), 'Bibliothèque de contenu')).press('Enter');
   const naming = page.getByRole('dialog', { name: 'Ajouter à la bibliothèque', exact: true });
-  await expect(naming.getByText('Le contenu que le plan masque n’est pas enregistré.', { exact: true })).toBeVisible();
+  const left = naming.getByText('Le contenu que le plan masque n’est pas enregistré.', { exact: true });
+  await expect(left).toBeVisible();
+  // La fenêtre ouverte suit le plan : ce qu’elle annonce est ce qu’elle enregistrera.
+  await board.cover('reveal', inside);
+  await expect(left).toHaveCount(0);
+  await board.cover('hide', inside);
+  await expect(left).toBeVisible();
   await button(naming, 'Enregistrer').click();
   await expect(naming).toHaveCount(0);
   const library = async (suffix = '') => (await page.request.get(`/api/content-library${suffix}`, { headers: { 'X-MonApp-Account': board.headers['X-MonApp-Account'] } })).json();
   const { items: [{ id }] } = await library();
   expect((await library(`/${id}`)).scene.objects.map(({ text }) => text).sort()).toEqual(['Budget 2027', 'Décision', 'Réponse 42']);
+
+  // Un contenu de la bibliothèque ne se pose pas davantage sous un rideau.
+  await button(page.getByRole('toolbar', { name: 'Outils de tableau', exact: true }), 'Bibliothèque de contenu').click();
+  const held = page.locator('[data-library-item]');
+  await expect(held.locator('img')).toBeVisible();
+  const [from, to] = [await held.boundingBox(), await curtains(page).boundingBox()];
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 3);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 });
+  await expect(page.getByTestId('placement-preview')).toBeVisible();
+  await page.mouse.up();
+  await expect(page.getByText('Rien ne peut être ajouté ici tant que cette étape est masquée.', { exact: true })).toBeVisible();
+  expect(await texts()).toEqual(before);
 });
 
 test('a refused curtain replaces the last message of the plan', async ({ browser, baseURL }) => {
@@ -153,6 +191,15 @@ test('a refused curtain replaces the last message of the plan', async ({ browser
     await button(plan, 'Masquer Réponse 42').click();
     await expect(curtains(page)).toHaveCount(1);
     await expect(plan.getByText(message, { exact: true })).toHaveCount(0);
+
+    // Un accès remis plus tôt lit encore l’étape : la personne qui la masque l’apprend.
+    const elsewhere = plan.getByText(/^L’étape est masquée sur le tableau\. Un jeton de lecture/u);
+    await expect(elsewhere).toHaveCount(0);
+    expect((await page.request.post(`${board.path}/read-grants`, { headers: board.headers, data: { label: 'Export du soir', lifetime: '1h' } })).status()).toBe(201);
+    await button(plan, 'Masquer Question libre').click();
+    await expect(elsewhere).toBeVisible();
+    await button(plan, 'Révéler Question libre').click();
+    await expect(elsewhere).toHaveCount(0);
   } finally { await context.close(); }
 });
 
@@ -171,7 +218,7 @@ test('a visitor sees the curtain too, and a read-only link never receives what i
     const enter = async (token, role) => {
       const received = visitor.waitForResponse(response => new URL(response.url()).pathname === '/api/visitors/board' && response.status() === 200);
       await visitor.goto(`/visiteur#visiteur=${token}${role === 'contribute' ? '&contribution=1' : ''}`);
-      await button(visitor, role === 'contribute' ? 'Ouvrir pour contribuer' : 'Ouvrir en lecture seule').click();
+      await button(visitor, role === 'contribute' ? 'Entrer en visiteur' : 'Ouvrir en lecture seule').click();
       return (await received).text();
     };
 
@@ -208,22 +255,20 @@ test('a visitor sees the curtain too, and a read-only link never receives what i
     await expect.poll(async () => (await curtains(visitor).boundingBox()).width).toBeGreaterThan(natural.width * 1.1);
     const covered = await settled();
     const added = async () => (await (await owner.request.get(board.path)).json()).objects.filter(({ id }) => ![area, inside, answer, question].some(object => object.id === id));
-    const place = async (x, y) => {
-      await button(visitor, 'Post-it').click();
-      await visitor.mouse.click(x, y);
-    };
     const refusal = visitor.getByText('Rien ne peut être ajouté ici tant que cette étape est masquée.', { exact: true });
-    await place(covered.x + covered.width * .1, covered.y - covered.height * .3);
+    // Un double-clic centre le post-it sur le pointeur ; le rideau laisse passer le geste au tableau.
+    await visitor.mouse.dblclick(covered.x + covered.width * .1, covered.y - covered.height * .3);
     await expect.poll(async () => (await added()).length).toBe(1);
+    await expect(visitor.getByTestId('canvas-text-editor')).toBeFocused();
     await expect(refusal).toHaveCount(0);
-    // Un clic pose le coin du post-it : son centre est à une demi-taille de là.
-    const [{ w, h }] = await added();
-    const zoom = covered.width / area.w;
+    // Sa barre, tant qu’il est choisi, recouvrirait le coin voisin.
+    await visitor.getByTestId('board-canvas').press('Escape');
+    await expect(visitor.locator('.object-bar')).toHaveCount(0);
     for (const corner of [.06, .94]) {
-      await place(covered.x + covered.width * corner - w * zoom / 2, covered.y + covered.height * corner - h * zoom / 2);
+      await visitor.mouse.dblclick(covered.x + covered.width * corner, covered.y + covered.height * corner);
       await expect(refusal).toBeVisible();
-      await button(visitor, 'Fermer le message').click();
-      await expect(refusal).toHaveCount(0);
+      // Le message s’efface seul, comme celui des membres : le suivant sera bien un nouveau refus.
+      await expect(refusal).toHaveCount(0, { timeout: 10_000 });
     }
     expect(await added()).toHaveLength(1);
 

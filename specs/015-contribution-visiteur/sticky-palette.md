@@ -19,7 +19,7 @@ Réutiliser le composant de choix de couleur, la projection de la caméra et la 
 
 - [x] PV1 et PV2 · Brancher les outils, l’aperçu et le composeur.
 - [x] PV3 et PV4 · Exercer les contrôles clavier et tactile, la lecture et la révocation pendant un dépôt.
-- [x] PV5 et PV6 · [Vérifier sur les trois moteurs](../../tests/browser/visitor-sticky-palette.spec.mjs) les barres, le format après confirmation de taille et les deux états de grille.
+- [x] PV5 et PV6 · [Vérifier sur les trois moteurs](../../tests/browser/visitor-tools.spec.mjs) les barres, le format après confirmation de taille et les deux états de grille.
 
 ## Extension des couleurs visiteurs
 
@@ -33,7 +33,7 @@ Le déplacement du focus demandé lors du repositionnement de la barre conserve 
 
 Le client de recette a également été servi avec le serveur historique exact `55ff74e38cbf8bc1440d2744be41af5ed9e7fffe`. Les douze parcours ciblés ont réussi sur Chromium, Firefox et WebKit au fil des passes et du rejeu ciblé après adaptation du témoin de retrait du panneau. Ils couvrent le glisser, le toucher, la modification des deux champs du fond, la réouverture après un changement concurrent, le contour de forme et le retour à l'absence de remplissage. Le mode de recette `MONAPP_VISITOR_COLOR_PREVIOUS_SERVER` désigne le fichier `server/index.mjs` du checkout historique, tandis que le rendu utilise le `dist` candidat.
 
-[Recette HTTPS de création et de note](../../tests/browser/visitor-sticky-palette.spec.mjs) · [Recette HTTPS de formes](../../tests/browser/visitor-contribution.spec.mjs) · [Contrat de contribution](contracts/contribution.md)
+[Recette HTTPS de création et de note](../../tests/browser/visitor-tools.spec.mjs) · [Recette HTTPS de formes](../../tests/browser/visitor-editing.spec.mjs) · [Contrat de contribution](contracts/contribution.md)
 
 ## Couleur du texte du post-it
 
@@ -43,7 +43,7 @@ La palette capture la valeur explicite de `textColor`, l'incarnation du post-it 
 
 Recette HTTPS locale du candidat avec des bases éphémères, quatre scénarios par moteur sur Chromium, Firefox et WebKit, soit 12 réussites avec le serveur courant et 12 avec le serveur historique exact `55ff74e38cbf8bc1440d2744be41af5ed9e7fffe`. Les chemins couvrent le clavier, le toucher, la lecture seule, la révocation, l'annulation, le choix identique sans écriture, le conflit et la préservation des liens privés. Deux scénarios produit du contrat existant sur les préimages et le texte enrichi ont également réussi.
 
-[Recette de palette et de concurrence](../../tests/browser/visitor-sticky-palette.spec.mjs) · [Recette de typographie et de liens](../../tests/browser/visitor-contribution.spec.mjs)
+[Recette de palette et de concurrence](../../tests/browser/visitor-tools.spec.mjs) · [Recette de typographie et de liens](../../tests/browser/visitor-editing.spec.mjs)
 
 ## Format rond pour les contributeurs
 
@@ -69,7 +69,7 @@ La projection initiale et les changements de géométrie réutilisent les objets
 
 - [x] PV9 et PV11 · [Tests du contrat HTTP](../../tests/product/visitor-live.test.mjs) sur base éphémère, négociation, champs refusés, rejeu, historique, verrou, portée et révocation.
 - [x] PV9 et PV10 · Brancher le dépôt et la reprise de forme après confirmation, sans transfert entre visites ni modification de la préférence des membres.
-- [x] PV9 à PV11 · [Parcours HTTPS](../../tests/browser/visitor-sticky-palette.spec.mjs) sur trois moteurs, avec relecture membre, format et dimensions, repli et abandon du geste.
+- [x] PV9 à PV11 · [Parcours HTTPS](../../tests/browser/visitor-tools.spec.mjs) sur trois moteurs, avec relecture membre, format et dimensions, repli et abandon du geste.
 
 Vérification ciblée du 14 décembre 2026. Quatre tests produit et douze passages Playwright sur Chromium, Firefox et WebKit ont réussi pour ce complément, dont trois pour le [tracé membre](../../tests/browser/sticky-palette.spec.mjs). Le repli est exercé en retirant l’en-tête de la lecture pendant un dépôt. Après intégration, les [69 passages](../../.local/ronds-integration-ui.log) sur trois moteurs incluent le reçu différé, le retrait du format rond avec le focus clavier sur une commande, la réapparition du format et la reprise de la forme au double-clic. Les [six tests du service](../../.local/ronds-integration-produit.log) couvrent aussi les refus et la restauration.
 
