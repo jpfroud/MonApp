@@ -313,9 +313,15 @@ test('un diagramme ou une présentation retire le curseur des autres écrans, et
     const back = page.getByRole('button', { name: 'Revenir au tableau', exact: true });
     await selectFromSearch(page, 'Ouverture', { properties: true, input: 'keyboard' });
     const diagram = page.getByRole('button', { name: 'Ouvrir le diagramme', exact: true });
+    // En plein écran, le navigateur garde Échap pour lui.
+    const present = async () => {
+      await page.locator('#present-board').press('Enter');
+      await page.getByRole('button', { name: 'Quitter le plein écran', exact: true }).press('Enter');
+      await expect(page.getByRole('button', { name: 'Plein écran', exact: true })).toBeVisible();
+    };
     const activities = [
       { open: () => diagram.press('Enter'), shown: back },
-      { open: () => page.locator('#present-board').press('Enter'), shown: page.getByRole('combobox', { name: 'Zone présentée', exact: true }) },
+      { open: present, shown: page.getByRole('combobox', { name: 'Zone présentée', exact: true }) },
     ];
     for (const [step, { open, shown }] of activities.entries()) {
       await page.mouse.move(middle.x + 10 * step, middle.y);

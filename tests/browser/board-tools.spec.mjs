@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
+import { presentInWindow, showBoardOptionsGroup, expectedDownloadFilename } from './support.mjs';
 import { showHome } from './home-support.mjs';
 
 async function register(page, name) {
@@ -117,7 +117,7 @@ test('the minimap pans without zooming and returns after presentation', async ({
   await expect.poll(canvasImage).not.toBe(keyboardView);
   await expect(zoom).toHaveText(zoomLevel);
 
-  await page.locator('#present-board').click();
+  await presentInWindow(page);
   await expect(page.getByRole('region', { name: 'Commandes de présentation' })).toBeVisible();
   await expect(minimap).toHaveCount(0);
   await page.keyboard.press('Escape');
