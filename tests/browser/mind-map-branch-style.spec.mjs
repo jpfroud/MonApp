@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { startServer } from '../product/support.mjs';
-import { grantByApi, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, registerByApi, openExport } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 
@@ -86,7 +86,7 @@ test('a mind-map branch can be selected and styled without changing its nodes', 
     await reader.bringToFront();
     await expect(button(reader, 'Couleur de la liaison de carte mentale')).toHaveCount(0);
     await button(reader, 'Options du tableau').click();
-    await showBoardOptionsGroup(reader, 'Exporter');
+    await openExport(reader, 'Exporter en SVG');
     const [download] = await Promise.all([reader.waitForEvent('download'), button(reader, 'Exporter en SVG').click()]);
     const svg = (await readFile(await download.path())).toString('utf8');
     expect(svg).toContain('#334455');

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { grantByApi, registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 test('connection routes, patterns and separate arrowheads synchronize and export as separate strokes', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -44,7 +44,7 @@ test('connection routes, patterns and separate arrowheads synchronize and export
 
     async function svgStrokes() {
       await viewer.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-      await showBoardOptionsGroup(viewer, 'Exporter');
+      await openExport(viewer, 'Exporter en SVG');
       const [artifact] = await Promise.all([
         viewer.waitForEvent('download'), viewer.getByRole('button', { name: 'Exporter en SVG', exact: true }).click(),
       ]);

@@ -86,6 +86,7 @@
   line-height: 1.1;
 }
 .bar-dot { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: #14827d; }
+.bar-button--share .bar-dot { width: 10px; height: 10px; border: 2px solid var(--accent-strong); background: #ffc24b; }
 
 /* Infobulles sombres : à droite des outils, sous les barres du haut, au-dessus de celles du bas. */
 [data-tooltip]:where(:hover, :focus-visible):where(:not([aria-expanded='true'], .board-actions [aria-pressed='true'], :disabled))::after {

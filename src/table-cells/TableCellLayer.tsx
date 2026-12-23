@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react';
 import type { BoardObject } from '../model';
-import { csvFileByteLimit, readDelimitedRows, tableCellLimit } from '../table';
+import { csvFileByteLimit, parseTableText, readDelimitedRows, tableCellLimit, type TableRows } from '../table';
 import { previewTable, settleTable } from '../table-size';
 import { duplicateTableLine, pasteTableRange, removeTableLines, tableAxisFull } from '../table-structure';
-import { layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
+import { followCell, layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
 import { cellFontFamily } from '../table-cell-format';
 import { toggleCellMark } from './table-text-format';
 import { searchesFromBoardText } from '../typing/typed-keys';
-import { selectedRanges, type TableCellsControl } from './table-cells-model';
+import { selectedRanges, type TableCellSelection, type TableCellsControl } from './table-cells-model';
 import './table-cells.css';
 
 const range = ({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) => ({
@@ -50,6 +50,12 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   const several = Boolean(chosen && cell && (ranges.length > 1 || chosen.rows !== cell.rows || chosen.columns !== cell.columns));
   const resting = several || Boolean(selection?.chosen);
   const address = cell ? `${cell.row}:${cell.column}` : '';
+  // Le champ reste le même, curseur compris, quand sa ligne change de place sous la saisie.
+  const place = useRef({ address: '', field: 0, moved: '' });
+  if (place.current.address !== address) {
+    place.current = { address, field: place.current.field + Number(place.current.moved !== address), moved: '' };
+  }
+  const opened = place.current.field;
   const latest = useRef(write);
   latest.current = write;
   const latestDraft = useRef(control.onDraft);
@@ -79,9 +85,45 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     preview(shown);
   }, [shown]);
 
+  // Une autre personne ajoute ou retire une ligne ou une colonne : les cellules choisies et la saisie restent avec les leurs.
+  const seen = useRef({ id: object.id, text: object.text });
+  const followed = useRef<TableCellSelection>(undefined);
+  /** Une copie de ligne ou un collage choisit sa cellule avant d’arriver : ce choix se lit déjà dans le tableau d’après. */
+  const awaited = useRef<{ selection: TableCellSelection; arrived: (rows: TableRows) => boolean }>(undefined);
+  useLayoutEffect(() => {
+    const { id, text } = seen.current;
+    seen.current = { id: object.id, text: object.text };
+    if (!selection || id !== object.id || text === object.text) return;
+    const before = parseTableText(text), after = parseTableText(object.text);
+    if (awaited.current?.selection === selection && awaited.current.arrived(after)) {
+      awaited.current = undefined;
+      return;
+    }
+    const follow = (cell: TableCell) => followCell(before, after, cell);
+    const anchor = follow(selection.anchor), focus = follow(selection.focus);
+    const more = selection.more?.flatMap(cell => follow(cell) ?? []);
+    const current = draft.current;
+    const moved = current && follow(current);
+    if (current && !(anchor && focus && moved)) {
+      // Sa ligne a disparu : la saisie ne suit personne d’autre. La suite se compare encore au dernier tableau qui la contenait.
+      seen.current = { id, text };
+      return;
+    }
+    if (!anchor || !focus || JSON.stringify([anchor, focus, more]) === JSON.stringify([selection.anchor, selection.focus, selection.more])) return;
+    if (current) draft.current = { ...current, ...moved, base: object.text };
+    const target = current ? draft.current! : tableRange(table.style, anchor);
+    place.current.moved = `${target.row}:${target.column}`;
+    // Un texte refusé puis corrigé et enregistré ne revient pas.
+    followed.current = { ...selection, anchor, focus, more, refused: current ? selection.refused : undefined };
+    change(followed.current);
+  }, [object.id, object.text]);
   // Changer de cellule, de tableau ou d’écran enregistre ce qui vient d’être écrit. Ce départ doit précéder
   // l’effet suivant, qui rend un texte refusé : un effet passif effacerait ce texte juste après.
-  useLayoutEffect(() => () => { void save(); }, [object.id, address]);
+  useLayoutEffect(() => {
+    const current = draft.current;
+    if (current && (current.id !== object.id || `${current.row}:${current.column}` !== address)) void save();
+  }, [object.id, address]);
+  useLayoutEffect(() => () => { void save(); }, []);
   // La barre garde le curseur dans le champ : le texte part avant la commande qu’elle lance.
   useEffect(() => {
     const press = (event: PointerEvent) => { if (event.target !== field.current) void save(); };
@@ -103,11 +145,11 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     input.focus({ preventScroll: true });
     if (selection?.selectText || selection?.chosen) input.select();
     else input.setSelectionRange(input.value.length, input.value.length);
-  }, [object.id, address, several]);
+  }, [object.id, opened, several]);
   // Un autre choix rend le clavier au champ ; une cellule qui s’ouvre pose le curseur à la fin de son texte.
   useLayoutEffect(() => {
     const input = field.current;
-    if (!input || !selection) return;
+    if (!input || !selection || selection === followed.current) return;
     if (document.activeElement !== input) input.focus({ preventScroll: true });
     if (selection.chosen) input.select();
     else if (!draft.current && !selection.selectText) input.setSelectionRange(input.value.length, input.value.length);
@@ -156,7 +198,9 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       }
       return pasteTableRange(current, row, column, usable!);
     }, save());
-    change({ id: object.id, chosen: true, anchor: { row, column }, focus: { row, column } });
+    const pasted: TableCellSelection = { id: object.id, chosen: true, anchor: { row, column }, focus: { row, column } };
+    awaited.current = { selection: pasted, arrived: rows => usable!.every((cells, down) => cells.every((text, right) => rows[row + down]?.[column + right] === text)) };
+    change(pasted);
   }
 
   function press(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -174,7 +218,10 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
         const { row, column } = selection.anchor;
         editSame(current => duplicateTableLine(current, axis, axis === 'row' ? row : column));
         const next = axis === 'row' ? { anchor: { row: row + 1, column }, focus: { ...selection.focus, row: row + 1 } } : { anchor: { row, column: column + 1 }, focus: { ...selection.focus, column: column + 1 } };
-        change({ id: object.id, axis, ...next });
+        const copy = { id: object.id, axis, ...next };
+        awaited.current = { selection: copy, arrived: axis === 'row' ? rows => JSON.stringify(rows[row]) === JSON.stringify(rows[row + 1])
+          : rows => rows.every(cells => cells[column] === cells[column + 1]) };
+        change(copy);
       }
       return;
     }
@@ -250,7 +297,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   }
 
   return <div className="table-cells" ref={layer} style={{ width: shown.w, height: shown.h }}>
-    <textarea ref={field} key={address} className="table-cells__field" data-testid="table-cell-editor" spellCheck
+    <textarea ref={field} key={opened} className="table-cells__field" data-testid="table-cell-editor" spellCheck
       data-several={resting || undefined} inputMode={selection.chosen ? 'none' : undefined} readOnly={several} maxLength={tableCellLimit}
       aria-label={several ? `Cellules ${String.fromCharCode(65 + chosen.column)}${chosen.row + 1} à ${String.fromCharCode(64 + chosen.column + chosen.columns)}${chosen.row + chosen.rows}`
         : `Cellule ${String.fromCharCode(65 + cell.column)}${cell.row + 1}`}

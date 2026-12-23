@@ -87,3 +87,63 @@ test('history restores one deleted object on the active board with other content
     await expect(noteLink(reader)).toBeVisible();
   } finally { await context.close(); }
 });
+
+test('the activity log goes back past a hundred lines, and filters by person and by type', async ({ page, browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL });
+  try {
+    const editor = await context.newPage();
+    const email = await register(editor, 'Nour Atelier');
+    await register(page, 'Aline Journal');
+    const memo = { id: randomUUID(), type: 'sticky', x: 0, y: 0, w: 190, h: 140, text: 'Première idée' };
+    const box = { id: randomUUID(), type: 'rect', shape: 'rectangle', x: 300, y: 0, w: 160, h: 100, text: 'Étape' };
+    const { board } = await (await page.request.post('/api/boards/import', { data: { name: 'Long journal', objects: [memo, box] } })).json();
+    await page.goto(`/?board=${board.id}`);
+    await expect(page.locator('#connection-status')).toContainText('En direct');
+    await share(page, email, 'editor');
+    await editor.goto(`/?board=${board.id}#object=${box.id}`);
+    await expect(editor.locator('#connection-status')).toContainText('En direct');
+    // La forme disparaît d’abord : son geste finit au-delà de la première page.
+    await editor.getByTestId('board-canvas').press('Delete');
+    const revision = async () => (await (await page.request.get(`/api/boards/${board.id}`)).json()).revision;
+    await expect.poll(revision).toBe(1);
+    const created = Array.from({ length: 105 }, (_, index) => ({ ...memo, id: randomUUID(), x: 220 * (index % 15), y: 400 + 180 * Math.floor(index / 15), text: `Idée ${index}` }));
+    await page.evaluate(objects => {
+      const data = new DataTransfer();
+      data.setData('text/plain', objects);
+      const paste = new Event('paste', { bubbles: true, cancelable: true });
+      // Firefox ignore le contenu donné au constructeur de `ClipboardEvent`.
+      Object.defineProperty(paste, 'clipboardData', { value: data });
+      document.querySelector('[data-testid=board-canvas]').dispatchEvent(paste);
+    }, `MonApp/1\n${JSON.stringify(created)}`);
+    await expect.poll(revision).toBe(106);
+
+    await openBoardHistory(page);
+    const lines = page.locator('.activity-list li');
+    const more = page.getByRole('button', { name: 'Afficher la suite', exact: true });
+    await expect(lines).toHaveCount(100);
+    await expect(lines.first()).toContainText(/Note · Idée/u);
+    await more.click();
+    await expect(lines).toHaveCount(106);
+    await expect(more).toHaveCount(0);
+    // La relecture du début garde la suite dépliée.
+    await page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/history'));
+    await expect(lines).toHaveCount(106);
+    await expect(lines.last()).toContainText('Nour Atelier');
+    await expect(lines.last()).toContainText('Rectangle');
+
+    await page.getByRole('combobox', { name: 'Personne', exact: true }).selectOption({ label: 'Nour Atelier' });
+    await expect(lines).toHaveCount(1);
+    await page.getByRole('combobox', { name: 'Type d’objet', exact: true }).selectOption({ label: 'Post-it' });
+    await expect(page.getByText('Rien de tel dans les 106 derniers changements.', { exact: true })).toBeVisible();
+
+    // Rouvert, le journal retrouve de lui-même une ligne ancienne quand un filtre la demande.
+    await openBoardSearch(page);
+    await openBoardHistory(page);
+    await expect(lines).toHaveCount(100);
+    await page.getByRole('combobox', { name: 'Type d’objet', exact: true }).selectOption({ label: 'Formes' });
+    await expect(lines).toHaveCount(1);
+    await expect(lines).toContainText('a supprimé un objet');
+  } finally {
+    await context.close();
+  }
+});

@@ -295,3 +295,32 @@ test('recovered cards omit prior assignments and the original author of a publis
   assert.equal(recovery.data.op.object.text, text);
   assert.deepEqual((await history(board, viewer)).data.history.find(entry => entry.revision === original.revision), original);
 });
+
+test('the activity log reads a whole board page by page and names what was removed, never its text', { timeout: 20_000 }, async t => {
+  const { owner, viewer, create, open, grant, history, call } = await fixture(t);
+  const board = await create('Long journal', [note('ancre'), { id: 'noeud', type: 'rect', shape: 'rounded-rectangle', x: 400, y: 0, w: 120, h: 50, text: 'Branche', mindMapParentId: null }]);
+  await grant(board, viewer, 'viewer');
+  const { live } = await open(board);
+  for (let index = 0; index < 102; index++) await edit(live, { kind: 'update', objectId: 'ancre', patch: { x: index } });
+  await edit(live, { kind: 'create', object: note('ajout', 'Texte ajouté') });
+  await edit(live, { kind: 'delete', objectId: 'ajout' });
+  await edit(live, { kind: 'delete', objectId: 'noeud' });
+
+  const first = (await history(board, viewer)).data;
+  assert.equal(first.history.length, 100);
+  assert.equal(first.more, true);
+  assert.deepEqual(first.history.slice(0, 4).map(({ kind, object }) => [kind, object]), [
+    ['delete', { type: 'rect', shape: 'rounded-rectangle', mindMap: true }], ['delete', { type: 'sticky' }],
+    ['create', { type: 'sticky' }], ['update', undefined],
+  ]);
+  assert.doesNotMatch(JSON.stringify(first), /Texte ajouté|Branche/u);
+  const rest = (await history(board, viewer, `?before=${first.history.at(-1).revision}`)).data;
+  assert.equal(rest.more, undefined);
+  assert.deepEqual([...first.history, ...rest.history].map(({ revision }) => revision), Array.from({ length: 105 }, (_, index) => 105 - index));
+
+  for (const query of ['?before=0', '?before=-1', '?before=abc', '?before=1&before=2', '?kind=deleted&before=5', '?before=99999999999999999']) {
+    assert.equal((await history(board, owner, query)).status, 400, query);
+  }
+  const outsider = await create('Autre tableau', []);
+  assert.equal((await call(viewer, `${pathOf(outsider.id)}/history?before=5`)).status, 404);
+});

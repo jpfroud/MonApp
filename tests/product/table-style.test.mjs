@@ -103,6 +103,18 @@ test('a cell being written is followed when someone inserts a line, and lost whe
   assert.equal(followCell(before, [['a']], { row: 1, column: 1 }), undefined);
 });
 
+test('a cell being written is followed when someone moves its line, and lost when another line takes its place', () => {
+  const before = [['Titre', ''], ['a', ''], ['b', ''], ['', ''], ['', '']];
+  const second = { row: 2, column: 1 };
+  assert.deepEqual(followCell(before, [['Titre', ''], ['b', ''], ['a', ''], ['', ''], ['', '']], second), { row: 1, column: 1 }, 'deux lignes échangées');
+  assert.deepEqual(followCell(before, [['Titre', ''], ['b', ''], ['', ''], ['', ''], ['', '']], second), { row: 1, column: 1 }, 'une ligne retirée et une autre ajoutée');
+  assert.equal(followCell(before, [['Titre', ''], ['b', ''], ['', ''], ['', ''], ['', '']], { row: 1, column: 1 }), undefined, 'la ligne retirée');
+  assert.deepEqual(followCell(before, [['Titre', ''], ['a', ''], ['autre', ''], ['', ''], ['', '']], second), second, 'une cellule voisine réécrite');
+  assert.deepEqual(followCell(before, [['Titre', ''], ['a', ''], ['a', ''], ['', ''], ['', '']], second), second, 'une ligne en double ne prouve rien');
+  assert.deepEqual(followCell(before, [['Titre', ''], ['a', ''], ['b', ''], ['', 'x'], ['', '']], { row: 4, column: 0 }), { row: 4, column: 0 }, 'des lignes vides se ressemblent');
+  assert.deepEqual(followCell([['a', 'b'], ['', '']], [['b', 'a'], ['', '']], { row: 1, column: 1 }), { row: 1, column: 0 }, 'deux colonnes échangées');
+});
+
 test('the server stores cell style beside the text and hands it back after a restart', async t => {
   const database = await temporaryDatabase();
   let app = await startServer(database.path, { secureCookies: false });

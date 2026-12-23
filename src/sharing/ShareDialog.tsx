@@ -7,7 +7,8 @@ import { useBoardModule } from '../use-board-module';
 import { roleOf } from './access';
 import { GeneralAccessRow } from './GeneralAccess';
 import { InviteForm } from './InviteForm';
-import type { Invitation } from './invitations';
+import { useInvitations } from './invitations';
+import { PendingInvitations } from './PendingInvitations';
 import { PeopleList } from './PeopleList';
 import { SingleUseInvitation } from './SingleUseInvitation';
 import { linkEffect, useGeneralAccess } from './use-general-access';
@@ -32,6 +33,10 @@ export interface ShareDialogProps {
   visitorAccessRevision: number;
   /** L’instance accepte l’ajout direct par adresse ; sinon elle impose une invitation à usage unique. */
   directGrants: boolean;
+  /** Le serveur propose les membres de l’espace et liste les invitations en attente. */
+  memberInvitations: boolean;
+  /** Ouvre « Intégrer dans une page », quand ce tableau le permet. */
+  embed?: () => void;
   /** Le serveur sait changer le droit d’une personne déjà présente. */
   roleChanges: boolean;
   /** Le serveur connaît l’accès général du tableau. */
@@ -71,7 +76,7 @@ function useVisitorPolicy({ board, accountId, request, canShare, allowVisitorLin
 
 /** Partager : inviter avec un droit, revoir les accès, ouvrir le tableau à « toute autre personne avec le lien », copier le lien. */
 export default function ShareDialog(props: ShareDialogProps) {
-  const { board, accountId, request, boardUrl, members, memberReadFailed, canShare, directGrants, roleChanges, generalAccess, canDesignate, accessRequestRevision, close, onMembers, onBoard, notify, message } = props;
+  const { board, accountId, request, boardUrl, members, memberReadFailed, canShare, directGrants, memberInvitations, embed, roleChanges, generalAccess, canDesignate, accessRequestRevision, close, onMembers, onBoard, notify, message } = props;
   const policy = useVisitorPolicy(props);
   const visitor = useVisitorLink({ boardId: board.id, accountId, request, enabled: policy.links, canContribute: policy.contribution });
   const general = useGeneralAccess({ boardId: board.id, accountId, request, supported: generalAccess });
@@ -79,7 +84,7 @@ export default function ShareDialog(props: ShareDialogProps) {
   const canManageGroups = canShare && Boolean(board.organizationId);
   const [groupModule, groupLoadError] = useBoardModule(canManageGroups, loadBoardGroupGrants);
   const BoardGroupGrants = groupModule?.default;
-  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const invitations = useInvitations({ boardId: board.id, accountId, request, enabled: canShare && memberInvitations });
   const [copied, setCopied] = useState<'board' | 'visitor' | null>(null);
   const [copyError, setCopyError] = useState('');
   const openedAsOwner = useRef(canShare);
@@ -110,8 +115,9 @@ export default function ShareDialog(props: ShareDialogProps) {
   return <Dialog title="Partager le tableau" icon="share" onClose={close}><div className="share-dialog">
     <p className="dialog-subtitle">{board.name}</p>
     {canShare && generalAccess && <GeneralAccessRow access={general} classification={board.classification}/>}
-    {canShare ? <InviteForm boardId={board.id} boardName={board.name} accountId={accountId} request={request} directGrants={directGrants} invitations={invitations} setInvitations={setInvitations} onMembers={onMembers} notify={notify}/>
+    {canShare ? <InviteForm boardId={board.id} accountId={accountId} request={request} directGrants={directGrants} workspace={memberInvitations && Boolean(board.organizationId)} members={members} invitations={invitations} onMembers={onMembers} notify={notify}/>
       : <p className="share-active-role">Votre rôle <strong>{roleOf(members?.find(({ userId }) => userId === accountId) ?? board)}</strong></p>}
+    {canShare && <PendingInvitations state={invitations} boardName={board.name} notify={notify}/>}
     {(board.role === 'viewer' || board.role === 'commenter') && <RequestBoardAccess boardId={board.id} accountId={accountId} currentRole={board.role}/>}
     {canShare && <OwnerAccessRequests boardId={board.id} accountId={accountId} revision={accessRequestRevision}/>}
     <PeopleList boardId={board.id} accountId={accountId} request={request} members={members} unavailable={memberReadFailed} canManage={canShare} canChangeRoles={roleChanges} canDesignate={canDesignate} openRole={!generalAccess ? null : general.state ? general.state.general?.active ? general.state.general.role : null : 'unknown'} checkEntry={general.refresh} onEntryClosed={general.closed} onMembers={onMembers} notify={notify}/>
@@ -120,7 +126,10 @@ export default function ShareDialog(props: ShareDialogProps) {
       <summary>Réglages avancés</summary>
       <div className="share-advanced-content">
         {policy.links && <VisitorLinkSettings visitor={visitor}/>}
-        <SingleUseInvitation boardId={board.id} accountId={accountId} request={request} onCancelAll={() => setInvitations([])}/>
+        <SingleUseInvitation invitations={invitations}/>
+        {embed && <section className="share-embed" aria-label="Intégrer dans une page"><h3>Intégrer dans une page</h3>
+          <p className="field-hint">Un cadre en lecture seule, toujours à jour, sur le site de votre choix.</p>
+          <button type="button" className="button button-secondary" onClick={embed}>Intégrer le tableau</button></section>}
         {canManageGroups && (BoardGroupGrants ? <BoardGroupGrants boardId={board.id} accountId={accountId}/>
           : groupLoadError ? <p className="form-error" role="alert">Les accès par groupe n’ont pas pu être chargés.</p>
             : <p className="field-hint" role="status">Chargement des accès par groupe…</p>)}

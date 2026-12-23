@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { openBoardSearch, register, searchChoice, share, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { openBoardSearch, register, searchChoice, share, openExport, showObjectProperties } from './support.mjs';
 
 test('sticky tags are searchable, reusable and protected from stale concurrent edits', async ({ page, browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
@@ -83,7 +83,7 @@ test('sticky tags are searchable, reusable and protected from stale concurrent e
     const search = await page.request.post('/api/search', { data: { query: 'donnees requises' } });
     expect(await search.json()).toMatchObject({ results: [{ kind: 'object', sourceId: first.id }] });
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-    await showBoardOptionsGroup(page, 'Exporter');
+    await openExport(page, 'Exporter en SVG');
     const [svg] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: 'Exporter en SVG', exact: true }).click(),
     ]);

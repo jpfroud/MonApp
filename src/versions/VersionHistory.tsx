@@ -10,9 +10,10 @@ import type BoardCanvas from '../Canvas';
 import { errorText } from '../error-text';
 import type { ApiRequest, BoardObject, BoardVersion, BoardView, CameraCommand, Presence, Tool } from '../model';
 import { DeleteVersionDialog, RenameVersionDialog } from './VersionDialogs';
-import VersionTimeline, { versionMoment } from './VersionTimeline';
+import VersionTimeline from './VersionTimeline';
 import { readVersion, type VersionContent } from './read-version';
 import { recoveredScene, type RecoveredScene } from './recovered-scene';
+import { datedVersionName, versionMoment, versionName } from './version-name';
 import './version-history.css';
 
 const idle = () => {};
@@ -95,6 +96,7 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
 
   const automatic = versions?.some(version => version.kind === 'automatic') ?? false;
   const named = versions?.filter(version => version.kind !== 'automatic').length ?? 0;
+  const full = named >= namedVersionLimit;
   const shown = useMemo(() => versions?.filter(version => !automatic || kind === 'all' || (version.kind ?? 'manual') === kind) ?? [], [automatic, kind, versions]);
   const current = shown.find(version => version.id === currentId);
   const loaded = content?.version.id === current?.id ? content : undefined;
@@ -220,9 +222,9 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
     <header className="version-history-banner">
       <h2 id="version-history-title"><History size={18} aria-hidden="true"/> <span>Historique des versions</span></h2>
       <div className="version-history-current">
-        <p><strong>{current ? current.name : 'Tableau actuel'}</strong>
+        <p><strong>{current ? versionName(current) : 'Tableau actuel'}</strong>
           <span>{current ? `${versionMoment(current)} · Lecture seule` : 'Déplacez le curseur de la frise pour revoir une version.'}</span></p>
-        {current && <button type="button" className="version-history-icon" aria-label={`Actions pour la version ${current.name}`} title="Actions pour cette version"
+        {current && <button type="button" className="version-history-icon" aria-label={`Actions pour la version ${datedVersionName(current)}`} title="Actions pour cette version"
           aria-haspopup="menu" aria-expanded={Boolean(menu)} onClick={event => setMenu(menu ? undefined : event.currentTarget)}><Ellipsis size={18} aria-hidden="true"/></button>}
       </div>
       <button type="button" className="button button-primary" onClick={onClose}><ArrowLeft size={16} aria-hidden="true"/> Revenir au tableau</button>
@@ -253,17 +255,18 @@ export default function VersionHistory({ Canvas, boardId, accountId, request, li
       </div>
       {listError ? <p className="version-history-note form-error" role="alert">{listError} <button type="button" className="text-button" onClick={() => setReload(value => value + 1)}>Réessayer</button></p>
         : !versions ? <p className="version-history-note" role="status">Chargement des versions…</p>
-          : !versions.length && <p className="version-history-note">Aucune version pour l’instant. Le tableau en garde une d’elle-même après une heure de travail.</p>}
+          : !versions.length ? <p className="version-history-note">Aucune version pour l’instant. Le tableau en garde une d’elle-même après une heure de travail.</p>
+            : full && <p className="version-history-note" id="version-history-full">{namedVersionLimit} versions nommées sur {namedVersionLimit}. {manage
+              ? 'Supprimez-en une pour en enregistrer une autre.' : 'Le tableau n’en garde pas plus.'}</p>}
       <div className="version-history-tools">
         {automatic && <label>Afficher<select value={kind} onChange={event => { setKind(event.currentTarget.value as Kind); choose(undefined); }}>
           <option value="all">Toutes les versions</option><option value="manual">Versions nommées</option><option value="automatic">Versions automatiques</option>
         </select></label>}
-        <button type="button" className="button button-secondary" disabled={!versions || named >= namedVersionLimit}
-          title={named >= namedVersionLimit ? `Supprimez une version nommée : le tableau en garde ${namedVersionLimit} au plus.` : undefined}
+        <button type="button" className="button button-secondary" disabled={!versions || full} aria-describedby={full ? 'version-history-full' : undefined}
           onClick={event => openWindow('save', event.currentTarget)}><Plus size={16} aria-hidden="true"/> Enregistrer une version</button>
       </div>
     </footer>
-    {menu && current && <BoardContextMenu anchor={menu} align="end" downward label={`Actions pour la version ${current.name}`} actions={actions}
+    {menu && current && <BoardContextMenu anchor={menu} align="end" downward label={`Actions pour la version ${datedVersionName(current)}`} actions={actions}
       close={restore => { if (restore) menu.focus(); setMenu(undefined); }}/>}
     {open === 'save' && renderSave(closeWindow, () => changed('Version enregistrée.'))}
     {current && open === 'copy' && renderCopy(current, closeWindow)}

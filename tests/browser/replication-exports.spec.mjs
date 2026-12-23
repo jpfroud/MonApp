@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardDocument } from '../../server/board-document.mjs';
-import { contextCommand, expectedDownloadFilename, openCommandPalette, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { contextCommand, expectedDownloadFilename, openCommandPalette, registerByApi, openExport, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 test.use({ serviceWorkers: 'block', acceptDownloads: true });
 
@@ -167,7 +167,7 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     expect((await snapshot()).objects).toEqual(expect.arrayContaining(before.objects));
 
     await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Exporter');
+    await openExport(page, svgCommand);
     const [download] = await Promise.all([page.waitForEvent('download'), button(page, svgCommand).click()]);
     expect(download.suggestedFilename()).toBe(expectedDownloadFilename(`${boardName}.svg`, browserName));
     const svg = await readFile(await download.path(), 'utf8');
@@ -221,7 +221,8 @@ test('classification changes cancel in-flight SVG, CSV and frame JPEG exports wh
     await expect(editor.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toBeVisible();
     const secondAllowedDraft = await saveCatalog(secondRestricted.version, level);
     const secondAllowed = await publishCatalog(secondAllowedDraft.version);
-    await expect(button(editor, csvCommand)).toBeEnabled();
+    await expect(editor.getByText('Exports réservés au propriétaire du tableau.', { exact: true })).toHaveCount(0);
+    await openExport(editor, csvCommand);
 
     const retryResponse = editor.waitForResponse(response => response.url() === retryUrl);
     releaseRetriedModule.resolve();

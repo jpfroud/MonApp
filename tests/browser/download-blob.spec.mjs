@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { strFromU8, unzipSync } from 'fflate';
-import { expectedDownloadFilename, registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { expectedDownloadFilename, registerByApi, openExport } from './support.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
@@ -56,7 +56,7 @@ test('export blobs survive delayed browser consumption and are released separate
 
   async function deferredExport(command, extension, index) {
     await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Exporter');
+    await openExport(page, command);
     await button(page, command).click();
     await expect.poll(() => page.evaluate(() => window.deferredDownloads.length)).toBe(index + 1);
     expect(await revoked(page, index)).toBe(false);
@@ -78,7 +78,7 @@ test('export blobs survive delayed browser consumption and are released separate
 
   await page.evaluate(() => { window.rejectNextDownload = true; });
   await button(page, 'Options du tableau').click();
-  await showBoardOptionsGroup(page, 'Exporter');
+  await openExport(page, 'Exporter en SVG');
   await button(page, 'Exporter en SVG').click();
   await expect(page.getByText('Clic de téléchargement refusé', { exact: true })).toBeVisible();
   expect(await revoked(page, 2)).toBe(true);

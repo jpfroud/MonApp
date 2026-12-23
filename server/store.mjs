@@ -52,6 +52,8 @@ import { facilitatorLockV2, facilitatorLockV3 } from './facilitator-lock-contrac
 import { createFacilitatorLockBatches } from './facilitator-lock-batches.mjs';
 import { createStickyUnlockAll, stickyUnlockAllSchema } from './sticky-unlock-all.mjs';
 import { accessRequestSchema, createAccessRequests } from './access-requests.mjs';
+import { createAccountProfile } from './account-profile.mjs';
+import { createBoardInvitees } from './board-invitees.mjs';
 import { activitiesSchema, createActivities, migrateActivities } from './activities.mjs';
 import { createVoting } from './voting.mjs';
 import { createPresentationQuizzes, createPresentationQuizTiming, migratePresentationQuizTiming, presentationQuizSchema }
@@ -109,7 +111,7 @@ import { changedComment, commentRevisionSchema, deletedComment } from './comment
 import { commentPlaceSummary, createObjectThreads, decodeCommentPoint, sameCommentPlace } from './comment-places.mjs';
 import { createContentLibrary } from './content-library.mjs';
 import { createScenePlacements } from './scene-placement.mjs';
-import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema } from './deleted-objects.mjs';
+import { createDeletedObjectRecovery, deletedObjectRecoveryWindowMs, deletedObjectSchema, describedObject, historyPage } from './deleted-objects.mjs';
 import { createTableCopyRecovery, tableCopyRecoverySchema } from './table-copy-recovery.mjs';
 import { createTableSidecars } from './table-sidecars.mjs';
 import { createImageCropStore, imageCropStoreSchema, imageCropVisibleDigest, validateImageCropMetadata } from './image-crop-store.mjs';
@@ -943,6 +945,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       WHERE m.user_id = ? AND b.archived = 0${predicate} ORDER BY b.updated_at DESC, b.id`;
   const statement = Object.fromEntries(Object.entries({
     userByEmail: 'SELECT * FROM users WHERE email = ?',
+    passwordHash: 'SELECT password_hash FROM users WHERE id = ?',
     oidcUser: `SELECT u.id, u.name, u.email FROM oidc_identities i JOIN users u ON u.id = i.user_id
       WHERE i.issuer = ? AND i.subject = ?`,
     oidcPrincipal: 'SELECT subject FROM oidc_identities WHERE issuer = ? AND user_id = ?',
@@ -1101,23 +1104,23 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     markAnonymousOperation: 'INSERT INTO private_workshop_anonymous_operations (board_id, revision) VALUES (?, ?)',
     boardHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name,
         a.revision IS NOT NULL AS anonymous,
-        r.ordinal IS NOT NULL AND json_extract(o.payload, '$.${gridAreaNoteUndoField}') IS NOT 1 AS restorable, 0 AS visitor
+        r.ordinal IS NOT NULL AND json_extract(o.payload, '$.${gridAreaNoteUndoField}') IS NOT 1 AS restorable, 0 AS visitor, r.ordinal IS NOT NULL AS kept
       FROM board_operations o JOIN users u ON u.id = o.user_id
       LEFT JOIN private_workshop_anonymous_operations a ON a.board_id = o.board_id AND a.revision = o.revision
       LEFT JOIN board_object_preimages r ON r.board_id = o.board_id AND r.delete_revision = o.revision AND r.expires_at > :time
-      WHERE o.board_id = :boardId AND json_extract(o.payload, '$.${gridSettledField}') IS NOT 1
+      WHERE o.board_id = :boardId AND o.revision < :before AND json_extract(o.payload, '$.${gridSettledField}') IS NOT 1
       UNION ALL
       SELECT v.revision, v.payload, v.created_at, NULL, 'Visiteur ' || upper(substr(v.author_id, 1, 8)),
-        0, r.ordinal IS NOT NULL, 1 FROM board_visitor_operations v
+        0, r.ordinal IS NOT NULL, 1, r.ordinal IS NOT NULL FROM board_visitor_operations v
       LEFT JOIN board_object_preimages r ON r.board_id = v.board_id AND r.delete_revision = v.revision AND r.expires_at > :time
-      WHERE v.board_id = :boardId
-      ORDER BY revision DESC LIMIT 100`,
-    deletedHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name, 1 AS restorable, 0 AS visitor
+      WHERE v.board_id = :boardId AND v.revision < :before
+      ORDER BY revision DESC LIMIT ${historyPage + 1}`,
+    deletedHistory: `SELECT o.revision, o.payload, o.created_at, u.id AS user_id, u.name AS author_name, 1 AS restorable, 0 AS visitor, 1 AS kept
       FROM board_object_preimages r JOIN board_operations o ON o.board_id = r.board_id AND o.revision = r.delete_revision
       JOIN users u ON u.id = o.user_id
       WHERE r.board_id = :boardId AND r.expires_at > :time AND json_extract(o.payload, '$.${gridAreaNoteUndoField}') IS NOT 1
       UNION ALL
-      SELECT v.revision, v.payload, v.created_at, NULL, 'Visiteur ' || upper(substr(v.author_id, 1, 8)), 1, 1
+      SELECT v.revision, v.payload, v.created_at, NULL, 'Visiteur ' || upper(substr(v.author_id, 1, 8)), 1, 1, 1
       FROM board_object_preimages r JOIN board_visitor_operations v ON v.board_id = r.board_id AND v.revision = r.delete_revision
       WHERE r.board_id = :boardId AND r.expires_at > :time ORDER BY revision DESC LIMIT 100`,
     boardComments: `${commentProjection} WHERE c.board_id = ? ORDER BY c.created_at, c.id`,
@@ -3546,6 +3549,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const accessRequests = createAccessRequests(db, {
     requireBoard: requireBoardWithSso, transaction, updateMembership, roleLevels,
     canRequestBoard: (boardId, userId) => organizations.canJoinBoard(boardId, userId),
+    ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined,
     canSubmit(boardId, userId, principal) {
       if (!organizationSsoGate) return true;
       const organizationId = organizations.boardScope(boardId)?.organization_id ?? null;
@@ -6577,6 +6581,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     liveBoardEmbeds,
     versionReplays,
     generalAccess,
+    accountProfile: createAccountProfile(db, { transaction, requireCurrentSession, managed: scimDirectory.managed }),
+    boardInvitees: createBoardInvitees(db, {
+      requireBoard: requireBoardWithSso, boardScope: boardId => organizations.boardScope(boardId),
+      canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), accountActive, access, members, updateMembership, transaction,
+    }),
     boardSharing: createBoardSharing(db, {
       requireBoard: requireBoardWithSso, members, canJoinBoard: (boardId, memberId) => organizations.canJoinBoard(boardId, memberId), updateMembership, transaction, recordEvent: recordBoardEvent,
       restrictGeneralAccess: generalAccess.restrict,
@@ -6616,10 +6625,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       return { id, name, email };
     },
-    replaceSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod = null, oidcProof = null) {
+    replaceSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod = null, oidcProof = null, passwordHash) {
       if (oidcProof !== null && authMethod !== 'oidc') throw new TypeError('OIDC proof requires an OIDC login');
       transaction(() => {
         if (!accountActive(userId)) throw new RequestError(401, 'unauthorized', 'Connexion indisponible.');
+        // Un mot de passe changé pendant sa vérification n’ouvre plus rien.
+        if (passwordHash !== undefined && statement.passwordHash.get(userId)?.password_hash !== passwordHash) {
+          throw new RequestError(401, 'invalid_credentials', 'Adresse e-mail ou mot de passe incorrect.');
+        }
         // Only the explicit verification path can persist signed authentication and binding fields.
         const loginProof = oidcProof && { issuer: oidcProof.issuer, verifiedAt: oidcProof.verifiedAt };
         persistSession(previous, tokenHash, userId, createdAt, expiresAt, authMethod, loginProof);
@@ -8398,23 +8411,27 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return objectActivity(boardId, objectId, row.created_revision, query);
       }, 'DEFERRED');
     },
-    history(boardId, userId, deletedOnly = false, principal) {
+    /** Journal du plus récent au plus ancien, par pages ; `more` dit s’il reste des lignes avant la dernière rendue. */
+    history(boardId, userId, deletedOnly = false, principal, before = Number.MAX_SAFE_INTEGER) {
       return transaction(() => {
         const board = requireBoardWithSso(boardId, userId, deletedOnly ? canEdit : undefined, principal);
         const time = deletedObjects.now();
-        const rows = deletedOnly ? statement.deletedHistory.all({ time, boardId }) : statement.boardHistory.all({ time, boardId });
-        return rows.map(({ revision, payload, created_at, user_id, author_name, anonymous, restorable, visitor }) => {
+        const rows = deletedOnly ? statement.deletedHistory.all({ time, boardId }) : statement.boardHistory.all({ time, boardId, before });
+        const more = !deletedOnly && rows.length > historyPage;
+        const history = (more ? rows.slice(0, historyPage) : rows).map(({ revision, payload, created_at, user_id, author_name, anonymous, restorable, visitor, kept }) => {
           const operation = JSON.parse(payload);
           const identity = anonymous ? anonymousWorkshopIdentity : { userId: user_id, authorName: author_name };
           const visitorHistoryAction = visitor && operation.visitorHistoryAction;
+          const object = kept ? deletedObjects.describe(boardId, revision) : describedObject(operation.object);
           return { revision, kind: operation.kind, objectId: operation.objectId ?? operation.object.id,
-            ...identity, createdAt: created_at,
+            ...identity, createdAt: created_at, ...(object && { object }),
             ...(visitor ? { authorKind: 'visitor' } : {}),
             ...(visitorHistoryAction === 'undo' || visitorHistoryAction === 'redo' ? { visitorHistoryAction } : {}),
             ...(canEdit(board.role) && restorable ? { restorable: true } : {}),
             ...(operation.restoredFromRevision === undefined ? {} : { restoredFromRevision: operation.restoredFromRevision }),
           };
         });
+        return { history, ...(more && { more }) };
       }, 'DEFERRED');
     },
     restoreDeletedObject(boardId, userId, { deletionRevision, operationId, draftScope }, principal) {

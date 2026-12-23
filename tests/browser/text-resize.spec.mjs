@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi, openExport, showObjectProperties } from './support.mjs';
 import { rotateShapePoint } from '../../server/shape-rotation.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -222,7 +222,7 @@ test('a concurrent resize cancels an active drag and retires an obsolete undo wi
   } finally { await context.close(); }
 });
 
-test('a delayed receipt blocks the next text gesture until the server confirms the width', async ({ page }) => {
+test('a text gesture made during a delayed receipt stays drawn and leaves once the server confirms the width', async ({ page }) => {
   const writes = [];
   let release;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
@@ -256,19 +256,13 @@ test('a delayed receipt blocks the next text gesture until the server confirms t
   await expect(page.getByText('Attendez la confirmation avant de modifier la taille du texte.')).toBeVisible();
   expect((await archive()).objects[0].fontSize).toBeUndefined();
   await page.mouse.move(...screen(180, -14));
-  await expect(surface).toHaveCSS('cursor', 'wait');
-  await page.mouse.down();
-  await page.mouse.move(...screen(240, 6), { steps: 4 });
-  await page.mouse.up();
-  await expect(page.getByText('Attendez la confirmation avant de redimensionner ce texte.')).toBeVisible();
-  expect((await paint(page)).size).toBe(23);
-  expect(writes).toHaveLength(1);
-  release();
-  await page.mouse.move(...screen(180, -14));
   await expect(surface).toHaveCSS('cursor', 'nwse-resize');
   await page.mouse.down();
   await page.mouse.move(...screen(240, 6), { steps: 4 });
   await page.mouse.up();
+  await expect.poll(async () => (await paint(page)).size).toBeCloseTo(27.6, 0);
+  expect(writes).toHaveLength(1);
+  release();
   await expect.poll(async () => (await archive()).objects[0].fontSize).toBeCloseTo(27.6, 0);
   expect(writes).toHaveLength(2);
   expect(writes[1].expectedFrameLayout.textResize.w).toBeCloseTo(300, 0);
@@ -427,7 +421,7 @@ for (const title of [false, true]) test(`scaling a two-line rich ${title ? 'head
   expect(layout.lineHeight * 2 + layout.padding * 2).toBeLessThanOrEqual(layout.height);
   await input.press('Escape');
   await button(page, 'Options du tableau').click();
-  const exports = await showBoardOptionsGroup(page, 'Exporter');
+  const exports = await openExport(page, 'Exporter en SVG');
   const [file] = await Promise.all([page.waitForEvent('download'), button(exports, 'Exporter en SVG').click()]);
   const svg = await readFile(await file.path(), 'utf8');
   expect(svg).toContain('>A</text>');
