@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
-import type { CommentPlace, Member } from '../model';
+import type { Member } from '../model';
 import { IconButton } from '../ui';
 import CommentForm from './CommentForm';
 import CommentMessages from './CommentMessages';
@@ -101,8 +101,6 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
     activate(thread, true);
   }
 
-  const newPlace: CommentPlace | undefined = selectedId ? { objectId: selectedId } : undefined;
-  const viewPlace = places && !privateRound;
   return <div className="comments-panel">
     <div className="comments-panel__bar">
       <div className="comments-panel__tabs" role="tablist" aria-label="État des fils" ref={tabButtons} onKeyDown={navigateTabs}>
@@ -131,11 +129,11 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
     </div>
     {canComment && privateRound && <p className="comments-panel__scope">Les commentaires restent signés et visibles par les membres du tableau pendant le mode privé.</p>}
     {canComment && <CommentForm name="panel" comments={comments} label="Commentaire" placeholder="Écrivez un commentaire…" members={members} focus={composeRequest}
-      hint={newPlace ? 'Lié à l’objet' : privateRound ? 'Sans repère pendant le mode privé' : viewPlace ? 'Au centre de la vue' : undefined}
+      hint={selectedId ? 'Lié à l’objet' : privateRound ? 'Sans repère pendant le mode privé' : places ? 'Au centre de la vue' : undefined}
       send={async draft => {
         const reading = tab === 'open' ? held : undefined;
         if (tab !== 'open') chooseTab('open');
-        const { id } = await comments.send('panel', newPlace ?? (viewPlace ? { position: comments.viewCenter() } : undefined), draft);
+        const { id } = await comments.sendFromPanel(draft);
         // Entre-temps, la personne a pu passer à un autre fil : la liste ne bouge plus sous ses yeux.
         setShown(current => current.tab === 'open' && current.held === reading ? { tab: 'open', held: reading ?? id, sent: id } : current);
       }}/>}

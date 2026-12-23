@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ApiRequest, CanvasCommentPin, Comment, CommentPlace, Point } from '../model';
+import { underCoverNotice } from '../outline/covers';
 import { holdsRevision, refusal, unconfirmed, type CommentDraft, type CommentDrafts } from './comment-drafts';
 import { commentPlace, commentThreads, memberColor, neighbourThread, sameCommentPlace, threadMessages, type CommentThread } from './comment-threads';
 import { useCommentFollows } from './use-comment-follows';
@@ -28,6 +29,8 @@ export interface BoardCommentsOptions {
   linkedId?: string;
   /** Objets repliés d’une carte mentale. */
   hiddenObjects: ReadonlySet<string>;
+  /** Vrai sous une étape masquée du plan : aucun commentaire ne s’y pose. */
+  underCover: (place: CommentPlace) => boolean;
   /** Pastilles et carte sont permises ; faux pendant un mode privé, un vote, une présentation ou dans une zone de groupe. */
   onCanvas: boolean;
   /** Une fenêtre couvre le tableau : pastilles et carte s’effacent, l’outil reste armé. */
@@ -63,7 +66,7 @@ export interface BoardCommentsOptions {
 }
 
 /** État et commandes des commentaires, partagés par les pastilles, la carte et le volet. */
-export function useBoardComments({ boardId, user, comments, drafts, linkedId, hiddenObjects, onCanvas, covered, live, places, privateRound, canComment, canEdit, selectedId,
+export function useBoardComments({ boardId, user, comments, drafts, linkedId, hiddenObjects, underCover, onCanvas, covered, live, places, privateRound, canComment, canEdit, selectedId,
   compact, panelOpen, closePanel, followRevision, request, accept, notify, link, allowed, viewCenter, show, landing, focusCanvas }: BoardCommentsOptions) {
   const [card, setCard] = useState<OpenCard | null>(null);
   const shownCard = useRef(card);
@@ -134,8 +137,8 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
     else focusCanvas();
   }, [card, focusCanvas, focusPin, keepDraft]);
 
-  // Le mode privé, une présentation ou la fin du fil ferment la carte ; son texte reste en brouillon.
-  const lost = card && (!visible || card.kind === 'thread' && !openThread || card.kind === 'new' && !canComment);
+  // Le mode privé, une présentation, une étape masquée ou la fin du fil ferment la carte ; son texte reste en brouillon.
+  const lost = card && (!visible || (card.kind === 'thread' ? !openThread : !canComment || underCover(card.place)));
   useLayoutEffect(() => {
     if (!lost) return;
     keepDraft();
@@ -143,6 +146,8 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
     const { activeElement } = document;
     if (activeElement === document.body || cardElement?.contains(activeElement)) focusCanvas();
   }, [cardElement, focusCanvas, keepDraft, lost]);
+  // Une carte perdue ne se dessine plus : privée de son fil, elle montrerait un champ neuf qui prendrait le clavier.
+  const shown = lost ? null : card;
 
   function openCard(subject: CardSubject) {
     setActive(undefined);
@@ -177,10 +182,16 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
   /** Un point libre demande un serveur qui l’accepte et un canevas qui le montre. */
   const canPlace = onCanvas && live && canComment && places;
 
+  function refuseUnderCover(place: CommentPlace) {
+    if (!underCover(place)) return false;
+    notify(underCoverNotice);
+    return true;
+  }
+
   /** Ouvre la bulle de saisie à cette place ; faux si le canevas ne peut pas la montrer. */
   function compose(place: CommentPlace) {
     if (!visible || !live || !canComment || !allowed() || 'position' in place && !places) return false;
-    if (holdsRevision()) return true;
+    if (holdsRevision() || refuseUnderCover(place)) return true;
     openCard({ kind: 'new', place });
     return true;
   }
@@ -225,6 +236,13 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
     }
   }
 
+  /** Depuis le volet : lié à l’objet choisi, sinon au centre de la vue, ou sans repère pendant un mode privé. */
+  function sendFromPanel(draft: CommentDraft) {
+    const place: CommentPlace | undefined = selectedId ? { objectId: selectedId } : places && !privateRound ? { position: viewCenter() } : undefined;
+    if (place && underCover(place)) throw new Error(underCoverNotice);
+    return send('panel', place, draft);
+  }
+
   async function sendNew(draft: CommentDraft) {
     if (card?.kind !== 'new') return;
     const comment = await send(newComment, places ? landing(newComment, card.place) : card.place, draft);
@@ -262,6 +280,7 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
   }
 
   async function move(id: string, place: CommentPlace) {
+    if (refuseUnderCover(place)) return;
     if (id === newComment) {
       setCard(current => current?.kind === 'new' ? { ...current, place } : current);
       return;
@@ -273,8 +292,8 @@ export function useBoardComments({ boardId, user, comments, drafts, linkedId, hi
     setMoving(undefined);
   }
 
-  return { threads, openThread, card, pins, canvasCard, pinFocus, setCardElement, active, activate, deactivate, drafts, follows, user, canComment, canEdit, places, privateRound, selectedId,
-    canPlace, canResolve, canMove, open, neighbours, step, compose, closeCard, send, sendNew, resolve, move, accept, notify, request, link, viewCenter };
+  return { threads, openThread, card: shown, pins, canvasCard, pinFocus, setCardElement, active, activate, deactivate, drafts, follows, user, canComment, canEdit, places, privateRound, selectedId,
+    canPlace, canResolve, canMove, open, neighbours, step, compose, closeCard, send, sendFromPanel, sendNew, resolve, move, accept, notify, request, link, viewCenter };
 }
 
 export type BoardComments = ReturnType<typeof useBoardComments>;

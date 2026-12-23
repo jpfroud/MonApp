@@ -106,7 +106,7 @@ import { AccountColorPaletteProvider } from './AccountColorPalette';
 import CommentCard from './board-panels/CommentCard';
 import CommentsPanel from './board-panels/CommentsPanel';
 import { confirmCommentLoss, forgetCommentDrafts, holdsRevision, keptCommentDrafts } from './board-panels/comment-drafts';
-import { commentPoint } from './board-panels/comment-threads';
+import { commentPlace, commentPoint } from './board-panels/comment-threads';
 import { useBoardComments } from './board-panels/use-board-comments';
 import MemberVisitorNoteComments from './MemberVisitorNoteComments';
 import FacilitatorSelection, { applyProtection, type PendingProtection, type ProtectionIntent, type ProtectionReceipt } from './FacilitatorSelection';
@@ -3643,6 +3643,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const coveredSteps = useMemo(() => coveredView(objects, outlineCovers), [objects, outlineCovers]);
   const coverPanels = useRef(coveredSteps.panels);
   coverPanels.current = coveredSteps.panels;
+  const commentUnderCover = useCallback((place: CommentPlace) => 'objectId' in place ? coveredSteps.hidden.has(place.objectId)
+    : underCover(coveredSteps.panels, { ...place.position, w: 0, h: 0 }), [coveredSteps]);
+  /** Une étape masquée cache aussi ses commentaires. */
+  const uncoveredComments = useMemo(() => coveredSteps.panels.length ? comments.filter(comment => {
+    const place = commentPlace(comment);
+    return !place || !commentUnderCover(place);
+  }) : comments, [commentUnderCover, comments, coveredSteps]);
   /** Vue du canevas : sans les branches repliées ni les étapes masquées. Les exports gardent tout le tableau. */
   const mindMapView = useMemo(() => coveredSteps.hidden.size ? { ...unfoldedView,
     objects: withoutCovered(unfoldedView.objects, coveredSteps.hidden),
@@ -7596,10 +7603,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const comment = comments.find(item => item.id === linkedComment.id);
     setCommentsOnlySelection(false);
     setPanel('comments');
-    if (comment?.objectId) selectAndCenter(comment.objectId, 'comments');
-    else if (comment?.position) showCommentPlace({ position: comment.position });
+    const place = comment && commentPlace(comment);
     if (!comment) setNotice('Ce commentaire n’est plus disponible sur le tableau.');
-  }, [comments, contentReady, linkedComment, presenting, selectAndCenter, sharedMode, showCommentPlace]);
+    else if (place && commentUnderCover(place)) setNotice('Ce commentaire est sous une étape masquée du plan.');
+    else if (comment.objectId) selectAndCenter(comment.objectId, 'comments');
+    else if (comment.position) showCommentPlace({ position: comment.position });
+  }, [commentUnderCover, comments, contentReady, linkedComment, presenting, selectAndCenter, sharedMode, showCommentPlace]);
 
   useEffect(() => {
     if (cameraCommand?.action !== 'center' && !(cameraCommand?.action === 'selection' && cameraCommand.propertyFocusFrom)) return;
@@ -8243,7 +8252,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             setNotice('Reconnectez le tableau pour modifier les commentaires de présentation.');
           }
         } : undefined,
-      render: () => <PresentationFrameComments frameId={presentationCommentFrame.id} objects={sync.objects} comments={comments}
+      render: () => <PresentationFrameComments frameId={presentationCommentFrame.id} objects={sync.objects} comments={uncoveredComments}
         writer={commentScope && canComment && presentationCommentSocket ? {
           connection: presentationCommentSocket, id: activeShared.id, step: activeShared.step, frameId: presentationCommentFrame.id,
           viewEpoch: presentationCommentViewEpoch,
@@ -14046,7 +14055,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const commentsOnCanvas = canvasFree && !canvasOnlyActive && !renewingSession && !privateRoundActive && !voting.joined
     && !breakoutSession && !navigationFrame && !presentationOpen && !sharedMode && !sharedPresentation && !presentationOffer;
   const commentsLive = status === 'live' && sync.ready && !sync.terminal && socket.current?.readyState === WebSocket.OPEN;
-  const boardComments = useBoardComments({ boardId: board.id, user, comments, drafts: commentDrafts, linkedId: linkedComment?.id, hiddenObjects: mindMapView.hidden,
+  const boardComments = useBoardComments({ boardId: board.id, user, comments: uncoveredComments, drafts: commentDrafts, linkedId: linkedComment?.id, hiddenObjects: mindMapView.hidden, underCover: commentUnderCover,
     onCanvas: commentsOnCanvas, covered: Boolean(dialog), live: commentsLive, places: sync.commentPlaces, privateRound: privateRoundActive, canComment, canEdit: editorRole, selectedId: selected?.id,
     compact: compactBoard, panelOpen: panel === 'comments', closePanel: () => setPanel(null), followRevision: commentFollowsRevision,
     request, accept: acceptComment, notify: setNotice, focusCanvas: focusBoardSurface, show: showCommentPlace,
