@@ -3756,6 +3756,21 @@ function returnsTypedText(state: SyncState, operation: BoardOperation | undefine
     && (!object || holdsPlainText(object));
 }
 
+/** Annuler ou rétablir un seul texte simple, gardé par le texte attendu : refusé, il laisse celui de l’autre personne. */
+function replaysText(state: SyncState, [operation, ...others]: readonly BoardOperation[]) {
+  return !others.length && operation?.kind === 'update' && operation.patch.text !== undefined && operation.expectedText !== undefined
+    && holdsPlainText(state.objects.get(operation.objectId));
+}
+
+/** Dernier texte saisi sur chaque objet et encore en route : à rendre avant de vider la file. */
+function unsavedTexts(state: SyncState) {
+  const texts = new Map<string, string>();
+  for (const operation of state.pending.values()) {
+    if (operation.kind === 'update' && returnsTypedText(state, operation)) texts.set(operation.objectId, operation.patch.text ?? '');
+  }
+  return [...texts].flatMap(([id, text]) => text.trim() && text !== state.objects.get(id)?.text ? [text] : []);
+}
+
 function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObject) {
   if (operation.kind === 'create') return isCardDependency(operation.object) || isCardMirror(operation.object) || usesCompoundPrototype(operation);
   if (operation.kind === 'delete') return isCardDependency(previous) || isCard(previous) || previous?.type === 'frame';
@@ -5622,6 +5637,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       pendingGridStickyFollowers.current.clear();
       if (scope) void (previous ? previous.clear() : clearBoardDrafts(user.id, initialBoard.id, scope)).catch(() => {});
       if (!state.pending.size) return;
+      for (const text of unsavedTexts(state)) returnTypedText(text, unsavedTextNotice('context'));
       clearPending(state);
       invalidateProjection(state);
     }
@@ -5713,6 +5729,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.boardTags = undefined;
       state.richTextLocalCreations.clear();
       pendingGridStickyFollowers.current.clear();
+      // Session expirée : les brouillons gardés sur l’appareil repartiront. Accès supprimé : ils s’effacent, et le texte revient d’abord à son auteur.
+      if (revoked) for (const text of unsavedTexts(state)) returnTypedText(text, unsavedTextNotice('context'));
       state.objects.clear();
       presenterDrafts.current.clear();
       clearPending(state);
@@ -7747,26 +7765,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const { objectId } = refused;
     const typed = returnsTypedText(sync, refused);
     const attempts = sync.typedTexts.get(refused.id) ?? 0;
-    // Ce que la personne a encore tapé, ou annulé, sur ce texte partait du texte refusé : le serveur le refusera aussi.
-    const following = code === 'text_changed' ? Array.from(sync.pendingByObject.get(objectId)?.values() ?? []).filter(operation =>
-      operation.id !== refused.id && operation.kind === 'update' && operation.patch.text !== undefined && operation.expectedText !== undefined
-      && !sync.batchByOperation.has(operation.id)) : [];
-    const last = following.at(-1) ?? refused;
-    const text = last.kind === 'update' ? last.patch.text ?? '' : '';
-    const wrote = typed || following.some(operation => returnsTypedText(sync, operation));
-    const steps = new Set([refused, ...following].flatMap(({ id }) => sync.textSteps.get(id) ?? []));
+    // Tout ce que la personne a tapé, ou annulé, sur ce texte se suit : la chaîne entière est reprise, du premier départ au dernier état.
+    const writes = code === 'text_changed' ? Array.from(sync.pendingByObject.get(objectId)?.values() ?? []).flatMap(operation =>
+      operation.kind === 'update' && operation.patch.text !== undefined && operation.expectedText !== undefined
+      && !sync.batchByOperation.has(operation.id) ? [operation] : []) : [refused];
+    const base = writes[0].expectedText;
+    const text = writes.at(-1)!.patch.text ?? '';
+    const wrote = typed || writes.some(operation => returnsTypedText(sync, operation));
+    const steps = new Set(writes.flatMap(({ id }) => sync.textSteps.get(id) ?? []));
     const step = sync.textSteps.get(refused.id);
-    for (const { id } of following) if (sync.sent.has(id)) sync.withoutObject.add(id);
-    for (const { id } of [refused, ...following]) finishPending(sync, id, undefined, message, code);
+    for (const { id } of writes) if (id !== refused.id && sync.sent.has(id)) sync.withoutObject.add(id);
+    for (const { id } of writes) finishPending(sync, id, undefined, message, code);
     if (steps.size) {
       const kept = (history: HistoryEntry[]) => history.filter(({ order }) => !steps.has(order));
       setUndoHistory(kept);
       setRedoHistory(kept);
     }
     const confirmed = sync.objects.get(objectId);
-    const mergeable = code === 'text_changed' && wrote && refused.expectedText !== undefined && !sync.richTextFormats.has(objectId)
+    const mergeable = code === 'text_changed' && wrote && base !== undefined && !sync.richTextFormats.has(objectId)
       && confirmed !== undefined && holdsPlainText(confirmed);
-    const merged = mergeable ? mergeTextEdits(refused.expectedText ?? '', text, confirmed.text ?? '') : null;
+    const merged = mergeable ? mergeTextEdits(base ?? '', text, confirmed.text ?? '') : null;
     if (merged !== null && merged === (confirmed?.text ?? '')) return;
     if (merged !== null && attempts < textMergeAttempts) {
       const operation = newOperation({ kind: 'update', objectId, patch: { text: merged }, expectedText: confirmed?.text ?? null });
@@ -7784,8 +7802,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   useEffect(() => {
     if (editingOpens) return;
     // Déjà repris avec un autre, ou retiré avec les droits du tableau : il n’est plus en route.
-    for (const refusal of textsToRevise.current.splice(0)) if (sync.pending.has(refusal[0].id)) reviseText.current(...refusal);
-  }, [editingOpens, sync]);
+    const refusals = textsToRevise.current.splice(0);
+    for (const refusal of refusals) if (sync.pending.has(refusal[0].id)) reviseText.current(...refusal);
+    if (refusals.length) refresh();
+  }, [editingOpens, refresh, sync]);
   recreateOutsideArea.current = operation => {
     // Les modifications déjà saisies sur l’objet repartent avec lui.
     const { frameParentId, ...object } = getProjectedObject(sync, operation.object.id) ?? operation.object;
@@ -10876,10 +10896,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return true;
     };
     const queued = enqueueOperations(atomic ? operations : orderGridReturns(operations), false, atomic ? completion : undefined, guarded ? completion : undefined);
-    if (queued && !atomic && !guarded) {
-      if (operations.length === 1 && isPlainNoteText(operations[0], getProjectedObject(sync, operationObjectId(operations[0])))) sync.textSteps.set(operations[0].id, entry.order);
-      accept();
-    }
+    if (queued && !atomic && replaysText(sync, operations)) sync.textSteps.set(operations[0].id, entry.order);
+    if (queued && !atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour annuler ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, sendTableCopy,
@@ -11026,10 +11044,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return true;
     };
     const queued = enqueueOperations(operations, false, entry.atomic ? completion : undefined, guarded ? completion : undefined);
-    if (queued && !entry.atomic && !guarded) {
-      if (operations.length === 1 && isPlainNoteText(operations[0], getProjectedObject(sync, operationObjectId(operations[0])))) sync.textSteps.set(operations[0].id, redone.order);
-      accept();
-    }
+    if (queued && !entry.atomic && replaysText(sync, operations)) sync.textSteps.set(operations[0].id, redone.order);
+    if (queued && !entry.atomic && !guarded) accept();
     if (!queued && isDiagramMove(operations[0])) setNotice('Rouvrez le tableau en édition pour rétablir ce déplacement.');
   }, [canEdit, changeConnectorStepHistory, changeGridAreaHistory, changeImageCropHistory, changeLayerStepHistory, changePasteHistory, sendStickyClear, sendSelectionRichFont, refittedSelectionRichFont, changeNoteClusterHistory, changeRichTextHistory, changeRichCellHistory, changeRichSelectionHistory,
     resumeScenePlacement, redoScenePlacement, changeLockProtectionHistory, changeStickyLockHistory, changeStickyUnlockAll, changeTableIndependentCopy, convertSelectedObject, duplicateWorkshopShape, enqueueOperations, linkedCopyIds, members, navigationFrame, sendTableCopy,
@@ -17791,8 +17807,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : canEdit ? 'Mise en forme de la sélection' : 'Commandes de la sélection'}
     owner={JSON.stringify([board.id, sync.draftScope, selectionName, mindMapBranchFormatting?.request, cellSelection])} kind={selected?.type} locked={allLocked}>{barControls}</ObjectBar>;
   // Le tableau se ferme parfois avant la réponse au départ : ce n’est alors pas un accès perdu.
+  const refusedTextDialog = refusedText && !loggingOut && <RefusedText {...refusedText} close={() => setRefusedText(undefined)}/>;
   if (accessLost && dialog === 'leave' && leaveSent) return <main className="loading-page"><Mark large/><p role="status">Vous avez quitté ce tableau.</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
-  if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
+  if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button>{refusedTextDialog}</main>;
 
   if (diagramProjection) {
     const moves: DiagramMoveControls | undefined = canEdit && sync.diagramMoves && sync.writeAllowed && !!sync.draftScope
@@ -19276,7 +19293,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : coverLoadError ? <p className="form-error" role="alert">Le gestionnaire de couverture n’a pas pu être chargé.</p>
           : <p className="field-hint" role="status">Chargement de la couverture…</p>}
     </Dialog>}
-    {refusedText && !loggingOut && <RefusedText {...refusedText} close={() => setRefusedText(undefined)}/>}
+    {refusedTextDialog}
     {dialog === 'leave' && !loggingOut && <LeaveBoardDialog board={board} accountId={user.id} restoreFocus={boardOptionsButton.current} obstacle={leaveObstacle}
       close={() => setDialog(null)} onSent={setLeaveSent} onLeft={() => {
         homeNotice = `Vous avez quitté « ${board.name} ».`;

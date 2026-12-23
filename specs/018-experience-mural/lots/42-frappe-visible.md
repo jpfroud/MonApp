@@ -26,4 +26,17 @@
 
 **Vérifier.** Deux puis trois navigateurs, éditeur, lecteur, connexion lente ou coupée. Point 1 : post-it, texte, forme, texte en gras, cellule, note supprimée ou verrouillée pendant la saisie, droit retiré, saisie finie hors ligne puis reconnexion ; aucun mot perdu sans message. Point 5 : frappe au moment exact du lancement, contrôlée sur le réseau et pas seulement à l’écran, avec une connexion très lente. Curseur masqué. Un navigateur resté sur la version précédente. Accents et saisie composée. Un lecteur d’écran n’annonce pas l’aperçu. Relecture par `enterprise-reviewer` et `enterprise-security-reviewer`.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat, point 1 (23 décembre 2026).** Les points 2 à 6 ne sont pas commencés.
+
+- Deux personnes qui écrivent dans le même post-it, bloc de texte ou forme gardent chacune leurs mots : « Idées nouvelles » enregistré pendant que l’autre tape « Idées anciennes » donne « Idées nouvelles anciennes », avec un message. Dans une note vide, chaque texte prend sa ligne.
+- Deux changements du même mot, ou un texte effacé par l’un et complété par l’autre : le premier enregistré reste, le second revient à son auteur dans la fenêtre « Texte non ajouté ».
+- Un texte fini hors ligne se réunit au retour du réseau, même après un rechargement de la page.
+- « Annuler » ne retire que ses propres mots. Si l’autre a complété le texte depuis, rien ne change et un message le dit.
+
+**Dans le code.** Le navigateur envoie toujours le texte de départ (`expectedText`, `stopEditing`). Sur un refus `text_changed`, `reviseText` (`src/App.tsx`) reprend aussi ce que la personne a tapé ensuite sur le même objet, réunit avec `src/text-edit-merge.ts` et renvoie sous un nouvel identifiant, trois fois au plus.
+
+**Décisions prises en autonomie, point 1.**
+- Un texte refusé revient dans la fenêtre du lot 24. Écarté : garder le champ ouvert avec « Copier mon texte ». Un refus peut arriver longtemps après, le champ fermé ou un autre ouvert ; une seule fenêtre couvre tous les cas.
+- Deux moitiés d’un même mot ne se réunissent jamais. Écarté : réunir lettre par lettre, qui fabrique des mots que personne n’a écrits.
+- Un texte mis en forme garde son fonctionnement : champ ouvert, brouillon à copier. Écarté : réunir aussi le gras et les couleurs.
+- Le message de `text_changed` sur le serveur reste : seul « Rechercher et remplacer » l’affiche désormais.

@@ -8,13 +8,18 @@ const returned = page => page.getByRole('dialog', { name: 'Texte non ajouté', e
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
 /** Coupe le direct de cette page, puis le rend. À poser avant d’ouvrir le tableau. */
-async function network(page) {
+async function network(page, { hold = () => false, refuse = () => false } = {}) {
   let down = false;
   let live;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), socket => {
     if (down) { socket.close(); return; }
     live = socket;
-    socket.connectToServer();
+    const server = socket.connectToServer();
+    socket.onMessage(wire => {
+      const message = JSON.parse(String(wire));
+      if (refuse(message)) socket.send(JSON.stringify({ type: 'error', opId: message.op.id, code: 'internal_error', message: 'Erreur interne.' }));
+      else if (!hold(message)) server.send(wire);
+    });
   });
   return { async cut() {
     down = true;
@@ -24,9 +29,10 @@ async function network(page) {
 }
 
 /** Anne et Bruno, éditeurs du même tableau, chacun dans son navigateur, devant un seul objet au centre. */
-async function together(page, browser, object) {
+async function together(page, browser, object, prepare) {
   const context = await browser.newContext({ viewport, reducedMotion: 'reduce' });
   const other = await context.newPage();
+  await prepare?.(other);
   const received = [];
   other.on('websocket', socket => socket.on('framereceived', ({ payload }) => received.push(String(payload))));
   await page.setViewportSize(viewport);
@@ -152,6 +158,96 @@ test('droit d’écriture retiré pendant la saisie : le texte revient à son au
     await write(other);
     await other.keyboard.type(' et mes mots');
     await grantByApi(page, id, bruno, 'viewer');
+    await expect(returned(other).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant et mes mots');
+    expect(await text()).toBe('Avant');
+  } finally { await context.close(); }
+});
+
+for (const [right, change] of [
+  ['retiré', async (page, id, bruno) => grantByApi(page, id, bruno, 'viewer')],
+  ['retiré puis rendu', async (page, id, bruno) => { for (const role of ['viewer', 'editor']) await grantByApi(page, id, bruno, role); }],
+]) test(`texte fini hors ligne, droit ${right} avant le retour du réseau : le texte revient à son auteur`, async ({ page, browser }) => {
+  let link;
+  const { bruno, context, id, other, text, write, finish } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Avant' },
+    async view => { link = await network(view); });
+  try {
+    await link.cut();
+    await write(other);
+    await other.keyboard.type(' et mes mots');
+    await finish(other);
+    await change(page, id, bruno);
+    link.restore();
+    await expect(returned(other).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant et mes mots', { timeout: 20_000 });
+    expect(await text()).toBe('Avant');
+  } finally { await context.close(); }
+});
+
+test('texte en gras en cours d’envoi quand le droit est retiré : il revient à son auteur', async ({ page, browser }) => {
+  let sent = 0;
+  const { bruno, context, id, other, text, write } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Avant' },
+    view => network(view, { hold: ({ type }) => type === 'op-rich-text' && ++sent > 0 }));
+  try {
+    await write(other);
+    await other.keyboard.press('ControlOrMeta+a');
+    await other.keyboard.press('ControlOrMeta+b');
+    await other.keyboard.press('ControlOrMeta+End');
+    await other.keyboard.type(' en gras');
+    const box = await other.getByTestId('board-canvas').boundingBox();
+    await other.mouse.click(box.x + box.width / 2 + 420, box.y + box.height / 2 + 300);
+    await expect.poll(() => sent).toBe(1);
+    await grantByApi(page, id, bruno, 'viewer');
+    await expect(returned(other).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant en gras');
+    expect(await text()).toBe('Avant');
+  } finally { await context.close(); }
+});
+
+test('une première saisie à renvoyer ne fait pas perdre la suivante', async ({ page, browser }) => {
+  let refused = 0;
+  await network(page, { refuse: ({ type, op }) => type === 'op' && op.patch?.text === 'Début un' && ++refused === 1 });
+  const { context, text, write, finish } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Début' });
+  try {
+    for (const words of [' un', ' deux']) {
+      await write(page);
+      await page.keyboard.type(words);
+      await finish(page);
+    }
+    await expect.poll(text).toBe('Début un deux');
+    expect(refused).toBeGreaterThan(0);
+    await expect(returned(page)).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
+test('annuler le texte d’une forme complétée par une autre personne lui laisse ses mots', async ({ page, browser }) => {
+  const { context, other, seen, text, write, finish } = await together(page, browser, { type: 'rect', color: '#20243a', text: 'Forme' });
+  try {
+    await write(page);
+    await page.keyboard.type(' Anne');
+    await finish(page);
+    await seen('Forme Anne');
+    await write(other);
+    await other.keyboard.type(' Bruno');
+    await finish(other);
+    await expect.poll(text).toBe('Forme Anne Bruno');
+    await button(page, 'Annuler (Ctrl+Z)').click();
+    await expect(page.getByText('Une autre personne a changé ce texte entre-temps : le sien est gardé.')).toBeVisible();
+    expect(await text()).toBe('Forme Anne Bruno');
+  } finally { await context.close(); }
+});
+
+for (const open of [true, false]) test(`accès au tableau supprimé ${open ? 'pendant la saisie' : 'pendant l’envoi d’un texte'} : le texte revient à son auteur`, async ({ page, browser }) => {
+  let sent = 0;
+  const { context, id, other, text, write, finish } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Avant' },
+    view => network(view, { hold: ({ type, op }) => type === 'op' && op.patch?.text !== undefined && ++sent > 0 }));
+  try {
+    await write(other);
+    await other.keyboard.type(' et mes mots');
+    if (!open) {
+      await finish(other);
+      await expect.poll(() => sent).toBe(1);
+    }
+    const { user } = await (await other.request.get('/api/auth/me')).json();
+    expect((await other.request.delete(`/api/boards/${id}/membership`, { headers: { 'X-MonApp-Account': user.id } })).ok()).toBe(true);
+    await expect(other.getByText('Vous n’avez plus accès à ce tableau.')).toBeVisible();
     await expect(returned(other).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Avant et mes mots');
     expect(await text()).toBe('Avant');
   } finally { await context.close(); }
