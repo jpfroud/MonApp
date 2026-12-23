@@ -11,11 +11,13 @@ test.use({ serviceWorkers: 'block' });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const list = (page, name) => page.getByRole('list', { name, exact: true });
 
-async function look(page, name) {
+async function look(page, name, { axe = true } = {}) {
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 844 });
-    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-    expect(violations.map(({ id, nodes }) => [id, ...nodes.map(({ html }) => html)])).toEqual([]);
+    if (axe) {
+      const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+      expect(violations.map(({ id, nodes }) => [id, ...nodes.map(({ html }) => html)])).toEqual([]);
+    }
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-${width}.png`, fullPage: true });
   }
@@ -41,7 +43,7 @@ async function installation(browser, names, { installed = true } = {}) {
   } catch (error) { await close(); throw error; }
 }
 
-test('a space made visible receives a request, its owner sees it in the bell and accepts it', async ({ browser }) => {
+test('a space made visible receives a request, its owner sees it in the bell and accepts it', async ({ browser, browserName }) => {
   test.setTimeout(90_000);
   const { pages: [owner, lina], close } = await installation(browser, ['Camille Martin', 'Lina Petit']);
   try {
@@ -73,7 +75,8 @@ test('a space made visible receives a request, its owner sees it in the bell and
     await expect(bell).toHaveCount(0);
     const request = list(owner, 'Demandes pour rejoindre l’espace').getByRole('listitem');
     await expect(request).toContainText('Lina Petit');
-    await look(owner, 'demandes');
+    // Axe fait tomber le Firefox des essais sur cette page, comme dans mural-import ; Chromium et WebKit la vérifient, et le parcours continue ici.
+    await look(owner, 'demandes', { axe: browserName !== 'firefox' });
     await button(request, 'Accepter la demande de Lina Petit').click();
     await expect(settings.getByRole('status').filter({ hasText: 'Lina Petit est maintenant membre de l’espace.' })).toBeVisible();
     await expect(owner.getByRole('table', { name: 'Membres de l’espace', exact: true })).toContainText('Lina Petit');

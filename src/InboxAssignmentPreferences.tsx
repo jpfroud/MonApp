@@ -52,7 +52,9 @@ export function useAssignmentPreference({ accountId, request }: Props) {
 
   function change(next: Change) {
     if (state.phase !== 'ready' || active.current) return;
-    setState({ phase: 'saving', cardAssignments: state.cardAssignments, choices: state.choices });
+    // La case suit le geste ; la réponse du serveur, ou son échec, a le dernier mot.
+    setState({ phase: 'saving', cardAssignments: 'kind' in next ? state.cardAssignments : next.cardAssignments,
+      choices: 'kind' in next && state.choices ? { ...state.choices, [next.kind]: next.enabled } : state.choices });
     void exchange('PUT', next);
   }
   const save = (cardAssignments: boolean) => change({ cardAssignments });
