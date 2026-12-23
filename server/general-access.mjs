@@ -21,7 +21,7 @@ export function generalAccessInput({ audience, role, ...rest }) {
 
 export function createGeneralAccess(db, {
   accountsEnabled, transaction, requireBoard, access, boardScope, canJoinBoard, requireOrganizationSso, accountActive,
-  updateMembership, roleLevels, recordEvent, missingBoard,
+  updateMembership, roleLevels, recordEvent, missingBoard, entered,
 }) {
   const statement = Object.fromEntries(Object.entries({
     board: 'SELECT owner_id FROM boards WHERE id = ? AND archived = 0',
@@ -107,6 +107,7 @@ export function createGeneralAccess(db, {
         if (level(previousRole) >= level(granted)) return { changed: false, arrived: false };
         updateMembership(boardId, userId, granted, { preserveStronger: true });
         recordEvent(boardId, 'board.general_access.joined', userId, { subjectId: userId, previousRole, role: access(boardId, userId).role });
+        if (previousRole === null) entered(boardId, userId);
         return { changed: true, arrived: previousRole === null };
       });
     },

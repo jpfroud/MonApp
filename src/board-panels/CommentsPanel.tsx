@@ -145,8 +145,9 @@ export default function CommentsPanel({ comments, members, link, onlySelection, 
       {listed.map(thread => {
         const { root } = thread;
         const open = active?.id === root.id;
-        return <article className="comment-thread" key={root.id} data-thread-id={root.id} data-active={open || undefined} tabIndex={-1} aria-label={`Fil de ${root.authorName}`}
+        return <article className="comment-thread" key={root.id} data-thread-id={root.id} data-active={open || undefined} data-unread={comments.unread.has(root.id) || undefined} tabIndex={-1} aria-label={`Fil de ${root.authorName}`}
           onClick={event => visit(event, thread)}>
+          {comments.unread.has(root.id) && <span className="comment-thread__unread">Non lu</span>}
           <CommentMessages thread={thread} comments={comments} linkedId={link?.id} linked={linked} resolved={() => leave(thread)}/>
           {open && canComment ? <CommentForm name={root.id} comments={comments} label="Votre réponse" placeholder="Répondre…" members={members}
             focus={active.focus && active} send={async draft => { await comments.send(root.id, { parentId: root.id }, draft); }}/>

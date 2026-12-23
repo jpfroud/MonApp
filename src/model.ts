@@ -299,13 +299,19 @@ export type InboxNotification = {
 } & (
   | { kind: 'mention' | 'board-mention' | 'thread-reply' | 'board-comment'; commentId: string; objectId: string | null; position?: Point }
   | { kind: 'card-assignment'; commentId: null; objectId: string }
+  | { kind: 'board-entered' | 'invitation-used' | 'facilitator'; commentId: null; objectId: null }
 );
 
 export interface ReceivedRequest { id: string; boardId: string; boardName: string; requestedRole: Exclude<Role, 'owner'>; requester: { name: string; email: string }; createdAt: string }
 export interface AcceptedRequest { id: string; boardId: string; boardName: string; role: Role; decidedAt: string }
 export interface AccessNotices { received: ReceivedRequest[]; accepted: AcceptedRequest[] }
 
+/** Demandes à trancher dans un espace que l’on administre : un nombre, sans nom. */
+export interface SpaceRequests { organizationId: string; organizationName: string; count: number }
+
 export interface InboxPage {
+  /** Absent sans demande, ou sans l’option des espaces à rejoindre. */
+  spaceRequests?: SpaceRequests[];
   /** Absent sans demande, au-delà de la première page, ou d’un serveur plus ancien. */
   accessRequests?: AccessNotices;
   notifications: InboxNotification[];
@@ -733,6 +739,8 @@ export type CanvasCommentPin = {
   createdAt?: string;
   preview?: string;
   movable: boolean;
+  /** Un message que cette personne n’a pas encore lu. */
+  unread?: true;
 };
 
 /** Objet proposé par un panneau d’outil : cliqué, il arrive au centre ; glissé, à l’endroit du dépôt. */
@@ -784,6 +792,7 @@ export interface CanvasProps {
   tableCells?: TableCellsControl;
   commentPins?: readonly CanvasCommentPin[];
   onOpenCommentPin?: (id: string) => void;
+  onCommentPinMenu?: (id: string, anchor: HTMLButtonElement) => void;
   onMoveCommentPin?: (id: string, place: CommentPlace) => void;
   /** Fil en cours de lecture ou de saisie, et sa carte, que le canevas garde à côté de la pastille. */
   commentCard?: { id: string; place?: CommentPlace; element: HTMLElement | null };
@@ -1006,6 +1015,8 @@ export interface CanvasProps {
   onVideoRequest?: (object: BoardObject, trigger: HTMLCanvasElement | null) => void;
   onPresence: (point: Point | null) => void;
   onViewCenter?: (point: Point, zoom: number) => void;
+  /** Faux quand le tableau a des objets et que la vue n’en montre aucun. */
+  onContentInView?: (shown: boolean) => void;
   onManualNavigate?: () => void;
   /** Une personne guide la vue : seules ses positions déplacent la caméra. */
   viewLocked?: boolean;
@@ -1050,7 +1061,6 @@ export interface CanvasProps {
   alignObjects?: boolean;
   showCursors?: boolean;
   showMinimap?: boolean;
-  showShapeDimensions?: boolean;
 }
 
 export function applyBoardObjectPatch(object: BoardObject, patch: BoardObjectPatch): BoardObject {

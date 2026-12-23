@@ -1,4 +1,4 @@
-import { canonicalFillColor } from './canvas-object-style';
+import { canonicalFillColor } from './canvas-object-style.ts';
 
 export type ColorSwatch = { value: string; label: string };
 
