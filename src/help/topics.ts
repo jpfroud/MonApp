@@ -48,7 +48,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un accès reçu par un salon ou un groupe ne se quitte pas ainsi : Canevif vous dit alors à qui demander de le retirer.',
         ] },
         { title: 'Votre compte', lines: [
-          '« Mon compte », en haut à droite, contient « Mon profil », pour changer votre nom ou votre mot de passe, et « Se déconnecter ». Sur l’accueil, « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs.',
+          '« Mon compte », en haut à droite, contient « Réglages du compte » : votre nom, votre mot de passe, la souris ou le pavé tactile, les notifications et vos espaces, une page pour chacun. « Gérer mes sessions » ferme celles que vous avez laissées ouvertes ailleurs. Sur un tableau, « Mon profil » change votre nom sans le quitter. « Se déconnecter » est au même endroit.',
         ] },
       ],
       who: 'Renommer, dupliquer, déplacer, archiver et choisir la couverture reviennent au propriétaire du tableau. L’accès à un salon revient au propriétaire de l’organisation.',
