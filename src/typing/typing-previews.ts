@@ -73,8 +73,6 @@ export function writtenObject(source: BoardObject, preview: TypingPreview, write
   return object;
 }
 
-const placeKey = ({ objectId, cell }: TypingPlace) => JSON.stringify([objectId, cell?.row, cell?.column]);
-
 /** Envoie ce que cette personne tape, sans jamais retarder ni remplacer l’enregistrement. */
 export function createTypingSender({ connection, hidden, awaits }: {
   connection: () => WebSocket | null;
@@ -86,8 +84,9 @@ export function createTypingSender({ connection, hidden, awaits }: {
   let epoch: string | null = null;
   let place: TypingPlace | undefined;
   /**
-   * Champs où cette personne a écrit pendant une manche privée. Leur texte ne se montre plus, même repris après elle : refusé pendant la
-   * manche, il revient dans son champ. Il se montre de nouveau une fois le champ fermé hors d’une manche.
+   * Objets où cette personne a écrit pendant une manche privée. Leur texte ne se montre plus, même repris après elle : refusé pendant la
+   * manche, il revient dans son champ. Il se montre de nouveau une fois le champ fermé hors d’une manche. Un tableau compte en entier :
+   * une ligne insérée par une autre personne déplace la cellule où l’on écrit.
    */
   const sealed = new Set<string>();
   let privateRound = false;
@@ -114,7 +113,7 @@ export function createTypingSender({ connection, hidden, awaits }: {
   function send() {
     sendTimer = 0;
     const socket = open();
-    if (!place || sealed.has(placeKey(place)) || !socket || hidden()) return;
+    if (!place || sealed.has(place.objectId) || !socket || hidden()) return;
     const pause = place.text.length > longText ? longInterval : interval;
     const wait = socket.bufferedAmount > busyBytes ? pause : pause - (performance.now() - sentAt);
     if (wait > 0) {
@@ -137,7 +136,7 @@ export function createTypingSender({ connection, hidden, awaits }: {
       window.clearTimeout(finishTimer);
       finishTimer = 0;
       if (!reopened && place?.objectId === next.objectId && place.cell?.row === next.cell?.row && place.cell?.column === next.cell?.column && place.text === next.text) return;
-      if (privateRound) sealed.add(placeKey(next));
+      if (privateRound) sealed.add(next.objectId);
       place = next;
       if (!sendTimer) send();
     },
@@ -145,7 +144,6 @@ export function createTypingSender({ connection, hidden, awaits }: {
     finish() {
       if (!place) return;
       const { objectId } = place;
-      const key = placeKey(place);
       const released = !privateRound;
       const since = performance.now();
       if (sendTimer) {
@@ -162,7 +160,7 @@ export function createTypingSender({ connection, hidden, awaits }: {
         }
         finishTimer = 0;
         place = undefined;
-        if (released) sealed.delete(key);
+        if (released) sealed.delete(objectId);
         stop();
       };
       window.clearTimeout(finishTimer);
@@ -182,7 +180,7 @@ export function createTypingSender({ connection, hidden, awaits }: {
     setPrivate(active: boolean) {
       privateRound = active;
       if (!active) return;
-      if (place) sealed.add(placeKey(place));
+      if (place) sealed.add(place.objectId);
       stop();
     },
     /** La personne vient de masquer ou de montrer son curseur. */

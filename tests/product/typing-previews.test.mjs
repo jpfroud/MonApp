@@ -78,6 +78,13 @@ test('switching cells does not publish faster than typing in one', () => {
     return previews.flush(time, () => true)?.updates.length ?? 0;
   };
   assert.deepEqual([at(0, 1000), at(1, 1100), at(2, 1200)], [1, 0, 1]);
+  // Fermer le champ entre deux longs textes ne l’avance pas non plus.
+  const long = (text, time) => {
+    previews.update(client, {}, time);
+    previews.update(client, { objectId: 'note', text: text.repeat(typingTextLimit) }, time);
+    return previews.flush(time, () => true)?.updates.length ?? 0;
+  };
+  assert.deepEqual([long('a', 3000), long('b', 3300), long('c', 3600), long('d', 3900)], [1, 0, 0, 1]);
 });
 
 test('typing reaches live readers without ever becoming a change, and stops with the field, the right or the connection', { timeout: 30_000 }, async t => {

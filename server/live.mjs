@@ -1080,12 +1080,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   function flushTyping(room) {
     const { typing, typingPending } = room;
     if (!typing) return typingPending.clear();
+    // Une écriture en attente peut cacher l’objet : elle s’enregistre avant le contrôle.
+    flushCanvasWrites();
     const frame = readTyping(room);
     // Le texte enregistré part avant que son aperçu s’efface : il prend sa place sans que l’ancien revienne un instant.
-    if (frame?.removed.length) {
-      flushCanvasWrites();
-      flushOperations(room);
-    }
+    if (frame?.removed.length) flushOperations(room);
     const payload = frame && JSON.stringify(frame);
     let full;
     for (const client of room.clients) {

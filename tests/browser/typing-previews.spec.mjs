@@ -171,7 +171,7 @@ test('une manche privée lancée en pleine frappe efface l’aperçu, et la suit
 });
 
 test('une cellule écrite pendant une manche privée ne se montre pas en la reprenant après, puis se montre de nouveau', async ({ page, browser }) => {
-  const { context, id, updates, seen } = await together(page, browser, { type: 'table', text: cells([['Un', 'Deux'], ['Trois', 'Quatre']]), w: 400, h: 200, x: -200 });
+  const { context, id, other, text, updates, seen } = await together(page, browser, { type: 'table', text: cells([['Un', 'Deux'], ['Trois', 'Quatre']]), w: 400, h: 200, x: -200 });
   const editor = page.getByTestId('table-cell-editor');
   const box = await page.getByTestId('board-canvas').boundingBox();
   const open = async () => {
@@ -197,6 +197,18 @@ test('une cellule écrite pendant une manche privée ne se montre pas en la repr
     await page.keyboard.press('End');
     await page.keyboard.type(' repris');
     await expect(editor).toHaveValue('Un secret repris');
+    await page.waitForTimeout(700);
+    // Une ligne insérée au-dessus par l’autre déplace la cellule : elle reste muette.
+    const surface = await other.getByTestId('board-canvas').boundingBox();
+    await other.mouse.dblclick(surface.x + surface.width / 2 + 100, surface.y + surface.height / 2 - 50);
+    await expect(other.getByTestId('table-cell-editor')).toBeFocused();
+    await other.getByRole('button', { name: 'Lignes et colonnes' }).click();
+    await other.getByRole('menuitem', { name: 'Insérer une ligne au-dessus' }).click();
+    await expect.poll(async () => JSON.parse((await text()).split('\n')[1]).length).toBe(3);
+    await page.waitForTimeout(500);
+    await editor.focus();
+    await page.keyboard.type(' encore');
+    await expect(editor).toHaveValue(/repris.*encore|encore.*repris/u);
     await page.waitForTimeout(700);
     expect(updates().filter(({ text }) => /secret|repris/u.test(text))).toEqual([]);
     await page.mouse.click(box.x + box.width / 2 + 420, box.y + box.height / 2 + 300);

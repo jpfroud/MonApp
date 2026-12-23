@@ -40,6 +40,8 @@ export function typingInput(input, byteLength) {
 export function createTypingPreviews() {
   const streams = new Map();
   const removed = new Set();
+  /** Dernier envoi de chaque personne : fermer un champ ou changer de cellule ne l’avance pas. */
+  const published = new Map();
   let length = 0;
 
   function withdraw(stream) {
@@ -61,12 +63,10 @@ export function createTypingPreviews() {
     && stream.cell?.row === cell?.row && stream.cell?.column === cell?.column;
 
   return {
-    get idle() { return !streams.size && !removed.size; },
+    get idle() { return !streams.size && !removed.size && !published.size; },
     update(client, input, time) {
       const { id: userId } = client.session.user;
       let stream = streams.get(userId);
-      // Changer de cellule ou d’onglet n’accélère pas les envois.
-      const publishedAt = stream?.publishedAt ?? -Infinity;
       const { objectId, cell, text } = input;
       if (text === undefined) {
         if (stream?.client !== client) return;
@@ -85,7 +85,7 @@ export function createTypingPreviews() {
       }
       if (!stream) {
         if (streams.size >= typingStreamLimit) return;
-        streams.set(userId, stream = { id: randomUUID(), client, objectId, cell, text: '', publishedAt, published: false, dirty: true });
+        streams.set(userId, stream = { id: randomUUID(), client, objectId, cell, text: '', published: false, dirty: true });
       }
       length += text.length - stream.text.length;
       stream.dirty ||= stream.text !== text;
@@ -103,11 +103,13 @@ export function createTypingPreviews() {
     /** À appeler juste avant d’envoyer : `allows` dit si l’aperçu peut encore partir. Rend ce qui a changé, ou rien. */
     flush(time, allows) {
       const updates = [];
+      for (const [userId, at] of published) if (time - at >= longPublishInterval) published.delete(userId);
       for (const [userId, stream] of streams) {
         if (stream.expiresAt <= time) { remove(userId, stream); continue; }
         if (!allows(stream)) { withdraw(stream); continue; }
-        if (!stream.dirty || time - stream.publishedAt < (stream.text.length > typingLongText ? longPublishInterval : publishInterval)) continue;
-        Object.assign(stream, { dirty: false, published: true, publishedAt: time, shown: project(stream) });
+        if (!stream.dirty || time - (published.get(userId) ?? -Infinity) < (stream.text.length > typingLongText ? longPublishInterval : publishInterval)) continue;
+        Object.assign(stream, { dirty: false, published: true, shown: project(stream) });
+        published.set(userId, time);
         updates.push(stream.shown);
       }
       if (!updates.length && !removed.size) return null;

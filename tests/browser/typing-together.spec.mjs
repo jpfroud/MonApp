@@ -257,6 +257,40 @@ test('cellule envoyée sans réponse, page fermée, droit retiré avant la réou
   } finally { await context.close(); }
 });
 
+const table = { type: 'table', text: `monapp-table/1\n${JSON.stringify([['Un', 'Deux'], ['Trois', 'Quatre']])}`, w: 400, x: -200 };
+async function writeCell(view, words) {
+  const box = await view.getByTestId('board-canvas').boundingBox();
+  await view.mouse.dblclick(box.x + box.width / 2 - 100, box.y + box.height / 2 - 50);
+  await expect(view.getByTestId('table-cell-editor')).toBeFocused();
+  await view.keyboard.press('End');
+  await view.keyboard.type(words);
+}
+
+for (const roles of [['viewer'], ['viewer', 'editor']]) test(`cellule finie hors ligne, droit ${roles.length > 1 ? 'retiré puis rendu' : 'retiré'} avant le retour du réseau : son texte revient à son auteur`, async ({ page, browser }) => {
+  let link;
+  const { bruno, context, id, other } = await together(page, browser, table, async view => { link = await network(view); });
+  try {
+    await link.cut();
+    await writeCell(other, ' et mes mots');
+    await other.keyboard.press('Tab');
+    await expect(other.getByTestId('table-cell-editor')).not.toHaveValue(/mes mots/u);
+    for (const role of roles) await grantByApi(page, id, bruno, role);
+    link.restore();
+    await expect(returned(other).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Un et mes mots', { timeout: 20_000 });
+  } finally { await context.close(); }
+});
+
+test('accès au tableau supprimé pendant la saisie d’une cellule : son texte revient à son auteur', async ({ page, browser }) => {
+  const { context, id, other } = await together(page, browser, table);
+  try {
+    await writeCell(other, ' et mes mots');
+    const { user } = await (await other.request.get('/api/auth/me')).json();
+    expect((await other.request.delete(`/api/boards/${id}/membership`, { headers: { 'X-MonApp-Account': user.id } })).ok()).toBe(true);
+    await expect(other.getByText('Vous n’avez plus accès à ce tableau.')).toBeVisible();
+    await expect(returned(other).getByRole('textbox', { name: 'Votre texte', exact: true })).toHaveValue('Un et mes mots');
+  } finally { await context.close(); }
+});
+
 test('accès supprimé avant que la page ait pu relire un texte fini hors ligne : il revient à son auteur', async ({ page, browser }) => {
   let link;
   const { context, id, other, write, finish } = await together(page, browser, { type: 'sticky', color: '#fff1aa', text: 'Avant' },

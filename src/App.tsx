@@ -3785,25 +3785,37 @@ const strandedUnreadableNotice = 'Des modifications faites hors ligne sont perdu
 
 const strandedNotice = 'Des modifications faites hors ligne n’ont pas été enregistrées : votre droit de modifier ce tableau a changé pendant que la page était fermée.';
 
-/** Derniers textes de brouillons que plus aucun droit ne peut envoyer. D’un tableau reviennent les cellules changées ; un graphique ne se relit pas comme un texte. */
-function strandedTexts(objects: ReadonlyMap<string, BoardObject>, entries: readonly DraftEntry[]) {
+const lostChangesNotice = 'Certaines modifications n’ont pas été enregistrées : votre droit de modifier ce tableau a changé.';
+
+/**
+ * Derniers textes de modifications que plus aucun droit ne peut envoyer. D’un tableau reviennent les cellules changées ; un graphique ne se
+ * relit pas comme un texte. `silent` : une partie ne peut pas se rendre, et la page doit le dire.
+ */
+function strandedTexts(objects: ReadonlyMap<string, BoardObject>, entries: readonly Pick<DraftEntry, 'operations'>[]) {
+  let silent = false;
   const texts = new Map<string, { type?: BoardObject['type']; before: string; text: string }>();
   for (const operation of entries.flatMap(({ operations }) => operations)) {
     if (operation.kind === 'delete') continue;
     const id = operationObjectId(operation);
     const text = operation.kind === 'create' ? operation.object.text : operation.patch.text;
-    if (typeof text !== 'string') continue;
+    if (typeof text !== 'string') {
+      silent = true;
+      continue;
+    }
     // Un objet supprimé depuis ne dit plus son type : son contenu codé le dit encore.
     const type = operation.kind === 'create' ? operation.object.type : objects.get(id)?.type
       ?? (['table', 'chart', 'document'] as const).find(name => text.startsWith(`monapp-${name}/`));
     const before = texts.get(id)?.before ?? (operation.kind === 'update' && operation.expectedText || '');
     texts.set(id, { type, before, text });
   }
-  return [...texts].flatMap(([id, { type, before, text }]) => {
+  const readable = [...texts].flatMap(([id, { type, before, text }]) => {
     if (text === objects.get(id)?.text) return [];
-    const readable = type && copiedTextTypes.has(type) ? refusedWriting(type, before, text) : text;
-    return readable.trim() ? [readable] : [];
+    const words = type && copiedTextTypes.has(type) ? refusedWriting(type, before, text) : text;
+    if (words.trim()) return [words];
+    silent = true;
+    return [];
   });
+  return { texts: readable, silent };
 }
 
 /** Dernier texte saisi sur chaque objet et encore en route : à rendre avant de vider la file. */
@@ -3812,7 +3824,12 @@ function unsavedTexts(state: SyncState) {
   for (const operation of state.pending.values()) {
     if (operation.kind === 'update' && returnsTypedText(state, operation)) texts.set(operation.objectId, operation.patch.text ?? '');
   }
-  return [...texts].flatMap(([id, text]) => text.trim() && text !== state.objects.get(id)?.text ? [text] : []);
+  // Cellules et objets nouveaux : la page ne suit pas leur saisie, mais leurs mots se perdraient aussi.
+  const others = [...state.pending.values()].filter(operation => !state.batchByOperation.has(operation.id) && !texts.has(operationObjectId(operation))
+    && (operation.kind === 'create' ? Boolean(operation.object.text?.trim())
+      : operation.kind === 'update' && operation.patch.text !== undefined && copiedTextTypes.has(state.objects.get(operation.objectId)?.type ?? 'sticky')));
+  const { texts: written, silent } = strandedTexts(state.objects, [{ operations: others }]);
+  return { silent, texts: [...[...texts].flatMap(([id, text]) => text.trim() && text !== state.objects.get(id)?.text ? [text] : []), ...written] };
 }
 
 function confirmsSingleOperation(operation: BoardOperation, previous?: BoardObject) {
@@ -4054,6 +4071,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const [editingReady, setEditingReady] = useState(false);
   const [recoveringDrafts, setRecoveringDrafts] = useState(false);
   const [accessLost, setAccessLost] = useState(false);
+  /** Modifications perdues sans texte à rendre : l’écran d’accès perdu le dit aussi. */
+  const [lostChanges, setLostChanges] = useState('');
   const organizationProofDeadline = useRef<{ monotonic: number; wall: number } | undefined>(undefined);
   const checkOrganizationProof = useRef<() => boolean>(() => true);
   const [chosenTool, setTool] = useState<Tool>('select');
@@ -5684,6 +5703,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       resetRichTextDraft();
     }
 
+    function tellLoss(message: string) {
+      setNotice(message);
+      setLostChanges(message);
+    }
+
+    function giveBackPending() {
+      const { texts, silent } = unsavedTexts(state);
+      for (const text of texts) returnTypedText(text, unsavedTextNotice('context'));
+      if (silent) tellLoss(lostChangesNotice);
+    }
+
     function discardDrafts(recovering = false) {
       const previous = state.outbox;
       const scope = state.draftScope;
@@ -5698,7 +5728,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       // Une file jamais relue garde des textes que personne n’a vus : ils se rendent, ils ne s’effacent pas.
       if (scope && (previous || !recovering)) void (previous ? previous.clear() : clearBoardDrafts(user.id, initialBoard.id, scope)).catch(() => {});
       if (!state.pending.size) return;
-      for (const text of unsavedTexts(state)) returnTypedText(text, unsavedTextNotice('context'));
+      giveBackPending();
       clearPending(state);
       invalidateProjection(state);
     }
@@ -5714,11 +5744,11 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       try {
         const { entries, unreadable, forget } = await readStrandedDrafts(user.id, initialBoard.id, currentScope, id => known.has(id) || givenBack.has(id));
         if (!alive || !entries.length && !unreadable) return;
-        const texts = strandedTexts(objects, entries);
+        const { texts, silent } = strandedTexts(objects, entries);
         for (const text of texts) returnTypedText(text, strandedTextNotice);
         for (const { id } of entries) givenBack.add(id);
-        if (unreadable) setNotice(strandedUnreadableNotice);
-        else if (!texts.length) setNotice(strandedNotice);
+        if (unreadable) tellLoss(strandedUnreadableNotice);
+        else if (silent) tellLoss(strandedNotice);
         if (texts.length) forgetReturned.current.push(forget);
         else await forget();
       } catch { /* Sans clé ou sans stockage, ces textes restent sur l’appareil : la prochaine ouverture les rendra. */ }
@@ -5813,7 +5843,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       state.richTextLocalCreations.clear();
       pendingGridStickyFollowers.current.clear();
       // Session expirée : les brouillons gardés sur l’appareil repartiront. Accès supprimé : ils s’effacent, et le texte revient d’abord à son auteur.
-      if (revoked) for (const text of unsavedTexts(state)) returnTypedText(text, unsavedTextNotice('context'));
+      if (revoked) giveBackPending();
       if (revoked && recovering) void giveBackStranded(null, new Map(state.objects));
       state.objects.clear();
       presenterDrafts.current.clear();
@@ -12180,6 +12210,13 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return { rows: next };
     }, message => {
       const [{ text, base, ...origin }] = edits;
+      // Sans droit d’écrire, la cellule ne se rouvre pas : le texte revient dans la fenêtre des textes refusés.
+      if (sync.terminal || !sync.writeAllowed) {
+        const words = edits.map(edit => edit.text).filter(value => value.trim()).join('\n');
+        if (words) returnTypedText(words, unsavedTextNotice('context'));
+        else setNotice(message);
+        return;
+      }
       const table = getProjectedObject(sync, id);
       // La cellule a pu changer de place pendant l’envoi.
       const place = base === undefined || table?.type !== 'table' ? origin : followCell(parseTableText(base), parseTableText(table.text ?? ''), origin);
@@ -18189,7 +18226,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     for (const forget of forgetReturned.current.splice(0)) void forget().catch(() => {});
   }}/>;
   if (accessLost && dialog === 'leave' && leaveSent) return <main className="loading-page"><Mark large/><p role="status">Vous avez quitté ce tableau.</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button></main>;
-  if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p><button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button>{refusedTextDialog}</main>;
+  if (accessLost) return <main className="loading-page"><Mark large/><p role="alert">{renewingSession ? 'La connexion à ce tableau n’a pas pu reprendre.' : 'Vous n’avez plus accès à ce tableau.'}</p>{lostChanges && <p role="status">{lostChanges}</p>}<button type="button" ref={lostAccessReturn} className="button button-primary" onClick={openLibrary}>Mes tableaux</button>{refusedTextDialog}</main>;
 
   if (diagramProjection) {
     const moves: DiagramMoveControls | undefined = canEdit && sync.diagramMoves && sync.writeAllowed && !!sync.draftScope
