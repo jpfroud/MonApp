@@ -27,6 +27,12 @@ async function open(page, objects) {
   return {
     network, board, at,
     texts: async () => (await scene()).map(({ text }) => text),
+    formats: async () => {
+      const { user } = await (await page.request.get('/api/auth/me')).json();
+      return (await (await page.request.get(`/api/boards/${board.id}/native-archive`, {
+        headers: { 'X-MonApp-Account': user.id, 'X-MonApp-Native-Archive-Version': '2' },
+      })).json()).textFormats;
+    },
     /** Met la première note en gras ; le geste suivant l’enregistre, et le serveur se tait. */
     async embolden() {
       await page.mouse.dblclick(...at(-160, 0));
@@ -81,6 +87,29 @@ test('après Tab, la frappe attend la note suivante, même refermée ou suivie d
   await expect.poll(texts).toEqual(['Première', 'Étape', 'Automne']);
   await expect(editor(page)).toHaveCount(0);
 });
+
+for (const [name, typed, written, list] of [
+  ['un plus', '+ rapide', '+ rapide'],
+  ['un moins', '-10 %', '-10 %'],
+  ['une espace', ' en retrait', ' en retrait'],
+  // Comme dans un texte ouvert : le tiret suivi d’une espace devient une puce.
+  ['une puce', '- cher\nlent', 'cher\nlent', [{ start: 0, kind: 'bullet', depth: 1 }, { start: 5, kind: 'bullet', depth: 1 }]],
+]) {
+  test(`après Tab, ${name} en tête de la frappe ne se perd pas`, async ({ page }) => {
+    const { network, at, texts, formats, saving } = await open(page, [note('a')]);
+    await page.mouse.dblclick(...at(-160, 0));
+    await expect(editor(page)).toBeFocused();
+    network.hold();
+    await page.keyboard.press('Tab');
+    await saving();
+    await page.keyboard.type(typed);
+    network.resume();
+    await expect(editor(page)).toHaveValue(written);
+    await page.keyboard.press('Escape');
+    await expect.poll(texts).toEqual(['Première', written]);
+    expect((await formats()).map(({ format }) => format.label.list)).toEqual(list ? [list] : []);
+  });
+}
 
 test('Échap puis une lettre sur la même note : la suite s’ajoute au texte à peine confirmé', async ({ page }) => {
   const { network, texts, embolden, saving } = await open(page, [note('a')]);
