@@ -45,7 +45,7 @@ import { commentDeleteVersion, commentVersion } from './comment-revisions.mjs';
 import { answerContentLibrary, isContentLibraryPath } from './content-library-http.mjs';
 import { createSceneBudget } from './scene-budget.mjs';
 import { scenePlacementBodyLimit, scenePlacementInput } from './scene-placement.mjs';
-import { deletedObjectRestoreInput, historyFilter } from './deleted-objects.mjs';
+import { deletedObjectRestoreInput, historyBefore, historyFilter } from './deleted-objects.mjs';
 import { createObjectActivityRateLimit, objectActivityQuery } from './object-activity.mjs';
 import { documentSuggestionBodyLimit, documentSuggestionInput } from './document-suggestions.mjs';
 import { facilitatorLockChange, requireFacilitatorLockPrincipal } from './facilitator-locks.mjs';
@@ -2156,7 +2156,7 @@ export function createMonAppServer({
         if (method === 'GET' && !itemId) {
           const principal = organizationMemberPrincipal(request, user, hash);
           if (principal.accountPins) requireBoardAccount(principal, user.id);
-          return json(response, 200, { history: store.history(boardId, user.id, historyFilter(url.searchParams), principal) });
+          return json(response, 200, store.history(boardId, user.id, historyFilter(url.searchParams), principal, historyBefore(url.searchParams)));
         }
         if (method === 'POST' && itemId) {
           const input = deletedObjectRestoreInput(segment(itemId), await readJson(request, false, 2048));

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const link = 'https://example.test/guide-interne';
@@ -39,7 +39,7 @@ async function download(page, action) {
 
 async function boardExport(page, name) {
   await button(page, 'Options du tableau').click();
-  return download(page, button(await showBoardOptionsGroup(page, 'Exporter'), name));
+  return download(page, button(await openExport(page, name), name));
 }
 
 async function assertRichSvg(page, bytes, full) {

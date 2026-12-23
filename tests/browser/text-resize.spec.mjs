@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { chooseContextCommand, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi, openExport, showObjectProperties } from './support.mjs';
 import { rotateShapePoint } from '../../server/shape-rotation.mjs';
 
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -427,7 +427,7 @@ for (const title of [false, true]) test(`scaling a two-line rich ${title ? 'head
   expect(layout.lineHeight * 2 + layout.padding * 2).toBeLessThanOrEqual(layout.height);
   await input.press('Escape');
   await button(page, 'Options du tableau').click();
-  const exports = await showBoardOptionsGroup(page, 'Exporter');
+  const exports = await openExport(page, 'Exporter en SVG');
   const [file] = await Promise.all([page.waitForEvent('download'), button(exports, 'Exporter en SVG').click()]);
   const svg = await readFile(await file.path(), 'utf8');
   expect(svg).toContain('>A</text>');

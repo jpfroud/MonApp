@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { decodeBoardChart } from '../../server/board-chart.mjs';
 import { serializeTableText } from '../../src/table.ts';
-import { createBoardByApi, grantByApi, registerByApi, showBoardOptionsGroup, showObjectProperties, expectedDownloadFilename } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, openExport, showObjectProperties, expectedDownloadFilename } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const chartDialog = view => view.getByRole('dialog', { name: 'Graphique', exact: true });
@@ -30,7 +30,7 @@ async function download(view, trigger) {
 
 async function exportBoard(view, name) {
   await button(view, 'Options du tableau').click();
-  await showBoardOptionsGroup(view, 'Exporter');
+  await openExport(view, name);
   return download(view, button(view, name));
 }
 

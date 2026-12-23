@@ -1,13 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText } from '../error-text';
 import type { ApiRequest, BoardObject } from '../model';
 import { Avatar, Icon } from '../ui';
 import { readableText } from '../object-text';
+import { objectKindLabels, type ObjectKind } from '../object-kinds';
 import { activityAction, activityDays, type ActivityEntry, type ActivityRow } from './activity-days';
+import { activityAuthors, describedObjects, filterActivity, joinPages, type ActivityPage } from './activity-filters';
 import './activity-log.css';
 
 const time = new Intl.DateTimeFormat('fr', { hour: '2-digit', minute: '2-digit' });
+// Sous un filtre, la suite se charge d’elle-même jusqu’à montrer quelques lignes, sans relire tout un long journal.
+const enoughRows = 10;
+const automaticPages = 10;
 const unavailable = 'Le journal est momentanément indisponible.';
+
+type Log = { entries: ActivityEntry[]; more: boolean; expanded: boolean };
 
 /** Journal d’activité : qui a fait quoi, quand ; un clic mène à l’objet, une suppression récente se récupère. */
 export default function ActivityLog({ boardId, accountId, revision, objects, covered, describe, request, canRecover, openObject, recoverObject }: {
@@ -23,32 +30,88 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
   openObject: (id: string) => boolean;
   recoverObject: (entry: ActivityEntry, operationId: string) => Promise<void>;
 }) {
-  const [entries, setEntries] = useState<ActivityEntry[]>();
+  const [log, setLog] = useState<Log>();
   const [error, setError] = useState('');
   const [recoveryError, setRecoveryError] = useState('');
   const [filter, setFilter] = useState<'recent' | 'deleted'>('recent');
+  const [author, setAuthor] = useState('');
+  const [kind, setKind] = useState<ObjectKind | ''>('');
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loading = useRef<AbortController | null>(null);
+  const automatic = useRef(0);
   const [updateList, setUpdateList] = useState(0);
   const [recovering, setRecovering] = useState(false);
   const pendingRecovery = useRef(false);
   const retries = useRef(new Map<number, string>());
   const lookup = useMemo(() => new Map(objects.map(object => [object.id, object])), [objects]);
-  const days = useMemo(() => entries && activityDays(entries), [entries]);
   const deletedOnly = canRecover && filter === 'deleted';
+  const entries = log?.entries;
+  const known = useMemo(() => describedObjects(entries ?? []), [entries]);
+  const authors = useMemo(() => activityAuthors(entries ?? []), [entries]);
+  const filtered = Boolean(author || kind);
+  const shown = useMemo(() => entries && filterActivity(entries, { author, kind },
+    // Le type d’un contenu masqué ne se devine pas non plus par le filtre.
+    id => covered.has(id) ? undefined : lookup.get(id) ?? known.get(id)), [author, covered, entries, kind, known, lookup]);
+  const days = useMemo(() => shown && activityDays(shown), [shown]);
+  const rows = days?.reduce((total, day) => total + day.rows.length, 0) ?? 0;
 
   useEffect(() => {
     let active = true;
     let timer: number;
     async function refresh() {
       try {
-        const { history } = await request<{ history: ActivityEntry[] }>(`/boards/${encodeURIComponent(boardId)}/history${deletedOnly ? '?kind=deleted' : ''}`,
+        const page = await request<ActivityPage>(`/boards/${encodeURIComponent(boardId)}/history${deletedOnly ? '?kind=deleted' : ''}`,
           'GET', undefined, undefined, { 'X-MonApp-Account': accountId });
-        if (active) { setEntries(history); setError(''); }
+        if (active) {
+          setLog(previous => {
+            const joined = previous?.expanded ? joinPages(page, previous.entries) : undefined;
+            return joined ? { entries: joined, more: previous!.more, expanded: true } : { entries: page.history, more: page.more === true, expanded: false };
+          });
+          setError('');
+        }
       } catch (failure) { if (active) setError(errorText(failure, unavailable)); }
       if (active) timer = window.setTimeout(refresh, 2000);
     }
     void refresh();
     return () => { active = false; window.clearTimeout(timer); };
   }, [accountId, boardId, deletedOnly, request, updateList]);
+
+  // Changer de liste, de tableau ou de compte abandonne la suite demandée pour la précédente.
+  useEffect(() => () => {
+    loading.current?.abort();
+    loading.current = null;
+    setLoadingMore(false);
+  }, [accountId, boardId, deletedOnly]);
+
+  const last = log?.more ? log.entries.at(-1)?.revision : undefined;
+  const loadMore = useCallback(async () => {
+    if (loading.current || last === undefined) return;
+    const controller = new AbortController();
+    loading.current = controller;
+    setLoadingMore(true);
+    try {
+      const page = await request<ActivityPage>(`/boards/${encodeURIComponent(boardId)}/history?before=${last}`,
+        'GET', undefined, controller.signal, { 'X-MonApp-Account': accountId });
+      if (controller.signal.aborted) return;
+      // Le début a pu être relu entre-temps ; la page ne se pose que juste après la ligne d’où elle est partie.
+      setLog(previous => previous?.entries.at(-1)?.revision !== last ? previous
+        : { entries: [...previous.entries, ...page.history], more: page.more === true, expanded: true });
+      setError('');
+    } catch (failure) { if (!controller.signal.aborted) { automatic.current = automaticPages; setError(errorText(failure, unavailable)); } }
+    finally {
+      if (loading.current === controller) {
+        loading.current = null;
+        setLoadingMore(false);
+      }
+    }
+  }, [accountId, boardId, last, request]);
+
+  useEffect(() => { automatic.current = 0; }, [author, kind]);
+  useEffect(() => {
+    if (!filtered || rows >= enoughRows || last === undefined || automatic.current >= automaticPages) return;
+    automatic.current++;
+    void loadMore();
+  }, [filtered, last, loadMore, rows]);
 
   async function recover(entry: ActivityEntry) {
     if (!canRecover || pendingRecovery.current) return;
@@ -67,7 +130,10 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
 
   function subject(row: ActivityRow) {
     const object = lookup.get(row.objectId);
-    if (!object) return undefined;
+    if (!object) {
+      const removed = known.get(row.objectId);
+      return removed && { label: describe(removed) };
+    }
     if (covered.has(object.id)) return { label: 'Contenu masqué' };
     return { label: describe(object), title: readableText(object).slice(0, 80), open: () => openObject(object.id) };
   }
@@ -76,14 +142,27 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
     <h3 className="revision-label">Activité · Révision {revision}</h3>
     {canRecover && <label className="activity-filter">Afficher l’activité<select value={filter} onChange={event => {
       setFilter(event.currentTarget.value === 'deleted' ? 'deleted' : 'recent');
-      setEntries(undefined);
+      setLog(undefined);
+      setAuthor('');
+      setKind('');
       setRecoveryError('');
     }}><option value="recent">Modifications récentes</option><option value="deleted">Suppressions récupérables</option></select></label>}
+    {entries && (entries.length > 0 || filtered) && <div className="activity-filters">
+      <label className="activity-filter">Personne<select value={author} onChange={event => setAuthor(event.currentTarget.value)}>
+        <option value="">Tout le monde</option>
+        {authors.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
+      </select></label>
+      <label className="activity-filter">Type d’objet<select value={kind} onChange={event => setKind(event.currentTarget.value as ObjectKind | '')}>
+        <option value="">Tous les types</option>
+        {Object.entries(objectKindLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></label>
+    </div>}
     {deletedOnly && <p className="field-hint">Un objet supprimé se récupère pendant 30 minutes. Il revient à sa place.</p>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {recoveryError && <p className="form-error" role="alert">{recoveryError}</p>}
     {!days && !error && <p className="panel-empty" role="status">Chargement de l’activité…</p>}
-    {days?.length === 0 && <p className="panel-empty">{deletedOnly ? 'Aucune suppression récupérable.' : 'Les modifications du tableau apparaîtront ici.'}</p>}
+    {days?.length === 0 && <p className="panel-empty">{filtered ? loadingMore ? 'Recherche dans l’activité plus ancienne…' : `Rien de tel dans les ${entries!.length} derniers changements.`
+      : deletedOnly ? 'Aucune suppression récupérable.' : 'Les modifications du tableau apparaîtront ici.'}</p>}
     {days?.map(day => <section key={day.key} aria-label={day.label}>
       <h4>{day.label}</h4>
       <ul className="activity-list">{day.rows.map(row => {
@@ -102,5 +181,7 @@ export default function ActivityLog({ boardId, accountId, revision, objects, cov
         </li>;
       })}</ul>
     </section>)}
+    {log?.more && <button type="button" className="button button-secondary activity-more" disabled={loadingMore} onClick={() => void loadMore()}>
+      {loadingMore ? 'Chargement…' : 'Afficher la suite'}</button>}
   </div>;
 }

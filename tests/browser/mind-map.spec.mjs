@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import {
   grantByApi, makeBoard, openBoardSearch, openCommandPalette, register,
-  registerByApi, registerByApi as registerFresh, selectFromSearch, share, showBoardOptionsGroup, showObjectProperties,
+  registerByApi, registerByApi as registerFresh, selectFromSearch, share, openExport, showObjectProperties,
 } from './support.mjs';
 
 test('keyboard-built mind-map branches stay attached when a node moves and through export', async ({ page, browser, baseURL }, testInfo) => {
@@ -85,7 +85,7 @@ test('keyboard-built mind-map branches stay attached when a node moves and throu
 
     async function svgFrom(view, filename) {
       await view.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-      await showBoardOptionsGroup(view, 'Exporter');
+      await openExport(view, 'Exporter en SVG');
       const [download] = await Promise.all([
         view.waitForEvent('download'), view.getByRole('button', { name: 'Exporter en SVG', exact: true }).click(),
       ]);
@@ -312,7 +312,7 @@ test('readers fold branches locally and reveal the updated descendant through it
     }
     async function exportSvg(filename) {
       await button(reader, 'Options du tableau').click();
-      await showBoardOptionsGroup(reader, 'Exporter');
+      await openExport(reader, 'Exporter en SVG');
       const [download] = await Promise.all([reader.waitForEvent('download'), button(reader, 'Exporter en SVG').click()]);
       const output = testInfo.outputPath(filename);
       await download.saveAs(output);

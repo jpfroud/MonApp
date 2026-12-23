@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { connectBoard } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi, searchChoice, searchFamily, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, searchChoice, searchFamily, openExport, showObjectProperties } from './support.mjs';
 
 const sketchInk = '#23475a';
 const neutral = 'Copie liée';
@@ -163,7 +163,7 @@ test('a directly linked sticky sketch updates in Canvas and disappears when sour
       await reader.screenshot({ path: testInfo.outputPath('croquis-lie-autorise.png') });
 
       await button(reader, 'Options du tableau').click();
-      const menu = await showBoardOptionsGroup(reader, 'Exporter');
+      const menu = await openExport(reader, 'Exporter en SVG');
       const [download] = await Promise.all([reader.waitForEvent('download', { timeout: 10_000 }),
         button(menu, 'Exporter en SVG').click()]);
       const svg = await readFile(await download.path(), 'utf8');

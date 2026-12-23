@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { serializeTableText } from '../../server/table-text.mjs';
-import { chooseLibraryImport, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { chooseLibraryImport, registerByApi, openExport, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const online = page => expect(page.locator('#connection-status')).toContainText('En direct');
@@ -47,7 +47,7 @@ for (const version of [2, 3]) {
     await page.goto(`/?board=${original.id}`);
     await online(page);
     await button(page, 'Options du tableau').click();
-    const exporter = await showBoardOptionsGroup(page, 'Exporter');
+    const exporter = await openExport(page, 'Exporter le tableau (JSON)');
     const [download, exportRequest] = await Promise.all([
       page.waitForEvent('download'),
       page.waitForRequest(request => new URL(request.url()).pathname === `${boardPath(original.id)}/native-archive` && request.method() === 'GET'),

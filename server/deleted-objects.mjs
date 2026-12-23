@@ -45,6 +45,26 @@ export function historyFilter(params) {
   return true;
 }
 
+/** Révision avant laquelle reprendre le journal ; sans elle, il commence à la plus récente. */
+export function historyBefore(params) {
+  const [before, ...others] = params.getAll('before');
+  if (before === undefined) return undefined;
+  const revision = Number(before);
+  if (others.length || !/^[1-9]\d{0,15}$/.test(before) || !Number.isSafeInteger(revision)) throw invalid('Révision de reprise invalide.');
+  return revision;
+}
+
+/** Lignes du journal rendues à la fois. */
+export const historyPage = 100;
+
+/** Ce qu’il faut pour nommer un objet disparu, sans son texte ; `r` est sa copie gardée pour la récupération. */
+export const removedObject = `CASE WHEN r.payload IS NULL THEN NULL ELSE json_patch(json_object('type', json_extract(r.payload, '$.type')),
+  json_object('shape', json_extract(r.payload, '$.shape'), 'mindMap', CASE WHEN json_type(r.payload, '$.mindMapParentId') IS NULL THEN NULL ELSE json('true') END)) END`;
+export function describedObject(object) {
+  if (!object?.type) return undefined;
+  return { type: object.type, ...(object.shape && { shape: object.shape }), ...(object.mindMapParentId !== undefined && { mindMap: true }) };
+}
+
 export function deletedObjectRestoreInput(revision, input) {
   if (!/^[1-9]\d{0,15}$/.test(revision) || !Number.isSafeInteger(Number(revision))) {
     throw invalid('Révision de suppression invalide.');

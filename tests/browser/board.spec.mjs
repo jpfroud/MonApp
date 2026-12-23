@@ -7,7 +7,7 @@ import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
 import {
   armTool, chooseContextCommand, chooseLibraryImport, chooseVersionAction, closeVersionHistory, grantByApi, makeBoard, openBoardSearch, openFacilitation,
-  openVersionHistory, openWorkshopEntry, presentInWindow, register, registerByApi, selectFromSearch, setTimerDuration, share, showBoardOptionsGroup, showObjectProperties,
+  openVersionHistory, openWorkshopEntry, presentInWindow, register, registerByApi, selectFromSearch, setTimerDuration, share, openExport, showBoardOptionsGroup, showObjectProperties,
 } from './support.mjs';
 
 async function boardObjects(page, id) {
@@ -148,7 +148,7 @@ test('present example frames, export a PNG and import a private JSON copy', asyn
 
   async function exportFile(label) {
     await page.getByRole('button', { name: 'Options du tableau' }).click();
-    await showBoardOptionsGroup(page, 'Exporter');
+    await openExport(page, label);
     const [download] = await Promise.all([
       page.waitForEvent('download'), page.getByRole('button', { name: label, exact: true }).click(),
     ]);

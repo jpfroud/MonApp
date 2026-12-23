@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { startServer, temporaryDatabase } from '../product/support.mjs';
-import { contextCommand, registerByApi, showBoardOptionsGroup, showObjectProperties } from './support.mjs';
+import { contextCommand, registerByApi, openExport, showObjectProperties } from './support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
 const inFrame = '#2070c0';
@@ -111,7 +111,7 @@ test('member board, frame and selection exports include only the confirmed text 
     await expect(button(properties, 'Exporter la zone en JPEG')).toBeVisible();
     const boardAction = async name => {
       await button(page, 'Options du tableau').click();
-      return button(await showBoardOptionsGroup(page, 'Exporter'), name);
+      return button(await openExport(page, name), name);
     };
     const exportBoard = async name => download(page, await boardAction(name));
 

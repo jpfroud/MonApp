@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { powerPointFixture } from './fixtures/powerpoint.mjs';
-import { grantByApi, registerByApi, showBoardOptionsGroup, chooseLibraryImport } from './support.mjs';
+import { grantByApi, registerByApi, openExport, chooseLibraryImport } from './support.mjs';
 
 const mime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 const importPath = '/api/boards/import';
@@ -132,7 +132,7 @@ test('a PowerPoint imports editable frames, preserves its slide order and retrie
     await button(page, 'Quitter la présentation').click();
 
     await button(page, 'Options du tableau').click();
-    await showBoardOptionsGroup(page, 'Exporter');
+    await openExport(page, 'Exporter les zones en PowerPoint');
     const [roundtrip] = await Promise.all([
       page.waitForEvent('download'), button(page, 'Exporter les zones en PowerPoint').click(),
     ]);
