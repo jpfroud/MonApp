@@ -48,7 +48,7 @@ test('an empty board stops inviting to fill it as soon as a private note or an o
     await expect(mine(author)).toHaveCount(1);
     await expect(colleague.getByTestId('private-outline')).toHaveCount(1);
     await button(author, 'Tout révéler').click();
-    await button(author.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+    await button(author.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
     for (const page of [author, colleague, reader]) {
       await expect(page.getByRole('region', { name: 'Mode privé en cours', exact: true })).toHaveCount(0);
       await expect(invitation(page)).toHaveCount(0);

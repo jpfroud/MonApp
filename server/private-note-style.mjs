@@ -7,6 +7,8 @@ const markers = /\u{e0001}/gu;
 const envelope = /^\u{e0001}([\u{e0020}-\u{e007e}]{9})/u;
 const firstDigit = 0xe0020;
 const base = 95;
+/** Longueur admise en base par l’image précédente. */
+export const storedTextLimit = 8192;
 const minSide = 16;
 const maxSide = 2000;
 
@@ -33,8 +35,20 @@ export function privateNoteStyleInput(input) {
   return { w: side(w), h: side(h), color: color.toLowerCase(), round };
 }
 
-/** Un texte saisi ne peut pas imiter l’enveloppe. Ses espaces restent : la saisie continue pendant l’enregistrement. */
-export const privateNoteText = text => text.replace(markers, '');
+/**
+ * Un texte saisi ne peut pas imiter l’enveloppe, ni commencer par ce qu’une page plus ancienne en renverrait. Un marqueur
+ * caché entre deux moitiés de caractère se reforme après un retrait : on recommence tant qu’il en reste.
+ * Les espaces restent : la saisie continue pendant l’enregistrement.
+ */
+export function privateNoteText(text) {
+  // Trop long pour être gardé, donc refusé juste après : le nettoyer coûterait un passage par signe imbriqué.
+  if (text.length > storedTextLimit) return text;
+  for (let previous; previous !== text;) {
+    previous = text;
+    text = text.replace(markers, '').replace(/^[\u{e0020}-\u{e007f}]+/u, '');
+  }
+  return text;
+}
 
 export function packPrivateNote(text, style) {
   const plain = Object.entries(defaultPrivateNoteStyle).every(([key, value]) => style[key] === value);

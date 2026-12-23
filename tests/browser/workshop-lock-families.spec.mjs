@@ -68,6 +68,28 @@ test('préparer les consignes sans toucher aux notes puis verrouiller ou déverr
   await expect.poll(flags).toEqual([false, false, false, false]);
 });
 
+test('la sélection seule se verrouille puis se libère depuis Animer', async ({ page }) => {
+  const { scene } = await start(page, ['sticky', 'text', 'rect', 'ellipse'], { lockedIndex: -1 });
+  const flags = async () => (await scene()).objects.map(item => item.locked);
+  const selection = locking(page).getByRole('radio', { name: /^La sélection/u });
+  await expect(selection).toBeDisabled();
+  await page.keyboard.press('Escape');
+  const { x, y, width, height } = await page.getByTestId('board-canvas').boundingBox();
+  const middle = index => [x + width / 2 - 311 + index * 156, y + height / 2 - 40];
+  await page.mouse.click(...middle(1));
+  await page.keyboard.down('Shift');
+  await page.mouse.click(...middle(2));
+  await page.keyboard.up('Shift');
+  await openFacilitation(page, 'Verrouiller des objets');
+  await locking(page).getByRole('radio', { name: 'La sélection (2 objets)', exact: true }).check();
+  await button(page, 'Verrouiller 2 objets').click();
+  await expect.poll(flags).toEqual([false, true, true, false]);
+  await openFacilitation(page, 'Déverrouiller des objets');
+  await page.getByRole('radio', { name: 'La sélection (2 objets)', exact: true }).check();
+  await button(page, 'Déverrouiller 2 objets').click();
+  await expect.poll(flags).toEqual([false, false, false, false]);
+});
+
 test('la commande suit les changements d’un membre et seuls les propriétaires disposent du choix', async ({ page, browser, baseURL }) => {
   let received = 0;
   page.on('websocket', socket => socket.on('framereceived', ({ payload }) => {

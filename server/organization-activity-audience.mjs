@@ -67,7 +67,7 @@ export function organizationActivityAudienceInput(value) {
 }
 
 export function createOrganizationActivityAudience(db, {
-  enabled: instanceEnabled, transaction, requireOrganizationOwner, requireCurrentSession, readSsoPolicy, classification, recordEvent,
+  enabled: instanceEnabled, transaction, requireOrganizationOwner, requireOrganizationAdministrator, requireCurrentSession, readSsoPolicy, classification, recordEvent,
 }) {
   const policy = db.prepare('SELECT enabled, version FROM organization_activity_audience_policies WHERE organization_id = ?');
   const writePolicy = db.prepare(`INSERT INTO organization_activity_audience_policies (organization_id, enabled, version) VALUES (?, ?, ?)
@@ -96,9 +96,10 @@ export function createOrganizationActivityAudience(db, {
       available: instanceEnabled && ssoVersion(organizationId) !== null };
   }
 
-  function authorize(principal, organizationId) {
+  /** Lire l’état revient à qui administre ; ouvrir l’espace vers l’extérieur, à son seul propriétaire. */
+  function authorize(principal, organizationId, requireRole = requireOrganizationOwner) {
     requireCurrentSession(principal.accountId, principal.sessionHash, Date.now());
-    requireOrganizationOwner(organizationId, principal.accountId, principal);
+    requireRole(organizationId, principal.accountId, principal);
   }
 
   function basis(board, sessionHash, time) {
@@ -138,7 +139,7 @@ export function createOrganizationActivityAudience(db, {
     },
     read(organizationId, principal) {
       return transaction(() => {
-        authorize(principal, organizationId);
+        authorize(principal, organizationId, requireOrganizationAdministrator);
         return adminState(organizationId);
       }, 'DEFERRED');
     },

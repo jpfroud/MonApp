@@ -155,7 +155,7 @@ export function organizationVisitorPolicyInput(value) {
 }
 
 export function createOrganizationVisitorPolicy(db, {
-  enabled, contributionEnabled, transaction, requireOrganizationOwner, requireCurrentSession, readSsoPolicy, classification,
+  enabled, contributionEnabled, transaction, requireOrganizationOwner, requireOrganizationAdministrator, requireCurrentSession, readSsoPolicy, classification,
   publishedLabels, recordEvent,
 }) {
   const policy = db.prepare('SELECT mode, version, allowed_label_ids FROM organization_visitor_link_policies WHERE organization_id = ?');
@@ -193,9 +193,10 @@ export function createOrganizationVisitorPolicy(db, {
     };
   }
 
-  function authorize(principal, organizationId) {
+  /** Lire l’état revient à qui administre ; ouvrir l’espace vers l’extérieur, à son seul propriétaire. */
+  function authorize(principal, organizationId, requireRole = requireOrganizationOwner) {
     requireCurrentSession(principal.accountId, principal.sessionHash, Date.now());
-    requireOrganizationOwner(organizationId, principal.accountId, principal);
+    requireRole(organizationId, principal.accountId, principal);
   }
 
   function basis(boardId, ownerId, role) {
@@ -237,7 +238,7 @@ export function createOrganizationVisitorPolicy(db, {
     },
     read(organizationId, principal) {
       return transaction(() => {
-        authorize(principal, organizationId);
+        authorize(principal, organizationId, requireOrganizationAdministrator);
         return adminState(organizationId);
       }, 'DEFERRED');
     },

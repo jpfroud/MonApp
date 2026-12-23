@@ -404,3 +404,31 @@ test.describe('on a phone', () => {
     expect(overlapping(await read())).toEqual([]);
   });
 });
+
+const longIdea = 'Une idée bien plus longue, qui demande plusieurs lignes pour tenir dans la largeur du nœud, sans être coupée ni recouvrir ses voisines du dessous';
+
+test('undoing a long text gives the neighbours their place back, and a grown node shrinks after a reload', async ({ page }) => {
+  const centre = node('Centre', -300, -28), first = node('Première', 0, -120, centre), next = node('Suivante', 0, -40, centre);
+  const { id, read, spot, named } = await openBoard(page, [centre, first, next]);
+  const start = places(await read());
+  const write = async (from, text) => {
+    await page.mouse.dblclick(...await spot(from));
+    await expect(field(page)).toBeFocused();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.insertText(text);
+    await page.keyboard.press('Control+Enter');
+    await expect(field(page)).toHaveCount(0);
+  };
+  await write('Première', longIdea);
+  await expect.poll(async () => (await named('Suivante')).y).toBeGreaterThan(-40);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => places(await read())).toEqual(start);
+  expect(await named('Première')).toMatchObject({ w: 176, h: 56 });
+
+  await write('Première', longIdea);
+  await expect.poll(async () => (await named(longIdea))?.h ?? 0).toBeGreaterThan(56);
+  await openView(page, id, { zoom: 1, x: 0, y: 0 });
+  await write(longIdea, 'Court');
+  await expect.poll(async () => { const { w, h } = await named('Court') ?? {}; return [w, h]; }).toEqual([176, 56]);
+  expect(overlapping(await read())).toEqual([]);
+});

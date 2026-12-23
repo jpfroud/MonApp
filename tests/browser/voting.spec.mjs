@@ -232,7 +232,7 @@ for (const size of Object.keys(sizes)) {
       await expect(button(member, 'Voir les résultats')).toHaveCount(0);
       await expect(outcome).toHaveCount(0);
       await button(owner, 'Tout révéler').click();
-      await button(owner.getByRole('dialog', { name: 'Révéler tous les post-it ?' }), 'Révéler').click();
+      await button(owner.getByRole('dialog', { name: 'Tout révéler ?' }), 'Révéler').click();
       await expect(outcome).toBeVisible();
       await button(member, 'Voir les résultats').click();
       const reading = member.getByRole('dialog', { name: 'Résultats des votes', exact: true });

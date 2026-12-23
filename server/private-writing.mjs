@@ -18,8 +18,18 @@ export const addedSketch = (object, removed) => filled(object.stickySketch) && !
 
 /** Textes d’un objet neuf ou rétabli, moins ceux de l’objet retiré qu’il remplace. */
 export function writtenByCreation(object, removed) {
-  return createdFields.flatMap(field => filled(object[field]) && !same(object[field], removed?.[field]) ? [[field, object[field]]] : []);
+  const label = object.mindMapBranchLabel?.text;
+  return [...createdFields.flatMap(field => filled(object[field]) && !same(object[field], removed?.[field]) ? [[field, object[field]]] : []),
+    ...(filled(label) && label !== removed?.mindMapBranchLabel?.text ? [['mindMapBranchLabel.text', label]] : [])];
 }
 
 export const textPrivateWorkshop = () => new RequestError(409, 'text_private_workshop',
   'Le mode privé est en cours : ce texte n’a pas été montré aux autres. Enregistrez-le quand le mode privé sera terminé.');
+
+/** Seule règle qui dit si un texte non révélé peut se lire chez les autres. */
+export const createWritingVisibility = ({ privateRound, hides }) => ({
+  /** Aucun texte neuf ne part chez les autres pendant une manche privée. */
+  open: boardId => !privateRound(boardId),
+  /** Un texte d’un objet derrière un rideau non plus. */
+  shown: (boardId, objectId) => !privateRound(boardId) && !hides(boardId, objectId),
+});

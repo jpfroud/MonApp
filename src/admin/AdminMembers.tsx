@@ -1,16 +1,17 @@
-import { ArrowDown, ArrowUp, Ellipsis, Pencil, Search, UserMinus, UserPlus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ellipsis, KeyRound, Pencil, Search, ShieldCheck, ShieldOff, UserMinus, UserPlus } from 'lucide-react';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import BoardContextMenu from '../BoardContextMenu';
-import { foldText, roomRoleLabels, type Organization, type Room, type RoomRole } from '../home/home-data';
+import { foldText, roomRoleLabels, spaceRoleLabels, type Organization, type Room, type RoomRole, type SpaceRole } from '../home/home-data';
 import { Avatar } from '../ui';
+import { OwnershipOffer, RoleDialog } from './Administrators';
 import AdminInvitations from './AdminInvitations';
 import InviteDialog from './InviteDialog';
 import { RemoveMemberDialog, RoomAccessDialog } from './MemberDialogs';
 import { Feedback } from './shared';
 
 export type AdminMember = {
-  userId: string; name: string; email: string; role: 'owner' | 'member';
+  userId: string; name: string; email: string; role: SpaceRole;
   /** Ces champs manquent dans la réponse d’un serveur plus ancien. `direct` est le rôle donné à la personne, `role` son accès réel, groupes compris. */
   directory?: boolean; suspended?: boolean; boards?: { active: number; archived: number };
   rooms?: { id: string; role: RoomRole; direct: RoomRole | null }[];
@@ -18,7 +19,7 @@ export type AdminMember = {
 
 const roomRoles: RoomRole[] = ['editor', 'commenter', 'viewer'];
 const roleFilters = {
-  all: 'Tous les rôles', owner: 'Propriétaire', editor: 'Éditeur dans un salon', commenter: 'Commentateur dans un salon',
+  all: 'Tous les rôles', owner: 'Propriétaire', administrator: 'Administrateur', editor: 'Éditeur dans un salon', commenter: 'Commentateur dans un salon',
   viewer: 'Lecteur dans un salon', none: 'Sans salon',
 };
 type RoleFilter = keyof typeof roleFilters;
@@ -32,16 +33,17 @@ const collator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true })
 const byName = (a: AdminMember, b: AdminMember) => collator.compare(a.name, b.name) || collator.compare(a.email, b.email);
 const order: Record<SortKey, (a: AdminMember, b: AdminMember) => number> = {
   name: byName,
-  role: (a, b) => Number(b.role === 'owner') - Number(a.role === 'owner'),
+  role: (a, b) => roleRank[a.role] - roleRank[b.role],
   rooms: (a, b) => (a.rooms?.length ?? 0) - (b.rooms?.length ?? 0),
   boards: (a, b) => (a.boards?.active ?? 0) - (b.boards?.active ?? 0),
   status: (a, b) => Number(a.suspended ?? false) - Number(b.suspended ?? false),
 };
+const roleRank: Record<SpaceRole, number> = { owner: 0, administrator: 1, member: 2 };
 const people = (count: number) => `${count} ${count < 2 ? 'membre' : 'membres'}`;
 
 function hasRole(member: AdminMember, filter: RoleFilter) {
   if (filter === 'all') return true;
-  if (filter === 'owner') return member.role === 'owner';
+  if (filter === 'owner' || filter === 'administrator') return member.role === filter;
   return filter === 'none' ? !member.rooms?.length : member.rooms?.some(room => room.role === filter) === true;
 }
 
@@ -67,7 +69,7 @@ function Status({ member }: { member: AdminMember }) {
     {member.directory && <small>Géré par l’annuaire</small>}</>;
 }
 
-type Opened = { kind: 'menu' | 'access' | 'remove'; userId: string; trigger: HTMLButtonElement };
+type Opened = { kind: 'menu' | 'access' | 'remove' | 'administrator' | 'member' | 'owner'; userId: string; trigger: HTMLButtonElement };
 
 export default function AdminMembers({ visible, organization, accountId, members, error, rooms, roomError, refreshRooms, refresh, removed }: {
   visible: boolean; organization: Organization; accountId: string; members: AdminMember[] | null; error: string; rooms: readonly Room[] | null;
@@ -95,6 +97,10 @@ export default function AdminMembers({ visible, organization, accountId, members
   const target = visible && opened ? members?.find(member => member.userId === opened.userId) : undefined;
   useEffect(() => { if (!visible) { setOpened(null); setInviting(null); } }, [visible]);
 
+  const [offers, setOffers] = useState(0);
+  // Un administrateur ne change pas ses propres accès et ne se retire pas d’ici : le serveur le refuse aussi.
+  const locked = (member: AdminMember) => member.userId === accountId && organization.role !== 'owner';
+
   function dismiss() { setOpened(null); }
   function chooseTab(next: typeof tab) { setNotice(''); setOpened(null); setInviting(null); setTab(next); }
   function sortBy(key: SortKey) { setSort(current => ({ key, descending: current.key === key && !current.descending })); }
@@ -116,7 +122,7 @@ export default function AdminMembers({ visible, organization, accountId, members
         placeholder="Nom ou adresse" autoComplete="off" onChange={event => setQuery(event.currentTarget.value)}/></label>
       {detailed && <>
         <label className="library-select"><span>Rôle</span><select value={role} onChange={event => setRole(event.currentTarget.value as RoleFilter)}>
-          {Object.entries(roleFilters).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          {Object.entries(roleFilters).filter(([value]) => value !== 'administrator' || organization.administrators).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label className="library-select"><span>Statut</span><select value={status} onChange={event => setStatus(event.currentTarget.value as StatusFilter)}>
           <option value="all">Tous les statuts</option><option value="active">Actif</option><option value="suspended">Suspendu</option></select></label>
       </>}
@@ -127,6 +133,7 @@ export default function AdminMembers({ visible, organization, accountId, members
       <button type="button" className="button button-primary" onClick={event => setInviting(event.currentTarget)}><UserPlus size={17} aria-hidden="true"/> Inviter</button>
     </div>
     <Feedback error={error} refresh={refresh}/>
+    {organization.administrators && organization.role === 'owner' && <OwnershipOffer organization={organization} accountId={accountId} revision={offers} changed={refresh}/>}
     <p id={summaryId} ref={summary} className="admin-summary" role="status" tabIndex={-1}>{notice && <>{notice} </>}{!members ? !error && 'Chargement des membres…'
       : shown.length === members.length ? people(members.length) : `${people(shown.length)} sur ${members.length}`}</p>
     {!!shown.length && <table className="admin-table" data-compact={compact || undefined} aria-label="Membres de l’espace" aria-describedby={summaryId}>
@@ -139,7 +146,7 @@ export default function AdminMembers({ visible, organization, accountId, members
         <th scope="col"><span className="sr-only">Actions</span></th>
       </tr></thead>
       <tbody>{shown.map(member => {
-        const roleLabel = member.role === 'owner' ? 'Propriétaire' : 'Membre';
+        const roleLabel = spaceRoleLabels[member.role];
         const boards = member.boards ?? { active: 0, archived: 0 };
         const roomNames = member.rooms?.map(({ id }) => rooms?.find(room => room.id === id)?.name).filter(Boolean).join(', ');
         return <tr key={member.userId}>
@@ -152,7 +159,7 @@ export default function AdminMembers({ visible, organization, accountId, members
             <td><Status member={member}/></td>
           </>}
           <td className="admin-row-actions">
-            {!compact && detailed && <button type="button" className="home-icon" aria-label={`Modifier les accès de ${member.name}`} title="Modifier les accès"
+            {!compact && detailed && !locked(member) && <button type="button" className="home-icon" aria-label={`Modifier les accès de ${member.name}`} title="Modifier les accès"
               onClick={event => open('access', member, event.currentTarget)}><Pencil size={17} aria-hidden="true"/></button>}
             {(member.role !== 'owner' || compact && detailed) && <button type="button" className="home-icon" aria-label={`Actions pour ${member.name}`} title="Actions" aria-haspopup="menu"
               aria-expanded={opened?.kind === 'menu' && opened.userId === member.userId} onClick={event => {
@@ -167,11 +174,17 @@ export default function AdminMembers({ visible, organization, accountId, members
       onClick={() => { setQuery(''); setRole('all'); setStatus('all'); }}>Effacer les filtres</button></p>}
     {opened?.kind === 'menu' && target && <BoardContextMenu anchor={opened.trigger} align="end" downward label={`Actions pour ${target.name}`}
       close={restoreFocus => { dismiss(); if (restoreFocus) opened.trigger.focus({ preventScroll: true }); }} actions={[
-        ...(detailed ? [{ label: 'Modifier les accès', icon: <Pencil size={16}/>, run: () => open('access', target, opened.trigger) }] : []),
-        ...(target.role === 'owner' ? [] : [{ group: 'Retrait', label: 'Retirer de l’espace', icon: <UserMinus size={16}/>, danger: true, run: () => open('remove', target, opened.trigger) }]),
+        ...(detailed && !locked(target) ? [{ label: 'Modifier les accès', icon: <Pencil size={16}/>, run: () => open('access', target, opened.trigger) }] : []),
+        ...(organization.administrators && target.role === 'member' && !target.suspended ? [{ group: 'Administration', label: 'Nommer administrateur', icon: <ShieldCheck size={16}/>, run: () => open('administrator', target, opened.trigger) }] : []),
+        ...(target.role === 'administrator' ? [{ group: 'Administration', label: 'Retirer l’administration', icon: <ShieldOff size={16}/>, run: () => open('member', target, opened.trigger) }] : []),
+        ...(organization.administrators && organization.role === 'owner' && target.role !== 'owner' && !target.suspended
+          ? [{ group: 'Administration', label: 'Proposer de céder l’espace', icon: <KeyRound size={16}/>, run: () => open('owner', target, opened.trigger) }] : []),
+        ...(target.role === 'owner' || locked(target) ? [] : [{ group: 'Retrait', label: 'Retirer de l’espace', icon: <UserMinus size={16}/>, danger: true, run: () => open('remove', target, opened.trigger) }]),
       ]}/>}
     {opened?.kind === 'access' && target && <RoomAccessDialog member={target} rooms={rooms} roomError={roomError} refreshRooms={refreshRooms} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
       saved={() => setNotice(`Accès de ${target.name} enregistrés.`)} close={dismiss}/>}
+    {(opened?.kind === 'administrator' || opened?.kind === 'member' || opened?.kind === 'owner') && target && <RoleDialog member={target} change={opened.kind} organization={organization} accountId={accountId}
+      restoreFocus={opened.trigger} refresh={refresh} saved={message => { setNotice(message); setOffers(value => value + 1); dismiss(); refresh(); }} close={dismiss}/>}
     {opened?.kind === 'remove' && target && <RemoveMemberDialog member={target} members={members ?? []} organization={organization} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
       removed={() => {
         // La boîte ouverte retient le focus, puis le rend au bouton d’une ligne disparue : le résumé le reçoit après leur départ.

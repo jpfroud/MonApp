@@ -25,7 +25,7 @@ function Kept({ open, children }: { open: boolean; children: ReactNode }) {
   return <div className="admin-section" hidden={!open}>{visited.current && children}</div>;
 }
 
-/** Page Administration d’un espace, réservée à son propriétaire. Le serveur vérifie ce droit à chaque lecture. */
+/** Page Administration d’un espace, réservée à qui l’administre. Le serveur vérifie ce droit à chaque lecture. */
 export default function AdminPage({ organization, accountId, section, rooms, roomError, refreshRooms, openRooms, onClassificationPublished, onVerifyIdentity }: {
   organization: Organization; accountId: string; section: AdminSection; rooms: readonly Room[] | null; roomError: string; refreshRooms: () => void;
   openRooms: () => void; onClassificationPublished: () => void; onVerifyIdentity?: (button: HTMLButtonElement) => void;
@@ -55,8 +55,11 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
       <OrganizationSsoPreflight path={`${path}/sso/preflight`} request={request} onVerifyIdentity={onVerifyIdentity}/>
     </Kept>
     <Kept open={section === 'partage'}>
+      {organization.role !== 'owner' && <p className="field-hint">Seul le propriétaire de l’espace modifie ces réglages.</p>}
+      <fieldset className="admin-reserved" disabled={organization.role !== 'owner'}>
       <OrganizationVisitorLinkPolicy path={`${path}/visitor-link-policy`} open={section === 'partage'} request={request}/>
       <OrganizationActivityAudience path={`${path}/activity-audience-policy`} open={section === 'partage'} request={request}/>
+      </fieldset>
     </Kept>
     <Kept open={section === 'donnees'}>
       <OrganizationClassification path={`${path}/classification`} onPublished={() => {
@@ -65,7 +68,7 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
       }} request={request}/>
       <OrganizationDiscovery open={section === 'donnees'} path={`${path}/data-discovery`} catalogRevision={catalogRevision} request={request}/>
       <OrganizationClassificationAutomation path={`${path}/classification/automation`} request={request}/>
-      {section === 'donnees' && <OrganizationRetention path={`${path}/retention`} request={request} onVerifyIdentity={onVerifyIdentity}/>}
+      {section === 'donnees' && <OrganizationRetention mayRelease={organization.role === 'owner'} path={`${path}/retention`} request={request} onVerifyIdentity={onVerifyIdentity}/>}
     </Kept>
     {section === 'journal' && <div className="admin-section"><AuditLog path={path} accountId={accountId} members={members.items} rooms={rooms}
       filters={auditFilters} setFilters={setAuditFilters}/></div>}

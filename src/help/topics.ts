@@ -427,7 +427,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Sur certains objets, une personne qui anime voit une flèche à côté du cadenas : elle choisit qui pourra déverrouiller, tout membre ou seulement les animateurs.',
         ] },
         { title: 'Tout un tableau', lines: [
-          '« Verrouillage », dans « Animer », verrouille ou déverrouille tous les objets, ou certains types seulement.',
+          '« Verrouillage », dans « Animer », verrouille ou déverrouille tous les objets, la sélection, ou certains types seulement.',
         ] },
       ],
       who: 'Il faut pouvoir modifier le tableau. « Verrouillage » et le choix de qui déverrouille reviennent aux personnes qui animent.',
@@ -625,19 +625,20 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
     },
     {
       id: 'mode-prive', title: 'Mode privé', icon: 'mask', also: 'caché secret masquer brainstorming silence révéler anonyme',
-      summary: 'Chacun écrit ses post-it sans voir ceux des autres. Tout apparaît ensemble à la fin.',
+      summary: 'Chacun pose post-it, textes, formes et traits sans voir ceux des autres. Tout apparaît ensemble à la fin.',
       parts: [
         { title: 'Le lancer', lines: [
           'Dans « Animer », ouvrez « Mode privé », décidez si les auteurs seront affichés à la fin, puis « Lancer le mode privé ».',
         ] },
         { title: 'Écrire en privé', lines: [
-          'Posez vos post-it comme d’habitude, 20 au plus : personne d’autre ne les lit.',
-          'Ceux des autres apparaissent comme des papiers vides.',
+          'Posez vos post-it, textes, formes, lignes et dessins comme d’habitude, 200 au plus : personne d’autre ne les voit.',
+          'Ceux des autres apparaissent comme des cadres vides.',
+          'Les images, tableaux, cartes et zones reviennent à la fin du mode privé.',
           'Les étiquettes, les commentaires, le titre du tableau, les consignes de présentation et les jalons restent visibles de tous.',
-          '« Mes post-it en liste » réunit les vôtres, pour les relire ou les écrire au clavier.',
+          '« Mes objets en liste » réunit les vôtres, pour les relire ou les écrire au clavier.',
         ] },
         { title: 'Révéler', lines: [
-          'Une personne qui anime clique « Tout révéler » : tous les post-it apparaissent en même temps.',
+          'Une personne qui anime clique « Tout révéler » : tous les objets apparaissent en même temps.',
           '« Révéler les miens » montre les vôtres avant la fin, si elle l’a permis.',
         ] },
       ],

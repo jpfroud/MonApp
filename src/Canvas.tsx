@@ -8,6 +8,7 @@ import type { ConnectorDrop } from '../server/connected-shape.mjs';
 import { ConnectorDropPalette } from './ConnectorDropPalette';
 import { reactionChoices } from './BoardReactions';
 import { videoTileColors, videoTileLayout } from './board-video-tile';
+import type { PrivateDrawing } from './facilitation/PrivatePicture';
 import { drawFileTile } from './files/draw-file-tile';
 import { isFileTile } from './files/file-tiles';
 import FileUploads, { type FileUploadsHandle } from './files/FileUploads';
@@ -28,6 +29,7 @@ import { alignMovement, buildAlignmentTargets, type AlignmentGuide, type Alignme
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionLanePair,
   connectionLineBounds, connectionMidpoint, connectionStrokeHit, invalidateConnectionLanes, isConnectionLine as lineObject,
   layoutConnectionLabel, reuseConnectionLanes } from './connection-line';
+import { draggedLabelPosition, lineLabelArea } from './line-label-drag';
 import { framePreviewDrawing, linkedCellLinks, syncedCellFormatMap } from './synced-frame-preview';
 import { laserBatchInterval, laserPointLimit, laserTrailOpacity, pruneLaserTrails, updateLaserTrails, type VisibleLaserTrail } from './laser-trail';
 import { hiddenMembersOfSelectedGroups } from './arrange';
@@ -1522,6 +1524,13 @@ function makeObject(tool: DrawableObjectType | 'highlight', id: string, start: V
   return object;
 }
 
+/** Dessin et champ de saisie d’un objet posé hors de la scène commune : ce qu’une personne écrit pendant le mode privé. */
+export const privateDrawing: PrivateDrawing = {
+  paint: (context, object, { zoom, ink, editing }) => drawObject(context, object, new Map(), editing, () => undefined, zoom, ink),
+  editorStyle: (object, text) => ({ ...editorStyle(object, { x: 0, y: 0, zoom: 1 }, new Map(), { width: object.w, height: object.h }, text), backgroundColor: 'transparent' }),
+  textHeight: object => fittedTextHeight(object),
+};
+
 export { fittedMindMapNode, fittedTextHeight, stickyLabelFontSize } from './board-rich-text-canvas';
 
 export function createCanvasSticky(point: Point, color?: string, spacing = 0): BoardObject {
@@ -1607,6 +1616,7 @@ type Interaction =
       current: () => boolean; place: (angle: number) => void }
   | { kind: 'line-end'; object: BoardObject; edge: LineEdge; start: Vector; end: Vector; fixed: Vector; spacing: number;
       targetId?: string; targetSide?: ConnectionSide }
+  | { kind: 'line-label'; id: string; start: Vector; end: Vector; offset: Vector }
   | { kind: 'move'; start: Vector; end: Vector; ids: string[]; background?: true; snap?: { origin: Vector; spacing: number };
       frameLayout?: ReturnType<typeof frameMoveSelection>; nestingFrame?: BoardObject; notePlacement?: BoardObject;
       lockMoveAxis?: true; axis?: 'x' | 'y'; pointer?: Vector; clickSelection?: string[]; dragSelection?: string[];
@@ -1969,7 +1979,7 @@ function drawMindMapBranches(context: CanvasRenderingContext2D, branches: BoardO
   for (const branch of branches) {
     if (!objectIsVisible(branch, view, objects)) continue;
     if (selectedChildId && branch.toId === selectedChildId) {
-      drawObject(context, { ...branch, stroke: SELECTED, strokeWidth: (branch.strokeWidth ?? 2.5) + 5 / zoom,
+      drawObject(context, { ...branch, text: undefined, stroke: SELECTED, strokeWidth: (branch.strokeWidth ?? 2.5) + 5 / zoom,
         opacity: .45, linePattern: 'solid', lineStartArrow: 'none', lineEndArrow: 'none' }, objects, false, loadImage);
     }
     drawObject(context, branch, objects, false, loadImage);
@@ -2443,7 +2453,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   function mappedObjects(action: Interaction | null) {
     if (action?.kind !== 'move' && action?.kind !== 'resize' && action?.kind !== 'rotate-shape'
-      && action?.kind !== 'line-end' && action?.kind !== 'spacing' && !tablePreview.current) return objectsById.current;
+      && action?.kind !== 'line-end' && action?.kind !== 'line-label' && action?.kind !== 'spacing' && !tablePreview.current) return objectsById.current;
     if (action?.kind === 'resize' && action.selection && !selectionScaleCurrent(action.selection)) return objectsById.current;
     const positions = new Map(objectsById.current);
     reuseConnectionLanes(objectsById.current, positions);
@@ -2486,8 +2496,42 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       const line = positions.get(action.object.id);
       if (line) positions.set(line.id, applyBoardObjectPatch(line, lineEndPatch(line, action)));
       invalidateConnectionLanes(positions);
+    } else if (action?.kind === 'line-label') {
+      const line = positions.get(action.id);
+      if (line) positions.set(line.id, heldLabel(line, action));
     }
     return positions;
+  }
+
+  function labelledLine(id: string) {
+    return objectsById.current.get(id) ?? mindMapBranches.current.find(branch => branch.id === id);
+  }
+
+  /** La ligne avec son libellé là où le pointeur le tient. */
+  function heldLabel(line: BoardObject, { start, end, offset }: Extract<Interaction, { kind: 'line-label' }>): BoardObject {
+    if (distance(start, end) * viewport.current.zoom <= contextDragThreshold) return line;
+    const position = draggedLabelPosition(line, objectsById.current, { x: end.x - offset.x, y: end.y - offset.y }, viewport.current.zoom);
+    return { ...line, labelPosition: position ?? undefined };
+  }
+
+  function shownBranches(action: Interaction | null) {
+    return action?.kind === 'line-label' ? mindMapBranches.current.map(branch => branch.id === action.id ? heldLabel(branch, action) : branch)
+      : mindMapBranches.current;
+  }
+
+  function canDragLabel(id: string) {
+    const { lineLabelDrag, canEdit, tool, prototypeLink, notePlacement } = current.current;
+    return lineLabelDrag?.id === id && canEdit && tool === 'select' && !prototypeLink && !notePlacement && !editing.current;
+  }
+
+  function lineLabelAt(screen: Vector) {
+    const id = current.current.lineLabelDrag?.id;
+    const line = id && canDragLabel(id) ? labelledLine(id) : undefined;
+    const area = line && lineLabelArea(line, objectsById.current, viewport.current.zoom);
+    const point = toWorld(screen, viewport.current);
+    if (!line || !area || !hitObject(line, point, viewport.current.zoom, objectsById.current, surface.current?.getContext('2d'))
+      || !contains(bounds(area), point)) return;
+    return { id: line.id, offset: { x: point.x - area.center.x, y: point.y - area.center.y } };
   }
 
   function drawPeers(context: CanvasRenderingContext2D, camera: Viewport, width: number, height: number, ratio: number, peers: readonly Presence[]) {
@@ -2570,7 +2614,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     context.translate(camera.x, camera.y);
     context.scale(camera.zoom, camera.zoom);
     const previewingPosition = action?.kind === 'move' || action?.kind === 'resize' || action?.kind === 'rotate-shape'
-      || action?.kind === 'line-end' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
+      || action?.kind === 'line-end' || action?.kind === 'line-label' || action?.kind === 'spacing' || Boolean(current.current.gridAreaPreview?.size) || Boolean(tablePreview.current);
     let useOverview = !sketch && !searchMatchIds && !previewingPosition && !focusedFrame.current
       && camera.zoom <= OVERVIEW_ZOOM && orderedObjects.current.length >= 300;
     if (useOverview && syncedCopies) {
@@ -2598,7 +2642,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     paintedReactions.current = reactionTargets && reactionReader
       ? { camera: { ...camera }, observedRevision: reactionReader.observedRevision, targets: reactionTargets } : null;
     if (tiles) {
-      drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage, current.current.selectedMindMapBranchId, camera.zoom);
+      drawMindMapBranches(context, shownBranches(action), objects, view, makeImage, current.current.selectedMindMapBranchId, camera.zoom);
       const backing = !mindMapBranches.current.length && !current.current.canvasBounds ? overviewBackingView(context.canvas, camera, ratio) : undefined;
       paintOverview(context, tiles, view, objects, orderedIndices.current, backing, damage?.world, syncedCopies);
     } else {
@@ -2610,7 +2654,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
         if (!branchesDrawn && original.type !== 'frame') {
           context.save();
           context.globalAlpha = searchMatchIds ? searchUnmatchedOpacity : 1;
-          drawMindMapBranches(context, mindMapBranches.current, objects, view, makeImage, current.current.selectedMindMapBranchId, camera.zoom);
+          drawMindMapBranches(context, shownBranches(action), objects, view, makeImage, current.current.selectedMindMapBranchId, camera.zoom);
           context.restore();
           branchesDrawn = true;
         }
@@ -3905,7 +3949,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             }
           }
         }
-        if (before.mindMapParentId !== object.mindMapParentId) mindMapChanged = true;
+        if (before.mindMapParentId !== object.mindMapParentId || before.mindMapBranchLabel !== object.mindMapBranchLabel
+          || before.mindMapBranchStyle !== object.mindMapBranchStyle) mindMapChanged = true;
         if (!laneTopologyChanged && connectionLanePair(before) !== connectionLanePair(object)) laneTopologyChanged = true;
         if (before.fromId !== object.fromId || before.toId !== object.toId) {
           anchoredLines.current += Number(hasAnchors(object)) - Number(hasAnchors(before));
@@ -7243,7 +7288,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       : space.current ? 'grab' : zoomKey.current ? (zoomKey.current.out ? 'zoom-out' : 'zoom-in')
       : hover && connectionGripAt(hover.screen) ? 'crosshair'
       : hover && !target && turning ? rotationCursor(rotationCornerAt(turning, viewport.current, hover.screen) ?? 135)
-      : hover && lineEndAt(hover.screen) ? 'grab'
+      : hover && (lineEndAt(hover.screen) || lineLabelAt(hover.screen)) ? 'grab'
       : target && target.textRevision !== undefined && current.current.textResizeBusy ? 'wait'
       : target ? resizeTargetCursor(target) : spaced ? spacingCursor[spaced.axis] : hover && stickyReactionAt(hover.screen) ? 'pointer'
       : hover && overOpenableCell(hover.screen) ? 'text' : toolCursor(current.current);
@@ -7380,7 +7425,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const canvas = surface.current;
     const action = interaction.current;
     if (canvas && action?.kind === 'line-end' && (!canStartLineEnd(action.object.id) || !objectsById.current.has(action.object.id))) cancelLineEnd(canvas);
-  }, [props.lineEndDrag, props.objects, props.canEdit, props.tool, props.selectedIds, props.prototypeLink, props.notePlacement]);
+    if (canvas && action?.kind === 'line-label' && (!canDragLabel(action.id) || !labelledLine(action.id)?.text)) {
+      resetCameraGesture(canvas);
+      requestDraw();
+    }
+  }, [props.lineEndDrag, props.lineLabelDrag?.id, props.objects, props.canEdit, props.tool, props.selectedIds, props.prototypeLink, props.notePlacement]);
 
   useEffect(() => { if (!inkTools.has(props.tool)) stylusInk.current = false; }, [props.tool]);
 
@@ -7822,6 +7871,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       requestDraw();
       return;
     }
+    const label = !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+      ? lineLabelAt(screen) : undefined;
+    if (label) {
+      interaction.current = { kind: 'line-label', ...label, start, end: start };
+      canvas.style.cursor = 'grabbing';
+      event.preventDefault();
+      requestDraw();
+      return;
+    }
     const connection = !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
       ? connectionGripAt(screen) : undefined;
     if (connection) {
@@ -8207,6 +8265,12 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
     }
     const point = toWorld(screen, viewport.current);
+    if (action?.kind === 'line-label') {
+      if (activePointer.current !== event.pointerId) return;
+      action.end = point;
+      requestDraw();
+      return;
+    }
     if (action?.kind === 'line-end') {
       if (activePointer.current !== event.pointerId) return;
       moveLineEnd(action, point, event.shiftKey);
@@ -8433,6 +8497,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
           () => action.place(translation, action.end), () => heldGesture(action));
         else current.current.onInteractionError?.('Placez toute la copie dans les limites visibles du tableau.');
       }
+      return;
+    }
+    if (action?.kind === 'line-label') {
+      const line = labelledLine(action.id);
+      const point = toWorld(localPoint(event, canvas), viewport.current);
+      if (!save || !line || event.button !== 0 || !canDragLabel(line.id) || distance(action.start, point) * viewport.current.zoom <= contextDragThreshold) return;
+      const { labelPosition = null } = heldLabel(line, { ...action, end: point });
+      if (labelPosition !== (line.labelPosition ?? null)) current.current.lineLabelDrag?.place(labelPosition);
       return;
     }
     if (action?.kind === 'line-end') {
@@ -8804,6 +8876,11 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       }
       const accepted = onOperation({ id: crypto.randomUUID(), kind: 'create', object });
       if (accepted === false && current.current.notePermissions) return;
+      // Privé, l’objet n’est pas dans la scène : il se choisit et s’écrit dans son propre calque.
+      if (current.current.placePrivateNote) {
+        if (accepted !== false && current.current.tool === released.tool && object.type !== 'pen' && !recognized) onToolChange('select');
+        return;
+      }
       // Retenue, la création ne reprend ni la sélection, ni l’outil, ni la saisie choisis entre-temps.
       const followed = selectedIds.join() === released.selection;
       if (followed) onSelection([object.id]);
@@ -8884,6 +8961,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     if (pendingSuggestion.current) {
       if (event.key === 'Tab' || event.key.toLowerCase() === 'c' && event.repeat) return;
       closeSuggestion();
+    }
+    if (interaction.current?.kind === 'line-label') {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        resetCameraGesture(canvas);
+        requestDraw();
+      }
+      return;
     }
     if (interaction.current?.kind === 'line-end') {
       if (event.key === 'Escape') {
@@ -9503,7 +9589,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
             const branch = mindMapBranches.current.find(line => hitObject(line, point, viewport.current.zoom, objectsById.current));
             // Une liaison n’est pas le fond du tableau : deux clics ouvrent ses réglages, sans poser de post-it.
             if (branch?.toId) {
-              if (tool === 'select' && !objectsById.current.get(branch.toId)?.locked) current.current.onMindMapBranchSelection?.(branch.toId);
+              if (tool === 'select' && !objectsById.current.get(branch.toId)?.locked) current.current.onMindMapBranchSelection?.(branch.toId, true);
               return;
             }
           }

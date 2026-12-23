@@ -125,6 +125,7 @@ import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
 import { createFrameHierarchy, frameHierarchyRejection, frameHierarchySchema, frameRootFrames, isFrameHierarchyRejection, validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
 import { createLibrarySearch, librarySearchSchema } from './library-search.mjs';
 import { normalizeMindMapArchive, validateMindMapCreation } from './mind-map.mjs';
+import { changesMindMapLink, requireMindMapLink, settleMindMapLink } from './mind-map-link.mjs';
 import { sameMindMapBranchStyle } from './mind-map-branch-style.mjs';
 import { maximumClusterNotes, planNoteCluster } from './note-cluster-layout.mjs';
 import { clusterAnchors, clusterCommits, clusterPositionOperations, createNoteClusterReceipts,
@@ -137,6 +138,7 @@ import { createNoteLastEditor, isNativeEditorPatch, isNoteEditorPatch, nativeEdi
 import { planNoteAuthorClusters } from './note-author-cluster-layout.mjs';
 import { planNoteKeywordClusters } from './note-keyword-cluster-layout.mjs';
 import { cardAssignmentNotificationSchema, createNotifications, migrateNotificationKinds, notificationSchema } from './notifications.mjs';
+import { createAdministratorRegister, createOrganizationAdministrators, selfAdvantage } from './organization-administrators.mjs';
 import { createOrganizationAudit, organizationAuditSchema } from './organization-audit.mjs';
 import { createOrganizationClassificationAutomation, organizationClassificationAutomationSchema } from './organization-classification-automation.mjs';
 import { createOrganizationDiscovery, organizationDiscoverySchema } from './organization-discovery.mjs';
@@ -152,7 +154,7 @@ import { createOrganizationSsoGate, organizationSsoBoardVisibility } from './org
 import { openOrganizationSsoPolicyRegistry, organizationSsoPolicySchema } from './organization-sso-policy.mjs';
 import { isOrganizationSsoFingerprint, organizationSsoSubjectFingerprint } from './organization-sso-proof.mjs';
 import { createGeneralAccess, personalInvite } from './general-access.mjs';
-import { requireOrganizationSsoRuntimeRegistry, organizationSsoStartupError } from './organization-sso-runtime.mjs';
+import { requireOrganizationSsoRuntimeRegistry, organizationSsoOwnerReady, organizationSsoStartupError } from './organization-sso-runtime.mjs';
 import { createPresentationSequences, presentationSequenceSchema } from './presentation-sequence.mjs';
 import { createPresentationOutline, presentationOutlineSchema } from './presentation-outline.mjs';
 import { editablePresentationLimits } from './presentation-limits.mjs';
@@ -162,7 +164,8 @@ import { canBePrototypeHotspot, detachUnavailablePrototypeBranch, prototypeBranc
   prototypeTargetUnavailable, validatePrototypeArchive, validatePrototypeTarget } from './prototype-targets.mjs';
 import { createFacilitation } from './facilitation.mjs';
 import { anonymousWorkshopIdentity, createPrivateWorkshop, privateWorkshopSchema } from './private-workshop.mjs';
-import { addedSketch, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
+import { bornPrivate } from './private-object-style.mjs';
+import { addedSketch, createWritingVisibility, textPrivateWorkshop, writtenByCreation, writtenByUpdate } from './private-writing.mjs';
 import { createRoomChat, roomChatSchema } from './room-chat.mjs';
 import { createScimDirectory, scimDirectorySchema } from './scim-directory.mjs';
 import { createScimGroups, scimGroupsSchema } from './scim-groups-directory.mjs';
@@ -177,6 +180,8 @@ import { createLiveBoardEmbeds, liveBoardEmbedSchema } from './live-board-embeds
 import { createVersionReplays, versionReplaySchema } from './version-replays.mjs';
 import { createVersionManagement } from './version-management.mjs';
 import { createWorkshop, workshopSchema } from './workshop.mjs';
+import { inspectWorkspaceAdministrationObjects, workspaceAdministrationContract, workspaceAdministrationSchema,
+  workspaceAdministrationSchemaIncrement } from './workspace-administration-schema.mjs';
 
 export const canEdit = (role) => role === 'owner' || role === 'editor';
 export const canComment = (role) => canEdit(role) || role === 'commenter';
@@ -562,7 +567,8 @@ function installSchema(db, transaction, audienceQuizRankingEnabled) {
   db.exec(boardInviteSchema);
 }
 
-const rollingSchemaIncrements = { hasPalette: 1, hasV3: 2, hasV13: 2, hasReactionCounters: stickyReactionCounterSchemaIncrement, hasReactionCompensation: stickyReactionCompensationSchemaIncrement };
+const rollingSchemaIncrements = { hasPalette: 1, hasV3: 2, hasV13: 2, hasReactionCounters: stickyReactionCounterSchemaIncrement, hasReactionCompensation: stickyReactionCompensationSchemaIncrement,
+  hasAdministration: workspaceAdministrationSchemaIncrement };
 const rollingSchemaFeatures = Object.keys(rollingSchemaIncrements);
 
 function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
@@ -571,16 +577,27 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
     installSchema(reference, work => runTransaction(reference, work), audienceQuizRankingEnabled);
     if (includeOrganizationSso) reference.exec(organizationSsoPolicySchema);
     const variants = [];
+    function record(features) {
+      variants.push({ ...features, hasAdministration: false, definition: schemaDefinition(reference) });
+      if (!features.hasPalette) return;
+      reference.exec('SAVEPOINT administration_reference');
+      try {
+        reference.exec(workspaceAdministrationSchema);
+        variants.push({ ...features, hasAdministration: true, definition: schemaDefinition(reference) });
+      } finally {
+        reference.exec('ROLLBACK TO administration_reference; RELEASE administration_reference');
+      }
+    }
     function capture(hasPalette, hasV3 = false, hasV13 = false) {
       const features = { hasPalette, hasV3, hasV13, hasReactionCounters: false, hasReactionCompensation: false };
-      variants.push({ ...features, definition: schemaDefinition(reference) });
+      record(features);
       if (!hasPalette) return;
       reference.exec('SAVEPOINT reaction_counter_reference');
       try {
         reference.exec(stickyReactionCounterSchema);
-        variants.push({ ...features, hasReactionCounters: true, definition: schemaDefinition(reference) });
+        record({ ...features, hasReactionCounters: true });
         reference.exec(stickyReactionCompensationSchema);
-        variants.push({ ...features, hasReactionCounters: true, hasReactionCompensation: true, definition: schemaDefinition(reference) });
+        record({ ...features, hasReactionCounters: true, hasReactionCompensation: true });
       } finally {
         reference.exec('ROLLBACK TO reaction_counter_reference; RELEASE reaction_counter_reference');
       }
@@ -663,6 +680,13 @@ export function inspectStickyReactionCompensationMigration(db, { requireWal = tr
   requireReactionIncarnations(db, true);
   return { hasReactionCompensation: current.hasReactionCompensation,
     reactionCompensationSchema: schemaWithFeature(variants, current, 'hasReactionCompensation') };
+}
+
+export function inspectWorkspaceAdministrationMigration(db, { requireWal = true } = {}) {
+  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
+  if (!current.hasPalette) throw rollingSchemaError();
+  requireFacilitatorSchemaContract(db, current);
+  return { hasAdministration: current.hasAdministration, administrationSchema: schemaWithFeature(variants, current, 'hasAdministration') };
 }
 
 function requireReactionCompensation(db) {
@@ -751,6 +775,20 @@ export function installVisitorHistoryV13Migration(db) {
   });
 }
 
+export function installWorkspaceAdministrationMigration(db) {
+  return runTransaction(db, () => {
+    const { hasAdministration, administrationSchema } = inspectWorkspaceAdministrationMigration(db);
+    requireMigrationIntegrity(db);
+    if (hasAdministration) return false;
+    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
+    db.exec(workspaceAdministrationSchema);
+    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + workspaceAdministrationSchemaIncrement
+      || schemaDefinition(db) !== administrationSchema) throw rollingSchemaError();
+    requireMigrationIntegrity(db);
+    return true;
+  });
+}
+
 export function installAccountColorPaletteMigration(db) {
   return runTransaction(db, () => {
     const { hasPalette, paletteSchema } = inspectAccountColorPaletteMigration(db);
@@ -799,6 +837,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let visitorV13Generation;
   let reactionCounterGeneration;
   let reactionCompensationGeneration;
+  // Le contrat facultatif de l’administration avancée est installé : ses tables peuvent être lues.
+  let administrationInstalled = false;
 
   try {
     if (rolling) db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}; PRAGMA foreign_keys = ON;
@@ -823,6 +863,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const userVersion = db.prepare('PRAGMA user_version');
         let expected = schemaVersion.get().schema_version;
         function recognize(variant, generation) {
+          administrationInstalled = variant.hasAdministration;
           if (variant.hasV3 || variant.hasV13 || variant.hasReactionCounters) requireFacilitatorSchemaContract(db, variant);
           if (variant.hasV3) facilitatorV3Generation = generation;
           if (variant.hasV13) visitorV13Generation = generation;
@@ -860,6 +901,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const visitorV13 = Boolean(db.prepare('SELECT 1 FROM sqlite_schema WHERE lower(name) IN (?, ?) LIMIT 1').get(visitorHistoryV13Table, visitorHistoryV13Trigger));
       const reactionCounters = hasNamedSchemaObjects(db, stickyReactionCounterObjects);
       const reactionCompensation = hasNamedSchemaObjects(db, stickyReactionCompensationObjects);
+      const administration = inspectWorkspaceAdministrationObjects(db);
+      // Un verrou manquant rouvrirait l’espace à une personne désactivée : ne pas servir un contrat partiel ou modifié.
+      if (administration === 'invalid') throw rollingSchemaError();
+      administrationInstalled = administration === workspaceAdministrationContract;
       if (facilitatorV3 || visitorV13 || reactionCounters || reactionCompensation) {
         // Do not repair a migrated database or silently replace its guards with older definitions.
         const variants = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
@@ -867,7 +912,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const variant = variants.find(candidate => candidate.definition === installed);
         if (db.prepare('PRAGMA user_version').get().user_version !== 0 || !variant
           || variant.hasV3 !== facilitatorV3 || variant.hasV13 !== visitorV13 || variant.hasReactionCounters !== reactionCounters
-          || variant.hasReactionCompensation !== reactionCompensation) throw rollingSchemaError();
+          || variant.hasReactionCompensation !== reactionCompensation || variant.hasAdministration !== administrationInstalled) throw rollingSchemaError();
         const generation = db.prepare('PRAGMA schema_version').get().schema_version;
         if (facilitatorV3) facilitatorV3Generation = generation;
         if (visitorV13) visitorV13Generation = generation;
@@ -1062,6 +1107,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       WHERE object.board_id = :boardId AND object.id = touched.value AND object.deleted = 0`,
     liveFrames: `SELECT id, payload, created_revision FROM board_objects
       WHERE board_id = ? AND deleted = 0 AND json_extract(payload, '$.type') = 'frame'`,
+    keepAnonymous: 'INSERT OR IGNORE INTO board_anonymous_note_attributions (board_id, object_id) VALUES (?, ?)',
     sharedText: 'SELECT 1 FROM board_objects WHERE board_id = ? AND deleted = 0 AND json_extract(payload, ?) = ? LIMIT 1',
     objectById: 'SELECT payload, deleted, created_revision FROM board_objects WHERE board_id = ? AND id = ?',
     objectsChangedSince: `WITH targets AS (SELECT value AS id FROM json_each(:ids))
@@ -1291,6 +1337,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return decision.validUntil === null ? null : { validUntil: decision.validUntil, policyVersion: decision.policyVersion };
   }
 
+  function requireOrganizationAdministratorWithSso(organizationId, userId, principal) {
+    organizations.requireAdministrator(organizationId, userId);
+    return requireOrganizationSso(organizationId, userId, principal);
+  }
+
+  /** Réservé aux gestes gardés au propriétaire : lever une conservation, ouvrir l’espace vers l’extérieur, le céder. */
   function requireOrganizationOwnerWithSso(organizationId, userId, principal) {
     organizations.requireOwner(organizationId, userId);
     return requireOrganizationSso(organizationId, userId, principal);
@@ -1722,6 +1774,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const removal = previous?.deleted ? deletedObjects.latestRevision(boardId, object.id) : undefined;
     const saved = removal === undefined ? undefined : deletedObjects.find(boardId, removal);
     const removed = saved && JSON.parse(saved.payload);
+    // Un identifiant retiré ne sert pas à montrer une autre forme ou un autre tracé.
+    if (removed && bornPrivate(object) && (object.type !== removed.type || JSON.stringify(object.points) !== JSON.stringify(removed.points))) throw textPrivateWorkshop();
     if (writtenByCreation(object, removed).some(([field, value]) => !statement.sharedText.get(boardId, `$.${field}`, value))
       || addedSketch(object, removed)) throw textPrivateWorkshop();
   }
@@ -1751,7 +1805,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (previous && !restoresCells && tableSidecars.hasCells(boardId, object.id, previous.created_revision)) throw objectReplaced();
       // Une page ancienne, ou une création restée en file, montrerait à tous un post-it que son auteur croit privé.
       if (object.type === 'sticky' && !previous && !revealed && privateWorkshop.isActive(boardId)) throw stickyPrivateWorkshop();
-      if (!revealed && !verifiedRecovery && privateWorkshop.isActive(boardId)) requireSharedText(boardId, object, previous);
+      if (!previous && !revealed && bornPrivate(object) && !writingVisibility.open(boardId)) throw textPrivateWorkshop();
+      if (!revealed && !verifiedRecovery && !writingVisibility.open(boardId)) requireSharedText(boardId, object, previous);
       if (!verifiedRecovery && object.prototypeBranch) requirePrototypeBranchVersion(operation, object.prototypeBranch);
       if (object.type === 'video' && object.attachmentId && !boardAttachments.isActive(boardId, object.attachmentId)) {
         const deletionRevision = previous?.deleted ? deletedObjects.latestRevision(boardId, object.id) : undefined;
@@ -1807,7 +1862,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         statement.insertObject.run(boardId, object.id, JSON.stringify(stored), revision);
       }
       if (assignment != null) cardAssignees.set(boardId, object.id, assignment);
-      if (stored.text || stored.tags?.length || stored.cardDescription || stored.imageAlt) librarySearch.setObject(boardId, stored);
+      if (stored.text || stored.tags?.length || stored.cardDescription || stored.imageAlt || stored.mindMapBranchLabel) librarySearch.setObject(boardId, stored);
     } else {
       const current = statement.objectById.get(boardId, operation.objectId);
       if (operation.kind === 'delete' && operation.expectedCreatedRevision !== undefined
@@ -1841,7 +1896,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (!current || current.deleted) throw missingObject();
       const object = JSON.parse(current.payload);
       // Une page qui ignore encore la manche, ou un envoi resté en file, montrerait à tous ce que son auteur croit privé.
-      if (operation.kind === 'update' && writtenByUpdate(object, operation.patch) && privateWorkshop.isActive(boardId)) throw textPrivateWorkshop();
+      if (operation.kind === 'update' && writtenByUpdate(object, operation.patch) && !writingVisibility.open(boardId)) throw textPrivateWorkshop();
       const branchStyle = operation.expectedFrameLayout?.mindMapBranchStyle;
       if (operation.kind === 'update' && Object.hasOwn(operation.patch, 'mindMapBranchStyle') && !branchStyle) {
         throw invalid('Indiquez le style observé avant de modifier la liaison de carte mentale.');
@@ -1862,6 +1917,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           || boardSyncedCopies.isLinked(boardId, parent.id, parentRow.created_revision)) throw syncedCopyReadOnly();
         if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
       }
+      const mindMapLink = operation.kind === 'update' && operation.expectedMindMapLink;
+      if (operation.kind === 'update' && !mindMapLink && changesMindMapLink(operation.patch)) throw invalid('Utilisez la commande de liaison de carte mentale.');
+      if (mindMapLink) requireMindMapLink(operation, {
+        object, createdRevision: current.created_revision, boardRevision: previousBoardRevision,
+        read: id => {
+          const row = statement.objectById.get(boardId, id);
+          return row && !row.deleted ? { object: JSON.parse(row.payload), createdRevision: row.created_revision } : undefined;
+        },
+        requireMutable: id => facilitatorLocks.requireMutable(boardId, id),
+        isLinked: (id, revision) => boardSyncedCopies.isLinked(boardId, id, revision),
+        privateRound: privateWorkshop.isActive(boardId),
+        refuse: { replaced: objectReplaced, changed: frameLayoutChanged, privateRound: textPrivateWorkshop, linkedCopy: syncedCopyReadOnly },
+      });
       const textResize = operation.expectedFrameLayout?.textResize;
       if (textResize) {
         if (current.created_revision > textResize.observedRevision || textResize.observedRevision > previousBoardRevision) throw objectReplaced();
@@ -2080,6 +2148,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (next.fromId === null) delete next.fromId;
           if (next.toId === null) delete next.toId;
           if (next.gridArea === null) delete next.gridArea;
+          if (next.labelPosition === null) delete next.labelPosition;
+          if (mindMapLink) settleMindMapLink(next);
           if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (stickyFill && storedPatch.fill === null) delete next.fill;
           if (stickyTypography && storedPatch[stickyTypography.field] === null) delete next[stickyTypography.field];
@@ -2114,7 +2184,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             noteLastEditor.rememberNative(boardId, object.id, current.created_revision, revision, nativeEditorChanged(object, next, noteFormatChanged));
           }
           if (object.type !== next.type || object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
-            || (object.imageAlt ?? null) !== (next.imageAlt ?? null)) {
+            || (object.imageAlt ?? null) !== (next.imageAlt ?? null) || object.mindMapBranchLabel !== next.mindMapBranchLabel) {
             librarySearch.setObject(boardId, next);
           }
         }
@@ -2682,7 +2752,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     else boardRichText.withPermit(session.id, objectId, () => {
       write();
       if (textFormat !== undefined) {
-        if (privateWorkshop.isActive(session.id)) throw textPrivateWorkshop();
+        if (!writingVisibility.open(session.id)) throw textPrivateWorkshop();
         boardRichText.write(session.id, objectId, createdRevision, textFormat);
       }
     });
@@ -3043,7 +3113,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     const commits = publishNotes(board, notes, anonymous, time);
     // L’animation a choisi de montrer les auteurs : « Dernière modification par » les nomme aussi.
-    if (!anonymous) for (const { op: { object }, revision } of commits) noteLastEditor.remember(board.id, object.id, revision, revision, true);
+    for (const { op: { object }, revision } of commits) {
+      const writable = ['text', 'rect', 'ellipse'].includes(object.type);
+      if (object.type === 'sticky' && !anonymous) noteLastEditor.remember(board.id, object.id, revision, revision, true);
+      if (writable && !anonymous) noteLastEditor.rememberNative(board.id, object.id, revision, revision, true);
+      // Comme un post-it, un texte révélé sans auteur le reste quand la même personne le corrige.
+      if (writable && anonymous) statement.keepAnonymous.run(board.id, object.id);
+    }
     return commits;
   }
 
@@ -3054,7 +3130,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   };
   const privateWorkshop = createPrivateWorkshop(db, { canEdit, requireBoard: requireBoardWithSso, transaction, publish: publishPrivateNotes,
     votingOpen: boardId => voting.isOpen(boardId), canFacilitate: facilitation.canFacilitate,
-    canWriteNotes: (boardId, userId) => !workshopTools.isHidden(boardId, userId, 'sticky') });
+    canUseTool: (boardId, userId, tool) => !workshopTools.isHidden(boardId, userId, tool) });
+  const writingVisibility = createWritingVisibility({ privateRound: privateWorkshop.isActive,
+    hides: (boardId, objectId) => presentationOutline.hides(boardId, objectId) });
   const frameStages = createFrameStages(db, {
     requireBoard, requireWriteBoard, requireOrganizationSso, transaction,
     readBoardObject: (boardId, frameId) => statement.objectById.get(boardId, frameId),
@@ -3079,7 +3157,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     publish: (boardId, ids) => publishComments(boardId, ids.map(id => commentSummary(statement.commentById.get(id, boardId)))),
   });
-  const organizationAudit = createOrganizationAudit(db, { transaction, requireOrganizationSso });
+  const administrators = createAdministratorRegister(db, () => administrationInstalled);
+  const organizationAudit = createOrganizationAudit(db, { transaction, administrators, requireOrganizationSso });
 
   function members(boardId, userId, role) {
     const rows = statement.boardMembers.all(boardId);
@@ -3223,7 +3302,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function requireDiscoveryOrganization(boardId, userId, scope, principal) {
     const { organization_id: organizationId } = requireWriteBoard(boardId, userId, scope);
     if (!organizationId) throw missingBoard();
-    const lease = requireOrganizationOwnerWithSso(organizationId, userId, principal);
+    const lease = requireOrganizationAdministratorWithSso(organizationId, userId, principal);
     return { organizationId, policyVersion: lease?.policyVersion };
   }
 
@@ -3301,7 +3380,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     validatePrototypeArchive(objects, { allowMissingBranches });
   }
 
-  const searchableImportedObject = object => object.text || object.tags?.length || object.cardDescription || object.imageAlt;
+  const searchableImportedObject = object => object.text || object.tags?.length || object.cardDescription || object.imageAlt || object.mindMapBranchLabel;
 
   function writeTableCellSidecars(boardId, object, generation, layout, cellFormat) {
     if (cellFormat && (object.type !== 'table' || !layout?.rowLayout)) {
@@ -3580,7 +3659,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const spaceGroupGrants = createSpaceGroupGrants(db, { roleLevels });
   const organizations = createOrganizations(db, {
     transaction, roleLevels, projectMember, projectGroupRevocations,
-    audit: organizationAudit, boardGroupGrants, spaceGroupGrants,
+    audit: organizationAudit, boardGroupGrants, spaceGroupGrants, administrators,
     ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso, now: archiveNow,
   });
   const generalAccess = createGeneralAccess(db, {
@@ -3997,8 +4076,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   const boardArchive = createBoardArchive(db, transaction, archiveNow, organizationSsoGate ? ssoVisibilityFor : undefined,
     (boardId, userId) => organizations.archivedBoardSpace(boardId, userId));
-  const boardRetention = createBoardRetention(db, { transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
+  const boardRetention = createBoardRetention(db, { transaction, requireAdministrator: requireOrganizationAdministratorWithSso, requireOwner: requireOrganizationOwnerWithSso,
+    isOwner: (organizationId, userId) => organizations.roleOf(organizationId, userId) === 'owner', requireCurrentSession,
     audit: organizationAudit, now: archiveNow });
+  const groupMember = db.prepare('SELECT 1 FROM scim_group_members WHERE group_id = ? AND user_id = ? LIMIT 1');
+  const organizationAdministrators = createOrganizationAdministrators(db, {
+    transaction, installed: () => administrationInstalled, organizations, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
+    ownerReady: (organizationId, userId) => organizationSsoOwnerReady(db, readGrantSsoPolicies, organizationId, userId),
+  });
   const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const organizationDepartures = createOrganizationDepartures(db, {
     transaction, organizations, roleLevels, spaceGroupGrants, frameStages, receipts: spaceMoveReceipts, audit: organizationAudit, accountActive, requireCurrentSession, now: archiveNow,
@@ -5112,7 +5197,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const documentSuggestions = createDocumentSuggestions(db, {
     // Une suggestion se lit aussitôt chez les autres, avec le nom de son auteur.
-    requireOpenWriting(boardId) { if (privateWorkshop.isActive(boardId)) throw textPrivateWorkshop(); },
+    requireOpenWriting(boardId) { if (!writingVisibility.open(boardId)) throw textPrivateWorkshop(); },
     transaction, requireWriteBoard: requireWriteBoardWithSso, readBoardObject: (boardId, objectId) => statement.objectById.get(boardId, objectId),
     writeDocument(board, userId, operation) {
       const revision = board.revision + 1;
@@ -5154,7 +5239,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const audienceRanking = audienceQuizRankingEnabled ? createActivityAudienceRanking(db, { quizTiming }) : undefined;
   const activities = createActivities(db, requireBoardWithSso, activityTransaction, quizTiming, audienceRanking);
   const organizationActivityAudience = createOrganizationActivityAudience(db, {
-    enabled: activityAudienceEnabled, transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso,
+    enabled: activityAudienceEnabled, transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso, requireOrganizationAdministrator: requireOrganizationAdministratorWithSso,
     requireCurrentSession, readSsoPolicy: readGrantSsoPolicies?.read, classification: boardClassification.delegation,
     recordEvent: organizationAudit.record,
   });
@@ -5169,7 +5254,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const limitActivityExports = createActivityExportBudget();
   const organizationVisitorPolicy = createOrganizationVisitorPolicy(db, {
     enabled: visitorLinksEnabled, contributionEnabled: visitorContributionEnabled,
-    transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
+    transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso, requireOrganizationAdministrator: requireOrganizationAdministratorWithSso, requireCurrentSession,
     readSsoPolicy: readGrantSsoPolicies?.read, classification: boardClassification.delegation,
     publishedLabels: organizationId => boardClassification.admin(organizationId).published?.labels ?? [],
     recordEvent: organizationAudit.record,
@@ -5263,7 +5348,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const scope = organizations.boardScope(boardId);
     if (!scope) throw missingBoard();
     const { organization_id: organizationId } = scope;
-    const canAdd = directoryScope?.organizationId === organizationId && organizations.isOwner(organizationId, userId);
+    const canAdd = directoryScope?.organizationId === organizationId && organizations.administers(organizationId, userId);
     return { organizationId, canAdd, spaceId: scope.space_id };
   }
 
@@ -5425,7 +5510,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       let settled;
       try {
         // La mise en forme porte aussi des adresses écrites à la main.
-        if (privateWorkshop.isActive(boardId)) throw textPrivateWorkshop();
+        if (!writingVisibility.open(boardId)) throw textPrivateWorkshop();
         const row = statement.objectById.get(boardId, plain.objectId);
         if (!row || row.deleted) throw missingObject();
         if (row.created_revision > observedRevision || observedRevision > board.revision || convertedSinceObservation) throw objectReplaced();
@@ -5871,7 +5956,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     if (clusterObjectsReferenced(boardId, removed) || outlinedObject.get(boardId, JSON.stringify(removed))
       || gridCutProtectedMetadata.get({ boardId, targets: JSON.stringify(removed), protectReactions: 1 })
-      || voting.concerns(boardId, removed)) throw pasteFormChanged();
+      || voting.covers(boardId, removed)) throw pasteFormChanged();
   }
 
   // Une zone en grille posée dans une zone libre la suit : la grille et tous ses post-it glissent du même pas, sans autre changement.
@@ -6193,11 +6278,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   }
 
   const ssoPreflight = createOrganizationSsoPreflight(db, {
-    transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
+    transaction, requireOwner: requireOrganizationAdministratorWithSso, requireCurrentSession,
   });
   const organizationOverview = createOrganizationOverview(db, {
-    transaction, requireOwner: requireOrganizationOwnerWithSso, requireCurrentSession,
-    spaceRoster: spaceGroupGrants.roster, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
+    transaction, requireOwner: requireOrganizationAdministratorWithSso, requireCurrentSession,
+    spaceRoster: spaceGroupGrants.roster, roleOf: organizations.roleOf, limits: organizationLimits, visitorLinksEnabled, now: archiveNow,
   });
   const scenePlacements = createScenePlacements({
     db, sceneLimit: sceneExpansionLimit, boardBytes: id => nativeArchiveBatchSourceSize.get({ id }).bytes,
@@ -6257,10 +6342,11 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     accountColorPalette: createAccountColorPalette(db, transaction, requireCurrentSession),
     contentLibrary: createContentLibrary(db, { transaction, requireCurrentSession, requireCopy: requireLibraryCopy, requireOrganizationSso, recordBoardEvent }),
     scenePlacements,
+    administrationInstalled: () => administrationInstalled, organizationAdministrators,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {
-        requireOrganizationOwnerWithSso(organizationId, userId, principal);
+        requireOrganizationAdministratorWithSso(organizationId, userId, principal);
         const page = scimGroups.catalog(organizationId, cursor);
         if (!page) throw new RequestError(409, 'directory_group_cursor_changed', 'Actualisez le catalogue des groupes.');
         return page;
@@ -6285,13 +6371,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
     spaceGroupGrants(spaceId, userId, principal) {
       return transaction(() => {
-        const organizationId = organizations.organizationForOwnedSpace(spaceId, userId, principal);
+        const organizationId = organizations.organizationForAdministeredSpace(spaceId, userId, principal);
         return spaceGroupGrants.list(spaceId, organizationId, directoryScope, true);
       }, 'DEFERRED');
     },
     changeSpaceGroupGrant(spaceId, userId, groupId, role, expectedRole, principal) {
       return transaction(() => {
-        const organizationId = organizations.organizationForOwnedSpace(spaceId, userId, principal);
+        const organizationId = organizations.organizationForAdministeredSpace(spaceId, userId, principal);
+        if (groupMember.get(groupId, userId) && organizations.roleOf(organizationId, userId) !== 'owner') throw selfAdvantage();
         const { previousRole, userIds, changed } = spaceGroupGrants.change(spaceId, organizationId, groupId, role, expectedRole, directoryScope, true);
         const access = changed ? organizations.applyGroupMemberships(spaceGroupGrants.boardsForSpaces([spaceId]), userIds, [spaceId]) : null;
         if (changed) organizationAudit.record(organizationId, {
@@ -6465,19 +6552,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     discovery: {
       report(organizationId, userId, filters, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
           return discoveryReport(organizationId, userId, filters);
         }, 'DEFERRED');
       },
       admin(organizationId, userId, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
           return discoveryAdminView(organizationId, organizationDiscovery.read(organizationId));
         }, 'DEFERRED');
       },
       save(organizationId, userId, input, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
           const { discovery, changed } = organizationDiscovery.save(organizationId, input);
           if (changed) {
             discoverySchedule.refresh(organizationId);
@@ -6509,13 +6596,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     discoverySchedule: {
       read(organizationId, userId, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
           return discoverySchedule.read(organizationId);
         }, 'DEFERRED');
       },
       save(organizationId, userId, input, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
           const { schedule, changed } = discoverySchedule.save(organizationId, input);
           if (changed) organizationAudit.record(organizationId, {
             type: schedule.enabled ? 'organization.discovery.schedule_enabled' : 'organization.discovery.schedule_disabled', actorId: userId,
@@ -6549,19 +6636,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     classificationAutomation: {
       read(organizationId, userId, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
           return classificationAutomation.read(organizationId);
         }, 'DEFERRED');
       },
       impact(organizationId, userId, input, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
           return classificationAutomation.impact(organizationId, input);
         }, 'DEFERRED');
       },
       edit(organizationId, userId, input, action, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
           if (action === 'save') return classificationAutomation.save(organizationId, input);
           if (action === 'discard') return classificationAutomation.discard(organizationId, input);
           const { automation, changed } = classificationAutomation.publish(organizationId, input);
@@ -6600,6 +6687,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     attachmentTranscripts,
     documentSuggestions,
     privateWorkshop,
+    writingVisibility,
     versionEmbeds,
     liveBoardEmbeds,
     versionReplays,
@@ -7544,26 +7632,26 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       },
       admin(organizationId, userId, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
           return boardClassification.admin(organizationId);
         }, 'DEFERRED');
       },
       impact(organizationId, userId, expectedVersion, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
           return boardClassification.impact(organizationId, expectedVersion);
         }, 'DEFERRED');
       },
       save(organizationId, userId, expectedVersion, catalog, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
           return boardClassification.save(organizationId, expectedVersion, catalog);
         });
       },
       publish(organizationId, userId, expectedVersion, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
-          const result = boardClassification.publish(organizationId, expectedVersion);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
+          const result = boardClassification.publish(organizationId, expectedVersion, { keepRestrictions: organizations.roleOf(organizationId, userId) !== 'owner' });
           if (result.publishedChanged) {
             discoverySchedule.refresh(organizationId);
             organizationAudit.record(organizationId, { type: 'organization.classification.published', actorId: userId });
@@ -7573,7 +7661,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       },
       discard(organizationId, userId, expectedVersion, principal) {
         return transaction(() => {
-          requireOrganizationOwnerWithSso(organizationId, userId, principal);
+          requireOrganizationAdministratorWithSso(organizationId, userId, principal);
           return boardClassification.discard(organizationId, expectedVersion);
         });
       },
@@ -7581,19 +7669,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         return transaction(() => {
           const board = requireBoardWithSso(boardId, userId, undefined, principal);
           const classification = boardClassification.read(boardId, board.organization_id);
-          const canAnalyzeDiscovery = board.organization_id && canEdit(board.role) && organizations.isOwner(board.organization_id, userId);
+          const canAnalyzeDiscovery = board.organization_id && canEdit(board.role) && organizations.administers(board.organization_id, userId);
           return { classification, ...(canAnalyzeDiscovery && { canAnalyzeDiscovery: true }) };
         }, 'DEFERRED');
       },
       spaceDefault(spaceId, userId, principal) {
         return transaction(() => {
-          const organizationId = organizations.organizationForOwnedSpace(spaceId, userId, principal);
+          const organizationId = organizations.organizationForAdministeredSpace(spaceId, userId, principal);
           return boardClassification.spaceDefault(spaceId, organizationId);
         }, 'DEFERRED');
       },
       setSpaceDefault(spaceId, userId, input, principal) {
         return transaction(() => {
-          const organizationId = organizations.organizationForOwnedSpace(spaceId, userId, principal);
+          const organizationId = organizations.organizationForAdministeredSpace(spaceId, userId, principal);
           const { classification, changed, previous, label } = boardClassification.setSpaceDefault(spaceId, organizationId, input);
           if (changed) organizationAudit.record(organizationId, {
             type: 'space.classification.default_changed', actorId: userId, spaceId,
