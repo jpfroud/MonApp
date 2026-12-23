@@ -1,6 +1,7 @@
 import type { BoardObject } from './model';
 import { frameContentSelection } from './frame-layout.ts';
 import { pageTiles, tileSide, type PageArea } from './pdf-page-tiles.ts';
+import { frameBox } from '../server/frame-appearance.mjs';
 import { frameRootFrames } from '../server/frame-hierarchy.mjs';
 
 type PageRenderer = (
@@ -33,8 +34,8 @@ export async function renderFramesPdf(objects: BoardObject[], renderPage: PageRe
     throw new Error(frameRootFrames(objects).length ? 'Aucune zone incluse dans la présentation à exporter.' : 'Ce tableau n’a pas de zone à exporter.');
   }
   if (frames.length > pageLimit) throw new Error(`Réduisez le tableau à ${pageLimit} zones pour l’export PDF.`);
-  return encodeBoardPdf(frames.map(({ x, y, w, h, text }) => ({
-    area: { x, y, w, h }, title: text, render: (tile, side) => renderPage(objects, tile, objects, side),
+  return encodeBoardPdf(frames.map(frame => ({
+    area: frameBox(frame), title: frame.text, render: (tile, side) => renderPage(objects, tile, objects, side),
   })));
 }
 
@@ -42,9 +43,9 @@ export async function renderSelectedFramesPdf(objects: BoardObject[], selection:
   const frames = known(objects.filter(object => object.type === 'frame' && object.w > 0 && object.h > 0), selection);
   if (!frames.length) throw new Error('Sélectionnez au moins une zone pour l’export PDF.');
   if (frames.length > pageLimit) throw new Error(`Sélectionnez au plus ${pageLimit} zones pour l’export PDF.`);
-  return encodeBoardPdf(frames.map(({ id, x, y, w, h, text }) => {
-    const content = frameContentSelection(objects, [id]);
-    return { area: { x, y, w, h }, title: text, render: (tile, side) => renderPage(content, tile, objects, side) };
+  return encodeBoardPdf(frames.map(frame => {
+    const content = frameContentSelection(objects, [frame.id]);
+    return { area: frameBox(frame), title: frame.text, render: (tile, side) => renderPage(content, tile, objects, side) };
   }));
 }
 
@@ -98,7 +99,7 @@ async function encodePages(pages: readonly Page[], pixels: number): Promise<Blob
         const orientation = format[0] > format[1] ? 'landscape' : 'portrait';
         if (pdf) pdf.addPage(format, orientation);
         else pdf = new jsPDF({ unit: 'pt', format, orientation, putOnlyUsedFonts: true });
-        // Le titre d’une zone s’écrit au-dessus de son bord, donc hors de sa page : le signet le garde.
+        // Le titre d’une zone ancienne s’écrit au-dessus de son bord, donc hors de sa page : le signet le garde.
         if (title?.trim()) pdf.outline.add(null, title.trim(), { pageNumber: index + 1 });
       }
       const place = page.tiles.length === 1 ? { x: 0, y: 0, ...whole } : tile;

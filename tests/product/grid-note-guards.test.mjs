@@ -295,12 +295,13 @@ test('a note recovered beside a grid at the edge of the board stays within it', 
   assert.equal(copy.status, 201, 'un réimport sait encore le relire');
 });
 
-test('a text returns beside its area once that area has become a grid', { timeout: 12_000 }, async t => {
+test('a text or a turned note returns beside its area once that area has become a grid', { timeout: 12_000 }, async t => {
   const zone = { id: 'zone', type: 'frame', text: 'Zone', x: 1500, y: 100, w: 400, h: 400 };
   const [note, text] = [sticky('note', { x: 1520, y: 120, frameParentId: zone.id }), { id: 'texte', type: 'text', text: 'Libre', x: 1520, y: 300, w: 120, h: 40, frameParentId: zone.id }];
-  const { owner, open, read, call, path } = await gridBoard(t, ids(2).map(id => sticky(id)), { others: [zone, note, text] });
+  const leaning = sticky('penchee', { x: 1700, y: 300, rotation: 15, frameParentId: zone.id });
+  const { owner, open, read, call, path } = await gridBoard(t, ids(2).map(id => sticky(id)), { others: [zone, note, text, leaning] });
   const author = await open(owner);
-  const deletion = await author.operate({ kind: 'delete', objectId: 'texte' });
+  const deletions = [await author.operate({ kind: 'delete', objectId: 'texte' }), await author.operate({ kind: 'delete', objectId: 'penchee' })];
   const scene = await read(owner);
   const frame = scene.byId.get('zone');
   const layout = ({ x, y, w, h, frameParentId, gridArea }, notes) => ({ x, y, w, h, parentId: frameParentId ?? null, noteIds: gridArea?.noteIds ?? null,
@@ -310,11 +311,15 @@ test('a text returns beside its area once that area has become a grid', { timeou
   const turned = await call(owner, `${path}/area-layouts`, 'POST', { id: randomUUID(), draftScope: scene.draftScope, observedRevision: scene.revision,
     areaId: 'zone', expected: layout(frame, current), next: { ...layout({ ...frame, w, h, gridArea: { noteIds: ['note'] } }, current), notes: placements } });
   assert.equal(turned.status, 200, JSON.stringify(turned.data));
-  const recovered = await call(owner, `${path}/history/${deletion.revision}`, 'POST', { operationId: randomUUID(), draftScope: scene.draftScope });
-  assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
+  for (const { revision } of deletions) {
+    const recovered = await call(owner, `${path}/history/${revision}`, 'POST', { operationId: randomUUID(), draftScope: scene.draftScope });
+    assert.equal(recovered.status, 200, JSON.stringify(recovered.data));
+  }
   const { byId } = await read();
-  assert.equal(byId.get('texte').frameParentId, undefined);
-  assert.ok(byId.get('texte').x >= byId.get('zone').x + byId.get('zone').w);
+  for (const id of ['texte', 'penchee']) {
+    assert.equal(byId.get(id).frameParentId, undefined);
+    assert.ok(byId.get(id).x >= byId.get('zone').x + byId.get('zone').w);
+  }
   assert.deepEqual(byId.get('zone').gridArea.noteIds, ['note']);
 });
 

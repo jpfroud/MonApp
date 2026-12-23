@@ -81,7 +81,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['vue', 'clavier', 'telephone'],
     },
     {
-      id: 'vue', title: 'Se déplacer et zoomer', icon: 'move', also: 'bouger naviguer perdu molette pavé tactile agrandir réduire minimap carte main loupe',
+      id: 'vue', title: 'Se déplacer et zoomer', icon: 'move', also: 'bouger naviguer perdu molette pavé tactile agrandir réduire minimap carte main loupe 100 %',
       summary: 'Un tableau dépasse souvent l’écran. Voici comment en faire le tour sans se perdre.',
       parts: [
         { title: 'Se déplacer', lines: [
@@ -240,8 +240,9 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'En créer une', lines: [
           'Dans « Tableaux et zones », prenez « Zone libre », ou « Zone en grille » pour des post-it rangés tout seuls.',
           'Ou appuyez sur `F` et entourez les objets à réunir.',
-          'Ou sélectionnez au moins deux objets : au clic droit, « Ajouter à » puis « Nouvelle zone » les entoure.',
+          'Ou sélectionnez des objets : au clic droit, « Ajouter à » puis « Zone » les entoure.',
           'Une zone posée ou tracée attend aussitôt son titre ; `Entrée` le termine. Un double-clic dessus permet de le changer.',
+          'Pour en refaire une pareille, mais vide : au clic droit, « Dupliquer la zone sans son contenu ». Ou maintenez `Alt` + `Maj` et glissez son titre.',
         ] },
         { title: 'La remplir', lines: [
           'Glissez un objet dedans : il en fait partie. Sortez-le pour l’en détacher.',
@@ -282,7 +283,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'La faire pousser', lines: [
           'Cliquez « Carte mentale » et écrivez l’idée centrale.',
-          '`Tab` ajoute une sous-idée, `Entrée` une idée au même niveau.',
+          'Pendant que vous écrivez, `Tab` ajoute une sous-idée et `Entrée` une idée au même niveau. Sur l’idée centrale, `Entrée` termine.',
           'À la souris, la barre de l’idée a « Ajouter un nœud enfant », pour une sous-idée, et « Ajouter un nœud voisin », pour une idée au même niveau.',
         ] },
         { title: 'La réorganiser', lines: [
@@ -397,6 +398,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         { title: 'Reprendre un style', lines: [
           '`Mod` + `Alt` + `C` copie le style d’un objet, `Mod` + `Alt` + `V` l’applique à la sélection.',
           'Le style passe entre objets semblables : d’un post-it à un autre, d’une forme à une autre, d’un trait à un autre.',
+          'Pendant une activité, le style ne se recopie qu’entre formes et textes.',
         ] },
       ],
       see: ['selection', 'texte'],

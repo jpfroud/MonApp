@@ -1,0 +1,34 @@
+import type { BoardView, Point, ReactionKind, WorkshopTimerState } from '../model';
+import type { VisitorAnimal } from './identity';
+
+/** Une personne présente, telle qu’un visiteur la voit : un nom affiché, une couleur, un animal si elle vient sans compte. */
+export interface VisitorPerson { id: string; name: string; color: string; animal?: VisitorAnimal }
+
+/** Étape présentée à la salle. Un lien en lecture n’apprend ni qui présente, ni quel objet se trouve sous une étape masquée. */
+export interface VisitorPresentation {
+  id: string;
+  step: number;
+  index: number;
+  count: number;
+  frameId?: string;
+  /** Objet montré depuis le plan, plutôt que la zone. */
+  target?: string;
+  covered?: true;
+  veiled?: boolean;
+  host?: { id: string | null; name: string };
+}
+
+export type VisitorPresenceMessage =
+  | { type: 'visitor-self'; id: string; color: string }
+  | { type: 'visitor-people'; total: number; people: VisitorPerson[] }
+  | { type: 'visitor-cursors'; cursors: [id: string, x: number, y: number][] }
+  | { type: 'visitor-followers'; count: number; people: VisitorPerson[] }
+  | { type: 'visitor-follow-view'; id: string; view: BoardView }
+  | { type: 'visitor-follow-ended'; id: string; reason: 'left' | 'released' | 'cycle' | 'paused' }
+  | { type: 'visitor-follow-hold'; id: string; active: boolean }
+  | { type: 'visitor-focus-request'; id: string; name: string; mode: 'ask' | 'gather' }
+  | { type: 'visitor-timer'; timer: WorkshopTimerState | null }
+  | { type: 'visitor-presentation'; presentation: VisitorPresentation | null }
+  | { type: 'visitor-reactions'; reactions: { id: string; person: string | null; name: string; kind: ReactionKind }[] }
+  | { type: 'visitor-laser'; trails: { id: string; person: string | null; color: string; points: Point[] }[] }
+  | { type: 'visitor-laser-clear'; ids: string[] };

@@ -60,10 +60,14 @@ test('a note that has just moved is still copied with Alt', async ({ page }) => 
 });
 
 test('two notes that have just moved can still be surrounded by a new area', async ({ page }) => {
-  const { canvas } = await movedBoard(page, [make('sticky', -260, -80), make('sticky', 60, 40)]);
+  const { canvas, scene } = await movedBoard(page, [make('sticky', -260, -80), make('sticky', 60, 40)]);
   await canvas.press('Shift+F10');
-  await (await contextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Nouvelle zone')).press('Enter');
-  await expect(page.getByRole('dialog', { name: 'Créer une zone autour de la sélection', exact: true })).toBeVisible();
+  await (await contextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Zone')).press('Enter');
+  await expect.poll(async () => {
+    const objects = await scene();
+    const area = objects.find(({ type }) => type === 'frame');
+    return area && objects.filter(({ frameParentId }) => frameParentId === area.id).length;
+  }).toBe(2);
 });
 
 test('a note that has just moved is emptied at the first key', async ({ page }) => {

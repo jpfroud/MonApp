@@ -1,3 +1,4 @@
+import { shownFrame } from './frame-appearance.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
 
 export const hiddenStepLabel = 'Étape masquée';
@@ -7,8 +8,11 @@ const linkTypes = new Set(['line', 'arrow', 'connector']);
 /** Deux bords alignés que l’on déplace ensemble ne diffèrent plus que d’un arrondi. */
 const rounding = 1e-6;
 
+/** Place d’un objet telle qu’on la voit, donc celle de son rideau : le titre d’une grille neuve, au-dessus de ses post-it, en fait partie. */
+export const shownPlace = object => rotatedShapeBounds(shownFrame(object));
+
 function bounds(object) {
-  const { x, y, w, h } = rotatedShapeBounds(object);
+  const { x, y, w, h } = shownPlace(object);
   return { left: Math.min(x, x + w), right: Math.max(x, x + w), top: Math.min(y, y + h), bottom: Math.max(y, y + h) };
 }
 
@@ -69,10 +73,11 @@ export function coveredView(objects, covers) {
   return { hidden, panels };
 }
 
-/** Un objet visible ne nomme aucun objet caché : son identifiant en dirait déjà l’existence. */
-function withoutHiddenLinks(object, hidden) {
+/** Un objet visible ne nomme aucun objet caché, ni le groupe qu’il partage avec lui : son identifiant en dirait déjà l’existence. */
+function withoutHiddenLinks(object, hidden, hiddenGroups) {
   const shown = { ...object };
   for (const field of ['frameParentId', 'cardMirrorOf', 'prototypeTargetId', 'fromId', 'toId']) if (hidden.has(shown[field])) delete shown[field];
+  if (hiddenGroups.has(shown.groupId)) delete shown.groupId;
   if (shown.prototypeBranch && Object.values(shown.prototypeBranch).some(id => hidden.has(id))) delete shown.prototypeBranch;
   if (shown.gridArea) shown.gridArea = { ...shown.gridArea, noteIds: shown.gridArea.noteIds.filter(id => !hidden.has(id)) };
   // Privé de son parent, un nœud de carte mentale devient une racine.
@@ -89,8 +94,9 @@ function withoutHiddenLinks(object, hidden) {
  */
 export function concealCovered(objects, covers, scene = objects) {
   const { hidden, panels } = coveredView(scene, covers);
+  const hiddenGroups = new Set(scene.flatMap(({ id, groupId }) => groupId && hidden.has(id) ? [groupId] : []));
   const names = new Map(panels.map((step, rank) => [step.id, `_step-${rank + 1}`]));
-  return { hidden, names, objects: hidden.size ? objects.flatMap(object => !hidden.has(object.id) ? withoutHiddenLinks(object, hidden)
-    : names.has(object.id) ? { id: names.get(object.id), type: 'frame', ...rotatedShapeBounds(object), text: hiddenStepLabel, fill: '#dde6eb', stroke: '#a9bac5' }
+  return { hidden, names, objects: hidden.size ? objects.flatMap(object => !hidden.has(object.id) ? withoutHiddenLinks(object, hidden, hiddenGroups)
+    : names.has(object.id) ? { id: names.get(object.id), type: 'frame', ...shownPlace(object), text: hiddenStepLabel, fill: '#dde6eb', stroke: '#a9bac5' }
       : []) : objects };
 }

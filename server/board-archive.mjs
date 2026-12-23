@@ -45,7 +45,7 @@ export function archiveQuery(params) {
   }
 }
 
-export function createBoardArchive(db, transaction, now, ssoVisibilityFor) {
+export function createBoardArchive(db, transaction, now, ssoVisibilityFor, returnSpace = () => null) {
   const visible = `FROM board_archive_dates a
     JOIN boards b ON b.id = a.board_id AND b.owner_id = a.owner_id AND b.archived = 1
     LEFT JOIN organization_boards o ON o.board_id = a.board_id
@@ -59,7 +59,7 @@ export function createBoardArchive(db, transaction, now, ssoVisibilityFor) {
   });
   const unscopedPage = preparePage();
   const ssoPage = ssoVisibilityFor ? preparePage(` AND ${organizationSsoOrganizationVisibility('o.organization_id', '?')}`) : null;
-  const recoverable = db.prepare(`SELECT a.board_id, b.name, o.organization_id ${visible} AND a.board_id = ?`);
+  const recoverable = db.prepare(`SELECT a.board_id, b.name, a.archived_at, o.organization_id ${visible} AND a.board_id = ?`);
   const insert = db.prepare('INSERT INTO board_archive_dates (board_id, owner_id, archived_at) VALUES (?, ?, ?)');
   const remove = db.prepare('DELETE FROM board_archive_dates WHERE board_id = ?');
 
@@ -75,7 +75,10 @@ export function createBoardArchive(db, transaction, now, ssoVisibilityFor) {
           : queries.older.all(...parameters, cursor.archived_at, cursor.board_id, limit + 1);
         const page = rows.slice(0, limit);
         return {
-          boards: page.map(({ board_id, name, archived_at }) => ({ id: board_id, name, archivedAt: new Date(archived_at).toISOString() })),
+          boards: page.map(({ board_id, name, archived_at }) => {
+            const space = returnSpace(board_id, userId);
+            return { id: board_id, name, archivedAt: new Date(archived_at).toISOString(), ...(space && { space }) };
+          }),
           nextCursor: rows.length > limit ? encodeArchiveCursor(page.at(-1)) : null,
         };
       }, 'DEFERRED');

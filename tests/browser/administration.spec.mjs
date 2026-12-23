@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { registerByApi } from './support.mjs';
-import { expectNoAdministration, manageOrganization, openAdminSection, openSpaceMenu, searchContents, spaceButton } from './home-support.mjs';
+import { chooseOrganization, expectNoAdministration, manageOrganization, openAdminSection, openSpaceMenu, searchContents, spaceButton } from './home-support.mjs';
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const heading = (page, name) => page.getByRole('heading', { name, exact: true, level: 1 });
@@ -555,6 +555,8 @@ test.describe('server answers', () => {
       await test.step('a board ahead in the history', async () => {
         await json(await page.request.post('/api/boards', { data: { name: 'Carnet de bord' } }), 201);
         await page.goto('/');
+        // L’espace administré reste choisi au rechargement ; ce tableau est personnel.
+        await chooseOrganization(page, '');
         await page.locator('.board-card').filter({ hasText: 'Carnet de bord' }).click();
         await expect(button(page, 'Mes tableaux')).toBeVisible();
         await step(page);

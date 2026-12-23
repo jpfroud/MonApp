@@ -56,6 +56,25 @@ export async function visitorServer(t, { v13Styles = false } = {}) {
     return ws;
   }
 
+  /** Messages reçus par une liaison, gardés dans l’ordre dès le premier appel. */
+  const peers = new Map();
+  function peer(ws) {
+    if (peers.has(ws)) return peers.get(ws);
+    const frames = [];
+    ws.on('message', raw => frames.push(JSON.parse(raw.toString())));
+    const live = { ws, frames, send: message => ws.send(JSON.stringify(message)),
+      async next(found, from = 0) {
+        const signal = AbortSignal.timeout(4000);
+        for (;;) {
+          const frame = frames.slice(from).find(found);
+          if (frame) return frame;
+          await once(ws, 'message', { signal });
+        }
+      } };
+    peers.set(ws, live);
+    return live;
+  }
+
   async function scopeOf(cookie, linkId) {
     const ws = socket('/api/visitors/live', cookie, { type: 'join', linkId });
     try {
@@ -99,24 +118,22 @@ export async function visitorServer(t, { v13Styles = false } = {}) {
         async generation(objectId) {
           const found = (await read()).contribution.edits.objects.find(([objectIdentifier]) => objectIdentifier === objectId);
           return found?.[1];
+        },
+        /** Liaison en direct d’une page ouverte, prête à recevoir. */
+        async live() {
+          const ws = socket('/api/visitors/live', cookie, { type: 'join', linkId: id });
+          t.after(() => ws.terminate());
+          const live = peer(ws);
+          return { ...live, ready: await live.next(({ type }) => type === 'ready') };
         } };
     },
     /** Une personne membre qui modifie un objet par sa liaison en direct ; l’écriture est finie quand elle se relit. */
     async member({ account, cookie }, boardId, features = '') {
       const ws = socket(`/api/boards/${boardId}/live?account=${account}${features}`, cookie);
       t.after(() => ws.terminate());
-      const frames = [];
-      ws.on('message', raw => frames.push(JSON.parse(raw.toString())));
-      const next = async found => {
-        const signal = AbortSignal.timeout(4000);
-        for (;;) {
-          const frame = frames.find(found);
-          if (frame) return frame;
-          await once(ws, 'message', { signal });
-        }
-      };
+      const { next } = peer(ws);
       const { draftScope } = await next(({ type }) => type === 'snapshot');
-      return { frames, next, draftScope, async write(objectId, patch, expected = {}, type = 'op') {
+      return { ...peer(ws), draftScope, async write(objectId, patch, expected = {}, type = 'op') {
         const id = randomUUID();
         ws.send(JSON.stringify({ type, draftScope, op: { id, objectId, ...(patch && { kind: 'update', patch }), ...expected } }));
         const answer = await next(frame => (frame.op?.id ?? frame.opId) === id || frame.operations?.some(({ op }) => op.id === id));
@@ -150,4 +167,24 @@ export async function accepted(response) {
   const { status, data } = await response;
   assert.equal(status, 200, JSON.stringify(data));
   return data;
+}
+
+const outlineFormats = { 'X-MonApp-Outline-Paragraphs': '1', 'X-MonApp-Outline-Frames': '1', 'X-MonApp-Outline-Nesting': '1', 'X-MonApp-Outline-Objects': '1' };
+
+/** Épingle une étape au plan, puis la masque ou la montre : seule la personne qui anime le peut. */
+export function covers({ server, owner, boardId }) {
+  const outline = `/api/boards/${boardId}/presentation-outline`;
+  const send = (path, body) => accepted(server.call(path, { ...owner, headers: outlineFormats, method: 'PATCH', body }));
+  const steps = async () => (await accepted(server.call(outline, { ...owner, headers: outlineFormats }))).outline;
+  return {
+    async pin(object) {
+      const [{ version }, { revision, draftScope }] = await Promise.all([steps(), server.scene(owner, boardId)]);
+      await send(outline, { action: 'add', kind: object.type, objectId: object.id, observedRevision: revision, expectedVersion: version, draftScope });
+    },
+    async turn(action, object) {
+      const { generation } = (await steps()).steps.find(({ id }) => id === object.id);
+      const { draftScope } = await server.scene(owner, boardId);
+      return send(`${outline}/covers`, { action, objectId: object.id, generation, draftScope });
+    },
+  };
 }

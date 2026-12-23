@@ -1,9 +1,9 @@
 import type { BoardObject, Point } from './model';
 import type { BoardLabelTextFormat } from '../server/board-rich-text.mjs';
-import { frameAppearance, frameOutlineDash, frameTitleBox, frameTitleText } from '../server/frame-appearance.mjs';
+import { frameAppearance, frameBox, frameOutlineDash, frameTitleBox } from '../server/frame-appearance.mjs';
 import { rotatedShapeBounds, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { isTextBackgroundColor } from '../server/text-background.mjs';
-import { orderObjects, textBackgroundInk, textStyle } from './canvas-object-style.ts';
+import { frameTitleColor, orderObjects, textBackgroundInk, textStyle } from './canvas-object-style.ts';
 import { chartSectorPath, chartStyle, layoutBoardChart } from './board-chart-geometry';
 import { readBoardChart } from './board-chart-view';
 import { documentPreviewStyle, layoutDocumentPreview } from './board-document-preview';
@@ -14,6 +14,7 @@ import { bpmnObjectGeometry, isBpmnShape, type BpmnGeometry } from './bpmn-shape
 import { codeBlockColors, codeBlockMetrics, layoutCodeBlock } from './code-block';
 import { resolveCardMirror } from './card-mirrors.ts';
 import { connectionGeometry, connectionLabelArea, connectionLabelBackground, connectionLabelStyle, connectionVisualBounds, isConnectionLine, layoutConnectionLabel } from './connection-line';
+import { frameTitleLine } from './frame-title-line.ts';
 import { deriveMindMapBranches } from './mind-map';
 import { hasImageCaption, imageCaptionBand, imageCaptionHidden, imageCaptionLayout } from './image-caption.ts';
 import { centersShapeLabel, outsideLabelBounds, shapeLabelArea, shapeLabelInset, shapeVertices } from './shape-geometry';
@@ -155,8 +156,10 @@ function label(scene: Scene, object: BoardObject, text: string, box: Box, style:
   const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
   const x = n(box.x + (anchor === 'middle' ? box.w / 2 : anchor === 'end' ? box.w : 0));
   if (scene.measure) scene.measure.font = `${italic} ${style.weight} ${style.size}px ${fontFamily}`;
-  const lines = plainCanvasLines(text, { width: box.w, height: box.h }, style.leading,
-    value => scene.measure?.measureText(value).width ?? [...value].length * style.size * 0.55);
+  const measure = (value: string) => scene.measure?.measureText(value).width ?? [...value].length * style.size * 0.55;
+  const lines = object.type === 'frame' ? [frameTitleLine(text, box.w, style.size, measure)].filter(Boolean)
+    : plainCanvasLines(text, { width: box.w, height: box.h }, style.leading, measure);
+  if (!lines.length) return '';
   // SVG viewers can apply text-before-edge differently to tspans: position each line by its alphabetic baseline, as the canvas does.
   const baseline = box.y + plainCanvasBaseline(style.size, style.leading, scene.measure?.measureText('Égj'))
     + (style.centered ? Math.max(0, (box.h - lines.length * style.leading) / 2) : 0);
@@ -231,10 +234,10 @@ function objectLabel(scene: Scene, object: BoardObject, text: string, bpmnLabel?
   if (!text) return '';
   if (object.type === 'sticky') return stickyLabel(scene, object, text);
   if (frame && size > 0 && labelBox.w > 0) scene.include(labelBox);
-  return label(scene, object, frame ? frameTitleText(text) : text, labelBox, {
+  return label(scene, object, text, labelBox, {
     size,
     weight: object.fontWeight === 'bold' ? 700 : frame ? 650 : 550,
-    color: paint(object.textColor, textOnly ? paint(object.color, fallbackInk) : frame ? '#676581' : ink),
+    color: paint(object.textColor, textOnly ? paint(object.color, fallbackInk) : frame ? frameTitleColor(object) : ink),
     leading: size * 1.35,
     align: bpmnLabel ? 'center' : undefined,
     centered: centersShapeLabel(object),
@@ -317,7 +320,7 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
   const stroke = paint(object.stroke, defaultStroke);
   const width = n(Math.max(strokeWidth, 0));
   let content = '';
-  if (!line) scene.include(object);
+  if (!line) scene.include(frame ? frameBox(object) : object);
   if (line) {
     const geometry = connectionGeometry(object, index);
     scene.include(connectionVisualBounds(object, geometry));
@@ -356,7 +359,8 @@ function drawObject(scene: Scene, item: BoardObject, index: Map<string, BoardObj
       const dashAttrs = dash.length ? ` stroke-dasharray="${dash.map(n).join(' ')}"` : '';
       const attrs = `fill="${fill}"${width && (!source || object.stroke) ? ` stroke="${stroke}" stroke-width="${width}"${dashAttrs}` : ''}${shadow ? ' filter="url(#board-shadow)"' : ''}`;
       if (bpmn) content = bpmnElement(bpmn, fill, stroke, Math.max(0, strokeWidth));
-      else content = shape || roundedSticky(object) ? shapeElement(object, attrs) : `<rect ${rect(object, sticky ? 7 : frame ? 8 : 10)} ${attrs}/>`;
+      else content = shape || roundedSticky(object) ? shapeElement(object, attrs)
+        : `<rect ${rect(frame ? frameBox(object) : object, sticky ? 7 : frame ? 8 : 10)} ${attrs}/>`;
     }
     if (sticky && object.stickySketch?.length && object.w > 0 && object.h > 0) {
       const width = stickySketchStrokeWidth(object.w, object.h);

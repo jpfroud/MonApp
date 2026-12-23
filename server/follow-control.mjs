@@ -9,6 +9,20 @@ const holdIdle = 10 * 60_000;
 const cursorPolicyGrace = 30_000;
 const byName = (first, second) => first.name.localeCompare(second.name, 'fr') || first.id.localeCompare(second.id);
 
+/** Suivre `target` ferait-il tourner en rond ? `followedBy` rend les personnes que quelqu’un suit, membres ou visiteurs. */
+export function startsCycle(source, target, followedBy) {
+  const visited = new Set();
+  const queue = [target];
+  while (queue.length) {
+    const id = queue.pop();
+    if (id === source) return true;
+    if (visited.has(id)) continue;
+    visited.add(id);
+    queue.push(...followedBy(id));
+  }
+  return false;
+}
+
 export const createFollowRoom = () => ({
   /** Onglet qui retient la vue du groupe : { client, pingedAt }. */
   hold: null, announcedHold: null,
@@ -22,22 +36,25 @@ export const createFollowRoom = () => ({
  * `facilitates(client)` relit ce droit en base pour chaque commande. Entre deux commandes, `client.animator` en garde
  * la dernière réponse : l’envoi groupé la consulte plusieurs fois par seconde.
  */
-export function createFollowControl({ send, unfollow, votingOpen, refreshCursorChat, facilitates }) {
+export function createFollowControl({ send, unfollow, votingOpen, refreshCursorChat, facilitates, guests }) {
   const userOf = client => client.session.user;
 
   function requireAnimator(client) {
     if (!facilitates(client)) throw new RequestError(403, 'forbidden', 'Cette commande est réservée aux personnes qui animent le tableau.');
   }
   const busy = room => Boolean(room.privateRoundActive || room.sharedPresentation || room.breakoutSession);
+  const guestsFollowing = (room, userId) => guests?.followersOf(room.boardId, userId) ?? [];
+  const isFollowed = (room, userId) => room.followers.get(userId)?.size > 0 || guestsFollowing(room, userId).length > 0;
 
   function announceHold(room, userId, active) {
     const message = JSON.stringify({ type: 'follow-hold', userId, active });
     for (const follower of room.followers.get(userId) ?? []) if (follower.followControls) send(follower, message);
+    guests?.hold(room.boardId, userId, active);
   }
 
   function canHold(client) {
     return !client.closed && client.animator && !client.following && !busy(client.room)
-      && client.room.followers.get(userOf(client).id)?.size > 0;
+      && isFollowed(client.room, userOf(client).id);
   }
 
   // Un départ ou une autre activité de groupe libère aussitôt, sans attendre le prochain envoi groupé.
@@ -100,11 +117,13 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
   }
 
   function sendFollowers(room, userId) {
+    guests?.followedByMember(room.boardId, userId);
     const people = new Map();
     for (const follower of room.followers.get(userId) ?? []) {
       const { id, name } = userOf(follower);
       people.set(id, { id, name, color: follower.presence.color });
     }
+    for (const guest of guestsFollowing(room, userId)) people.set(guest.id, guest);
     const hold = activeHold(room);
     const message = JSON.stringify({ type: 'followers', count: people.size, people: [...people.values()].sort(byName).slice(0, listedFollowers),
       hold: Boolean(hold && userOf(hold.client).id === userId) });
@@ -115,6 +134,9 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
     paused: client => pausedBy(client) !== null,
 
     cursorHidden: client => client.room.follow.cursorsHidden && !client.animator,
+
+    /** Personne qui guide le groupe, une fois l’annonce faite. */
+    guide: room => activeHold(room) && room.follow.announcedHold || undefined,
 
     /** Onglet dont la vue est montrée, quand une personne en a plusieurs. */
     holdingTab(room, userId) {
@@ -128,7 +150,7 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       refreshAnimator(client);
       const { room } = client;
       const { id } = userOf(client);
-      if (room.followers.has(id)) room.follow.changed.add(id);
+      if (isFollowed(room, id)) room.follow.changed.add(id);
       if (!client.followControls) return;
       if (room.follow.cursorsHidden) send(client, JSON.stringify({ type: 'cursor-policy', animatorsOnly: true }));
       const hold = activeHold(room);
@@ -157,7 +179,7 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       requireSharedView(client);
       requireFreeGroup(room, user.id);
       const userId = target === undefined ? undefined : identifier(target);
-      if (userId === user.id || userId !== undefined && !room.clientsByUser.has(userId)) {
+      if (userId === user.id || userId !== undefined && !room.clientsByUser.has(userId) && !guests?.has(room.boardId, userId)) {
         throw new RequestError(404, 'participant_not_found', 'Ce participant n’est pas disponible sur le tableau.');
       }
       const previous = room.focusRequests.get(user.id);
@@ -169,7 +191,8 @@ export function createFollowControl({ send, unfollow, votingOpen, refreshCursorC
       const message = { type: 'focus-request', userId: user.id, name: user.name };
       const legacy = JSON.stringify(message);
       const current = JSON.stringify({ ...message, mode });
-      for (const tab of [...userId === undefined ? room.clients : room.clientsByUser.get(userId)]) {
+      guests?.invite(room.boardId, user.id, mode, userId);
+      for (const tab of [...userId === undefined ? room.clients : room.clientsByUser.get(userId) ?? []]) {
         // Une page plus ancienne suit d’office : elle ne reçoit que le rassemblement, réservé à l’animation.
         if (userOf(tab).id !== user.id && (tab.followControls || mode === 'gather')) send(tab, tab.followControls ? current : legacy, true);
       }

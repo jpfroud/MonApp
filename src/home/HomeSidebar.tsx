@@ -14,12 +14,14 @@ export function CreateButtons({ disabled, menuOpen, create, toggleMenu }: {
   </div>;
 }
 
-export default function HomeSidebar({ create, view, room, rooms, counts, organizations, organizationId, chooseOrganization, createOrganization, invite, go, openRoom, openArchives }: {
+export default function HomeSidebar({ create, view, room, rooms, counts, organizations, organizationId, chooseOrganization, createOrganization, invite, leave, go, openRoom, canDrop, drop, openArchives }: {
   create: ReactNode; view: HomeView; room?: Room; rooms: readonly Room[] | null; counts: { favorites: number; boards: number };
   organizations: readonly Organization[] | null; organizationId: string; chooseOrganization: (id: string) => void; createOrganization: (trigger: HTMLButtonElement) => void;
   /** Ouvre l’invitation dans un espace dont ce compte est propriétaire. */
   invite: (organization: Organization, trigger: HTMLButtonElement) => void;
-  go: (view: HomeView, change?: { organizationId: string }) => void; openRoom: (room: Room) => void; openArchives: (trigger: HTMLButtonElement) => void;
+  leave: (organization: Organization, trigger: HTMLButtonElement) => void;
+  go: (view: HomeView, change?: { organizationId: string }) => void; openRoom: (room: Room) => void;
+  /** Une tuile de tableau glissée peut être déposée sur ce salon. */ canDrop: (room: Room) => boolean; drop: (room: Room) => void; openArchives: (trigger: HTMLButtonElement) => void;
 }) {
   const organization = organizations?.find(item => item.id === organizationId);
   const entry = (target: HomeView, text: string, Icon: LucideIcon, count?: number) => <li><button type="button" className="home-entry"
@@ -34,13 +36,15 @@ export default function HomeSidebar({ create, view, room, rooms, counts, organiz
     </ul>
     <div className="home-side-section">
       <SpaceMenu organizations={organizations ?? []} organization={organization} choose={chooseOrganization} create={createOrganization}
-        invite={invite} manage={item => go('organization', { organizationId: item.id })}/>
+        invite={invite} leave={leave} manage={item => go('organization', { organizationId: item.id })}/>
       <ul>
         {entry('boards', 'Tableaux', LayoutGrid, counts.boards)}
         {entry('rooms', 'Salons', DoorOpen, rooms?.length)}
       </ul>
       {!!rooms?.length && <ul className="home-side-rooms" aria-label="Accès rapide aux salons">{rooms.slice(0, 8).map(item => <li key={item.id}>
-        <button type="button" className="home-entry" aria-current={room?.id === item.id ? 'true' : undefined} title={item.name} onClick={() => openRoom(item)}>
+        <button type="button" className="home-entry" aria-current={room?.id === item.id ? 'true' : undefined} title={item.name} onClick={() => openRoom(item)}
+          data-droppable={canDrop(item) || undefined} onDragOver={event => { if (canDrop(item)) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } }}
+          onDrop={event => { if (canDrop(item)) { event.preventDefault(); drop(item); } }}>
           <i data-tone={roomTone(item.id)} aria-hidden="true"/><span>{item.name}</span></button></li>)}</ul>}
       {organization?.role === 'owner' && <ul>{entry('organization', 'Administration', Settings)}</ul>}
     </div>

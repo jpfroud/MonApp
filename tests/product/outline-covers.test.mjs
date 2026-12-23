@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { unpackPreview } from '../../server/board-preview-format.mjs';
+import { frameBox, newFrameStyle } from '../../server/frame-appearance.mjs';
 import { gridBoard, ids, place, sticky } from './grid-board-support.mjs';
 import { account, connectBoard, designate, request, startServer, temporaryDatabase } from './support.mjs';
 
@@ -364,6 +365,34 @@ test('a grid that rearranges itself leaves nothing out from under a curtain', as
   await g.expectOrder(['n0', ...held]);
   assert.equal((await member.batch([{ kind: 'delete', objectId: 'n0' }, ...removals])).code, undefined);
   assert.deepEqual((await g.read()).objects.map(({ id }) => id), ['schema']);
+});
+
+test('a hidden area that becomes a grid keeps its title, and what lies on it, behind the curtain', async t => {
+  const area = { id: 'zone', type: 'frame', text: 'Budget', x: 1_500, y: 36, w: 400, h: 264, ...newFrameStyle };
+  const label = { id: 'legende', type: 'text', text: 'Montant', x: 1_520, y: 60, w: 90, h: 30 };
+  const aside = { id: 'libre', type: 'text', text: 'À côté', x: 1_520, y: -300, w: 90, h: 30 };
+  const g = await gridBoard(t, ids(1).map(id => sticky(id)), { others: [area, label, aside] });
+  const [owner, member] = [await g.open(g.owner), await g.open(g.editor)];
+  const { revision: observedRevision, draftScope } = await g.read(g.owner);
+  const plan = `${g.path}/presentation-outline`;
+  const { outline } = await status(g.call(g.owner, plan, 'GET', undefined, everyKind), 200);
+  const { outline: { steps: [{ generation }] } } = await status(g.call(g.owner, plan, 'PATCH',
+    { action: 'add', objectId: 'zone', kind: 'frame', observedRevision, expectedVersion: outline.version, draftScope }, everyKind), 200);
+  await status(g.call(g.owner, `${plan}/covers`, 'PATCH', { action: 'hide', objectId: 'zone', generation, draftScope }), 200);
+  // La grille commence à ses post-it, 64 plus bas ; la zone que l’on voit garde son bord haut.
+  const place = { x: area.x, y: area.y, w: area.w, h: area.h, parentId: null, noteIds: null, notes: [] };
+  await status(g.call(g.owner, `${g.path}/area-layouts`, 'POST', { id: randomUUID(), draftScope, observedRevision, areaId: 'zone',
+    expected: place, next: { ...place, y: 100, h: 80, noteIds: [] } }), 200);
+  assert.deepEqual(frameBox((await g.read()).byId.get('zone')), { x: 1_500, y: 36, w: 400, h: 144 });
+
+  const change = (objectId, patch) => ({ kind: 'update', objectId, patch });
+  // Ni sortir ce que le titre cache, ni y glisser autre chose, ni réduire ce titre pour le découvrir.
+  for (const gesture of [change('legende', { x: 2_400 }), change('legende', { y: -200 }), change('libre', { y: 60 }), change('zone', { fontSize: 14 })]) {
+    assert.equal((await member.operate(gesture)).code, 'presentation_outline_step_hidden', JSON.stringify(gesture));
+  }
+  assert.equal((await member.operate(change('libre', { x: 2_400 }))).type, 'op');
+  assert.equal((await member.operate(change('libre', { fontSize: 30 }))).type, 'op');
+  assert.equal((await owner.operate(change('zone', { fontSize: 14 }))).type, 'op');
 });
 
 test('a content covered since it was placed stays whole until the step is revealed', async t => {

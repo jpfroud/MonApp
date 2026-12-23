@@ -21,7 +21,31 @@
 **Décisions prises en autonomie.**
 - Restaurer rend le salon, pas les personnes invitées une par une. Écarté : tout rendre. Une invitation vieille de 90 jours n’est peut-être plus voulue.
 - Garder la fenêtre de création. Écarté : ouvrir aussitôt un tableau vide. Mural demande aussi où le ranger.
+- La copie d’un tableau d’un espace de travail reste dans cet espace ; un tableau personnel peut entrer dans un salon de n’importe lequel des siens. Écarté : copier vers un autre espace. Le contenu échapperait à sa classification et à son journal. Pour revenir : `duplicateBoard`, contrôle de `placement`.
+- Restaurer ne rend le salon que si la fenêtre l’a annoncé (`returnToSpaceId`). Une page plus ancienne, qui annonce un retour privé, l’obtient. Un simple lecteur du salon peut y restaurer son propre tableau.
+- Un tableau personnel qui entre dans un salon garde ses invités membres de l’espace. Les autres sortent ; invitations, demandes d’accès, lien visiteur, intégrations et jetons s’arrêtent. Écarté : tout retirer.
+- La fenêtre de déplacement compte les personnes qui gagnent ou perdent l’accès, sans les nommer, comme entre deux salons. Écarté : la liste des noms, qui montrerait les membres d’un salon avant d’y entrer.
+- L’écran de première arrivée ne s’ouvre qu’après une inscription, dans la page, sans bloquer « Nouveau tableau ». Écarté : une fenêtre obligatoire, ou un écran pour les comptes déjà ouverts.
+- L’espace choisi dans la colonne propose son premier salon où l’on peut créer, puisqu’un nouveau tableau d’espace a toujours un salon.
+- Supprimer un salon est réservé au propriétaire de l’espace, qui choisit un autre salon ou « Sans salon, à leur propriétaire ». La fenêtre donne des nombres (tableaux, archives, personnes qui gagnent, perdent ou changent de droits), jamais de titre ni de nom : il n’est pas forcément membre du salon. Écarté : ouvrir ce geste aux éditeurs du salon.
+- Les archives suivent la destination. Elles ne reviennent dans ce salon que si leur propriétaire y a accès ; sinon, pour lui seul.
+- Quitter un salon y laisse ses propres tableaux, qui restent à soi. Refusé si l’accès vient d’un groupe, même en partie.
+- Quitter un espace transmet au propriétaire de l’espace les tableaux actifs et les archives encore récupérables ; les archives au délai dépassé restent en place. Refusé au propriétaire, à un compte géré par l’annuaire, si le propriétaire ne peut rien recevoir, ou tant qu’une zone garde des préparations privées. Les notes privées non révélées sont effacées, après annonce. Écarté : refuser aussi dans ce cas, car on ne peut pas toujours les révéler soi-même.
+- Tout départ confirme un aperçu signé, valable cinq minutes ; si la situation a changé, rien ne se fait et l’aperçu est relu.
+- La page est gardée par onglet, l’espace et le tri par navigateur : un nouvel onglet s’ouvre sur l’accueil. L’ordre des trois derniers salons change quand on quitte un salon, pas sous le pointeur.
+- Un tableau archivé s’ouvre à son adresse ordinaire ou depuis « Tableaux archivés », sans l’aperçu des copies liées. Écarté : l’ouvrir aux autres membres.
 
 **Vérifier.** Dupliquer, archiver, restaurer, déplacer : tableau personnel, d’un salon, sans salon, d’un salon quitté ou supprimé, classé, avec lien visiteur ; après chaque geste, qui voit le tableau, comparé à l’annonce. Tableaux déjà bloqués aujourd’hui : ils se déplacent. Refus testés côté serveur pour chaque rôle et chaque ancien membre. Compte neuf jusqu’au premier post-it, au clavier puis à 390 px. Recherche : accents, apostrophes, 2 000 tableaux. Relecture par `enterprise-reviewer`, puis `enterprise-security-reviewer` pour les points 1, 4 et 7.
 
-**Résultat.** À remplir par la sous-session.
+**Résultat, 23 décembre 2026 : les sept points sont livrés.**
+
+- Point 1 : dupliquer, restaurer et déplacer gardent ou demandent le salon, y compris pour un tableau personnel ou sans salon ; les tableaux déjà bloqués se déplacent. Liens internes redirigés dans la copie (`server/board-copy-links.mjs`). Glisser une tuile vers un salon de la colonne ouvre la même fenêtre, ce salon choisi.
+- Points 2 et 3 : création sans nom, première arrivée (`src/home/WelcomePanel.tsx`), premier salon et son espace en une seule fenêtre.
+- Point 5 : mots dans n’importe quel ordre, incomplets ; derniers ouverts d’abord dans les propositions et sur la page de résultats.
+- Point 4 : renommer, quitter et supprimer un salon (bouton « Actions du salon ») ; quitter un espace (menu de l’espace). Serveur : `server/organization-departures.mjs` ; fenêtres : `src/home/DepartureDialogs.tsx`.
+- Point 6 : favori dans le menu du titre, page, espace et tri gardés (`src/home/home-place.ts`), alphabet français et trois derniers salons en tête, avatar d’une tuile.
+- Point 7 : `src/ArchivedBoard.tsx`, bandeau « Archivé » et « Restaurer ».
+- Aucun changement du schéma SQLite. Essais : `tests/product/board-keeps-room.test.mjs`, `tests/browser/home-rooms.spec.mjs`, `tests/product/organization-departures.test.mjs`, `tests/browser/home-departures.spec.mjs`.
+- Relectures : aucun défaut bloquant. Les défauts importants sont corrigés, sauf les noms dans la fenêtre de déplacement, écartés ci-dessus.
+
+**Reste noté.** Le propriétaire d’un tableau, retiré de son salon, lit encore le nom de ce salon dans la fenêtre de déplacement (antérieur au lot). Si la liste des espaces est en panne, la fenêtre de copie dit qu’on ne peut pas créer dans le salon. Une copie faite depuis une version enregistrée naît encore sans salon ; elle peut maintenant se déplacer. Non essayés : entrée d’un tableau personnel avec preuve d’identité d’organisation, lien visiteur ouvert pendant l’entrée, recherche parmi 2 000 tableaux. Un membre que le propriétaire de l’espace retire lui-même garde ses archives sans pouvoir les ouvrir : elles ne sont pas transmises (antérieur au lot, à décider). Supprimer un salon n’annonce pas que des membres qui perdent l’accès y perdent leurs notes privées non révélées, comme un déplacement. Deux serveurs simultanés refuseraient l’aperçu l’un de l’autre. Non essayés : départ avec connexion d’organisation obligatoire, salon de destination plein, copie hors ligne chez la personne partie.

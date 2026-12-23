@@ -2,14 +2,15 @@ import { ChevronDown, Eye, EyeOff, Megaphone, Settings2, Star, UserRoundPlus, Us
 import { useId, useState } from 'react';
 import { foldSearch } from './fold-search';
 import type { Role } from '../model';
-import { Avatar, Icon } from '../ui';
+import { Icon } from '../ui';
+import { PersonAvatar, type AvatarPerson } from '../visitor/identity';
 import './people.css';
 
-export type PanelPerson = {
+export type PanelPerson = AvatarPerson & {
   id: string;
-  name: string;
-  color?: string;
   role?: Role;
+  /** Remplace le rôle : une personne venue sans compte, ou vue par elle. */
+  ability?: { title: string; detail: string };
   /** Anime le tableau : son propriétaire, ou une personne qu’il a désignée. */
   animator?: boolean;
   own?: boolean;
@@ -44,12 +45,12 @@ function PersonRow({ person, open, toggle, commands }: { person: PanelPerson; op
   const card = useId();
   const { name, role, animator, own, online, following, follower } = person;
   const { blocked, held, follow, ask, gather, manageAccess, designate } = commands;
-  const ability = role && (animator && role !== 'owner' ? animates : abilities[role]);
+  const ability = person.ability ?? (role && (animator && role !== 'owner' ? animates : abilities[role]));
   const state = [ability?.title, following && 'vous suivez sa vue', follower && 'suit votre vue'].filter(Boolean).join(' · ');
   const invite = gather ?? ask;
   return <li className="person" data-online={online}>
     <button type="button" className="person__row" aria-expanded={open} aria-controls={open ? card : undefined} onClick={toggle}>
-      <span className="person__avatar"><Avatar name={name} color={online ? person.color : undefined} decorative/></span>
+      <span className="person__avatar"><PersonAvatar name={name} color={online ? person.color : undefined} animal={person.animal}/></span>
       <span className="person__name"><strong>{name}{own && ' (vous)'}</strong>{state && <small>{state}</small>}</span>
       {animator && <Star className="person__star" size={14} fill="currentColor" aria-hidden="true"/>}
       <ChevronDown className="person__chevron" size={16} aria-hidden="true"/>
@@ -65,7 +66,7 @@ function PersonRow({ person, open, toggle, commands }: { person: PanelPerson; op
       </>}
       {designate && role === 'editor' && <label className="person__animator">
         <input type="checkbox" checked={Boolean(animator)} onChange={() => designate(person, !animator)}/>Peut animer</label>}
-      {manageAccess && !own && <button type="button" className="button button-secondary" onClick={manageAccess}><Settings2 size={16}/>Gérer les accès</button>}
+      {manageAccess && !own && !person.ability && <button type="button" className="button button-secondary" onClick={manageAccess}><Settings2 size={16}/>Gérer les accès</button>}
     </div>}
   </li>;
 }

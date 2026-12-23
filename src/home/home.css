@@ -176,6 +176,18 @@ a.home-entry { text-decoration: none; }
 /* Le menu se place à la hauteur du titre, sous un aperçu au rapport 16/10. */
 .board-grid > li { container-type: inline-size; }
 .board-card-menu-button { top: calc(62.5cqw + 6px); }
+.board-card-person-place { width: 20px; height: 20px; flex: none; }
+.board-card-person { position: absolute; top: calc(62.5cqw + 30px); left: 11px; }
+.board-card-person button { display: grid; width: 28px; height: 28px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: none; }
+.board-card-person button .avatar { width: 20px; height: 20px; font-size: 9px; }
+.board-card-person button:hover .avatar { box-shadow: 0 0 0 2px #b5c6d0; }
+.board-card-person-details { position: absolute; z-index: 3; bottom: calc(100% + 4px); left: 0; display: flex; width: max-content; max-width: calc(100cqw - 22px); align-items: center; gap: 9px; padding: 9px 12px 9px 9px; border-radius: 11px; background: #fff; box-shadow: 0 0 0 1px #2032441a, 0 8px 22px #20324426; font-size: 12.5px; }
+.board-card-person-details .avatar { flex: none; }
+.board-card-person-details > span:last-child { display: grid; min-width: 0; }
+.board-card-person-details strong { overflow-wrap: anywhere; }
+.departure-list { display: grid; gap: 7px; margin: 14px 0 6px; padding-left: 19px; list-style: disc; font-size: 14px; line-height: 1.45; }
+.departure-boards { max-height: 132px; margin: 5px 0; padding-left: 16px; overflow: auto; list-style: circle; overflow-wrap: anywhere; }
+.room-menu-button { min-width: 40px; padding: 0 10px; }
 @media (hover: hover) {
   .board-favorite[aria-pressed='false'] { opacity: 0; }
   .board-grid > li:is(:hover, :focus-within) .board-favorite { opacity: 1; }
@@ -232,6 +244,7 @@ a.home-entry { text-decoration: none; }
   .home-main .board-card-caption { padding: 10px 10px 11px; }
   .home-main .board-card-caption strong { padding-right: 26px; font-size: 14px; }
   .home-main .board-card-menu-button { right: 3px; }
+  .home-main .board-card-person { top: calc(62.5cqw + 27px); left: 7px; }
   .home-main .board-card-author { display: none; }
 }
 @media (pointer: coarse) {
@@ -239,3 +252,12 @@ a.home-entry { text-decoration: none; }
   .board-tile-button { width: 40px; height: 40px; }
   .board-favorite { top: 5px; right: 5px; width: 36px; height: 36px; }
 }
+
+/* Première arrivée, et tuile glissée vers un salon */
+.home-welcome { display: grid; width: min(460px, 100%); gap: 14px; margin: 28px auto; padding: 28px; border: 1px solid var(--home-line); border-radius: 16px; background: #fff; }
+.home-welcome h2 { font-size: 22px; letter-spacing: -.028em; }
+.home-welcome > p { color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+.home-welcome-other { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+.home-entry[data-droppable] { outline: 1px dashed var(--accent-strong); outline-offset: -2px; }
+.home-entry[data-droppable]:hover { background: #e0f2f0; }
+.board-grid > li[data-dragged] { opacity: .5; }

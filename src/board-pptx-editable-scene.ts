@@ -1,4 +1,5 @@
 import { normalizeEditableLabelFormat, type BoardLabelTextFormat } from '../server/board-rich-text.mjs';
+import { frameBox, frameTitleBox, frameTitleInside, frameTitleText } from '../server/frame-appearance.mjs';
 import {
   editableBoardPresentationPptxLimits as limits,
   type EditableBoardPresentationParagraph,
@@ -21,6 +22,7 @@ const blankText = /^[\s\p{Default_Ignorable_Code_Point}]*$/u;
 const titleLimit = 160;
 
 type Refuse = (reason: string) => never;
+type Slide = { x: number; y: number; w: number; h: number };
 export type EditablePowerPointTextFormat = { objectId: string; format: BoardLabelTextFormat };
 
 function validBounds({ x, y, w, h }: BoardObject) {
@@ -77,7 +79,29 @@ function* projectLabel(text: string, format: BoardLabelTextFormat | null, base: 
   }
 }
 
-function projectShape(object: BoardObject, frame: BoardObject, linkedCopyIds: ReadonlySet<string>,
+/** Un titre à l’intérieur fait partie de ce que la zone montre : il devient un texte de sa diapositive. */
+function projectTitle(frame: BoardObject, slide: Slide, formats: ReadonlyMap<string, BoardLabelTextFormat> | undefined,
+  refuse: Refuse): EditableBoardPresentationShape | undefined {
+  const text = frameTitleText(frame.text);
+  if (!frameTitleInside(frame) || frame.frameTitleHidden || blankText.test(text)) return undefined;
+  const style = textStyle(frame);
+  const textColor = normalizedColor(style.textColor, refuse);
+  if (!textColor || textColor.length !== 7) return refuse('le style rend son titre invisible ou illisible.');
+  const box = frameTitleBox(frame, style.fontSize);
+  const y = box.y - slide.y;
+  const height = Math.min(box.height, slide.h - y);
+  if (height <= 0 || box.width <= 0) return refuse('elle est trop petite pour son titre.');
+  const saved = formats?.get(frame.id);
+  let format = null;
+  if (saved && text === frame.text) {
+    try { format = normalizeEditableLabelFormat(saved, text, { lists: true, links: true }); }
+    catch { return refuse('le format de son titre est invalide.'); }
+  }
+  return { kind: 'text', x: box.x - slide.x, y, width: box.width, height, text, textColor, fontSize: style.fontSize,
+    textAlign: style.textAlign, textInset: 0, paragraphs: () => projectLabel(text, format, { ...style, normalWeight: 550, textColor }, refuse) };
+}
+
+function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: ReadonlySet<string>,
   formats: ReadonlyMap<string, BoardLabelTextFormat> | undefined, refuse: Refuse): EditableBoardPresentationShape {
   verifyObject(object, linkedCopyIds, refuse);
   const kind = shapeKind(object, formats !== undefined, refuse);
@@ -164,9 +188,11 @@ export function buildEditablePowerPointScene(
     count += branch.length;
     if (count > limits.objects) refuse('la présentation dépasse ' + limits.objects + ' objets, zones comprises.');
     if (new Set(branch.map(object => object.id)).size !== branch.length) refuse('la hiérarchie de la zone est invalide.');
+    const slide = frameBox(frame);
     const shapes = orderObjects(branch.filter(object => object.id !== frame.id))
-      .map(object => projectShape(object, frame, linkedCopyIds, formats, refuse));
-    return { title, width: frame.w, height: frame.h, shapes };
+      .map(object => projectShape(object, slide, linkedCopyIds, formats, refuse));
+    const heading = projectTitle(frame, slide, formats, refuse);
+    return { title, width: slide.w, height: slide.h, ...(heading && { heading }), shapes };
   });
 }
 

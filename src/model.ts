@@ -212,6 +212,8 @@ export interface Presence extends Point {
   name: string;
   color: string;
   active?: boolean;
+  /** Présent pour une personne venue par le lien visiteur, sans compte. */
+  animal?: import('../server/visitor-identity.mjs').VisitorAnimal;
 }
 
 export interface CursorOverlay {
@@ -574,7 +576,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
   | { type: 'comment-follows-changed' }
   | { type: 'attachments-changed' }
   | { type: 'timeline-milestones-changed'; version: number }
-  | { type: 'board-space-changed'; spaceId: string }
+  | { type: 'board-space-changed'; spaceId?: string; organizationId?: string }
   | { type: 'shared-presentation'; presentation: SharedPresentation | null }
   | { type: 'breakout-state'; session: BreakoutSession | null }
   | { type: 'shared-presentation-offer'; offer: SharedPresentationOffer | null }

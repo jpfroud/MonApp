@@ -178,10 +178,11 @@ test('duplicating a board keeps a separately editable grid and its rich text', a
   const original = await gridContents(page, f.board, order);
   await button(page, 'Options du tableau').click();
   const manage = await showBoardOptionsGroup(page, 'Gérer le tableau');
+  await button(manage, 'Dupliquer').click();
   const [duplicated] = await Promise.all([
     page.waitForResponse(response => new URL(response.url()).pathname === `/api/boards/${f.board.id}/duplicate`
       && response.request().method() === 'POST'),
-    button(manage, 'Dupliquer').click(),
+    page.getByRole('dialog', { name: 'Dupliquer le tableau', exact: true }).getByRole('button', { name: 'Dupliquer', exact: true }).click(),
   ]);
   expect(duplicated.status()).toBe(201);
   const { board: copy } = await duplicated.json();

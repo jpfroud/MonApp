@@ -121,7 +121,7 @@ export function useWorkspaces(accountId: string) {
   useRevalidation(refreshRooms);
 
   const rooms = useMemo<Room[] | null>(() => items && reading ? items.flatMap(organization =>
-    (reading.rooms.get(organization.id) ?? []).map(room => ({
+    [...reading.rooms.get(organization.id) ?? []].sort((a, b) => a.name.localeCompare(b.name, 'fr', { sensitivity: 'base', numeric: true })).map(room => ({
       ...room, organizationName: organization.name, canCreate: organization.role === 'owner' || room.role === 'editor',
     }))) : null, [items, reading]);
 
@@ -131,6 +131,12 @@ export function useWorkspaces(accountId: string) {
       next.set(room.organizationId, [...(next.get(room.organizationId) ?? []).filter(item => item.id !== room.id), room]);
       return { rooms: next, errors: new Map() };
     });
+    // Espace créé avec son premier salon : la relecture suit l’arrivée de l’espace dans la liste, sinon elle effacerait ce salon.
+    if (latest.current?.some(item => item.id === room.organizationId)) refreshRooms();
+  }
+
+  function forgetRoom(roomId: string) {
+    setReading(previous => previous && { ...previous, rooms: new Map([...previous.rooms].map(([id, items]) => [id, items.filter(item => item.id !== roomId)])) });
     refreshRooms();
   }
 
@@ -139,6 +145,6 @@ export function useWorkspaces(accountId: string) {
     ? rooms?.filter(room => room.organizationId === organizationId) ?? null : null;
   // Une panne ne concerne que son espace : la page qui n’en montre qu’un lit la sienne.
   const roomError = (organizationId?: string) => (organizationId ? reading?.errors.get(organizationId) : [...reading?.errors.values() ?? []].at(-1)) ?? '';
-  return { organizations, rooms, roomsOf, roomError, refreshRooms, addRoom };
+  return { organizations, rooms, roomsOf, roomError, refreshRooms, addRoom, forgetRoom };
 }
 export type Workspaces = ReturnType<typeof useWorkspaces>;

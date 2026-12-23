@@ -13,7 +13,7 @@ export const gridAreaTooLarge = () => new RequestError(409, 'grid_area_too_large
 const locked = () => new RequestError(409, 'object_locked', 'Déverrouillez la zone en grille et ses post-it avant de les modifier.');
 
 // Ce qu’une grille peut ranger, et que toutes les copies du tableau savent relire.
-const fitsGrid = object => object.type === 'sticky' && object.w > 0 && object.h > 0 && !object.groupId && !object.rotation
+export const fitsGrid = object => object.type === 'sticky' && object.w > 0 && object.h > 0 && !object.groupId && !object.rotation
   && !object.fromId && !object.toId && !Object.hasOwn(object, 'mindMapParentId');
 
 /** Hors de ces bornes, la grille ou ses post-it ne se liraient plus : ni déplacement, ni copie du tableau. */

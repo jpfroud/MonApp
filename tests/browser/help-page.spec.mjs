@@ -163,6 +163,32 @@ test('going back finds the page as it was left, its height, its search and the l
   await expect(search(page)).toBeFocused();
 });
 
+test('a lone letter that is no key leaves the page where it is, and a key finds its topics', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 460 });
+  await page.goto('/aide#selection');
+  const title = heading(page, 'Sélectionner, aligner et grouper');
+  await expect(title).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await search(page).focus();
+  const left = await settledHeight(page);
+  expect(left).toBeGreaterThan(100);
+  await page.keyboard.type('w');
+  await expect(search(page)).toHaveValue('w');
+  await expect(heading(page, 'Résultats')).toHaveCount(0);
+  await expect(title).toHaveCount(1);
+  await expect(page.getByText('Aucune rubrique ne correspond.', { exact: true })).toHaveCount(0);
+  expect(await settledHeight(page)).toBe(left);
+  // L’effacer ne bouge pas non plus la lecture.
+  await page.keyboard.press('Backspace');
+  await expect(search(page)).toHaveValue('');
+  expect(await settledHeight(page)).toBe(left);
+
+  await page.keyboard.type('d');
+  await expect(heading(page, 'Résultats')).toBeInViewport({ ratio: 1 });
+  expect(await settledHeight(page)).toBe(0);
+  await expect(answers(page).filter({ hasText: 'Dessin' }).first()).toBeVisible();
+});
+
 test('a topic opens in another tab without changing the one being read', async ({ page }) => {
   await page.goto('/aide#post-it');
   await expect(heading(page, 'Post-it')).toBeVisible();

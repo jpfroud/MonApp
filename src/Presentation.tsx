@@ -41,7 +41,7 @@ interface Props {
   onVeil?: (veiled: boolean) => void;
   comments?: { key: string; available: boolean; onAvailabilityChange?: (enabled: boolean) => void; render: () => ReactNode };
   quiz?: Omit<PresentationQuizProps, 'frames'>;
-  shared?: { frameId: string; index: number; count: number; hostName: string; veiled: boolean; select?: (id: string) => void };
+  shared?: { frameId: string; index: number; count: number; hostName?: string; veiled: boolean; select?: (id: string) => void };
 }
 
 const icons = {
@@ -344,7 +344,7 @@ export default function Presentation({ frames, currentId: frameId, onCurrent: se
             <button className="presentation__button" type="button" title={fullscreenLabel} aria-label={fullscreenLabel} onClick={() => void toggleFullscreen()}><Icon name={fullscreen ? 'contract' : 'expand'}/></button>
           )}
           {plan && <button className="presentation__button" type="button" title="Plan de présentation" aria-label="Plan de présentation" aria-expanded={plan.open} onClick={event => plan.toggle(event.currentTarget)}><Icon name="plan"/></button>}
-          {shared && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
+          {shared?.hostName && <span className="presentation__host" title={shared.hostName}>{shared.hostName}</span>}
           {!bar.hoverable && <button className="presentation__button presentation__fold" type="button" title={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-label={folded ? 'Déplier les commandes' : 'Replier les commandes'} aria-expanded={!folded} onClick={() => setFolded(value => !value)}><Icon name={folded ? 'unfold' : 'fold'}/></button>}
           <button className="presentation__button presentation__exit" type="button" aria-label={shared?.select ? 'Arrêter la présentation commune' : 'Quitter la présentation'} title={shared?.select ? 'Arrêter la présentation commune (Échap)' : 'Quitter la présentation (Échap)'} onClick={onExit}>{shared?.select ? 'Arrêter' : 'Quitter'}</button>
         </div>

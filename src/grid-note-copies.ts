@@ -1,3 +1,4 @@
+import { frameBox } from '../server/frame-appearance.mjs';
 import { gridAreaLimit } from '../server/grid-area-layout.mjs';
 import type { GridPlace } from '../server/grid-area-settle.mjs';
 import { canOrganizeGridNote, gridAreaInsertionIndex, isGridArea, type GridAreaObject } from './grid-area.ts';
@@ -64,7 +65,10 @@ export function pasteIntoGrid(copies: readonly BoardObject[], scene: readonly Bo
   if (!copies.length || !copies.every(joinsGrid)) return undefined;
   const byId = new Map(scene.map(object => [object.id, object]));
   const open = (object?: BoardObject): object is GridAreaObject => isGridArea(object) && !object.locked;
-  const under = ({ x, y }: Point) => scene.filter(open).filter(grid => x >= grid.x && x <= grid.x + grid.w && y >= grid.y && y <= grid.y + grid.h).at(-1);
+  const under = ({ x, y }: Point) => scene.filter(open).filter(grid => {
+    const box = frameBox(grid);
+    return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+  }).at(-1);
   const selected = at ? [] : selectedIds.flatMap(id => byId.get(id) ?? []);
   const [first] = selected;
   const parents = new Set(selected.map(object => object.frameParentId));

@@ -259,7 +259,8 @@
 .canvas-empty p { font-size: 14px; text-wrap: balance; }
 .canvas-area[data-dark='true'] .canvas-empty, .canvas-area[data-dark='true'] .canvas-empty h2 { color: #e2e9f2; }
 /* Pendant un glisser, rien ne cache l’endroit où l’objet va se poser. */
-.canvas-area:has(> .placement-preview, .monapp-canvas .placement-preview) :is(.canvas-empty, .monapp-canvas__selection-toolbar) { visibility: hidden; }
+.canvas-area:has(> .placement-preview, .monapp-canvas .placement-preview) :is(.canvas-empty, .monapp-canvas__selection-toolbar),
+.canvas-area:has(.monapp-canvas [data-testid='canvas-text-editor']) .canvas-empty { visibility: hidden; }
 
 /* Mode concentration : le logo, les outils et le bouton de sortie restent. */
 .is-canvas-only :is(.board-actions, .board-presence, .side-panel-column, .board-identity > :not(.home-mark), .board-navigation > :not(.focus-mode-button), .board-fit),

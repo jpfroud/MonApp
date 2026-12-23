@@ -4,6 +4,7 @@ import { requireCanonicalOrigin } from './public-ingress.mjs';
 import { invalid, RequestError } from './validation.mjs';
 import { isVisitorCommentWatch } from './visitor-comment-live.mjs';
 import { isContributionVisitorSession, visitorSessionHash } from './visitor-links.mjs';
+import { isVisitorPresence } from './visitor-presence.mjs';
 
 const linkIdPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const projectionTokenPattern = /^[a-f0-9]{64}$/u;
@@ -47,7 +48,7 @@ function readJoin(message) {
 }
 
 export function createVisitorLive({ origin, allowsHost, limit, readStates, projectionSnapshot, projectionDelta,
-  visitorComments, canWatchComments, places = maximumConnections }) {
+  visitorComments, canWatchComments, presence, audience, places = maximumConnections }) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const clients = new Set();
   const connectionCounts = new Map();
@@ -68,6 +69,8 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
     if (!clients.delete(client)) return;
     clearTimeout(client.joinTimer);
     visitorComments?.forget(client);
+    presence?.detach(client);
+    audience?.detach(client);
     if (client.projection) {
       projectionChannels.delete(client.projection.channel);
       client.projection = null;
@@ -90,6 +93,21 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       socket.terminate();
       forget(client);
       return false;
+    }
+    socket.send(message);
+    return true;
+  }
+
+  /**
+   * Un curseur ou une liste de présents peut attendre : rien ne part tant que l’envoi précédent n’est pas fini. Un envoi groupé part
+   * d’un seul tenant : sous TLS, son premier message attend encore quand le suivant se présente.
+   */
+  function offer(client, message) {
+    const { socket } = client;
+    if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount && !client.sending || !fits(socket, message)) return false;
+    if (!client.sending) {
+      client.sending = true;
+      queueMicrotask(() => { client.sending = false; });
     }
     socket.send(message);
     return true;
@@ -175,6 +193,10 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       client.messages = 0;
     }
     if (++client.messages > joinedMessageLimit) return end(client);
+    if (presence && isVisitorPresence(message)) {
+      try { presence.receive(client, message); } catch { end(client); }
+      return;
+    }
     if (!visitorComments || !isVisitorCommentWatch(message)) return receiveProjection(client, message);
 
     function resolveTopic(anchor) {
@@ -288,6 +310,11 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
       const previous = client.lastNotice;
       const ready = previous === undefined;
       if (ready && visitorComments) client.commentIdentity = { boardId: state.boardId, scope };
+      // Un lien en lecture ne montre ni ne voit personne : qui l’a ouvert ne l’a pas dit aux membres présents. Il ne reçoit que la séance.
+      const sends = message => offer(client, message);
+      if (ready && isContributionVisitorSession(client.sessionHash)) presence?.attach(client, { boardId: state.boardId, sessionHash: client.sessionHash,
+        writes: () => Boolean(client.lastNotice?.writable), offer: sends, tell: message => send(client, JSON.stringify(message)) });
+      else if (ready) audience?.attach(client, { boardId: state.boardId, offer: sends });
       if (ready && offersProjection) {
         const channel = projectionToken();
         client.projection = { channel, boardId: state.boardId, scope, offeredBasis: null, active: null, outgoing: null };
@@ -302,7 +329,7 @@ export function createVisitorLive({ origin, allowsHost, limit, readStates, proje
         client.lastNotice = { revision, writable, participants };
         const type = ready ? 'ready' : 'board-changed';
         send(client, JSON.stringify({ type, ...client.lastNotice, ...(ready && { scope }),
-          ...(ready && client.projection && { projection: 1, projectionChannel: client.projection.channel }) }));
+          ...(ready && client.projection && { projection: 1, projectionChannel: client.projection.channel }), ...(ready && client.presence && { presence: 1 }) }));
       }
     }
     if (admitted.length) schedule(false, Math.max(1, delay));

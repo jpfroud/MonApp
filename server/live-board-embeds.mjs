@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { shownFrame } from './frame-appearance.mjs';
 import { boardObjectInput, invalid, RequestError, requireRecord } from './validation.mjs';
 import { embedParentOrigin, versionEmbedId } from './version-embeds.mjs';
 import { concealCovered } from './outline-covered-view.mjs';
@@ -16,7 +17,7 @@ const tokenFormat = /^[A-Za-z0-9_-]{43}$/u;
 const publiclyRenderable = new Set(['frame', 'sticky', 'text', 'rect', 'ellipse', 'line', 'arrow', 'connector', 'pen', 'table']);
 const renderFields = ['id', 'type', 'x', 'y', 'w', 'h', 'text', 'color', 'fill', 'stroke', 'shape', 'strokeWidth',
   'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'opacity', 'fontSize', 'textColor',
-  'fontWeight', 'fontStyle', 'textAlign', 'rotation', 'rotationActive', 'layer', 'points'];
+  'fontWeight', 'fontStyle', 'textAlign', 'rotation', 'rotationActive', 'layer', 'points', 'frameTitleHidden'];
 
 export const liveBoardEmbedSchema = `
   CREATE TABLE IF NOT EXISTS board_live_embeds (
@@ -92,7 +93,7 @@ function summary(row) {
 }
 
 // Ce qu’il faut d’un objet trop lourd pour savoir ce qu’il cache. Une seule lecture par objet : le reste de son contenu ne sort pas.
-const placeFields = ['id', 'type', 'x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'shape', 'frameParentId', 'fromId', 'toId'];
+const placeFields = ['id', 'type', 'x', 'y', 'w', 'h', 'rotation', 'rotationActive', 'shape', 'frameParentId', 'fromId', 'toId', 'gridArea', 'fontSize', 'frameTitleHidden'];
 const placed = ({ place }) => Object.fromEntries(JSON.parse(place).map((value, index) => [placeFields[index], value]));
 
 function publicObjects(rows) {
@@ -108,7 +109,9 @@ function publicObjects(rows) {
     const source = JSON.parse(payload);
     scene.push(source);
     if (!publiclyRenderable.has(source?.type) || source.cardDependency) continue;
-    const fields = Object.fromEntries(renderFields.filter(key => Object.hasOwn(source, key)).map(key => [key, source[key]]));
+    const shown = shownFrame(source);
+    const fields = Object.fromEntries(renderFields.filter(key => Object.hasOwn(shown, key)).map(key => [key, shown[key]]));
+    if (fields.frameTitleHidden) delete fields.text;
     const { frameParentId, fromId, toId, mindMapParentId } = source;
     candidates.set(source.id, { fields, frameParentId, fromId, toId, mindMapParentId });
   }

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import type { ApiRequest, BoardSummary } from './model';
 
-type ArchivedBoard = { id: string; name: string; archivedAt: string };
+export type ArchivedBoard = { id: string; name: string; archivedAt: string; /** Salon où il reviendra ; absent, il revient pour son propriétaire seul. */ space?: { id: string; name: string } };
 type ArchivePage = { boards: ArchivedBoard[]; nextCursor: string | null };
 const shortDate = new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' });
 
-export default function ArchiveLibrary({ request, openBoard }: { request: ApiRequest; openBoard: (id: string) => void }) {
+export default function ArchiveLibrary({ request, openBoard }: { request: ApiRequest; /** `outcome` : ce que la confirmation n’avait pas annoncé. */ openBoard: (id: string, outcome?: string) => void }) {
   const [page, setPage] = useState<ArchivePage | null>(null);
   const [trail, setTrail] = useState<string[]>([]);
   const [picked, setPicked] = useState<ArchivedBoard | null>(null);
@@ -54,8 +54,10 @@ export default function ArchiveLibrary({ request, openBoard }: { request: ApiReq
     setRestoring(true);
     setError('');
     try {
-      const { board } = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(picked.id)}/restore`, 'POST', {}, controller.signal);
-      if (!controller.signal.aborted) openBoard(board.id);
+      const { board } = await request<{ board: BoardSummary }>(`/boards/${encodeURIComponent(picked.id)}/restore`, 'POST',
+        picked.space ? { returnToSpaceId: picked.space.id } : {}, controller.signal);
+      if (!controller.signal.aborted) openBoard(board.id, picked.space && board.spaceId !== picked.space.id
+        ? `Le salon « ${picked.space.name} » n’a pas pu reprendre ce tableau. Il est revenu hors de tout salon, pour vous seul.` : undefined);
     } catch (failure) {
       if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'La restauration est indisponible.');
     } finally {
@@ -71,15 +73,17 @@ export default function ArchiveLibrary({ request, openBoard }: { request: ApiReq
     {loading && <p className="dialog-subtitle" role="status">Chargement des tableaux archivés…</p>}
     {page?.boards.length === 0 && <p className="dialog-subtitle">Aucun tableau récupérable.</p>}
     {!!page?.boards.length && <ul className="archive-library-list" aria-label="Tableaux récupérables">{page.boards.map(board => <li key={board.id}>
-      <span><strong>{board.name}</strong><small>Archivé le <time dateTime={board.archivedAt}>{shortDate.format(new Date(board.archivedAt))}</time></small></span>
+      <span><strong>{board.name}</strong><small>Archivé le <time dateTime={board.archivedAt}>{shortDate.format(new Date(board.archivedAt))}</time>{board.space && ` · ${board.space.name}`}</small></span>
+      <div><button type="button" className="text-button" aria-label={`Ouvrir ${board.name} en lecture seule`} disabled={busy} onClick={() => openBoard(board.id)}>Ouvrir</button>
       <button type="button" className="text-button" aria-label={`Sélectionner ${board.name} pour restauration`} disabled={busy || picked !== null}
-        onClick={event => { source.current = event.currentTarget; setPicked(board); setError(''); }}>Restaurer</button>
+        onClick={event => { source.current = event.currentTarget; setPicked(board); setError(''); }}>Restaurer</button></div>
     </li>)}</ul>}
     {picked && <form className="archive-library-confirm" onSubmit={restore}>
-      <p>Récupérer « {picked.name} » comme tableau privé ? Vous pourrez ensuite choisir avec qui le partager.</p>
+      <p>{picked.space ? `Remettre « ${picked.name} » dans le salon « ${picked.space.name} » ? Les membres du salon y auront accès. Les autres personnes invitées ne reviennent pas.`
+        : `Récupérer « ${picked.name} » comme tableau privé, hors de tout salon ? Vous pourrez ensuite choisir avec qui le partager.`}</p>
       <div className="button-row">
         <button ref={cancel} className="button button-secondary" type="button" disabled={restoring} onClick={() => { setPicked(null); setReturnFocus(true); setError(''); }}>Annuler</button>
-        <button className="button button-primary" type="submit" disabled={restoring}>{restoring ? 'Restauration…' : 'Restaurer en privé'}</button>
+        <button className="button button-primary" type="submit" disabled={restoring}>{restoring ? 'Restauration…' : picked.space ? 'Restaurer dans le salon' : 'Restaurer en privé'}</button>
       </div>
     </form>}
     {!picked && <div className="button-row">

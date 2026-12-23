@@ -104,9 +104,9 @@ test('the right click offers what the help says, on an object, on several and on
       ...inside(`${selection} › Organiser`, ['Mettre au premier plan', 'Mettre à l’arrière-plan']), ...inside(`${selection} › Télécharger`, ['Image PNG', 'Image SVG']),
       `${selection} › Ajouter à › Bibliothèque de contenu`,
     ];
-    const [plan, zone] = inside(`${selection} › Ajouter à`, ['Plan de présentation', 'Nouvelle zone']);
+    const [plan, zone] = inside(`${selection} › Ajouter à`, ['Plan de présentation', 'Zone']);
     const empty = inside(ground, ['Ajouter un post-it', 'Ajouter un titre', 'Ajouter une zone', 'Afficher la grille', 'Aligner sur la grille']);
-    for (const [view, role] of [[page, { offers: [...one, plan], hides: [zone] }], [editor, { offers: one, hides: [plan, zone] }]]) {
+    for (const [view, role] of [[page, { offers: [...one, plan, zone] }], [editor, { offers: [...one, zone], hides: [plan] }]]) {
       const canvas = view.getByTestId('board-canvas');
       // La vue de départ place le point 0, 0 du tableau au milieu de l’écran.
       const rightClick = (x, y) => canvas.click({ button: 'right', position: { x: size.width / 2 + x, y: size.height / 2 + y } });

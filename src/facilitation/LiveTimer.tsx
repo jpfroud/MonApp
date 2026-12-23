@@ -20,13 +20,14 @@ export function workshopLiveDeadline(timer?: WorkshopTimerState): WorkshopLiveDe
 }
 
 /** Compte à rebours visible de tous ; un clic ouvre ses réglages, ou le masque une fois le temps écoulé. */
-export default function LiveTimer({ timer, shared, open, toggle, onHide, onShown, idle }: {
+export default function LiveTimer({ timer, shared, open = false, toggle, onHide, onShown, idle }: {
   timer: WorkshopLiveDeadline;
   /** Le serveur partage le son de fin ; sinon, chaque appareil garde le sien. */
   shared: boolean;
-  open: boolean;
-  toggle: (anchor: HTMLButtonElement) => void;
-  onHide: () => void;
+  open?: boolean;
+  /** Ouvre les réglages ; absent, on lit le compte à rebours sans le régler. */
+  toggle?: (anchor: HTMLButtonElement) => void;
+  onHide?: () => void;
   /** Vrai tant qu’il a quelque chose à montrer. */
   onShown?: (shown: boolean) => void;
   /** Ce qui revient à sa place quand il n’a plus rien à montrer. */
@@ -74,7 +75,7 @@ export default function LiveTimer({ timer, shared, open, toggle, onHide, onShown
   const seconds = Math.max(0, Math.ceil(remaining / 1000));
   const finished = seconds === 0;
   const shown = !finished || open || (dismissed !== deadline && remaining > -finishDisplayMs);
-  useEffect(() => shown ? () => hide.current() : undefined, [shown]);
+  useEffect(() => shown ? () => hide.current?.() : undefined, [shown]);
   useLayoutEffect(() => {
     if (!shown) return;
     onShown?.(true);
@@ -89,11 +90,11 @@ export default function LiveTimer({ timer, shared, open, toggle, onHide, onShown
     {(paused || finished) && <span aria-hidden="true">{paused ? 'En pause' : 'Temps écoulé'}</span>}
     {finished && !open && <X size={16} aria-hidden="true"/>}
     <span role="status" className="sr-only">{paused ? 'Minuteur de l’atelier en pause' : finished ? 'Minuteur de l’atelier terminé' : ''}</span>
-    <button type="button" className="workshop-live-timer__open" aria-label={label} data-tooltip={label}
+    {(finished || toggle) && <button type="button" className="workshop-live-timer__open" aria-label={label} data-tooltip={label}
       aria-haspopup={finished ? undefined : 'dialog'} aria-expanded={finished ? undefined : open}
       onClick={event => {
         if (finished && !open) setDismissed(deadline);
-        else toggle(event.currentTarget);
-      }}/>
+        else toggle?.(event.currentTarget);
+      }}/>}
   </div>;
 }

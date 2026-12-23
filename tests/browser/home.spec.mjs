@@ -74,6 +74,7 @@ test('tile menu shares, documents, copies and archives a board without opening i
   await button(details, 'Enregistrer').click();
   await expect(card(page, 'Feuille de route')).toContainText('Approuvé');
   await choose('Feuille de route', 'Dupliquer');
+  await button(page.getByRole('dialog', { name: 'Dupliquer le tableau', exact: true }), 'Dupliquer').click();
   await expect(card(page, 'Feuille de route (copie)')).toBeVisible();
   await choose('Feuille de route', 'Archiver');
   await button(page.getByRole('dialog', { name: 'Archiver le tableau', exact: true }), 'Confirmer l’archivage').click();
@@ -193,10 +194,12 @@ test('creating the first space leaves the keyboard on the next step', async ({ p
   await registerByApi(page, 'Iris Salons');
   await page.goto('/');
   await showHome(page, 'Salons');
-  const next = button(page.getByRole('main'), 'Nouveau salon');
-  await next.click();
-  await page.getByLabel('Nom de l’organisation').fill('Atelier Nord');
+  await button(page.getByRole('main'), 'Nouveau salon').click();
+  await page.getByLabel('Nom du salon').fill('Recherche');
+  await page.getByLabel('Nom de l’espace de travail').fill('Atelier Nord');
   await page.keyboard.press('Enter');
-  await expect(spaceButton(page, 'Atelier Nord')).toBeVisible();
-  await expect(next).toBeFocused();
+  const heading = page.getByRole('heading', { name: 'Recherche', exact: true, level: 1 });
+  await expect(heading).toBeVisible();
+  await expect(heading).toBeFocused();
+  await chooseOrganization(page, { label: 'Atelier Nord' });
 });

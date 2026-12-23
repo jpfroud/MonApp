@@ -33,7 +33,7 @@ test('favorites are private and idempotent for each readable role', { timeout: 1
     }
   }
   assert.deepEqual(await list(owner), [{ ...board, favorite: true }]);
-  assert.deepEqual((await send(viewer, path)).data.board, { ...board, role: 'viewer' });
+  assert.deepEqual((await send(viewer, path)).data.board, { ...board, role: 'viewer', favorite: true });
 
   for (let attempt = 0; attempt < 2; attempt++) {
     const result = await send(viewer, favorite, 'DELETE');

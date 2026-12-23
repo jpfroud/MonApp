@@ -169,6 +169,8 @@ test('a member creates a blank grid, drops and reorders notes, compacts on exit 
     await expect(height(reader)).toHaveValue('268');
     await expect(width(reader)).toBeDisabled();
 
+    // L’auteur saisit une largeur après avoir reçu, comme l’observateur, celle de son glisser.
+    await expect(width(page)).toHaveValue('300');
     await expect(width(page)).toBeEditable();
     await expect(height(page)).not.toBeEditable();
     await width(page).fill('420');

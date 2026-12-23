@@ -25,9 +25,9 @@ for (const width of [390, 1440]) {
     const panel = menu(page);
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
     await expect(panel.getByRole('button')).toHaveText([
-      'Rechercher dans le tableauCtrl+F', 'Nouveau tableau', 'Dupliquer', 'Exporter', 'Insérer et importer', 'Informations du tableau', 'Affichage',
+      'Rechercher dans le tableauCtrl+F', 'Nouveau tableau', 'Ajouter aux favoris', 'Dupliquer', 'Exporter', 'Insérer et importer', 'Informations du tableau', 'Affichage',
       'Navigation', 'Vues et présentation', 'Accès et collaboration', 'Discussion du tableau', 'Historique des versions',
-      'Journal d’activité', 'Renommer', 'Archiver',
+      'Journal d’activité', 'Renommer', 'Déplacer vers un salon', 'Archiver',
     ]);
     await expect(button(panel, 'Rechercher dans le tableau')).toBeFocused();
     await page.keyboard.press('n');

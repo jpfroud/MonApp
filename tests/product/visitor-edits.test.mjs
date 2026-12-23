@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
+import { newFrameStyle } from '../../server/frame-appearance.mjs';
 import { visitorEditLimit } from '../../server/visitor-board-edits.mjs';
 import { accepted, create, pick, pixel, sticky, visitorServer, visitorWorkshop as workshop } from '../support/visitor-guests.mjs';
 
@@ -90,10 +91,10 @@ test('an object enters the area that contains it, leaves it, and an area moves o
   // Une zone posée autour d’un objet le prend dans le même geste, et le rend quand on annule.
   const free = sticky(1200, 100);
   await accepted(guest.edit([create(free)]));
-  const around = { id: randomUUID(), type: 'frame', x: 1100, y: 0, w: 560, h: 340, text: 'Zone', fontSize: 24, fontWeight: 'bold' };
+  const around = { id: randomUUID(), type: 'frame', x: 1100, y: 0, w: 560, h: 340, text: 'Zone', ...newFrameStyle };
   const placed = await accepted(guest.edit([create(around), await update(free, { x: 1200, y: 100 }, { frameParentId: around.id })]));
   assert.equal((await current(free.id)).frameParentId, around.id);
-  assert.deepEqual(pick(await current(around.id), ['fontSize', 'fontWeight']), { fontSize: 24, fontWeight: 'bold' });
+  assert.deepEqual(pick(await current(around.id), Object.keys(newFrameStyle)), newFrameStyle);
   await accepted(guest.history('undo', placed.history.undo));
   assert.deepEqual([(await current(free.id)).frameParentId ?? null, await current(around.id)], [null, undefined]);
 });

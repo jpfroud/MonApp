@@ -1,6 +1,7 @@
 import type { BoardObject, Point } from './model';
 import type { StickyCellLayout } from './sticky-cell-batch';
 import { defaultStickyDimensions } from './sticky-appearance.ts';
+import { frameContentTop } from '../server/frame-appearance.mjs';
 
 export const stickyBatchLimits = { notes: 100, noteLength: 600, inputLength: 64 * 1024 } as const;
 
@@ -36,7 +37,7 @@ export function stickyCellBatchPlacement({ rows, columns, cells }: StickyCellLay
   const widthAtFullSize = columns * (width + gap) - gap;
   const heightAtFullSize = rows * (height + gap) - gap;
   const left = frame ? Math.max(-limit, frame.x) + gap / 2 : -limit;
-  const top = frame ? Math.max(-limit, frame.y) + gap / 2 : -limit;
+  const top = frame ? Math.max(-limit, frameContentTop(frame)) + gap / 2 : -limit;
   const right = frame ? Math.min(limit, frame.x + frame.w) - gap / 2 : limit;
   const bottom = frame ? Math.min(limit, frame.y + frame.h) - gap / 2 : limit;
   const scale = Math.min(1, (right - left) / widthAtFullSize, (bottom - top) / heightAtFullSize);

@@ -1,4 +1,5 @@
 import type { BoardObject, Point } from './model';
+import { shownFrame } from '../server/frame-appearance.mjs';
 import { gridNoteAppearance, type GridNoteAppearance } from '../server/grid-area-command.mjs';
 import { gridAreaLimit, layoutGridArea } from '../server/grid-area-layout.mjs';
 import { carriedOrder } from './grid-area-order.ts';
@@ -36,10 +37,16 @@ export function isGridArea(object: BoardObject | undefined): object is GridAreaO
   return object?.type === 'frame' && object.gridArea?.version === 1;
 }
 
+/** La grille sans son ordre, qui voyage à part. Sa place enregistrée ne change pas. */
 export function staticGridArea(object: BoardObject): BoardObject {
   if (!object.gridArea) return object;
   const { gridArea, ...frame } = object;
   return frame;
+}
+
+/** La grille devenue une zone libre pour de bon : elle prend la bande de son titre, qui couvrirait sinon les premiers post-it. */
+export function freedGridArea(object: BoardObject): BoardObject {
+  return staticGridArea(shownFrame(object));
 }
 
 export function canOrganizeGridNote(object: BoardObject) {

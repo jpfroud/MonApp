@@ -1,0 +1,27 @@
+/** Animaux de passage : le nom et le dessin d’un visiteur qui n’en donne pas. Liste commune au serveur et à la page. */
+export const visitorAnimals = {
+  bird: 'Merle', bug: 'Coccinelle', cat: 'Chat', dog: 'Chien', fish: 'Poisson', crane: 'Grue', rabbit: 'Lapin', rat: 'Souris',
+  shell: 'Bernard-l’ermite', snail: 'Escargot', squirrel: 'Écureuil', turtle: 'Tortue',
+};
+export const visitorNameLimit = 60;
+
+/** Un nom tient sur une ligne, sans signe invisible qui en imiterait un autre ou retournerait le texte voisin, ni accents empilés. */
+export const cleanVisitorName = value => Array.from(value.replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}\u2800]/gu, ' ')
+  .replace(/(\p{M}{2})\p{M}+/gu, '$1').replace(/\s+/gu, ' ').trim()).slice(0, visitorNameLimit).join('').trim();
+
+export const visitorName = ({ name, animal }) => name || `${visitorAnimals[animal]} de passage`;
+
+/** Une adresse saisie comme nom ne sort pas en entier : seul ce qui précède « @ » s’affiche. */
+export const withoutAddress = name => name.replace(/(?<=\S)@\S*/gu, '');
+
+/**
+ * Personne n’a vérifié le nom d’un visiteur : là où il s’écrit sans avatar, sa qualité le suit. `longest` raccourcit le nom,
+ * jamais la qualité : un nom interminable ne la repousse pas hors de la place prévue.
+ */
+export function markedName({ name, animal }, longest = visitorNameLimit * 2) {
+  if (!animal) return name;
+  if (name.length <= longest) return `${name} (visiteur)`;
+  const signs = Array.from(name);
+  while (signs.join('').length >= longest) signs.pop();
+  return `${signs.join('').trimEnd()}… (visiteur)`;
+}
