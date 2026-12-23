@@ -32,8 +32,12 @@ test('a guest works around a hidden step: nothing under the curtain is chosen, c
     await plan.cover('hide', inside);
     await expect(curtains(guest)).toHaveCount(1);
     await expect(bar).toHaveCount(0);
+    // Le clic traverse le rideau jusqu’à la zone, que l’on n’efface pas sans le demander.
     await stage.click(-310, -10);
     await guest.keyboard.press('Delete');
+    await button(guest.getByRole('dialog'), 'Annuler').click();
+    await stage.canvas.press('Escape');
+    await expect(bar).toHaveCount(0);
 
     // Rien ne glisse sous un rideau : l’objet y disparaîtrait pour tous. Le geste s’arrête avant de partir.
     await stage.drag([270, 140], [-310, -10]);

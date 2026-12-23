@@ -207,6 +207,9 @@ test('everyone sees a guest’s gesture where it lands, and a read-only guest ca
     await looks.dblclick(-420, 200);
     await looks.dblclick(-220, 0);
     await looks.click(-220, 240);
+    // Ni une lettre sur l’objet choisi, ni un second clic n’ouvrent sa saisie.
+    await reader.keyboard.press('a');
+    await looks.click(-220, 240);
     await expect(button(reader, 'Couleur du post-it')).toHaveCount(0);
     await reader.keyboard.press('Delete');
     await looks.drag([-220, 240], [-120, 300]);
