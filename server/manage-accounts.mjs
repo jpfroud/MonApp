@@ -83,7 +83,7 @@ const usage = `Usage, sur le serveur, avec la configuration de l’installation 
   node server/manage-accounts.mjs password --email <adresse>                  mot de passe provisoire, sessions fermées
   node server/manage-accounts.mjs password --email <adresse> --create <nom>   nouveau compte local, par exemple de secours
   node server/manage-accounts.mjs directory                                   comptes nés avant l’import de l’annuaire
-  node server/manage-accounts.mjs directory --attach-all                      rattacher ceux qui n’ont pas de mot de passe local
+  node server/manage-accounts.mjs directory --attach-all                      rattacher ceux qui n’ont ni mot de passe local ni espace
   node server/manage-accounts.mjs directory --attach <identifiant> …          rattacher les comptes désignés
 Option commune : --db <base SQLite>, MONAPP_DB par défaut.`;
 
@@ -105,7 +105,7 @@ async function main() {
     if (values.attach || values['attach-all']) {
       const { attached, kept } = attachDirectoryAccounts(path, directory, { apply: true, accountIds: values.attach });
       console.log(`Comptes rattachés à l’annuaire : ${attached.length}.`);
-      if (kept) console.log(`Laissés de côté, car ils gardent un mot de passe local : ${kept}. Les désigner un par un avec --attach pour les rattacher.`);
+      if (kept) console.log(`Laissés de côté, car ils gardent un mot de passe local ou sont propriétaires d’un espace : ${kept}. Les désigner un par un avec --attach pour les rattacher.`);
       return;
     }
     const accounts = attachDirectoryAccounts(path, directory);

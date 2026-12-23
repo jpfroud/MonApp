@@ -41,7 +41,7 @@ Utilisez une session de propriétaire active, son en-tête unique `X-MonApp-Acco
 
 Renvoyez `nextAfter` dans `after` avec le même `through` jusqu’à ce que `nextAfter` soit nul. Gardez le dernier UUID avec les données que vous avez confirmées et dédupliquez par organisation et UUID. Une requête identique donne les mêmes événements tant que ses repères restent conservés. Lorsque la page finale est traitée, ouvrez une autre fenêtre avec le dernier UUID confirmé.
 
-Un repère indisponible produit `409 audit_checkpoint_changed`. Conservez le point d’arrêt et signalez une lacune possible avant d’ouvrir explicitement une fenêtre sur le journal actuel. Le journal conserve les 10 000 dernières actions par organisation. Les filtres de la liste d’audit s’utilisent sur la route historique et sur son export CSV. Le contrat porte sur une lecture nominative par le propriétaire. Une collecte de service et la destination SIEM relèvent d’un lot ultérieur.
+Un repère indisponible produit `409 audit_checkpoint_changed`. Conservez le point d’arrêt et signalez une lacune possible avant d’ouvrir explicitement une fenêtre sur le journal actuel. Le journal conserve par organisation les 10 000 dernières actions de chaque sorte : administration, partage, classification, contenus. Cette lecture suivie commence là où les quatre sont complètes : une première lecture peut donc omettre des actions d’administration plus anciennes, encore présentes à l’écran et dans l’export CSV. Les filtres de la liste d’audit s’utilisent sur la route historique et sur son export CSV. Le contrat porte sur une lecture nominative par le propriétaire. Une collecte de service et la destination SIEM relèvent d’un lot ultérieur.
 
 ## Lire un tableau depuis un client MCP local
 

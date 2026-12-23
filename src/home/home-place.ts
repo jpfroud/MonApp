@@ -4,7 +4,7 @@ import type { HomeView, RoomFilter } from './home-data';
 type Place = { view: HomeView; organizationId: string; roomId?: string };
 type Preferences = { sort: BoardLibrarySort; roomFilter: RoomFilter };
 const key = (accountId: string) => `monapp:home:${accountId}`;
-const pages: readonly HomeView[] = ['home', 'recent', 'favorites', 'boards', 'rooms', 'room'];
+const pages: readonly HomeView[] = ['home', 'recent', 'favorites', 'boards', 'rooms', 'room', 'spaces'];
 const sorts: readonly BoardLibrarySort[] = ['modified', 'created', 'name'];
 const filters: readonly RoomFilter[] = ['all', 'create', 'read'];
 

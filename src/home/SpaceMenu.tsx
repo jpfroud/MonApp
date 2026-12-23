@@ -1,4 +1,4 @@
-import { Building2, Check, ChevronDown, LayoutGrid, LogOut, Plus, Settings, UserPlus } from 'lucide-react';
+import { Building2, Check, ChevronDown, LayoutGrid, List, LogOut, Plus, Settings, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import BoardContextMenu, { type BoardContextAction } from '../BoardContextMenu';
 import { spaceInitial, type Organization } from './home-data';
@@ -6,9 +6,10 @@ import { spaceInitial, type Organization } from './home-data';
 const everySpace = 'Tous les espaces';
 
 /** Le nom de l’espace ouvre son menu : y inviter, l’administrer, en changer. */
-export default function SpaceMenu({ organizations, organization, choose, create, invite, manage, leave }: {
+export default function SpaceMenu({ organizations, organization, choose, create, invite, manage, leave, showAll }: {
   organizations: readonly Organization[]; organization?: Organization; choose: (id: string) => void; create: (trigger: HTMLButtonElement) => void;
-  invite: (organization: Organization, trigger: HTMLButtonElement) => void; manage: (organization: Organization) => void;
+  invite: (organization: Organization, trigger: HTMLButtonElement) => void; /** Absent dans l’administration : on y est déjà. */ manage?: (organization: Organization) => void;
+  /** La page de tous ses espaces. */ showAll: () => void;
   /** Un espace que l’on ne possède pas se quitte. */ leave: (organization: Organization, trigger: HTMLButtonElement) => void;
 }) {
   const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
@@ -21,7 +22,7 @@ export default function SpaceMenu({ organizations, organization, choose, create,
   const actions = (anchor: HTMLButtonElement): BoardContextAction[] => [
     ...(managed ? [
       { group: 'Espace', label: `Inviter dans ${managed.name}`, icon: <UserPlus size={16}/>, run: () => invite(managed, anchor) },
-      { group: 'Espace', label: `Gérer ${managed.name}`, icon: <Settings size={16}/>, run: () => manage(managed) },
+      ...(manage ? [{ group: 'Espace', label: `Gérer ${managed.name}`, icon: <Settings size={16}/>, run: () => manage(managed) }] : []),
     ] : []),
     { group: 'Changer d’espace', label: everySpace, icon: organization ? <LayoutGrid size={16}/> : <Check size={16}/>, checked: !organization, run: () => choose('') },
     ...organizations.map((item, index) => {
@@ -30,6 +31,7 @@ export default function SpaceMenu({ organizations, organization, choose, create,
       return { group: 'Changer d’espace', label: twins ? `${item.name} (${twins + 1})` : item.name,
         icon: item.id === organization?.id ? <Check size={16}/> : <Building2 size={16}/>, checked: item.id === organization?.id, run: () => choose(item.id) };
     }),
+    ...(organizations.length ? [{ group: 'Nouvel espace', label: 'Voir mes espaces', icon: <List size={16}/>, run: showAll }] : []),
     { group: 'Nouvel espace', label: 'Créer une organisation', icon: <Plus size={16}/>, run: () => create(anchor) },
     ...(departing ? [{ group: 'Départ', label: `Quitter ${departing.name}`, icon: <LogOut size={16}/>, danger: true, run: () => leave(departing, anchor) }] : []),
   ];
@@ -37,7 +39,7 @@ export default function SpaceMenu({ organizations, organization, choose, create,
   return <>
     <button type="button" className="home-space" aria-label={`Espace de travail : ${label}`} aria-haspopup="menu" aria-expanded={!!trigger}
       onClick={event => { const button = event.currentTarget; setTrigger(current => current ? null : button); }}>
-      <i aria-hidden="true">{spaceInitial(organization?.name ?? 'Canevif')}</i><span>{label}</span><ChevronDown size={16} aria-hidden="true"/>
+      <i aria-hidden="true" data-initial={spaceInitial(organization?.name ?? 'Canevif')}/><span>{label}</span><ChevronDown size={16} aria-hidden="true"/>
     </button>
     {trigger && <BoardContextMenu anchor={trigger} align="start" downward label="Espace de travail" focusChecked={!managed} close={close} actions={actions(trigger)}/>}
   </>;

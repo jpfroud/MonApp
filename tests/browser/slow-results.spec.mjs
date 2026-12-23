@@ -250,3 +250,60 @@ test('« Tout remplacer » retenu n’écrit pas un texte saisi après la demand
   await everythingConfirmed(page);
   expect((await texts()).filter(text => text.startsWith('Lot'))).toHaveLength(2);
 });
+
+test('« Gras » ne retire pas le gras qu’une autre personne met pendant l’appui', async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const guest = await peer.newPage();
+    const member = await registerByApi(guest, 'Bruno Collègue');
+    const { each, id, left, receipts, right, step } = await openBoard(page, member);
+    await guest.goto('/');
+    const bold = button(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true }), 'Gras');
+    await bold.hover();
+    await page.mouse.down();
+    for (const { id: objectId } of [left, right]) await writeAs(guest, id, { kind: 'update', objectId, patch: { fontWeight: 'bold' } });
+    await expect(bold).toHaveAttribute('aria-pressed', 'true');
+    // Un déplacement en route fait attendre le clic : il partirait de l’état affiché ensuite, pas de celui de l’appui.
+    receipts.hold();
+    await step('Shift+ArrowRight', [10, 0]);
+    await page.mouse.up();
+    receipts.resume();
+    await expect(unapplied(page)).toBeVisible();
+    await everythingConfirmed(page);
+    expect(await each('fontWeight')).toEqual(['bold', 'bold']);
+  } finally { await peer.close(); }
+});
+
+for (const shared of [false, true]) {
+  test(shared ? '« Verrouiller », pressé pendant un déplacement, ne lève pas les verrous qu’une autre personne pose'
+    : '« Verrouiller » agit même si le déplacement est confirmé pendant l’appui', async ({ browser, page }) => {
+    const peer = await browser.newContext();
+    try {
+      const guest = await peer.newPage();
+      const member = await registerByApi(guest, 'Bruno Collègue');
+      const [text, shape] = [['text', 'Titre', -300], ['rect', 'Cadre', -160]]
+        .map(([type, text, x]) => ({ id: randomUUID(), type, text, x, y: -200, w: 120, h: 120 }));
+      const { canvas, id, noted, pick, receipts } = await openBoard(page, member, [text, shape]);
+      const both = field => Promise.all([text, shape].map(async object => (await noted(object.text))[field]));
+      await guest.goto('/');
+      await pick(text);
+      await page.keyboard.down('Shift');
+      await pick(shape);
+      await page.keyboard.up('Shift');
+      receipts.hold();
+      await canvas.press('Shift+ArrowRight');
+      await expect.poll(() => both('x')).toEqual([text.x + 10, shape.x + 10]);
+      await button(page, 'Verrouiller la sélection').hover();
+      await page.mouse.down();
+      if (shared) for (const { id: objectId } of [text, shape]) await writeAs(guest, id, { kind: 'update', objectId, patch: { locked: true } });
+      receipts.resume();
+      if (shared) await expect(button(page, 'Déverrouiller la sélection')).toBeVisible();
+      else await everythingConfirmed(page);
+      await page.mouse.up();
+      if (shared) await expect(page.getByText('Un objet ou son verrou a changé. Relisez la sélection.', { exact: true })).toBeVisible();
+      else await expect(button(page, 'Déverrouiller la sélection')).toBeVisible();
+      await everythingConfirmed(page);
+      expect(await both('locked')).toEqual([true, true]);
+    } finally { await peer.close(); }
+  });
+}

@@ -26,7 +26,7 @@ function loginProfile(issuer, subject, verifiedAt, claims) {
     try { email = emailAddress(claims.email); }
     catch (error) { if (!(error instanceof RequestError)) throw error; }
   }
-  const cleanName = typeof claims.name === 'string' ? claims.name.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim() : '';
+  const cleanName = typeof claims.name === 'string' ? claims.name.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, ' ').trim() : '';
   const name = cleanName && cleanName.length <= 100 ? cleanName : 'Membre de l’organisation';
   return Object.freeze({ issuer, subject, verifiedAt, email, emailVerified: Boolean(email && claims.email_verified === true), name });
 }

@@ -84,6 +84,7 @@ function withoutHiddenLinks(object, hidden, hiddenGroups) {
   if (hidden.has(shown.mindMapParentId)) {
     shown.mindMapParentId = null;
     delete shown.mindMapBranchStyle;
+    delete shown.mindMapBranchLabel;
   }
   return shown;
 }

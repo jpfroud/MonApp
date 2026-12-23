@@ -35,7 +35,7 @@ test('pending invitations are listed and revoked by the workspace owner alone', 
   const [pending] = await list();
   assert.deepEqual([Object.keys(pending).sort(), pending.createdBy], [['createdAt', 'createdBy', 'expiresAt', 'id'], 'Nour']);
   assert.match(pending.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u);
-  for (const secret of [token, digest]) assert.ok(!secret.startsWith(pending.id.slice(0, 8)), 'ni le lien ni son empreinte');
+  for (const secret of [token, digest]) assert.ok(![pending.id.slice(0, 8), pending.id.slice(24)].some(part => secret.includes(part)), 'ni le lien ni son empreinte');
 
   const target = `${path}/${pending.id}`;
   for (const [user, status] of [[member, 403], [outsider, 404], [guest, 404], [null, 401]]) {
@@ -44,6 +44,10 @@ test('pending invitations are listed and revoked by the workspace owner alone', 
   }
   assert.equal((await call(outsider, `${elsewhere}/${pending.id}`, 'DELETE')).status, 404, 'l’identifiant d’un autre espace ne révoque rien');
   assert.equal((await call(owner, target, 'DELETE', undefined, { 'X-MonApp-Account': member.id })).status, 403);
+  assert.equal((await call(owner, path, 'GET', undefined, { 'X-MonApp-Account': member.id })).status, 403, 'une page restée sur un autre compte');
+  for (const [url, method] of [[path, 'GET'], [target, 'DELETE']]) {
+    assert.equal((await request(app.url, url, { cookie: owner.cookie, method, headers: { Origin: app.url } })).status, 403, 'le compte affiché est exigé');
+  }
   assert.equal((await call(owner, `${path}/${crypto.randomUUID()}`, 'DELETE')).status, 404);
   assert.equal((await list()).length, 1);
 

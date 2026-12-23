@@ -110,7 +110,9 @@ export function createOrganizationDepartures(db, {
     const notes = privateNotes(memberId, [...owned, ...shared].map(({ id }) => id));
     const basis = ['organization-handover', actorId, principal?.sessionHash, organizationId, memberId, member.role, heirId,
       owned.map(({ id, archived }) => [id, archived]), prepared, notes];
-    return { member, owned, prepared, notes, basis };
+    // Second reçu, sans la liste des tableaux : sans lui, une personne qui modifie sans cesse les siens empêcherait son retrait.
+    const wholeBasis = ['organization-handover-whole', actorId, principal?.sessionHash, organizationId, memberId, heirId];
+    return { member, owned, prepared, notes, basis, wholeBasis };
   }
 
   return {
@@ -204,13 +206,15 @@ export function createOrganizationDepartures(db, {
     },
     previewHandover(organizationId, actorId, memberId, heirId, principal) {
       return transaction(() => {
-        const { owned, prepared, notes, basis } = inspectHandover(organizationId, actorId, memberId, heirId, principal);
+        const { owned, prepared, notes, basis, wholeBasis } = inspectHandover(organizationId, actorId, memberId, heirId, principal);
         const archived = owned.filter(board => board.archived).length;
-        return { active: owned.length - archived, archived, prepared: prepared.length, notes, ...receipts.issue(Date.now(), basis) };
+        const time = Date.now();
+        return { active: owned.length - archived, archived, prepared: prepared.length, notes, ...receipts.issue(time, basis),
+          wholeToken: receipts.issue(time, wholeBasis).token };
       }, 'DEFERRED');
     },
     /** Tous les tableaux, puis le retrait, ou rien. Le départ d’une personne ne laisse aucun tableau sans propriétaire présent. */
-    handOver(organizationId, actorId, memberId, sessionHash, { heirId, token }, principal) {
+    handOver(organizationId, actorId, memberId, sessionHash, { heirId, token, whole }, principal) {
       return transaction(() => {
         const time = Date.now();
         requireCurrentSession(actorId, sessionHash, time);
@@ -219,8 +223,8 @@ export function createOrganizationDepartures(db, {
           if (error instanceof RequestError && error.code === 'organization_member_not_found') throw changed();
           throw error;
         }
-        const { member, owned, prepared, basis } = state;
-        confirm(time, token, basis);
+        const { member, owned, prepared, basis, wholeBasis } = state;
+        confirm(time, token, whole ? wholeBasis : basis);
         const createdAt = new Date(time).toISOString();
         for (const id of prepared) frameStages.clearBoard(id);
         for (const { id } of owned) transferBoard(id, memberId, heirId, createdAt, actorId);
@@ -235,9 +239,9 @@ export function createOrganizationDepartures(db, {
 }
 
 export function handoverInput(input) {
-  const { heirId, token } = input;
-  if (Object.keys(input).length !== 2 || typeof heirId !== 'string' || typeof token !== 'string') throw invalid('Retrait du membre invalide.');
-  return { heirId, token };
+  const { heirId, token, whole, ...rest } = input;
+  if (Object.keys(rest).length || typeof heirId !== 'string' || typeof token !== 'string' || (whole !== undefined && whole !== true)) throw invalid('Retrait du membre invalide.');
+  return { heirId, token, whole };
 }
 
 export function spaceRemovalInput(input) {

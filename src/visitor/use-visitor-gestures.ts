@@ -8,7 +8,6 @@ import { placeExternalBoardPaste, prepareExternalBoardPaste, readSpreadsheetPast
 import { creationAllowed, offeredPaste, workshopToolUnavailable } from '../facilitation/participant-limits';
 import { maskedInvitationNotice, withoutSecretLinks } from '../links/link-card';
 import type { MindMapRelation } from '../mind-map';
-import { createMindMapBranch } from '../mind-map-tools/branch-layout';
 import type { BoardObject, BoardOperation, CanvasProps, Point } from '../model';
 import { htmlHoldsText, readStyledPaste, styledHtmlLimit, styledParagraph } from '../styled-paste';
 import { slipsUnderCover, underCover, underCoverNotice, withoutCovered, type CoveredView } from '../outline/covers';
@@ -24,7 +23,7 @@ import { capGroups, closedAreas } from '../drawing/cut-guards';
 import { strokePieces } from '../drawing/stroke-cut';
 import { visitorCreationFields } from '../../server/visitor-edit-fields.mjs';
 import { visitorEditLimit, type VisitorEdit } from './edits';
-import { copyGesture, creationGesture, removalGesture, type VisitorGesture } from './scene';
+import { branchGesture, copyGesture, creationGesture, removalGesture, type VisitorGesture } from './scene';
 import { isTouchScreen } from '../use-compact-board';
 import { fitToView, keepInView, type PhoneView } from '../view-fit';
 import type { VisitorEditing } from './use-visitor-edits';
@@ -89,9 +88,10 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   const cells = openedCells && selection.length === 1 && selection[0].id === openedCells.id ? openedCells : null;
 
   /** Un objet posé ou glissé sous un rideau disparaîtrait aussitôt : même refus que pour un membre. */
+  const slips = (edits: readonly VisitorEdit[]) => covered.panels.length > 0 && (edits.some(edit => edit.kind === 'create' && underCover(covered.panels, edit.object))
+    || slipsUnderCover(objects, covered.panels, new Map(edits.flatMap(edit => edit.kind === 'update' ? [[edit.objectId, edit.patch]] : []))));
   function landsUnderCover(edits: readonly VisitorEdit[]) {
-    if (!covered.panels.length || !edits.some(edit => edit.kind === 'create' && underCover(covered.panels, edit.object))
-      && !slipsUnderCover(objects, covered.panels, new Map(edits.flatMap(edit => edit.kind === 'update' ? [[edit.objectId, edit.patch]] : [])))) return false;
+    if (!slips(edits)) return false;
     say(underCoverNotice);
     return true;
   }
@@ -397,8 +397,11 @@ export function useVisitorGestures({ editing, objects, covered, selection, modul
   }
 
   function growMindMap(nodeId: string, relation: MindMapRelation) {
-    const node = createMindMapBranch(crypto.randomUUID(), objects, nodeId, relation);
-    return node ? create([node], 'type') : false;
+    const grown = branchGesture(objects, nodeId, relation, edits => !slips(edits));
+    if (!grown || !send(grown.gesture)) return false;
+    select([grown.id]);
+    type(grown.id);
+    return true;
   }
 
   /** Le changement se recalcule si quelqu’un a écrit dans le tableau entre-temps : ses lignes ne sont jamais perdues. */

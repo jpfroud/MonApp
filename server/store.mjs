@@ -126,6 +126,7 @@ import { createFrameStages, frameStageSchema } from './frame-stages.mjs';
 import { createFrameHierarchy, frameHierarchyRejection, frameHierarchySchema, frameRootFrames, isFrameHierarchyRejection, validateFrameHierarchyArchive } from './frame-hierarchy.mjs';
 import { createLibrarySearch, librarySearchSchema } from './library-search.mjs';
 import { normalizeMindMapArchive, validateMindMapCreation } from './mind-map.mjs';
+import { changesMindMapLink, requireMindMapLink, settleMindMapLink } from './mind-map-link.mjs';
 import { sameMindMapBranchStyle } from './mind-map-branch-style.mjs';
 import { maximumClusterNotes, planNoteCluster } from './note-cluster-layout.mjs';
 import { clusterAnchors, clusterCommits, clusterPositionOperations, createNoteClusterReceipts,
@@ -1810,7 +1811,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         statement.insertObject.run(boardId, object.id, JSON.stringify(stored), revision);
       }
       if (assignment != null) cardAssignees.set(boardId, object.id, assignment);
-      if (stored.text || stored.tags?.length || stored.cardDescription || stored.imageAlt) librarySearch.setObject(boardId, stored);
+      if (stored.text || stored.tags?.length || stored.cardDescription || stored.imageAlt || stored.mindMapBranchLabel) librarySearch.setObject(boardId, stored);
     } else {
       const current = statement.objectById.get(boardId, operation.objectId);
       if (operation.kind === 'delete' && operation.expectedCreatedRevision !== undefined
@@ -1865,6 +1866,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           || boardSyncedCopies.isLinked(boardId, parent.id, parentRow.created_revision)) throw syncedCopyReadOnly();
         if (privateWorkshop.isActive(boardId)) throw frameDropPrivateWorkshop();
       }
+      const mindMapLink = operation.kind === 'update' && operation.expectedMindMapLink;
+      if (operation.kind === 'update' && !mindMapLink && changesMindMapLink(operation.patch)) throw invalid('Utilisez la commande de liaison de carte mentale.');
+      if (mindMapLink) requireMindMapLink(operation, {
+        object, createdRevision: current.created_revision, boardRevision: previousBoardRevision,
+        read: id => {
+          const row = statement.objectById.get(boardId, id);
+          return row && !row.deleted ? { object: JSON.parse(row.payload), createdRevision: row.created_revision } : undefined;
+        },
+        requireMutable: id => facilitatorLocks.requireMutable(boardId, id),
+        isLinked: (id, revision) => boardSyncedCopies.isLinked(boardId, id, revision),
+        privateRound: privateWorkshop.isActive(boardId),
+        refuse: { replaced: objectReplaced, changed: frameLayoutChanged, privateRound: textPrivateWorkshop, linkedCopy: syncedCopyReadOnly },
+      });
       const textResize = operation.expectedFrameLayout?.textResize;
       if (textResize) {
         if (current.created_revision > textResize.observedRevision || textResize.observedRevision > previousBoardRevision) throw objectReplaced();
@@ -2083,6 +2097,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (next.fromId === null) delete next.fromId;
           if (next.toId === null) delete next.toId;
           if (next.gridArea === null) delete next.gridArea;
+          if (next.labelPosition === null) delete next.labelPosition;
+          if (mindMapLink) settleMindMapLink(next);
           if (sketch && storedPatch.stickySketch === null) delete next.stickySketch;
           if (stickyFill && storedPatch.fill === null) delete next.fill;
           if (stickyTypography && storedPatch[stickyTypography.field] === null) delete next[stickyTypography.field];
@@ -2117,7 +2133,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             noteLastEditor.rememberNative(boardId, object.id, current.created_revision, revision, nativeEditorChanged(object, next, noteFormatChanged));
           }
           if (object.type !== next.type || object.text !== next.text || object.tags !== next.tags || (object.cardDescription ?? null) !== (next.cardDescription ?? null)
-            || (object.imageAlt ?? null) !== (next.imageAlt ?? null)) {
+            || (object.imageAlt ?? null) !== (next.imageAlt ?? null) || object.mindMapBranchLabel !== next.mindMapBranchLabel) {
             librarySearch.setObject(boardId, next);
           }
         }
@@ -3304,7 +3320,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     validatePrototypeArchive(objects, { allowMissingBranches });
   }
 
-  const searchableImportedObject = object => object.text || object.tags?.length || object.cardDescription || object.imageAlt;
+  const searchableImportedObject = object => object.text || object.tags?.length || object.cardDescription || object.imageAlt || object.mindMapBranchLabel;
 
   function writeTableCellSidecars(boardId, object, generation, layout, cellFormat) {
     if (cellFormat && (object.type !== 'table' || !layout?.rowLayout)) {
@@ -3584,7 +3600,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const organizations = createOrganizations(db, {
     transaction, roleLevels, projectMember, projectGroupRevocations,
     audit: organizationAudit, boardGroupGrants, spaceGroupGrants,
-    ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso,
+    ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso, now: archiveNow,
   });
   const generalAccess = createGeneralAccess(db, {
     accountsEnabled: generalAccessAccounts, transaction, requireBoard: requireBoardWithSso, access, requireOrganizationSso, accountActive,

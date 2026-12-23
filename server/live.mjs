@@ -13,6 +13,7 @@ import { withoutBoardTags } from './board-tags.mjs';
 import { stickyClearBatchInput, stickyClearBatchType } from './sticky-clear.mjs';
 import { mindMapRichFontInput, mindMapRichFontBatchType, stickyRichFontInput, stickyRichFontBatchType,
   objectRichFontInput, objectRichFontBatchType } from './mind-map-rich-font.mjs';
+import { mindMapLinkOperationInput } from './mind-map-link.mjs';
 import { legacyMindMapBranchProjection } from './mind-map-branch-style.mjs';
 import { layerStepBatchInput, layerStepBatchType } from './layer-step.mjs';
 import { editableRichTextLabelTypes, projectEditableLabelFormat, richTextShapeLabelTypes } from './board-rich-text.mjs';
@@ -105,6 +106,10 @@ export function publicOperation(operation) {
     const { stickyLockBatchDigest, facilitatorLockBatch, facilitatorLockRequestHash, ...applied } = operation;
     return applied;
   }
+  if (operation.expectedMindMapLink !== undefined) {
+    const { expectedMindMapLink, ...applied } = operation;
+    return applied;
+  }
   if (operation.expectedTableFields !== undefined) {
     const { expectedText, expectedTableFields, patch, ...applied } = operation;
     return { ...applied, patch: tableObjectPatch(patch) };
@@ -183,6 +188,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     schedule();
   }
 
+  /**
+   * Retard d’un client, sans compter le contenu complet que le serveur vient de lui remettre : un tableau chargé de photos le dépasse à lui seul.
+   * Un seul est excusé à la fois : un client qui ne lit plus est coupé au lieu d’empiler des tableaux entiers.
+   */
+  function lagging(client) {
+    return client.socket.bufferedAmount - (client.snapshotBytes ?? 0) > durableBufferLimit;
+  }
+
   function sendSnapshot(client, snapshot) {
     const remaining = client.ssoLease ? Math.floor(client.ssoLease.validUntil - organizationSsoNow()) : undefined;
     if (remaining !== undefined && remaining <= 0) return closeExpiredSso(client);
@@ -190,7 +203,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     if ((richText || client.textBackgrounds) && (!hasPresentationSession(client) || !workshopRights(client))) {
       return disconnect(client, 'Board access ended');
     }
-    send(client, encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableLookEdits: true, tableRowFormulas: true, tableRowRelations: true,
+    const content = encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableLookEdits: true, tableRowFormulas: true, tableRowRelations: true,
       ...(client.canvasBounds && { canvasBounds: client.canvasCenter ? store.boardCanvasBounds.read(client.boardId) : originCanvasBounds(store.boardCanvasBounds.read(client.boardId)) }),
       ...(client.canvasCenter && { canvasCenter: true }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
@@ -229,7 +242,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(client.tableIndependentCopyPrincipal && { tableIndependentCopies: true }),
       ...(client.tableIndependentCopyPrincipal && client.tableIndependentCopyBatches && { tableIndependentCopyBatches: true }),
       prototypeBranchAnd: true,
-      objectTypeConversions: true, shapeRotation: true, labelRotation: true,
+      objectTypeConversions: true, shapeRotation: true, labelRotation: true, shapeLinkChoices: true,
       ...(client.presentationOutline && { presentationOutline: true }),
       ...(client.presentationOutlineOrder && { presentationOutlineOrder: true }),
       ...(client.outlineCovers && { outlineCovers: store.presentationOutline.covers(client.boardId) }),
@@ -276,7 +289,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       // Les colonnes de tous les tableaux, et non du seul tableau choisi : une copie doit pouvoir les emporter sans attendre.
       ...(copiesTables(client) && { tableLayouts: store.boardTableLayoutsForSnapshot(client.boardId, snapshot.objects) }),
       ...(client.presentationCommentPosting && client.presentationVeil && { presentationIdle: !client.room.sharedPresentation }),
-      organizationProofRemainingMs: remaining }));
+      organizationProofRemainingMs: remaining });
+    if (client.snapshotBytes) return send(client, content);
+    const queued = client.socket.bufferedAmount;
+    // Parti du serveur, ce contenu n’excuse plus aucun retard.
+    if (send(client, content, false, () => { client.snapshotBytes = 0; })) client.snapshotBytes = client.socket.bufferedAmount - queued;
   }
 
   function copiesTables({ richCopy, richTextFeatures }) {
@@ -449,8 +466,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     },
     send(client, message) {
       if (!canDeliver(client) || client.session.expiresAt <= Date.now()) return false;
-      const ceiling = message.type === 'call-status' ? durableBufferLimit : ephemeralBufferLimit;
-      if (client.socket.bufferedAmount > ceiling) {
+      if (message.type === 'call-status' ? lagging(client) : client.socket.bufferedAmount > ephemeralBufferLimit) {
         if (message.type === 'call-ended' || message.type === 'call-status') client.socket.terminate();
         return false;
       }
@@ -520,14 +536,14 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   let lastLegacyBranchPayload;
-  function send(client, message, ephemeral = false) {
+  function send(client, message, ephemeral = false, sent = undefined) {
     if (!canDeliver(client)) return;
     if (client.session.expiresAt <= Date.now()) {
       disconnect(client, 'Session expired');
       return;
     }
     const queued = client.socket.bufferedAmount;
-    if (queued > durableBufferLimit) {
+    if (lagging(client)) {
       disconnect(client, 'Reconnect to resync', 1013);
       return;
     }
@@ -542,7 +558,8 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
       message = lastLegacyBranchPayload.payload;
     }
-    client.socket.send(message, Buffer.isBuffer(message) ? { binary: false } : undefined);
+    client.socket.send(message, Buffer.isBuffer(message) ? { binary: false } : {}, sent);
+    return true;
   }
 
   function distribute(room, payload, ephemeral = false) {
@@ -1721,10 +1738,13 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         return publishSingleOperation(client, operation,
           store.applyOperation(client.boardId, client.session.user.id, operation, scope, client.pictogramColorPrincipal));
       }
-      const operation = operationInput(input.op);
+      const operation = input.op?.expectedMindMapLink === undefined ? operationInput(input.op) : mindMapLinkOperationInput(input.op);
       if (operation.expectedFrameLayout?.textResize && !client.textResize) throw invalid('Redimensionnement du texte indisponible.');
       if (operation.expectedFrameLayout?.mindMapBranchStyle && (!client.mindMapBranchStyles || client.room.breakoutSession || client.room.sharedPresentation)) {
         throw invalid('Style de liaison de carte mentale indisponible dans cette connexion.');
+      }
+      if (operation.expectedMindMapLink && (client.room.breakoutSession || client.room.sharedPresentation)) {
+        throw new RequestError(409, 'mind_map_link_unavailable', 'Quittez l’atelier en sous-groupes ou la présentation avant de changer cette liaison.');
       }
       if (queueCanvasWrite(client, operation, scope, raw.length)) return;
       // Retirer un post-it peut en déplacer 198 autres : la connexion attend quand ces écritures ont épuisé sa seconde.
@@ -2005,9 +2025,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   const heartbeat = setInterval(() => {
     const time = Date.now();
     // Une commande d’exploitation ferme des sessions sans passer par ce processus.
-    for (const hash of [...sessions.keys()]) {
-      if (!store.sessionInfo(hash)) endSession(hash);
-    }
+    try {
+      for (const hash of [...sessions.keys()]) {
+        if (!store.sessionInfo(hash)) endSession(hash);
+      }
+    } catch (error) { console.error('MonApp session check:', error.code ?? error.name); }
     for (const room of rooms.values()) {
       if (room.laser) {
         pruneLaserStreams(room.laser, time);

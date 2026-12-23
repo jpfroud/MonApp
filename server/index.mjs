@@ -1342,7 +1342,7 @@ export function createMonAppServer({
         }
       }
       if (section === 'invites' && !url.search && (target ? method === 'DELETE' : method === 'GET')) {
-        const principal = administrationPrincipal(request, user, hash, { requireAccountPin: true });
+        const principal = departurePrincipal(request, user, hash);
         if (!target) return json(response, 200, { invites: store.organizationInvites.list(organizationId, user.id, principal) });
         store.organizationInvites.revoke(organizationId, user.id, segment(target), principal);
         return json(response, 200, { ok: true });
