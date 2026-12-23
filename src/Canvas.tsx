@@ -2559,7 +2559,7 @@ type CanvasNotePermissions = {
   richTextWritable?: (id: string) => boolean | undefined;
   generation: (id: string) => CanvasNoteGeneration | undefined;
   commit: (operation: BoardOperation, observed?: CanvasNoteObservation) => boolean;
-  preserveDraft: (text: string) => void;
+  preserveDraft: (text: string, object?: BoardObject) => void;
   resize?: { target: CanvasNoteResizeTarget; commit: (observed: CanvasNoteResizeObservation, geometry: CanvasNoteGeometry) => boolean };
 };
 
@@ -7692,14 +7692,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { canEdit, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
     const active = editing.current;
     // Contribution en pause : le champ se ferme sans pouvoir enregistrer, son texte reste à copier.
-    if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) onDraftKept?.(active.value);
+    if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) onDraftKept?.(active.value, active.object);
     stopEditing(canEdit || !active?.rich, { explicit: true });
   }
 
   /** Le champ va se fermer sans pouvoir s’enregistrer : la personne retrouve ce qu’elle a tapé. */
   function keepDraft({ object, value }: { object: BoardObject; value: string }) {
     if (value === (object.text ?? '')) return;
-    if (props.onDraftKept) props.onDraftKept(value);
+    if (props.onDraftKept) props.onDraftKept(value, object);
     else props.ownWrites?.returnText(value, 'context');
   }
 

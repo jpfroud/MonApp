@@ -8,7 +8,7 @@ const message = (text: string, actions?: ReactNode) => <div className="visitor-m
 /** Ce que l’invité doit savoir ou récupérer : un refus, une reprise en attente, un texte qui n’a pas pu être enregistré. */
 export default function VisitorMessages({ visit, editing, commentDraft, clearComment, open }: {
   visit: Pick<VisitorVisit, 'failure' | 'connection'>;
-  editing: Pick<VisitorEditing, 'notice' | 'dismissNotice' | 'stalled' | 'abandonable' | 'retry' | 'abandon' | 'drafts' | 'dropDraft'>;
+  editing: Pick<VisitorEditing, 'notice' | 'dismissNotice' | 'stalled' | 'abandonable' | 'retry' | 'abandon' | 'drafts' | 'dropDraft' | 'canRestoreDraft' | 'restoreDraft'>;
   commentDraft: VisitorCommentDraft | undefined;
   clearComment: () => void;
   /** Le tableau est affiché : hors de lui, l’entrée montre déjà l’échec. */
@@ -35,6 +35,7 @@ export default function VisitorMessages({ visit, editing, commentDraft, clearCom
       const place = drafts.length > 1 ? ` ${index + 1} sur ${drafts.length}` : '';
       return <div className="visitor-draft" key={draft}>
         <label>{`Texte non enregistré${place}`}<textarea readOnly rows={3} value={draft} onFocus={event => event.currentTarget.select()}/></label>
+        {editing.canRestoreDraft(draft) && <button type="button" className="button button-secondary" onClick={() => editing.restoreDraft(draft)}>{`Remettre dans l’objet${place}`}</button>}
         <button type="button" className="text-button" onClick={() => editing.dropDraft(draft)}>{`Fermer le brouillon${place}`}</button>
       </div>;
     })}

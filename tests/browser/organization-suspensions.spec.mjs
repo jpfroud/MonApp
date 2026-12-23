@@ -1,4 +1,4 @@
-import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
 import { createStore } from '../../server/store.mjs';
 import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';

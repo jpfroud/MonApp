@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:https';
 import { join } from 'node:path';
-import AxeBuilder from '@axe-core/playwright';
+import AxeBuilder from './axe.mjs';
 import { expect, test } from '@playwright/test';
 import { migrateWorkspaceAdministration } from '../../scripts/migrate-workspace-administration.mjs';
 import { manageAdministrators } from '../../server/manage-accounts.mjs';
