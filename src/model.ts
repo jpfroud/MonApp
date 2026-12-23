@@ -448,7 +448,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; planners?: boolean; gridAreaOthers?: boolean; areaLockedContent?: boolean; pasteChanges?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;

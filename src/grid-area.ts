@@ -174,7 +174,7 @@ export function gridAreaVisual(plan: GridAreaPlan, objects: ReadonlyMap<string, 
     const read = (noteIds: string[]) => noteIds.flatMap(noteId => objects.get(noteId) ?? []);
     const notes = read(next.noteIds);
     const { others } = gridMembers([...objects.values()].filter(object => object.frameParentId === id));
-    const frame = { ...next, w: Math.max(next.w, Math.min(expected.w, widthOfOthers(expected, others))) };
+    const frame = { ...next, points: objects.get(id)?.points, w: Math.max(next.w, Math.min(expected.w, widthOfOthers(expected, others))) };
     const carried = carriedOthers(others, { x: expected.x, below: layoutGridArea(expected, read(expected.noteIds)).below },
       { x: next.x, below: layoutGridArea(frame, notes).below });
     const { w, h, placements } = layoutGridArea(frame, notes, carried);

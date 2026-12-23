@@ -2,7 +2,8 @@ type Box = { x: number; y: number; w: number; h: number };
 /** Objet posé sous les post-it d’une grille. */
 export type GridOther = Box & { id: string; type: string; rotation?: number; rotationActive?: boolean; groupId?: string | null };
 export function layoutGridArea(
-  frame: { x: number; y: number; w: number },
+  /** `points` porte la hauteur commune des colonnes d’un planificateur. */
+  frame: { x: number; y: number; w: number; points?: { x: number; y: number }[] },
   notes: readonly { id: string; w: number; h: number }[],
   others?: readonly GridOther[],
 ): { w: number; h: number; placements: { id: string; x: number; y: number }[]; below: number };

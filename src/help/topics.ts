@@ -243,7 +243,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['images'],
     },
     {
-      id: 'zones', title: 'Zones', icon: 'area', also: 'cadre section regrouper entourer colonne partie page diapositive grille',
+      id: 'zones', title: 'Zones', icon: 'area', also: 'cadre section regrouper entourer colonne partie page diapositive grille planificateur kanban état avancement suivi',
       summary: 'Une zone délimite une partie du tableau. Ce qu’elle contient se déplace avec elle.',
       parts: [
         { title: 'En créer une', lines: [
@@ -259,6 +259,12 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Un texte ou une forme lâchés dans une grille se posent sous les post-it, et la zone s’agrandit.',
           'Dans une grille, la copie d’un post-it se range après l’original, et les autres se resserrent quand vous en supprimez un.',
           'Quand vous supprimez une zone, libre ou en grille, vous choisissez de garder son contenu ou non.',
+        ] },
+        { title: 'Suivre un travail avec un planificateur', lines: [
+          'Dans « Tableaux et zones », « Planificateur » pose trois colonnes : à faire, en cours et fait. Double-cliquez dans une colonne pour y ajouter un post-it.',
+          'Glissez un post-it d’une colonne à l’autre : son étiquette prend le nom de la nouvelle. Renommez une colonne d’un double-clic sur son titre, et les étiquettes suivent.',
+          'Choisissez le planificateur ou une colonne : « Ajouter une colonne » est dans la barre. Glissez une colonne par son titre pour changer l’ordre.',
+          'Si vous supprimez une colonne en gardant son contenu, ses post-it se posent sous le planificateur.',
         ] },
         { title: 'S’en servir', lines: [
           'Chaque zone devient une page des exports et de la présentation commune, sauf si elle est placée dans une autre.',

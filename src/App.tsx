@@ -68,6 +68,8 @@ import PresenceBar, { type PresencePerson } from './board-shell/PresenceBar';
 import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from './board-shell/quick-place';
 import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from './board-shell/ShapesPanel';
 import { shapeSections } from './shape-options';
+import PlannerControls from './object-bar/PlannerControls';
+import { addedColumn, isPlanner, isPlannerColumn, plannerAround, plannerScene, plannerSize, steppedColumn, wholePlanners } from './planner';
 import TablesPanel, { type TablesPanelChoice } from './board-shell/TablesPanel';
 import { shapeGroups, shapeOptions } from './shape-options';
 import type { PlaceChoice, PlacementPointer } from './use-placement-drag';
@@ -2543,6 +2545,7 @@ interface SyncState {
   gridNoteEdits: boolean;
   /** Une grille entière se supprime et se rétablit comme une zone libre, avec ou sans ses post-it. */
   gridAreaRemovals: boolean;
+  planners: boolean;
   gridAreaOthers: boolean;
   areaLockedContent: boolean;
   pasteChanges: boolean;
@@ -4683,7 +4686,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), gridNoteEdits: false, gridAreaRemovals: false, gridAreaOthers: false, areaLockedContent: false,
+    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -6192,6 +6195,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.areaLayouts = false;
         state.gridNoteEdits = false;
         state.gridAreaRemovals = false;
+        state.planners = false;
         state.gridAreaOthers = false;
         state.areaLockedContent = false;
         state.pasteChanges = false;
@@ -6575,6 +6579,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.areaLayouts = data.areaLayouts === true;
             state.gridNoteEdits = data.gridNoteEdits === true;
             state.gridAreaRemovals = data.gridAreaRemovals === true;
+            state.planners = data.planners === true;
             state.gridAreaOthers = data.gridAreaOthers === true;
             state.areaLockedContent = data.areaLockedContent === true;
             state.pasteChanges = data.pasteChanges === true;
@@ -10034,7 +10039,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return { created: sync.lockHistory.confirmReturn(revision - objects.length + 1, revision), series };
     },
     selection: () => commands.origin,
-    placed: ({ scene, draftScope }, revision, origin) => setPlacedShapeCopy({ objectIds: scene.objects.map(({ id }) => id), revision,
+    placed: ({ scene, draftScope }, revision, origin) => setPlacedShapeCopy({ objectIds: wholePlanners(scene.objects), revision,
       scope: draftScope, epoch: replication.current.epoch, origin }),
   });
 
@@ -11643,7 +11648,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const operations = newObjects.map(object => creationOperation(object, sources, gridPlaces?.get(object.id)));
     const { origin } = commands;
     const selectCreatedObjects = () => {
-      if (selectResult(newObjects.map(object => object.id), origin)) setTool('select');
+      if (selectResult(wholePlanners(newObjects), origin)) setTool('select');
       if (plainTables) setNotice('Le type des colonnes et la mise en forme des cellules n’ont pas pu être copiés.');
     };
     const selectionBatch = enriched || tables;
@@ -15143,6 +15148,32 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     return true;
   }
 
+  /** Commandes de colonnes pour la zone choisie, un planificateur ou l’une de ses colonnes. */
+  function plannerCommands(frame: BoardObject | undefined) {
+    if (!sync.planners || !gridAreaAvailable || !isPlanner(frame) && !isPlannerColumn(frame)) return undefined;
+    const planner = plannerAround(projectObjects(sync), frame);
+    if (!planner || planner.zone.locked) return undefined;
+    // Le plan se relit au clic : quelqu’un a pu ranger les colonnes depuis l’affichage.
+    const now = () => plannerAround(projectObjects(sync), sync.objects.get(frame!.id));
+    const step = (by: -1 | 1) => steppedColumn(planner, by) === undefined ? undefined : () => {
+      const current = now();
+      const x = current && steppedColumn(current, by);
+      const source = current?.columns[current.index];
+      if (source && x !== undefined) editGridArea({ kind: 'geometry', source, geometry: { x, y: source.y, w: source.w } });
+    };
+    return { left: step(-1), right: step(1), add: offered('tables') ? () => {
+      const current = now();
+      if (!current) return;
+      const column = addedColumn(current);
+      if (!column) { setNotice('Ce planificateur a déjà toutes ses colonnes.'); return; }
+      if (!enqueueOperations([newOperation({ kind: 'create', object: column })])) return;
+      setTool('select');
+      selectInPlace(column.id);
+      publishScene();
+      setNodeToEdit(column.id);
+    } : undefined };
+  }
+
   function moveGridNote(direction: -1 | 1 | 'outside') {
     if (!gridAreaAvailable || gridAreaSettling || !selected || selected.locked || !selectedGridParent || selectedGridParent.locked) return;
     const currentIndex = selectedGridParent.gridArea.noteIds.indexOf(selected.id);
@@ -16618,10 +16649,20 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } }, position, commit);
   }
 
-  const tableChoiceAvailable = (kind: TablesPanelChoice) => canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable);
+  const tableChoiceAvailable = (kind: TablesPanelChoice) => canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable)
+    && (kind !== 'planner' || gridAreaAvailable && sync.planners && sync.contentLibrary && offered('library'));
   const placeTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => {
     if (!tableChoiceAvailable(kind)) return;
     if (commit) rememberChoice({ tables: kind });
+    if (kind === 'planner') return canvasPlacement.current?.place({ ...plannerSize, contained: true,
+      refusal: 'Déposez tout le planificateur à l’intérieur du canevas.',
+      create: origin => {
+        if (sync.terminal || cursorChatPrivate.current || !checkOrganizationProof.current()) return false;
+        if (underCover(coverPanels.current, { ...origin, ...plannerSize })) { setNotice(underCoverNotice); return false; }
+        const started = afterHeld(() => placeScene(async () => plannerScene(origin)));
+        if (started) setToolPanel(null);
+        return started;
+      } }, position, commit);
     const size = kind === 'grid' ? canvasModule.panelObjectSize('grid') : fitToView(canvasModule.panelObjectSize(kind === 'table' ? 'table' : 'frame'), phoneView());
     if (kind === 'table') return canvasPlacement.current?.place({ ...size,
       refusal: 'Déposez le tableau à l’intérieur du canevas.',
@@ -17610,6 +17651,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       && (!isGridArea(single) || sync.gridAreaCopyBatches)) {
       copies.push(menuItem('Style', 'Dupliquer la zone sans son contenu', 'layers', () => copyFrameShell(single.id)));
     }
+    const plannerActions = writable && selection.length === 1 ? plannerCommands(single) : undefined;
+    if (plannerActions?.add) copies.push(menuItem('Style', 'Ajouter une colonne', 'boards', plannerActions.add));
 
     const downloads: BoardContextAction[] = [];
     if (canExportCanvasSelection) for (const format of ['png', 'svg'] as const) {
@@ -18424,9 +18467,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       : formattingTarget?.type === 'text' ? textControls(formattingTarget)
         : formattingTarget && isShape(formattingTarget) ? shapeControls(formattingTarget)
           : connectionFormatting ? connectorControls(connectionFormatting)
-            : toolbarFrame ? <AreaControls frame={toolbarFrame} busy={sync.pendingByObject.has(toolbarFrame.id) || gridAreaBusy}
-              layout={gridAreaAvailable && sync.areaLayouts ? grid => layoutArea(toolbarFrame.id, grid) : undefined}
-              change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/>
+            : toolbarFrame ? <>{plannerCommands(toolbarFrame) && <PlannerControls {...plannerCommands(toolbarFrame)} busy={sync.pendingByObject.has(toolbarFrame.id) || gridAreaSettling}/>}
+              <AreaControls frame={toolbarFrame} busy={sync.pendingByObject.has(toolbarFrame.id) || gridAreaBusy}
+              layout={gridAreaAvailable && sync.areaLayouts && !isPlanner(toolbarFrame) && !isPlannerColumn(toolbarFrame) ? grid => layoutArea(toolbarFrame.id, grid) : undefined}
+              change={patch => changeFrameAppearance(toolbarFrame, patch, zoneStyleRevision, zoneStyleScope)}/></>
               : selected?.type === 'table' && canEdit && !selected.locked && !selectedSyncedCopy ? tableControls(selected)
               : selected?.type === 'image' && !selected.locked ? imageControls(selected)
               : selected?.type === 'video' && selected.attachmentId ? fileControls(selected)

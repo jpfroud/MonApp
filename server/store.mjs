@@ -34,6 +34,8 @@ import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatc
   packNativeArchiveBatch } from './native-archive-batch.mjs';
 import { carriedOthers, fitsUnderGrid, layoutGridArea, othersUnderGrid, widthOfOthers } from './grid-area-layout.mjs';
 import { gridMembers } from './grid-area-settle.mjs';
+import { columnTag, isPlanner, isPlannerColumn } from './planner.mjs';
+import { createPlannerWrites } from './planner-writes.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
 import { createVisitorEdits } from './visitor-board-edits.mjs';
 import { createGridAreaStore, gridAreaLimit, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, gridSettledField, withoutGridArea } from './grid-area-store.mjs';
@@ -828,6 +830,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let boardRichCells;
   let gridAreas;
   let gridAreaWrites;
+  let plannerWrites;
   let ssoRegistry;
   let readGrantSsoPolicies;
   let closedOrganizations = [];
@@ -975,6 +978,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       holdsOthers: (boardId, gridId) => frameHierarchy.gridHoldsOthers(boardId, gridId),
       withPermits: gridAreas.withPermits,
       heldByUndo: gridAreas.heldByUndo,
+    });
+    plannerWrites = createPlannerWrites(db, {
+      readMembers: (boardId, column) => frameHierarchy.gridContents(boardId, column.id), withPermits: gridAreas.withPermits,
     });
     if (rolling) db.exec('PRAGMA query_only = OFF');
   } catch (error) {
@@ -1205,6 +1211,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     objectThreads?.begin();
     const result = runTransaction(db, () => {
       checkRollingVersion?.();
+      plannerWrites?.begin();
       const done = work();
       objectThreads?.settle();
       return done;
@@ -1867,6 +1874,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       } else {
         statement.insertObject.run(boardId, object.id, JSON.stringify(stored), revision);
       }
+      plannerWrites.watch(boardId, object.id, undefined, stored);
       if (assignment != null) cardAssignees.set(boardId, object.id, assignment);
       if (stored.text || stored.tags?.length || stored.cardDescription || stored.imageAlt || stored.mindMapBranchLabel) librarySearch.setObject(boardId, stored);
     } else {
@@ -2018,6 +2026,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             statement.deleteObject.run(boardId, operation.objectId);
           });
         } else statement.deleteObject.run(boardId, operation.objectId);
+        plannerWrites.watch(boardId, object.id, object, undefined);
         objectThreads.leave(boardId, object);
         librarySearch.removeObject(boardId, operation.objectId);
       } else {
@@ -2182,6 +2191,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           const curtain = coverGuard === undefined ? presentationOutline.coverGuard(boardId, userId, storedPatch) : coverGuard;
           curtain?.watch(object, next, noteFormatChanged === true);
           statement.updateObject.run(JSON.stringify(next), boardId, operation.objectId);
+          plannerWrites.watch(boardId, object.id, object, next);
           objectThreads.displace(boardId, object, next);
           if (coverGuard === undefined) curtain?.check();
           if (objectTypeConversion || (object.type === 'sticky' && (noteFormatChanged !== undefined || isNoteEditorPatch(storedPatch)))) {
@@ -2426,11 +2436,14 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         continue;
       }
       const ordered = next.noteIds.map(noteId => notesById.get(noteId));
-      let layout = layoutGridArea(next, ordered);
+      // Une colonne de planificateur garde la hauteur commune, que le plan ne porte pas.
+      const stored = expected && JSON.parse(statement.objectById.get(boardId, id).payload);
+      const points = isPlannerColumn(stored) ? stored.points : undefined;
+      let layout = layoutGridArea({ ...next, points }, ordered);
       const others = othersByArea.get(id);
       if (others) {
         // Un bord ne coupe pas les objets du dessous, sauf ceux qui dépassaient déjà.
-        const frame = { ...next, w: Math.max(next.w, Math.min(expected.w, widthOfOthers(expected, others))) };
+        const frame = { ...next, points, w: Math.max(next.w, Math.min(expected.w, widthOfOthers(expected, others))) };
         const { below: line } = layoutGridArea(expected, expected.noteIds.map(noteId => notesById.get(noteId)));
         const { below } = layoutGridArea(frame, ordered);
         const carried = carriedOthers(others, { x: expected.x, below: line }, { x: next.x, below });
@@ -2462,8 +2475,10 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       const patch = placed.get(id);
       if (create) {
-        const object = boardObjectInput({ id, type: 'sticky', ...create, ...patch });
-        if (restoredNote && signature(restoredNote) !== signature(object)) throw gridAreaChanged();
+        const column = JSON.parse(statement.objectById.get(boardId, patch.frameParentId).payload);
+        const tag = isPlannerColumn(column) && columnTag(column.text);
+        const object = boardObjectInput({ id, type: 'sticky', ...create, ...patch, ...(tag && { tags: [tag] }) });
+        if (restoredNote && signature({ ...restoredNote, tags: undefined }) !== signature({ ...object, tags: undefined })) throw gridAreaChanged();
         operations.push({ id: randomUUID(), kind: 'create', object });
         continue;
       }
@@ -2516,17 +2531,26 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           return { op, revision, userId };
         }));
       coverGuard?.check();
+      const settled = settlePlanners(boardId, userId, lastRevision, time, board.revision);
+      commits.push(...settled);
+      // Le reçu décrit la grille telle que son planificateur l’a rangée : l’annulation s’y compare.
+      for (const { op: { objectId, patch } } of settled) {
+        const { noteIds, ...area } = resultingAreas.get(objectId) ?? {};
+        if (noteIds) resultingAreas.set(objectId, Object.fromEntries(Object.entries({ ...area, noteIds }).map(([field, value]) => [field, patch[field] ?? value])));
+        if (placed.has(objectId)) placed.set(objectId, { ...placed.get(objectId), x: patch.x ?? placed.get(objectId).x, y: patch.y ?? placed.get(objectId).y });
+      }
       const changedNote = noteChange && {
         id: noteChange.id, kind: noteChange.remove ? 'delete' : 'create',
         createdRevision: noteChange.remove?.createdRevision ?? commits.find(({ op }) => op.object?.id === noteChange.id).revision,
       };
       if (noteChange?.remove && !deletedObjects.find(boardId, deleted.get(noteChange.id))) throw gridAreaChanged();
-      statement.updateRevision.run(lastRevision, time, boardId);
+      const finalRevision = settled.at(-1)?.revision ?? lastRevision;
+      statement.updateRevision.run(finalRevision, time, boardId);
       const receipt = {
-        id: plan.id, firstRevision, lastRevision,
+        id: plan.id, firstRevision, lastRevision: finalRevision,
         ...(changedNote && { noteChange: changedNote }),
         inverse: {
-          observedRevision: lastRevision,
+          observedRevision: finalRevision,
           areas: plan.areas.map(({ id, expected }) => ({ id, expected: resultingAreas.get(id),
             next: expected === null ? null : gridAreaNext(expected), ...(deleted.has(id) && { deletedRevision: deleted.get(id) }) })),
           notes: plan.notes.map(({ id, expected, create, remove }) => {
@@ -2583,6 +2607,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       if (!row || row.deleted || observedRevision > board.revision) throw gridAreaChanged();
       const area = JSON.parse(row.payload);
       if (area.type !== 'frame') throw gridAreaChanged();
+      if (isPlanner(area) || isPlannerColumn(area)) throw invalid('Un planificateur garde sa disposition en colonnes.');
       const rows = new Map(frameHierarchy.publishedDescendants(boardId, area).map(({ id }) => [id, statement.objectById.get(boardId, id)]));
       const members = [...rows.values()].map(({ payload }) => JSON.parse(payload));
       rows.set(areaId, row);
@@ -5402,15 +5427,33 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     return settled;
   }
 
+  // Étiquettes, rang et taille des colonnes d’un planificateur, à la suite des révisions du geste.
+  function settlePlanners(boardId, userId, lastRevision, time, previousBoardRevision) {
+    let revision = lastRevision;
+    let coverGuard;
+    const settled = plannerWrites.settle(boardId, ({ objectId, patch }) => {
+      coverGuard ??= presentationOutline.coverGuard(boardId, userId);
+      const op = { id: randomUUID(), kind: 'update', objectId, patch };
+      revision += 1;
+      writeOperation(boardId, userId, op, signature({ ...op, [gridSettledField]: true }), revision, time, { validatedFrameBatch: true, previousBoardRevision, coverGuard });
+      return { op, revision, userId };
+    }, { tags: !privateWorkshop.isActive(boardId) });
+    coverGuard?.check();
+    return settled;
+  }
+
   // Une création ou une suppression dans une grille : l’opération et le rangement passent ensemble ou pas du tout.
   function writeWithGrids(board, userId, operation, payload, revision, time, options) {
     const grids = gridAreaWrites.observe(board.id, [operation]);
-    if (!grids) return writeOperation(board.id, userId, operation, payload, revision, time, options);
+    const planner = plannerWrites.concerns(board.id, operation);
+    if (!grids && !planner) return writeOperation(board.id, userId, operation, payload, revision, time, options);
     db.exec('SAVEPOINT grid_change');
     try {
-      const changes = gridAreas.withPermits(board.id, grids.permits, () =>
-        writeOperation(board.id, userId, operation, payload, revision, time, { ...options, settledGrids: grids.grids }));
-      const settled = settleGridAreas(board.id, userId, grids, revision, time, board.revision);
+      const changes = grids ? gridAreas.withPermits(board.id, grids.permits, () =>
+        writeOperation(board.id, userId, operation, payload, revision, time, { ...options, settledGrids: grids.grids }))
+        : writeOperation(board.id, userId, operation, payload, revision, time, options);
+      const settled = grids ? settleGridAreas(board.id, userId, grids, revision, time, board.revision) : [];
+      settled.push(...settlePlanners(board.id, userId, settled.at(-1)?.revision ?? revision, time, board.revision));
       db.exec('RELEASE grid_change');
       return { ...changes, settled };
     } catch (error) {
@@ -6214,6 +6257,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       }
       const compensationReceipt = applyReactionCompensation?.(operations[0].id);
       const settled = gridChanges ? settleGridAreas(boardId, userId, gridChanges, revisions.at(-1), time, board.revision) : [];
+      settled.push(...settlePlanners(boardId, userId, settled.at(-1)?.revision ?? revisions.at(-1), time, board.revision));
       statement.updateRevision.run(settled.at(-1)?.revision ?? revisions.at(-1), time, boardId);
       db.exec('RELEASE arrangement');
       return { duplicate: false, revisions, ...(tags && { boardTags: tags }), ...(settled.length && { settled }),
