@@ -7867,7 +7867,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   /** Taille que chaque nœud tient de son texte ; une autre a été choisie à la main, et le nœud ne rétrécit pas en dessous. */
   const mindMapFits = useRef(new Map<string, { w: number; h: number }>());
   const mindMapNodeFixed = useCallback((node: MindMapNode) => Boolean(node.locked || node.groupId || linkedCopyIds.has(node.id) || awaitsBatch(sync, node.id)), [linkedCopyIds, sync]);
-  const moveMindMapNodes = (moves: MindMapMoves) => [...moves].map(([objectId, { x, y }]) => newOperation({ kind: 'update', objectId, patch: { x, y } }));
+  const moveMindMapNodes = useCallback((places: ReadonlyMap<string, Point & { w?: number; h?: number }>) =>
+    [...places].map(([objectId, patch]) => newOperation({ kind: 'update', objectId, patch })), []);
   const fitMindMapNode = useCallback((id: string) => {
     const node = getProjectedObject(sync, id);
     if (!isMindMapNode(node) || node.locked || !canEdit || linkedCopyIds.has(id) || privateRoundActive || awaitsBatch(sync, id)) return;
@@ -7876,8 +7877,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       node.w === fitted.w && node.h === fitted.h ? mindMapNodeSize : node);
     if (Math.abs(size.w - node.w) <= 1 && Math.abs(size.h - node.h) <= 1) return;
     const next = resizeMindMapNode(projectObjects(sync), id, size, mindMapNodeFixed);
-    if (next && enqueueOperations([newOperation({ kind: 'update', objectId: id, patch: next.box }), ...moveMindMapNodes(next.moves)], false)) mindMapFits.current.set(id, size);
-  }, [canEdit, canvasModule, enqueueOperations, linkedCopyIds, mindMapNodeFixed, privateRoundActive, sync]);
+    if (next && enqueueOperations(moveMindMapNodes(new Map([[id, next.box], ...next.moves])), false)) mindMapFits.current.set(id, size);
+  }, [canEdit, canvasModule, enqueueOperations, linkedCopyIds, mindMapNodeFixed, moveMindMapNodes, privateRoundActive, sync]);
   fitTextBox.current = id => {
     const object = sync.objects.get(id);
     if (isMindMapNode(object)) { fitMindMapNode(id); return; }
@@ -8031,15 +8032,14 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }, [sync]);
 
   const addMindMapNode = useCallback((node: MindMapNode, moves: MindMapMoves = new Map()) => {
-    const [object] = placeInAreas([node]);
-    if (!enqueueOperations([newOperation({ kind: 'create', object }), ...moveMindMapNodes(moves)])) return false;
+    if (!enqueueOperations([newOperation({ kind: 'create', object: node }), ...moveMindMapNodes(moves)])) return false;
     revealMindMapObject(node);
     onSelection([node.id]);
     setTool('select');
     publishScene();
     setNodeToEdit(node.id);
     return true;
-  }, [enqueueOperations, onSelection, placeInAreas, publishScene, revealMindMapObject]);
+  }, [enqueueOperations, moveMindMapNodes, onSelection, publishScene, revealMindMapObject]);
 
   const addMindMapBranch = useCallback((nodeId: string, relation: MindMapRelation, side?: MindMapSide) => {
     const selected = getProjectedObject(sync, nodeId);
@@ -12531,15 +12531,17 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setDialog('area-removal');
         return;
       }
-      if (whole.some(object => object.locked)) {
+      // Une branche dont le reste dépasse de la zone part entière.
+      const all = withMindMapBranches(whole);
+      if (all.some(object => object.locked)) {
         setNotice('Déverrouillez les objets de la zone avant de les supprimer avec elle.');
         return;
       }
-      if (whole.length > areaMemberLimit) {
-        setNotice(`La sélection et son contenu réunissent ${whole.length} objets ; une suppression en accepte ${areaMemberLimit}. Supprimez d’abord une partie du contenu.`);
+      if (all.length > areaMemberLimit) {
+        setNotice(`La sélection et son contenu réunissent ${all.length} objets ; une suppression en accepte ${areaMemberLimit}. Supprimez d’abord une partie du contenu.`);
         return;
       }
-      removed = whole;
+      removed = all;
       withContent = true;
     }
     const cards = new Set(removed.filter(isPlanningCard).map(object => object.id));
@@ -14265,15 +14267,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return next;
     });
   }
-  function arrangeMindMapFrom(rootId: string, direction: MindMapDirection) {
+  const arrangeMindMapFrom = useQueued(commands, (rootId: string, direction: MindMapDirection) => {
     const moves = arrangeMindMap(projectObjects(sync), rootId, direction);
     if (!canEdit || !moves.size) return;
-    if ([...moves.keys()].some(id => getProjectedObject(sync, id)?.locked)) {
-      setNotice('Déverrouillez les nœuds de la carte avant de changer sa disposition.');
+    const nodes = [...moves.keys()].flatMap(id => getProjectedObject(sync, id) ?? []);
+    if (nodes.some(node => node.locked || node.groupId || linkedCopyIds.has(node.id))) {
+      setNotice('Déverrouillez et dégroupez les nœuds de la carte avant de changer sa disposition.');
       return;
     }
     enqueueSeparately(moveMindMapNodes(moves));
-  }
+  }, () => selectionRule());
   const mindMapWritable = canEdit && offered('mindMaps') && !presentationOffer;
   const mindMapTools = useMemo(() => ({ collapsed: collapsedMindMapBranches, objects, toggle: toggleMindMapBranch,
     ...(mindMapWritable && { writable: (node: MindMapNode) => !node.locked && !linkedCopyIds.has(node.id) }) }), [collapsedMindMapBranches, linkedCopyIds, mindMapWritable, objects]);
@@ -16461,15 +16464,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   async function copyBoardContext(cut?: OpenAction) {
     const { origin } = commands;
     workshopClipboard.current = undefined;
-    const selection = cut ? withMindMapBranches(getSelection()) : getSelection();
+    const chosen = getSelection();
+    const selection = cut ? withMindMapBranches(chosen) : chosen;
     if (!selection.length || !replication.current.allowed) return;
     if (cut && selection.some(isGridArea)) { cutConfirmed(); return; }
     const activeSession = contextWriteSession.current;
-    const forCut = selection[0];
+    const forCut = chosen[0];
     const formatted = sync.richTextFormats.has(forCut.id);
-    if (cut && (!activeSession || selection.length !== 1 || forCut.locked || forCut.groupId
+    if (cut && (!activeSession || chosen.length !== 1 || forCut.locked || forCut.groupId
       || (forCut.type !== 'sticky' && !(richTextLabel(forCut) && formatted)))) return;
-    if (cut && (formatted || containsStickySketch(selection))) { cutConfirmed(); return; }
+    if (cut && (formatted || selection.length > 1 || containsStickySketch(selection))) { cutConfirmed(); return; }
     try {
       const data = new DataTransfer();
       const confirmWrite = writeBoardSelection(data, selection, Boolean(cut));

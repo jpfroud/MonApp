@@ -72,7 +72,11 @@ export default function MindMapTools({ handle, layer, control, nodes, selectedId
           onClick={() => add(id, 'sibling')}><Plus aria-hidden="true"/></button>}
         {folded && count > 0 ? <button type="button" className="mind-map-tools__fold" data-folded aria-expanded={false}
           aria-label={count === 1 ? 'Afficher 1 nœud caché' : `Afficher ${count} nœuds cachés`} title="Afficher les nœuds enfants"
-          onPointerDown={keepFocus} onClick={() => toggle(id)}>{count}</button>
+          onPointerDown={keepFocus} onClick={event => {
+            // Le bouton disparaît avec le repli : le clavier revient au tableau.
+            if (document.activeElement === event.currentTarget) event.currentTarget.closest('.monapp-canvas')?.querySelector<HTMLCanvasElement>('canvas[tabindex="0"]')?.focus({ preventScroll: true });
+            toggle(id);
+          }}>{count}</button>
           : count > 0 && node.mindMapParentId !== null && active.includes(id) && <button type="button" tabIndex={-1} className="mind-map-tools__fold" aria-expanded
             aria-label="Replier cette branche" title="Masquer les nœuds enfants" onPointerDown={keepFocus}
             onClick={() => toggle(id)}><Minus aria-hidden="true"/></button>}

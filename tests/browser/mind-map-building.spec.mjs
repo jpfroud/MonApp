@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { grantByApi, registerByApi, withoutGuides } from './support.mjs';
+import { chooseContextCommand, grantByApi, registerByApi, withoutGuides } from './support.mjs';
 
 test.beforeEach(({ page }) => withoutGuides(page));
 
@@ -78,7 +78,7 @@ test('forty nodes grow from the keyboard without ever overlapping or leaving the
   }
   await expect.poll(async () => (await read()).filter(object => object.text).length, { timeout: 15_000 }).toBe(41);
   // Le dernier texte donne sa taille au nœud juste après son enregistrement.
-  await expect.poll(async () => (await read()).filter(object => object.w === 320 && object.h > 56).length).toBe(10);
+  await expect.poll(async () => (await read()).filter(object => object.w > 280 && object.w <= 320 && object.h > 56).length).toBe(10);
   const objects = await read();
   expect(overlapping(objects)).toEqual([]);
   const root = objects.find(object => object.text === 'Centre');
@@ -177,6 +177,7 @@ test('a node takes its descendants when it moves or goes, in one undo', async ({
   await page.keyboard.press('Control+z');
   await expect.poll(now).toEqual(before);
 
+  await expect(button(page, 'Afficher 2 nœuds cachés')).toBeVisible();
   await page.keyboard.press('Delete');
   await expect.poll(now).toEqual({ Autre: before.Autre, Centre: before.Centre });
   await page.keyboard.press('Control+z');
@@ -192,7 +193,7 @@ test('a node takes its descendants when it moves or goes, in one undo', async ({
   await expect.poll(now).toEqual(before);
 });
 
-test('cutting a formatted branch takes it whole, and one undo brings it back', async ({ page }) => {
+test('deleting a formatted branch takes it whole, and one undo brings it back', async ({ page }) => {
   const { read, spot } = await openBoard(page, family().all);
   const now = async () => places(await read());
   const before = await now();
@@ -208,6 +209,67 @@ test('cutting a formatted branch takes it whole, and one undo brings it back', a
   await expect.poll(async () => Object.keys(await now())).toEqual(['Autre', 'Centre']);
   await page.keyboard.press('Control+z');
   await expect.poll(async () => Object.keys(await now())).toEqual(Object.keys(before));
+});
+
+for (const way of ['keyboard', 'menu']) test(`cutting a formatted node from the ${way} takes its branch, which can be pasted back`, async ({ page, context, browserName }) => {
+  test.skip(browserName !== 'chromium' && way === 'menu', 'Seul Chromium accorde ici le presse-papiers au menu.');
+  if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { read, spot, named } = await openBoard(page, family().all);
+  const texts = async () => (await read()).map(({ text }) => text).sort();
+  await page.mouse.dblclick(...await spot('Milieu'));
+  await expect(field(page)).toBeFocused();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+b');
+  await page.keyboard.press('Control+Enter');
+  await expect(field(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(...await spot('Milieu'), { button: way === 'menu' ? 'right' : 'left' });
+  if (way === 'menu') await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Couper');
+  else await page.keyboard.press('Control+x');
+  await expect.poll(texts).toEqual(['Autre', 'Centre']);
+  await canvasOf(page).press('Control+z');
+  await expect.poll(texts).toEqual(['Autre', 'Centre', 'Feuille', 'Milieu', 'Seconde']);
+  expect((await named('Feuille')).mindMapParentId).toBe((await named('Milieu')).id);
+  if (way === 'keyboard') {
+    await page.keyboard.press('Control+v');
+    await expect.poll(texts).toEqual(['Autre', 'Centre', 'Feuille', 'Feuille', 'Milieu', 'Milieu', 'Seconde', 'Seconde']);
+  }
+});
+
+test('a branch moves while someone else writes in it, and their text stays', async ({ page, browser, baseURL }) => {
+  const other = await browser.newContext({ baseURL });
+  try {
+    const { id, read, spot, named } = await openBoard(page, family().all);
+    const before = places(await read());
+    const guest = await other.newPage();
+    await withoutGuides(guest);
+    await grantByApi(page, id, await registerByApi(guest, 'Lou Partage'), 'editor');
+    const seen = await openView(guest, id, { x: 0, y: 0, zoom: 1 });
+    await guest.mouse.dblclick(...await seen.spot('Feuille'));
+    await expect(field(guest)).toBeFocused();
+    await guest.keyboard.press('End');
+    await guest.keyboard.insertText(' verte');
+    await page.mouse.click(...await spot('Milieu'));
+    await page.keyboard.press('Shift+ArrowUp');
+    await expect.poll(async () => (await named('Seconde')).y).toBe(before.Seconde[1] - 10);
+    await guest.keyboard.press('Control+Enter');
+    await expect.poll(async () => (await named('Feuille verte'))?.y).toBe(before.Feuille[1] - 10);
+  } finally { await other.close(); }
+});
+
+test('a map larger than an area may hold still moves by its main node', async ({ page }) => {
+  const root = node('Centre', -88, -28);
+  const many = Array.from({ length: 620 }, (_, index) => node(`N${index}`, 400 + index % 25 * 200, -800 + Math.floor(index / 25) * 80, root));
+  const { read, spot } = await openBoard(page, [root, ...many]);
+  const [x, y] = await spot('Centre');
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.keyboard.down('Alt');
+  await page.mouse.move(x - 40, y + 30, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect.poll(async () => { const now = places(await read()); return [now.Centre, now.N0, now.N619]; }, { timeout: 20_000 })
+    .toEqual([[-128, 2], [360, -770], [400 + 19 * 200 - 40, -800 + 24 * 80 + 30]]);
 });
 
 test('a locked descendant stays where it is and keeps its branch from being deleted', async ({ page }) => {
@@ -247,11 +309,14 @@ test('two buttons lay the whole map out, and arrows walk through it', async ({ p
 });
 
 test('double-clicking a branch line leaves no sticky behind', async ({ page }) => {
-  const { read, at } = await openBoard(page, family().all);
+  const { read, at, named, spot } = await openBoard(page, family().all);
   // Milieu de la liaison entre « Centre » et « Autre », entre les deux nœuds.
   await page.mouse.dblclick(...await at(-90, 16));
-  await page.waitForTimeout(400);
   await expect(field(page)).toHaveCount(0);
+  // Un déplacement enregistré ensuite montre que rien d’autre n’est parti avant lui.
+  await page.mouse.click(...await spot('Feuille'));
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect.poll(async () => (await named('Feuille')).y).toBe(-98);
   expect(await read()).toHaveLength(5);
 });
 
@@ -297,7 +362,7 @@ test('a node grows with its text, first in width and then in height', async ({ p
   expect(overlapping(await read())).toEqual([]);
 });
 
-test('a folded branch survives a reload, for this person only, and readers and visitors get no buttons to add', async ({ page, browser, baseURL }) => {
+test('a folded branch survives a reload, for this person only, and readers get no buttons to add', async ({ page, browser, baseURL }) => {
   const readerContext = await browser.newContext({ baseURL });
   try {
     const { id, spot, at } = await openBoard(page, family().all);

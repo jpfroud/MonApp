@@ -225,7 +225,10 @@ export function createMindMapBranch(id: string, objects: readonly BoardObject[],
   return placeMindMapBranch(id, objects, selectedId, relation, { fixed: () => true })?.node ?? null;
 }
 
-/** Donne sa nouvelle taille à un nœud : le bord tourné vers son parent reste en place, ses enfants gardent leur écart. */
+/**
+ * Donne sa nouvelle taille à un nœud : le bord tourné vers son parent reste en place, ses enfants gardent leur écart. Si l’un de ceux qui
+ * devraient s’écarter ne peut pas bouger, aucun ne bouge.
+ */
 export function resizeMindMapNode(objects: readonly BoardObject[], nodeId: string, { w, h }: Pick<Box, 'w' | 'h'>, fixed?: (node: MindMapNode) => boolean) {
   const before = new MindMapScene(objects, fixed);
   const node = before.nodes.get(nodeId);
@@ -235,13 +238,10 @@ export function resizeMindMapNode(objects: readonly BoardObject[], nodeId: strin
   if (node.mindMapParentId !== null) sides.set(nodeId, before.side(node));
   const scene = new MindMapScene(objects, fixed);
   scene.nodes.set(nodeId, { ...node, x, y, w, h });
-  for (const [id, side] of sides) {
-    if (id === nodeId) continue;
-    if (isSideways(side)) scene.shift(id, side === 'right' ? x + w - node.x - node.w : x - node.x, 0);
-    else scene.shift(id, 0, side === 'bottom' ? y + h - node.y - node.h : y - node.y);
-  }
-  scene.spread(nodeId, sides);
-  const moves = scene.moves(before);
+  const follows = [...sides].every(([id, side]) => id === nodeId
+    || (isSideways(side) ? scene.shift(id, side === 'right' ? x + w - node.x - node.w : x - node.x, 0)
+      : scene.shift(id, 0, side === 'bottom' ? y + h - node.y - node.h : y - node.y)));
+  const moves: MindMapMoves = follows && scene.spread(nodeId, sides) ? scene.moves(before) : new Map();
   moves.delete(nodeId);
   return { box: { x, y, w, h }, moves };
 }

@@ -2288,6 +2288,8 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
   const mindMapToolsLayer = useRef<HTMLDivElement>(null);
   const mindMapTools = useRef<MindMapToolsHandle>(null);
   const hoveredMindMapNode = useRef<string | null>(null);
+  /** Dernière taille calculée pendant la saisie d’un nœud : le canevas se redessine plus souvent que son texte ne change. */
+  const grownSize = useRef<{ node?: BoardObject; text?: string; format?: BoardLabelTextFormat | null; objects?: readonly BoardObject[]; box?: Pick<BoardObject, 'x' | 'y' | 'w' | 'h'> }>({});
   /** Nœud en cours de saisie, à la taille que son texte lui donne. */
   const grownMindMapNode = useRef<BoardObject | undefined>(undefined);
   const tablePreview = useRef<BoardObject | null>(null);
@@ -3455,7 +3457,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   /** Nœuds visibles que la barre d’un nœud choisi ne doit pas couvrir. */
   function mindMapObstacles(selected: ReadonlySet<string>, objects: Map<string, BoardObject>, camera: Viewport) {
-    if (!mindMapBranches.current.length || ![...selected].some(id => isMindMapNode(objects.get(id)))) return;
+    if (!selectionToolbar.current || !mindMapBranches.current.length || ![...selected].some(id => isMindMapNode(objects.get(id)))) return;
     const { width, height } = dimensions.current;
     return [...objects.values()].flatMap(node => {
       if (!isMindMapNode(node) || selected.has(node.id) || node.opacity === 0) return [];
@@ -3526,13 +3528,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     }
     let y = clamp(preferBelow ? below : above, minTop, maxTop);
     if (obstacles?.length) {
-      const met = (top: number) => obstacles.some(box => intersects(box, { x, y: top, width: size.width, height: size.height }));
-      if (met(y)) {
+      const blocking = obstacles.filter(box => box.x < x + size.width && x < box.x + box.width).sort((a, b) => a.y - b.y);
+      const met = (box: Box, top: number) => box.y < top + size.height && top < box.y + box.height;
+      if (blocking.some(box => met(box, y))) {
         // Au-dessus, au-dessous, sinon la place libre la plus proche ; faute de place, la barre reste où elle serait sans la carte.
-        const places = [above, below, ...obstacles.flatMap(box => [box.y - size.height - edge, box.y + box.height + edge])]
-          .filter(top => top >= minTop && top <= maxTop && (top <= above || top >= below) && !met(top));
-        const away = (top: number) => top <= above ? above - top : top - below;
-        if (places.length) y = places.reduce((best, top) => away(top) < away(best) ? top : best);
+        let up = Math.min(above, maxTop), down = Math.max(below, minTop);
+        for (const box of blocking) if (met(box, down)) down = box.y + box.height + edge;
+        for (const box of blocking.sort((a, b) => b.y + b.height - a.y - a.height)) if (met(box, up)) up = box.y - size.height - edge;
+        if (up >= minTop && (down > maxTop || above - up <= down - below)) y = up;
+        else if (down <= maxTop) y = down;
       }
     }
     selectionToolbarBounds.current = { x: Math.round(x), y: Math.round(y), width: size.width, height: size.height };
@@ -5268,9 +5272,14 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return branch.size === ids.length ? ids : [...branch];
   }
 
+  const wholeBoard = useRef<{ objects?: readonly BoardObject[]; byId: Map<string, BoardObject> }>({ byId: new Map() });
   /** Objet du tableau, même replié avec sa branche. */
   function boardObject(id: string) {
-    return objectsById.current.get(id) ?? current.current.layoutObjects?.find(object => object.id === id);
+    const shown = objectsById.current.get(id);
+    const { layoutObjects } = current.current;
+    if (shown || !layoutObjects) return shown;
+    if (wholeBoard.current.objects !== layoutObjects) wholeBoard.current = { objects: layoutObjects, byId: new Map(layoutObjects.map(object => [object.id, object])) };
+    return wholeBoard.current.byId.get(id);
   }
 
   function prepareFrameMove(ids: string[], nestingFrame?: BoardObject) {
@@ -6143,7 +6152,15 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     format ??= plainLabelFormat(text);
     let object: BoardObject = { ...(objectsById.current.get(active.object.id) ?? active.object), text };
     if (object.type === 'text') object = { ...object, ...growText(object, fittedTextHeight(object, format)) };
-    else if (isMindMapNode(object)) object = { ...object, ...resizedMindMapBox(previousObjects.current, object, fittedMindMapNode(object, format, object)) };
+    else if (isMindMapNode(object)) {
+      const node = objectsById.current.get(active.object.id);
+      const last = grownSize.current;
+      if (!node || last.node !== node || last.text !== text || last.objects !== previousObjects.current || last.format !== rich.format) {
+        grownSize.current = { node, text, format: rich.format, objects: previousObjects.current,
+          box: resizedMindMapBox(previousObjects.current, object, fittedMindMapNode(object, format, object)) };
+      }
+      object = { ...object, ...grownSize.current.box };
+    }
     return paintedLabel(object, text, format, zoom);
   }
 
@@ -7475,7 +7492,10 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const { notePermissions, alignObjects } = current.current;
     ids = withMindMapBranches(ids);
     const nestingFrame = target.type === 'frame' && ids.length === 1 ? target : undefined;
-    const area = observeAreaDrag(ids);
+    let area = observeAreaDrag(ids);
+    // Une carte mentale plus grande qu’une zone permise se déplace quand même, nœud par nœud, comme au clavier.
+    if (area && !area.ok && area.error.code === 'frame_layout_limit' && ids.length > areaMemberLimit
+      && !ids.some(id => boardObject(id)?.type === 'frame')) area = undefined;
     const frameLayout = notePermissions || area ? undefined : prepareFrameMove(ids, nestingFrame);
     // Un lien attaché aux deux bouts suit ses objets : le glisser seul ne le déplace pas.
     const held = ids.length === 1 && lineObject(target) && target.fromId && target.toId;

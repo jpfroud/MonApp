@@ -174,6 +174,14 @@ test('mind map, table and area: branches, cells and content stay together', asyn
     await guest.keyboard.insertText('Étape');
     await guest.keyboard.press('Control+Enter');
     await expect.poll(async () => (await objects('rect')).find(({ text }) => text === 'Étape')?.mindMapParentId).toBe(root.id);
+    // Aucun bouton autour des nœuds pour un invité ; retirer l’idée retire aussi son étape, en une annulation.
+    await expect(guest.locator('.mind-map-tools')).toHaveCount(0);
+    await stage.canvas.press('ArrowLeft');
+    await stage.canvas.press('Delete');
+    await expect.poll(async () => (await objects('rect')).length).toBe(0);
+    await stage.canvas.press('Control+z');
+    await expect.poll(async () => (await objects('rect')).length).toBe(2);
+    await expect(guest.getByRole('button', { name: /^Rétablir/u })).toBeEnabled();
     await guest.keyboard.press('Escape');
     await stage.canvas.press('Control+a');
     await stage.canvas.press('Delete');
