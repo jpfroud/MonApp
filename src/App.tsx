@@ -16,6 +16,7 @@ import LockControl from './object-bar/LockControl';
 import ObjectBar, { BarAction, BarGroup, BarPanel, MoveHandle, type BarChoice } from './object-bar/ObjectBar';
 import { ArrangeControl, FilterControl, ResizeControl, ShapeControl, TypeControl, typeIcon } from './object-bar/SelectionControls';
 import TableControls from './object-bar/TableControls';
+import { tableCellActions } from './table-cells/table-cell-actions';
 import { settleTable } from './table-size';
 import type { TableContentChange } from './table-structure';
 import TagControl from './object-bar/TagControl';
@@ -16045,8 +16046,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const libraryChoice = dialog === 'library-save' && librarySave && { ...librarySave, ...libraryContent(librarySave.ids) };
 
   /** Quelques entrées directes ; le reste est rangé par intention, comme dans la barre de l’objet. */
+  const tableCells: CanvasProps['tableCells'] = canEdit && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells,
+    write: writeTableCells, edit: changeTable, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
+
   function contextActions(context: BoardContext): BoardContextAction[] {
     if (!context.objectId) return canvasContextActions(context);
+    const cells = context.anchor ? [] : tableCellActions(getSelection().find(object => object.id === context.objectId), tableCells);
+    return [...cells, ...selectionContextActions(context)];
+  }
+
+  function selectionContextActions(context: BoardContext): BoardContextAction[] {
     const selection = getSelection().filter(object => !mindMapView.hidden.has(object.id));
     const target = selection.find(object => object.id === context.objectId);
     if (!target) return [];
@@ -17603,8 +17612,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           searchMatchIds={searchMatchIds}
-          tableCells={canEdit && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells,
-            write: writeTableCells, edit: changeTable, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined}
+          tableCells={tableCells}
           selectAllIncludesLocked
           onExitCanvasOnly={canvasOnlyActive ? leaveCanvasOnly : undefined}
           stickyReactionCounts={stickyReactionCounts}

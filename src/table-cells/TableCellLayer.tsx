@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from 'react';
 import type { BoardObject } from '../model';
-import { tableCellLimit } from '../table';
+import { csvFileByteLimit, readDelimitedRows, tableCellLimit } from '../table';
 import { previewTable, settleTable } from '../table-size';
-import { duplicateTableLine, removeTableLines, tableAxisFull } from '../table-structure';
+import { duplicateTableLine, pasteTableRange, removeTableLines, tableAxisFull } from '../table-structure';
 import { layoutTable, neighbourCell, nextCell, rangesMeet, tableRange, writeTableStyle, type TableCell } from '../table-style';
 import { searchesFromBoardText } from '../typing/typed-keys';
 import { selectedRanges, type TableCellsControl } from './table-cells-model';
@@ -114,6 +114,23 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
     change({ id: object.id, anchor: next, focus: next, ...(selection.chosen ? { chosen: true } : selectText && { selectText }) });
   };
 
+  /** Une plage copiée d’un tableur se répartit à partir de la cellule ; un simple texte se colle dans la cellule. */
+  function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    if (!cell) return;
+    const text = event.clipboardData.getData('text/plain');
+    if (!text.includes('\t') && (!/[\r\n]/u.test(text) || !/<table(?:\s|>)/iu.test(event.clipboardData.getData('text/html')))) return;
+    const block = text.length > csvFileByteLimit ? null : readDelimitedRows(text.replace(/^\uFEFF/u, ''), '\t');
+    if (block?.length === 1 && block[0].length === 1) return;
+    event.preventDefault();
+    const { row, column } = cell;
+    draft.current = null;
+    latestDraft.current?.(false);
+    const usable = block?.length && block.every(cells => cells.length === block[0].length) ? block : undefined;
+    void control.edit(object.id, current => usable ? pasteTableRange(current, row, column, usable)
+      : 'La plage à coller est trop grande ou mal formée.');
+    if (usable) change({ id: object.id, chosen: true, anchor: { row, column }, focus: { row, column } });
+  }
+
   function press(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (searchesFromBoardText(event)) return;
     event.stopPropagation();
@@ -214,6 +231,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
       // Changer de fenêtre n’abandonne pas un texte refusé : seul un départ de la cellule le fait.
       onBlur={() => { if (draft.current?.refused === undefined || draft.current.text !== draft.current.refused) void save(); }}
       onKeyDown={press}
+      onPaste={paste}
       onKeyUp={event => event.stopPropagation()}
       onPointerDown={event => {
         event.stopPropagation();

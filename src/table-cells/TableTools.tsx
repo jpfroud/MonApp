@@ -118,7 +118,9 @@ export default function TableTools({ handle, layer, objects, selectedIds, contro
     }
     const lines = drag.axis === 'row' ? ys : xs;
     const at = (lines[drag.index] + lines[drag.index + 1]) / 2 + (drag.axis === 'row' ? dy : dx);
-    const to = lines.reduce((near, line, index) => Math.abs(line - at) < Math.abs(lines[near] - at) ? index : near, 0);
+    // Amenée sur une voisine, la ligne prend sa place, d’un côté ou de l’autre.
+    const over = Math.max(0, Math.min(lines.length - 2, lines.filter(line => line <= at).length - 1));
+    const to = over > drag.index ? over + 1 : over;
     setDrag({ ...drag, moved: true, to });
   }
 

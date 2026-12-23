@@ -124,3 +124,84 @@ test('la cellule grandit avec le texte, puis revient ; « Taille automatique » 
   await page.getByRole('button', { name: 'Taille automatique' }).click();
   await expect.poll(async () => (await table.box()).h).toBeGreaterThan(300);
 });
+
+test('la poignée choisit une ligne, Ctrl+D la double, Suppr la retire, un glisser la déplace', async ({ page }) => {
+  const table = await start(page);
+  const names = async () => (await table.rows()).map(row => row[0]);
+  await page.mouse.move(...await table.at(0, 0));
+  await page.getByRole('button', { name: 'Ligne 2', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Ligne 2', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Control+d');
+  await expect.poll(names).toEqual(['Nom', 'Accueil', 'Accueil', 'Paiement']);
+  await expect.poll(async () => (await table.box()).h).toBe(320);
+  await page.keyboard.press('Delete');
+  await expect.poll(names).toEqual(['Nom', 'Accueil', 'Paiement']);
+  await page.mouse.move(...await table.at(0, 0));
+  await pull(page, page.getByRole('button', { name: 'Ligne 2', exact: true }), 0, 80);
+  await expect(page.locator('.table-tools__drop')).toBeVisible();
+  await page.mouse.up();
+  await expect.poll(names).toEqual(['Nom', 'Paiement', 'Accueil']);
+  await page.mouse.move(...await table.at(0, 0));
+  await pull(page, page.getByRole('button', { name: 'Colonne B', exact: true }), 150, 0);
+  await page.mouse.up();
+  await expect.poll(async () => (await table.rows())[0]).toEqual(['Nom', 'Responsable', 'Statut']);
+});
+
+test('le clic droit dans une cellule insère, double, vide et retire', async ({ page }) => {
+  const table = await start(page);
+  const command = async (x, y, name) => {
+    await page.mouse.click(...await table.at(x, y), { button: 'right' });
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  await command(0, 0, 'Dupliquer la colonne');
+  await expect.poll(async () => (await table.rows())[1]).toEqual(['Accueil', 'En cours', 'En cours', '']);
+  await command(-150, 0, 'Insérer une ligne au-dessus');
+  await expect.poll(async () => (await table.rows()).map(row => row[0])).toEqual(['Nom', '', 'Accueil', 'Paiement']);
+  await command(-150, 80, 'Vider la cellule');
+  await expect.poll(async () => (await table.rows()).map(row => row[0])).toEqual(['Nom', '', '', 'Paiement']);
+  await command(-150, 0, 'Supprimer la ligne');
+  await expect.poll(async () => (await table.rows()).map(row => row[0])).toEqual(['Nom', '', 'Paiement']);
+});
+
+test('une plage de tableur collée dans une cellule se répartit et ajoute ce qui manque', async ({ page }) => {
+  const table = await start(page);
+  const paste = value => field(page).evaluate((input, text) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', text);
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+    input.dispatchEvent(event);
+  }, value);
+  await page.mouse.dblclick(...await table.at(150, 80));
+  await expect(field(page)).toHaveAccessibleName('Cellule C3');
+  await paste('a\tb\r\nc\td');
+  await expect.poll(table.rows).toEqual([['Nom', 'Statut', 'Responsable', ''], ['Accueil', 'En cours', '', ''], ['Paiement', '', 'a', 'b'], ['', '', 'c', 'd']]);
+  await expect.poll(table.box).toEqual({ x: -225, y: -120, w: 600, h: 320 });
+  await page.keyboard.press('Escape');
+  await undoReady(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(table.rows).toEqual(grid);
+  await expect.poll(table.box).toEqual({ x: -225, y: -120, w: 450, h: 240 });
+});
+
+test('au doigt, à 390 px, le tableau choisi montre ses « + » et son trait se tire', async ({ browser, baseURL, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Le toucher continu se simule par CDP, propre à Chromium.');
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    const table = await start(page, {}, 0.6);
+    await page.touchscreen.tap(...await table.at(0, 0));
+    await expect(page.getByRole('button', { name: 'Ajouter une ligne en bas' })).toBeVisible();
+    await expect(field(page)).toHaveCount(0);
+    const box = await page.getByTestId('table-line-column-0').boundingBox();
+    const client = await context.newCDPSession(page);
+    const point = dx => ({ x: box.x + box.width / 2 + dx, y: box.y + box.height / 2 });
+    await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(0)] });
+    for (const dx of [10, 20, 30]) await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(dx)] });
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect.poll(async () => (await table.box()).w).toBe(500);
+    await page.screenshot({ path: test.info().outputPath('390.png') });
+    await page.getByRole('button', { name: 'Ajouter une ligne en bas' }).tap();
+    await expect.poll(async () => (await table.box()).h).toBe(320);
+  } finally { await context.close(); }
+});
