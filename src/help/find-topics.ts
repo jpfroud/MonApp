@@ -30,8 +30,10 @@ export function searchWords(query: string): string[] {
   return [...new Set(telling.length ? telling : all)];
 }
 /** Un mot composé qui n’est écrit nulle part se cherche par ses parties, comme « copier-coller ». */
-export const knownWords = (words: readonly string[], texts: readonly string[]) => words.flatMap(word =>
-  word.includes('-') && !texts.some(text => holds(text, word)) ? word.split('-').filter(part => part && !fillers.has(part)) : [word]);
+export const knownWords = (words: readonly string[], texts: readonly string[]) => words.flatMap(word => {
+  const parts = word.split('-').filter(part => !fillers.has(part));
+  return parts.length && !texts.some(text => holds(text, word)) ? parts : [word];
+});
 
 const plain = (text: string) => text.replace(/`([^`]+)`/gu, (_, key: string) => keyName(key, mac));
 const inWord = /[\p{L}\p{N}]/u;

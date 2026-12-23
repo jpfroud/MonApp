@@ -113,6 +113,7 @@ test('a word finds an action by its name, its synonyms, its section or its keys'
   assert.deepEqual(find('copier-coller'), ['Copier, couper, coller']);
   assert.ok(['Tirer une copie', 'Dupliquer'].every(label => find('comment faire une copie').includes(label)));
   assert.deepEqual(find('noter'), []);
+  assert.deepEqual(find('peut-être'), []);
   assert.equal(find('   ').length, labels(shortcutSections(everything, tools)).length);
 });
 
