@@ -461,12 +461,22 @@ test('annuler puis rétablir la copie d’une zone de plus de 100 objets avec un
   const scene = [zone, ...loose, typed, { ...frame, w, h }, { ...member, ...place }];
   const gridAreas = [{ objectId: frame.id, noteIds: [member.id] }];
   const copy = rest => create(author.scope, scene, [described()], { gridAreas, ...rest }, 'op-batch-create-grid-areas');
+  // Un objet que quelqu’un vient de supprimer reste récupérable, même si cette copie s’annule.
+  const colleague = await f.connect(f.editor);
+  const old = { ...note, id: 'ancien' };
+  const removal = { id: randomUUID(), kind: 'delete', objectId: old.id };
+  for (const op of [{ id: randomUUID(), kind: 'create', object: old }, removal]) {
+    colleague.client.send({ type: 'op', draftScope: colleague.scope, op });
+    await colleague.client.next(message => message.type === 'op' && message.op.id === op.id);
+  }
   const created = await author.publish(copy());
   const undo = remove(author.scope, created.at(-1).revision, scene.toReversed(), [described()], { gridAreas }, 'op-batch-delete-grid-areas');
   undo.operations = undo.operations.map(operation => ({ ...operation,
     expectedCreatedRevision: created.find(({ op }) => op.object.id === operation.objectId).revision }));
   const undone = await author.publish(undo);
   assert.deepEqual(await f.objects(), []);
+  const { data: { history } } = await f.call(f.editor, f.path + '/history?kind=deleted');
+  assert.deepEqual(history.map(({ objectId, restorable }) => [objectId, restorable]), [[old.id, true]]);
   await author.publish(copy({ expectedDeletions: scene.map(({ id }) => ({ objectId: id, revision: undone.find(({ op }) => op.objectId === id).revision })) }));
   const back = await f.objects();
   assert.equal(back.length, scene.length);

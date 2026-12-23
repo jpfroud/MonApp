@@ -241,12 +241,13 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Dans « Tableaux et zones », prenez « Zone libre », ou « Zone en grille » pour des post-it rangés tout seuls.',
           'Ou appuyez sur `F` et entourez les objets à réunir.',
           'Ou sélectionnez au moins deux objets : au clic droit, « Ajouter à » puis « Nouvelle zone » les entoure.',
-          'Une zone posée ou tracée attend aussitôt son titre. Un double-clic dessus permet de le changer.',
+          'Une zone posée ou tracée attend aussitôt son titre ; `Entrée` le termine. Un double-clic dessus permet de le changer.',
         ] },
         { title: 'La remplir', lines: [
           'Glissez un objet dedans : il en fait partie. Sortez-le pour l’en détacher.',
           '« Disposition de la zone », dans sa barre, passe d’une disposition libre à une grille, et inversement.',
-          'Quand vous supprimez une zone libre, vous choisissez de garder son contenu ou non. Une zone en grille se vide d’abord.',
+          'Dans une grille, la copie d’un post-it se range après l’original, et les autres se resserrent quand vous en supprimez un.',
+          'Quand vous supprimez une zone, libre ou en grille, vous choisissez de garder son contenu ou non.',
         ] },
         { title: 'S’en servir', lines: [
           'Chaque zone devient une page des exports et de la présentation commune, sauf si elle est placée dans une autre.',

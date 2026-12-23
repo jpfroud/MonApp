@@ -35,6 +35,7 @@ test('whoever facilitates hides a step for everyone, from the first image, until
     await button(ownerPlan, 'Masquer Décision').click();
     await button(ownerPlan, 'Masquer Réponse 42').click();
     await expect(button(ownerPlan, 'Révéler Réponse 42')).toHaveAttribute('aria-pressed', 'true');
+    await expect(ownerPlan.getByText('les membres et les visiteurs qui peuvent modifier la reçoivent')).toBeVisible();
     for (const page of [owner, reader]) await expect(curtains(page)).toHaveCount(2);
     // Le nom d’une zone reste lisible ; le texte d’un post-it en est le contenu, il disparaît aussi du plan.
     await expect(readerPlan.getByRole('listitem')).toContainText(['Décision', 'Étape masquée']);
@@ -217,7 +218,7 @@ test('a visitor sees the curtain too, and a read-only link never receives what i
     const enter = async (token, role) => {
       const received = visitor.waitForResponse(response => new URL(response.url()).pathname === '/api/visitors/board' && response.status() === 200);
       await visitor.goto(`/visiteur#visiteur=${token}${role === 'contribute' ? '&contribution=1' : ''}`);
-      await button(visitor, role === 'contribute' ? 'Ouvrir pour contribuer' : 'Ouvrir en lecture seule').click();
+      await button(visitor, role === 'contribute' ? 'Entrer en visiteur' : 'Ouvrir en lecture seule').click();
       return (await received).text();
     };
 
@@ -254,22 +255,20 @@ test('a visitor sees the curtain too, and a read-only link never receives what i
     await expect.poll(async () => (await curtains(visitor).boundingBox()).width).toBeGreaterThan(natural.width * 1.1);
     const covered = await settled();
     const added = async () => (await (await owner.request.get(board.path)).json()).objects.filter(({ id }) => ![area, inside, answer, question].some(object => object.id === id));
-    const place = async (x, y) => {
-      await button(visitor, 'Post-it').click();
-      await visitor.mouse.click(x, y);
-    };
     const refusal = visitor.getByText('Rien ne peut être ajouté ici tant que cette étape est masquée.', { exact: true });
-    await place(covered.x + covered.width * .1, covered.y - covered.height * .3);
+    // Un double-clic centre le post-it sur le pointeur ; le rideau laisse passer le geste au tableau.
+    await visitor.mouse.dblclick(covered.x + covered.width * .1, covered.y - covered.height * .3);
     await expect.poll(async () => (await added()).length).toBe(1);
+    await expect(visitor.getByTestId('canvas-text-editor')).toBeFocused();
     await expect(refusal).toHaveCount(0);
-    // Un clic pose le coin du post-it : son centre est à une demi-taille de là.
-    const [{ w, h }] = await added();
-    const zoom = covered.width / area.w;
+    // Sa barre, tant qu’il est choisi, recouvrirait le coin voisin.
+    await visitor.getByTestId('board-canvas').press('Escape');
+    await expect(visitor.locator('.object-bar')).toHaveCount(0);
     for (const corner of [.06, .94]) {
-      await place(covered.x + covered.width * corner - w * zoom / 2, covered.y + covered.height * corner - h * zoom / 2);
+      await visitor.mouse.dblclick(covered.x + covered.width * corner, covered.y + covered.height * corner);
       await expect(refusal).toBeVisible();
-      await button(visitor, 'Fermer le message').click();
-      await expect(refusal).toHaveCount(0);
+      // Le message s’efface seul, comme celui des membres : le suivant sera bien un nouveau refus.
+      await expect(refusal).toHaveCount(0, { timeout: 10_000 });
     }
     expect(await added()).toHaveLength(1);
 

@@ -29,6 +29,7 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 | `9c5e23df` | 1 519 · 0 | 1 495 · 0 | 1 494 · 1 |
 | `21e63d8a` | 1 546 · 1 | 1 523 · 0 | 1 523 · 0 |
 | `f8f30784` | 1 663 · 1 | 1 633 · 6 | 1 632 · 7 |
+| `dc74ab8d` | 1 675 · 1 | 1 650 · 1 | 1 650 · 1 |
 
 ## Causes établies
 
@@ -59,6 +60,9 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 - **`zone-palette:59`, WebKit, test à suivre** : la zone créée est sélectionnée, donc « f » s’écrit dans son titre (lot 20). Le test ne passait que si la sélection tardait ; il la quitte maintenant par Échap.
 - **`tag-colors-network:146`, WebKit, intermittent, défaut de Canevif** : après un refus, le nom revenait dans le champ avant que la note soit redessinée. « Entrée » croyait alors l’étiquette déjà posée, vidait le champ et n’envoyait rien. Corrigé par le lot 13 (`08c13c23`), avec un essai qui force cet ordre ; 28 réussites sur 28 ensuite.
 - **`first-steps:175`, Chromium, défaut du test** : le guide ignore « Suivant » pendant 500 ms après avoir changé d’étape seul, et le clic du test partait parfois plus tard. Corrigé par le lot 28 (`bb7ba595`) : la page donne le clic à l’instant du changement.
+- **`touch-object-context-menu:186`, Chromium, régression de `3fdfc8dd`** : le dessin immédiat plaçait la barre de l’objet avec ses mesures d’avant. Trop large pour la fenêtre rétrécie, elle était masquée et perdait le focus. Elle est mesurée juste avant ce dessin (`57832fd6`). J’avais rejoué une partie des parcours seulement ; les 74 fichiers qui changent la taille de la fenêtre le sont maintenant : 561 réussis, 0 échec.
+- **`outline-nesting`, « une réorganisation du plan plat… », WebKit, un tiers des essais sous charge, défaut de Canevif** : fermer la consigne raccourcit la liste, qui remonte ; le navigateur l’annonce à l’image suivante, et cette annonce refermait le menu ouvert entre-temps. Seul un défilement postérieur à l’ouverture le ferme : 24 réussites sur 24, contre 16 avant.
+- **`content-library`, « un contenu relu au moment de la pose… », Firefox, intermittent, défaut du test** : il prenait pour ancien le premier contenu demandé, alors que la bibliothèque oublie le premier arrivé. Les deux lectures partent à une milliseconde l’une de l’autre ; la seconde attend maintenant la première.
 - **`board-tools:94`, `board:134` et `:845`, `canvas-remote-presence:299`, `first-steps:418`, `shortcuts-panel:171`, Firefox et WebKit, tests à suivre** : une présentation s’ouvre maintenant en plein écran (lot 09), et le navigateur y garde le premier Échap. Ces parcours n’en envoyaient qu’un. Ils quittent d’abord le plein écran (`presentInWindow`). Sous Chromium piloté, la touche arrive quand même à la page : rien ne s’y voyait.
 - **`presentation-bar:256`, Chromium, défaut de Canevif depuis la première version** : changer la taille du tableau l’efface, et le dessin attendait l’image suivante. Le tableau clignotait à l’ouverture d’un volet et restait vide pendant qu’on redimensionnait la fenêtre : 40 images vides sur 40 sous les trois moteurs, 0 après correction (`3fdfc8dd`).
 - **`content-library:249`, WebKit, une fois sur quatre, défaut du test** : ses photos de bruit aléatoire faisaient de 745 834 à 751 582 caractères, pour 750 000 admis. Elles sont un peu plus petites.
@@ -88,11 +92,24 @@ Passes complètes de la CI, scénarios réussis et échecs. 4 scénarios ignoré
 
 Le commit de la prochaine préversion est `21e63d8a`, à la place de `9c5e23df`. Sa passe (51203347184) est verte sous Firefox, sous WebKit et hors navigateur. Chromium y a un seul échec, le défaut du test `first-steps:175`, corrigé depuis. Le job n’a pas été relancé : dans la file de la PR, il aurait été annulé par le premier push, ou aurait pris la place du dernier commit.
 
-Aucun échec n’est ouvert. La passe de `f8f30784` (51209309104), la première avec le plein écran du lot 09, a montré huit échecs distincts, tous corrigés depuis.
+**En pause depuis le 23 décembre, 1 h 50 UTC.** Tout est poussé, aucun correctif à reprendre.
 
-À retenir : après un changement dans `src/`, rejouer aussi les essais hors navigateur qui chargent le module (`tests/product`). Je ne l’avais pas fait pour `src/encode-canvas.ts`, et `visio-image-budgets` ne se chargeait plus ; le lot 09 l’a réparé (`16ce2402`).
+- **Dernière passe relevée** : 51214100249 (`dc74ab8d`), trois échecs, un par navigateur, tous corrigés dans `23648ad0`. Aucun échec n’est ouvert.
+- **Passe en cours** : 51220792838 (`23648ad0`). Son job `security` est rouge, et `CI Success` le sera donc aussi : GitHub a répondu 504 au téléchargement de Gitleaks. Ce n’est pas une alerte, mais la recherche de secrets n’a pas eu lieu ; elle relit tout l’historique, la passe suivante la fera.
+- **Arrivés après `23648ad0`, sans suite navigateur complète depuis** : la première tranche du lot 11 (1 h 43 UTC) et les points 3 et 4 du lot 33 (1 h 45). Les commentaires du lot 08 (1 h 24) y sont déjà.
+- **Intermittent signalé, jamais reproduit ici** : `private-workshop:522`, dix réussites sur dix sous charge.
 
-Prochaine action : relever la passe 51214100249 (`dc74ab8d`), puis la suivante, qui contient aussi la correction de `content-library:249`.
+Prochaine action, à « REPRISE » :
+
+1. S’abonner à la PR nº 5, puis relever 51220792838 et la dernière passe terminée avec `scripts/agent/ci-report.mjs`.
+2. Un échec nouveau dans la seconde vient d’abord des lots 11 et 33. L’envoyer une fois, avec sa cause.
+3. Vérifier que `security` est vert, et que les parties WebKit durent environ 20 minutes : les poids datent de `dc74ab8d`.
+4. Entièrement verte : le dire au pilotage, avec le commit et le numéro de passe.
+
+À retenir :
+
+- Après un changement dans `src/`, rejouer aussi les essais hors navigateur qui chargent le module (`tests/product`). Je ne l’avais pas fait pour `src/encode-canvas.ts`, et `visio-image-budgets` ne se chargeait plus ; le lot 09 l’a réparé (`16ce2402`).
+- Après un changement dans `Canvas.tsx` qui touche la taille ou le dessin, rejouer tous les fichiers qui appellent `setViewportSize`, avec `browser-suite.sh` : un seul serveur pour plus de 360 essais refuse les inscriptions suivantes (500 en cinq minutes).
 
 ## Décisions prises en autonomie
 
@@ -105,6 +122,8 @@ Prochaine action : relever la passe 51214100249 (`dc74ab8d`), puis la suivante, 
 | Premier port | 7000 au lieu de 4400 | Choisir le port selon le nombre de parcours | La suite entière sous trois moteurs prend 1 100 ports et passait sur 5060, refusé par les navigateurs |
 | File de la CI | `concurrency` par PR, ajoutée au dégel ; chaque passe de `main` ou lancée à la main garde son propre groupe | Un groupe par branche ; annuler la passe en cours | Sur `main`, aucun commit ne doit perdre sa passe, et les préversions candidates (`codex/canevif-essai-…`) n’attendent personne. Pour revenir : retirer le bloc `concurrency` de `product.yml` |
 | Durée d’une passe | 6 parties par navigateur au lieu de 3 : 23 minutes au plus par job sur `6f90e49d`, au lieu de 45 | Garder 3 parties ; allonger les délais des jobs | Une seule passe à la fois : sa durée est l’attente de chacun. Une partie Firefox prenait 22 des 30 minutes permises, et une installation lente l’a fait annuler. `ci-workflow.test.mjs` refuse une partie oubliée. Pour revenir : `shard` et `MONAPP_BROWSER_SHARD` dans `product.yml` |
+| Parties de même durée | Poids par partie, calculés sur les durées de `dc74ab8d` : la plus longue, « webkit 1 », passe de 31 à 20 minutes | Huit parties pour WebKit ; répartir les fichiers par un script | Aucune machine de plus, et une seule ligne à relire. Vérifié sur la liste réelle : 1 734 essais, chacun joué une fois. `PWTEST_SHARD_WEIGHTS` n’est pas documentée par Playwright ; si elle disparaît, les parties redeviennent égales. Pour revenir : retirer cette ligne de `product.yml` et son contrôle dans `ci-workflow.test.mjs` |
+| Téléchargement de Gitleaks | Cinq reprises si GitHub répond par une erreur passagère | Relancer la passe à la main ; garder une copie de l’outil | Un 504 a fait échouer `security` sur `23648ad0` sans que la recherche ait lieu. L’empreinte reste vérifiée et la recherche ne change pas ; une panne durable échoue toujours, en 31 s. Pour revenir : retirer `--retry 5` |
 | Miroir Ubuntu lent | Télécharger les paquets en deux minutes au plus, puis passer au miroir suivant | Cache des paquets ; image Docker de Playwright ; délais plus longs | Aucune dépendance nouvelle, et le rendu du texte ne change pas. Éprouvé ici contre un miroir bridé à 90 ko/s : listes lentes, paquets lents, miroir rapide. Observé quatre fois en CI sur `6f90e49d` et `f71e6d64` : les 32 à 126 Mo restants sont arrivés du miroir suivant en 7 à 28 s. Pour revenir : retirer l’étape « Bibliothèques du navigateur » de `product.yml` |
 | Connexion inactive | 310 s, constante ; `headersTimeout` laissé à 60 s, alors que la consigne le voulait au-dessus | Un réglage d’environnement ; monter aussi `headersTimeout` et `requestTimeout` | Node 24 compte `headersTimeout` depuis le début de la requête, ce qui est mesuré : le monter n’évite aucun 502 et laisserait cinq minutes, au lieu d’une, à un client qui envoie ses en-têtes au compte-gouttes. Node refuse d’ailleurs une valeur supérieure à `requestTimeout`. Pour revenir : `server.keepAliveTimeout` dans `server/index.mjs` |
 | Arrêt du serveur | Fermer les connexions sans requête complète une fois les réponses en cours terminées | Ne rien changer | Une seule connexion muette retenait l’arrêt 28 s, puis le processus sortait en erreur. Défaut antérieur, trouvé en vérifiant l’arrêt |
@@ -114,4 +133,4 @@ Prochaine action : relever la passe 51214100249 (`dc74ab8d`), puis la suivante, 
 | Passe `f241023e` annulée | À la main, une seule fois | La laisser finir | Elle était la mienne et portait la même application que `f71e6d64` et `fdab2022`, déjà relevées. La première passe avec le code des autres lots a commencé une demi-heure plus tôt |
 | Relevé de CI | Script versionné, `scripts/agent/ci-report.mjs` | Le garder hors du dépôt | La session d’intégration suivante en aura besoin |
 
-**À valider par le propriétaire à la recette** : les trois changements de la CI, file par PR, six parties et miroir de secours. Aucun contrôle n’est retiré et `CI Success` garde ses exigences. Le miroir de secours a servi, et la file aussi : pendant la passe de `f241023e`, celles de `52499ded`, `ce4b6436` et `7f22275b`, encore en attente, ont été remplacées par la plus récente.
+**À valider par le propriétaire à la recette** : les cinq changements de la CI, file par PR, six parties, poids des parties, reprise du téléchargement de Gitleaks et miroir de secours. Aucun contrôle n’est retiré et `CI Success` garde ses exigences. Le miroir de secours a servi, et la file aussi : pendant la passe de `f241023e`, celles de `52499ded`, `ce4b6436` et `7f22275b`, encore en attente, ont été remplacées par la plus récente.

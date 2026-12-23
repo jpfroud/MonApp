@@ -40,6 +40,34 @@ test('a grid at the edge of the board refuses a new row but gives back its notes
   await expectOrder([]);
 });
 
+test('no note lands beyond the board, even in a grid that has room for it', { timeout: 15_000 }, async t => {
+  const { owner, open, read, organize, expectOrder, call, path } = await gridBoard(t, [sticky('n1')]);
+  const author = await open(owner);
+  const edge = { id: 'bord', type: 'frame', text: 'Bord', x: 1e8, y: 0, w: 300, h: 1000 };
+  const before = await read();
+  assert.equal((await author.batch([{ kind: 'create', object: edge, gridOrder: ['n2'] },
+    { kind: 'create', object: sticky('n2', { frameParentId: 'bord' }) }])).code, 'grid_area_too_large');
+  assert.equal((await author.operate({ kind: 'create', object: { ...edge, h: 80 }, gridOrder: [] })).code, 'grid_area_too_large');
+  // Une grille portée par sa zone respecte la même borne qu’une grille déplacée seule.
+  const moveBy = ({ byId }, dx) => ['grille', 'n1'].map(objectId => {
+    const { x, y, frameParentId } = byId.get(objectId);
+    return { kind: 'update', objectId, patch: { x: x + dx, y }, expectedFrameLayout: { x, y, parentId: frameParentId ?? null } };
+  });
+  const { x, y, w, h, text } = before.byId.get('grille');
+  assert.equal((await author.batch(moveBy(before, 1e8 - x - w + 1))).code, 'invalid_request');
+  assert.deepEqual((await read()).byId, before.byId);
+  // Au ras du bord, elle reçoit encore un post-it, et le tableau se copie avec sa grille.
+  assert.equal((await author.batch(moveBy(before, 1e8 - x - w))).type, 'op');
+  assert.equal((await author.operate({ kind: 'create', object: inGrid('n2') })).type, 'op');
+  await expectOrder(['n1', 'n2']);
+  const copy = await call(owner, `${path}/duplicate`, 'POST', { name: 'Copie' });
+  assert.equal(copy.status, 201, JSON.stringify(copy.data));
+  const { objects } = (await call(owner, `/api/boards/${copy.data.board.id}`)).data;
+  assert.equal(objects.find(object => object.text === text).gridArea?.noteIds.length, 2);
+  assert.equal((await organize(owner, { x, y, w, text }, ['n2', 'n1'])).status, 200);
+  assert.equal((await read()).byId.get('grille').h, h);
+});
+
 test('one command settles a bounded number of notes', () => {
   const needed = Math.floor(gridSettleLimit / (gridAreaLimit - 1)) + 1;
   const count = needed + 3;
@@ -162,6 +190,12 @@ test('nobody replaces a note that someone else can still bring back by undoing',
   const other = await open(editor);
   const taken = await other.operate({ kind: 'create', object: inGrid(id, { text: 'À quelqu’un d’autre' }) });
   assert.equal(taken.code, 'grid_area_managed');
+  // Ni par une grille qui prendrait son identifiant, posée seule ou depuis la bibliothèque.
+  const thief = { id, type: 'frame', text: 'Autre', x: 5000, y: 0, w: 300, h: 80 };
+  assert.equal((await other.operate({ kind: 'create', object: thief, gridOrder: [] })).code, 'grid_area_managed');
+  const library = await call(editor, `${path}/scene-placements`, 'POST', { action: 'place', id: randomUUID(), draftScope: other.snapshot.draftScope,
+    scene: { objects: [thief], textFormats: [], gridAreas: [{ objectId: id, noteIds: [] }] } });
+  assert.equal(library.data.code, 'grid_area_managed', JSON.stringify(library.data));
   await expectOrder(['n1']);
   const redone = await apply(undone.data.receipt.inverse);
   assert.equal(redone.status, 200, JSON.stringify(redone.data));

@@ -11,6 +11,8 @@ export type PresencePerson = {
   id: string;
   name: string;
   color?: string;
+  /** Remplace les initiales : l’animal d’une personne venue sans compte. */
+  avatar?: ReactNode;
   /** Rôle affiché sous le nom dans le menu de la personne. */
   role: string;
   animator?: boolean;
@@ -149,7 +151,7 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
       {reactions.error && <p className="form-error" role="alert">{reactions.error}</p>}
     </Popover>}
     {shown.map(shownPerson => {
-      const { id, name, color, own, animator, following, toggleFollow } = shownPerson;
+      const { id, name, color, avatar, own, animator, following, toggleFollow } = shownPerson;
       return <span key={id} className="presence-person" onPointerEnter={event => enterPerson(id, event)}
         onPointerMove={event => moveOverPerson(id, event)} onPointerLeave={leavePerson}>
         <button type="button" className="presence-avatar" aria-label={own ? `${name} (vous)` : name} data-tooltip={own ? `${name} (vous)` : name}
@@ -165,11 +167,11 @@ export default function PresenceBar({ people, total, limit, reactions, showAll, 
             event.preventDefault();
             openMenu(id, event.currentTarget);
           }}>
-          <Avatar name={name} color={color} decorative/>
+          {avatar ?? <Avatar name={name} color={color} decorative/>}
           {animator && <span className="presence-role" aria-hidden="true"><Star size={10} fill="currentColor"/></span>}
         </button>
         {menu && person?.id === id && <BoardContextMenu anchor={menu.anchor} label={own ? 'Vos options de présence' : `Options pour ${name}`}
-          header={<div className="presence-card"><Avatar name={name} color={color} decorative/>
+          header={<div className="presence-card">{avatar ?? <Avatar name={name} color={color} decorative/>}
             <span><strong>{name}{own && ' (vous)'}</strong><small>{person.role}</small></span></div>}
           actions={person.actions} passive={menu.hovered} close={closeMenu}/>}
       </span>;

@@ -153,8 +153,8 @@ export type TagPickerProps = {
   open: () => void;
   /** Pose ou retire une étiquette ; `refused` : la demande a été refusée ou abandonnée. */
   apply: (tag: BoardTag, remove: boolean, refused?: () => void) => void;
-  /** Rend de quoi renoncer à la demande : retirée si elle attend encore, signalée par `sent` sinon. */
-  save: (change: TagChange) => () => void;
+  /** Rend de quoi renoncer à la demande : retirée si elle attend encore, signalée par `sent` sinon. Absent : la liste du tableau se consulte seulement. */
+  save?: (change: TagChange) => () => void;
 };
 
 /** Étiquettes d’un ou de plusieurs post-it : chercher, créer, appliquer et retirer dans une même liste. */
@@ -171,7 +171,7 @@ export default function TagPicker({ notes, tags, objects, limit, pending, error,
   }, []);
   const choices = useMemo(() => boardTagChoices(tags ?? [], objects), [tags, objects]);
 
-  const colors = tags !== undefined;
+  const colors = tags !== undefined && save !== undefined;
   const options = new Map(choices.map(tag => [stickyTagKey(tag.label), { tag, count: 0 }]));
   for (const note of notes) for (const label of note.tags ?? []) {
     const key = stickyTagKey(label);
@@ -206,7 +206,7 @@ export default function TagPicker({ notes, tags, objects, limit, pending, error,
     setManaged({ tag, removing });
   }
 
-  if (managed) return <section className="tag-picker" aria-label="Étiquettes du tableau">
+  if (managed && save) return <section className="tag-picker" aria-label="Étiquettes du tableau">
     <TagEditor tag={managed.tag} removing={managed.removing} colors={colors} save={save}
       close={() => setManaged(current => current === managed ? undefined : current)}/>
     {error && <p className="form-error" role="alert">{error}</p>}
@@ -235,8 +235,8 @@ export default function TagPicker({ notes, tags, objects, limit, pending, error,
           {state === true ? <><Check size={16} aria-hidden="true"/><Minus className="tag-picker__remove" size={16} aria-hidden="true"/></>
             : state === 'mixed' ? <Minus size={16} aria-hidden="true"/> : null}
         </button>
-          <button type="button" className="tag-picker__more" aria-label={`Modifier ou supprimer l’étiquette ${tag.label}`} title="Modifier ou supprimer"
-            aria-expanded={opened} onClick={() => setMenu(opened ? undefined : key)}><MoreVertical size={15} aria-hidden="true"/></button>
+          {save && <button type="button" className="tag-picker__more" aria-label={`Modifier ou supprimer l’étiquette ${tag.label}`} title="Modifier ou supprimer"
+            aria-expanded={opened} onClick={() => setMenu(opened ? undefined : key)}><MoreVertical size={15} aria-hidden="true"/></button>}
           {opened && <div className="tag-picker__menu" role="group" aria-label={`Actions sur l’étiquette ${tag.label}`}>
             <button type="button" autoFocus onClick={() => manage(tag, false)}><Pencil size={14} aria-hidden="true"/>Modifier</button>
             <button type="button" className="tag-picker__delete" onClick={() => manage(tag, true)}><Trash2 size={14} aria-hidden="true"/>Supprimer</button>

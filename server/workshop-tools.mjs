@@ -331,7 +331,7 @@ export function createWorkshopTools(db, { transaction, requireBoard, requireWrit
     /** Un visiteur suit les limites des participants ; rien ne l’en dispense. */
     requireVisitorCreation(boardId, object) {
       const hidden = hiddenFromParticipants(boardId);
-      if (toolsOf(object).some(tool => hidden.includes(tool))) throw workshopToolRestriction();
+      if (hidden.length && toolsOf(object).some(tool => hidden.includes(tool))) throw workshopToolRestriction();
     },
     /**
      * Refuse la création faite avec un outil masqué, sauf pour une personne qui anime, une note privée révélée, un objet

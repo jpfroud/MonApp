@@ -86,6 +86,11 @@ export function createBoardRichTextStore(db) {
   const remove = db.prepare('DELETE FROM board_rich_text WHERE board_id = ? AND object_id = ? AND created_revision = ?');
   const write = db.prepare(`INSERT INTO board_rich_text (board_id, object_id, created_revision, format) VALUES (?, ?, ?, ?)
     ON CONFLICT (board_id, object_id, created_revision) DO UPDATE SET format = excluded.format`);
+  // Même condition que la protection en base, qui refuse sinon toute création à la place d’un texte mis en forme retiré.
+  const retired = db.prepare(`SELECT 1 FROM board_rich_text r JOIN board_objects o
+    ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
+    WHERE r.board_id = ? AND r.object_id = ? AND o.deleted = 1 AND NOT EXISTS (
+      SELECT 1 FROM board_rich_text_permits p WHERE p.board_id = r.board_id AND p.object_id = r.object_id)`);
   const grant = db.prepare('INSERT INTO board_rich_text_permits (board_id, object_id) VALUES (?, ?)');
   const revoke = db.prepare('DELETE FROM board_rich_text_permits WHERE board_id = ? AND object_id = ?');
 
@@ -130,6 +135,10 @@ export function createBoardRichTextStore(db) {
     },
     active(boardId) {
       return formats(active.all(boardId));
+    },
+    /** Retiré avec un texte mis en forme, cet objet attend-il un retour dont l’écriture en cours ne s’occupe pas encore ? */
+    awaitsReturn(boardId, objectId) {
+      return retired.get(boardId, objectId) !== undefined;
     },
     withPermit(boardId, objectId, callback) {
       requireTransaction();

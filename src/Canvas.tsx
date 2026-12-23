@@ -32,7 +32,7 @@ import { underCoverNotice } from './outline/covers';
 import { boardAreaScene, placedBoardMembers } from './board-areas';
 import { canOrganizeGridNote, gridAreaInsertionIndex, gridAreaSnapshot, isGridArea, type GridAreaObject } from './grid-area';
 import { layoutGridArea } from '../server/grid-area-layout.mjs';
-import { frameAppearance, frameOutlineDash, frameTitleBox, newFrameTitle } from '../server/frame-appearance.mjs';
+import { frameAppearance, frameOutlineDash, frameTitleBox, frameTitleText, newFrameTitle } from '../server/frame-appearance.mjs';
 import { isShapeRotationTarget, rotatedShapeBounds, rotateShapePoint, shapeRotationDegrees } from '../server/shape-rotation.mjs';
 import { growText, resizeText, type TextGrip } from './text-resize';
 import { constrainFrameCamera, frameLockMinimumZoom } from './frame-camera-lock';
@@ -1092,7 +1092,7 @@ function drawObject(
       context.restore();
     }
     const imageLabel = object.type === 'image' && (!object.url || !EMBEDDED_IMAGE.test(object.url)) ? 'Image non intégrée' : '';
-    const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.type === 'image' ? imageLabel : object.text || imageLabel;
+    const text = object.type === 'table' || isFrame && object.frameTitleHidden ? '' : object.type === 'image' ? imageLabel : fieldText(object) || imageLabel;
     const tag = !editing && isSticky && readsTagNames(zoom) ? stickyTagBadge(object) : null;
     const hasRichList = Boolean(richTextFormat?.label.list?.length);
     if (!editing && (text || hasRichList) && isSticky) drawStickyLabel(context, object, text, zoom, richTextFormat);
@@ -1258,7 +1258,8 @@ function drawStickyReactionCounts(context: CanvasRenderingContext2D, note: Board
 }
 
 function hitFrameTitle(context: CanvasRenderingContext2D, object: BoardObject, point: Vector, zoom: number) {
-  if (!object.text || object.frameTitleHidden) return false;
+  const text = object.frameTitleHidden ? '' : frameTitleText(object.text);
+  if (!text) return false;
   const { fontSize, fontStyle, fontWeight, textAlign } = textStyle(object);
   if (fontSize * zoom < 7) return false;
   const title = frameTitleBox(object, fontSize);
@@ -1266,7 +1267,7 @@ function hitFrameTitle(context: CanvasRenderingContext2D, object: BoardObject, p
   context.save();
   context.font = `${fontStyle} ${fontWeight} ${fontSize}px ${BOARD_FONT}`;
   let line = '';
-  for (const word of object.text.split('\n', 1)[0].split(/\s+/)) {
+  for (const word of text.split(/\s+/)) {
     const candidate = line ? `${line} ${word}` : word;
     if (line && context.measureText(candidate).width > title.width) break;
     line = candidate;
@@ -1665,6 +1666,11 @@ function typedFormat(text: string, format: BoardLabelTextFormat | null, range: T
   return styled.ok ? styled.format : format;
 }
 
+/** Le texte d’un objet, ou une saisie, tel que son champ le montre. */
+function fieldText(object: BoardObject, text = object.text ?? '') {
+  return object.type === 'frame' ? frameTitleText(text) : text;
+}
+
 function richDraftChanged(edit: Edit, rich: RichEdit) {
   return (edit.object.text ?? '') !== edit.value || (rich.format !== rich.session.expectedFormat
     && JSON.stringify(rich.format) !== JSON.stringify(rich.session.expectedFormat));
@@ -1874,7 +1880,7 @@ function editorStyle(object: BoardObject, viewport: Viewport, objects: Map<strin
 
 function sameObjectOrder(before: BoardObject, after: BoardObject) {
   return before.id === after.id && before.type === after.type && before.layer === after.layer
-    && (before.type !== 'frame' || before.frameParentId === after.frameParentId);
+    && (before.type !== 'frame' || before.frameParentId === after.frameParentId && Boolean(before.gridArea) === Boolean(after.gridArea));
 }
 
 function positionChangeIndices(changes: CanvasProps['positionChanges'], before: BoardObject[], after: BoardObject[]) {
@@ -2168,6 +2174,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const hasCommentPins = Boolean(props.commentPins);
   // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0, rightInset: 0 });
+  const measureControls = useRef<(() => void) | undefined>(undefined);
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
   const selectionToolbarKey = useMemo(() => hasSelectionToolbar ? JSON.stringify(props.selectedIds) : undefined,
     [hasSelectionToolbar, props.selectedIds]);
@@ -2286,8 +2293,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const object = props.canEdit && props.tool === 'select' && props.selectedIds.length === 1
       ? props.objects.find(entry => entry.id === props.selectedIds[0]) : undefined;
     // Le texte d’une carte miroir vient de sa source : il n’est lu qu’à l’ouverture.
-    return object && writesOnType(object) && !isCardMirror(object) && !props.linkedCopyIds?.has(object.id) ? object : undefined;
-  }, [props.canEdit, props.tool, props.selectedIds, props.objects, props.linkedCopyIds]);
+    return object && writesOnType(object) && !isCardMirror(object) && !props.linkedCopyIds?.has(object.id) && !props.readOnlyTexts?.has(object.id) ? object : undefined;
+  }, [props.canEdit, props.tool, props.selectedIds, props.objects, props.linkedCopyIds, props.readOnlyTexts]);
   const typing = useTypingField({
     canvas: surface, field: editor, target: () => typingTarget()?.id, next: () => editing.current ? nextTypingTarget()?.id ?? null : undefined,
     edited: () => {
@@ -3578,7 +3585,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     previousObjects.current = next;
     const activeEdit = editing.current;
     if (activeEdit && !activeEdit.connectorLabel && (lineObject(activeEdit.object) || activeEdit.object.type === 'card')
-      && !hasEditableTextTarget(activeEdit.object)) stopEditing(false);
+      && !hasEditableTextTarget(activeEdit.object)) {
+      if (activeEdit.value !== (activeEdit.object.text ?? '')) props.onDraftKept?.(activeEdit.value);
+      stopEditing(false);
+    }
     if (props.objects.length && !initialViewEstablished.current && dimensions.current.width) {
       initialViewEstablished.current = true;
       const command = current.current.cameraCommand;
@@ -3707,6 +3717,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       resize();
       // Un changement de taille efface le canevas. Le redessiner à l’image suivante en afficherait une vide.
       if (dimensions.current === before || !pendingFrame.current) return;
+      // Avec ses mesures d’avant, la barre de l’objet semblerait trop large : elle serait masquée et perdrait le focus.
+      measureControls.current?.();
       cancelAnimationFrame(pendingFrame.current);
       render(performance.now());
     });
@@ -3806,8 +3818,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     }
     if (!active || !draft || props.richTextScope === active.session.scope) return;
     // Le mode privé suspend la mise en forme, pas la frappe : un texte simple continue dans le même champ, un texte mis en forme reste à copier.
-    if (!props.placePrivateNote || !props.canEdit || active.saving) stopEditing(false);
-    else if (!active.format && !active.session.expectedFormat && !props.richTextFormats?.has(draft.object.id)) updateEdit({ ...draft, rich: undefined });
+    if (!props.placePrivateNote || !props.canEdit || active.saving) {
+      if (!active.saving && draft.value !== (draft.object.text ?? '')) props.onDraftKept?.(draft.value);
+      stopEditing(false);
+    } else if (!active.format && !active.session.expectedFormat && !props.richTextFormats?.has(draft.object.id)) updateEdit({ ...draft, rich: undefined });
     else if (!richDraftChanged(draft, active)) stopEditing(false);
     else if (!active.conflicted) {
       clearRichComposition();
@@ -3827,7 +3841,9 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   useLayoutEffect(() => () => {
     const active = editing.current;
-    if (active?.connectorLabel && active.value !== (active.object.text ?? '')) active.connectorLabel.preserve(active.value);
+    if (!active || active.value === (active.object.text ?? '')) return;
+    if (active.connectorLabel) active.connectorLabel.preserve(active.value);
+    else current.current.onDraftKept?.(active.value);
   }, []);
 
   useLayoutEffect(() => {
@@ -3884,12 +3900,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       requestDraw(Boolean(toolbar));
     };
+    measureControls.current = measure;
     const observer = new ResizeObserver(measure);
     if (toolbar) observer.observe(toolbar);
     observer.observe(canvas);
     for (const control of controls) if (control) observer.observe(control);
     measure();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      measureControls.current = undefined;
+    };
   }, [selectionToolbarKey, hasCommentPins, edit?.rich?.session, props.selectionToolbarTopBoundary, props.selectionToolbarRightBoundary, props.selectionToolbarBottomBoundary, props.selectionToolbarSideBoundary, props.selectionToolbarBars]);
 
   useEffect(() => {
@@ -3897,7 +3917,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       interaction.current = null;
       requestDraw();
     }
-    if (!props.canEdit && editing.current && !editing.current.rich) stopEditing(Boolean(props.notePermissions));
+    if (!props.canEdit && editing.current && !editing.current.rich) stopEditing(Boolean(props.notePermissions || props.onDraftKept));
   }, [props.tool, props.canEdit]);
 
   useLayoutEffect(() => {
@@ -4822,12 +4842,13 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function gridAreaAt(point: Vector) {
+    const { notePermissions, freeNotesOverGrids = Boolean(notePermissions) } = current.current;
     const objects = orderedObjects.current;
     for (let index = objects.length - 1; index >= 0; index -= 1) {
       const object = objects[index];
       // A visitor can only create a free note. Never preview or request membership in a grid.
       if (isGridArea(object) && contains(bounds(object), point)) {
-        return current.current.notePermissions && !object.locked ? undefined : object;
+        return freeNotesOverGrids && !object.locked ? undefined : object;
       }
     }
   }
@@ -5467,12 +5488,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   }
 
   function nextTypingTarget() {
-    const { selectedIds, canEdit, tool, voting, prototypeLink, notePlacement, stickySketchMode, linkedCopyIds, awaitsRemoval, selectedMindMapBranchId } = current.current;
+    const { selectedIds, canEdit, tool, voting, prototypeLink, notePlacement, stickySketchMode, linkedCopyIds, readOnlyTexts, awaitsRemoval, selectedMindMapBranchId } = current.current;
     if (!canEdit || tool !== 'select' || selectedIds.length !== 1 || voting || prototypeLink || notePlacement || stickySketchMode || selectedMindMapBranchId
       || interaction.current || activePointer.current !== null || touchGesture.current.navigating || pendingSuggestion.current
       || space.current || zoomKey.current || inspectKey.current !== null || connectorKey.current || laserKey.current) return;
     const object = objectsById.current.get(selectedIds[0]);
-    if (!object || !writesOnType(object) || linkedCopyIds?.has(object.id) || awaitsRemoval?.(object.id)) return;
+    if (!object || !writesOnType(object) || linkedCopyIds?.has(object.id) || readOnlyTexts?.has(object.id) || awaitsRemoval?.(object.id)) return;
     const { width, height } = dimensions.current;
     const start = toScreen(object, viewport.current);
     const end = toScreen({ x: object.x + object.w, y: object.y + object.h }, viewport.current);
@@ -5482,7 +5503,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   /** Une lettre maintenue est un geste : ce qu’elle vient d’écrire disparaît, et rien d’autre. */
   function abandonTyping(letter: string) {
     const active = editing.current;
-    const before = active?.object.text ?? '';
+    const before = active ? fieldText(active.object) : '';
     if (!active?.typed || !active.value.startsWith(before) || active.value.slice(before.length).replaceAll(letter, '')) return false;
     stopEditing(false);
     return true;
@@ -5546,10 +5567,11 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     const submit = richScope ? beginRichText?.(object.id) ?? submitRichText : undefined;
     if (richScope && submit) {
       const format = richTextFormats?.get(object.id) ?? null;
-      rich = { session: { scope: richScope, submit, expectedFormat: format, ...(noteRichPermission === false && { textReadOnly: true }) }, format };
+      const textReadOnly = noteRichPermission === false || current.current.readOnlyTexts?.has(object.id);
+      rich = { session: { scope: richScope, submit, expectedFormat: format, ...(textReadOnly && { textReadOnly: true }) }, format };
     }
     const stickyGridId = rich && object.type === 'sticky' ? gridAreaParent(object)?.id : undefined;
-    updateEdit({ object, value: object.text ?? '', rich, stickyGridId, ...(typed && { typed }), ...(passage && { passage }), ...(generation !== undefined && { noteObservation: { generation } }) });
+    updateEdit({ object, value: fieldText(object), rich, stickyGridId, ...(typed && { typed }), ...(passage && { passage }), ...(generation !== undefined && { noteObservation: { generation } }) });
   }
 
   function hasEditableTextTarget(original: BoardObject) {
@@ -5953,10 +5975,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
 
   /** Quitte la saisie en gardant le texte. Un brouillon que l’on ne peut plus enregistrer reste abandonnable. */
   function leaveEditing() {
-    const { canEdit, notePermissions } = current.current;
+    const { canEdit, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
     const active = editing.current;
     // Contribution en pause : le champ se ferme sans pouvoir enregistrer, son texte reste à copier.
-    if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) notePermissions?.preserveDraft(active.value);
+    if (active?.rich && !canEdit && active.value !== (active.object.text ?? '')) onDraftKept?.(active.value);
     stopEditing(canEdit || !active?.rich, { explicit: true });
   }
 
@@ -6028,17 +6050,18 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     updateEdit(null);
     requestDraw();
     if (!sameScope || !save) return;
-    if ((object.text ?? '') === value) { afterSave?.(); return; }
-    const { canEdit, notePermissions } = current.current;
-    if (!canEdit) { notePermissions?.preserveDraft(value); return; }
+    if (fieldText(object) === value) { afterSave?.(); return; }
+    const { canEdit, notePermissions, onDraftKept = notePermissions?.preserveDraft } = current.current;
+    if (!canEdit) { onDraftKept?.(value); return; }
     const guarded = lineObject(object) || object.type === 'card' || isRichShapeEdit(active);
-    if (guarded && !hasEditableTextTarget(object)) return;
+    if (guarded && !hasEditableTextTarget(object)) { onDraftKept?.(value); return; }
     const patch = { text: value };
     const operation: BoardOperation = { id: crypto.randomUUID(), kind: 'update', objectId: object.id, patch,
-      ...(guarded || notePermissions ? { expectedText: object.text ?? null } : {}),
+      // Une page qui sait garder un brouillon refuse aussi d’écraser un texte écrit entre-temps par quelqu’un d’autre.
+      ...(guarded || onDraftKept ? { expectedText: object.text ?? null } : {}),
     };
     const accepted = notePermissions ? notePermissions.commit(operation, active.noteObservation) : current.current.onOperation(operation);
-    if (accepted === false) notePermissions?.preserveDraft(value);
+    if (accepted === false) onDraftKept?.(value);
     // Le champ se ferme : sans le nouveau texte dans la même image, l’objet se vide et sa barre bouge un instant.
     else current.current.onTextFinished?.();
   }
@@ -7807,6 +7830,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       if (action.type === 'connector' && !click) {
         const from = action.sourceId ? objectsById.current.get(action.sourceId) : undefined;
+        // L’objet de départ a disparu pendant le tracé : il n’y a plus rien à relier.
+        if (action.sourceId && !from) return;
         const target = connectorTargetAt(action.end, from?.id);
         const to = target?.object;
         // Relâcher sur l'objet de départ, son libellé peint compris, annule le geste.
@@ -8163,7 +8188,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       const object = selectedIds.length === 1 && objectsById.current.get(selectedIds[0]);
       if (object) current.current.onPlaceComment?.({ objectId: object.id });
       else placePaletteComment(undefined, true);
-    } else if (event.key === 'Enter' && selectedIds.length === 1) {
+    } else if (event.key === 'Enter' && !event.repeat && selectedIds.length === 1) {
       const object = objectsById.current.get(selectedIds[0]);
       if (object && (canEdit || object.type === 'code' || object.type === 'document' || object.type === 'chart' || object.type === 'video')) {
         event.preventDefault();
@@ -8316,10 +8341,12 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     updateRichEdit({ format: next, error: undefined });
     return true;
   };
+  const passage = edit?.rich?.selection ?? { start: 0, end: edit?.value.length ?? 0 };
   const textTarget = edit?.rich && richTextTarget({
-    text: edit.value, format: edit.rich.format, selection: edit.rich.selection ?? { start: 0, end: edit.value.length },
+    text: edit.value, format: edit.rich.format, selection: passage,
     base: baseMarks, typing: edit.rich.typing, ink: textInk,
-    disabled: Boolean(edit.rich.saving || edit.rich.composing || edit.rich.conflicted || richEditorBlocked || richTextReadOnly),
+    // Un texte fermé à la réécriture accepte encore un style sur le passage choisi, pas sur une frappe à venir.
+    disabled: Boolean(edit.rich.saving || edit.rich.composing || edit.rich.conflicted || richEditorBlocked || richTextReadOnly && passage.start === passage.end),
     change: format => updateRichEdit({ format, error: undefined }),
     setTyping: patch => updateRichEdit({ typing: { ...editing.current?.rich?.typing, ...patch } }),
     toggleList: props.richTextLists ? toggleTextList : undefined,
@@ -8449,6 +8476,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               const cell = canWriteCells(object) && current.current.tableCells?.selection?.id !== object.id
                 ? tableCellAt(object, point, viewport.current.zoom) : undefined;
               if (cell) openTableCell(object, cell);
+              // Le second appui a rendu le focus au canevas : la frappe doit arriver dans la cellule, pas dans les raccourcis.
+              else tableLayer.current?.querySelector('textarea')?.focus({ preventScroll: true });
               return;
             }
             beginEditing(object, { passage: clickedLabel(object, point, 2) });
@@ -8594,6 +8623,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
           aria-label={!edit ? 'Écrire dans l’objet sélectionné' : lineObject(edit.object) ? 'Libellé de la ligne' : 'Texte de l’objet'}
           aria-describedby={edit && isMindMapNode(edit.object) ? 'mind-map-editor-keys' : stickySequence ? 'sticky-editor-keys' : listKeys ? 'list-editor-keys' : undefined}
           className="monapp-canvas__editor"
+          enterKeyHint={field.object.type === 'frame' ? 'done' : undefined}
           data-testid={edit ? 'canvas-text-editor' : 'canvas-typing-field'}
           maxLength={8192}
           ref={editor}
@@ -8666,7 +8696,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               updateEdit({ ...active, value, rich: { ...active.rich, selection, error: undefined, typing: typed ? undefined : typing,
                 format: typed ? typedFormat(value, rebased.format, typed, typing) : rebased.format } });
               requestDraw();
-            } else updateEdit({ ...active, value });
+            } else {
+              const text = fieldText(active.object, value);
+              if (text !== value) {
+                // Les lignes collées dans un titre se suivent ; le curseur reste derrière elles.
+                const caret = text.length - fieldText(active.object, value.slice(event.currentTarget.selectionEnd)).length;
+                event.currentTarget.value = text;
+                event.currentTarget.setSelectionRange(caret, caret);
+              }
+              updateEdit({ ...active, value: text });
+            }
           }}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || richComposition.current) return;
@@ -8750,7 +8789,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               else { stopEditing(true); addBranch(); }
               return;
             }
-            if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey || (lineObject(field.object) && !event.shiftKey)))) {
+            if (event.key === 'Escape' || (event.key === 'Enter' && (event.ctrlKey || event.metaKey || field.object.type === 'frame'
+              || (lineObject(field.object) && !event.shiftKey)))) {
               event.preventDefault();
               leaveEditing();
               surface.current?.focus({ preventScroll: true });

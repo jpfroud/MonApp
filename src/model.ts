@@ -416,7 +416,7 @@ export interface Snapshot {
   connectorDropActions?: boolean;
   connectorDropLines?: boolean;
   lineEndRelease?: boolean;
-  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; pasteChanges?: boolean;
+  areaBatches?: boolean; areaRemovals?: boolean; areaGrids?: boolean; areaLayouts?: boolean; gridNoteEdits?: boolean; gridAreaRemovals?: boolean; pasteChanges?: boolean;
   connectorStepActions?: boolean;
   stickyResizeBatches?: boolean;
   stickyAppearance?: boolean;
@@ -774,6 +774,8 @@ export interface CanvasProps {
   onOperation: (operation: BoardOperation, localIntent?: 'sticky-resize' | { keyboardShapeResize: BoardObject }) => boolean | void;
   getStickySizeForDoubleClick?: () => StickyGeometry | undefined;
   canReuseStickyPaper?: () => boolean;
+  /** Un invité pose ses post-it au-dessus d’une zone en grille, sans entrer dans son rangement. */
+  freeNotesOverGrids?: boolean;
   stickyResizeRevision?: number;
   textResizeRevision?: number;
   textResizeBusy?: boolean;
@@ -790,6 +792,10 @@ export interface CanvasProps {
   onMoveFinished?: () => void;
   /** Un texte saisi vient d’être accepté : la scène peut le montrer tout de suite. */
   onTextFinished?: () => void;
+  /** Un texte saisi ne peut plus être enregistré : le droit d’écrire ou le tableau s’est fermé pendant la frappe. */
+  onDraftKept?: (text: string) => void;
+  /** Textes dont le contenu reste fermé : leur champ s’ouvre pour lire, choisir et mettre en forme. */
+  readOnlyTexts?: ReadonlySet<string>;
   prepareFrameShellDrag?: (frame: BoardObject) => ((point: Point) => void) | undefined;
   objectDragCopies?: boolean;
   prepareObjectDragCopy?: (sources: BoardObject[]) => { current: () => boolean; place: (translation: Point) => void } | undefined;

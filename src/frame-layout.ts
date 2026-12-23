@@ -130,7 +130,7 @@ function gridHolders(objects: readonly BoardObject[], grids: readonly BoardObjec
 }
 
 /**
- * Ce qui part avec des zones copiées ou coupées : leur contenu, et les grilles posées dedans avec leurs post-it. Les zones libres
+ * Ce qui part avec des zones copiées, coupées ou supprimées : leur contenu, et les grilles posées dedans avec leurs post-it. Les zones libres
  * viennent en tête, comme elles se dessinent : une grille plus ancienne que sa zone suivrait sinon l’originale, et non la copie.
  */
 export function areaContentSelection(objects: readonly BoardObject[], ids: readonly string[]): BoardObject[] {
@@ -754,12 +754,29 @@ export function areaUpdates(objects: ReadonlyMap<string, BoardObject>, parents: 
   return { ok: true, operations: operations.sort((a, b) => rank(a) - rank(b)) };
 }
 
-/** Supprimer des zones en gardant leur contenu : il passe à la zone du dessus. */
-export function releaseAreas(objects: readonly BoardObject[], frameIds: ReadonlySet<string>): FrameLayoutResult<{ operations: AreaUpdate[] }> {
-  const { objects: byId, children } = frameIndex(objects);
+/**
+ * Supprimer des zones en gardant leur contenu : il passe à la zone du dessus. Une grille n’en a pas : ses post-it vont à celle
+ * où elle est posée, tant que cette zone peut les recevoir.
+ */
+export function releaseAreas(objects: readonly BoardObject[], frameIds: ReadonlySet<string>, limit = areaMemberLimit): FrameLayoutResult<{ operations: AreaUpdate[] }> {
+  const index = frameIndex(objects);
+  const { objects: byId, children } = index;
   const parents = new Map<string, string | null>();
+  const grids = [...frameIds].some(id => byId.get(id)?.gridArea) ? objects.filter(object => object.gridArea) : [];
+  const holders = gridHolders(objects, grids,
+    objects.filter(object => object.type === 'frame' && !object.gridArea && !object.locked && !frameIds.has(object.id)));
+  const sizes = new Map<string, number>();
+  const receives = (holder: BoardObject, count: number) => {
+    const path = ancestry(index, holder);
+    if (!path || path.depth >= depthLimit) return false;
+    const size = (sizes.get(path.root.id) ?? branch(index, path.root, limit)?.ids.size ?? limit) + count;
+    if (size > limit) return false;
+    sizes.set(path.root.id, size);
+    return true;
+  };
   for (const id of frameIds) {
-    let above = byId.get(id)?.frameParentId ?? null;
+    const holder = holders.get(id);
+    let above = holder ? receives(holder, children.get(id)?.length ?? 0) ? holder.id : null : byId.get(id)?.frameParentId ?? null;
     for (let step = 0; above !== null && frameIds.has(above) && step <= depthLimit; step += 1) above = byId.get(above)?.frameParentId ?? null;
     for (const child of children.get(id) ?? []) {
       if (frameIds.has(child.id)) continue;

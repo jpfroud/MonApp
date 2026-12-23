@@ -179,6 +179,26 @@ test('à 340 px les flèches et la poignée déplacent une branche parmi ses fr�
   expect({ revision, objects }).toEqual({ revision: board.before.revision, objects: board.before.objects });
 });
 
+test('le menu d’un repère ne se ferme pas pour un défilement antérieur à son ouverture', async ({ page, board }) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
+  const plan = await open(page, board);
+  await expand(plan, 'Atelier');
+  await expand(plan, 'Idées');
+  const menu = page.getByRole('menu', { name: 'Actions pour Vote', exact: true });
+  // Le clic suit le défilement avant que le navigateur ne l’annonce, à l’image suivante.
+  await outlineActionsTrigger(plan, 'Vote').evaluate(async trigger => {
+    const area = trigger.closest('ol');
+    area.scrollTop = area.scrollHeight;
+    if (!area.scrollTop) throw new Error('La liste tient en entier : rien ne défile.');
+    trigger.click();
+    for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+  });
+  await expect(menu).toBeVisible();
+  await list(plan).evaluate(area => { area.scrollTop = 0; });
+  await expect(menu).toHaveCount(0);
+  await expect(outlineActionsTrigger(plan, 'Vote')).toBeFocused();
+});
+
 test('une réorganisation du plan plat puis le retrait et le réépinglage du parent préservent les repères intérieurs', async ({ page, board }) => {
   const plan = await open(page, board);
   await expand(plan, 'Atelier');
