@@ -616,7 +616,7 @@ export function createVisitorLinks(db, { transaction, requireOwner, accountActiv
     const contribution = history ? { writable, noteColor: true, noteResize: true, noteTextStyle: true, noteRichText: true,
       ...(hidden.length && { hiddenTools: hidden }),
       ...(stickyTags && { stickyTags: true }), ...(stickyStroke && { stickyStroke: true }), ...(stickyStrokeWidth && { stickyStrokeWidth: true }), ...(stickyShape && { stickyShape: true }),
-      ...(supportsRoundNotes && { roundNotes: true }),
+      ...(supportsRoundNotes && { roundNotes: true }), ...(supportsEdits && { drawingChoices: true }),
       ...(writable && session.note_comments && { noteComments: true }),
       history: history.heads } : null;
     const freeText = history?.text ? { objects: [], history: history.text } : null;

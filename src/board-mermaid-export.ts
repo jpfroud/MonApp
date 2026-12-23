@@ -1,3 +1,4 @@
+import { shownFigure, shownTip } from '../server/drawing-looks.mjs';
 import { connectionStyle } from './connection-line.ts';
 import { boardDiagramLimit, isMermaidLabelCodePoint, mermaidLabelLimit, mermaidSourceLimit } from './mermaid-flowchart.ts';
 import type { BoardObject } from './model';
@@ -17,7 +18,7 @@ function label(text = '') {
 
 function node(object: BoardObject, name: string) {
   if (object.type === 'rect' || object.type === 'ellipse') {
-    const shape = object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
+    const shape = shownFigure(object) ?? object.shape ?? (object.type === 'ellipse' ? 'ellipse' : 'rounded-rectangle');
     if (shape === 'rectangle') return `${name}[${label(object.text)}]`;
     if (shape === 'rounded-rectangle') return `${name}(${label(object.text)})`;
     if (shape === 'diamond') return `${name}{${label(object.text)}}`;
@@ -31,7 +32,7 @@ function connector(object: BoardObject, names: ReadonlyMap<string, string>) {
   const to = names.get(object.toId ?? '');
   if (!from || !to) throw new Error('Sélectionnez aussi les deux formes reliées par chaque connecteur.');
   const { linePattern, lineStartArrow, lineEndArrow } = connectionStyle(object);
-  if (object.cardDependency || lineStartArrow !== 'none' || linePattern === 'dotted'
+  if (object.cardDependency || lineStartArrow !== 'none' || shownTip(object, 'end') || linePattern === 'dotted'
     || linePattern === 'dashed' && lineEndArrow === 'none') {
     throw new Error('Un connecteur possède un type de lien ou des flèches que cet export Mermaid ne prend pas en charge.');
   }

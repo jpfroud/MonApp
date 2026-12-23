@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { orderGridCutObjects } from './board-grid-cut-order.mjs';
 import { attachNativeGridAreas, gridAreaIds } from './board-native-grid-areas.mjs';
+import { drawingLookFields } from './drawing-looks.mjs';
 import { portableScene, portableSceneLimits } from './portable-scene.mjs';
 import { shapeRotationDegrees } from './shape-rotation.mjs';
 import { identifier, invalid, RequestError, requireRecord, signature } from './validation.mjs';
@@ -31,7 +32,7 @@ const invalidRemoval = () => invalid('La demande de retrait est invalide.');
 
 /** Ce que la page peut déclarer remis à sa valeur par défaut : une apparence ou une place, jamais ce que quelqu’un a écrit. */
 const looks = new Set(['color', 'fill', 'stroke', 'strokeWidth', 'opacity', 'textColor', 'fontSize', 'fontWeight', 'fontStyle', 'textAlign', 'shape', 'rotation', 'turned',
-  'layer', 'points', 'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition']);
+  'layer', 'points', 'lineRoute', 'lineAnchors', 'linePattern', 'lineStartArrow', 'lineEndArrow', 'labelPosition', ...drawingLookFields]);
 /** État d’une carte qui n’en porte pas. */
 const cardDefaults = { cardStatus: 'todo', cardPriority: 'normal' };
 
