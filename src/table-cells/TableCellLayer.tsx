@@ -244,7 +244,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   function press(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (searchesFromBoardText(event)) return;
     event.stopPropagation();
-    if (event.nativeEvent.isComposing || !selection || !chosen || !cell || keys?.(event)) return;
+    // Safari finit une composition par une touche 229, sans la signaler.
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || !selection || !chosen || !cell || keys?.(event)) return;
     const { key, shiftKey } = event;
     if (key === 'F10' && event.altKey && textBar.current) {
       event.preventDefault();

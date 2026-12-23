@@ -2374,7 +2374,8 @@ interface HistoryEntry {
   undo: OperationBody[];
   atomic: boolean;
   area?: true;
-  follows?: true;
+  /** Suite automatique du geste de ce numéro : rangée juste après lui, annulée et rétablie avec lui. */
+  follows?: number;
   /** Rangs de tableau changés : les liaisons vers ses cellules les suivent à l’annulation. */
   ranks?: RankChange;
   /** Objets à remonter quand l’annulation rend le tableau qui les portait. */
@@ -2549,7 +2550,7 @@ interface PendingCompletion {
   notifyScopeLoss?: boolean;
   waitForCommit?: boolean;
   /** Suite automatique du geste précédent : annulés et rétablis ensemble. */
-  follows?: true;
+  follows?: number;
   ranks?: RankChange;
 }
 type StickyFollower = { scope: string; sourceText: string; operationId: string; noteId: string };
@@ -2874,6 +2875,9 @@ function noticeSettled(state: SyncState) {
 }
 
 /** Attend que l’objet n’ait plus de modification à confirmer ; « false » si la confirmation tarde. */
+/** Rang d’une étape. Une suite automatique, écrite après un autre geste, reste derrière celui qu’elle complète. */
+const historyRank = (a: HistoryEntry, b: HistoryEntry) => (a.follows ?? a.order) - (b.follows ?? b.order) || a.order - b.order;
+
 function objectSettled(state: SyncState, objectId: string) {
   const busy = () => state.pendingByObject.has(objectId) || Boolean(state.richTextWrite || state.richCellWrite);
   if (!busy()) return Promise.resolve(true);
@@ -8345,7 +8349,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         || richSelection || pasteChange || strokeCut || stickySelectionFormat || mindMapSelectionFormat || connectionSelectionFormat || stickyStyleCopy || textBackgroundEdit || textResize && !track || imageSizing || pictogram || atomic?.waitForCommit || single?.waitForCommit));
       if (outbox) sync.draftStatus.set(operation.id, 'writing');
     }
-    const entry: HistoryEntry | null = undo.length ? { undo: pasteChange ? [...undo.filter(body => body.kind === 'delete'), ...undo.filter(body => body.kind === 'create')] : undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder, ...(gridLines && { gridLines }), ...(area && { area }), ...((atomic?.follows || single?.follows) && { follows: true as const }), ...((atomic?.ranks || single?.ranks) && { ranks: atomic?.ranks ?? single?.ranks }), ...(tableLayers?.raised.length && { raised: tableLayers.raised }), ...(atomic?.pasteChange && { pasteChange: atomic.pasteChange }),
+    const entry: HistoryEntry | null = undo.length ? { undo: pasteChange ? [...undo.filter(body => body.kind === 'delete'), ...undo.filter(body => body.kind === 'create')] : undo.reverse(), redo, atomic: !!atomic, order: ++sync.historyOrder, ...(gridLines && { gridLines }), ...(area && { area }), ...((atomic?.follows || single?.follows) && { follows: atomic?.follows ?? single?.follows }), ...((atomic?.ranks || single?.ranks) && { ranks: atomic?.ranks ?? single?.ranks }), ...(tableLayers?.raised.length && { raised: tableLayers.raised }), ...(atomic?.pasteChange && { pasteChange: atomic.pasteChange }),
       ...(atomic?.styleBackground !== undefined && { copiedStyle: true }), ...(connectedShape && { connectedShape }),
       ...(layerStep && { layerStep }), ...(strokeCut && { strokeCut: true as const }), ...(pictogramSeries && { pictogramSeries }),
       ...(richSelection && sync.draftScope && { richSelection: {
@@ -8359,7 +8363,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         : connectionSelectionFormat && revision !== undefined ? connectionStyleHistory(entry, revision)
         : stickyStyleCopy && revision !== undefined ? stickyStyleHistory(entry, revision)
         : (richSelection || stickySelectionFormat || mindMapSelectionFormat) && revision !== undefined ? { ...entry, afterRevision: revision } : entry;
-      setUndoHistory(history => [...history, accepted].sort((a, b) => a.order - b.order).slice(-50));
+      setUndoHistory(history => [...history, accepted].sort(historyRank).slice(-50));
       setRedoHistory([]);
     };
     if (batchId && atomic) {
@@ -9967,7 +9971,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const recordGridAreaHistory = useCallback((receipt: GridAreaReceipt<GridAreaPlan | AreaLayoutPlan>, draftScope: string, order: number) => {
     const entry: HistoryEntry = { undo: [], redo: [], atomic: true, order, afterRevision: receipt.lastRevision,
       gridArea: { draftScope, plan: receipt.inverse, noteChange: receipt.noteChange } };
-    setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
+    setUndoHistory(history => [...history, entry].sort(historyRank).slice(-50));
     setRedoHistory([]);
   }, []);
 
@@ -10089,7 +10093,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             return { ...candidate, gridArea: { ...grid, plan: { ...plan, notes } } };
           });
         });
-        setUndoHistory(history => [...history, confirmed].sort((a, b) => a.order - b.order).slice(-50));
+        setUndoHistory(history => [...history, confirmed].sort(historyRank).slice(-50));
       }
     } catch (error) {
       if (error instanceof ApiRequestError && error.status < 500) gridHistoryRetry.current = undefined;
@@ -10244,7 +10248,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (sync.historyOrder === order) setRedoHistory(entries => [...entries, confirmed]);
         } else {
           setRedoHistory(entries => entries.filter(candidate => candidate !== entry));
-          setUndoHistory(entries => [...entries, confirmed].sort((a, b) => a.order - b.order).slice(-50));
+          setUndoHistory(entries => [...entries, confirmed].sort(historyRank).slice(-50));
           setPlacedConnectorStep({ ...receipt, scope: history.draftScope, propertyFocusFrom });
         }
         setNotice(direction === 'undo' ? 'Liaison initiale restaurée.' : 'Étape rétablie.');
@@ -10285,7 +10289,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (sync.historyOrder === order) setRedoHistory(history => [...history, confirmed]);
       } else {
         setRedoHistory(history => history.filter(candidate => candidate !== entry));
-        setUndoHistory(history => [...history, confirmed].sort((a, b) => a.order - b.order).slice(-50));
+        setUndoHistory(history => [...history, confirmed].sort(historyRank).slice(-50));
         setPlacedNoteCluster({ ...receipt, inPlace: group.parentArea, origin });
       }
     } catch (error) {
@@ -10366,7 +10370,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const previous = entries.find(candidate => candidate.richCell && candidate.afterRevision === saved.previousRevision);
       const entry: HistoryEntry = { order, afterRevision: saved.revision, undo: [], redo: [], atomic: false,
         richCell: { draftScope, op, originalRevision: saved.revision, previousRevision: previous?.richCell?.originalRevision } };
-      return [...entries, entry].sort((a, b) => a.order - b.order).slice(-50);
+      return [...entries, entry].sort(historyRank).slice(-50);
     });
     return 'confirmed';
   }
@@ -10475,7 +10479,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const entry: HistoryEntry = { order: saved.order, afterRevision: saved.revision, undo: [], redo: [], atomic: false,
           richText: { objectId, observedRevision, draftScope, before: initialShapeLabel ? { ...before, text: '' } : before,
             after: { text: saved.text, format: saved.format } } };
-        setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
+        setUndoHistory(history => [...history, entry].sort(historyRank).slice(-50));
       }
       return true;
     });
@@ -10506,7 +10510,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } else {
       setRedoHistory(history => history.filter(candidate => candidate !== entry));
       const redone = { ...entry, order: saved.order, afterRevision: saved.revision };
-      setUndoHistory(history => [...history, redone].sort((a, b) => a.order - b.order).slice(-50));
+      setUndoHistory(history => [...history, redone].sort(historyRank).slice(-50));
     }
   }, [sync, writeRichText]);
 
@@ -10551,7 +10555,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     if (undo) {
       if (sync.historyOrder === order) setRedoHistory(entries => [...entries, reversed]);
     } else {
-      setUndoHistory(entries => [...entries, reversed].sort((a, b) => a.order - b.order).slice(-50));
+      setUndoHistory(entries => [...entries, reversed].sort(historyRank).slice(-50));
     }
   }, [sync, writeRichCell]);
 
@@ -10645,7 +10649,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             // Refaites, les copies portent d’autres identifiants : leur place dans une grille les suit.
             const confirmed = { ...entry, order, afterRevision, richSelection: { ...selection, scene }, ...(sources && { redo: operations.map(bodyOf) }) };
             const nextEntry = gridSelection && creating ? historyForCreationBatch(confirmed, operations, afterRevision) : confirmed;
-            to(history => [...history, nextEntry].sort((a, b) => a.order - b.order).slice(-50));
+            to(history => [...history, nextEntry].sort(historyRank).slice(-50));
           }
         },
         reject: (_message, code) => {
@@ -10766,7 +10770,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         setUndoHistory(entries => entries.filter(item => item !== attempt.history));
         if (sync.historyOrder === attempt.order) setRedoHistory(entries => [...entries, entry]);
       } else {
-        setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
+        setUndoHistory(entries => [...entries, entry].sort(historyRank).slice(-50));
         if (action === 'redo') setRedoHistory(entries => entries.filter(item => item !== attempt.history));
         else if (sync.historyOrder === attempt.order) setRedoHistory([]);
         if (attempt.objectIds.every(id => sync.objects.has(id)) && selectResult(attempt.objectIds, attempt.origin)) setTool('select');
@@ -10908,7 +10912,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             redo: [], order, afterRevision, atomic: batch,
             workshopShapeCopy: { requestId, draftScope, sourceIds: attempt.sourceIds, observedRevision: input.observedRevision,
               ...(batch && input.mixed && { mixed: true }), ...(batch && input.paste && { paste: true }) } };
-          setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
+          setUndoHistory(entries => [...entries, entry].sort(historyRank).slice(-50));
           if (redo) setRedoHistory(entries => entries.filter(item => item !== redo));
           else if (sync.historyOrder === order) setRedoHistory([]);
           setPlacedShapeCopy({ objectIds, revision: afterRevision, scope: draftScope, epoch, origin });
@@ -11060,7 +11064,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (direction === 'undo') {
             if (sync.historyOrder === order) setRedoHistory(entries => [...entries, entry]);
           } else {
-            setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
+            setUndoHistory(entries => [...entries, entry].sort(historyRank).slice(-50));
             if (!direction && sync.historyOrder === order) setRedoHistory([]);
             const tags = countNoteTags(inputs);
             if (tags) setNotice(`${tags === 1 ? 'L’étiquette est retirée' : 'Les étiquettes sont retirées'}. Annuler ${tags === 1 ? 'la rend' : 'les rend'}${options.dropReactions ? ', mais pas les réactions' : ''}.`);
@@ -11183,7 +11187,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (direction === 'undo') {
             if (sync.historyOrder === order) setRedoHistory(entries => [...entries, entry]);
           } else {
-            setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
+            setUndoHistory(entries => [...entries, entry].sort(historyRank).slice(-50));
             if (!direction && sync.historyOrder === order) setRedoHistory([]);
           }
           return;
@@ -11277,7 +11281,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const replayed = { ...entry, protection: { ...protection, reached: undefined }, afterRevision };
       if (direction === 'redo') {
         const order = nextHistoryOrder(sync, action);
-        onto(entries => [...entries, { ...replayed, order }].sort((a, b) => a.order - b.order).slice(-50));
+        onto(entries => [...entries, { ...replayed, order }].sort(historyRank).slice(-50));
       } else if (sync.historyOrder === historyOrder) onto(entries => [...entries, replayed]);
     } catch (failure) {
       if (controller.signal.aborted) return;
@@ -11396,7 +11400,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (action === 'undo') {
             if (sync.historyOrder === order) setRedoHistory(entries => [...entries, entry]);
           } else {
-            setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
+            setUndoHistory(entries => [...entries, entry].sort(historyRank).slice(-50));
             if (action === 'apply' && sync.historyOrder === order) setRedoHistory([]);
           }
           if (action === 'apply') setDialog(mode => mode === 'sticky-unlock-all' ? null : mode);
@@ -11526,7 +11530,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (sync.historyOrder === order) setRedoHistory(entries => [...entries, updated]);
       } else {
         setRedoHistory(entries => entries.filter(item => item !== entry));
-        setUndoHistory(entries => [...entries, updated].sort((a, b) => a.order - b.order).slice(-50));
+        setUndoHistory(entries => [...entries, updated].sort(historyRank).slice(-50));
       }
     } catch (error) {
       if (!authorizeImageCrop(lease)) return;
@@ -11572,7 +11576,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
           setNotice(direction === 'swap' ? 'Contenu du post-it rétabli.' : 'Contenu des post-it rétabli.');
         } else {
-          setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
+          setUndoHistory(history => [...history, entry].sort(historyRank).slice(-50));
           if (!previous) setRedoHistory([]);
           if (stickyClear.guard.direction !== 'swap') setNotice(stickyClear.guard.items.some(({ look }) => look)
             ? 'Contenu vidé, taille et style d’origine. Les croquis, commentaires et réactions restent en place.'
@@ -11609,7 +11613,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (undoing) {
           if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
         } else {
-          setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
+          setUndoHistory(history => [...history, entry].sort(historyRank).slice(-50));
           if (direction === 'apply') setRedoHistory([]);
         }
       },
@@ -11656,7 +11660,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         retire();
         if (undo) {
           if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
-        } else setUndoHistory(history => [...history, { ...entry, order }].sort((a, b) => a.order - b.order).slice(-50));
+        } else setUndoHistory(history => [...history, { ...entry, order }].sort(historyRank).slice(-50));
       },
       reject: (_message, code) => {
         if (code === 'layer_step_changed' || code === 'object_locked' || code && staleLayoutHistoryCodes.has(code)) retire();
@@ -11710,7 +11714,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       pasteChange: step,
       accept: () => {
         from(history => history.filter(candidate => candidate !== entry));
-        if (!undo) setUndoHistory(history => [...history, { ...entry, order }].sort((a, b) => a.order - b.order).slice(-50));
+        if (!undo) setUndoHistory(history => [...history, { ...entry, order }].sort(historyRank).slice(-50));
         else if (sync.historyOrder === order) setRedoHistory(history => [...history, entry]);
         if (shown) {
           showPasted({ plan: step.plan, frame: step.frame, kind: undo ? step.from : step.to },
@@ -11739,7 +11743,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         accept: () => {
           retire();
           if (direction === 'redo' || sync.historyOrder === order) {
-            to(history => [...history, { ...entry, order }].sort((a, b) => a.order - b.order).slice(-50));
+            to(history => [...history, { ...entry, order }].sort(historyRank).slice(-50));
           }
           if (direction === 'undo' && left) {
             setNotice(left === 1 ? 'Un objet changé depuis est resté hors de la zone.' : `${left} objets changés depuis sont restés hors de la zone.`);
@@ -11953,7 +11957,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     const unavailable = unavailableGridStep(sync, entry.redo);
     if (unavailable) { setNotice(unavailable); return; }
-    let redone = { ...entry, order: ++sync.historyOrder };
+    // Une suite se rétablit juste après son geste, qui vient de prendre un nouveau numéro.
+    let redone = { ...entry, ...(entry.follows && { follows: sync.historyOrder }), order: ++sync.historyOrder };
     const bodies = entry.ranks && sync.connectorCells ? relinkedStep(entry.redo, entry.undo, entry.ranks, 'redo', currentAreaScene().objects) : entry.redo;
     const together = entry.ranks ? bodies.length > 1 : entry.atomic, area = entry.ranks ? together || undefined : entry.area;
     const replayed = carryGridLines(bodies, entry.gridLines, id => getProjectedObject(sync, id)).map(body => replayDeletion(replayTextResize(replayOperation(body, members), sync), sync));
@@ -12013,7 +12018,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const remaining = remainingRedoAfterCreation(history, entry, operations, revision);
         return copies ? followCopies(remaining, copies) : remaining;
       });
-      setUndoHistory(history => [...history, redone].sort((a, b) => a.order - b.order).slice(-50));
+      setUndoHistory(history => [...history, redone].sort(historyRank).slice(-50));
     };
     const stickyResize = operations.some(isStickyResize);
     const guardedLayout = stickyResize || Boolean(area) || operations.some(isFrameDrop) || operations.some(isStickyAppearance)
@@ -12321,7 +12326,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     const entry: HistoryEntry = { undo: [], redo: [], atomic: false, order, afterRevision: receipt.lastRevision,
       noteCluster: { requestId: receipt.requestId, draftScope, endpoint, ...(parentArea && { parentArea: true as const }) } };
-    setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
+    setUndoHistory(history => [...history, entry].sort(historyRank).slice(-50));
     setRedoHistory([]);
     setPlacedNoteCluster({ ...receipt, inPlace: !!parentArea, origin });
     setNotice(parentArea?.outline ? 'Zone ajoutée à la fin du plan de présentation.'
@@ -13028,7 +13033,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   /** Post-it lâchés sur un tableau dynamique : chacun laisse son texte dans une ligne, dans l’ordre de lecture, et s’annule avec le geste. */
-  async function takeNotes(id: string, arrived: ReadonlySet<string>, lanes: ReadonlyMap<string, string | undefined> | undefined, begin: () => OpenAction, attempts = 3): Promise<void> {
+  async function takeNotes(id: string, arrived: ReadonlySet<string>, lanes: ReadonlyMap<string, string | undefined> | undefined, led: number, begin: () => OpenAction, attempts = 3): Promise<void> {
     if ((await Promise.all([id, ...arrived].map(object => objectSettled(sync, object)))).includes(false)) return;
     const table = getProjectedObject(sync, id);
     if (!table || table.locked || linkedCopyIds.has(id) || !dynamicStyleOf(table) || dynamicStyleOf(table)!.asking) return;
@@ -13046,18 +13051,21 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return { column, values: notes.map(note => known.find(value => value === lanes?.get(note.id))) };
     };
     await changeTable(id, (current, rows, fields) => notes.some(note => getProjectedObject(sync, note.id) !== note) ? 'Un post-it vient de changer. Déposez-le de nouveau.'
-      : addTextRows(current, rows, notes.map(note => note.text!.trim()), laneOf(current, rows, fields)), message => {
-      if (attempts > 1) void takeNotes(id, arrived, lanes, begin, attempts - 1);
-      else setNotice(message);
-    }, 1, begin(), { entering: new Set(), taken: new Set(notes.map(note => note.id)) });
+      : addTextRows(current, rows, notes.map(note => note.text!.trim()), laneOf(current, rows, fields)), (message, order) => {
+      if (attempts < 2) { setNotice(message); return; }
+      // Refusée par le serveur, l’étape garde son rang : une annulation demandée entre-temps la vise encore.
+      const again = order === undefined ? undefined : commands.again(order);
+      const retried = takeNotes(id, arrived, lanes, led, again ? () => again.write(() => commands.begin()) : begin, attempts - 1);
+      if (again) void retried.finally(() => again.done(true));
+    }, 1, begin(), { entering: new Set(), led, taken: new Set(notes.map(note => note.id)) });
   }
 
   /** Ajuste la cellule où des objets viennent d’arriver : leur marge, puis la taille de la ligne et de la colonne. */
-  async function fitCells(arrivals: ReadonlyMap<string, ReadonlySet<string>>, resized: ReadonlySet<string>, lanes: ReadonlyMap<string, string | undefined>, begin: () => OpenAction) {
+  async function fitCells(arrivals: ReadonlyMap<string, ReadonlySet<string>>, resized: ReadonlySet<string>, lanes: ReadonlyMap<string, string | undefined>, led: number, begin: () => OpenAction) {
     for (const [id, arrived] of arrivals) {
       const listed = Boolean(dynamicStyleOf(getProjectedObject(sync, id)));
       // Un post-it resté posé, puis agrandi, ne vient pas d’être déposé.
-      if (listed) await takeNotes(id, new Set([...arrived].filter(object => !resized.has(object))), lanes, begin);
+      if (listed) await takeNotes(id, new Set([...arrived].filter(object => !resized.has(object))), lanes, led, begin);
       const entering = listed ? new Set([...arrived].filter(object => getProjectedObject(sync, object)?.type !== 'sticky')) : arrived;
       if (!entering.size) continue;
       for (let attempt = 0, waiting = true; waiting && attempt < 5; attempt += 1) {
@@ -13065,16 +13073,19 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const settled = await Promise.all([id, ...entering].map(object => objectSettled(sync, object)));
         const table = getProjectedObject(sync, id);
         if (settled.includes(false) || table?.type !== 'table' || table.locked || linkedCopyIds.has(id) || readTableStyle(table.points).fixed) break;
-        await changeTable(id, () => ({}), () => { waiting = true; }, 2, begin(), { entering });
+        await changeTable(id, () => ({}), () => { waiting = true; }, 2, begin(), { entering, led });
       }
     }
   }
   /** Après un lot de zone : les objets lâchés derrière un tableau passent devant lui, dans la même annulation. */
-  async function raiseOnTables(moved: ReadonlyMap<string, object>, action: OpenAction) {
-    if ((await Promise.all([...moved.keys()].map(id => objectSettled(sync, id)))).includes(false)) return;
-    const { layers } = landingOnTables(currentAreaScene(), moved);
+  async function raiseOnTables(moved: ReadonlyMap<string, object>, led: number, action: OpenAction, before: ReturnType<typeof currentAreaScene>) {
+    if ((await Promise.all([...moved.keys()].map(id => objectSettled(sync, id)))).includes(false)) return false;
+    // Un déplacement refusé a rendu l’objet à sa place : il n’a pas à changer de niveau.
+    const arrived = new Map([...moved].filter(([id]) => { const now = getProjectedObject(sync, id), was = before.objects.get(id); return now && (now.x !== was?.x || now.y !== was.y); }));
+    const { layers } = landingOnTables(currentAreaScene(), arrived);
     const raised = [...layers].map(([objectId, layer]) => newOperation({ kind: 'update', objectId, patch: { layer } }));
-    for (let start = 0; start < raised.length; start += 200) action.write(() => enqueueOperations(raised.slice(start, start + 200), true, { follows: true }));
+    for (let start = 0; start < raised.length; start += 200) action.write(() => enqueueOperations(raised.slice(start, start + 200), true, { follows: led }));
+    return true;
   }
   cellArrivals.current = operations => {
     if (!sync.tableContents || !areaGestures.current) return;
@@ -13090,7 +13101,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (!placed.size || !projectObjects(sync).some(object => object.type === 'table')) return;
     const before = currentAreaScene();
-    const seat = async (gesture?: OpenAction) => {
+    const seat = async (led: number, gesture?: OpenAction) => {
       const scene = currentAreaScene();
       const arrivals = enteringCells(before, scene, placed, grown, still);
       // Des post-it lâchés ensemble au milieu d’un tableau dynamique y entrent tous, même ceux qui en débordent.
@@ -13109,24 +13120,25 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         return note?.type === 'sticky' ? [[object, canvasPlacement.current?.laneAt(id, centerOf(note))] as const] : [];
       }) : []));
       if (!arrivals.size) return;
-      const whole = gesture ?? commands.begin();
-      try { await fitCells(arrivals, resized, lanes, () => whole.write(() => commands.begin())); } finally { if (!gesture) whole.done(true); }
+      // Seul, l’ajustement n’ouvre son action qu’au moment d’écrire : ouverte dès l’attente, elle retiendrait les commandes suivantes.
+      await fitCells(arrivals, resized, lanes, led, () => gesture ? gesture.write(() => commands.begin()) : commands.begin());
     };
     return () => {
+      const led = sync.historyOrder;
       const moved = new Map([...placed].flatMap(id => grown.has(id) ? [] : [[id, {}] as const]));
       const { layers } = landingOnTables(currentAreaScene(), moved);
-      if (!layers.size) { void seat(); return; }
+      if (!layers.size) { void seat(led); return; }
       // Relever puis ajuster la cellule ne font qu’une action : une annulation demandée d’ici là les attend toutes deux.
       const gesture = commands.begin();
-      void raiseOnTables(moved, gesture).then(() => seat(gesture)).finally(() => gesture.done(true));
+      void raiseOnTables(moved, led, gesture, before).then(ready => ready ? seat(led, gesture) : undefined).finally(() => gesture.done(true));
     };
   };
 
   /** Écrit le contenu d’un tableau depuis le canevas ; `next` est recalculé si quelqu’un a modifié le tableau entre-temps. */
   async function changeTable(id: string, next: (table: BoardObject, rows: TableRows, fields?: TableFieldState['fields']) => TableContentChange | string,
-    refused: (message: string) => void = setNotice, attempts = 3, action = commands.begin(),
-    { contents, entering, taken: absorbed }: { contents?: RemovalChoice; entering?: ReadonlySet<string>; /** Post-it dont le texte entre dans le tableau, retirés du même envoi. */ taken?: ReadonlySet<string> } = {}): Promise<void> {
-    const refuse = (message?: string) => refused(message || 'Le tableau n’a pas pu être modifié. Réessayez.');
+    refused: (message: string, /** Numéro de l’étape que le serveur a refusée. */ order?: number) => void = message => setNotice(message), attempts = 3, action = commands.begin(),
+    { contents, entering, led, taken: absorbed }: { contents?: RemovalChoice; entering?: ReadonlySet<string>; /** Geste que cette écriture complète. */ led?: number; /** Post-it dont le texte entre dans le tableau, retirés du même envoi. */ taken?: ReadonlySet<string> } = {}): Promise<void> {
+    const refuse = (message?: string, order?: number) => refused(message || 'Le tableau n’a pas pu être modifié. Réessayez.', order);
     setTableWrites(count => count + 1);
     try {
       const readFields = () => sync.tableFieldEdits && status === 'live' ? currentTableFields(id) : undefined;
@@ -13185,9 +13197,9 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           const together = [...operation ? [operation] : [], ...followers.operations, ...leaving];
           // L’ajustement d’une cellule s’annule avec l’objet posé, et attend qu’on ait fini d’écrire.
           if (entering && together.some(item => sync.pendingByObject.has(operationObjectId(item)))) return refuse();
-          const sent = action.write(() => enqueueOperations(together, true, { ...(together.length > 1 && { area: true }), ...(entering && { follows: true }), ...ranks, reject: message => {
-            if (attempts > 1) void changeTable(id, next, refused, attempts - 1, commands.again(order), { contents, entering });
-            else refuse(message);
+          const sent = action.write(() => enqueueOperations(together, true, { ...(together.length > 1 && { area: true }), ...(led && { follows: led }), ...ranks, reject: message => {
+            if (attempts > 1) void changeTable(id, next, refused, attempts - 1, commands.again(order), { contents, entering, led });
+            else refuse(message, order);
           } }));
           const order = sync.historyOrder;
           if (!sent) refuse('Attendez la synchronisation du tableau, puis réessayez.');
@@ -13196,15 +13208,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       }
       if (!operation) return action.done(true);
       const written = operation;
-      const started = action.write(() => enqueueOperations([written], true, undefined, { ...(entering && { follows: true }), ...ranks, accept: () => {
+      const started = action.write(() => enqueueOperations([written], true, undefined, { ...(led && { follows: led }), ...ranks, accept: () => {
         const latest = after && getProjectedObject(sync, id);
         if (!after || latest?.type !== 'table') return;
         const now = parseTableText(latest.text);
         // Une ligne arrivée entre-temps décalerait les fonds : le style calculé ici ne lui convient plus.
         if (now.length === change.rows!.length && now[0].length === change.rows![0].length) enqueueOperations([after]);
       }, reject: message => {
-        if (attempts > 1 && (text !== undefined || guarded)) void changeTable(id, next, refused, attempts - 1, commands.again(taken), { entering });
-        else refuse(message);
+        if (attempts > 1 && (text !== undefined || guarded)) void changeTable(id, next, refused, attempts - 1, commands.again(taken), { entering, led });
+        else refuse(message, taken);
       } }));
       const taken = sync.historyOrder;
       if (!started) refuse('Attendez la synchronisation du tableau, puis réessayez.');
@@ -15663,7 +15675,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       accept(receipt, propertyFocusFrom) {
         const entry: HistoryEntry = { redo: [], undo: [], atomic: true, order, afterRevision: receipt.lastRevision,
           connectorStep: { requestId: receipt.requestId, draftScope: scope } };
-        setUndoHistory(history => [...history, entry].sort((a, b) => a.order - b.order).slice(-50));
+        setUndoHistory(history => [...history, entry].sort(historyRank).slice(-50));
         if (sync.historyOrder === order) setRedoHistory([]);
         setPlacedConnectorStep({ ...receipt, scope, propertyFocusFrom });
         setNotice('Étape insérée dans la liaison.');
@@ -18687,7 +18699,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       JSON.stringify([target.object.id, source.proof, crop.left, crop.top, crop.width, crop.height]));
     const entry: HistoryEntry = { order, afterRevision: receipt.revision, atomic: false, undo: [], redo: [],
       imageCrop: { draftScope: target.lease.scope, requestId: receipt.requestId, objectId: target.object.id } };
-    setUndoHistory(entries => [...entries, entry].sort((a, b) => a.order - b.order).slice(-50));
+    setUndoHistory(entries => [...entries, entry].sort(historyRank).slice(-50));
     if (sync.historyOrder === order) setRedoHistory([]);
   }
 
