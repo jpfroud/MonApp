@@ -2203,6 +2203,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const focusSurface = useCallback(() => surface.current?.focus({ preventScroll: true }), []);
   // Les barres flottent sur le canevas : leurs marges guident la barre de l’objet et le cadrage.
   const selectionToolbarSize = useRef({ width: 0, height: 0, topInset: 0, bottomInset: 0, leftInset: 0, rightInset: 0 });
+  const measureControls = useRef<(() => void) | undefined>(undefined);
   const hasSelectionToolbar = Boolean(props.selectionToolbar || selectedTextLinks);
   const selectionToolbarKey = useMemo(() => hasSelectionToolbar ? JSON.stringify(props.selectedIds) : undefined,
     [hasSelectionToolbar, props.selectedIds]);
@@ -3751,6 +3752,8 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       resize();
       // Un changement de taille efface le canevas. Le redessiner à l’image suivante en afficherait une vide.
       if (dimensions.current === before || !pendingFrame.current) return;
+      // Avec ses mesures d’avant, la barre de l’objet semblerait trop large : elle serait masquée et perdrait le focus.
+      measureControls.current?.();
       cancelAnimationFrame(pendingFrame.current);
       render(performance.now());
     });
@@ -3933,12 +3936,16 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       }
       requestDraw(Boolean(toolbar));
     };
+    measureControls.current = measure;
     const observer = new ResizeObserver(measure);
     if (toolbar) observer.observe(toolbar);
     observer.observe(canvas);
     for (const control of controls) if (control) observer.observe(control);
     measure();
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      measureControls.current = undefined;
+    };
   }, [selectionToolbarKey, hasCommentPins, edit?.rich?.session, props.selectionToolbarTopBoundary, props.selectionToolbarRightBoundary, props.selectionToolbarBottomBoundary, props.selectionToolbarSideBoundary, props.selectionToolbarBars]);
 
   useEffect(() => {
