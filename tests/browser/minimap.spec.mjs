@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { plannedBoard } from './planned-board.mjs';
-import { registerByApi, showBoardOptionsGroup } from './support.mjs';
+import { grantByApi, openFacilitation, registerByApi, showBoardOptionsGroup } from './support.mjs';
 
 const map = page => page.getByRole('group', { name: 'Mini-carte du tableau', exact: true });
 const toggle = page => page.getByRole('button', { name: 'Vue d’ensemble', exact: true });
@@ -126,11 +126,52 @@ test('an empty board, a lone note and a very distant one stay readable on the ma
 
 test('the map shows the edges of a bounded board', async ({ page }) => {
   const id = await openBoard(page, [note(0, 0, yellow)]);
-  const corner = () => map(page).locator('canvas').evaluate(canvas => [...canvas.getContext('2d').getImageData(canvas.width / 2, 2, 1, 1).data].join());
+  /** Proportions et centre de ce qui se détache du fond de la carte : le papier, ou le cadre de la vue s’il n’a pas de bords. */
+  const paper = () => map(page).locator('canvas').evaluate(canvas => {
+    const context = canvas.getContext('2d');
+    const extent = (length, at) => {
+      const colors = Array.from({ length }, (_, index) => [...context.getImageData(...at(index), 1, 1).data].join());
+      const inside = colors.map(color => color !== colors[0]);
+      return { size: inside.lastIndexOf(true) - inside.indexOf(true) + 1, center: (inside.lastIndexOf(true) + inside.indexOf(true)) / 2 / length };
+    };
+    const across = extent(canvas.width, index => [index, canvas.height / 2]);
+    const down = extent(canvas.height, index => [canvas.width / 8, index]);
+    return { ratio: across.size / down.size, centers: [across.center, down.center] };
+  });
   await expect.poll(async () => (await spot(page, yellow)).count).toBeGreaterThan(20);
-  const open = await corner();
+  expect((await paper()).ratio).toBeLessThan(2);
   await bound(page, id, { width: 12000, height: 3000 });
-  await expect.poll(corner).not.toBe(open);
+  // Un pixel mélangé à chaque bord fausse un peu la mesure.
+  await expect.poll(async () => Math.abs((await paper()).ratio - 4)).toBeLessThan(0.25);
+  for (const center of (await paper()).centers) expect(Math.abs(center - 0.5), String(center)).toBeLessThan(0.02);
+});
+
+test('in a workshop group held to its area the map shows that area alone', async ({ page: host, browser, baseURL }) => {
+  const area = { id: randomUUID(), type: 'frame', text: 'Groupe du matin', x: -400, y: -250, w: 800, h: 500 };
+  const other = { ...area, id: randomUUID(), text: 'Groupe du soir', x: 600 };
+  const context = await browser.newContext({ baseURL, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce', locale: 'fr-FR' });
+  try {
+    const guest = await context.newPage();
+    const id = await openBoard(host, [area, other, { ...note(-300, -80, yellow), frameParentId: area.id }, { ...note(900, -80, pink), frameParentId: other.id }]);
+    await grantByApi(host, id, await registerByApi(guest, 'Sacha Carte'), 'editor');
+    await guest.goto(`/?board=${id}`);
+    await expect(guest.locator('#connection-status')).toContainText('En direct');
+    await toggle(guest).click();
+    await expect.poll(async () => (await spot(guest, pink, 30)).count).toBeGreaterThan(20);
+
+    await openFacilitation(host, 'Groupes d’atelier');
+    const groups = host.getByRole('dialog', { name: 'Groupes d’atelier', exact: true });
+    for (const { text } of [area, other]) await groups.getByRole('checkbox', { name: text, exact: true }).check();
+    await groups.getByRole('checkbox', { name: 'Limiter la navigation à la zone du groupe', exact: true }).check();
+    await groups.getByRole('combobox', { name: 'Groupe de Sacha Carte', exact: true }).selectOption(area.id);
+    await groups.getByRole('button', { name: 'Démarrer les groupes', exact: true }).click();
+    await expect.poll(async () => (await spot(guest, pink, 30)).count).toBe(0);
+    // Le post-it du groupe garde sa place dans la zone, qui remplit la carte.
+    const own = await spot(guest, yellow, 30);
+    expect(own.count).toBeGreaterThan(20);
+    expect(Math.abs(own.x - 0.28), `place : ${JSON.stringify(own)}`).toBeLessThan(0.1);
+    expect((await spot(host, pink, 30)).count, 'la carte de qui anime reste entière').toBeGreaterThan(20);
+  } finally { await context.close(); }
 });
 
 test('the map stands beside an open panel, never behind it', async ({ page }) => {
