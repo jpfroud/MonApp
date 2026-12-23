@@ -221,7 +221,8 @@ test.describe('tactile', () => {
     await page.locator('#more-tools-panel').getByRole('button', { name: /^Tableaux et zones/ }).tap();
     await button(page.locator('#tables-panel'), 'Zone en grille').tap();
     const readBoard = async () => (await (await page.request.get(`/api/boards/${boardId}`)).json()).objects;
-    await expect.poll(readBoard).toMatchObject([{ type: 'frame', gridArea: { noteIds: [] } }]);
+    // Le titre d’une zone neuve est en taille 36 : l’agrandir passe à la taille suivante.
+    await expect.poll(readBoard).toMatchObject([{ type: 'frame', gridArea: { noteIds: [] }, fontSize: 36 }]);
     const [frame] = await readBoard();
     await expect(page.getByRole('complementary', { name: 'Propriétés' })).toHaveCount(0);
     const toolbar = page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true });
@@ -245,6 +246,6 @@ test.describe('tactile', () => {
     await button(palette, 'Appliquer la couleur Sable').tap();
     await expect.poll(read).toMatchObject({ fill: '#f9e1a9' });
     await title.tap();
-    await expect.poll(read).toMatchObject({ fontSize: 36 });
+    await expect.poll(read).toMatchObject({ fontSize: 48 });
   });
 });
