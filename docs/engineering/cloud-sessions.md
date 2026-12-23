@@ -48,7 +48,7 @@ Une préversion sert à la recette du propriétaire : la publier souvent, avec s
 
 ## Pause du quota
 
-Consigne du propriétaire, 23 décembre 2026 : continuer jusqu’à 98 % du quota de la semaine (95 % auparavant), puis mettre le travail en pause proprement, sans rien perdre. Il fait lui-même la réinitialisation.
+Consigne du propriétaire, 23 décembre 2026 : continuer jusqu’à 98 % du quota de la semaine (95 % auparavant), puis mettre le travail en pause proprement, sans rien perdre. Le quota a été réinitialisé ce jour-là vers 2 h 35 UTC ; la prochaine remise à zéro est le dimanche 27 décembre à 22 h UTC.
 
 1. La session parente lit le pourcentage (`list_events` sur elle-même, `kinds: ["rate_limit_event"]`, champ `unifiedWindows.seven_day.utilization`) et envoie « PAUSE » à 97 %, avec `priority: "now"`. La première pause a pris treize minutes pour neuf sessions, pour moins d’un point de quota. Une session en plein tour ne lit `next` qu’à la fin de ce tour, parfois des heures plus tard ; `now` l’interrompt aussitôt (constaté le 23 décembre 2026). Commencer par les sessions qui ont le plus de travail non poussé. Ce message est le seul signal : l’avertissement automatique affiché au-dessus de 75 % n’arrête rien.
 2. Chaque sous-session, en dix minutes au plus : arrête tests, tâches de fond, sous-agents et rappels ; pousse ce qui compile et passe ses tests ; range le reste, fichiers nouveaux compris, dans `docs/plans/pause/lot-NN.patch`, vérifié par `git apply --check` ; écrit une section « Reprise » dans sa fiche ; envoie une ligne avec le commit et termine.
