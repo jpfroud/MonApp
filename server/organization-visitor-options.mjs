@@ -20,7 +20,7 @@ export function organizationVisitorOptionsInput(value) {
  * Deux réglages d’un espace pour ses liens visiteurs : les permettre quand la connexion de l’organisation est obligatoire, et leur durée maximale.
  * Contrat facultatif absent, ou réglage jamais touché : fermés sous connexion obligatoire, sept jours au plus.
  */
-export function createOrganizationVisitorOptions(db, { transaction, installed, readSsoPolicy, ssoGuarded, ownerProblem, authorizeOwner, authorizeReader, retireLinks, recordEvent, now = Date.now }) {
+export function createOrganizationVisitorOptions(db, { transaction, installed, rules, readSsoPolicy, ssoGuarded, ownerProblem, authorizeOwner, authorizeReader, retireLinks, recordEvent, now = Date.now }) {
   const statements = new Map();
   const run = sql => {
     if (!statements.has(sql)) statements.set(sql, db.prepare(sql));
@@ -42,7 +42,9 @@ export function createOrganizationVisitorOptions(db, { transaction, installed, r
     const { revision, maxHours } = current(organizationId);
     const policy = readSsoPolicy?.(organizationId);
     const ssoEnforced = Boolean(policy) && policy.enforced !== 0;
-    return { installed: installed(), revision, maxHours, ssoEnforced, visitorsUnderSso: ssoEnforced && permits(organizationId, policy) };
+    const ceiling = rules.settings();
+    return { installed: installed(), revision, maxHours, ssoEnforced,
+      ...(ceiling.revision > 0 && { application: { maxHours: ceiling.visitorMaxHours, visitorsUnderSso: ceiling.visitorsUnderSso } }), visitorsUnderSso: ssoEnforced && permits(organizationId, policy) };
   }
 
   return {
@@ -73,6 +75,9 @@ export function createOrganizationVisitorOptions(db, { transaction, installed, r
         }
         if (visitorsUnderSso && !previous.ssoEnforced) {
           throw new RequestError(409, 'visitor_options_sso_inactive', 'La connexion de l’organisation n’est pas obligatoire : il n’y a rien à autoriser.');
+        }
+        if (visitorsUnderSso && !rules.settings().visitorsUnderSso) {
+          throw new RequestError(409, 'visitor_options_application', 'L’administration générale de Canevif n’autorise pas les visiteurs sous connexion obligatoire.');
         }
         // Sans le contrôle d’identité, posé au démarrage, rien ne prouverait celle de la personne propriétaire.
         if (visitorsUnderSso && !ssoGuarded()) {

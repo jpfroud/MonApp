@@ -201,6 +201,10 @@ import { createVersionManagement } from './version-management.mjs';
 import { createWorkshop, workshopSchema } from './workshop.mjs';
 import { createOrganizationVisitorOptions } from './organization-visitor-options.mjs';
 import { inspectVisitorOptionsObjects, visitorOptionsContract, visitorOptionsSchema, visitorOptionsSchemaIncrement } from './organization-visitor-options-schema.mjs';
+import { createApplicationAdministration } from './application-administration.mjs';
+import { applicationAdministrationContract, applicationAdministrationSchema, applicationAdministrationSchemaIncrement,
+  inspectApplicationAdministrationObjects } from './application-administration-schema.mjs';
+import { createApplicationRules } from './application-rules.mjs';
 import { createJoinRegister, createSpaceOpenings } from './space-openings.mjs';
 import { inspectSpaceOpeningsObjects, spaceOpeningsContract, spaceOpeningsSchema, spaceOpeningsSchemaIncrement } from './space-openings-schema.mjs';
 import { createVisitorLinkKey } from './visitor-link-key.mjs';
@@ -595,10 +599,10 @@ function installSchema(db, transaction, audienceQuizRankingEnabled) {
 }
 
 const rollingSchemaIncrements = { hasPalette: 1, hasV3: 2, hasV13: 2, hasReactionCounters: stickyReactionCounterSchemaIncrement, hasReactionCompensation: stickyReactionCompensationSchemaIncrement,
-  hasAdministration: workspaceAdministrationSchemaIncrement, hasVisitorOptions: visitorOptionsSchemaIncrement, hasSpaceOpenings: spaceOpeningsSchemaIncrement };
+  hasAdministration: workspaceAdministrationSchemaIncrement, hasVisitorOptions: visitorOptionsSchemaIncrement, hasSpaceOpenings: spaceOpeningsSchemaIncrement, hasApplicationAdministration: applicationAdministrationSchemaIncrement };
 const rollingSchemaFeatures = Object.keys(rollingSchemaIncrements);
 /** Installés dans cet ordre par une seule commande : un processus peut n’en voir que le résultat. */
-const administrationFeatures = ['hasAdministration', 'hasVisitorOptions', 'hasSpaceOpenings'];
+const administrationFeatures = ['hasAdministration', 'hasVisitorOptions', 'hasSpaceOpenings', 'hasApplicationAdministration'];
 
 function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationSso) {
   const reference = new DatabaseSync(':memory:');
@@ -607,16 +611,18 @@ function expectedRollingSchemas(audienceQuizRankingEnabled, includeOrganizationS
     if (includeOrganizationSso) reference.exec(organizationSsoPolicySchema);
     const variants = [];
     function record(features) {
-      variants.push({ ...features, hasAdministration: false, hasVisitorOptions: false, hasSpaceOpenings: false, definition: schemaDefinition(reference) });
+      variants.push({ ...features, hasAdministration: false, hasVisitorOptions: false, hasSpaceOpenings: false, hasApplicationAdministration: false, definition: schemaDefinition(reference) });
       if (!features.hasPalette) return;
       reference.exec('SAVEPOINT administration_reference');
       try {
         reference.exec(workspaceAdministrationSchema);
-        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: false, hasSpaceOpenings: false, definition: schemaDefinition(reference) });
+        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: false, hasSpaceOpenings: false, hasApplicationAdministration: false, definition: schemaDefinition(reference) });
         reference.exec(visitorOptionsSchema);
-        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: true, hasSpaceOpenings: false, definition: schemaDefinition(reference) });
+        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: true, hasSpaceOpenings: false, hasApplicationAdministration: false, definition: schemaDefinition(reference) });
         reference.exec(spaceOpeningsSchema);
-        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: true, hasSpaceOpenings: true, definition: schemaDefinition(reference) });
+        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: true, hasSpaceOpenings: true, hasApplicationAdministration: false, definition: schemaDefinition(reference) });
+        reference.exec(applicationAdministrationSchema);
+        variants.push({ ...features, hasAdministration: true, hasVisitorOptions: true, hasSpaceOpenings: true, hasApplicationAdministration: true, definition: schemaDefinition(reference) });
       } finally {
         reference.exec('ROLLBACK TO administration_reference; RELEASE administration_reference');
       }
@@ -736,6 +742,14 @@ export function inspectSpaceOpeningsMigration(db, { requireWal = true } = {}) {
   if (!current.hasVisitorOptions) throw rollingSchemaError();
   requireFacilitatorSchemaContract(db, current);
   return { hasSpaceOpenings: current.hasSpaceOpenings, spaceOpeningsDefinition: schemaWithFeature(variants, current, 'hasSpaceOpenings') };
+}
+
+/** L’administration générale suit les espaces à rejoindre, par la même commande. */
+export function inspectApplicationAdministrationMigration(db, { requireWal = true } = {}) {
+  const { variants, current } = inspectExactMigrationSchema(db, requireWal);
+  if (!current.hasSpaceOpenings) throw rollingSchemaError();
+  requireFacilitatorSchemaContract(db, current);
+  return { hasApplicationAdministration: current.hasApplicationAdministration, applicationAdministrationDefinition: schemaWithFeature(variants, current, 'hasApplicationAdministration') };
 }
 
 function requireReactionCompensation(db) {
@@ -866,6 +880,20 @@ export function installSpaceOpeningsMigration(db) {
   });
 }
 
+export function installApplicationAdministrationMigration(db) {
+  return runTransaction(db, () => {
+    const { hasApplicationAdministration, applicationAdministrationDefinition } = inspectApplicationAdministrationMigration(db);
+    requireMigrationIntegrity(db);
+    if (hasApplicationAdministration) return false;
+    const generation = db.prepare('PRAGMA schema_version').get().schema_version;
+    db.exec(applicationAdministrationSchema);
+    if (db.prepare('PRAGMA schema_version').get().schema_version !== generation + applicationAdministrationSchemaIncrement
+      || schemaDefinition(db) !== applicationAdministrationDefinition) throw rollingSchemaError();
+    requireMigrationIntegrity(db);
+    return true;
+  });
+}
+
 export function installAccountColorPaletteMigration(db) {
   return runTransaction(db, () => {
     const { hasPalette, paletteSchema } = inspectAccountColorPaletteMigration(db);
@@ -920,6 +948,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   let administrationInstalled = false;
   let visitorOptionsInstalled = false;
   let spaceOpeningsInstalled = false;
+  let applicationAdministrationInstalled = false;
 
   try {
     if (rolling) db.exec(`PRAGMA busy_timeout = ${busyTimeoutMilliseconds}; PRAGMA foreign_keys = ON;
@@ -947,6 +976,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           administrationInstalled = variant.hasAdministration;
           visitorOptionsInstalled = variant.hasVisitorOptions;
           spaceOpeningsInstalled = variant.hasSpaceOpenings;
+          applicationAdministrationInstalled = variant.hasApplicationAdministration;
           if (variant.hasV3 || variant.hasV13 || variant.hasReactionCounters) requireFacilitatorSchemaContract(db, variant);
           if (variant.hasV3) facilitatorV3Generation = generation;
           if (variant.hasV13) visitorV13Generation = generation;
@@ -995,6 +1025,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
       const spaceOpenings = inspectSpaceOpeningsObjects(db);
       if (spaceOpenings === 'invalid' || spaceOpenings === spaceOpeningsContract && !visitorOptionsInstalled) throw rollingSchemaError();
       spaceOpeningsInstalled = spaceOpenings === spaceOpeningsContract;
+      const applicationAdministration = inspectApplicationAdministrationObjects(db);
+      if (applicationAdministration === 'invalid' || applicationAdministration === applicationAdministrationContract && !spaceOpeningsInstalled) throw rollingSchemaError();
+      applicationAdministrationInstalled = applicationAdministration === applicationAdministrationContract;
       if (facilitatorV3 || visitorV13 || reactionCounters || reactionCompensation) {
         // Do not repair a migrated database or silently replace its guards with older definitions.
         const variants = expectedRollingSchemas(audienceQuizRankingEnabled, Boolean(readGrantSsoPolicies));
@@ -1003,7 +1036,8 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         if (db.prepare('PRAGMA user_version').get().user_version !== 0 || !variant
           || variant.hasV3 !== facilitatorV3 || variant.hasV13 !== visitorV13 || variant.hasReactionCounters !== reactionCounters
           || variant.hasReactionCompensation !== reactionCompensation || variant.hasAdministration !== administrationInstalled
-          || variant.hasVisitorOptions !== visitorOptionsInstalled || variant.hasSpaceOpenings !== spaceOpeningsInstalled) throw rollingSchemaError();
+          || variant.hasVisitorOptions !== visitorOptionsInstalled || variant.hasSpaceOpenings !== spaceOpeningsInstalled
+          || variant.hasApplicationAdministration !== applicationAdministrationInstalled) throw rollingSchemaError();
         const generation = db.prepare('PRAGMA schema_version').get().schema_version;
         if (facilitatorV3) facilitatorV3Generation = generation;
         if (visitorV13) visitorV13Generation = generation;
@@ -1410,17 +1444,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   // Un espace fermé au démarrage est réexaminé à chaque accès : il rouvre dès que son propriétaire revient, sans relance.
   const closedAtStartup = new Set(closedOrganizations.map(({ organizationId }) => organizationId));
   const currentOwnerProblem = closedAtStartup.size ? createOrganizationSsoOwnerCheck(db) : null;
+  const hasSsoRegistry = db.prepare("SELECT 1 FROM main.sqlite_schema WHERE type = 'table' AND name = 'organization_sso_policies'");
+  function readSsoEvidence(userId, sessionHash, time) {
+    const proof = statement.sessionOidcProof.get(userId, sessionHash, time);
+    if (!proof || !accountActive(userId)) return null;
+    const subject = statement.oidcPrincipal.get(proof.issuer, userId)?.subject;
+    return {
+      proof: { ...proof, userId }, linkedSubjectFingerprint: organizationSsoSubjectFingerprint(proof.issuer, subject),
+    };
+  }
   const organizationSsoGate = ssoRegistry && createOrganizationSsoGate({
     ownerProblem: organizationId => closedAtStartup.has(organizationId) ? currentOwnerProblem(organizationId) : null,
     readPolicy: ssoRegistry.read, profile: organizationSsoProfile, now: organizationSsoNow,
-    readSessionEvidence(userId, sessionHash, time) {
-      const proof = statement.sessionOidcProof.get(userId, sessionHash, time);
-      if (!proof || !accountActive(userId)) return null;
-      const subject = statement.oidcPrincipal.get(proof.issuer, userId)?.subject;
-      return {
-        proof: { ...proof, userId }, linkedSubjectFingerprint: organizationSsoSubjectFingerprint(proof.issuer, subject),
-      };
-    },
+    readSessionEvidence: readSsoEvidence,
   });
 
   function ssoVisibilityFor(userId, principal) {
@@ -3356,6 +3392,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     publish: (boardId, ids) => publishComments(boardId, ids.map(id => commentSummary(statement.commentById.get(id, boardId)))),
   });
   const administrators = createAdministratorRegister(db, () => administrationInstalled);
+  const applicationRules = createApplicationRules(db, () => applicationAdministrationInstalled);
   const suspended = createSuspensionRegister(db, () => administrationInstalled);
   const organizationAudit = createOrganizationAudit(db, { transaction, administrators, requireOrganizationSso });
 
@@ -3883,6 +3920,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     transaction, roleLevels, projectMember, projectGroupRevocations,
     audit: organizationAudit, boardGroupGrants, spaceGroupGrants, administrators, suspended, joinRegister: createJoinRegister(db, () => spaceOpeningsInstalled),
     ssoVisibilityFor: organizationSsoGate ? ssoVisibilityFor : undefined, requireOrganizationSso, now: archiveNow,
+    mayCreateSpace: userId => applicationRules.allowsSpaceCreation(userId),
   });
   const generalAccess = createGeneralAccess(db, {
     accountsEnabled: generalAccessAccounts, transaction, requireBoard: requireBoardWithSso, access, requireOrganizationSso, accountActive,
@@ -5570,13 +5608,13 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     requireRole(organizationId, principal.accountId, principal);
   };
   const organizationVisitorOptions = createOrganizationVisitorOptions(db, {
-    transaction, installed: () => visitorOptionsInstalled, readSsoPolicy: readVisitorSsoPolicy, ssoGuarded: () => Boolean(ssoRegistry), ownerProblem: readVisitorSsoPolicy && createOrganizationSsoOwnerCheck(db), recordEvent: organizationAudit.record,
+    transaction, rules: applicationRules, installed: () => visitorOptionsInstalled, readSsoPolicy: readVisitorSsoPolicy, ssoGuarded: () => Boolean(ssoRegistry), ownerProblem: readVisitorSsoPolicy && createOrganizationSsoOwnerCheck(db), recordEvent: organizationAudit.record,
     authorizeOwner: (principal, organizationId) => memberOf(principal, organizationId, requireOrganizationOwnerWithSso),
     authorizeReader: (principal, organizationId) => memberOf(principal, organizationId, requireOrganizationAdministratorWithSso),
     retireLinks: organizationId => organizationVisitorPolicy.retireLinks(organizationId),
   });
   const organizationVisitorPolicy = createOrganizationVisitorPolicy(db, {
-    options: organizationVisitorOptions,
+    options: organizationVisitorOptions, rules: applicationRules,
     enabled: visitorLinksEnabled, contributionEnabled: visitorContributionEnabled, ownedByGuest: organizations.guestSpaceOf,
     transaction, requireOrganizationOwner: requireOrganizationOwnerWithSso, requireOrganizationAdministrator: requireOrganizationAdministratorWithSso, requireCurrentSession,
     readSsoPolicy: readGrantSsoPolicies?.read, classification: boardClassification.delegation,
@@ -5604,7 +5642,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   });
   const visitorLinks = createVisitorLinks(db, {
     transaction, linkKey: createVisitorLinkKey(dbPath), requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
-    organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled, recordEvent: recordBoardEvent,
+    organizationPolicy: organizationVisitorPolicy, allowsVisitors: applicationRules.allowsVisitors, requireCurrentSession, contributionEnabled: visitorContributionEnabled, recordEvent: recordBoardEvent,
     readOutlineCovers: presentationOutline.covers, readCanvasBounds: boardId => boardCanvasBounds.read(boardId).bounds,
     readAvatars: boardId => boardSettings.read(boardId).avatars,
     historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
@@ -5641,15 +5679,19 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     if (createdRevision !== undefined && createdRevision !== row.created_revision) throw objectReplaced();
     return { boardId, objectId, createdRevision: row.created_revision };
   }
+  // Une image antérieure a pu créer des liens plus larges que le plafond.
+  if (applicationRules.settings().revision) transaction(() => applicationRules.retireVisitorLinks());
+  /** Tout ce qu’un compte suspendu, par l’annuaire ou par l’administration générale, avait ouvert vers l’extérieur. */
+  function revokeOwnedAccess(userId) {
+    organizations.closeInvitesOf(userId);
+    expireOwnerInvites.run(userId);
+    visitorLinks.revokeOwner(userId);
+    organizationVisitorOptions.retireGivenBy(userId);
+    activityAudience.revokeOwner(userId);
+  }
   const scimDirectory = createScimDirectory(db, {
     transaction, eraseBoardLocalDataKeys: userId => statement.deleteBoardLocalDataKeys.run(userId),
-    revokeOwnedVisitorLinks(userId) {
-      organizations.closeInvitesOf(userId);
-      expireOwnerInvites.run(userId);
-      visitorLinks.revokeOwner(userId);
-      organizationVisitorOptions.retireGivenBy(userId);
-      activityAudience.revokeOwner(userId);
-    },
+    revokeOwnedVisitorLinks: revokeOwnedAccess,
     enrollOrganizationMember(organizationId, userId) {
       try { organizations.enrollDirectoryMember(organizationId, userId); }
       catch (error) {
@@ -6637,7 +6679,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
   }
 
-  function accountActive(userId) { return scimDirectory.managed(userId)?.active !== false; }
+  function accountActive(userId) { return scimDirectory.managed(userId)?.active !== false && applicationRules.suspendedAt(userId) === null; }
 
   function clearArchivedBoardState(boardId) {
     statement.deleteBoardDraftScopes.run(boardId);
@@ -6665,12 +6707,12 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
 
   function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
     const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId, userId);
-    const visitorRefusals = board.role === 'owner' && board.organization_id ? visitorLinks.refusals(boardId, userId) : null;
+    const visitorRefusals = board.role === 'owner' ? visitorLinks.refusals(boardId, userId) : null;
     return {
       board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(metadataOnly && lastEditorOf(board)), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }), ...(organizationColorPalette.offered(boardId) && { spaceColors: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
-      ...(visitorRefusals && { visitorRefusals: { ...visitorRefusals, ...(organizations.roleOf(board.organization_id, userId) === 'owner' && { manages: true }) } }),
+      ...(visitorRefusals && { visitorRefusals: { ...visitorRefusals, ...(board.organization_id && organizations.roleOf(board.organization_id, userId) === 'owner' && { manages: true }) } }),
       visitorNoteComments: true,
       ...(!metadataOnly && { boardTags: boardTags.read(boardId) }),
       stickyResizeBatches: true,
@@ -6795,6 +6837,43 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     },
   });
 
+  // Même preuve que pour entrer dans les espaces en connexion obligatoire, sans regarder si l’un d’eux est fermé faute de propriétaire.
+  const applicationSsoGate = ssoRegistry && createOrganizationSsoGate({
+    readPolicy: ssoRegistry.read, profile: organizationSsoProfile, now: organizationSsoNow, readSessionEvidence: readSsoEvidence,
+  });
+  const applicationAdministration = createApplicationAdministration(db, {
+    transaction, rules: applicationRules, requireCurrentSession, managed: scimDirectory.managed,
+    requireVerifiedIdentity(principal) {
+      if (!hasSsoRegistry.get()) return;
+      const enforced = db.prepare('SELECT organization_id AS id FROM main.organization_sso_policies WHERE enforced IS NOT 0').all();
+      if (!enforced.length) return;
+      const check = applicationSsoGate?.forPrincipal(principal);
+      if (!check || enforced.some(({ id }) => !check(id).allowed)) {
+        throw new RequestError(403, 'organization_sso_required', 'Vérifiez votre identité d’organisation pour administrer Canevif.');
+      }
+    },
+    createSpace: organizations.createFor,
+    closeAccount(userId) {
+      db.prepare('DELETE FROM board_draft_scopes WHERE user_id = ?').run(userId);
+      const ended = db.prepare('DELETE FROM sessions WHERE user_id = ? RETURNING token_hash').all(userId).map(row => row.token_hash);
+      db.prepare('DELETE FROM user_draft_keys WHERE user_id = ?').run(userId);
+      statement.deleteBoardLocalDataKeys.run(userId);
+      revokeOwnedAccess(userId);
+      return ended;
+    },
+    reopenAccount: scimDirectory.issueDraftScopes,
+    state: () => ({
+      visitors: { linksEnabled: Boolean(visitorLinksEnabled), contributionEnabled: Boolean(visitorContributionEnabled),
+        ...db.prepare(`SELECT count(*) AS spaces, count(p.organization_id) AS openSpaces FROM organizations o
+          LEFT JOIN organization_visitor_link_policies p ON p.organization_id = o.id AND p.mode <> 'closed'`).get() },
+      identity: {
+        enforcedSpaces: hasSsoRegistry.get() ? db.prepare('SELECT count(*) AS total FROM main.organization_sso_policies WHERE enforced IS NOT 0').get().total : 0,
+        directoryAccounts: db.prepare('SELECT count(*) AS total FROM scim_directory_users').get().total,
+        directorySuspended: db.prepare('SELECT count(*) AS total FROM scim_directory_users WHERE active = 0').get().total,
+      },
+    }),
+  });
+
   return {
     isDatabaseReady() {
       try {
@@ -6819,7 +6898,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     scenePlacements,
     boardTemplates,
     organizationVisitorOptions, spaceOpenings,
-    administrationInstalled: () => administrationInstalled, organizationAdministrators, organizationSuspensions,
+    applicationAdministration, administrationInstalled: () => administrationInstalled, organizationAdministrators, organizationSuspensions,
     scimDirectory, scimGroups, noteTagClusters, noteAuthorClusters, noteKeywordClusters, ssoPreflight, organizationOverview,
     directoryGroups(organizationId, userId, cursor, principal) {
       return transaction(() => {

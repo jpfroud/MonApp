@@ -142,6 +142,8 @@ export function createScimDirectory(db, { transaction, enrollOrganizationMember,
         return { attached: chosen.map(({ id }) => id), kept: rows.length - chosen.length };
       });
     },
+    /** Un compte rouvert par l’administration générale : ses brouillons repartent d’une portée neuve. */
+    issueDraftScopes: userId => statement.issueDraftScopes.run(userId),
     list(directory, { startIndex, count, filter }) {
       return transaction(() => {
         if (!statement.directory.get(scope(directory))) return { totalResults: 0, rows: [] };

@@ -80,7 +80,7 @@ const organizationSummary = ({ id, name, role }) => ({ id, name, role });
 const spaceSummary = ({ id, organization_id, name, role }) => ({ id, organizationId: organization_id, name, role });
 const memberSummary = ({ user_id, name, email, role }) => ({ userId: user_id, name, email, role });
 
-export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, administrators, suspended, joinRegister, ssoVisibilityFor, requireOrganizationSso = () => {}, now = Date.now }) {
+export function createOrganizations(db, { transaction, roleLevels, projectMember, projectGroupRevocations, audit, boardGroupGrants, spaceGroupGrants, administrators, suspended, joinRegister, ssoVisibilityFor, mayCreateSpace = () => true, requireOrganizationSso = () => {}, now = Date.now }) {
   const listQuery = (predicate = '') => `SELECT o.id, o.name, m.role FROM organization_members m JOIN organizations o ON o.id = m.organization_id
       WHERE m.user_id = ?${predicate} ORDER BY o.name COLLATE NOCASE, o.id`;
   const statement = Object.fromEntries(Object.entries({
@@ -336,6 +336,17 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     revokeInvitesFrom(db, { organizationId, authorId: userId, actorId, guests: guestInvites(organizationId), audit });
   }
 
+  function createOrganization(userId, name, actorId) {
+    if (statement.organizationCount.get(userId).count >= organizationLimit) {
+      throw limited('Tu as atteint la limite d’organisations que tu peux créer.');
+    }
+    const id = randomUUID();
+    statement.createOrganization.run(id, name);
+    statement.addMember.run(id, userId, 'owner');
+    audit.record(id, { type: 'organization.created', actorId, role: 'owner' });
+    return { id, name, role: 'owner' };
+  }
+
   return {
     closeInvitesOf, revokeInvites,
     requireAdministeredSpace: requireAdministeredSpaceWithSso,
@@ -458,16 +469,12 @@ export function createOrganizations(db, { transaction, roleLevels, projectMember
     },
     create(userId, name) {
       return transaction(() => {
-        if (statement.organizationCount.get(userId).count >= organizationLimit) {
-          throw limited('Tu as atteint la limite d’organisations que tu peux créer.');
-        }
-        const id = randomUUID();
-        statement.createOrganization.run(id, name);
-        statement.addMember.run(id, userId, 'owner');
-        audit.record(id, { type: 'organization.created', actorId: userId, role: 'owner' });
-        return { id, name, role: 'owner' };
+        if (!mayCreateSpace(userId)) throw new RequestError(403, 'space_creation_reserved', 'La création d’espaces est réservée aux personnes qui administrent Canevif. Demandez-leur un espace.');
+        return createOrganization(userId, name, userId);
       });
     },
+    /** Pour une autre personne, dans la transaction de l’administration générale, qui a vérifié son droit. */
+    createFor: createOrganization,
     members(organizationId, actor, principal) {
       return transaction(() => {
         requireOrganizationWithSso(organizationId, actor, principal, 'administrator');

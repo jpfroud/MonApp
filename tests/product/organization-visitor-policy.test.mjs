@@ -127,7 +127,7 @@ test('organization visitor policy gates scoped notes and retires links after pol
   const issue = (role, session = owner, noteComments = false) => post(linkPath, { role, durationHours: 1, ...(noteComments && { noteComments }) }, session);
   const redeem = token => post('/api/visitors/redeem', { token });
   let { data: { policy } } = await expectStatus(send(policyPath, owner), 200);
-  assert.deepEqual(policy, { mode: 'closed', version: 0, available: true, contributionAvailable: true, allowedLabelIds: [], labels: [] });
+  assert.deepEqual(policy, { mode: 'closed', version: 0, available: true, contributionAvailable: true, allowedLabelIds: [], labels: [], unclassified: false, unclassifiedAvailable: true });
   await expectStatus(issue('read'), [403, 404]);
   /** Ce que la fenêtre « Partager » apprend : la raison, et si cette personne peut ouvrir le réglage. */
   const refusals = async () => (await expectStatus(send(boardPath, owner), 200)).data.visitorRefusals;

@@ -4,9 +4,11 @@ import { resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { applicationAdministrationContract, inspectApplicationAdministrationObjects, repairApplicationAdministration } from './application-administration-schema.mjs';
+import { administratorLimit, createApplicationRules } from './application-rules.mjs';
 import { passwordDigest } from './auth.mjs';
 import { oidcOptions } from './oidc.mjs';
-import { createOwnershipRecovery } from './organization-ownership-recovery.mjs';
+import { createOwnershipRecovery, operatorActor } from './organization-ownership-recovery.mjs';
 import { createScimDirectory } from './scim-directory.mjs';
 import { scimOptions } from './scim-http.mjs';
 import { emailAddress, personName } from './validation.mjs';
@@ -91,6 +93,40 @@ export function recoverOwnership(path, organizationId, { from, to, ownerGone = f
   } finally { db.close(); }
 }
 
+/** Personnes qui administrent toute l’installation. Avec `email`, en ajoute ou en retire une ; avec `reset`, rend les réglages généraux à leur état de départ. */
+export function manageAdministrators(path, { email, remove = false, reset = false, reactivate = false, repair = false } = {}) {
+  const db = openDatabase(path);
+  try {
+    return inTransaction(db)(() => {
+      if (repair) repairApplicationAdministration(db);
+      if (inspectApplicationAdministrationObjects(db) !== applicationAdministrationContract) {
+        throw new Error('L’administration générale n’est pas installée dans cette base, ou elle est incomplète. Voir docs/operations/administration-generale.md.');
+      }
+      const rules = createApplicationRules(db, () => true);
+      if (reset) {
+        if (db.prepare('DELETE FROM application_settings').run().changes) rules.record({ type: 'application.settings.reset', actorId: operatorActor });
+      } else if (email !== undefined) {
+        const account = db.prepare('SELECT id FROM users WHERE email = ?').get(emailAddress(email));
+        if (!account) throw new Error('Aucun compte n’utilise cette adresse.');
+        if (reactivate) {
+          if (!db.prepare('DELETE FROM application_account_suspensions WHERE user_id = ?').run(account.id).changes) throw new Error('Ce compte n’est pas suspendu par l’administration générale.');
+          rules.record({ type: 'application.account.reactivated', actorId: operatorActor, subjectId: account.id });
+        } else if (remove) {
+          if (!db.prepare('DELETE FROM application_administrators WHERE user_id = ?').run(account.id).changes) throw new Error('Cette personne n’administre pas Canevif.');
+          rules.record({ type: 'application.administrator.removed', actorId: operatorActor, subjectId: account.id });
+        } else if (!rules.isAdministrator(account.id)) {
+          if (rules.suspendedAt(account.id) !== null || db.prepare('SELECT 1 FROM scim_directory_users WHERE user_id = ? AND active = 0').get(account.id)) throw new Error('Ce compte est suspendu.');
+          if (db.prepare('SELECT count(*) AS total FROM application_administrators').get().total >= administratorLimit) throw new Error(`Dix personnes au plus administrent Canevif. Retirez-en une d’abord.`);
+          db.prepare('INSERT INTO application_administrators (user_id, granted_at) VALUES (?, ?)').run(account.id, Date.now());
+          rules.record({ type: 'application.administrator.added', actorId: operatorActor, subjectId: account.id });
+        }
+      }
+      return db.prepare(`SELECT u.id, u.name, u.email, EXISTS (SELECT 1 FROM oidc_identities i WHERE i.user_id = u.id) AS linked
+        FROM application_administrators a JOIN users u ON u.id = a.user_id ORDER BY u.name COLLATE NOCASE, u.id`).all();
+    });
+  } finally { db.close(); }
+}
+
 const usage = `Usage, sur le serveur, avec la configuration de l’installation :
   node server/manage-accounts.mjs password --email <adresse>                  mot de passe provisoire, sessions fermées
   node server/manage-accounts.mjs password --email <adresse> --create <nom>   nouveau compte local, par exemple de secours
@@ -100,6 +136,11 @@ const usage = `Usage, sur le serveur, avec la configuration de l’installation 
   node server/manage-accounts.mjs owner --organization <identifiant>          propriétaire d’un espace et personnes qui peuvent le recevoir
   node server/manage-accounts.mjs owner --organization <identifiant> --from <ancien propriétaire> --to <membre> --owner-gone
                                                                               confier l’espace d’un propriétaire parti pour de bon
+  node server/manage-accounts.mjs administrator                               personnes qui administrent toute l’installation
+  node server/manage-accounts.mjs administrator --email <adresse> --add       en désigner une ; --remove pour la retirer
+  node server/manage-accounts.mjs administrator --email <adresse> --reactivate  lever la suspension d’un compte
+  node server/manage-accounts.mjs administrator --repair                      remettre en place les protections de la base
+  node server/manage-accounts.mjs administrator --reset-settings              rendre les réglages généraux à leur état de départ
 Option commune : --db <base SQLite>, MONAPP_DB par défaut.`;
 
 async function main() {
@@ -107,9 +148,28 @@ async function main() {
     db: { type: 'string' }, email: { type: 'string' }, create: { type: 'string' },
     attach: { type: 'string', multiple: true }, 'attach-all': { type: 'boolean' },
     organization: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, 'owner-gone': { type: 'boolean' },
+    add: { type: 'boolean' }, remove: { type: 'boolean' }, 'reset-settings': { type: 'boolean' }, reactivate: { type: 'boolean' }, repair: { type: 'boolean' },
   } });
   const path = values.db ?? process.env.MONAPP_DB;
   const given = Object.keys(values).filter(name => name !== 'db');
+  if (command === 'administrator' && !rest.length) {
+    const asked = given.toSorted().join(' ');
+    if (!['', 'add email', 'email remove', 'email reactivate', 'reset-settings', 'repair'].includes(asked)) {
+      console.error(usage);
+      process.exitCode = 2;
+      return;
+    }
+    const people = manageAdministrators(path, { email: values.email, remove: values.remove, reset: values['reset-settings'], reactivate: values.reactivate, repair: values.repair });
+    if (values['reset-settings']) console.log('Réglages généraux rendus à leur état de départ. Les réglages de chaque espace décident seuls.');
+    for (const { id, name, email, linked } of people) console.log([id, printable(name), printable(email), !linked && 'sans identité d’organisation : ne pourra pas administrer si la connexion devient obligatoire'].filter(Boolean).join('\t'));
+    console.log(`Personnes qui administrent Canevif : ${people.length}.`);
+    return;
+  }
+  if (['add', 'remove', 'reset-settings', 'reactivate', 'repair'].some(name => given.includes(name))) {
+    console.error(usage);
+    process.exitCode = 2;
+    return;
+  }
   if (command === 'owner' && !rest.length && values.organization && given.every(name => ['organization', 'from', 'to', 'owner-gone'].includes(name))) {
     const label = ({ id, name, email }) => [id, printable(name), printable(email)].join('\t');
     const { organization, owner, candidates, from, to } = recoverOwnership(path, values.organization, { from: values.from, to: values.to, ownerGone: values['owner-gone'] });

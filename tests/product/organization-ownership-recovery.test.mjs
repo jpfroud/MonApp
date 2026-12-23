@@ -145,8 +145,9 @@ test('the command shows before it acts, and no route of the server can reach it'
 
   const directory = new URL('../../server/', import.meta.url);
   const users = [];
-  for (const file of await readdir(directory)) {
+  for (const file of (await readdir(directory)).sort()) {
     if (file.endsWith('.mjs') && /organization-ownership-recovery|manage-accounts/u.test(await readFile(new URL(file, directory), 'utf8'))) users.push(file);
   }
-  assert.deepEqual(users, ['manage-accounts.mjs']);
+  // L’administration générale l’appelle aussi, une fois son rôle et l’absence du propriétaire vérifiés : application-administration.test.mjs.
+  assert.deepEqual(users, ['application-administration.mjs', 'manage-accounts.mjs']);
 });
