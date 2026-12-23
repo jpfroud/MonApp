@@ -76,7 +76,11 @@ test('collée ou choisie, la première image se pose au centre de l’écran, et
     if (way !== 'paste') continue;
     await add();
     await expect.poll(async () => (await objectsOf(page, id)).length).toBe(2);
-    near((await objectsOf(page, id))[1], { x: view.x + 28, y: view.y + 28 });
+    // La suivante se range à côté, sans la couvrir ni faire bouger la vue.
+    const [first, second] = await objectsOf(page, id);
+    expect(second.x + second.w <= first.x || first.x + first.w <= second.x || second.y + second.h <= first.y || first.y + first.h <= second.y).toBe(true);
+    expect(Math.hypot(second.x - first.x, second.y - first.y)).toBeLessThan(200);
+    expect(views.at(-1)).toMatchObject(view);
   }
 });
 
