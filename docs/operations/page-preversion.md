@@ -1,6 +1,6 @@
 Préversion pour essayer la nouvelle interface, proche de celle de Mural. **Elle n’est pas prête pour la production.** À essayer avec Chrome, Edge ou Firefox, sur un projet OpenShift de recette.
 
-**[Guide : installer, essayer dans l’ordre, revenir en arrière](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-@COURT@/GUIDE-ESSAI-BASCULE.md)**
+**[Guide : installer, essayer dans l’ordre, revenir en arrière](https://github.com/jpfroud/MonApp/releases/download/recette-canevif-e45dd7c/GUIDE-ESSAI-BASCULE.md)**
 
 ## À savoir avant un atelier
 
@@ -31,9 +31,9 @@ L’archive ZIP contient l’image Linux amd64 et les fichiers de déploiement. 
 
 ## Vérifications
 
-- Parcours automatiques dans le navigateur, 1 551 par moteur. Chromium : 1 546 réussis, 1 échec, 4 non joués. Firefox et WebKit, le moteur de Safari : 1 523 réussis chacun, 0 échec, 28 non joués. L’échec vient de l’essai lui-même ; à cause de lui, le contrôle d’ensemble de la [passe](https://github.com/jpfroud/MonApp/actions/runs/51203347184) reste rouge. Tous ses contrôles hors navigateur ont réussi.
-- Image de ce paquet : passage depuis huit versions plus anciennes, retour à `f71e6d6` et à `856a63a`, sauvegarde, essayés avec les vraies images.
+- Parcours automatiques dans le navigateur, 2 053 par moteur. Chromium : 2 017 réussis, 33 échecs, 3 non joués. Firefox : 1 988, 32 et 33. WebKit, le moteur de Safari : 1 988, 33 et 32. Le contrôle d’ensemble de la [passe](https://github.com/jpfroud/MonApp/actions/runs/51266299275) est donc rouge. Presque tous ces échecs viennent d’essais en retard sur le produit : corrigés à part, ils passent. Un seul est un défaut de Canevif, mineur, décrit dans le guide. Tous les contrôles hors navigateur ont réussi.
+- Image de ce paquet : passage depuis neuf versions plus anciennes, retour à `21e63d8` et à `856a63a`, sauvegarde, essayés avec les vraies images.
 - Une alerte de sécurité haute, CVE-2026-146838, sans correctif Debian : Canevif ne peut pas l’atteindre tant qu’aucune langue système n’est ajoutée à l’image. Cette image ne s’installe qu’avec l’accord écrit du propriétaire du projet, [ligne EXC-02 du registre](https://github.com/jpfroud/MonApp/blob/codex/canevif-suite-v3/docs/security/controls.md). Aucune autre alerte haute ou critique, aucun secret.
-- Pas essayé : un vrai cluster OpenShift, un vrai Safari, un vrai téléphone.
+- Pas essayé : un vrai cluster OpenShift, un vrai Safari, un vrai téléphone, 120 personnes à la fois.
 
-Commit 21e63d8ad7b00ed14f2b970b1d739d987cff4315
+Commit e45dd7c3e8224572fea8ce839939f68b66d2d37d

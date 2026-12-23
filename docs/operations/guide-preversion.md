@@ -2,7 +2,7 @@
 
 Préversion `recette-canevif-@COURT@`, commit `@COMMIT@`. Elle remplace [21e63d8](https://github.com/jpfroud/MonApp/commit/21e63d8ad7b00ed14f2b970b1d739d987cff4315) et s’installe aussi bien par-dessus [856a63a](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a).
 
-Cette préversion sert à essayer la nouvelle interface, proche de celle de Mural, et à dire ce qui ne va pas. **Elle n’est pas prête pour la production.** Utiliser un projet OpenShift de recette, avec des données d’essai ou une copie restaurée, et ouvrir Canevif avec Chrome, Edge ou Firefox. Safari n’a été essayé qu’à travers son moteur, sans échec.
+Cette préversion sert à essayer la nouvelle interface, proche de celle de Mural, et à dire ce qui ne va pas. **Elle n’est pas prête pour la production.** Utiliser un projet OpenShift de recette, avec des données d’essai ou une copie restaurée, et ouvrir Canevif avec Chrome, Edge ou Firefox. Safari n’a été essayé qu’à travers son moteur, WebKit.
 
 - Avant un atelier : [ce qui change pour vos participants](#ce-qui-change-pour-vos-participants).
 - Pour l’installer : [mettre à jour](#mettre-à-jour).

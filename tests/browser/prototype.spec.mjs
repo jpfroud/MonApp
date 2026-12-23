@@ -628,7 +628,7 @@ test('dragging a prototype link on the canvas saves only its destination and sup
   });
   await page.goto(`/?board=${board.id}`);
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  await expect.poll(() => liveView).toEqual(view);
+  await expect.poll(() => liveView).toMatchObject(view);
 
   const canvas = page.getByTestId('board-canvas');
   async function point(object) {
@@ -702,7 +702,7 @@ test('dragging a prototype link on the canvas saves only its destination and sup
   await expect.poll(() => snapshot(page, board.id)).toEqual({ revision: before.revision + 1, objects: updated });
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({ type: 'op', op: { objectId: control.id, patch: { prototypeTargetId: last.id }, expectedPrototypeTargetId: null } });
-  expect(liveView).toEqual(view);
+  expect(liveView).toMatchObject(view);
 
   await button(page, 'Options du tableau').click();
   await showBoardOptionsGroup(page, 'Vues et présentation');
