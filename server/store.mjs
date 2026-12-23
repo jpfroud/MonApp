@@ -32,6 +32,7 @@ import { nativeArchiveBatchBytes, nativeArchiveBatchForbidden, nativeArchiveBatc
   packNativeArchiveBatch } from './native-archive-batch.mjs';
 import { layoutGridArea } from './grid-area-layout.mjs';
 import { gridNoteAppearance } from './grid-area-command.mjs';
+import { createVisitorEdits } from './visitor-board-edits.mjs';
 import { createGridAreaStore, gridAreaLimit, gridAreaNoteUndoField, gridAreaPermitRequired, gridAreaSchema, gridSettledField, withoutGridArea } from './grid-area-store.mjs';
 import { coordinateLimit, createGridAreaWrites, gridAreaFull, gridAreaManaged, gridAreaTooLarge } from './grid-area-writes.mjs';
 import { frameAppearance, newFrameTitle, omitDefaultFrameAppearance } from './frame-appearance.mjs';
@@ -1683,7 +1684,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     validatedStickyStyle = false,
     verifiedRecovery = false, restoredFrameParents, previousBoardRevision = revision - 1,
     richTextEdit = false, noteFormatChanged, captureForRecovery = true, visitorStyleField = null, visitorRichTextReset = false, objectTypeConversion = false,
-    verifiedTableCopyRemoval = false, areaMembers, revealed = false, settledGrids, coverGuard, restoresCells = verifiedRecovery,
+    verifiedTableCopyRemoval = false, areaMembers, revealed = false, visitorEdit = false, settledGrids, coverGuard, restoresCells = verifiedRecovery,
   } = {}) {
     const writesPrototypeBranch = operation.kind === 'create' ? operation.object.prototypeBranch != null
       : operation.kind === 'update' && Object.hasOwn(operation.patch, 'prototypeBranch');
@@ -1836,7 +1837,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           throw invalid('Remettez l’objet à zéro degré avant de modifier sa silhouette ou son rattachement.');
         }
       }
-      if (operation.kind === 'update' && object.type === 'frame' && !zoneAppearance
+      if (operation.kind === 'update' && object.type === 'frame' && !zoneAppearance && !visitorEdit
         && (Object.hasOwn(operation.patch, 'frameTitleHidden') || Object.hasOwn(operation.patch, 'linePattern'))) {
         throw invalid('Indiquez les réglages actuels de la zone.');
       }
@@ -1909,7 +1910,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const resetsFontSize = operation.patch.fontSize === null;
         const restoresShapeSize = objectTypeConversion && object.type === 'text' && isConversionShapeType(operation.patch.type);
         const restoresVisitorTextSize = object.type === 'text' && visitorStyleField === 'fontSize';
-        if (resetsFontSize && object.type !== 'sticky' && !restoresShapeSize && !textResize && !restoresVisitorTextSize && !mindMapStyle && !connectionStyleGuard) throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
+        if (resetsFontSize && object.type !== 'sticky' && !restoresShapeSize && !textResize && !restoresVisitorTextSize && !mindMapStyle && !connectionStyleGuard && !visitorEdit) throw invalid('La taille de texte automatique est réservée aux notes autocollantes.');
         const changesNoteFontSize = object.type === 'sticky' && operation.patch.fontSize !== undefined;
         const updatesTableFields = Object.hasOwn(operation.patch, 'tableFields');
         if (updatesTableFields && (object.type !== 'table' || operation.expectedText === undefined || !operation.expectedTableFields ||
@@ -1928,7 +1929,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
         const imageAltPatch = Object.hasOwn(operation.patch, 'imageAlt');
         if (imageAltPatch && object.type !== 'image') throw invalid('Le texte alternatif est réservé aux images.');
         const lineStylePatch = validateLineStyleTarget(object.type, operation.patch);
-        if (requireUnlocked && visitorStyleField === null && !stickyFill && !stickyTextSize && !stickyTypography && !appearance && !connectionStyleGuard && !stickyStyleGuard) validateGroupedFormattingTarget(object, operation.patch);
+        if (requireUnlocked && !visitorEdit && visitorStyleField === null && !stickyFill && !stickyTextSize && !stickyTypography && !appearance && !connectionStyleGuard && !stickyStyleGuard) validateGroupedFormattingTarget(object, operation.patch);
         const comparesText = operation.expectedText !== undefined;
         const textPatch = Object.hasOwn(operation.patch, 'text');
         if (!richTextEdit && textPatch && operation.patch.text !== object.text
@@ -2037,6 +2038,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
           if (connectionStyleGuard) for (const [field, value] of Object.entries(storedPatch)) if (value === null) delete next[field];
           if (visitorStyleField !== null && storedPatch[visitorStyleField] === null) delete next[visitorStyleField];
           if (visitorRichTextReset) delete next.text;
+          if (visitorEdit) for (const [field, value] of Object.entries(storedPatch)) if (value === null && field !== 'frameParentId') delete next[field];
           if (objectTypeConversion) {
             if (storedPatch.color === null) delete next.color;
             if (storedPatch.fill === null) delete next.fill;
@@ -2656,6 +2658,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     const format = boardRichText.readDeleted(boardId, deletionRevision, cutoff);
     if (object.id !== objectId || !isVisitorRemovableNote(object) || hasRichTextLinks(format)
       || visitorNoteState(object, format) !== before?.noteState) throw visitorNoteRemovalUnavailable();
+    // La note se juge telle qu’elle reviendra : hors de sa zone, si elle n’y tient plus entièrement.
+    const { object: returned } = followVisitorArea(boardId, { kind: 'create', object });
+    presentationOutline.requireRecoverable(boardId, null, object, returned, beforeRemoval(boardId, cutoff));
     return commitVisitorScene(session, { id, kind: 'create', object }, session.revision + 1, null, null, format ?? undefined);
   }
 
@@ -2855,6 +2860,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     }
     if (!hasVisitorNoteValues(current, kind === 'undo' ? source.patch : before)) throw conflict();
     const patch = kind === 'redo' ? source.patch : (Object.hasOwn(before, 'text') ? { text: before.text ?? '' } : before);
+    visitorEdits.requireInside(session.id, { kind: 'update', objectId, patch });
     return commitVisitorScene(session, { id, kind: 'update', objectId, patch }, generation, null, visitorNoteTextStyleField(patch));
   }
 
@@ -5006,6 +5012,24 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     recordEvent: organizationAudit.record,
   });
   const visitorComments = createVisitorComments(db);
+  /** Rend un objet du tableau, ou ce qu’il était avant d’être supprimé. */
+  const beforeRemoval = (boardId, cutoff) => id => {
+    const row = statement.objectById.get(boardId, id);
+    const lost = row?.deleted ? deletedObjects.find(boardId, deletedObjects.latestRevision(boardId, id) ?? 0, cutoff) : row;
+    return lost && JSON.parse(lost.payload);
+  };
+  const visitorEdits = createVisitorEdits({
+    db, objectById: statement.objectById, updateRevision: statement.updateRevision, writeSceneOperation, revisionTime, boardRichText,
+    deletedObjects, facilitatorLocks, boardSyncedCopies, frameHierarchy, boardCanvasBounds, workshopTools,
+    hasComments: visitorComments.has,
+    isReferenced: (boardId, ids) => [clusterComment, clusterLocalSyncedCopies].some(kept => kept.get(boardId, JSON.stringify(ids))),
+    isLinkedStep: (boardId, objectId, generation) => Boolean(linkedStep.get(boardId, objectId, generation)),
+    hasCellRules: (boardId, { id, text }, generation) => tableFields.read(boardId, id, generation, text).fields !== null
+      || Boolean(boardRichCells.read(boardId, id, generation)),
+    areaAround, areaHolds, managedByGrid, gridAreaManaged, objectReplaced, syncedCopyReadOnly, gridPermitRequired: gridAreaPermitRequired,
+    coverGuard: presentationOutline.coverGuard,
+    requireCovered: (boardId, saved, object, cutoff) => presentationOutline.requireRecoverable(boardId, null, saved, object, beforeRemoval(boardId, cutoff)),
+  });
   const visitorLinks = createVisitorLinks(db, {
     transaction, requireOwner: (boardId, userId) => requireBoard(boardId, userId, (role) => role === 'owner'),
     organizationPolicy: organizationVisitorPolicy, requireCurrentSession, contributionEnabled: visitorContributionEnabled,
@@ -5013,6 +5037,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     historyV13Available: visitorHistoryV13Available, historyV13StylesEnabled: visitorHistoryV13StylesEnabled,
     accountActive, privateRound: privateWorkshop.isActive,
     breakoutActive: visitorBreakoutActive,
+    edits: visitorEdits,
     allowPen: boardId => !workshopTools.hiddenFromParticipants(boardId).includes('drawing'),
     hiddenTools: workshopTools.hiddenFromParticipants,
     mutateNote: mutateVisitorNote, mutateNoteHistory: mutateVisitorNoteHistory, requireReceiptTarget: requireVisitorReceiptTarget,
@@ -8253,11 +8278,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
             if (remains && gridArea) object.x = Math.min(object.x + w + 24, coordinateLimit - object.w);
           }
         }
-        presentationOutline.requireRecoverable(boardId, userId, recovered, object, id => {
-          const row = statement.objectById.get(boardId, id);
-          const lost = row?.deleted ? deletedObjects.find(boardId, deletedObjects.latestRevision(boardId, id) ?? 0, cutoff) : row;
-          return lost && JSON.parse(lost.payload);
-        });
+        presentationOutline.requireRecoverable(boardId, userId, recovered, object, beforeRemoval(boardId, cutoff));
         if (object.prototypeTargetId && prototypeTarget(boardId, object.prototypeTargetId)?.type !== 'frame') delete object.prototypeTargetId;
         const op = { id: operationId, kind: 'create', object };
         const revision = board.revision + 1;

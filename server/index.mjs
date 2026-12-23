@@ -91,13 +91,14 @@ import { emailAddress, identifier, invalid, requiredText, RequestError, requireR
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
-  visitorCookie, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
+  visitorCookie, visitorEditsCapability, visitorFreeTextCapability, visitorFreeTextStyleCapability, visitorStickyTagsHistoryCapability, visitorStickyTagsCapability, visitorStickyStrokeCapability, visitorStickyStrokeHistoryCapability, visitorStickyStrokeWidthCapability, visitorStickyStrokeWidthHistoryCapability, visitorStickyShapeCapability, visitorStickyShapeHistoryCapability, visitorLinkCapacityCapability, visitorLinkIssue, visitorLinkOrigin, visitorLinkPin,
   visitorLinkRedemption, visitorNoteRemovalCapability, visitorPassphraseRequired, visitorPenCapability, visitorRoundNotesCapability,
   visitorScopePin, visitorSessionHash, visitorShapeColorsCapability } from './visitor-links.mjs';
 import { createVisitorLive, visitorProjectionChannel } from './visitor-live.mjs';
 import { createVisitorCommentLive } from './visitor-comment-live.mjs';
 import { visitorCommentQuery } from './visitor-comment-input.mjs';
 import { visitorCommentInput } from './visitor-comments.mjs';
+import { isVisitorEdit, visitorEditBodyLimit, visitorEditInput } from './visitor-board-edits.mjs';
 import { visitorNoteOperation } from './visitor-note-operations.mjs';
 import { createVisitorPasswordVerifier } from './visitor-passwords.mjs';
 import { workshopAction } from './workshop.mjs';
@@ -442,7 +443,7 @@ export function createMonAppServer({
     try { store.pruneExpiredBoardBatchImports(); } catch (error) { console.error('MonApp import cleanup:', error.code ?? error.name); }
   }, 1000).unref();
   const staticRoot = staticDir ? resolve(staticDir) : null;
-  const limitVisitors = visitorOrigin ? createVisitorRateLimits() : null;
+  const limitVisitors = visitorOrigin ? createVisitorRateLimits({ reads: 1200 }) : null;
   const visitorLive = visitorContributionEnabled ? createVisitorLive({
     origin: visitorOrigin, allowsHost: ingress.allowsHost,
     limit: request => limitVisitors('live', ingress.clientAddress(request)),
@@ -844,20 +845,42 @@ export function createMonAppServer({
           shapeColors: visitorShapeColorsCapability(request), connectors: visitorConnectorsCapability(request),
           connectorStyles: visitorConnectorStylesCapability(request), noteRemoval: visitorNoteRemovalCapability(request), pen: visitorPenCapability(request),
           roundNotes: visitorRoundNotesCapability(request), freeTextStyle: visitorFreeTextStyleCapability(request),
-          stickyTagsHistory: visitorStickyTagsHistoryCapability(request), stickyTags: visitorStickyTagsCapability(request), stickyStrokeHistory: visitorStickyStrokeHistoryCapability(request), stickyStroke: visitorStickyStrokeCapability(request), stickyStrokeWidthHistory: visitorStickyStrokeWidthHistoryCapability(request), stickyStrokeWidth: visitorStickyStrokeWidthCapability(request), stickyShapeHistory: visitorStickyShapeHistoryCapability(request), stickyShape: visitorStickyShapeCapability(request) };
+          stickyTagsHistory: visitorStickyTagsHistoryCapability(request), stickyTags: visitorStickyTagsCapability(request), stickyStrokeHistory: visitorStickyStrokeHistoryCapability(request), stickyStroke: visitorStickyStrokeCapability(request), stickyStrokeWidthHistory: visitorStickyStrokeWidthHistoryCapability(request), stickyStrokeWidth: visitorStickyStrokeWidthCapability(request), stickyShapeHistory: visitorStickyShapeHistoryCapability(request), stickyShape: visitorStickyShapeCapability(request), edits: visitorEditsCapability(request) };
+        // En lecture seule, une page récente suit aussi le tableau en direct ; les précédentes continuent de le relire.
+        const answer = snapshot => json(response, 200, visitorLive && caps.edits && !snapshot.unchanged && snapshot.role !== 'contribute'
+          ? { ...snapshot, live: true } : snapshot);
         if (channel && version === null) {
           if (!visitorLive) throw new RequestError(409, 'visitor_projection_channel_unavailable', 'Reconnectez le flux de ce tableau.');
-          return json(response, 200, visitorLive.snapshotForProjection(channel, sessionHash, linkId, caps));
+          return answer(visitorLive.snapshotForProjection(channel, sessionHash, linkId, caps));
         }
-        return json(response, 200, store.visitorLinks.snapshot(sessionHash, version, linkId, caps.freeText, caps.basicShapes,
-          caps.shapeColors, caps.connectors, caps.connectorStyles, caps.noteRemoval, caps.pen, caps.roundNotes, caps.freeTextStyle, caps.stickyTagsHistory, caps.stickyTags, caps.stickyStrokeHistory, caps.stickyStroke, caps.stickyStrokeWidthHistory, caps.stickyStrokeWidth, caps.stickyShapeHistory, caps.stickyShape));
+        return answer(store.visitorLinks.snapshot(sessionHash, version, linkId, caps.freeText, caps.basicShapes,
+          caps.shapeColors, caps.connectors, caps.connectorStyles, caps.noteRemoval, caps.pen, caps.roundNotes, caps.freeTextStyle, caps.stickyTagsHistory, caps.stickyTags, caps.stickyStrokeHistory, caps.stickyStroke, caps.stickyStrokeWidthHistory, caps.stickyStrokeWidth, caps.stickyShapeHistory, caps.stickyShape, caps.edits));
       }
       if (method === 'POST' && path === '/api/visitors/notes' && visitorContributionEnabled) {
         requireCanonicalOrigin(request, visitorOrigin);
         const linkPin = visitorLinkPin(request);
         const scopePin = visitorScopePin(request);
-        limitVisitors('write', ingress.clientAddress(request));
-        const operation = visitorNoteOperation(await readJson(request, false, 128 * 1024),
+        const address = ingress.clientAddress(request);
+        limitVisitors('write', address);
+        const acceptsEdits = visitorEditsCapability(request);
+        // Un envoi volumineux n’est lu que d’une visite qui peut écrire.
+        if (acceptsEdits) store.visitorLinks.requireWritable(visitorSessionHash(request), linkPin, scopePin);
+        const input = await readJson(request, false, acceptsEdits ? visitorEditBodyLimit : 128 * 1024);
+        if (acceptsEdits && isVisitorEdit(input)) {
+          const edit = visitorEditInput(input);
+          const images = edit.operations?.filter(({ kind, object }) => kind === 'create' && object.type === 'image').length;
+          if (images) limitVisitors('image', address, images);
+          limitVisitors('object', address, edit.operations?.length);
+          const { receipt, commit, commits, boardId, textFormat } = store.visitorLinks.writeNote(visitorSessionHash(request), linkPin, edit, scopePin);
+          if (commit || commits) visitorLive.invalidate();
+          if (commits) {
+            // Le nombre d’objets repris n’est connu qu’après coup : il compte pour la suite.
+            if (!edit.operations) limitVisitors.charge('object', address, commits.length - 1);
+            live.publishVisitorEdits(boardId, commits);
+          } else if (commit) live.publishVisitorEdits(commit.boardId, [{ ...commit, ...(textFormat !== undefined && { textFormat }) }]);
+          return json(response, 200, receipt);
+        }
+        const operation = visitorNoteOperation(input,
           visitorFreeTextCapability(request), visitorBasicShapesCapability(request), visitorShapeColorsCapability(request),
           visitorConnectorsCapability(request), visitorConnectorStylesCapability(request), visitorNoteRemovalCapability(request), visitorPenCapability(request),
           visitorRoundNotesCapability(request), visitorFreeTextStyleCapability(request), visitorStickyTagsHistoryCapability(request), visitorStickyTagsCapability(request),
@@ -2974,6 +2997,7 @@ export function createMonAppServer({
       if (response.headersSent || response.destroyed) return response.destroy();
       const expected = error instanceof RequestError;
       if (!expected) console.error('MonApp request:', error.code ?? error.name);
+      else if (error.retryAfter && !response.hasHeader('Retry-After')) response.setHeader('Retry-After', String(error.retryAfter));
       return json(response, expected ? error.status : 500, {
         code: expected ? error.code : 'internal_error', message: expected ? error.message : 'Une erreur est survenue.',
       });

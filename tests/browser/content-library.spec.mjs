@@ -979,6 +979,8 @@ test.describe('quand le réseau tombe', () => {
     let answer = 'suite';
     await page.route(url => /^\/api\/content-library\/./u.test(url.pathname), async route => {
       reads.push(route.request().url().split('/').at(-1));
+      // La bibliothèque oublie le premier arrivé, pas le premier demandé : les deux lectures ne doivent pas se croiser.
+      if (reads.length === 2) await expect(tiles(page).locator('img')).toHaveCount(1);
       if (answer === 'attente') held.push(route);
       else if (answer === 'absent') await route.fulfill({ status: 404, json: { code: 'library_item_not_found', message: 'Ce contenu n’est plus dans votre bibliothèque.' } });
       else await route.continue();

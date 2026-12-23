@@ -199,15 +199,17 @@ export function useVisitorLive(linkId: string | undefined, refresh: (full?: bool
       };
       peer.onclose = () => {
         if (!current()) return;
+        const interrupted = previous !== null;
         stopTimer();
         previous = null;
         reads.current = null;
         watchComments.current = null;
         readyEpoch.current = undefined;
         setConnection(null);
-        refresh();
-        retry = window.setTimeout(connect, delay);
-        delay = Math.min(delay * 2, 4000);
+        // Une liaison refusée ne fait pas relire le tableau à chaque essai : la lecture périodique suffit.
+        if (interrupted) refresh();
+        retry = window.setTimeout(connect, delay * (0.75 + Math.random() / 2));
+        delay = Math.min(delay * 2, 10_000);
       };
     }
 
