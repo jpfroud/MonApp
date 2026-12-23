@@ -105,8 +105,9 @@ test('dragging the toolbar handle previews, cancels and drops a note into a fram
 
   try {
     await startHandleDrag(page, handle, dx, dy);
-    // La note suit la poignée, teintée comme tout objet que la zone survolée va prendre : #71d2ae sous #2f66e8 à 38 %.
-    await expect.poll(pixel).toEqual([88, 169, 196, 255]);
+    // La note suit la poignée, teintée comme tout objet que la zone survolée va prendre : #71d2ae garde sa clarté,
+    // prend la teinte de #2f66e8 (mode « color »), puis reçoit ce bleu à 25 %.
+    await expect.poll(pixel).toEqual([121, 159, 249, 255]);
     expect(await scene(page, boardId)).toEqual(before);
     await page.keyboard.press('Escape');
   } finally { await page.mouse.up(); }
