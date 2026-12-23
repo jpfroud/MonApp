@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi } from './support.mjs';
+import { armTool, grantByApi, registerByApiWithLegacyCanvasLayout as registerByApi, withoutGuides } from './support.mjs';
+
+test.beforeEach(({ page }) => withoutGuides(page));
 
 const view = { x: 0, y: 0, zoom: 0.5 };
 const item = (type, text, x, y, w, h, fields = {}) => ({ id: randomUUID(), type, text, x, y, w, h, ...fields });

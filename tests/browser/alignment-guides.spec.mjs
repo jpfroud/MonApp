@@ -55,9 +55,8 @@ test('smart alignment shows a guide and snaps a whole group with one undo', asyn
   await page.goto(`/?board=${board.id}`);
   await ready();
   const initial = await appearance(page);
-  await expect(guides(initial)).not.toBeChecked();
+  await expect(guides(initial)).toBeChecked();
   await expect(initial.getByRole('checkbox', { name: 'Aligner les gestes sur la grille', exact: true })).not.toBeChecked();
-  await guides(initial).check();
   await initial.getByRole('button', { name: 'Fermer', exact: true }).click();
   await page.getByRole('button', { name: 'Sélection (V)', exact: true }).click();
 

@@ -110,7 +110,7 @@ test('an explicit clipboard reference asks before linking and navigates only to 
     await pasteText(page, sourceUrl);
     await expect(confirmation).toHaveCount(0);
     await expect.poll(async () => (await json(await page.request.get(boardPath(target)))).objects).toEqual([
-      expect.objectContaining({ type: 'text', text: sourceUrl }),
+      expect.objectContaining({ linkUrl: sourceUrl }),
     ]);
     expect(linkedPosts).toBe(0);
 

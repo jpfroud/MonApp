@@ -541,3 +541,13 @@ export const recordNotes = view => view.addInitScript(() => {
 });
 export const playedNotes = view => view.evaluate(() => window.notes);
 export const marimba = [392, 494, 587, 784];
+
+/** Repères d’alignement éteints, comme dans Affichage : pour les parcours qui vérifient au point près où un geste dépose un objet. */
+export async function withoutGuides(page) {
+  await page.context().addInitScript(() => {
+    const read = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key) {
+      return read.call(this, key) ?? (key.startsWith('monapp.grid-preferences.v2:') ? '{"style":"dots","snap":false,"align":false}' : null);
+    };
+  });
+}

@@ -206,7 +206,8 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Glissez-la depuis votre ordinateur sur le tableau, ou collez-la avec `Mod` + `V`.',
           'Ou ouvrez « Images », puis « Importer une image ». « Déjà sur ce tableau » reprend une image déjà posée.',
           'L’onglet « Emojis » pose un emoji, qui s’agrandit comme une image.',
-          'Une image pèse 12 Mo au plus. Une image animée devient fixe.',
+          'Une image pèse 12 Mo au plus. Jusqu’à six images ajoutées ensemble se posent côte à côte.',
+          'Un dessin SVG devient une image nette, même de près. Une image animée devient fixe.',
         ] },
         { title: 'Ajouter un fichier', lines: [
           '« PDF, vidéo et fichiers », dans « Importer », ouvre « Fichiers du tableau » : des PDF, des images, des vidéos MP4 ou WebM et des fichiers TXT ou CSV, 8 Mo au plus chacun.',
@@ -242,7 +243,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Ou appuyez sur `F` et entourez les objets à réunir.',
           'Ou sélectionnez des objets : au clic droit, « Ajouter à » puis « Zone » les entoure.',
           'Une zone posée ou tracée attend aussitôt son titre ; `Entrée` le termine. Un double-clic dessus permet de le changer.',
-          'Pour en refaire une pareille, mais vide : au clic droit, « Dupliquer la zone sans son contenu ». Ou maintenez `Alt` + `Maj` et glissez son titre.',
+          'Pour en refaire une pareille, mais vide : au clic droit, « Dupliquer la zone sans son contenu ». Ou maintenez `Alt` + `Maj` et glissez-la.',
         ] },
         { title: 'La remplir', lines: [
           'Glissez un objet dedans : il en fait partie. Sortez-le pour l’en détacher.',
@@ -376,7 +377,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Copier', lines: [
           'Pour copier et coller : `Mod` + `C`, puis `Mod` + `V`, même sur un autre tableau. `Mod` + `X` coupe, `Mod` + `D` duplique à côté.',
-          'Maintenez `Alt` et glissez un post-it, un texte ou une forme simple pour en tirer une copie.',
+          'Maintenez `Alt` et glissez un objet, un groupe ou une zone pour en tirer une copie.',
         ] },
         { title: 'Faire un lien', lines: [
           'Au clic droit, « Copier le lien » donne une adresse qui ouvre le tableau sur cet objet.',
