@@ -74,7 +74,7 @@
 - La taille revient depuis le coin haut gauche ; papier, contour et forme restent. Une note d’une zone en grille, ou qui sortirait du canevas, garde sa taille.
 - Changer de contenu garde les étiquettes et le lien. Une ancienne note qui porte texte et croquis garde les deux.
 
-**Limites (troisième tranche).** Taper sur un post-it choisi qui porte un croquis mêle encore texte et croquis. `sticky-clear:168` échoue parfois sous WebKit (1 fois sur 12), et 1 fois sur 15 sans ces changements.
+**Limites (troisième tranche).** `sticky-clear:168` échoue parfois sous WebKit (1 fois sur 12), et 1 fois sur 15 sans ces changements.
 
 **L’encre suit le papier** (demande du propriétaire, 23 décembre). Un post-it bleu nuit s’écrivait en violet foncé.
 
@@ -116,6 +116,13 @@
 - Encre (`enterprise-reviewer`) : un point bloquant, corrigé. Un texte exporté sans la zone sombre qui le porte sortait en blanc sur blanc ; l’export ne compte plus que les zones dessinées (SVG, PNG, PDF). Corrigés aussi : titre écrit au-dessus d’une zone, texte privé sur une zone sombre, recherche par couleur, couleur choisie rendue par l’annulation.
 - Coût mesuré du calcul : 5 à 24 ms par image pour 5 000 objets, avec 50 à 500 zones, si tous se voient. Les vignettes d’accueil gardent des traits foncés pour un texte posé sur une zone sombre.
 
-**Reprise.** Dans cet ordre :
-- **Point 7, surlignage** : non commencé. Accord de la session parente : les plages surlignées vont dans une ligne masquée de `board_objects`, comme `:tags` (marquée supprimée, qu’une purge doit épargner), réunies au format à la lecture, avec un drapeau ; aucun changement du schéma SQLite. Raison : la version précédente valide strictement `board_rich_text.format` (`normalizeRuns`), et un champ de plus dans `runStyleKeys` y rendrait le texte non modifiable. L’encre d’un passage surligné suit `inkOnFill`. Essayer le retour vers `21e63d8` et `e45dd7c`, et tous les exports.
-- **Fin du lot** : relecture par `enterprise-reviewer`, y compris les corrections de l’encre, écrans à 1440 et 390 px, T53.
+**Taper sur un croquis.** Sur un post-it choisi qui ne porte qu’un croquis, une lettre n’écrit rien et ne lance aucun raccourci ; la page le dit et propose « Revenir au texte ». Entrée rouvre le croquis, comme deux clics. Une ancienne note qui porte déjà texte et croquis se complète comme avant. Écarté : effacer le croquis à la première lettre, trop facile par mégarde. Essai : `sticky-content-swap.spec.mjs`. Non relu.
+
+**Reprise.** Reste un seul point, puis la fin du lot.
+
+- **Point 7, surlignage** : non commencé, étudié. Accord de la session parente : plages gardées dans une ligne masquée de `board_objects`, comme `:tags` (`server/board-tags.mjs`), marquée supprimée, qu’une purge doit épargner ; un drapeau de `snapshot` ; aucun changement du schéma SQLite. Raison : la version précédente valide strictement `board_rich_text.format`, et un champ de plus dans `runStyleKeys` y rendrait le texte non modifiable.
+  - **Écrire et lire** : passer par `server/board-rich-text-store.mjs` (`read`, `active`, `write`), qui sépare et réunit les plages ; la ligne garde l’objet, sa génération et le texte de base, et ne vaut plus si l’un a changé. Contournent ce module et sont à traiter à part : lectures SQL directes des visiteurs (`visitorObjectFormats` dans `store.mjs`, `visitor-board-edits.mjs`), formats supprimés (`board_deleted_rich_text`) et versions (`board_version_rich_text`), écrits en SQL depuis `board_rich_text`.
+  - **Page précédente** : sans le drapeau, elle ne doit recevoir aucun champ nouveau, et sa réécriture du texte ne doit pas effacer les plages sans raison ; modèle : `projectEditableLabelFormat` et `restoreEditableLabelLinks`, qui font déjà cela pour les liens.
+  - **Peindre** : `BoardRichTextSegmentStyle` et `sameStyle` (`src/board-rich-text-layout.ts`), puis canevas, SVG, PPTX, saisie. L’encre automatique d’un passage surligné suit `inkOnFill`.
+  - **Essais** : retour vers `21e63d8` et `e45dd7c`, annuler et rétablir, copier, dupliquer, supprimer puis rendre, version nommée, archive, tous les exports.
+- **Fin du lot** : relecture par `enterprise-reviewer` de la frappe sur un croquis, des corrections de l’encre et du surlignage ; T53.
