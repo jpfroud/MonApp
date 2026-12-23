@@ -16,6 +16,8 @@ export type LabelSource = {
   ink: TextInkAppearance;
   lists: boolean;
   links: boolean;
+  /** Le surlignage se garde ; absent, il n’est pas proposé. */
+  highlights?: boolean;
   unavailable: boolean;
   report: (message: string) => void;
   /** Recalcule la mise en forme depuis le dernier texte confirmé, puis l’enregistre. */
@@ -35,7 +37,7 @@ export function labelStylePatch(patch: BoardRichTextSelectionPatch): LabelStyle 
 const refusal = 'Ce changement ne peut pas conserver la mise en forme du texte.';
 
 /** Libellé entier : un style simple reste sur l’objet tant qu’aucun passage ne porte le même réglage. */
-export function labelTextTarget({ object, text, format, ink, lists, links, unavailable, report, edit }: LabelSource,
+export function labelTextTarget({ object, text, format, ink, lists, links, highlights, unavailable, report, edit }: LabelSource,
   update: (patch: LabelStyle) => void): TextTarget {
   const own = ownInk(object);
   const base = { bold: object.fontWeight === 'bold', italic: object.fontStyle === 'italic', color: own?.toLowerCase() };
@@ -46,7 +48,7 @@ export function labelTextTarget({ object, text, format, ink, lists, links, unava
 
   return { ...shown, disabled: unavailable,
     // Sans texte, seuls les réglages portés par l’objet ont un effet sur la prochaine saisie.
-    supports: control => Boolean(text) || control in styleFields,
+    supports: control => control === 'highlight' ? Boolean(highlights && text) : Boolean(text) || control in styleFields,
     apply(patch) {
       if (unavailable) return;
       const controls = Object.keys(patch) as FormatControl[];

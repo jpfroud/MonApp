@@ -2,11 +2,11 @@ import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent 
 import { errorText } from '../error-text';
 import type { ApiRequest, Member } from '../model';
 import { grantedRoles, isAddress, roleRights, typedAddresses, type GrantedRole } from './access';
+import { addressInviter, onlyThisAddress, type InvitedPerson as Person } from './invite-address';
 import type { InvitationHours, InvitationsState } from './invitations';
 
 const mostAddresses = 20;
 export const roleOptions = grantedRoles.map(role => <option key={role} value={role}>{roleRights[role]}</option>);
-interface Person { userId: string; name: string; email: string }
 
 export function RoleSelect({ value, disabled, onChange, ...naming }: {
   value: GrantedRole; disabled?: boolean; onChange: (role: GrantedRole) => void; name?: string; 'aria-label': string;
@@ -22,10 +22,7 @@ export function DurationSelect({ value, disabled, onChange }: { value: Invitatio
   </select>;
 }
 
-/**
- * Un membre de l’espace entre aussitôt. Pour toute autre adresse, une invitation à usage unique, à transmettre soi-même :
- * une adresse n’est jamais vérifiée à l’inscription, elle ne donne donc pas d’accès. En HTTP, l’ajout direct par adresse reste possible.
- */
+/** Le premier champ de la fenêtre : un nom de l’espace, ou des adresses. */
 export function InviteForm({ boardId, accountId, request, directGrants, workspace, members, invitations: state, onMembers, onPrepared, notify }: {
   boardId: string; accountId: string; request: ApiRequest; directGrants: boolean;
   /** Le tableau est dans un espace de travail : ses membres sont proposés. */
@@ -45,7 +42,7 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
   const [people, setPeople] = useState<{ query: string; found: Person[] }>({ query: '', found: [] });
   const [active, setActive] = useState(0);
   const path = `/boards/${encodeURIComponent(boardId)}`;
-  const headers = { 'X-MonApp-Account': accountId };
+  const inviter = addressInviter({ boardId, accountId, request, directGrants, workspace, invitations: state, onMembers });
   const query = workspace ? addresses.slice(addresses.lastIndexOf(',') + 1).trim() : '';
   const shown = query && people.query === query ? people.found : [];
   const current = Math.min(active, shown.length - 1);
@@ -65,18 +62,12 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [accountId, path, query, request]);
 
-  async function join(person: Person) {
-    const result = await request<{ members: Member[]; already: boolean }>(`${path}/share/members`, 'POST', { userId: person.userId, role }, AbortSignal.timeout(8000), headers);
-    onMembers(result.members);
-    return result.already;
-  }
-
   async function choose(person: Person) {
     if (busy) return;
     setBusy(true);
     setError('');
     try {
-      const already = await join(person);
+      const already = await inviter.join(person, role);
       setAddresses(value => value.slice(0, value.lastIndexOf(',') + 1));
       setPeople({ query: '', found: [] });
       notify(already ? `${person.name} avait déjà accès.` : `${person.name} a maintenant accès au tableau.`);
@@ -92,13 +83,6 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
     else if (event.key === 'Escape') { event.stopPropagation(); setPeople({ query: '', found: [] }); }
     else return;
     event.preventDefault();
-  }
-
-  /** L’adresse exacte d’un membre de l’espace vaut le choix de son nom ; le serveur ne rapproche rien d’autre. */
-  async function workspaceMember(email: string) {
-    if (!workspace) return undefined;
-    const { people: found } = await request<{ people: Person[] }>(`${path}/share/candidates`, 'POST', { query: email }, AbortSignal.timeout(8000), headers);
-    return found.find(person => person.email.toLowerCase() === email.toLowerCase());
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -124,25 +108,18 @@ export function InviteForm({ boardId, accountId, request, directGrants, workspac
     let entered = '';
     for (const email of emails) {
       try {
-        const person = directGrants ? undefined : await workspaceMember(email);
-        if (directGrants) {
-          const { members: present } = await request<{ members: Member[] }>(`${path}/share`, 'POST', { email, role }, undefined, headers);
-          onMembers(present);
-          entered = present.find(member => member.email.toLowerCase() === email.toLowerCase())?.name ?? email;
-        } else if (person) { await join(person); entered = person.name; }
+        const answer = await inviter.invite(email, { role, hours, message: message ?? '' });
+        if ('entered' in answer) entered = answer.entered;
         else {
-          // Inviter de nouveau remplace : l’ancien lien, peut-être plus permissif, ne reste pas valable à côté du nouveau.
-          const former = state.invitations.find(item => item.email?.toLowerCase() === email.toLowerCase());
-          if (former && !await state.cancel(former)) used.push(email);
-          onPrepared((await state.create({ role, hours, email, message: message ?? '' })).id);
+          if (answer.replaced) used.push(email);
+          onPrepared(answer.invitation);
           links++;
         }
         left.splice(left.indexOf(email), 1);
       } catch (failure) {
         refused.push(email);
         reason = errorText(failure);
-        // Seule une adresse inconnue laisse une chance aux suivantes.
-        if (!(typeof failure === 'object' && failure !== null && 'status' in failure && failure.status === 404)) break;
+        if (!onlyThisAddress(failure)) break;
       }
     }
     setAddresses(left.join(', '));

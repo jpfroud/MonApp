@@ -465,7 +465,7 @@ test('frame drawings preserve local paths and restrict anchors to the final visi
     assert.equal(match.tag, tag);
     assert.equal(match.bytes, 0);
     assert.equal(match.data, undefined);
-    assert.equal(match.vary, 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats');
+    assert.equal(match.vary, 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats, X-MonApp-Text-Highlights');
   }
 
   const common = await read(reader, '1');
@@ -549,7 +549,7 @@ test('ranked frame drawings keep the native lanes with the same paint order and 
   const allTags = [legacy.tag, previous.tag, ranked.tag];
   assert.ok(allTags.every(tag => variantTag.test(tag)));
   assert.equal(new Set(allTags).size, 3);
-  assert.equal(ranked.vary, 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats');
+  assert.equal(ranked.vary, 'X-MonApp-Projection, X-MonApp-Frame-Projection, X-MonApp-Synced-Text-Formats, X-MonApp-Text-Highlights');
   const retained = await read('3', { tag: ranked.tag, status: 304 });
   assert.equal(retained.tag, ranked.tag);
   assert.equal(retained.bytes, 0);

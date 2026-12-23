@@ -134,7 +134,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       see: ['style', 'etiquettes', 'reactions'],
     },
     {
-      id: 'texte', title: 'Texte', icon: 'text', also: 'titre paragraphe écrire police gras italique liste puces lien',
+      id: 'texte', title: 'Texte', icon: 'text', also: 'titre paragraphe écrire police gras italique surligner surlignage fluo liste puces lien',
       summary: 'Un titre pour structurer, un paragraphe pour en dire plus.',
       parts: [
         { title: 'En ajouter', lines: [
@@ -143,6 +143,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
         ] },
         { title: 'Mettre en forme', lines: [
           '`Mod` + `B`, `I` ou `U` met en gras, en italique ou souligne les mots choisis.',
+          '`Mod` + `Maj` + `H` les surligne, ou enlève leur surlignage. « Format du texte » propose cinq couleurs.',
           'Un tiret, ou `1.`, suivi d’un espace commence une liste. `Tab` et `Maj` + `Tab` changent de niveau.',
           'Dans la barre de l’objet, « Format du texte » donne la police, le style et les listes. L’alignement, le lien et la taille sont à côté.',
         ] },
@@ -502,6 +503,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           'Dans « Partager », tapez le nom d’un membre de l’espace de travail et choisissez-le : il entre aussitôt. Pour toute autre personne, tapez son adresse, choisissez un droit, puis « Inviter ».',
           'Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. La ligne qui compte les personnes ayant accès liste ensuite les invitations en attente et les annule.',
           'Sans connaître l’adresse, passez par « Réglages avancés » : « Créer un lien d’invitation ».',
+          'Pour inviter une équipe, « Choisir un fichier CSV », au même endroit, prend une colonne de 50 adresses au plus, avec un droit pour toutes. Vous voyez les lignes écartées avant d’inviter, puis la réponse de chaque adresse.',
         ] },
         { title: 'Donner l’adresse du tableau', lines: [
           '« Copier le lien » donne un seul lien, valable pour tout le monde. « Accès par le lien » dit qui peut entrer avec un compte : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.',

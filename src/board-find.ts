@@ -1,7 +1,7 @@
 import type { BoardObject } from './model';
 import { chartSearchText } from './board-chart-view';
 import { boardDocumentPreview } from './board-document-preview';
-import { automaticPassageInk, canonicalFillColor, isAutomaticInk, objectBodyFill, labelInkAppearance } from './canvas-object-style';
+import { automaticPassageInk, canonicalFillColor, hasAutomaticInk, inkOnFill, isAutomaticInk, objectBodyFill, labelInkAppearance } from './canvas-object-style';
 import type { BoardPaper } from './board-background';
 import { connectionLabelStyle, isConnectionLine } from './connection-line';
 import { normalizeBoardRichTextLines } from './board-rich-text-layout';
@@ -48,7 +48,8 @@ export function objectSearchInk(object: BoardObject, paper: BoardPaper,
   let end = 0;
   for (const run of label?.runs ?? []) {
     if (text.slice(end, run.start).trim()) include(base);
-    if (text.slice(run.start, run.end).trim()) include(!run.color ? base : isAutomaticInk(run.color) ? automaticPassageInk(object, base, paper) : run.color);
+    if (text.slice(run.start, run.end).trim()) include(run.highlight && (run.color ? isAutomaticInk(run.color) : !isConnectionLine(object) && hasAutomaticInk(object)) ? inkOnFill(run.highlight)
+      : !run.color ? base : isAutomaticInk(run.color) ? automaticPassageInk(object, base, paper) : run.color);
     end = run.end;
   }
   if (text.slice(end).trim() || label?.list?.some(line => !line.continuation)) include(base);

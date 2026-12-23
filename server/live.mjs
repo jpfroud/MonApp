@@ -290,6 +290,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       ...(richText && { richText: { version: 1, labelTypes: client.richTextFeatures.shapeLabels
         ? [...editableRichTextLabelTypes, ...richTextShapeLabelTypes] : editableRichTextLabelTypes,
         ...(client.richTextFeatures.lists && { lists: true }), ...(client.richTextFeatures.links && { links: true }),
+        ...(client.richTextFeatures.highlights && { highlights: true }),
         ...(client.richTextFeatures.cells && { cells: true }),
         ...(client.richTextFeatures.cellLists && { cellLists: true }),
         ...(client.richTextFeatures.cellLinks && { cellLinks: true }),
@@ -971,7 +972,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
             send(client, raw);
             continue;
           }
-          const key = Number(features.lists) + 2 * Number(features.links);
+          const key = Number(features.lists) + 2 * Number(features.links) + 4 * Number(features.highlights);
           let projected = byCapability.get(key);
           if (!projected) {
             projected = JSON.stringify({ ...applied, textFormat: projectEditableLabelFormat(textFormat, features) });
@@ -1028,7 +1029,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
           || shapeUpdates && client.mindMapRichFontBatches || stickyFontUpdates && client.stickyRichFontBatches
           || objectFontShapes && client.objectRichFontBatches);
         const key = Number(features.lists) + 2 * Number(features.links)
-          + 4 * Number(grouped) + 8 * Number(features.shapeLabels)
+          + 4 * Number(grouped) + 8 * Number(features.shapeLabels) + 128 * Number(features.highlights)
           + (cellsById.size && 16 * Number(features.cells) + 32 * Number(features.cellLists) + 64 * Number(features.cellLinks));
         let payloads = byCapability.get(key);
         if (!payloads) {
@@ -1449,7 +1450,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     } else {
       result = store.applyOperationBatch(client.boardId, userId, operations, id, scope, client.ssoPrincipal);
     }
-    const { duplicate, revisions, tableFields, tableTextFormats, textFormats, notificationRecipients, settled = [] } = result;
+    const { duplicate, revisions, tableFields, tableTextFormats, textFormats, notificationRecipients, settled = [], keptFormats = [] } = result;
     client.atomicOperations += settled.length;
     if (duplicate) {
       flushOperations(client.room);
@@ -1462,17 +1463,22 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }));
       // Le rangement d’une grille part dans le même message : chacun voit la grille déjà en ordre.
       commits.push(...settled);
-      if (richCopyKind === 'create' && (richCopy.textFormats.length || tableTextFormats)) {
-        broadcastRichBatch(client.room, commits, richCopy.textFormats, false, false, undefined, tableTextFormats);
+      // Ce qui est écrit fait foi : un surlignage que l’auteur ne voyait pas reste au texte.
+      const written = formats => {
+        const kept = new Map(keptFormats.map(({ objectId, format }) => [objectId, format]));
+        return kept.size ? formats.filter(({ objectId }) => !kept.has(objectId)).concat(keptFormats) : formats;
+      };
+      if (richCopyKind === 'create' && (richCopy.textFormats.length || keptFormats.length || tableTextFormats)) {
+        broadcastRichBatch(client.room, commits, written(richCopy.textFormats), false, false, undefined, tableTextFormats);
       } else if (stickyClearBatch) {
-        broadcastRichBatch(client.room, commits, stickyClearFormats(stickyClearBatch));
+        broadcastRichBatch(client.room, commits, written(stickyClearFormats(stickyClearBatch)));
       } else if (mindMapRichFontBatch) {
-        broadcastRichBatch(client.room, commits, mindMapRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format })), true);
+        broadcastRichBatch(client.room, commits, written(mindMapRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format }))), true);
       } else if (stickyRichFontBatch) {
-        broadcastRichBatch(client.room, commits, stickyRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format })), false, true);
+        broadcastRichBatch(client.room, commits, written(stickyRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format }))), false, true);
       } else if (objectRichFontBatch) {
         const shapeIds = new Set(objectRichFontBatch.items.filter(item => richTextShapeLabelTypes.includes(item.labelType)).map(item => item.objectId));
-        broadcastRichBatch(client.room, commits, objectRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format })), false, false, shapeIds);
+        broadcastRichBatch(client.room, commits, written(objectRichFontBatch.items.map(({ objectId, after: format }) => ({ objectId, format }))), false, false, shapeIds);
       } else if (stickyStyle && operations.some(operation => Object.values(operation.patch).includes(null))) {
         broadcastOperationBatch(client.room, commits, (room, message) => broadcastNoteStyleReset(room, message, 'stickyStyleBatches'));
       } else if (mindMapStyle && operations.some(operation => operation.patch[mindMapStyle.field] === null)) {
@@ -1964,6 +1970,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const textBackgrounds = url.searchParams.getAll('textBackgrounds');
       const richTextLists = url.searchParams.getAll('richTextLists');
       const richTextLinks = url.searchParams.getAll('richTextLinks');
+      const richTextHighlights = url.searchParams.getAll('richTextHighlights');
       const richTextShapeLabels = url.searchParams.getAll('richTextShapeLabels');
       const richTextCells = url.searchParams.getAll('richTextCells');
       const richTextCellLists = url.searchParams.getAll('richTextCellLists');
@@ -2006,6 +2013,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const richTextSupported = accounts.length === 1 && richText.length === 1 && richText[0] === '1';
       const lists = richTextSupported && richTextLists.length === 1 && richTextLists[0] === '1';
       const links = richTextSupported && richTextLinks.length === 1 && richTextLinks[0] === '1';
+      const highlights = richTextSupported && richTextHighlights.length === 1 && richTextHighlights[0] === '1';
       const shapeLabels = richTextSupported && richTextShapeLabels.length === 1 && richTextShapeLabels[0] === '1';
       const canConvertShapes = shapeLabels && objectShapeConversions.length === 1 && objectShapeConversions[0] === '1';
       const canConvertToShapes = shapeLabels && objectShapeConversionTargets.length === 1 && objectShapeConversionTargets[0] === '1';
@@ -2103,7 +2111,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         nativeObjectInformation: accounts.length === 1 && nativeObjectInformation.length === 1 && nativeObjectInformation[0] === '1',
         objectActivity: accounts.length === 1 && objectActivity.length === 1 && objectActivity[0] === '1',
         richTextSupported,
-        richTextFeatures: { lists, links, shapeLabels, cells, cellLists, cellLinks },
+        richTextFeatures: { lists, links, highlights, shapeLabels, cells, cellLists, cellLinks },
         richCopy: canCopyRichText,
         objectDragCopies: canCopyRichText && objectDragCopies.length === 1 && objectDragCopies[0] === '1',
         gridAreaCopy: canCopyGridArea,

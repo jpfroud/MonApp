@@ -1,0 +1,5 @@
+.text-highlight { display: flex; align-items: center; gap: 6px; color: #1d2a35; }
+.text-highlight > svg { margin-inline-end: 2px; }
+@media (pointer: coarse) {
+  .text-highlight .color-swatch { width: 36px; height: 36px; }
+}

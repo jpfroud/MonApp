@@ -1,3 +1,6 @@
+import { addHighlights } from './board-rich-text.mjs';
+import { createBoardTextHighlights, joinHighlights, splitHighlights } from './board-text-highlights.mjs';
+
 const formatCheck = `length(CAST(format AS BLOB)) <= 32768 AND json_valid(format) AND json_type(format) = 'object'`;
 
 export const richTextPermitRequired = 'board_rich_text_permit_required';
@@ -75,7 +78,9 @@ export function prepareActiveRichTextRows(db) {
     WHERE r.board_id = ? AND o.deleted = 0 AND r.format IS NOT NULL ORDER BY r.object_id`);
 }
 
+/** Un format se lit et s’écrit ici d’un seul tenant ; son surlignage occupe une ligne à part, que la version précédente ne voit pas. */
 export function createBoardRichTextStore(db) {
+  const highlights = createBoardTextHighlights(db);
   const liveObject = db.prepare(`SELECT payload FROM board_objects
     WHERE board_id = ? AND id = ? AND created_revision = ? AND deleted = 0`);
   const read = db.prepare(`SELECT r.format FROM board_rich_text r JOIN board_objects o
@@ -107,6 +112,12 @@ export function createBoardRichTextStore(db) {
     JOIN board_objects o ON o.board_id = r.board_id AND o.id = r.object_id AND o.created_revision = r.created_revision
     WHERE r.board_id = ? AND r.delete_revision = ? AND o.deleted = 1 AND p.expires_at > ?`);
 
+  const deletedLabel = db.prepare(`SELECT p.object_id, json_extract(p.payload, '$.text') AS text, o.created_revision
+    FROM board_object_preimages p JOIN board_objects o ON o.board_id = p.board_id AND o.id = p.object_id
+    WHERE p.board_id = ? AND p.delete_revision = ? AND o.deleted = 1 AND p.expires_at > ?`);
+  const tombstone = db.prepare(`SELECT created_revision FROM board_objects o WHERE board_id = ? AND id = ? AND deleted = 1 AND NOT EXISTS (
+    SELECT 1 FROM board_rich_text_permits p WHERE p.board_id = o.board_id AND p.object_id = o.id)`);
+
   const currentVersion = db.prepare(`SELECT 1 FROM board_versions v JOIN boards b ON b.id = v.board_id AND b.revision = v.revision
     WHERE v.board_id = ? AND v.id = ?`);
   const captureVersion = db.prepare(`WITH version_objects AS MATERIALIZED (
@@ -131,14 +142,29 @@ export function createBoardRichTextStore(db) {
 
   return {
     read(boardId, objectId, generation) {
-      return decode(read.get(boardId, objectId, generation));
+      const base = decode(read.get(boardId, objectId, generation));
+      const saved = highlights.find(boardId, objectId, generation);
+      const current = saved && liveObject.get(boardId, objectId, generation);
+      return current ? joinHighlights(base, saved, JSON.parse(current.payload).text) : base;
+    },
+    /** Format écrit par quelqu’un qui ne voit pas le surlignage : si son texte est celui d’avant, il en reprend les plages. */
+    returning(boardId, objectId, generation, format, text) {
+      const marks = highlights.earlier(boardId, objectId, generation, text);
+      return marks.length ? addHighlights(format, marks, text) : format;
     },
     active(boardId) {
-      return formats(active.all(boardId));
+      const found = formats(active.all(boardId));
+      for (const { objectId, saved, text } of highlights.active(boardId)) {
+        const format = joinHighlights(found.get(objectId) ?? null, saved, text);
+        if (format) found.set(objectId, format);
+      }
+      return found;
     },
     /** Retiré avec un texte mis en forme, cet objet attend-il un retour dont l’écriture en cours ne s’occupe pas encore ? */
     awaitsReturn(boardId, objectId) {
-      return retired.get(boardId, objectId) !== undefined;
+      if (retired.get(boardId, objectId) !== undefined) return true;
+      const generation = tombstone.get(boardId, objectId)?.created_revision;
+      return generation !== undefined && highlights.find(boardId, objectId, generation) !== undefined;
     },
     withPermit(boardId, objectId, callback) {
       requireTransaction();
@@ -163,8 +189,10 @@ export function createBoardRichTextStore(db) {
         throw new Error('Rich text was bound to a different plain text');
       }
       removeObsolete.run(boardId, objectId, generation);
-      if (format === null) remove.run(boardId, objectId, generation);
-      else write.run(boardId, objectId, generation, JSON.stringify(format));
+      const { base, marks } = splitHighlights(format);
+      if (base === null) remove.run(boardId, objectId, generation);
+      else write.run(boardId, objectId, generation, JSON.stringify(base));
+      highlights.write(boardId, objectId, generation, marks, JSON.parse(current.payload).text);
     },
     captureDeleted(boardId, objectId, generation, deleteRevision) {
       requireTransaction();
@@ -173,7 +201,9 @@ export function createBoardRichTextStore(db) {
       retire.run(boardId, objectId, generation);
     },
     readDeleted(boardId, deleteRevision, now = Date.now()) {
-      return decode(readDeleted.get(boardId, deleteRevision, now));
+      const base = decode(readDeleted.get(boardId, deleteRevision, now));
+      const label = deletedLabel.get(boardId, deleteRevision, now);
+      return label ? joinHighlights(base, highlights.find(boardId, label.object_id, label.created_revision), label.text) : base;
     },
     captureVersion(boardId, versionId) {
       requireTransaction();
@@ -188,6 +218,7 @@ export function createBoardRichTextStore(db) {
         }
       }
     },
+    highlights,
     version(boardId, versionId) {
       return formats(version.all(boardId, versionId));
     },

@@ -110,7 +110,7 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
   const clearObject = db.prepare('DELETE FROM board_object_preimages WHERE board_id = ? AND object_id = ?');
   const clearBoard = db.prepare('DELETE FROM board_object_preimages WHERE board_id = ?');
   const firstExpired = db.prepare('SELECT 1 FROM board_object_preimages WHERE expires_at <= ? LIMIT 1');
-  const expired = db.prepare(`SELECT ordinal, byte_count FROM board_object_preimages WHERE expires_at <= ?
+  const expired = db.prepare(`SELECT ordinal, board_id, byte_count FROM board_object_preimages WHERE expires_at <= ?
     ORDER BY expires_at, ordinal LIMIT ?`);
   const removeOne = db.prepare('DELETE FROM board_object_preimages WHERE ordinal = ?');
 
@@ -143,16 +143,20 @@ export function createDeletedObjectRecovery(db, transaction, { now = Date.now, l
     latestRevision(boardId, objectId, cutoff = now()) { return latest.get(boardId, objectId, cutoff)?.delete_revision; },
     clearObject(boardId, objectId) { clearObject.run(boardId, objectId); },
     clearBoard(boardId) { clearBoard.run(boardId); },
-    prune() {
+    /** `forget` retire ce qui accompagnait les objets de ces tableaux dont la copie vient d’expirer. */
+    prune(forget = () => {}) {
       const cutoff = now();
       if (!firstExpired.get(cutoff)) return;
       transaction(() => {
         let bytes = 0;
+        const boards = new Set();
         for (const row of expired.all(cutoff, expiryBatchCount)) {
           if (bytes + row.byte_count > maxItemBytes) break;
           removeOne.run(row.ordinal);
           bytes += row.byte_count;
+          boards.add(row.board_id);
         }
+        for (const boardId of boards) forget(boardId);
       });
     },
   };

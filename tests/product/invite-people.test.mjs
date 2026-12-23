@@ -74,6 +74,20 @@ test('a burst of searches or of new names is slowed down', { timeout: 20_000 }, 
   assert.equal(await burst(14, index => call(luc, '/api/auth/profile', 'PATCH', { name: `Luc ${index}` })), 2);
 });
 
+test('a list of invitations keeps to fifty links a board and sixty requests a minute, whichever way in', { timeout: 20_000 }, async t => {
+  for (const secure of [true, false]) {
+    const { owner, luc, board, personal, call } = await fixture(t, secure);
+    const answers = [];
+    for (let index = 0; index < 51; index += 1) answers.push(await call(owner, at(personal, 'invite'), 'POST', { role: 'viewer', durationHours: 168 }));
+    assert.deepEqual([answers[49].status, answers[50].status, answers[50].data.code], [201, 409, 'invite_limit']);
+    for (let index = 0; index < 9; index += 1) await call(owner, at(board, 'share/members'), 'POST', { userId: luc.id, role: 'viewer' });
+    const late = [await call(owner, at(board, 'invite'), 'POST', { role: 'viewer' }), await call(owner, at(board, 'share/members'), 'POST', { userId: luc.id, role: 'viewer' }),
+      ...secure ? [] : [await call(owner, at(board, 'share'), 'POST', { email: luc.email, role: 'viewer' })]];
+    for (const { status } of late) assert.equal(status, 429);
+    assert.equal((await call(luc, at(board, 'invite'), 'POST', { role: 'viewer' })).status, 403, 'chacun a sa limite');
+  }
+});
+
 test('a suspended account is neither proposed nor added', { timeout: 20_000 }, async t => {
   const { owner, luc, board, call, ok, enrol } = await fixture(t);
   enrol(luc, 0);
