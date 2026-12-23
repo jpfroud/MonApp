@@ -141,8 +141,8 @@ export function leadColumn(style: TableStyle, count: number) {
   return Math.max(0, Array.from({ length: count }, (_, column) => column).findIndex(column => !hidden.has(column)));
 }
 
-/** Une ligne par texte : les lignes vides qu’on voit d’abord, puis de nouvelles en bas. */
-export function addTextRows(table: BoardObject, rows: TableRows, texts: readonly string[]): TableContentChange | string {
+/** Une ligne par texte : les lignes vides qu’on voit d’abord, puis de nouvelles en bas. `choices` : valeur de la colonne de choix où chacun a été lâché. */
+export function addTextRows(table: BoardObject, rows: TableRows, texts: readonly string[], choices?: { column: number; values: readonly (string | undefined)[] }): TableContentChange | string {
   const style: TableStyle = readTableStyle(table.points);
   const hidden = hiddenRanks(style.hidden?.rows, rows.length), lead = leadColumn(style, rows[0].length);
   const free = rows.flatMap((row, index) => index && !hidden.has(index) && !row.some(cell => cell.trim()) && !style.merges.some(merge => merge.row <= index && index < merge.row + merge.rows) ? [index] : []);
@@ -153,7 +153,11 @@ export function addTextRows(table: BoardObject, rows: TableRows, texts: readonly
   }
   const next = [...rows.map(row => [...row]), ...Array.from({ length: missing }, () => rows[0].map(() => ''))];
   const places = [...free, ...Array.from({ length: missing }, (_, index) => rows.length + index)];
-  texts.forEach((text, index) => { next[places[index]][lead] = text; });
+  texts.forEach((text, index) => {
+    const value = choices?.values[index];
+    if (value && choices!.column !== lead) next[places[index]][choices!.column] = value;
+    next[places[index]][lead] = text;
+  });
   if (!missing) return { rows: next };
   const order = { rows: next.map((_, index) => index < rows.length ? index : null), columns: rows[0].map((_, index) => index) };
   return { rows: next, order, style: reorderTableStyle(style, order) };

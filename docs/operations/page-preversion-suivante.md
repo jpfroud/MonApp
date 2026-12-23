@@ -49,7 +49,6 @@ Les préversions `e45dd7c`, `21e63d8` et `856a63a` ont des **défauts de sécuri
 ## Défauts connus
 
 - **Page rechargée pendant une saisie** : le navigateur demande de confirmer ; si l’on confirme, le texte en cours de frappe est perdu.
-- **Vue Colonnes** : un post-it glissé dessus passe derrière, puis arrive dans « Sans choix ».
 
 Le guide donne la liste entière, ce qu’on peut faire en attendant, et ce qui n’est pas encore comme Mural.
 

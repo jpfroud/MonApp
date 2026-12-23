@@ -9,6 +9,7 @@ registerHooks({ resolve(specifier, context, next) {
   try { return next(specifier, context); }
   catch (error) { if (specifier.startsWith('.') && !/\.\w+$/u.test(specifier)) return next(`${specifier}.ts`, context); throw error; }
 } });
+const { landingOnTables } = await import('../../src/table-contents.ts');
 const { areaScene, prepareAreaDrag, resolveAreaDrag } = await import('../../src/frame-layout.ts');
 
 const text = rows => `monapp-table/1\n${JSON.stringify(rows)}`;
@@ -41,6 +42,32 @@ test('entre deux tableaux superposés, l’objet suit celui du dessus, qui suit 
 test('un groupe suit le tableau d’un bloc, d’après son centre', () => {
   const objects = [table('t', 0, 0), note('a', 10, 10, { groupId: 'g' }), note('b', 500, 10, { groupId: 'g' }), note('c', 500, 200, { groupId: 'h' }), note('d', 900, 200, { groupId: 'h' })];
   assert.deepEqual(moving(objects, ['t']), ['t', 'a', 'b']);
+});
+
+test('un objet lâché sur un tableau passe devant lui, d’un bloc avec son groupe ; le reste garde son niveau', () => {
+  const objects = [note('ancien', 900, 0), note('a', 900, 200, { groupId: 'g' }), note('b', 1000, 200, { groupId: 'g', layer: 2 }), area('zone', 2000, 0, 90, 90),
+    table('t', 0, 0, 3, 3, { layer: 3 }), table('u', 0, 1000), note('récent', 900, 400, { layer: 4 })];
+  const land = places => {
+    const { landings, layers } = landingOnTables(areaScene(objects), new Map(Object.entries(places)));
+    return [landings.map(landing => landing.table.id), Object.fromEntries(layers)];
+  };
+  assert.deepEqual(land({ ancien: { x: 10, y: 10 } }), [['t'], { ancien: 4 }]);
+  assert.deepEqual(land({ ancien: { x: 10 } }), [['t'], { ancien: 4 }], 'une seule valeur changée');
+  assert.deepEqual(land({ a: { x: 10, y: 10 }, b: { x: 110, y: 10 } }), [['t'], { a: 4, b: 6 }], 'le groupe garde son ordre');
+  assert.deepEqual(land({ récent: { x: 10, y: 10 } }), [['t'], {}], 'déjà devant');
+  assert.deepEqual(land({ ancien: { x: 700, y: 10 } }), [[], {}]);
+  assert.deepEqual(land({ zone: { x: 10, y: 10 }, u: { x: 10, y: 10 } }), [[], {}], 'ni une zone ni un tableau');
+  assert.deepEqual(land({ ancien: { x: 10, y: 10 }, t: { x: 0, y: 0 } }), [[], {}], 'emporté avec son tableau');
+});
+
+test('ce qu’une zone ou un tableau emporte garde son niveau ; une liaison entre deux objets posés monte avec eux', () => {
+  const objects = [area('zone', 900, 0, 200, 200), note('dedans', 950, 50, { frameParentId: 'zone' }), table('petit', 900, 1000, 2, 2), note('posé', 910, 1010),
+    note('a', 900, 600), note('b', 1000, 600), { ...note('lien', 900, 600), type: 'connector', fromId: 'a', toId: 'b' }, table('grand', 0, 0, 5, 5, { layer: 2 })];
+  const layers = places => Object.fromEntries(landingOnTables(areaScene(objects), new Map(Object.entries(places))).layers);
+  assert.deepEqual(layers({ zone: { x: 0, y: 0 }, dedans: { x: 50, y: 50 } }), {});
+  assert.deepEqual(layers({ petit: { x: 0, y: 0 }, posé: { x: 10, y: 10 } }), {});
+  assert.deepEqual(layers({ a: { x: 10, y: 10 }, b: { x: 110, y: 10 } }), { a: 3, b: 3, lien: 3 });
+  assert.deepEqual(layers({ a: { x: 10, y: 10 } }), { a: 3 });
 });
 
 test('le contenu entre avec le tableau dans la zone, et la zone déplacée emporte tout', () => {

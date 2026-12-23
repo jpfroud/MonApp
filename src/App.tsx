@@ -29,7 +29,7 @@ import { scaledTable, type SettledTable } from './table-size';
 import { enteringCells, followCells, followedParents, removedAxis, settleAround } from './table-cell-objects';
 import { setTableCapacity } from './table-capacity';
 import { tableTextLimit } from '../server/table-text.mjs';
-import { tablePoint, carriedPlaces, layersUnderContents, tableContents, tableUnder, withTableContents } from './table-contents';
+import { centerOf, tablePoint, carriedPlaces, landingOnTables, layersUnderContents, tableContents, tableUnder, withTableContents } from './table-contents';
 import { tableObjectPatch } from '../server/table-content-patch.mjs';
 import { tableCopyPoint, type TableContentChange } from './table-structure';
 import { restyledSince } from './table-history';
@@ -391,7 +391,7 @@ import { boardTagChoices, boardTagList, choosesTagColor, crowdsNote, editsTag, h
 import { maximumSummaryNotes } from './note-summary';
 import { followPlacement } from './content-library/placement-history';
 import { parseTableText, serializeTableText, tableFromCsv, tableFromNotes, tableToCsv, type TableRows } from './table';
-import { addTextRows, dynamicStyleOf, dynamicTableSize, newDynamicTable, plainNote, readingOrder } from './dynamic-table/dynamic-table';
+import { addTextRows, columnChoices, dynamicStyleOf, dynamicTableSize, groupColumn, newDynamicTable, plainNote, readingOrder } from './dynamic-table/dynamic-table';
 import { validateTableFieldCells } from '../server/table-field-data.mjs';
 import { applyTableFormulas } from '../server/table-formula.mjs';
 import { projectTableRows } from '../server/table-row-layout.mjs';
@@ -2963,7 +2963,7 @@ const isDrawingTool = (tool: Tool | 'video') => tool === 'pen' || tool === 'high
 type ToolPanelId = 'sticky' | 'text' | 'shapes' | 'icons' | 'images' | 'tables' | 'library' | 'import' | 'more';
 
 const objectLabels: Record<BoardObject['type'], string> = {
-  sticky: 'Note', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Texte', pen: 'Tracé', line: 'Ligne', arrow: 'Flèche', frame: 'Zone', image: 'Image', connector: 'Connecteur', card: 'Carte', table: 'Grille', code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo',
+  sticky: 'Note', rect: 'Rectangle', ellipse: 'Ellipse', text: 'Texte', pen: 'Tracé', line: 'Ligne', arrow: 'Flèche', frame: 'Zone', image: 'Image', connector: 'Connecteur', card: 'Carte', table: 'Tableau', code: 'Bloc de code', document: 'Document', chart: 'Graphique', video: 'Vidéo',
 };
 const objectIcons: Record<BoardObject['type'], IconName> = {
   sticky: 'note', rect: 'rectangle', ellipse: 'ellipse', text: 'text', pen: 'pen', line: 'connector', arrow: 'arrow', frame: 'frame', image: 'rectangle', connector: 'connector', card: 'note', table: 'boards', code: 'code', document: 'document', chart: 'chart', video: 'video',
@@ -7967,6 +7967,15 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     returnText: (text, reason) => returnTypedText(text, unsavedTextNotice(reason)),
   };
   /** Relève les objets que cet envoi pose dans une cellule ; une fois l’envoi parti, leur ligne et leur colonne s’ajustent à eux. */
+  const raisedOnTables = useCallback((operations: BoardOperation[]) => {
+    const moves = new Map(operations.flatMap(operation => operation.kind === 'update' && !operation.expectedFrameLayout?.drop && !operation.expectedDiagramMove
+      && Object.keys(operation.patch).length && Object.keys(operation.patch).every(field => field === 'x' || field === 'y' || field === 'frameParentId')
+      ? [[operation.objectId, operation.patch] as const] : []));
+    if (!moves.size || !projectObjects(sync).some(object => object.type === 'table')) return operations;
+    const { layers } = landingOnTables(currentAreaScene(), moves);
+    return layers.size ? operations.map(operation => operation.kind === 'update' && moves.has(operation.objectId) && layers.has(operation.objectId)
+      ? { ...operation, patch: { ...operation.patch, layer: layers.get(operation.objectId)! } } : operation) : operations;
+  }, [currentAreaScene, sync]);
   const cellArrivals = useRef<(operations: readonly BoardOperation[]) => (() => void) | undefined>(() => undefined);
   const enqueueOperations = useCallback((operations: BoardOperation[], track = true, atomic?: PendingCompletion & {
     stickyClear?: StickyClear; selectionRichFont?: SelectionRichFont; layerStep?: LayerStepCommand; styleBackground?: BoardBackground; connectedShape?: ConnectedShapeGuard; richSelection?: RichSelectionBatch; area?: true; pasteChange?: PasteChangeStep; strokeCut?: true; waitForCommit?: boolean;
@@ -8014,6 +8023,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       const placed = new Map(placeInAreas(operations.map(op => op.object)).map(object => [object.id, object]));
       operations = operations.map(op => ({ ...op, object: placed.get(op.object.id)! }));
     }
+    // Lâché sur un tableau, un objet passe devant lui. Un lot de zone n’accepte que des places : `cellArrivals` envoie alors le niveau ensuite.
+    if (track && !atomic && areaGestures.current && sync.tableContents) operations = raisedOnTables(operations);
     const stickyClear = atomic?.stickyClear;
     if (stickyClear && (!sync.stickyClearBatches || !sync.ready || !sync.draftScope || sync.draftScope !== stickyClear.draftScope
       || !replication.current.allowed || sync.pending.size || sync.richTextWrite || sync.richTextAttempt || richTextDraftDirty.current
@@ -13017,7 +13028,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   /** Post-it lâchés sur un tableau dynamique : chacun laisse son texte dans une ligne, dans l’ordre de lecture, et s’annule avec le geste. */
-  async function takeNotes(id: string, arrived: ReadonlySet<string>, attempts = 3): Promise<void> {
+  async function takeNotes(id: string, arrived: ReadonlySet<string>, lanes: ReadonlyMap<string, string | undefined> | undefined, begin: () => OpenAction, attempts = 3): Promise<void> {
     if ((await Promise.all([id, ...arrived].map(object => objectSettled(sync, object)))).includes(false)) return;
     const table = getProjectedObject(sync, id);
     if (!table || table.locked || linkedCopyIds.has(id) || !dynamicStyleOf(table) || dynamicStyleOf(table)!.asking) return;
@@ -13027,19 +13038,26 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const notes = readingOrder(written.filter(note => plainNote(note) && !stickyReactionCounts.get(note.id)?.length && !linkedCopyIds.has(note.id) && !sync.richTextFormats.has(note.id) && !tied.has(note.id)));
     if (notes.length < written.length) setNotice('Un post-it verrouillé, relié, dessiné, mis en forme, avec une étiquette, un lien ou des réactions reste posé sur le tableau, sans devenir une ligne.');
     if (!notes.length) return;
-    await changeTable(id, (current, rows) => notes.some(note => getProjectedObject(sync, note.id) !== note) ? 'Un post-it vient de changer. Déposez-le de nouveau.'
-      : addTextRows(current, rows, notes.map(note => note.text!.trim())), message => {
-      if (attempts > 1) void takeNotes(id, arrived, attempts - 1);
+    // Lâché sur la vue Colonnes, un post-it prend le choix de sa colonne, tant qu’elle existe.
+    const laneOf = (current: BoardObject, rows: TableRows, fields?: TableFieldState['fields']) => {
+      const column = groupColumn(dynamicStyleOf(current)!, rows[0].length);
+      if (column === undefined || fields?.[column]?.formula) return;
+      const known = columnChoices(rows, column, dynamicStyleOf(current)!.columns[column]?.list);
+      return { column, values: notes.map(note => known.find(value => value === lanes?.get(note.id))) };
+    };
+    await changeTable(id, (current, rows, fields) => notes.some(note => getProjectedObject(sync, note.id) !== note) ? 'Un post-it vient de changer. Déposez-le de nouveau.'
+      : addTextRows(current, rows, notes.map(note => note.text!.trim()), laneOf(current, rows, fields)), message => {
+      if (attempts > 1) void takeNotes(id, arrived, lanes, begin, attempts - 1);
       else setNotice(message);
-    }, 1, commands.begin(), { entering: new Set(), taken: new Set(notes.map(note => note.id)) });
+    }, 1, begin(), { entering: new Set(), taken: new Set(notes.map(note => note.id)) });
   }
 
   /** Ajuste la cellule où des objets viennent d’arriver : leur marge, puis la taille de la ligne et de la colonne. */
-  async function fitCells(arrivals: ReadonlyMap<string, ReadonlySet<string>>, resized: ReadonlySet<string>) {
+  async function fitCells(arrivals: ReadonlyMap<string, ReadonlySet<string>>, resized: ReadonlySet<string>, lanes: ReadonlyMap<string, string | undefined>, begin: () => OpenAction) {
     for (const [id, arrived] of arrivals) {
       const listed = Boolean(dynamicStyleOf(getProjectedObject(sync, id)));
       // Un post-it resté posé, puis agrandi, ne vient pas d’être déposé.
-      if (listed) await takeNotes(id, new Set([...arrived].filter(object => !resized.has(object))));
+      if (listed) await takeNotes(id, new Set([...arrived].filter(object => !resized.has(object))), lanes, begin);
       const entering = listed ? new Set([...arrived].filter(object => getProjectedObject(sync, object)?.type !== 'sticky')) : arrived;
       if (!entering.size) continue;
       for (let attempt = 0, waiting = true; waiting && attempt < 5; attempt += 1) {
@@ -13047,9 +13065,16 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const settled = await Promise.all([id, ...entering].map(object => objectSettled(sync, object)));
         const table = getProjectedObject(sync, id);
         if (settled.includes(false) || table?.type !== 'table' || table.locked || linkedCopyIds.has(id) || readTableStyle(table.points).fixed) break;
-        await changeTable(id, () => ({}), () => { waiting = true; }, 2, commands.begin(), { entering });
+        await changeTable(id, () => ({}), () => { waiting = true; }, 2, begin(), { entering });
       }
     }
+  }
+  /** Après un lot de zone : les objets lâchés derrière un tableau passent devant lui, dans la même annulation. */
+  async function raiseOnTables(moved: ReadonlyMap<string, object>, action: OpenAction) {
+    if ((await Promise.all([...moved.keys()].map(id => objectSettled(sync, id)))).includes(false)) return;
+    const { layers } = landingOnTables(currentAreaScene(), moved);
+    const raised = [...layers].map(([objectId, layer]) => newOperation({ kind: 'update', objectId, patch: { layer } }));
+    for (let start = 0; start < raised.length; start += 200) action.write(() => enqueueOperations(raised.slice(start, start + 200), true, { follows: true }));
   }
   cellArrivals.current = operations => {
     if (!sync.tableContents || !areaGestures.current) return;
@@ -13065,7 +13090,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     }
     if (!placed.size || !projectObjects(sync).some(object => object.type === 'table')) return;
     const before = currentAreaScene();
-    return () => {
+    const seat = async (gesture?: OpenAction) => {
       const scene = currentAreaScene();
       const arrivals = enteringCells(before, scene, placed, grown, still);
       // Des post-it lâchés ensemble au milieu d’un tableau dynamique y entrent tous, même ceux qui en débordent.
@@ -13078,7 +13103,22 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         const { x, y } = tablePoint(table, { x: (left + right) / 2, y: (top + bottom) / 2 });
         if (x > table.x && x < table.x + table.w && y > table.y && y < table.y + table.h) for (const note of notes) (entering as Set<string>).add(note.id);
       }
-      if (arrivals.size) void fitCells(arrivals, resized);
+      // La colonne visée se lit maintenant : la vue change dès que le premier texte entre.
+      const lanes = new Map([...arrivals].flatMap(([id, entering]) => dynamicStyleOf(scene.objects.get(id))?.lanes ? [...entering].flatMap(object => {
+        const note = scene.objects.get(object);
+        return note?.type === 'sticky' ? [[object, canvasPlacement.current?.laneAt(id, centerOf(note))] as const] : [];
+      }) : []));
+      if (!arrivals.size) return;
+      const whole = gesture ?? commands.begin();
+      try { await fitCells(arrivals, resized, lanes, () => whole.write(() => commands.begin())); } finally { if (!gesture) whole.done(true); }
+    };
+    return () => {
+      const moved = new Map([...placed].flatMap(id => grown.has(id) ? [] : [[id, {}] as const]));
+      const { layers } = landingOnTables(currentAreaScene(), moved);
+      if (!layers.size) { void seat(); return; }
+      // Relever puis ajuster la cellule ne font qu’une action : une annulation demandée d’ici là les attend toutes deux.
+      const gesture = commands.begin();
+      void raiseOnTables(moved, gesture).then(() => seat(gesture)).finally(() => gesture.done(true));
     };
   };
 
