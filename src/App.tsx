@@ -310,7 +310,7 @@ import { sideMiddle } from './connector-route';
 import { readGridPreferences, saveGridPreferences, visibleGridSpacing, type GridPreferences } from './grid-settings';
 import { readCanvasDragPans, readCanvasWheelMode, readConnectionPoints, saveCanvasDragPans, saveCanvasWheelMode, saveConnectionPoints } from './canvas-navigation-settings';
 import { readStickySize, saveStickySize } from './sticky-size-preference';
-import { canonicalFillColor, canvasInk, colorInput, creationInk, frameTitleColor, labelInkAppearance, memberShapeStyle, objectBodyFill, textStyle } from './canvas-object-style';
+import { canonicalFillColor, canvasInk, colorInput, creationInk, hasAutomaticInk, labelInkAppearance, memberShapeStyle, objectBodyFill, paintedAreas, paperUnder, textStyle } from './canvas-object-style';
 import { areaAround, areaContents, areaMemberLimit, areaUpdates, createArea, joinAreas, prepareAreaDrag, releaseAreas, resizeArea, resolveAreaDrag, areaContentSelection, frameContentSelection, frameLayoutGuard, frameMoveSelection, frameParentCandidates, frameTranslation, parentAreaRoots, sameAreaMembers } from './frame-layout';
 import { boardAreaScene } from './board-areas';
 import { AreaRemovalDialog } from './board-shell/AreaRemovalDialog';
@@ -2891,11 +2891,12 @@ function defaultFontSize(object: BoardObject) {
 }
 
 function defaultTextColor(object: BoardObject) {
-  return object.type === 'text' ? object.color ?? '#29263d' : object.type === 'frame' ? frameTitleColor(object) : '#29263d';
+  return object.type === 'text' ? object.color ?? canvasInk : canvasInk;
 }
 
 function renderedParagraphInk(object: BoardObject, background: BoardBackground, textBackground?: string) {
-  return labelInkAppearance(object, boardBackgrounds[background], textBackground).foreground;
+  // Sur un arrière-plan choisi, l’encre reste automatique : il peut être retiré ensuite.
+  return textBackground ? canvasInk : labelInkAppearance(object, boardBackgrounds[background]).foreground;
 }
 
 function swatchPatch(type: BoardObject['type'], value: string): Extract<BoardOperation, { kind: 'update' }>['patch'] {
@@ -4974,7 +4975,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const privateRoundShown = privateRoundActive && privateMode.notes.length + privateMode.outlines.length > 0;
   const privateLayer = privateRoundActive ? privateMode : undefined;
   const surfaceLook = boardBackgrounds[background];
-  const privateInk = 'ink' in surfaceLook ? surfaceLook.ink : undefined;
+  const areas = useMemo(() => paintedAreas(sync.objects.values()), [sync.objects]);
+  const paperOf = (object: BoardObject) => paperUnder(object, areas, surfaceLook);
   /** Rideaux du plan et notes privées se posent par-dessus le canevas : la mini-carte les reçoit à part. */
   const worldObjects = useMemo(() => [...curtainObjects(coveredSteps.panels), ...privateObjects(privateLayer?.notes, privateLayer?.outlines)],
     [coveredSteps.panels, privateLayer?.notes, privateLayer?.outlines]);
@@ -16825,7 +16827,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   function mindMapStyleValue(node: MindMapNode, field: MindMapStyleField): string | number {
     if (field === 'fill') return canonicalFillColor(objectBodyFill(node));
     if (field === 'stroke') return canonicalFillColor(node.stroke ?? node.color ?? '#8065e9');
-    if (field === 'textColor') return canonicalFillColor(labelInkAppearance(node, boardBackgrounds[background]).foreground);
+    if (field === 'textColor') return canonicalFillColor(labelInkAppearance(node, paperOf(node)).foreground);
     if (field === 'fontSize') return textStyle(node).fontSize;
     if (field === 'textAlign') return textStyle(node, isBpmnShape(node.shape)).textAlign;
     return node[field] ?? 'normal';
@@ -16849,7 +16851,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       || mindMapSelection.some(node => sync.objects.get(node.id) !== node || sync.pendingByObject.has(node.id))
       || mindMapStyleRestricted(field) || field === 'fontSize' && !mindMapSizesAvailable) return;
     const values = mindMapSelection.map(node => typeof value === 'function' ? value(node) : value);
-    if (mindMapSelection.every((node, index) => mindMapStyleValue(node, field) === values[index])) return;
+    // Une encre automatique qui montre déjà cette couleur n’est pas un choix : la choisir l’enregistre.
+    if (mindMapSelection.every((node, index) => (field === 'textColor' && hasAutomaticInk(node) ? canvasInk : mindMapStyleValue(node, field)) === values[index])) return;
     const observedRevision = sync.revision;
     const operations = mindMapSelection.map((node, index) => newOperation({
       kind: 'update', objectId: node.id, patch: { [field]: values[index] }, expectedFrameLayout: {
@@ -18469,7 +18472,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   }
 
   function wholeLabel(object: BoardObject): TextTarget {
-    const ink = labelInkAppearance(object, boardBackgrounds[background], object.type === 'text' ? scene.textBackgrounds?.get(object.id) : undefined);
+    const ink = labelInkAppearance(object, paperOf(object), object.type === 'text' ? scene.textBackgrounds?.get(object.id) : undefined);
     // Texte le plus récent : juste après une saisie, celui de la scène date d’avant elle, et « Lien du texte » quittait la barre puis y revenait.
     if (canFormatObjectText(object)) return labelTextTarget({ object, ink, text: normalizeBoardRichTextLines((getProjectedObject(sync, object.id) ?? object).text ?? ''),
       format: sync.richTextFormats.get(object.id) ?? null, lists: sync.richTextLists, links: sync.richTextLinks,
@@ -18763,12 +18766,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       <TextControls ink={typeof color === 'string' ? color : null} whole={styledTextTarget({ busy: mindMapFormatPending,
         bold: mindMapStyleRestricted('fontWeight') ? undefined : mindMapToggleState('fontWeight'),
         italic: mindMapStyleRestricted('fontStyle') ? undefined : mindMapToggleState('fontStyle'),
-        color: mindMapStyleRestricted('textColor') ? undefined : typeof color === 'string' ? color : 'mixed',
+        color: mindMapStyleRestricted('textColor') ? undefined : mindMapSelection.every(hasAutomaticInk) ? '' : typeof color === 'string' ? color : 'mixed',
         family: canChooseMindMapFamily ? mindMapFamily || 'mixed' : undefined,
         apply: ({ bold, italic, color: ink, family }) => {
           if (bold !== undefined) applyMindMapStyle('fontWeight', bold ? 'bold' : 'normal');
           if (italic !== undefined) applyMindMapStyle('fontStyle', italic ? 'italic' : 'normal');
-          if (ink) applyMindMapStyle('textColor', ink);
+          if (ink !== undefined) applyMindMapStyle('textColor', ink ?? canvasInk);
           if (family) applyMindMapFamily(family);
         } })} description={restricted ? 'Un nœud contient des marques de texte enrichi : elles se modifient dans son texte.' : undefined}
         size={mindMapSizesAvailable && <FontSizeControl label="Taille du texte des nœuds sélectionnés" maximum={textSizeLimit} value={typeof size === 'number' ? size : undefined} mixed={size === null}
@@ -18798,12 +18801,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const noted = objects.some(object => object.type === 'sticky');
     const shownSize = (object: BoardObject) => object.type === 'sticky' ? stickyFontSize(object) : textStyle(object).fontSize;
     const size = common(shownSize);
-    const color = common(object => canonicalFillColor(labelInkAppearance(object, boardBackgrounds[background]).foreground));
+    const color = common(object => canonicalFillColor(labelInkAppearance(object, paperOf(object)).foreground));
     const bold = common(object => object.fontWeight === 'bold');
     const italic = common(object => object.fontStyle === 'italic');
     return <>
       {written && <TextControls ink={noted ? undefined : color} whole={styledTextTarget({ busy: groupBusy, bold: bold ?? 'mixed', italic: italic ?? 'mixed',
-        color: noted ? undefined : color ?? 'mixed', family: canChooseObjectFamily ? objectFamily || 'mixed' : undefined,
+        color: noted ? undefined : objects.every(hasAutomaticInk) ? '' : color ?? 'mixed', family: canChooseObjectFamily ? objectFamily || 'mixed' : undefined,
         apply: patch => {
           if (patch.family) applyObjectFamily(patch.family);
           else formatObjects(() => labelStylePatch(patch));
@@ -19691,7 +19694,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
               onClose={() => closeToBoard(closeImageCrop)} onConfirm={crop => confirmImageCrop(activeImageCrop, imageCropSource, crop)}/>}
             <OutlineCovers panels={coveredSteps.panels}/>
             {privateRoundActive && !presenting && <PrivateNotes mode={privateMode} surface={boardSurface} interactive={tool === 'select'} readOnly={!canEdit} drawing={canvasModule.privateDrawing}
-              ink={privateInk}/>}
+              paper={surfaceLook}/>}
           </>}
           worldObjects={worldObjects} placePrivateNote={privateRoundActive ? placePrivateNote : undefined} carryPrivateWriting={carryPrivateWriting}
           commentPins={boardComments.pins} commentCard={boardComments.canvasCard} commentPinFocus={boardComments.pinFocus}
@@ -21315,7 +21318,7 @@ function ObjectProperties({ textSizeLimit, object, paragraphInk, connectionColor
         </select></label>}
         {(object.type !== 'sticky' || object.fontSize !== undefined)
           && <StyleNumber label="Taille du texte" value={object.fontSize ?? defaultFontSize(object)} min={minimumFontSize} max={textSizeLimit} update={fontSize => update({ fontSize })}/>}
-        {!paragraph && <label>Couleur du texte<input type="color" list="space-colors" value={colorInput(object.textColor, colorInput(defaultTextColor(object), '#29263d'))} onChange={event => update({ textColor: event.target.value })}/></label>}
+        {!paragraph && <label>Couleur du texte<input type="color" list="space-colors" value={colorInput(textStyle(object).textColor, canvasInk)} onChange={event => update({ textColor: event.target.value })}/></label>}
         {!lineStyle && <label>Alignement<select value={object.textAlign ?? (object.type === 'sticky' ? 'center' : 'left')} onChange={event => update({ textAlign: event.target.value as BoardObject['textAlign'] })}><option value="left">À gauche</option><option value="center">Centré</option><option value="right">À droite</option></select></label>}
         <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>
       </div></fieldset>}

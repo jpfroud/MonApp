@@ -41,7 +41,7 @@ export default function ColorControl<Aim = undefined>({ id, label, kind, value, 
   children?: ReactNode;
 }) {
   // Comparaison faite au départ de la commande : pendant une attente, la couleur affichée au clic peut déjà être remplacée.
-  const apply = useWhenReady((next: string, chosen?: Aim) => { if (next !== value || chosen !== aim) choose(next, chosen); }, { busy, disabled });
+  const apply = useWhenReady((next: string, chosen?: Aim) => { if (next !== value || chosen !== aim || automatic?.active) choose(next, chosen); }, { busy, disabled });
   return <BarPanel id={id} label={label} icon={<ColorIcon kind={kind} value={value}/>} disabled={disabled} description={description ?? describe(value)}>
     {close => <>
       <ColorPanel value={value === '' && transparent ? transparentColor : value} transparent={transparent} opacity={opacity} fade={next => apply(next, aim)} automatic={automatic && { ...automatic, choose: () => { close(true); automatic.choose(); } }}

@@ -5,7 +5,7 @@ import { arrange, arrangementUnitCount, type Arrangement } from '../arrange';
 import { boardBackgrounds, type BoardBackground } from '../board-background';
 import { normalizeBoardRichTextLines } from '../board-rich-text-layout';
 import { isBpmnShape } from '../bpmn-shape';
-import { canonicalFillColor, labelInkAppearance, objectBodyFill, textStyle } from '../canvas-object-style';
+import { canonicalFillColor, hasAutomaticInk, labelInkAppearance, objectBodyFill, paintedAreas, paperUnder, textStyle } from '../canvas-object-style';
 import { connectionLabelStyle, isConnectionLine } from '../connection-line';
 import { hasImageCaption, imageCaptionHidden, imageCaptionPatch } from '../image-caption';
 import { isMindMapNode } from '../mind-map';
@@ -88,7 +88,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
     }
   };
   const update = (patch: VisitorPatch) => change(() => patch);
-  const ink = (target: BoardObject) => labelInkAppearance(target, boardBackgrounds[background]);
+  const ink = (target: BoardObject) => labelInkAppearance(target, paperUnder(target, paintedAreas(objects.values()), boardBackgrounds[background]));
 
   function label(target: BoardObject): TextTarget {
     if (target.type !== 'sticky' && target.type !== 'text' && !isShape(target)) return styledTextTarget({ bold: target.fontWeight === 'bold',
@@ -238,7 +238,7 @@ export default function VisitorObjectBar({ selection, objects, editing, gestures
       </BarGroup>
       {written && <TextControls ink={noted ? undefined : common(target => canonicalFillColor(ink(target).foreground))}
         whole={styledTextTarget({ bold: common(target => target.fontWeight === 'bold') ?? 'mixed', italic: common(target => target.fontStyle === 'italic') ?? 'mixed',
-          color: noted ? undefined : common(target => canonicalFillColor(ink(target).foreground)) ?? 'mixed', apply: patch => update(labelStylePatch(patch)) })}
+          color: noted ? undefined : selection.every(hasAutomaticInk) ? '' : common(target => canonicalFillColor(ink(target).foreground)) ?? 'mixed', apply: patch => update(labelStylePatch(patch)) })}
         size={<FontSizeControl label={notes ? 'Taille du texte des post-it sélectionnés' : 'Taille du texte'} auto={notes} value={size ?? undefined} mixed={size === null}
           change={fontSize => { if (fontSize !== null || notes) update({ fontSize } as VisitorPatch); }}
           step={direction => change(target => {

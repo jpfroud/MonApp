@@ -1,5 +1,5 @@
 import type { BoardRichTextSelectionPatch } from '../board-rich-text-selection';
-import { canonicalFillColor, canvasInk } from '../canvas-object-style';
+import { canonicalFillColor, canvasInk, inkOnFill, isAutomaticInk, objectBodyFill } from '../canvas-object-style';
 import type { BoardObject } from '../model';
 import type { CellLook } from '../table-cell-format';
 import { commonLook, formatChosenCells, formatWholeTable, looksOf, withCellFont, type TableTextPatch } from '../table-cells/table-text-format';
@@ -36,12 +36,14 @@ export default function TableTextControls({ table, selection, busy, update, chan
   };
   const cells = (patch: TableTextPatch | ((look: CellLook) => TableTextPatch)) => change(formatChosenCells(table, selection, patch));
   function apply(patch: BoardRichTextSelectionPatch) {
+    // Dans un tableau d’une autre couleur, la cellule garde son encre automatique en clair.
+    if (selection && patch.color === null && !isAutomaticInk(table.textColor)) patch = { ...patch, color: canvasInk };
     if (selection || cellMarks.some(mark => patch[mark] !== undefined)) return withCellFont(patch, () => cells(patch as TableTextPatch));
     const { bold, italic, color } = patch;
     whole({ ...(bold !== undefined && { bold }), ...(italic !== undefined && { italic }), ...(color !== undefined && { color }) }, labelStylePatch(patch) as WholePatch);
   }
 
-  return <TextControls ink={canonicalFillColor(table.textColor ?? canvasInk)}
+  return <TextControls ink={canonicalFillColor(!isAutomaticInk(table.textColor) ? table.textColor! : inkOnFill(objectBodyFill(table)))}
     size={<FontSizeControl label="Taille du texte" busy={busy} mixed={size === 'mixed'} {...(size !== 'mixed' && { value: size })}
       change={next => { if (next !== null) { if (selection) cells({ size: next }); else whole({ size: next }, { fontSize: next }); } }}
       {...(size === 'mixed' && { step: (direction: 1 | -1) => cells(look => ({ size: steppedFontSize(look.size, direction) ?? look.size })) })}/>}

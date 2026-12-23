@@ -6,7 +6,7 @@ import {
   type EditableBoardPresentationShape,
   type EditableBoardPresentationSlide,
 } from './board-pptx.ts';
-import { objectBodyFill, orderObjects, textStyle } from './canvas-object-style.ts';
+import { automaticPassageInk, objectBodyFill, orderObjects, textStyle } from './canvas-object-style.ts';
 import { preloadRichCanvasFonts, stickyLabelFontSize } from './board-rich-text-canvas.ts';
 import { normalizeBoardRichTextLines, projectBoardRichTextLine, projectBoardRichTextList, type BoardRichTextLineBase } from './board-rich-text-layout.ts';
 import { centersShapeLabel } from './shape-geometry.ts';
@@ -98,7 +98,7 @@ function projectTitle(frame: BoardObject, slide: Slide, formats: ReadonlyMap<str
     catch { return refuse('le format de son titre est invalide.'); }
   }
   return { kind: 'text', x: box.x - slide.x, y, width: box.width, height, text, textColor, fontSize: style.fontSize,
-    textAlign: style.textAlign, textInset: 0, paragraphs: () => projectLabel(text, format, { ...style, normalWeight: 550, textColor }, refuse) };
+    textAlign: style.textAlign, textInset: 0, paragraphs: () => projectLabel(text, format, { ...style, normalWeight: 550, textColor, automaticColor: automaticPassageInk(frame, textColor) }, refuse) };
 }
 
 function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: ReadonlySet<string>,
@@ -154,7 +154,7 @@ function projectShape(object: BoardObject, frame: Slide, linkedCopyIds: Readonly
     ...shape, text, textColor, fontSize, textAlign: style.textAlign,
     ...(sticky && { textInset: stickyTextBox(object).padding }),
     ...((sticky || centersShapeLabel(object)) && { textAnchor: 'center' }),
-    paragraphs: () => projectLabel(text, format, { ...style, fontSize, normalWeight: 550, textColor }, refuse),
+    paragraphs: () => projectLabel(text, format, { ...style, fontSize, normalWeight: 550, textColor, automaticColor: automaticPassageInk(object, textColor) }, refuse),
   };
 }
 

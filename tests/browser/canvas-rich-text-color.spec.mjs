@@ -87,7 +87,7 @@ function readPaintedInk(page, expectedInk) {
 }
 
 const stickyPalettes = [
-  { name: 'light', fill: '#fff3a5', blueInk: '#174b86', slateInk: '#29263d' },
+  { name: 'light', fill: '#fff3a5', blueInk: '#174b86', slateInk: '#33404b' },
   { name: 'dark', fill: '#282d37', blueInk: '#aad0ff', slateInk: '#ffffff' },
   { name: 'translucent dark', fill: 'rgba(27, 30, 40, .92)', blueInk: '#aad0ff', slateInk: '#ffffff' },
 ];
@@ -379,7 +379,7 @@ for (const mode of ['passage', 'libellé']) {
       const more = await textFormat(page, 'Plus de couleurs');
       const palette = formatPanel(page).getByRole('group', { name: 'Toutes les couleurs du texte', exact: true });
       await more.click();
-      await expect(button(palette, 'Couleur d’origine')).toHaveAttribute('aria-pressed', 'true');
+      await expect(button(palette, 'Automatique')).toHaveAttribute('aria-pressed', 'true');
       if (testInfo.project.name === 'chromium') await page.screenshot({ path: testInfo.outputPath(`encres-post-it-${mode}.png`) });
       await button(palette, 'Appliquer ma couleur #345678').click();
       await expect(palette).toHaveCount(0);
@@ -397,7 +397,7 @@ for (const mode of ['passage', 'libellé']) {
       expect((await (await page.request.get('/api/account/color-palette', { headers })).json()).colors).toEqual(['#345678', '#abcdef']);
 
       await (await textFormat(page, 'Plus de couleurs')).press('Enter');
-      await button(palette, 'Couleur d’origine').press('Enter');
+      await button(palette, 'Automatique').press('Enter');
       await expect(palette).toHaveCount(0);
       await expect(button(formatPanel(page), 'Plus de couleurs')).toBeFocused();
       if (partial) await finishEditing(page);
@@ -416,7 +416,7 @@ for (const mode of ['passage', 'libellé']) {
         await editFromMenu(page);
         await selectPassage(field, label, 'guide');
         await (await textFormat(page, 'Plus de couleurs')).click();
-        await button(palette, 'Couleur d’origine').click();
+        await button(palette, 'Automatique').click();
         await finishEditing(page);
         await expect.poll(() => readPaintedInk(reader, '#29263d')).toBe('guide');
       }
