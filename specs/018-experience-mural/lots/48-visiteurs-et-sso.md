@@ -57,13 +57,23 @@ Exploitation : [les trois gestes et leurs conséquences](../../../docs/operation
 ## Décisions prises en autonomie
 
 - **Le propriétaire de l’organisation seul ouvre les visiteurs ; un administrateur lit.** La fiche disait « un administrateur » : le choix le plus fermé est retenu, comme pour les liens visiteurs jusqu’ici.
-- **L’accord vaut pour la connexion réglée ce jour-là.** La régler de nouveau referme les liens.
+- **L’accord vaut pour la connexion réglée ce jour-là.** La régler de nouveau referme les liens. Il tombe aussi quand l’espace change de propriétaire.
 - **Tout changement du réglage retire les liens déjà donnés**, même s’il élargit la durée : une seule règle, facile à annoncer.
 - **Table séparée** : le contrat du lot 18 est déjà publié dans une image, il ne peut plus changer. Une image qui ne connaît que lui refuse ensuite le mode roulant.
 - **Une visite dure sept jours au plus**, même par un lien sans fin : une place abandonnée se libère, et le visiteur rouvre le lien.
 - **Un lien visiteur ne fait plus rejoindre le tableau sans geste.** Une personne connectée mais sans accès choisit « Entrer en visiteur » ou « Entrer avec mon compte ».
 - **Des vues avec « Retour »** plutôt que des onglets ou des volets dans la fenêtre.
 - **Pas de clavier ouvert d’office** au doigt, pour voir la fenêtre entière.
+
+## Relecture de sécurité
+
+`enterprise-security-reviewer`, 23 décembre 2026, lecture du code sans essai : aucun point bloquant, un important, neuf mineurs. Corrigés : une prolongation ne dépasse plus le maximum, compté depuis la création du lien ; l’accord tombe à la cession ; un lien créé par une image antérieure est retiré au démarrage ; le journal distingue la durée ; l’adresse rendue est toujours celle du lien affiché ; la fenêtre ne garde pas une durée devenue interdite ; le réglage demande une relance si la connexion obligatoire vient d’être posée. La seconde relecture (`session_01MM9mMbHrpCRThMgpajBjDd`) a fait ajouter le geste avant de rejoindre un tableau.
+
+Restent, sans être corrigés :
+
+- si le propriétaire est suspendu puis réactivé, les liens encore valables rouvrent ;
+- une image antérieure ignore la durée maximale pour les liens créés sous elle, et une session ouverte sous elle par un lien sans fin peut dépasser sept jours ;
+- le relais entre deux processus n’est pas rejoué avec une visite en direct ouverte.
 
 ## Réservé au propriétaire
 
