@@ -11,6 +11,7 @@ const labels: Record<string, string> = {
   'application.account.suspended': 'Compte suspendu', 'application.account.reactivated': 'Compte réactivé', 'application.sessions.ended': 'Sessions fermées',
   'application.space.assigned': 'Espace confié', 'application.space.created': 'Espace créé pour une autre personne',
   'application.settings.changed': 'Réglage modifié', 'application.settings.reset': 'Réglages rendus à leur état de départ',
+  'application.contract.repaired': 'Protections de la base remises en place',
 };
 const settingNames: Record<keyof Changes, [string, (value: unknown) => string]> = {
   visitorMode: ['Liens visiteurs', value => visitorModes[value as VisitorMode].toLocaleLowerCase('fr')], visitorMaxHours: ['Durée maximale', value => visitorDurationName(Number(value))],

@@ -186,3 +186,44 @@ test.describe('au doigt', () => {
     await expect.poll(() => text(source.id)).toBe('Idée tactile');
   });
 });
+
+test('le réglage des points : allumé au départ, éteint par le seul interrupteur, et rendu par « Annuler »', async ({ page }) => {
+  // Un navigateur garde l’ancienne valeur éteinte : elle ne compte plus.
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key) { return key.startsWith('monapp.canvas-connection-points.v1:') ? 'false' : get.call(this, key); };
+  });
+  const source = note({ x: -80 });
+  const { at } = await setup(page, [source]);
+  const points = sides(source).map(([x, y]) => at(x, y));
+  const free = [true, true, true, true], none = ['absent', 'absent', 'absent', 'absent'];
+  const choose = async () => { await page.mouse.click(at(0, 0).x, at(0, 0).y); };
+  await choose();
+  await expect.poll(() => reachable(page, points)).toEqual(free);
+
+  await page.getByRole('button', { name: 'Formes et connecteurs', exact: true }).click();
+  const panel = page.getByRole('group', { name: 'Formes et connecteurs', exact: true });
+  const toggle = panel.getByRole('switch', { name: 'Points de connexion', exact: true });
+  await panel.getByText('Points de connexion', { exact: true }).click();
+  await expect(toggle).toBeChecked();
+  // La cible du doigt : 44 px, dépassant le dessin de l’interrupteur.
+  const shown = await toggle.boundingBox();
+  await page.mouse.click(shown.x + shown.width / 2, shown.y - 10);
+  await expect(toggle).not.toBeChecked();
+  await expect.poll(() => reachable(page, points)).toEqual(none);
+  await expect(panel.getByText('Les points ne paraissent plus autour des objets.', { exact: true })).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/reglage.png` });
+  await panel.getByRole('button', { name: 'Annuler', exact: true }).click();
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toBeFocused();
+  await expect.poll(() => reachable(page, points)).toEqual(free);
+
+  // Un choix éteint exprès se garde.
+  await page.keyboard.press('Space');
+  await expect(toggle).not.toBeChecked();
+  await page.reload();
+  await expect(page.locator('#connection-status')).toContainText('En direct');
+  await choose();
+  await expect(page.getByRole('group', { name: 'Mise en forme de la sélection', exact: true })).toBeVisible();
+  expect(await reachable(page, points)).toEqual(none);
+});

@@ -9,7 +9,7 @@ const events = {
   roles: ['application.administrator.added', 'application.administrator.removed'],
   suspensions: ['application.account.suspended', 'application.account.reactivated'],
   spaces: ['application.space.assigned', 'application.space.created'],
-  settings: ['application.settings.changed', 'application.settings.reset'],
+  settings: ['application.settings.changed', 'application.settings.reset', 'application.contract.repaired'],
 };
 /** Le reste, « application.sessions.ended », ne chasse que lui-même. */
 export const applicationEvents = [...Object.values(events).flat(), 'application.sessions.ended'];

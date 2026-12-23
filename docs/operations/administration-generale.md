@@ -28,7 +28,7 @@ Elle trouve « Administration générale » dans le menu de son compte et dans c
 | `--email <adresse> --add` ou `--remove` | Désigne ou retire. Aucune page ne le permet. Les réglages restent en vigueur même si plus personne n’est désigné |
 | `--email <adresse> --reactivate` | Lève une suspension faite dans la page |
 | `--reset-settings` | Rend les réglages généraux à leur état de départ, qui ne limite rien |
-| `--repair` | Remet les déclencheurs et index du contrat, quand un démarrage le dit incomplet. Une table manquante demande une sauvegarde saine |
+| `--repair` | Remet les déclencheurs du contrat, quand un démarrage le dit incomplet, et ferme ce qu’un compte suspendu entre-temps avait laissé ouvert. Le journal le note. Une table manquante demande une sauvegarde saine |
 
 Un contrat incomplet refuse le démarrage, comme les autres contrats : servir sans ses déclencheurs laisserait entrer un compte suspendu. Le message de refus donne la commande de réparation. Arrêter l’instance, sauvegarder la base, puis :
 

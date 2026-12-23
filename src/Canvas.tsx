@@ -8955,11 +8955,16 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const connection = !tapping && event.isPrimary && event.button === 0 && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
       ? connectionGripAt(screen) : undefined;
     if (connection) {
-      // Au doigt, le champ garde le focus : son texte s’enregistre ici. La liaison attend derrière lui.
+      // Au doigt, le champ avait gardé le focus : le quitter enregistre son texte. La liaison attend derrière lui.
+      if (editing.current) canvas.focus({ preventScroll: true });
       if (editing.current) stopEditing(true, { explicit: true });
       const guest = current.current.notePermissions;
       const { object, side } = connection;
       const from = guest?.connector?.anchor(object.id);
+      if (guest && !from) {
+        resetCameraGesture(canvas);
+        return;
+      }
       const memberDrop = !guest && typeof HTMLElement.prototype.showPopover === 'function'
         ? current.current.prepareConnectorDrop?.(object) : undefined;
       const edge = rotateShapePoint(object, sideMiddle(object, side));
