@@ -1,4 +1,5 @@
-import { drawCurtains } from './outline-covered-view.mjs';
+import { gridTitleBand, shownFrame } from './frame-appearance.mjs';
+import { drawCurtains, shownPlace } from './outline-covered-view.mjs';
 import { rotatedShapeBounds } from './shape-rotation.mjs';
 import { coordinate, identifier, invalid, isRecord } from './validation.mjs';
 
@@ -41,7 +42,7 @@ export function departurePoint(object, linkedObject) {
 
 /** Points entiers que le rideau d’une étape cache ; la page juge un point sur le milieu de son pixel. */
 function curtainOf(step) {
-  const { x, y, w, h } = rotatedShapeBounds(step);
+  const { x, y, w, h } = shownPlace(step);
   const side = (start, size) => ({ from: Math.ceil(Math.min(start, start + size) - .5), to: Math.floor(Math.max(start, start + size) - .5) });
   return { across: side(x, w), down: side(y, h) };
 }
@@ -135,7 +136,8 @@ export function createObjectThreads(db, { objectById, hiddenSteps, move, publish
     /** Avant chaque objet écrit : seule la place d’une étape masquée compte. */
     displace(boardId, object, next) {
       const key = `${boardId}/${object.id}`;
-      if (displaced.has(key) || ['x', 'y', 'w', 'h', 'rotation'].every(field => object[field] === next[field]) || !stepsOf(boardId).has(object.id)) return;
+      if (displaced.has(key) || ['x', 'y', 'w', 'h', 'rotation'].every(field => object[field] === next[field])
+        && gridTitleBand(object) === gridTitleBand(next) || !stepsOf(boardId).has(object.id)) return;
       displaced.set(key, { boardId, before: object });
     },
     /** Fin de la transaction. Une étape masquée déplacée emporte les fils posés sous elle ; réduite, elle les garde dans ses bords. */
@@ -144,8 +146,9 @@ export function createObjectThreads(db, { objectById, hiddenSteps, move, publish
         const changes = steps.flatMap(({ before }) => {
           const after = objectById(boardId, before.id);
           if (!after) return [];
-          const travels = before.w === after.w && before.h === after.h;
-          return [{ from: curtainOf(before), to: curtainOf(after), dx: travels ? after.x - before.x : 0, dy: travels ? after.y - before.y : 0 }];
+          const [from, to] = [shownFrame(before), shownFrame(after)];
+          const travels = from.w === to.w && from.h === to.h;
+          return [{ from: curtainOf(from), to: curtainOf(to), dx: travels ? to.x - from.x : 0, dy: travels ? to.y - from.y : 0 }];
         }).sort((a, b) => surface(a.from) - surface(b.from));
         for (const { id, place } of changes.length ? commentPlaces.all(boardId) : []) {
           const point = decodeCommentPoint(place);
