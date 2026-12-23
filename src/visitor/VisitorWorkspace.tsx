@@ -68,6 +68,9 @@ import VisitorReader, { isReadable, readingLabels } from './VisitorReader';
 import VisitorShortcuts from './VisitorShortcuts';
 import VisitorTools, { type VisitorPanel } from './VisitorTools';
 
+/** Un visiteur lit le nom, les types et les vues ; il ne voit pas la liste des membres. */
+const visitorTables = { people: [] };
+
 type CanvasModule = typeof import('../Canvas');
 type Dialog = 'shortcuts' | 'name' | 'leave';
 const toolShortcuts = new Map<string, Tool>([['v', 'select'], ['h', 'hand'], ['n', 'sticky'], ['t', 'text'], ['f', 'frame'], ['r', 'rect'], ['o', 'ellipse'],
@@ -564,7 +567,7 @@ export default function VisitorWorkspace({ visit, snapshot, module, editing, ide
           setTouch(event.pointerType !== 'mouse');
           if (holdsBoardFocus(event.target) && chosenPanel) setPanel(null);
         }}>
-        <Canvas objects={objects} layoutObjects={covered.hidden.size ? scene : undefined} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} worldObjects={curtains} background={background} tagColors={tagColorsOf(tags)} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
+        <Canvas dynamicTables={visitorTables} objects={objects} layoutObjects={covered.hidden.size ? scene : undefined} world={covered.panels.length > 0 && <OutlineCovers panels={covered.panels}/>} worldObjects={curtains} background={background} tagColors={tagColorsOf(tags)} richTextFormats={editing.formats} richTextScope={contributes ? votingScope : undefined}
           richTextLists={contributes} richTextShapeLabels={contributes} beginRichText={editing.beginRichText} submitRichText={editing.submitRichText}
           onRichTextDraftChange={dirty => { drafting.current = dirty; }} onDraftKept={editing.keepDraft} readOnlyTexts={editing.linkedTexts} onIdleEscape={focused ? leaveFocusMode : following?.held && tool === 'select' ? leaveHeld : undefined}
           appendSticky={canEdit && tools?.sticky && !commentTarget && !opened ? (id, value, signal) => selected?.id === id ? editing.appendSticky(id, value, signal) : undefined : undefined}

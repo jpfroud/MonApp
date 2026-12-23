@@ -363,7 +363,8 @@ import { restingStyle } from './resting-style';
 import { boardTagChoices, boardTagList, choosesTagColor, crowdsNote, editsTag, historicalNoteTagLimit, leadWithBoardTags, pastedTagChanges, projectBoardTags, readBoardTags, registersTag, tagColorsOf,
   type BoardTag, type BoardTagRegistry, type BoardTagsChange } from './board-tags';
 import { maximumSummaryNotes } from './note-summary';
-import { parseTableText, serializeTableText, tableFromCsv, tableFromNotes, type TableRows } from './table';
+import { parseTableText, serializeTableText, tableFromCsv, tableFromNotes, tableToCsv, type TableRows } from './table';
+import { dynamicStyleOf, dynamicTableSize, newDynamicTable } from './dynamic-table/dynamic-table';
 import { validateTableFieldCells } from '../server/table-field-data.mjs';
 import { applyTableFormulas } from '../server/table-formula.mjs';
 import { projectTableRows } from '../server/table-row-layout.mjs';
@@ -2595,6 +2596,7 @@ interface SyncState {
   gridAreaRemovals: boolean;
   planners: boolean;
   tableViews: boolean;
+  dynamicTables: boolean;
   gridAreaOthers: boolean;
   areaLockedContent: boolean;
   tableContents: boolean;
@@ -4864,7 +4866,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     textBackgrounds: emptyTextBackgrounds, publishedTextBackgrounds: emptyTextBackgrounds, textBackgroundEdits: false,
     richTextEpoch: 0, richTextLocalCreations: new Map(),
     pendingBatches: new Map(), batchByOperation: new Map(), pendingCompletions: new Map(), removals: new Map(), historyOrder: 0,
-    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false, tableContents: false,
+    createdRevisions: new Map(), lockHistory: new SelectionLockHistory(), others: new ForeignChanges(initialSnapshot.revision), elsewhere: new ForeignChanges(initialSnapshot.revision), tableViews: false, dynamicTables: false, gridNoteEdits: false, gridAreaRemovals: false, planners: false, gridAreaOthers: false, areaLockedContent: false, tableContents: false,
     sent: new Set(), retryAt: new Map(), draftStatus: new Map(), recovered: new Set(), withoutObject: new Set(), typedTexts: new Map(), textSteps: new Map(), formulaDrafts: new Set(), relationDrafts: new Set(), outbox: null, writeAllowed: false,
     tableFieldEdits: false, tableLookEdits: false, tableRowFormulas: false, tableRowRelations: false, nativeTableFieldArchive: false, nativeGridAreaArchive: false,
     peers: emptyPeerRoster, ready: false, readyPublished: false, terminal: false,
@@ -6145,7 +6147,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         canvasBounds: '1', canvasCenter: '1', followControls: '1', reactionBursts: '1',
         workshopTools: '1', workshopShapeTools: '1', participantTools: '1', workshopShapeCopy: '1', workshopShapeBatch: '1', workshopShapeBatchMixed: '1', workshopShapePaste: '1',
         stickyLockBatches: '1', selectionLockBatches: '1', facilitatorLockBatches: '1', facilitatorLockV3Release: '1', facilitatorLockV3Placement: '1', stickyClearBatches: '1', stickyStyleBatches: '1', parentAreas: '1', parentAreaOutline: '1', stickyUnlockAll: '1', imageSizeBatches: '1', pictogramColors: '1', layerStepBatches: '1',
-        tableIndependentCopies: '1', tableIndependentCopyBatches: '1', tableViews: '1',
+        tableIndependentCopies: '1', tableIndependentCopyBatches: '1', tableViews: '1', dynamicTables: '1',
         account: user.id, presentationVeil: '1', presentationComments: '1', presentationCommentPosting: '1',
         richText: '1', richTextLists: '1', richTextLinks: '1', richTextShapeLabels: '1', richTextCells: '1', richTextCellLists: '1',
         textBackgrounds: '1', textResize: '1',
@@ -6454,6 +6456,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         state.gridAreaRemovals = false;
         state.planners = false;
         state.tableViews = false;
+        state.dynamicTables = false;
         state.gridAreaOthers = false;
         state.areaLockedContent = false;
         state.tableContents = false;
@@ -6853,6 +6856,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             state.gridAreaRemovals = data.gridAreaRemovals === true;
             state.planners = data.planners === true;
             state.tableViews = data.tableViews === true;
+            state.dynamicTables = data.dynamicTables === true;
             state.gridAreaOthers = data.gridAreaOthers === true;
             state.areaLockedContent = data.areaLockedContent === true;
             state.tableContents = data.tableContents === true;
@@ -12140,6 +12144,12 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       return createObjects([kept]);
     } });
 
+  function exportTableCsv(table: BoardObject) {
+    if (!canReplicateContent || sync.terminal || !checkOrganizationProof.current()) return;
+    const name = dynamicStyleOf(table)?.name.replace(/[\\/:*?"<>|.]+/gu, ' ').trim() || 'tableau';
+    downloadFile(new Blob([tableToCsv(parseTableText(table.text))], { type: 'text/csv;charset=utf-8' }), `${name}.csv`);
+  }
+
   function createTableFromNotes() {
     const access = selectionReplicationAccess();
     const notes = access && confirmedSummaryNotes(sync, selectedIds);
@@ -17360,7 +17370,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     } }, position, commit);
   }
 
-  const tableChoiceAvailable = (kind: TablesPanelChoice) => canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable)
+  const tableChoiceAvailable = (kind: TablesPanelChoice) => canPlaceFromPanel && (kind !== 'grid' || gridAreaAvailable) && (kind !== 'dynamic' || sync.dynamicTables)
     && (kind !== 'planner' || gridAreaAvailable && sync.planners && sync.contentLibrary && offered('library'));
   const placeTable: PlaceChoice<TablesPanelChoice> = (kind, position, commit) => {
     if (!tableChoiceAvailable(kind)) return;
@@ -17374,6 +17384,8 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         if (started) setToolPanel(null);
         return started;
       } }, position, commit);
+    if (kind === 'dynamic') return canvasPlacement.current?.place({ ...dynamicTableSize, refusal: 'Déposez le tableau à l’intérieur du canevas.',
+      create: origin => createFromPanel({ ...canvasModule.createPanelObject('table', origin), ...dynamicTableSize, ...newDynamicTable() }) }, position, commit);
     const size = kind === 'grid' ? canvasModule.panelObjectSize('grid') : fitToView(canvasModule.panelObjectSize(kind === 'table' ? 'table' : 'frame'), phoneView(),
       kind === 'table' ? undefined : navigationFrame ?? declaredCanvasBounds);
     if (kind === 'table') return canvasPlacement.current?.place({ ...size,
@@ -18236,9 +18248,18 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
   const tableCells: CanvasProps['tableCells'] = canEdit && !presenting && !sharedCanvas ? { selection: cellSelection, change: setOpenedCells, views: sync.tableViews,
     write: writeTableCells, edit: changeTable, addNote: (id, cell) => { canvasPlacement.current?.noteInCell(id, cell); }, duplicate: () => duplicateLatest.current(), onDraft: dirty => { cellDraftDirty.current = dirty; } } : undefined;
 
+  const tablePeople = useMemo(() => [...new Set([user.name, ...members.map(member => member.name)])].slice(0, 100), [members, user.name]);
+  const dynamicTables: CanvasProps['dynamicTables'] = { people: tablePeople, expand: presenting || sharedCanvas ? undefined : id => {
+    if (dialog !== null) return;
+    onSelection([id]);
+    expandedGridId.current = id;
+    setPanel('properties');
+    setDialog('expanded-grid');
+  } };
+
   function contextActions(context: BoardContext): BoardContextAction[] {
     if (!context.objectId) return canvasContextActions(context);
-    const cells = context.anchor ? [] : tableCellActions(getSelection().find(object => object.id === context.objectId), tableCells);
+    const cells = context.anchor ? [] : tableCellActions(getSelection().find(object => object.id === context.objectId), tableCells, canReplicateContent ? exportTableCsv : undefined);
     return [...cells, ...selectionContextActions(context)];
   }
 
@@ -18979,7 +19000,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
       <TableTextControls table={object} selection={cellSelection} busy={busy} change={change}
         update={look => { if (look.fontSize === undefined) updateObject(look); else void changeTable(object.id, () => ({ look })); }}/>
       <TableControls table={object} selection={cellSelection} busy={busy} update={updateObject} change={change}
-        addNote={cell => tableCells?.addNote?.(object.id, cell)}/>
+        addNote={dynamicStyleOf(object) ? undefined : cell => tableCells?.addNote?.(object.id, cell)}/>
     </>;
   }
 
@@ -20042,7 +20063,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
         }}>
         <Canvas objects={canvasObjects} layoutObjects={canvasObjects === objects ? undefined : objects}
           searchMatchIds={voteFocus ?? searchMatchIds} hideLocks={presenting || sharedCanvas} onLockedGesture={explainLockedGesture} animators={animators}
-          tableCells={tableCells}
+          tableCells={tableCells} dynamicTables={dynamicTables}
           selectAllIncludesLocked
           onIdleEscape={canvasOnlyActive ? leaveCanvasOnly : viewIsHeld && tool === 'select' ? leaveHeldView : undefined}
           stickyReactionCounts={stickyReactionCounts}

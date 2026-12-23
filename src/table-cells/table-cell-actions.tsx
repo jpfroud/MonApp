@@ -1,4 +1,4 @@
-import { Columns3, Copy, Eraser, Eye, EyeOff, PanelTop, Rows3, StickyNote, TableCellsMerge, TableCellsSplit, Trash2 } from 'lucide-react';
+import { Columns3, Copy, Download, Eraser, Eye, EyeOff, PanelTop, Rows3, StickyNote, TableCellsMerge, TableCellsSplit, Trash2 } from 'lucide-react';
 import type { BoardContextAction } from '../BoardContextMenu';
 import type { BoardObject } from '../model';
 import { duplicateTableLine, insertTableLine, removeTableLines, tableAxisFull, type TableContentChange } from '../table-structure';
@@ -7,14 +7,16 @@ import { freezeTable, hideTableLines, showTableLines } from '../table-view';
 import { selectedRanges, type TableCellsControl } from './table-cells-model';
 
 /** Commandes du clic droit dans une cellule : elles visent les cellules choisies, ou leurs lignes et leurs colonnes. */
-export function tableCellActions(table: BoardObject | undefined, control: TableCellsControl | undefined): BoardContextAction[] {
+export function tableCellActions(table: BoardObject | undefined, control: TableCellsControl | undefined, exportCsv?: (table: BoardObject) => void): BoardContextAction[] {
+  // Un tableau dynamique s’exporte aussi sans cellule choisie, depuis son bouton ⋮.
+  const csv: BoardContextAction[] = exportCsv && table?.type === 'table' ? [{ group: 'Tableau', label: 'Exporter en CSV', icon: <Download size={16}/>, run: () => exportCsv(table) }] : [];
   const { selection, views } = control ?? {};
-  if (!control || !selection || table?.id !== selection.id || table.type !== 'table' || table.locked) return [];
+  if (!control || !selection || table?.id !== selection.id || table.type !== 'table' || table.locked) return csv;
   const { rows, style, cells, hidden, frozen, columns } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
   const ranges = selectedRanges(style, selection);
   const [range] = ranges;
   const { row, column } = range;
-  if (row + range.rows > rows.length || column + range.columns > rows[0].length) return [];
+  if (row + range.rows > rows.length || column + range.columns > rows[0].length) return csv;
   const chosen = cells.filter(cell => ranges.some(other => rangesMeet(cell, other)));
   // Le tableau a pu changer pendant que le menu était ouvert : la commande ne vise jamais une autre ligne.
   const edit = (next: (current: BoardObject) => TableContentChange) => () => {
@@ -31,7 +33,7 @@ export function tableCellActions(table: BoardObject | undefined, control: TableC
   // Un rang masqué pris dans le choix part avec lui : le menu le dit.
   const removed = (count: number, masked: number, name: string) => masked > 0 ? `Supprimer ${count} ${name}s, dont ${masked} masquée${masked > 1 ? 's' : ''}` : count > 1 ? `Supprimer les ${name}s` : `Supprimer la ${name}`;
   return [
-    ...(control.addNote ? [{ group: 'Contenu', label: 'Ajouter un post-it dans la cellule', icon: <StickyNote size={16}/>, run: () => control.addNote!(table.id, selection.focus) }] : []),
+    ...(control.addNote && !style.dynamic ? [{ group: 'Contenu', label: 'Ajouter un post-it dans la cellule', icon: <StickyNote size={16}/>, run: () => control.addNote!(table.id, selection.focus) }] : []),
     { group: 'Lignes', label: 'Insérer une ligne au-dessus', icon: <Rows3 size={16}/>, disabled: full, run: edit(current => insertTableLine(current, 'row', row)) },
     { group: 'Lignes', label: 'Insérer une ligne au-dessous', icon: <Rows3 size={16}/>, disabled: full, run: edit(current => insertTableLine(current, 'row', row + range.rows)) },
     { group: 'Lignes', label: 'Dupliquer la ligne', icon: <Copy size={16}/>, disabled: full, run: edit(current => duplicateTableLine(current, 'row', row + range.rows - 1)) },
@@ -64,5 +66,6 @@ export function tableCellActions(table: BoardObject | undefined, control: TableC
       run: edit(() => ({ style: mergeCells(style, range), rows: mergedRows(rows, range) })) }] : []),
     ...(style.merges.some(merge => ranges.some(other => rangesMeet(merge, other))) ? [{ group: 'Cellules', label: 'Défusionner les cellules', icon: <TableCellsSplit size={16}/>,
       run: edit(() => ({ style: ranges.reduce(splitCells, style) })) }] : []),
+    ...csv,
   ];
 }
