@@ -47,6 +47,8 @@ import { deriveMindMapBranches, isMindMapNode } from './mind-map';
 import { readsTagNames, showsTagColors, stickyTagBadge, stickyTagBadgeStyle, stickyTagChips, stickyTagsAt, tagChipOutline } from './sticky-tag-badge';
 import { stickyTagKey } from './sticky-tags';
 import CanvasHint, { type CanvasHintHandle, type Hint } from './CanvasHint';
+import CaptionPencil, { type CaptionPencilHandle, type CaptionTarget } from './images/CaptionPencil';
+import { canViewImage } from './images/ImageViewer';
 import TagChip from './TagChip';
 import { stickyTextBox, stickyTextFont, stickyTextLayout } from './sticky-text-layout';
 import { defaultStickyColor, defaultStickyDimensions, roundedSticky, stickyBorderInk, stickySize } from './sticky-appearance';
@@ -320,18 +322,24 @@ function drawWrappedText(context: CanvasRenderingContext2D, text: string, box: B
 }
 
 /** Légende d’une image, sur un bandeau clair au bas de son cadre. */
-function drawImageCaption(context: CanvasRenderingContext2D, object: BoardObject, zoom: number) {
+function imageCaptionAt(context: CanvasRenderingContext2D, object: BoardObject, zoom: number) {
   if (!hasImageCaption(object) || imageCaptionHidden(object)) return;
   const text = object.text!;
   const { fontSize: size, fontStyle, fontWeight, textColor } = textStyle({ ...object, fontSize: object.fontSize ?? 14 });
   if (size * zoom < 5) return;
   context.font = `${fontStyle} ${fontWeight} ${size}px ${BOARD_FONT}`;
-  const { band, text: area, leading } = imageCaptionLayout(object, width =>
-    plainCanvasLines(text, { width, height: object.h }, size * 1.35, value => context.measureText(value).width).length);
+  return { ...imageCaptionLayout(object, width =>
+    plainCanvasLines(text, { width, height: object.h }, size * 1.35, value => context.measureText(value).width).length), words: text, textColor };
+}
+
+function drawImageCaption(context: CanvasRenderingContext2D, object: BoardObject, zoom: number) {
+  const caption = imageCaptionAt(context, object, zoom);
+  if (!caption) return;
+  const { band, text: area, leading, size, words, textColor } = caption;
   context.fillStyle = imageCaptionBand;
   context.fillRect(band.x, band.y, band.w, band.h);
   context.fillStyle = textColor;
-  drawWrappedText(context, text, { x: area.x, y: area.y, width: area.w, height: area.h }, size, leading, object.textAlign ?? 'center');
+  drawWrappedText(context, words, { x: area.x, y: area.y, width: area.w, height: area.h }, size, leading, object.textAlign ?? 'center');
 }
 
 function stickyLabelBox(object: BoardObject): Box {
@@ -2171,6 +2179,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
   const objectLinkLayer = useRef<HTMLDivElement>(null);
   const voteMarkLayer = useRef<HTMLDivElement>(null);
   const hint = useRef<CanvasHintHandle>(null);
+  const captionPencil = useRef<CaptionPencilHandle>(null);
   const selectionCorner = useRef<HTMLDivElement>(null);
   const worldLayer = useRef<HTMLDivElement>(null);
   const commentPinsNeedPosition = useRef(false);
@@ -3053,6 +3062,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
     positionVoteMarks(camera);
     positionObjectLinks(camera);
     hint.current?.refresh();
+    captionPencil.current?.refresh();
     placeWorld(camera);
     if (repaintScene || commentPinsNeedPosition.current) {
       commentPinsNeedPosition.current = false;
@@ -6598,6 +6608,22 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
       content: painted.names.map(label => <TagChip key={label} tag={{ label, color: tagColors?.get(stickyTagKey(label)) }}/>) };
   }
 
+  /** Bandeau de la légende d’une image modifiable sous la souris. */
+  function captionAt(screen: Vector): CaptionTarget | undefined {
+    const { tool, canEdit, linkedCopyIds, notePlacement, prototypeLink, stickySketchMode, voting } = current.current;
+    if (!canEdit || tool !== 'select' || activePointer.current !== null || editing.current || notePlacement || prototypeLink || stickySketchMode || voting) return;
+    const camera = viewport.current;
+    const object = hitTest(toWorld(screen, camera), false, false, true);
+    const context = surface.current?.getContext('2d');
+    if (object?.type !== 'image' || object.locked || linkedCopyIds?.has(object.id) || object.w * camera.zoom < 64 || !context) return;
+    context.save();
+    const band = imageCaptionAt(context, object, camera.zoom)?.band;
+    context.restore();
+    if (!band) return;
+    const box = rotatedShapeBounds(object, band);
+    return { id: object.id, box: { ...toScreen(box, camera), w: box.w * camera.zoom, h: box.h * camera.zoom } };
+  }
+
   function refreshResizeCursor(canvas: HTMLCanvasElement) {
     if (activePointer.current !== null || touchGesture.current.navigating) { reportReactionHover(canvas); return; }
     if (current.current.stickySketchMode) {
@@ -8608,6 +8634,10 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
               else tableLayer.current?.querySelector('textarea')?.focus({ preventScroll: true });
               return;
             }
+            if (current.current.onOpenImage && canViewImage(object)) {
+              current.current.onOpenImage(object);
+              return;
+            }
             beginEditing(object, { passage: clickedLabel(object, point, 2) });
             return;
           }
@@ -8693,6 +8723,7 @@ export default function Canvas(props: CanvasProps & { notePermissions?: CanvasNo
         }}/>}
       {props.objectLinks && <div className="canvas-object-links" ref={objectLinkLayer} data-inert={props.tool !== 'select' && props.tool !== 'hand' || undefined}>{props.objectLinks}</div>}
       <CanvasHint surface={surface} read={hintAt} handle={hint}/>
+      {props.onEditCaption && <CaptionPencil surface={surface} read={captionAt} edit={props.onEditCaption} handle={captionPencil}/>}
       {props.world && <div className="canvas-world" ref={worldLayer}>{props.world}</div>}
       {props.voteMarks && <div className="canvas-vote-marks" ref={voteMarkLayer} aria-hidden="true">
         {[...props.voteMarks].map(([id, count]) => <span key={id} className="canvas-vote-mark" data-testid="canvas-vote-mark" data-object-id={id} hidden>{count}</span>)}
