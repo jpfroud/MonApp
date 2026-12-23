@@ -3317,7 +3317,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     validatePrototypeArchive(objects, { allowMissingBranches });
   }
 
-  const searchableImportedObject = object => object.text || object.tags?.length || object.cardDescription || object.imageAlt;
+  const searchableImportedObject = object => object.text || object.tags?.length || object.cardDescription || object.imageAlt || object.mindMapBranchLabel;
 
   function writeTableCellSidecars(boardId, object, generation, layout, cellFormat) {
     if (cellFormat && (object.type !== 'table' || !layout?.rowLayout)) {
