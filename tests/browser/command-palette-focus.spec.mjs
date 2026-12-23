@@ -36,8 +36,8 @@ test('keyboard shortcuts focus the command search and Escape restores the opener
   const share = button(page, 'Partager');
   await share.focus();
   await page.keyboard.press('Enter');
-  const shareDialog = page.getByRole('dialog', { name: 'Partager le tableau', exact: true });
-  await expect(button(shareDialog, 'Fermer')).toBeFocused();
+  const shareDialog = page.getByRole('dialog', { name: /^Partager « /u });
+  await expect(shareDialog.getByLabel('Adresse e-mail')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(shareDialog).toHaveCount(0);
   await expect(share).toBeFocused();

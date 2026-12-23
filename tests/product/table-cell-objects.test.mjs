@@ -7,7 +7,7 @@ registerHooks({ resolve(specifier, context, next) {
   catch (error) { if (specifier.startsWith('.') && !/\.\w+$/u.test(specifier)) return next(`${specifier}.ts`, context); throw error; }
 } });
 const { areaScene } = await import('../../src/frame-layout.ts');
-const { tableContents, layersUnderContents, withTableContents } = await import('../../src/table-contents.ts');
+const { tableContents, carriedPlaces, layersUnderContents, withTableContents } = await import('../../src/table-contents.ts');
 const { cellSeats, followCells, settleAround, removedAxis } = await import('../../src/table-cell-objects.ts');
 const { insertTableLine, removeTableLines, moveTableLine } = await import('../../src/table-structure.ts');
 const { hideTableLines } = await import('../../src/table-view.ts');
@@ -86,6 +86,10 @@ test('une copie prend les objets et les liaisons entre eux ; un tableau rendu re
     { id: 'l', type: 'connector', x: 0, y: 0, w: 1, h: 1, fromId: 'a', toId: 'b' }, note('z', 900, 0)];
   const scene = areaScene(objects);
   assert.deepEqual(withTableContents(scene, [objects[0]]).map(({ id }) => id), ['t', 'a', 'b', 'l']);
-  assert.deepEqual([...layersUnderContents(scene, new Set(['t']))], [['t', 1]]);
-  assert.deepEqual([...layersUnderContents(scene, new Set(['t', 'a', 'b']))], []);
+  const under = (list, ids) => { const { layers, raised } = layersUnderContents(areaScene(list), new Set(ids)); return [[...layers], raised]; };
+  assert.deepEqual(under(objects, ['t']), [[['t', 1]], []]);
+  assert.deepEqual(under(objects, ['t', 'a', 'b']), [[], []]);
+  // Un fond le cacherait à ce niveau : ce sont ses objets qui remontent.
+  assert.deepEqual(under([{ ...note('fond', -100, -100, 900, 900), type: 'rect', layer: 2 }, ...objects], ['t']), [[], ['a', 'b']]);
+  assert.deepEqual([...carriedPlaces(scene, new Map([['t', { x: 40, y: 0 }], ['a', { x: 5, y: 5 }]]))], [['t', { x: 40, y: 0 }], ['a', { x: 5, y: 5 }], ['b', { x: 250, y: 10 }]]);
 });

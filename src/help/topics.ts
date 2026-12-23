@@ -293,6 +293,7 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
           '`Maj` + clic étend le choix à plusieurs cellules : « Fusionner les cellules » les réunit, et le fond peut ne changer que pour elles.',
           'Au clic droit dans une cellule, « Figer la première ligne » garde l’en-tête au bord de la vue. « Masquer la ligne » la retire sans rien effacer : « Afficher la ligne masquée » la rend.',
           'Une adresse web écrite dans une cellule devient un lien : cliquez dessus pour l’ouvrir.',
+          'Lâchez un post-it, une image ou une forme sur une cellule : elle grandit autour, et l’objet suit ensuite le tableau, sa ligne et sa colonne. `Alt` + double-clic y ajoute un post-it. Pour l’en sortir, faites-le glisser dehors.',
         ] },
       ],
       see: ['importer', 'contenus'],
@@ -499,14 +500,14 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
       parts: [
         { title: 'Inviter', lines: [
           'Dans « Partager », tapez le nom d’un membre de l’espace de travail et choisissez-le : il entre aussitôt. Pour toute autre personne, tapez son adresse, choisissez un droit, puis « Inviter ».',
-          'Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. « Invitations en attente » les liste et les annule.',
+          'Canevif n’envoie pas de courrier. « Écrire » prépare le message dans votre messagerie, « Copier » garde le lien. Il sert une seule fois, dans les 24 heures ou les 7 jours selon votre choix. La ligne qui compte les personnes ayant accès liste ensuite les invitations en attente et les annule.',
           'Sans connaître l’adresse, passez par « Réglages avancés » : « Créer un lien d’invitation ».',
         ] },
         { title: 'Donner l’adresse du tableau', lines: [
-          '« Copier le lien » donne l’adresse du tableau. « Accès général », en haut de « Partager », dit qui peut entrer avec elle : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.',
-          'La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager » et dans « Activité », où vous l’acceptez ou la refusez.',
+          '« Copier le lien » donne un seul lien, valable pour tout le monde. « Accès par le lien » dit qui peut entrer avec un compte : « Restreint » au départ, les membres de l’espace de travail, ou toute personne ayant un compte si l’installation le permet. Choisissez aussi le droit donné.',
+          'La personne couverte entre aussitôt et rejoint la liste. Les autres peuvent vous demander un accès : la demande apparaît dans « Partager » et dans « Activité », où vous l’acceptez ou la refusez. Dans « Partager », touchez la ligne qui compte les personnes ayant accès pour voir les demandes et changer le droit de chacun.',
           'Revenir à « Restreint » ferme l’entrée sans retirer les personnes déjà entrées. Pour retirer quelqu’un et l’empêcher de revenir, choisissez « Retirer et repasser à Restreint ».',
-          'Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit l’adresse, pendant 7 jours au plus.',
+          'Si les liens sans compte sont activés, « Toute autre personne avec le lien » ouvre le tableau à qui reçoit ce lien, pendant 7 jours au plus. Une personne qui a déjà accès y entre avec son compte. Durée, phrase secrète et retrait du lien sont dans « Réglages avancés ».',
         ] },
         { title: 'Les droits', lines: [
           'Le propriétaire modifie, anime et gère les accès.',

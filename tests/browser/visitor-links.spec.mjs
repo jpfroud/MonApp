@@ -9,7 +9,7 @@ import { encodeBoardChart } from '../../server/board-chart.mjs';
 import { encodeBoardDocument } from '../../server/board-document.mjs';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, registerByApi, showObjectProperties } from './support.mjs';
+import { createBoardByApi, registerByApi, showObjectProperties, sharingView, visitorAddress } from './support.mjs';
 import { leaveVisit, visitorTool } from './visitor-board.mjs';
 
 const certificates = process.env.MONAPP_OIDC_BROWSER_CERTS;
@@ -119,19 +119,21 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     const before = await memberBoard();
 
     await owner.locator('#share-board').click();
-    const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+    const share = owner.getByRole('dialog', { name: /^Partager « /u });
     const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
     await expect(links).toBeVisible();
     await links.getByRole('combobox').selectOption({ label: 'Peut voir' });
-    const link = links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
+    const link = visitorAddress(share);
+    await sharingView(share, 'advanced');
     await expect(link).toBeVisible();
     await expect(link).not.toBeEditable();
+    await sharingView(share, 'share');
     let address = await link.inputValue();
     if (browserName === 'chromium') {
       await ownerContext.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
       await owner.bringToFront();
-      await share.getByRole('button', { name: 'Copier le lien visiteur', exact: true }).click();
-      await expect(share.getByRole('button', { name: 'Lien visiteur copié', exact: true })).toBeVisible();
+      await share.getByRole('button', { name: 'Copier le lien', exact: true }).click();
+      await expect(share.getByRole('button', { name: 'Lien copié', exact: true })).toBeVisible();
       const copiedAddress = await owner.evaluate(() => navigator.clipboard.readText());
       expect(copiedAddress === address).toBe(true);
       address = copiedAddress;
@@ -140,7 +142,7 @@ test('a loopback HTTPS visitor link gives a separate read-only session and revok
     expect(destination.origin).toBe(origin);
     expect(destination.pathname).toBe('/visiteur');
     expect(destination.search).toBe('');
-    expect(destination.hash).toMatch(/^#visiteur=[\w-]{43}$/u);
+    expect(destination.hash).toMatch(/^#visiteur=[\w-]{43}&tableau=[\da-f-]{36}$/u);
 
     let redemptions = 0;
     guest.on('request', request => { if (new URL(request.url()).pathname === redeemPath) redemptions += 1; });
@@ -363,10 +365,10 @@ test('a guest reads a member grid over HTTPS without a writable session', async 
     await expect(owner.locator('#connection-status')).toContainText('En direct');
     await expect.poll(() => ownerView).toMatchObject(view);
     await owner.locator('#share-board').click();
-    const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+    const share = owner.getByRole('dialog', { name: /^Partager « /u });
     const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
     await links.getByRole('combobox').selectOption({ label: 'Peut voir' });
-    const url = await links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true }).inputValue();
+    const url = await visitorAddress(share).inputValue();
     await share.getByRole('button', { name: 'Fermer', exact: true }).click();
     await expect(share).toHaveCount(0);
 
@@ -518,7 +520,7 @@ test('a guest retries a full workshop link after a visitor frees a place', async
     const linkPath = `/api/boards/${boardId}/visitor-link`;
     const links = owner.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
     const access = links.getByRole('combobox');
-    const sharing = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+    const sharing = owner.getByRole('dialog', { name: /^Partager « /u });
     const capacity = sharing.getByRole('combobox', { name: 'Capacité du lien', exact: true });
     // La capacité se choisit avant de créer le lien ; ensuite, ses réglages la rappellent.
     const current = sharing.getByText(/invités au plus/);
@@ -528,16 +530,18 @@ test('a guest retries a full workshop link after a visitor frees a place', async
       await owner.bringToFront();
       await owner.locator('#share-board').click();
       await expect(links).toBeVisible();
-      await sharing.getByText('Réglages avancés', { exact: true }).click();
+      await sharingView(sharing, 'advanced');
     }
 
     await owner.goto(boardPage);
     await share();
     await expect(capacity).toHaveValue('50');
     await capacity.selectOption('120');
+    await sharingView(sharing, 'share');
     await access.selectOption({ label: 'Peut voir' });
-    const link = links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
-    await expect(link).toBeVisible();
+    const link = visitorAddress(sharing);
+    await expect(link).toHaveValue(/#visiteur=/u);
+    await sharingView(sharing, 'advanced');
     const address = await link.inputValue();
     await expect(current).toHaveText('120 invités au plus. Un nouveau lien permet de le changer.');
 
@@ -579,6 +583,7 @@ test('a guest retries a full workshop link after a visitor frees a place', async
     expect(await (await waiting.request.get('/api/auth/me')).json()).toEqual({ user: null });
 
     await owner.bringToFront();
+    await sharingView(sharing, 'share');
     await links.getByRole('combobox').selectOption({ label: 'Aucun accès' });
     await expect(links.getByText('Lien retiré.', { exact: true })).toBeVisible();
     await expect(waiting.getByRole('heading', { name: 'Visite indisponible', exact: true })).toBeVisible({ timeout: 13_000 });
@@ -589,15 +594,17 @@ test('a guest retries a full workshop link after a visitor frees a place', async
       && response.request().method() === 'GET' && response.ok());
     await share();
     expect(await (await legacyRead).json()).not.toHaveProperty('largeWorkshopAvailable');
-    await expect(access).toBeEnabled();
+    await expect(sharing.getByRole('combobox', { name: 'Expiration du lien', exact: true })).toBeEnabled();
     await expect(capacity).toHaveCount(0);
+    await sharingView(sharing, 'share');
+    await expect(access).toBeEnabled();
     const legacyIssue = owner.waitForResponse(response => new URL(response.url()).pathname === linkPath
       && response.request().method() === 'POST');
     await access.selectOption({ label: 'Peut voir' });
     const response = await legacyIssue;
     expect(response.status()).toBe(201);
     expect(response.request().postDataJSON()).not.toHaveProperty('maxSessions');
-    await expect(link).toBeVisible();
+    await expect(link).toHaveValue(/#visiteur=/u);
   } finally {
     await Promise.all(contexts.map(context => context.close()));
     tls.closeAllConnections();
@@ -641,20 +648,21 @@ test.describe('protected visitor link', () => {
       await owner.goto(`/?board=${boardId}`);
       await expect(owner.locator('#connection-status')).toContainText('En direct');
       await owner.locator('#share-board').click();
-      const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
+      const share = owner.getByRole('dialog', { name: /^Partager « /u });
       const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
-      await share.getByText('Réglages avancés', { exact: true }).click();
+      await sharingView(share, 'advanced');
       await share.getByRole('checkbox', { name: 'Protéger par une phrase secrète', exact: true }).check();
       const ownerSecret = share.getByLabel('Phrase secrète', { exact: true });
       await expect(ownerSecret).toHaveAttribute('type', 'password');
       await enterSecret(ownerSecret, phrase);
+      await sharingView(share, 'share');
       await links.getByRole('combobox').selectOption({ label: 'Peut voir' });
-      const link = links.getByRole('textbox', { name: 'Lien de lecture seule', exact: true });
-      await expect(link).toBeVisible();
+      const link = visitorAddress(share);
+      await expect(link).toHaveValue(/#visiteur=/u);
       const destination = new URL(await link.inputValue());
       expect(destination.origin).toBe(origin);
       expect(destination.search).toBe('');
-      expect(/^#visiteur=[\w-]{43}$/u.test(destination.hash)).toBe(true);
+      expect(/^#visiteur=[\w-]{43}&tableau=[\da-f-]{36}$/u.test(destination.hash)).toBe(true);
       await expect(ownerSecret).toHaveCount(0);
 
       const open = guest.getByRole('button', { name: 'Ouvrir en lecture seule', exact: true });

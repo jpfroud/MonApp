@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { presentInWindow, openExport, expectedDownloadFilename } from './support.mjs';
+import { presentInWindow, openExport, expectedDownloadFilename, sharingView } from './support.mjs';
 import { showHome } from './home-support.mjs';
 
 async function register(page, name) {
@@ -48,8 +48,9 @@ test('board favorites persist and stay private to each account', async ({ page, 
     await sharing.getByLabel('Adresse e-mail').fill(email);
     await sharing.getByRole('combobox', { name: 'Rôle', exact: true }).selectOption('viewer');
     await sharing.getByRole('button', { name: 'Inviter', exact: true }).click();
+    await sharingView(sharing, 'people');
     await expect(sharing.getByText(email)).toBeVisible();
-    await sharing.getByRole('button', { name: 'Terminé', exact: true }).click();
+    await sharing.getByRole('button', { name: 'Fermer', exact: true }).click();
     await page.locator('.home-mark').click();
 
     const favorite = (library, name) => library.getByRole('button', { name: `Favori « ${name} »`, exact: true });

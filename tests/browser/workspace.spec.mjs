@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { register } from './support.mjs';
+import { register, sharingView } from './support.mjs';
 import { chooseOrganization, manageOrganization, openRoom, openSpaceMenu, spaceButton } from './home-support.mjs';
 
 test('an invited organization member inherits a private space board role and keeps a direct grant', async ({ page, browser, baseURL }) => {
@@ -61,14 +61,17 @@ test('an invited organization member inherits a private space board role and kee
     await expect(edit).toBeEnabled();
 
     await page.locator('#share-board').click();
-    const share = page.getByRole('dialog', { name: 'Partager le tableau' });
+    const share = page.getByRole('dialog', { name: /^Partager « /u });
+    await sharingView(share, 'people');
     await expect(share.getByText('Salon · Éditeur')).toBeVisible();
+    await sharingView(share, 'share');
     await share.getByLabel('Adresse e-mail').fill(email);
     await share.locator('select[name="role"]').selectOption('viewer');
     await share.getByRole('button', { name: 'Inviter', exact: true }).click();
+    await sharingView(share, 'people');
     await expect(share.getByRole('button', { name: 'Retirer l’accès direct de Lina Brandt' })).toBeVisible();
     await expect(edit).toBeEnabled();
-    await share.getByRole('button', { name: 'Terminé', exact: true }).click();
+    await share.getByRole('button', { name: 'Fermer', exact: true }).click();
 
     await page.locator('.home-mark').click();
     await openSpace(page);

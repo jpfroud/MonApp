@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Columns3, Scaling, TableCellsMerge, TableCellsSplit } from 'lucide-react';
+import { Columns3, Scaling, StickyNote, TableCellsMerge, TableCellsSplit } from 'lucide-react';
 import { canonicalFillColor } from '../canvas-object-style';
 import type { BoardObject } from '../model';
 import { selectedRanges, type TableCellSelection } from '../table-cells/table-cells-model';
@@ -14,12 +14,13 @@ const scopes = [['cells', 'Cellules'], ['row', 'Ligne'], ['column', 'Colonne'], 
 type Scope = typeof scopes[number][0];
 
 /** Bordures, fonds, fusion, lignes et colonnes d’un tableau. */
-export default function TableControls({ table, selection, busy, update, change }: {
+export default function TableControls({ table, selection, busy, update, change, addNote }: {
   table: BoardObject;
   selection: TableCellSelection | null;
   busy: boolean;
   update: (patch: Pick<BoardObject, 'fill' | 'stroke' | 'strokeWidth'>) => void;
   change: (next: TableContentChange) => void;
+  addNote?: (cell: { row: number; column: number }) => void;
 }) {
   const [preferred, setScope] = useState<Scope>('cells');
   const { rows, style, cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
@@ -73,6 +74,7 @@ export default function TableControls({ table, selection, busy, update, change }
       </ColorControl>
     </BarGroup>
     <BarGroup>
+      {range && addNote && <BarAction label="Ajouter un post-it dans la cellule" busy={busy} icon={<StickyNote size={17} aria-hidden="true"/>} run={() => addNote({ row: range.row, column: range.column })}/>}
       {range && !single && <BarAction label="Fusionner les cellules" busy={busy} icon={<TableCellsMerge size={17} aria-hidden="true"/>}
         run={() => change({ style: mergeCells(style, range), rows: mergedRows(rows, range) })}/>}
       {range && merged && <BarAction label="Défusionner les cellules" busy={busy} icon={<TableCellsSplit size={17} aria-hidden="true"/>}

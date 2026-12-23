@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
 import { createMonAppServer } from '../../server/index.mjs';
 import { temporaryDatabase } from '../product/support.mjs';
-import { createBoardByApi, grantByApi, registerByApi } from './support.mjs';
+import { createBoardByApi, grantByApi, registerByApi, sharingView } from './support.mjs';
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off', serviceWorkers: 'block' });
 
@@ -161,7 +161,8 @@ test('opening a share dialog before the live snapshot loads access on demand', a
 
     const share = page.getByRole('button', { name: 'Partager', exact: true });
     await share.click();
-    const dialog = page.getByRole('dialog', { name: 'Partager le tableau' });
+    const dialog = page.getByRole('dialog', { name: /^Partager « /u });
+    await sharingView(dialog, 'people');
     await expect(dialog.getByText('Chargement des accès…')).toBeVisible();
     expect((await gate.roster).accountPin).toBe(owner.user.id);
     gate.releaseRoster();
@@ -169,8 +170,9 @@ test('opening a share dialog before the live snapshot loads access on demand', a
 
     gate.releaseLive();
     await expect(page.locator('#connection-status')).toContainText('En direct');
-    await dialog.getByRole('button', { name: 'Terminé' }).click();
+    await dialog.getByRole('button', { name: 'Fermer', exact: true }).click();
     await share.click();
+    await sharingView(dialog, 'people');
     await expect(dialog.getByText(reader.email, { exact: true })).toBeVisible();
     expect(gate.rosterRequests).toBe(1);
   });
@@ -185,7 +187,7 @@ test('a late owner roster cannot overwrite the redacted live roster after owners
 
     await page.goto(`/?board=${id}`);
     const share = page.getByRole('button', { name: 'Partager', exact: true });
-    const dialog = page.getByRole('dialog', { name: 'Partager le tableau' });
+    const dialog = page.getByRole('dialog', { name: /^Partager « /u });
     await share.click();
     expect((await gate.roster).members.some(member => member.email === successor.email)).toBe(true);
     const transfer = await page.request.post(`${gate.boardPath}/ownership`, { data: { userId: successor.user.id },
@@ -197,6 +199,7 @@ test('a late owner roster cannot overwrite the redacted live roster after owners
     gate.releaseRoster();
 
     await share.click();
+    await sharingView(dialog, 'people');
     await expect(dialog.getByText(successor.user.name, { exact: true })).toBeVisible();
     await expect(dialog.getByText(successor.email, { exact: true })).toHaveCount(0);
   });

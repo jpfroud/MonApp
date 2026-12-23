@@ -155,7 +155,7 @@ Pour un volume neuf, appliquer `"$BASE"` à la place de `canevif-roulant.json`. 
 Prévoir deux personnes, ou deux navigateurs avec deux comptes, et une fenêtre privée pour le visiteur. Les premières étapes servent aux suivantes.
 
 1. **Accueil et salons.** Créer un tableau sans lui donner de nom, puis le renommer. Créer un salon, y déplacer le tableau, le dupliquer : la copie reste dans le salon. Chercher un tableau par un mot de son nom.
-2. **Déplacer et lire de loin.** Sans rien de choisi, poser trois post-it (`N`) et en glisser un près des autres : des repères paraissent. Glisser avec `Alt` pour en faire une copie. Aller jusqu’au bord de l’écran : la vue suit. Dézoomer : les textes doivent rester visibles.
+2. **Déplacer et lire de loin.** Sans rien de choisi, poser trois post-it (`N`) et en glisser un près des autres : des repères paraissent. Glisser avec `Alt` pour en faire une copie. Aller jusqu’au bord de l’écran : la vue suit. Dézoomer jusqu’au bout, 5 % : le texte reste écrit, puis chaque ligne devient un trait. Aucun post-it ne doit paraître vide.
 3. **Coller et déposer.** Glisser plusieurs images ensemble, puis un PDF et un fichier Word, depuis votre ordinateur. Double-cliquer sur le PDF pour le lire, puis essayer **Extraire les pages** et `Ctrl+Z`. Copier une liste mise en forme depuis Word ou une page web, puis `Ctrl+V`.
 4. **Lien en carte.** Coller une adresse web : elle devient une carte, avec un bouton **Ouvrir**.
 5. **Tableaux de cellules.** En créer un, tirer une ligne pour changer une largeur, ajouter une colonne avec **+**, mettre une cellule en gras avec un fond, y coller une plage venue d’un tableur. Au clic droit dans une cellule, figer la première ligne, puis masquer une ligne et la rendre.
@@ -185,7 +185,9 @@ Pour chaque point qui ne va pas, noter l’étape, ce qui était attendu et ce q
 - **Tourner** toute forme, image, icône, croquis ou groupe, à la souris ou par **Rotation…** au clavier. Zones, tableaux, documents et cartes mentales ne tournent pas.
 - **Cartes mentales** : boutons autour des idées, touches `Tab` et `Entrée`, branches repliées, étiquettes sur les branches, branche rattachée ailleurs d’un glissé.
 - **Planificateur** : trois colonnes qui rangent les post-it et tiennent leur étiquette.
-- **Tableaux de cellules** : lignes et colonnes figées ou masquées, adresses web à ouvrir d’un clic.
+- **Lire de loin** : le texte reste écrit jusque vers 14 %, puis chaque ligne devient un trait. On peut dézoomer jusqu’à 5 %.
+- **Tableaux de cellules** : ils emportent les objets posés dessus quand on les déplace, copie ou supprime. Lignes et colonnes figées ou masquées, adresses web à ouvrir d’un clic.
+- **Post-it** : bouton de réaction au coin, au survol. **Vider le contenu** efface aussi la taille et le style choisis ; la couleur reste.
 - **Lecture** : texte jusqu’à la taille 256, opacité dans chaque couleur, texte trop long estompé, zoom sur un post-it, dernier éditeur.
 - **Verrous** : cadenas visible, message quand un objet refuse de bouger, **Tout déverrouiller**.
 - **Fenêtre des actions** : elle comprend « ajouter 10 post-it », « ranger en ligne » ou « minuteur 5 minutes ».
@@ -237,6 +239,7 @@ Il n’est pas utile de les signaler. Ceux qui portent une étoile ont été rej
 - **Planificateur** : une note verrouillée empêche ses voisines de quitter leur colonne. Renommer une étiquette ne renomme pas la colonne.
 - **Ligne figée** : quand on a fait défiler un tableau de cellules, les poignées du bord disparaissent jusqu’au retour en haut.
 - **Mot de passe oublié** : personne ne peut revenir seul dans son compte. L’exploitation donne un mot de passe provisoire avec une [commande du serveur](https://github.com/jpfroud/MonApp/blob/@COMMIT@/docs/operations/sso-installation.md).
+- **Très grands tableaux** : avec 5 000 objets reliés entre eux, déplacer la vue est moins fluide qu’avant sous Chrome et Edge (29 millièmes de seconde par image, contre 17), et zoomer est plus lent dans Safari. C’est le prix du texte visible de loin.
 - **Safari** : déplacer la vue y est peu fluide, d’après les essais avec son moteur.
 
 **Corrigé depuis `e45dd7c`** : les textes qui disparaissaient en dézoomant, `Ctrl+Z` qui ne retirait pas les pages d’un PDF, le verrou posé au même instant par deux personnes, le tableau « Hors ligne » après beaucoup d’images lourdes, le clavier absent du premier champ des fenêtres, et le texte fini hors ligne qui se perdait quand le droit avait changé.
