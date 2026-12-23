@@ -117,8 +117,9 @@ import type { TableContentChange } from './table-structure';
 import { layoutTable, rangesMeet, writeTableStyle, type TableCell, type TableCellBox } from './table-style';
 import { previewTable, scaledTable, settleTable, squeezedTable } from './table-size';
 import { cellFont, cellRules, tableFontFormats, type CellLook } from './table-cell-format';
+import { drawExportedTable, exportedTable, lanesLast, paperUnderName } from './dynamic-table/exported-table';
 import DynamicTableLayer, { pickedCell } from './dynamic-table/DynamicTableLayer';
-import { checkedCell, chooseValue, dynamicStyleOf } from './dynamic-table/dynamic-table';
+import { calculatedColumn, checkedCell, chooseValue, dynamicStyleOf } from './dynamic-table/dynamic-table';
 import TableCellLayer from './table-cells/TableCellLayer';
 import { cellLinkInk, cellLinks, linkedLines, tableCellLinks, type CellLink } from './table-cells/table-cell-links';
 import { stuckTable, underStuck, type StuckTable } from './table-view';
@@ -925,8 +926,19 @@ function richCellBase(look: CellLook): Pick<BoardObject, 'fontWeight' | 'fontSty
   return { fontWeight: look.weight === 700 ? 'bold' : 'normal', fontStyle: look.italic ? 'italic' : 'normal', textAlign: look.align };
 }
 
-function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats, surface?: string) {
-  const { cells, lines, inner } = layoutTable(object, box, surface);
+/** Cellules qui touchent la surface peinte, et la partie découpée si elle est connue. */
+function shownCells(context: CanvasRenderingContext2D, cells: readonly TableCellBox[], area?: Box) {
+  const inverse = context.getTransform().inverse(), { width, height } = context.canvas;
+  const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([x, y]) => inverse.transformPoint({ x, y }));
+  const xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
+  const left = Math.min(...xs), top = Math.min(...ys);
+  const view = { x: left, y: top, width: Math.max(...xs) - left, height: Math.max(...ys) - top };
+  return cells.filter(cell => intersects(cell, view) && (!area || intersects(cell, area)));
+}
+
+function drawTable(context: CanvasRenderingContext2D, object: BoardObject, box: Box, zoom: number, richCells?: TableCellTextFormats, surface?: string, area?: Box) {
+  const { cells: all, lines, inner } = layoutTable(object, box, surface);
+  const cells = all.length > 240 ? shownCells(context, all, area) : all;
   if (cells.some(cell => cell.fill)) {
     context.save();
     roundedRect(context, box, 10);
@@ -1044,7 +1056,7 @@ function drawStuckTable(context: CanvasRenderingContext2D, object: BoardObject, 
     context.lineWidth = strokeWidth || 1;
     context.strokeStyle = stroke;
     if (strokeWidth) context.strokeRect(box.x, box.y, box.width, box.height);
-    drawTable(context, object, box, zoom, richCells);
+    drawTable(context, object, box, zoom, richCells, undefined, { ...area, x: area.x - moveX, y: area.y - moveY });
     context.restore();
   };
   const besideX = dx ? box.x + dx + width : box.x, besideY = dy ? box.y + dy + height : box.y;
@@ -2308,10 +2320,16 @@ function enclosingObjectBounds(objects: readonly BoardObject[], indexed: Map<str
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-function fullExportBounds(objects: BoardObject[], indexed: Map<string, BoardObject>): Box {
+/** Cadre peint d’un objet dans un export : un tableau dynamique y porte son nom, et sa vue « Colonnes » peut dépasser. */
+function exportedObjectBounds(object: BoardObject, indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>): Box {
+  const table = object.type === 'table' ? exportedTable(object, lanes) : undefined;
+  return table ? bounds(table.box) : paintedObjectBounds(object, indexed);
+}
+
+function fullExportBounds(objects: BoardObject[], indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>): Box {
   // Un objet devenu transparent n’agrandit pas la page, et un grand titre de zone monte plus haut que la marge habituelle.
   const shown = objects.filter(object => object.opacity !== 0);
-  const box = enclosingObjectBounds(shown, indexed, 35) ?? { x: 0, y: 0, width: 640, height: 360 };
+  const box = enclosingObjectBounds(shown, indexed, 35, (object, scene) => exportedObjectBounds(object, scene, lanes)) ?? { x: 0, y: 0, width: 640, height: 360 };
   const top = shown.reduce((y, object) => object.type === 'frame' && !object.frameTitleHidden
     ? Math.min(y, frameTitleBox(object, object.fontSize ?? 14).y) : y, box.y);
   const padding = 32;
@@ -2325,13 +2343,14 @@ function boardRasterBleed(bounds: Box, scale: number) {
 }
 
 /** Objets qu’une partie cadrée montre, comme le dessin d’une image : un fichier qui garde les textes ne doit pas porter les autres. */
-export function visibleInArea({ x, y, w, h }: FrameBounds, referenceScene: readonly BoardObject[]) {
+export function visibleInArea({ x, y, w, h }: FrameBounds, referenceScene: readonly BoardObject[], lanes?: ReadonlySet<string>) {
   const indexed = new Map(referenceScene.map(object => [object.id, object]));
   const box = { x, y, width: w, height: h };
-  return (object: BoardObject) => rasterObjectVisible(object, box, indexed);
+  return (object: BoardObject) => rasterObjectVisible(object, box, indexed, lanes);
 }
 
-function rasterObjectVisible(object: BoardObject, bleed: Box, indexed: Map<string, BoardObject>) {
+function rasterObjectVisible(object: BoardObject, bleed: Box, indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>) {
+  if (object.type === 'table') return intersects(exportedObjectBounds(object, indexed, lanes), bleed);
   if (object.type !== 'frame' || frameTitleInside(object)) return objectIsVisible(object, bleed, indexed);
   const titleHeight = (object.fontSize ?? 14) + 8;
   return intersects({ x: object.x, y: object.y - titleHeight, width: object.w, height: object.h + titleHeight }, bleed);
@@ -2360,6 +2379,8 @@ export function sameBoardPageRaster(before: readonly BoardObject[], after: reado
 
 /** Finesse et fond d’une image : pixels par unité au plus, couleur unie ou `null` pour la transparence, encre des textes sur un fond sombre. */
 export type BoardImageLook = { scale?: number; fill?: string | null; ink?: string;
+  /** Tableaux dynamiques à dessiner en vue « Colonnes ». */
+  lanes?: ReadonlySet<string>;
   /** Rend à part les icônes que rien ne recouvre, pour un format qui sait les tracer. Le choix, noté ici, vaut pour toutes les images d’un même export. */
   iconsApart?: IconsApart };
 type IconsApart = Map<readonly BoardObject[], Promise<ReadonlyMap<string, PageIcon>>>;
@@ -2367,13 +2388,13 @@ type IconsApart = Map<readonly BoardObject[], Promise<ReadonlyMap<string, PageIc
 /** Au-delà, les icônes suivantes restent dans l’image de la page. */
 const mostIconsApart = 1_000;
 
-async function iconsApart(objects: readonly BoardObject[], indexed: Map<string, BoardObject>) {
+async function iconsApart(objects: readonly BoardObject[], indexed: Map<string, BoardObject>, lanes?: ReadonlySet<string>) {
   await loadPlacedIcons(objects);
   // Les branches de carte mentale passent sous tout le reste : elles ne recouvrent rien.
-  const ordered = orderObjects([...objects]);
+  const ordered = lanesLast(orderObjects([...objects]), lanes);
   const outlines = ordered.map(object => {
     if (object.opacity === 0) return null;
-    const { x, y, width, height } = paintedObjectBounds(object, indexed);
+    const { x, y, width, height } = exportedObjectBounds(object, indexed, lanes);
     const title = object.type === 'frame' ? (object.fontSize ?? 14) + 8 : 0;
     return { x, y: y - title, width, height: height + title };
   });
@@ -2397,16 +2418,16 @@ async function iconsApart(objects: readonly BoardObject[], indexed: Map<string, 
 
 async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'image/jpeg', maxSide: number, area?: FrameBounds,
   referenceScene: readonly BoardObject[] = objects, formats?: ReadonlyMap<string, BoardLabelTextFormat>,
-  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, { scale: maxScale = 2, fill = '#ffffff', ink, iconsApart: separate }: BoardImageLook = {}) {
+  textBackgrounds?: ReadonlyMap<string, string>, tagColors?: ReadonlyMap<string, string>, { scale: maxScale = 2, fill = '#ffffff', ink, lanes, iconsApart: separate }: BoardImageLook = {}) {
   if (area && (![area.x, area.y, area.w, area.h].every(Number.isFinite) || area.w <= 0 || area.h <= 0)) {
     throw new Error('La zone d’export doit avoir une largeur et une hauteur positives.');
   }
   const indexed = new Map(referenceScene.map((object) => [object.id, object]));
-  const bounds = area ? { x: area.x, y: area.y, width: area.w, height: area.h } : fullExportBounds(objects, indexed);
+  const bounds = area ? { x: area.x, y: area.y, width: area.w, height: area.h } : fullExportBounds(objects, indexed, lanes);
   const { scale, width, height } = rasterSize({ w: bounds.width, h: bounds.height }, maxSide, maxScale);
   const bleed = boardRasterBleed(bounds, scale);
   const scene = [...objects, ...deriveMindMapBranches(objects).map(branch => ({ ...branch, layer: Number.MIN_SAFE_INTEGER }))];
-  const visible = area ? scene.filter(object => rasterObjectVisible(object, bleed, indexed)) : scene;
+  const visible = area ? scene.filter(object => rasterObjectVisible(object, bleed, indexed, lanes)) : scene;
   const urls = new Set(visible.flatMap((object) => object.type === 'image' && object.url && EMBEDDED_IMAGE.test(object.url) ? [object.url] : []));
   const [images] = await Promise.all([
     Promise.all([...urls].map(async (url) => [url, await decodeExportImage(stillImage(url))] as const)).then(entries => new Map(entries)),
@@ -2416,7 +2437,7 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
     }),
     separate ? undefined : loadPlacedIcons(visible),
   ]);
-  if (separate && !separate.has(objects)) separate.set(objects, iconsApart(objects, indexed));
+  if (separate && !separate.has(objects)) separate.set(objects, iconsApart(objects, indexed, lanes));
   const apart = await separate?.get(objects);
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -2439,10 +2460,13 @@ async function renderBoardRaster(objects: BoardObject[], type: 'image/png' | 'im
   }
   // Seules les zones dessinées comptent : un texte exporté sans la sienne se lit sur le fond de l’image.
   const areas = paintedAreas(objects);
-  for (const object of orderObjects(visible)) {
+  for (const object of lanesLast(orderObjects(visible), lanes)) {
     if (apart?.has(object.id)) continue;
-    drawObject(context, object, indexed, false, (url) => images.get(url), 1, paperUnder(object, areas, { surface: fill ?? '#ffffff', ink }), formats?.get(object.id),
+    const table = object.type === 'table' ? exportedTable(object, lanes) : undefined;
+    const page = { surface: fill ?? '#ffffff', ink };
+    if (!table?.lanes) drawObject(context, object, indexed, false, (url) => images.get(url), 1, paperUnder(object, areas, page), formats?.get(object.id),
       undefined, undefined, textBackgrounds?.get(object.id), tagColors);
+    if (table) drawExportedTable(context, table, paperUnderName(object, areas, page), object.opacity);
   }
   const image = await encodeCanvas(canvas, type, type === 'image/jpeg' ? 0.9 : undefined);
   canvas.width = canvas.height = 0;
@@ -2466,9 +2490,12 @@ export function renderBoardPage(objects: BoardObject[], area?: FrameBounds,
   return renderBoardRaster(objects, 'image/jpeg', maxSide, area, referenceScene, formats, textBackgrounds, tagColors, look);
 }
 
+/** Cadre exporté d’un tableau dynamique, nom compris ; rien pour un autre objet. */
+export const exportedTableBox = (object: BoardObject, lanes?: ReadonlySet<string>): FrameBounds | undefined => object.type === 'table' ? exportedTable(object, lanes)?.box : undefined;
+
 /** Tout ce que ces objets occupent, titres de zones et marge compris ; un lien peut mener à un objet de `referenceScene` seulement. */
-export function boardExportArea(objects: BoardObject[], referenceScene: readonly BoardObject[] = objects): FrameBounds {
-  const { x, y, width, height } = fullExportBounds(objects, new Map(referenceScene.map(object => [object.id, object])));
+export function boardExportArea(objects: BoardObject[], referenceScene: readonly BoardObject[] = objects, lanes?: ReadonlySet<string>): FrameBounds {
+  const { x, y, width, height } = fullExportBounds(objects, new Map(referenceScene.map(object => [object.id, object])), lanes);
   return { x, y, w: width, h: height };
 }
 
@@ -3819,6 +3846,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     // Un objet hors du vote, posé par-dessus, laisse passer le clic. Le vide d’une zone vaut pour elle, même verrouillée.
     const mark = voteMarkAt(screen);
     if (mark) return voting.press(mark, true);
+    // La vue Colonnes couvre ce qui est dessous, et peut dépasser le tableau.
+    const covering = lanesAt(screen);
+    if (covering) return voting.accepts(covering) ? voting.press(covering.id, remove) : voting.refuse();
     const navigable = orderedObjects.current.filter(object => canvasObjectNavigable(object));
     const candidates = navigable.filter(object => voting.accepts(object)).reverse();
     const context = surface.current?.getContext('2d');
@@ -3826,6 +3856,18 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       ?? candidates.find(candidate => candidate.type === 'frame' && contains(bounds(frameBox(candidate)), point));
     if (object) voting.press(object.id, remove);
     else if (navigable.some(other => hitObject(other, point, viewport.current.zoom, objectsById.current, context))) voting.refuse();
+  }
+
+  /** Tableau montré en colonnes sous ce point de l’écran. */
+  function lanesAt(screen: Vector) {
+    const origin = surface.current?.getBoundingClientRect();
+    if (!origin) return;
+    const x = origin.left + screen.x, y = origin.top + screen.y;
+    const shown = [...dynamicLayer.current?.querySelectorAll<HTMLElement>('.table-lanes') ?? []].reverse().find(element => {
+      const box = element.getBoundingClientRect();
+      return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+    })?.closest<HTMLElement>('[data-table]')?.dataset.table;
+    return shown ? objectsById.current.get(shown) : undefined;
   }
 
   /** Pastille de ses propres votes sous ce point de l’écran. */
@@ -6850,10 +6892,13 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     return !selection.chosen && !selection.more?.length && selection.anchor.row === selection.focus.row && selection.anchor.column === selection.focus.column ? selection : undefined;
   }
 
+  /** La vue Colonnes couvre la grille : ses cellules ne se visent pas. */
+  const showsLanes = (object: BoardObject) => lanesOf.current.has(object.id) && Boolean(dynamicStyleOf(object)?.lanes);
+
   function canWriteCells(object: BoardObject | undefined): object is BoardObject {
     const { tableCells, canEdit, tool, linkedCopyIds } = current.current;
     return Boolean(tableCells && canEdit && tool === 'select' && object?.type === 'table' && !object.locked && !linkedCopyIds?.has(object.id)
-      && !(lanesOf.current.has(object.id) && dynamicStyleOf(object)?.lanes) && !dynamicStyleOf(object)?.asking);
+      && !showsLanes(object) && !dynamicStyleOf(object)?.asking);
   }
 
   function overOpenableCell(screen: Vector) {
@@ -6911,9 +6956,9 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     const before = again ? last.text : picked.text, text = before === checkedCell ? '' : checkedCell;
     lastCheck.current = { id: object.id, base: object.text, row: cell.row, column: cell.column, text, at: Date.now() };
     const refuse = () => { lastCheck.current = undefined; return 'Cette cellule vient d’être modifiée par quelqu’un d’autre.'; };
-    void current.current.tableCells!.edit(object.id, (_, rows) => {
-      const change = chooseValue(rows, object.text, cell, text, before);
-      return typeof change === 'string' ? refuse() : change;
+    void current.current.tableCells!.edit(object.id, (_, rows, fields) => {
+      const change = chooseValue(rows, object.text, cell, text, before, fields);
+      return change === calculatedColumn ? change : typeof change === 'string' ? refuse() : change;
     });
     return true;
   }
@@ -8282,7 +8327,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
 
   /** Cellule à relier sous ce point ; rien si le serveur ne la garderait pas, ou si le tableau montre une autre vue que sa grille. */
   function linkedCellAt(object: BoardObject | undefined, point: Vector) {
-    return object?.type === 'table' && current.current.connectorCells && !current.current.notePermissions && !lanesOf.current.has(object.id) ? cellAt(object, point) : undefined;
+    return object?.type === 'table' && current.current.connectorCells && !current.current.notePermissions && !showsLanes(object) ? cellAt(object, point) : undefined;
   }
 
   /** L'objet visé, touché directement ou par l'un de ses points de connexion, et le côté ou la cellule retenus. */
@@ -10438,7 +10483,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
     refreshResizeCursor(canvas);
   }
 
-  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, shownArea, holdView: () => { initialViewEstablished.current = true; },
+  useImperativeHandle(props.placement, () => ({ place: placeFromPanel, write: typing.write, writeSticky, shownArea, shownLanes: () => lanesOf.current, holdView: () => { initialViewEstablished.current = true; },
     noteInCell, placeSticky: (choice, position, commit) => placePaletteSticky(choice, position, commit, true),
     placeText: (choice, position, commit) => placePaletteText(choice, position, commit, true), moving: () => movedObjects(waiting.current.held), takeText: id => {
     const active = editing.current;
@@ -10809,7 +10854,7 @@ export default function Canvas(received: CanvasProps & { notePermissions?: Canva
       {props.mindMapTools && props.tool === 'select' && !props.voting && !props.stickySketchMode && !props.prototypeLink && !props.notePlacement
         && <MindMapTools handle={mindMapTools} layer={mindMapToolsLayer} control={props.mindMapTools} nodes={props.objects} selectedIds={props.selectedIds}
           add={growMindMap} placed={requestDraw}/>}
-      {dynamicObjects.length > 0 && <DynamicTableLayer layer={dynamicLayer} tables={dynamicObjects} {...props.dynamicTables!}
+      {dynamicObjects.length > 0 && <DynamicTableLayer layer={dynamicLayer} tables={dynamicObjects} {...props.dynamicTables!} voting={Boolean(props.voting)}
         control={props.tableCells && props.canEdit && props.tool === 'select' && !props.voting && !props.stickySketchMode && !props.prototypeLink && !props.notePlacement ? props.tableCells : undefined}
         writable={table => !table.locked && !props.linkedCopyIds?.has(table.id)} zoom={() => viewport.current.zoom} selectedIds={props.selectedIds} laneViews={laneViews}
         showLanes={(id, shown) => { const next = new Set(lanesOf.current); if (shown) next.add(id); else next.delete(id); setLaneViews(next); }}

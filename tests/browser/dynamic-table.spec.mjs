@@ -163,6 +163,7 @@ test('une carte tenue reste la même quand quelqu’un trie, et se refuse si que
   await expect.poll(async () => (await rows(page, id)).slice(1).map(row => row.slice(0, 2))).toEqual([['Affiche', 'À faire'], ['Zèbre', 'Fait']]);
   await hold(/^Affiche/u);
   await other.getByRole('tab', { name: 'Colonnes' }).click();
+  await expect(lane(other, 'À faire').getByRole('group')).toHaveCount(1);
   await lane(other, 'À faire').getByRole('group').focus();
   await other.keyboard.press('ArrowRight');
   await expect(lane(page, 'En cours')).toContainText('Affiche');
@@ -280,7 +281,7 @@ test('un post-it étiqueté reste posé, et l’annulation d’un dépôt attend
     await page.mouse.up();
   };
   await drop(60, 700);
-  await expect(page.getByText(/avec une étiquette ou un lien reste posé/u).first()).toBeVisible();
+  await expect(page.getByText(/avec une étiquette, un lien ou des réactions reste posé/u).first()).toBeVisible();
   await drop(260, 260);
   await expect.poll(async () => (await rows(page, id))[1][0]).toBe('Simple');
   await openFacilitation(page, 'Mode privé');
@@ -291,6 +292,58 @@ test('un post-it étiqueté reste posé, et l’annulation d’un dépôt attend
   await page.waitForTimeout(500);
   expect(errors).toEqual([]);
   expect((await objects(page, id)).filter(({ type }) => type === 'sticky').map(({ text }) => text)).toEqual(['Étiqueté']);
+});
+
+test('deux personnes qui déposent chacune un post-it au même moment gardent leurs deux lignes', async ({ page, browser }) => {
+  const note = (text, x) => ({ id: randomUUID(), type: 'sticky', x, y: 0, w: 120, h: 120, text, color: '#ffe9a8' });
+  const table = { ...followUp([['', '', '', ''], ['', '', '', '']]), y: 260 };
+  const id = await openBoard(page, [table, note('Lou', 0), note('Noa', 300)], { x: 480, y: 250, zoom: 1 });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+  const other = await context.newPage();
+  await withoutGuides(other);
+  await grantByApi(page, id, await registerByApi(other, 'Noa Dépôt'), 'editor');
+  await other.goto(`/?board=${id}`);
+  await expect(other.locator('#connection-status')).toContainText('En direct');
+  await expect(layer(other)).toBeVisible();
+  await page.waitForTimeout(500);
+  const hold = async (view, x) => {
+    const box = await layer(view).boundingBox();
+    await view.mouse.move(box.x + x, box.y - 200);
+    await view.mouse.down();
+    await view.mouse.move(box.x + x + 200, box.y + 90, { steps: 8 });
+  };
+  await Promise.all([hold(page, 60), hold(other, 360)]);
+  await Promise.all([page.mouse.up(), other.mouse.up()]);
+  for (const view of [page, other]) await expect.poll(async () => (await rows(view, id)).slice(1).map(row => row[0]).filter(Boolean).sort(), { timeout: 15_000 }).toEqual(['Lou', 'Noa']);
+  await expect.poll(async () => (await objects(page, id)).length).toBe(1);
+  // Le dernier dépôt s’annule sans toucher à l’autre ; le premier attend, car le tableau a changé depuis.
+  const [first, last] = (await rows(page, id)).slice(1).map(row => row[0]);
+  await button(last === 'Noa' ? other : page, 'Annuler (Ctrl+Z)').click();
+  await expect.poll(async () => (await rows(page, id)).slice(1).map(row => row[0]).filter(Boolean)).toEqual([first]);
+  expect((await objects(page, id)).filter(({ type }) => type === 'sticky').map(({ text }) => text)).toEqual([last]);
+  await context.close();
+});
+
+test('pendant un vote, le tableau reçoit une voix dans ses deux vues et ne se modifie pas', async ({ page }) => {
+  const id = await openBoard(page, [followUp([['Affiche', 'À faire', '', ''], ['Salle', 'En cours', '', '']], true)]);
+  const before = (await objects(page, id))[0];
+  await button(page, 'Animer').click();
+  await page.getByRole('menuitem', { name: 'Vote', exact: true }).press('ArrowRight');
+  await page.getByRole('menuitem', { name: 'Lancer un vote', exact: true }).click();
+  await button(page.getByRole('dialog', { name: 'Lancer un vote', exact: true }), 'Lancer le vote').click();
+  const bar = page.getByRole('region', { name: 'Vote en cours', exact: true });
+  await expect(bar).toContainText('votes restants');
+  const mark = page.locator(`[data-testid="canvas-vote-mark"][data-object-id="${before.id}"]`);
+  await cell(page, 2, 1, { rows: 3, columns: 4 });
+  await expect(mark).toBeVisible();
+  await expect(layer(page).getByRole('button', { name: /^(Trier|Type|Renommer)/u })).toHaveCount(0);
+  await expect(page.getByTestId('table-picker')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Colonnes' }).click();
+  await expect(lane(page, 'À faire')).toContainText('Affiche');
+  await lane(page, 'À faire').getByRole('group').click({ force: true });
+  await expect(mark).toContainText('2');
+  await shot(page, 'vote-colonnes');
+  expect((await objects(page, id))[0].text).toBe(before.text);
 });
 
 test('le rideau du plan cache aussi le nom et les vues du tableau', async ({ page }) => {
@@ -352,6 +405,8 @@ test.describe('visiteur', () => {
       await expect(layer(guest)).toContainText('Équipe');
       await guest.getByRole('tab', { name: 'Colonnes' }).click();
       await expect(lane(guest, 'À faire')).toContainText('Affiche');
+      // Le droit d’écrire arrive après le dessin quand le réseau est lent.
+      await expect(lane(guest, 'À faire').getByRole('group', { name: /Flèches gauche et droite/u })).toBeVisible();
       await lane(guest, 'À faire').getByRole('group').focus();
       await guest.keyboard.press('ArrowRight');
       await expect.poll(async () => JSON.parse((await board.scene()).objects[0].text.slice('monapp-table/1\n'.length))[1][1]).toBe('En cours');

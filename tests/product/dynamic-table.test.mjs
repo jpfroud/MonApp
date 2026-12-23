@@ -112,3 +112,22 @@ test('l’export SVG montre les cases vides et cochées', async () => {
   assert.match(svg, /☑/u);
   assert.match(svg, /☐/u);
 });
+
+test('un export garde le nom lisible sur une zone sombre et réduit une vue Colonnes trop large', async () => {
+  const { exportedTable } = await import('../../src/dynamic-table/exported-table.ts');
+  const lines = Array.from({ length: 6 }, (_, index) => [`Tâche ${index}`, `Étape ${index}`, 'Un détail assez long pour passer à la ligne dans sa carte', '']);
+  const base = fill(start('tasks'), lines);
+  const table = { ...base, id: '6f1c1f0e-0000-4000-8000-000000000002', points: apply(base, addLanes(base, rowsOf(base))).points };
+  const lanes = exportedTable(table, new Set([table.id]));
+  assert.equal(lanes.lanes, true);
+  // Neuf colonnes de 200 ne tiennent pas dans la largeur : aucune ne déborde.
+  for (const mark of lanes.marks) if (mark.kind === 'rect') assert.ok(mark.x >= table.x && mark.x + mark.w <= table.x + table.w + 0.001);
+  for (const [title] of lines) assert.ok(lanes.marks.some(mark => mark.text === title));
+  assert.equal(exportedTable(table).lanes, false);
+  assert.equal(exportedTable(table).marks.filter(({ kind }) => kind === 'icon').length, 4);
+  assert.equal(exportedTable({ ...table, points: undefined }), undefined);
+  const { renderBoardSvg } = await import('../../src/board-svg.ts');
+  const zone = { id: '6f1c1f0e-0000-4000-8000-000000000003', type: 'frame', fill: '#1b1c2b', x: table.x - 60, y: table.y - 80, w: table.w + 120, h: table.h + 160 };
+  const nameInk = async objects => /fill="(#[\da-f]+)">Suivi des tâches</u.exec(await renderBoardSvg(objects).text())[1];
+  assert.notEqual(await nameInk([zone, table]), await nameInk([table]));
+});

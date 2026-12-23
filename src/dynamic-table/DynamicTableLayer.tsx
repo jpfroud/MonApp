@@ -21,7 +21,7 @@ const starts: { start: TableStart; title: string; text: string }[] = [
 /** `people` : personnes proposées dans une colonne « Personne ». */
 type DynamicTablesProps = Omit<NonNullable<CanvasProps['dynamicTables']>, 'covered'>;
 
-export default function DynamicTableLayer({ layer, tables, control, writable, zoom, selectedIds, laneViews, showLanes, select, menu, people, expand, placed, leave }: DynamicTablesProps & {
+export default function DynamicTableLayer({ layer, tables, control, writable, zoom, selectedIds, laneViews, showLanes, select, menu, people, expand, placed, leave, voting }: DynamicTablesProps & {
   layer: RefObject<HTMLDivElement | null>;
   tables: readonly BoardObject[];
   control?: TableCellsControl;
@@ -34,9 +34,10 @@ export default function DynamicTableLayer({ layer, tables, control, writable, zo
   menu?: (id: string, button: HTMLElement) => void;
   placed: () => void;
   leave: () => void;
+  voting: boolean;
 }) {
   useEffect(placed, [tables, laneViews]);
-  return <div ref={layer} className="dynamic-tables">
+  return <div ref={layer} className="dynamic-tables" data-voting={voting || undefined}>
     {tables.map(table => <DynamicTable key={table.id} {...{ table, zoom, showLanes, select, menu, people, expand, leave }} control={control && writable(table) ? control : undefined}
       chosen={selectedIds.length === 1 && selectedIds[0] === table.id} dynamic={dynamicStyleOf(table)!} lanesShown={laneViews.has(table.id)}/>)}
   </div>;
@@ -63,7 +64,7 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
   const group = groupColumn(dynamic, rows[0].length);
   const lanes = lanesShown && Boolean(dynamic.lanes) && group !== undefined;
   const tab = chosen ? 0 : -1;
-  const edit = (next: (table: BoardObject, rows: string[][]) => TableContentChange | string) => { void control?.edit(table.id, next); };
+  const edit = (next: Parameters<TableCellsControl['edit']>[1]) => { void control?.edit(table.id, next); };
   // Un rang visé ne se rejoue pas si les colonnes ont changé entre-temps.
   const same = (next: (table: BoardObject) => TableContentChange | string) => edit((current, now) =>
     JSON.stringify(now[0]) === JSON.stringify(rows[0]) ? next(current) : 'Le tableau vient de changer. Réessayez.');
@@ -112,7 +113,7 @@ function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showL
 
     {dynamic.asking && control ? <StartQuestion choose={start => { select(table.id); edit((current, now) => startDynamicTable(current, now, start)); }}/>
       : lanes ? <TableLanes text={table.text} rows={rows} style={style} group={group} editable={Boolean(control)} scale={zoom} tab={tab}
-        move={(row, value, seen) => { select(table.id); edit((_, now) => chooseValue(now, seen, { row, column: group }, value)); }}
+        move={(row, value, seen) => { select(table.id); edit((_, now, fields) => chooseValue(now, seen, { row, column: group }, value, undefined, fields)); }}
         add={value => {
           select(table.id);
           edit((current, now) => {
@@ -174,7 +175,7 @@ function CellPicker({ table, dynamic, selection, control, people, leave }: { tab
   const { rows, cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
   const box = cells.find(entry => entry.row === row && entry.column === column);
   if (!box) return null;
-  const save = (value: string) => { void control.edit(table.id, (_, now) => chooseValue(now, table.text, { row, column }, value)); };
+  const save = (value: string) => { void control.edit(table.id, (_, now, fields) => chooseValue(now, table.text, { row, column }, value, undefined, fields)); };
   const write = (value: string) => {
     if (value !== text) save(value);
     control.change({ id: table.id, anchor: { row, column }, focus: { row, column }, chosen: true });
