@@ -4,6 +4,7 @@ import { colorContrast, objectBodyFill, orderObjects, renderedLabelColor, textSt
 import { connectionLineBounds, isConnectionLine } from './connection-line.ts';
 import type { GridStyle } from './grid-settings';
 import type { BoardObject } from './model';
+import { shownShape } from './figure-shapes.ts';
 import { shapeTextAreas } from './shape-geometry.ts';
 import { stickyTagBadge } from './sticky-tag-badge.ts';
 
@@ -137,7 +138,7 @@ function overlapIndex(ordered: BoardObject[]): Occlusion {
 function opaqueLabelBox(object: BoardObject, padding: number): Box | undefined {
   if (object.type !== 'sticky' && object.type !== 'rect' && object.type !== 'ellipse' && object.type !== 'card') return;
   if (linkedPlaceholder(object) || object.cardMirrorOf) return;
-  const shape = object.type === 'rect' || object.type === 'ellipse' ? object.shape : undefined;
+  const shape = object.type === 'rect' || object.type === 'ellipse' ? shownShape(object) : undefined;
   if (isBpmnShape(shape)) return;
   const area = shape && shapeTextAreas[shape];
   const base = area ? { x: object.x + area[0] * object.w, y: object.y + area[1] * object.h,

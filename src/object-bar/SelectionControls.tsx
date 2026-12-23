@@ -3,9 +3,9 @@ import {
   AlignStartVertical, AlignVerticalDistributeCenter, Columns3, Frame, Funnel, Grid3x3, LayoutGrid, Rows3, Scaling, Shapes, type LucideIcon,
 } from 'lucide-react';
 import type { Arrangement } from '../arrange';
-import type { BoardObject, ShapeKind } from '../model';
+import type { BoardObject, DrawnShape } from '../model';
 import { countKinds, objectKind, objectKindLabels } from '../object-kinds';
-import { shapeGroups, shapeOptions } from '../shape-options';
+import { offeredShapes, shapeGroups, shapeOptions } from '../shape-options';
 import { usePressAction } from '../use-press-action';
 import { navigateChoiceGrid } from '../board-shell/grid-navigation';
 import ShapeIcon from '../board-shell/ShapeIcon';
@@ -53,22 +53,24 @@ export function TypeControl({ choices, busy }: { choices: readonly BarChoice[]; 
 }
 
 /** Contour réduit d’un format, pour les listes de types. */
-export const typeIcon = (shape: ShapeKind, w = 1, h = 1) => <ShapeIcon shape={shape} w={w} h={h}/>;
+export const typeIcon = (shape: DrawnShape, w = 1, h = 1) => <ShapeIcon shape={shape} w={w} h={h}/>;
 
 /** Changement de forme sur place ; les autres types suivent la grille. */
-export function ShapeControl({ shape, busy, change, choices }: {
-  shape: ShapeKind;
+export function ShapeControl({ shape, figures = false, busy, change, choices }: {
+  shape: DrawnShape;
+  /** Bulles, cylindre et nuage. */
+  figures?: boolean;
   busy?: boolean;
-  change: (shape: ShapeKind) => void;
+  change: (shape: DrawnShape) => void;
   choices: readonly BarChoice[];
 }) {
   const press = usePressAction();
-  const apply = useWhenReady((next: ShapeKind) => { if (next !== shape) change(next); }, { busy });
+  const apply = useWhenReady((next: DrawnShape) => { if (next !== shape) change(next); }, { busy });
   const others = useReadyChoices(choices, { busy });
   return <BarPanel id={typePanel} label="Changer de type" panelLabel="Changer la forme" icon={<Shapes size={17} aria-hidden="true"/>} endsText
     panelClass="shape-switch">
     {close => <>
-      {shapeGroups.map(group => <div key={group.label} className="shape-switch__group">
+      {shapeGroups.map(group => ({ ...group, values: offeredShapes(group.values, figures) })).filter(group => group.values.length).map(group => <div key={group.label} className="shape-switch__group">
         <p>{group.label}</p>
         <div className="shape-switch__grid" role="group" aria-label={group.label} onKeyDown={navigateChoiceGrid}>
           {group.values.map(value => <button key={value} type="button" className="object-bar__button" aria-label={shapeOptions[value]} title={shapeOptions[value]}
