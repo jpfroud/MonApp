@@ -396,7 +396,8 @@ test('parent areas preserve mixed roots and descendants in one batch, including 
   const { frame, token, members } = await preview(f, input);
   assert.deepEqual(members, [freeFrame, nestedFrame, child, ...roots.slice(1)].map(({ id, type, frameParentId = null, x, y, w, h }) =>
     ({ id, type, frameParentId, x, y, w, h })));
-  assert.deepEqual(frame, { type: 'frame', id: input.requestId, text: input.title, fontSize: 24, fontWeight: 'bold', x: -32, y: -32, w: 1024, h: 314 });
+  assert.deepEqual(frame, { type: 'frame', id: input.requestId, text: input.title, shape: 'rectangle', fill: '#ffffff', fontSize: 36, fontWeight: 'bold',
+    x: -32, y: -84, w: 1024, h: 366 });
   const confirmation = { ...input, previewToken: token };
   assertError(await f.cluster(f.reader, confirmation), 403, 'forbidden');
   assertError(await f.cluster({ ...f.editor, cookie: '' }, confirmation), 401, 'unauthorized');

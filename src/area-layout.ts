@@ -1,7 +1,7 @@
 import type { BoardObject } from './model';
 import { frameBox, gridTitleBand } from '../server/frame-appearance.mjs';
 import { gridAreaLimit } from '../server/grid-area-layout.mjs';
-import { canOrganizeGridNote, isGridArea } from './grid-area';
+import { canOrganizeGridNote, isGridArea } from './grid-area.ts';
 
 type AreaLayout = {
   x: number; y: number; w: number; h: number; parentId: string | null;

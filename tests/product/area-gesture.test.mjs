@@ -163,7 +163,7 @@ test('a new area takes what it surrounds and joins the area around it', () => {
 
 test('a new area drawn around a selection takes it whole, even from another area, and leaves out what cannot enter one', () => {
   const grid = area('grid', 1000, 100, 300, 200, { gridArea: { version: 1, noteIds: ['ranged'] } });
-  const objects = [area('host', 0, 0, 3000, 3000), area('left', 50, 50, 300, 300, { frameParentId: 'host' }), note('inside', 100, 100, { frameParentId: 'left' }),
+  const objects = [area('host', 0, -100, 3000, 3100), area('left', 50, 50, 300, 300, { frameParentId: 'host' }), note('inside', 100, 100, { frameParentId: 'left' }),
     note('pair', 500, 100, { groupId: 'g' }), note('mate', 700, 100, { groupId: 'g' }), link('tied', 'inside', 'pair'), note('between', 380, 120),
     grid, note('ranged', 1020, 120, { frameParentId: 'grid' }), note('kept', 100, 2000, { locked: true }), note('root', 2000, 2000, { mindMapParentId: null })];
   const scene = areaScene(objects, { carryGrids: true });
@@ -179,9 +179,13 @@ test('a new area drawn around a selection takes it whole, even from another area
   // Une zone choisie entre avec son contenu, qui lui reste attaché ; une grille se pose dedans sans lui être rattachée.
   assert.deepEqual(around(['left', 'inside', 'between']), ['host', { between: 'new', left: 'new' }, false]);
   assert.deepEqual(around(['grid', 'ranged', 'mate', 'pair'])[1], { mate: 'new', pair: 'new' });
-  assert.deepEqual(areaAround(scene, ['grid'], 0), { x: 1000, y: 100, w: 300, h: 200 });
+  assert.deepEqual(areaAround(scene, ['grid'], 0), { x: 1000, y: 78, w: 300, h: 222 }, 'le titre au-dessus d’une grille ancienne compte');
   for (const ids of [[], ['tied'], ['ranged'], ['kept'], ['kept', 'between'], ['root'], ['absent']]) assert.equal(areaAround(scene, ids, 32), undefined, ids.join());
   assert.equal(areaAround(areaScene(objects), ['grid'], 32), undefined, 'un serveur qui ne déplace pas les grilles avec leur zone');
+  // Le titre d’une zone neuve a sa place au-dessus du contenu ; celui d’une zone plus ancienne, au-dessus de son bord, reste visible dessous.
+  assert.deepEqual(areaAround(scene, ['inside'], 32, undefined, 84), { x: 68, y: 16, w: 164, h: 216 });
+  assert.deepEqual(areaAround(scene, ['left', 'inside'], 32, undefined, 84), { x: 18, y: -56, w: 364, h: 438 });
+  assert.deepEqual(areaAround(areaScene([area('new', 50, 50, 300, 300, { shape: 'rectangle', fontSize: 36 })]), ['new'], 32, undefined, 84), { x: 18, y: -34, w: 364, h: 416 });
   // Au bord d’un canevas limité, la marge cède, jamais le contenu.
   assert.deepEqual(areaAround(scene, ['inside'], 32, { x: 90, y: 0, w: 120, h: 210 }), { x: 90, y: 68, w: 120, h: 142 });
   assert.deepEqual(areaAround(scene, ['inside'], 32, { x: 120, y: 120, w: 40, h: 40 }), { x: 100, y: 100, w: 100, h: 100 });
