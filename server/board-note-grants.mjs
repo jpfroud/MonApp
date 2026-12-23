@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { boardObjectInput, coordinate, invalid, requiredText, RequestError, requireRecord } from './validation.mjs';
+import { boardObjectInput, coordinate, invalid, nameText, RequestError, requireRecord } from './validation.mjs';
 import { createVisitorRateLimits } from './visitor-links.mjs';
 
 const hour = 60 * 60_000;
@@ -69,7 +69,7 @@ export function boardNoteGrantInput(value) {
   if (Object.keys(input).length !== (manages ? 3 : 2) || input.lifetime !== '1h' || (manages && input.scope !== managedScope)) {
     throw invalid('Choisissez une portée de notes et une durée d’une heure.');
   }
-  return { label: requiredText(input.label, 'Le nom du jeton', 80), manages };
+  return { label: nameText(input.label, 'Le nom du jeton', 80), manages };
 }
 
 export function delegatedNoteBearer(request) {

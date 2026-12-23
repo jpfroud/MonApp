@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { identifier, invalid, requiredText, RequestError, requireRecord } from './validation.mjs';
+import { identifier, invalid, nameText, RequestError, requireRecord } from './validation.mjs';
 import { createVisitorRateLimits } from './visitor-links.mjs';
 
 const lifetimes = new Map([['1h', 60 * 60_000], ['24h', 24 * 60 * 60_000]]);
@@ -77,7 +77,7 @@ export function delegatedBoardBearer(request) {
 export function boardReadGrantInput(value) {
   const input = requireRecord(value);
   if (Object.keys(input).length !== 2 || !lifetimes.has(input.lifetime)) throw invalid('Choisissez la durée du jeton de lecture.');
-  return { label: requiredText(input.label, 'Le nom du jeton', 80), duration: lifetimes.get(input.lifetime) };
+  return { label: nameText(input.label, 'Le nom du jeton', 80), duration: lifetimes.get(input.lifetime) };
 }
 
 export function boardReadPageQuery(params) {

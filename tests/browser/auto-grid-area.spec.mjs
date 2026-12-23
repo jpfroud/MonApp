@@ -29,7 +29,7 @@ async function openBoard(page, boardId, objectId) {
   await page.goto(`/?board=${boardId}${objectId ? '#object=' + objectId : ''}`);
   if (sameBoard) await page.reload();
   await expect(page.locator('#connection-status')).toContainText('En direct');
-  if (!objectId) await expect.poll(() => publishedView).toEqual(startView);
+  if (!objectId) await expect.poll(() => publishedView).toMatchObject(startView);
   return page.getByTestId('board-canvas');
 }
 

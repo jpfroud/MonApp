@@ -1,0 +1,252 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import { button, everythingConfirmed, openBoard } from './slow-support.mjs';
+import { chooseContextCommand, copyText, createBoardByApi, openBoardSearch, registerByApi, showBoardOptionsGroup, undoReady, writeAs } from './support.mjs';
+
+const unapplied = page => page.getByText('Commande non appliquée', { exact: false });
+const note = (text, x, y, more) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 120, h: 120, ...more });
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPQWlb/HwAEnAJP5k9yaQAAAABJRU5ErkJggg==';
+const account = async page => ({ 'X-MonApp-Account': (await (await page.request.get('/api/auth/me')).json()).user.id });
+
+async function attach(page, boardId, name, bytes) {
+  const { draftScope } = await (await page.request.get(`/api/boards/${boardId}`)).json();
+  const sent = await page.request.put(`/api/boards/${boardId}/attachments/${randomUUID()}`, { data: bytes, headers: {
+    ...await account(page), 'X-MonApp-Draft-Scope': draftScope, 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length),
+    'X-MonApp-File-Name': name,
+  } });
+  expect(sent.status()).toBe(201);
+}
+
+async function openFiles(page) {
+  await button(page, 'Options du tableau').click();
+  await showBoardOptionsGroup(page, 'Insérer et importer');
+  await button(page, 'Fichiers du tableau').click();
+  return page.getByRole('dialog', { name: 'Fichiers du tableau', exact: true });
+}
+
+/** Une page rouge de 240 × 360. */
+function pdfBytes() {
+  const page = '0.75 0.16 0.26 rg 0 0 240 360 re f';
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 240 360] /Contents 4 0 R /Resources << >> >>',
+    `<< /Length ${page.length} >>\nstream\n${page}\nendstream`];
+  let pdf = '%PDF-1.4\n';
+  const xref = ['0000000000 65535 f \n'];
+  for (const [index, object] of objects.entries()) {
+    xref.push(String(pdf.length).padStart(10, '0') + ' 00000 n \n');
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  return Buffer.from(`${pdf}xref\n0 ${xref.length}\n${xref.join('')}trailer\n<< /Size ${xref.length} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`, 'ascii');
+}
+
+/** Le groupe se déplace, la réponse tarde, et « Suppr » attend : reste à faire arriver un contenu. */
+async function holdRemoval({ canvas, receipts, step }) {
+  receipts.hold();
+  await step('Shift+ArrowRight', [10, 0]);
+  await canvas.press('Delete');
+}
+
+test('« Suppr » retenu supprime la sélection avant la pose d’un contenu de la bibliothèque', async ({ page }) => {
+  const board = await openBoard(page);
+  const kept = await page.request.put(`/api/content-library/${randomUUID()}`, { headers: await account(page),
+    data: { name: 'Duo', boardId: await createBoardByApi(page, 'Origine'), scene: { objects: [note('Avant', 900, 700), note('Après', 1100, 700)] } } });
+  expect(kept.status()).toBe(201);
+  await button(page, 'Bibliothèque de contenu').click();
+  const item = page.locator('[data-library-item]').filter({ hasText: 'Duo' });
+  await expect(item).toBeVisible();
+  await holdRemoval(board);
+  await item.click();
+  await board.settle(async () => (await board.read()).map(({ text }) => text).sort(), ['Après', 'Avant', 'À part'].sort());
+  await expect(unapplied(page)).toHaveCount(0);
+});
+
+test('« Suppr » retenu supprime la sélection avant le collage choisi dans sa fenêtre', async ({ page }) => {
+  const board = await openBoard(page);
+  await copyText(page, 'Ligne un\nLigne deux');
+  await holdRemoval(board);
+  await board.canvas.press('Control+v');
+  await button(page.getByRole('dialog', { name: 'Options de collage', exact: true }), 'Coller en post-it').click();
+  await board.settle(async () => (await board.read()).map(({ text }) => text).sort(), ['Ligne deux', 'Ligne un', 'À part'].sort());
+  await expect(unapplied(page)).toHaveCount(0);
+});
+
+test('« Suppr » retenu supprime la sélection avant l’arrivée de deux images déposées', async ({ page }) => {
+  await page.addInitScript(() => {
+    const { revokeObjectURL } = URL;
+    window.readImages = 0;
+    URL.revokeObjectURL = url => { revokeObjectURL.call(URL, url); window.readImages++; };
+  });
+  const board = await openBoard(page);
+  await holdRemoval(board);
+  await page.evaluate(() => { window.readImages = 0; });
+  await board.canvas.evaluate((surface, png) => {
+    const dataTransfer = new DataTransfer();
+    const bytes = Uint8Array.from(atob(png), character => character.charCodeAt(0));
+    for (const name of ['a.png', 'b.png']) dataTransfer.items.add(new File([bytes], name, { type: 'image/png' }));
+    const box = surface.getBoundingClientRect();
+    surface.dispatchEvent(new DragEvent('drop', { dataTransfer, bubbles: true, cancelable: true, clientX: box.x + box.width / 2, clientY: box.y + box.height - 160 }));
+  }, png);
+  // Les images sont prêtes à partir avant que la réponse attendue n’arrive : l’adresse de chacune est rendue une fois l’image encodée.
+  await page.waitForFunction(() => window.readImages >= 2);
+  await board.settle(async () => (await board.read()).map(({ type }) => type).sort(), ['image', 'image', 'sticky']);
+  await expect(unapplied(page)).toHaveCount(0);
+});
+
+test('une duplication retenue se fait avant la pose d’une vidéo', async ({ page }) => {
+  const board = await openBoard(page);
+  await attach(page, board.id, 'film.webm', Buffer.concat([Buffer.from('1a45dfa387428284', 'hex'), Buffer.from('webm')]));
+  board.receipts.hold();
+  await board.step('Shift+ArrowRight', [10, 0]);
+  await board.canvas.press('Control+d');
+  await button(await openFiles(page), 'Placer film.webm sur le tableau').click();
+  await board.settle(async () => (await board.read()).map(({ type }) => type).sort(), ['sticky', 'sticky', 'sticky', 'sticky', 'sticky', 'video']);
+  await expect(unapplied(page)).toHaveCount(0);
+});
+
+test('une vidéo retenue laisse à la personne ce qu’elle a choisi depuis', async ({ page }) => {
+  const { apart, canvas, id, noted, pick, read, receipts, step } = await openBoard(page);
+  await attach(page, id, 'film.webm', Buffer.concat([Buffer.from('1a45dfa387428284', 'hex'), Buffer.from('webm')]));
+  receipts.hold();
+  await step('Shift+ArrowRight', [10, 0]);
+  await canvas.press('Control+z');
+  const files = await openFiles(page);
+  await button(files, 'Placer film.webm sur le tableau').click();
+  await expect(files).toHaveCount(0);
+  await pick(apart);
+  await canvas.press('Delete');
+  receipts.resume();
+  await expect.poll(async () => await noted('À part') === undefined).toBe(true);
+  await everythingConfirmed(page);
+  expect((await read()).map(({ type }) => type).sort()).toEqual(['sticky', 'sticky', 'video']);
+});
+
+test('un post-it écrit dans une zone qu’une autre personne vient de supprimer reste une fois sur le tableau, sans rien demander', async ({ browser, page }) => {
+  const peer = await browser.newContext();
+  try {
+    const guest = await peer.newPage();
+    const member = await registerByApi(guest, 'Bruno Collègue');
+    const area = { id: randomUUID(), type: 'frame', text: 'Idées', x: -320, y: 160, w: 640, h: 230, fill: '#ffffff' };
+    const { at, id, noted, read, receipts } = await openBoard(page, member, [area]);
+    await guest.goto('/');
+    // La page n’apprend la suppression qu’avec le refus de son post-it.
+    receipts.hold();
+    await writeAs(guest, id, { kind: 'delete', objectId: area.id });
+    await page.mouse.dblclick(...at(0, 280));
+    await expect(page.locator('.monapp-canvas__editor')).toBeFocused();
+    await page.keyboard.type('Idée neuve');
+    await page.mouse.click(...at(420, 100));
+    await expect(page.locator('.monapp-canvas__editor')).toHaveCount(0);
+    // La suppression de la zone, le refus de la création, celui du texte.
+    await expect.poll(() => receipts.waiting('error')).toBe(2);
+    receipts.resume();
+    await expect.poll(async () => (await read()).filter(({ text }) => text === 'Idée neuve').length).toBe(1);
+    await everythingConfirmed(page);
+    await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+    await expect(page.getByRole('dialog', { name: 'Texte non ajouté', exact: true })).toHaveCount(0);
+    expect((await noted('Idée neuve')).frameParentId ?? null).toBeNull();
+  } finally { await peer.close(); }
+});
+
+test('« Disposition en grille » attend qu’un post-it de la zone s’enregistre', async ({ page }) => {
+  const area = { id: randomUUID(), type: 'frame', text: 'Idées', x: -320, y: 160, w: 640, h: 230, fill: '#ffffff' };
+  const inside = note('Dedans', -300, 200, { frameParentId: area.id });
+  const { at, canvas, noted, pick, receipts, settle } = await openBoard(page, undefined, [area, inside]);
+  receipts.hold();
+  await pick(inside);
+  await canvas.press('Shift+ArrowRight');
+  await expect.poll(async () => (await noted('Dedans')).x).toBe(inside.x + 10);
+  await page.mouse.click(...at(area.x + 600, area.y + 200));
+  await button(page, 'Disposition de la zone').click();
+  await page.getByRole('menuitemradio', { name: 'Disposition en grille', exact: true }).click();
+  // Rien ne change encore à l’écran : redemandée, la grille ne redevient pas libre.
+  await button(page, 'Disposition de la zone').click();
+  await page.getByRole('menuitemradio', { name: 'Disposition en grille', exact: true }).click();
+  await settle(async () => (await noted('Idées')).gridArea?.noteIds, [inside.id]);
+  receipts.resume();
+  await undoReady(page);
+  expect((await noted('Idées')).gridArea?.noteIds).toEqual([inside.id]);
+  await expect(page.getByText('Attendez la confirmation des objets avant de les ranger.')).toHaveCount(0);
+});
+
+test('un regroupement confirmé après coup laisse à la personne ce qu’elle a choisi depuis', async ({ page }) => {
+  const notes = [note('Bleu', -300, 180, { fill: '#cbdcfa' }), note('Rose', -160, 180, { fill: '#fecaca' })];
+  const { apart, canvas, count, noted, pick, receipts } = await openBoard(page, undefined, notes);
+  await pick(notes[0]);
+  await page.keyboard.down('Shift');
+  await pick(notes[1]);
+  await page.keyboard.up('Shift');
+  await canvas.press('Shift+F10');
+  await chooseContextCommand(page.getByRole('menu', { name: 'Actions de la sélection', exact: true }), 'Propriétés');
+  await button(page.getByRole('complementary', { name: 'Propriétés', exact: true }), 'Regrouper dans une zone').click();
+  const dialog = page.getByRole('dialog', { name: 'Regrouper des notes', exact: true });
+  await dialog.getByRole('combobox', { name: 'Répartition des notes', exact: true }).selectOption({ label: 'Par couleur' });
+  await button(dialog, 'Prévisualiser le regroupement').click();
+  receipts.hold();
+  await button(dialog, 'Créer les zones').click();
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(() => receipts.waiting('ops')).toBe(1);
+  await pick(apart);
+  receipts.resume();
+  await expect(button(page, 'Annuler (Ctrl+Z)')).toBeEnabled();
+  await canvas.press('Delete');
+  await expect.poll(async () => await noted('À part') === undefined).toBe(true);
+  expect(await count()).toBe(6);
+});
+
+test('la page d’un PDF confirmée après coup laisse à la personne ce qu’elle a choisi depuis', async ({ page }) => {
+  const { apart, canvas, id, noted, pick, read, receipts } = await openBoard(page);
+  await attach(page, id, 'plan.pdf', pdfBytes());
+  await button(await openFiles(page), 'Extraire les pages de plan.pdf').click();
+  const place = button(page, 'Placer les pages');
+  await expect(place).toBeEnabled();
+  receipts.hold();
+  await place.click();
+  await expect(place).toHaveCount(0);
+  await expect.poll(() => receipts.waiting('ops')).toBe(1);
+  await pick(apart);
+  receipts.resume();
+  await expect.poll(async () => (await read()).filter(({ type }) => type === 'image').length).toBe(1);
+  await undoReady(page);
+  await everythingConfirmed(page);
+  await canvas.press('Delete');
+  await expect.poll(async () => await noted('À part') === undefined).toBe(true);
+  expect((await read()).filter(({ type }) => type === 'image')).toHaveLength(1);
+});
+
+/** « Lot » cherché, « Phase » écrit, et le premier remplacement encore sans réponse. */
+async function replaceFirst(page) {
+  const board = await openBoard(page, undefined, [1, 2, 3].map(index => note(`Lot ${index}`, -480 + index * 160, 200)));
+  const search = await openBoardSearch(page);
+  await search.getByRole('searchbox', { name: 'Rechercher un objet' }).fill('Lot');
+  await button(search, 'Remplacer du texte').click();
+  const replacement = search.getByRole('textbox', { name: 'Remplacer par', exact: true });
+  await replacement.fill('Phase');
+  await button(search, 'Remplacer').click();
+  await expect(search.locator('.search-results')).toContainText('Résultat 1 sur 3');
+  board.receipts.hold();
+  await button(search, 'Remplacer').click();
+  await expect(search.locator('.search-results')).toContainText('Résultat 1 sur 2');
+  const texts = async () => (await board.read()).map(({ text }) => text).filter(text => /^(?:Lot|Phase)/u.test(text)).sort();
+  await expect.poll(async () => (await texts()).filter(text => text.startsWith('Phase')).length).toBe(1);
+  return { ...board, replacement, search, texts };
+}
+
+test('« Tout remplacer » demandé pendant un remplacement réécrit le reste', async ({ page }) => {
+  const { search, settle, texts } = await replaceFirst(page);
+  await button(search, 'Tout remplacer').click();
+  await button(search, 'Tout remplacer').click();
+  await settle(texts, ['Phase 1', 'Phase 2', 'Phase 3']);
+  await expect(unapplied(page)).toHaveCount(0);
+});
+
+test('« Tout remplacer » retenu n’écrit pas un texte saisi après la demande', async ({ page }) => {
+  const { receipts, replacement, search, texts } = await replaceFirst(page);
+  await button(search, 'Tout remplacer').click();
+  await replacement.fill('Étape');
+  receipts.resume();
+  // La réponse du premier remplacement ne recouvre pas le motif de l’abandon.
+  await undoReady(page);
+  await expect(unapplied(page)).toBeVisible();
+  await everythingConfirmed(page);
+  expect((await texts()).filter(text => text.startsWith('Lot'))).toHaveLength(2);
+});

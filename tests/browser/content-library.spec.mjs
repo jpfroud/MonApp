@@ -367,6 +367,7 @@ test('des gestes annulés ne retiennent pas un contenu posé', async ({ page }) 
   await openLibrary(page);
   await tile(page, 'Fiche').click();
   await expect.poll(async () => (await objectsOf(page, id)).length).toBe(8);
+  await undoReady(page);
   await page.keyboard.press('Escape');
 
   const { bar, spot, click, command, type } = hands(page, id, at);
@@ -598,6 +599,7 @@ test('un fond de texte est gardé, posé et retiré avec son texte', async ({ pa
   expect(await share(drawing, [0xff, 0xe0, 0x8a])).toBeGreaterThan(0.05);
   await tile(page, 'Surligné').click();
   await expect.poll(() => textsOf(page, id)).toEqual(['Titre surligné']);
+  await undoReady(page);
   const [placed] = await objectsOf(page, id);
   // Le fond posé se relit sur le tableau : l’enregistrer de nouveau le retrouve.
   const field = await addAll(page);
@@ -623,6 +625,7 @@ test('rétablir des cartes liées puis le geste suivant agit sur les cartes reve
   await tile(page, 'Plan').click();
   const find = async text => (await objectsOf(page, id)).find(object => object.text === text);
   await expect.poll(() => find('Livrer')).toBeTruthy();
+  await undoReady(page);
   await page.keyboard.press('Escape');
   const start = await find('Livrer');
   // Le bout de la dépendance occupe le centre de la carte.
@@ -845,6 +848,7 @@ test('la copie réservée au propriétaire retire l’enregistrement, pas la pos
     await openLibrary(member);
     await tile(member, 'Mon contenu').click();
     await expect.poll(() => textsOf(member, board.id)).toEqual(['Apporté']);
+    await undoReady(member);
     await canvas(member).focus();
     await member.keyboard.press('Control+a');
     await member.keyboard.press('Shift+F10');
@@ -1304,7 +1308,7 @@ test.describe('quand le réseau tombe', () => {
     await expect(waiting(page, `${unanswered} Réessayez dans une minute.`)).toBeVisible();
     await button(page, 'Réessayer').click();
     await expect(waiting(page, unanswered)).toHaveCount(0);
-    expect(statuses).toEqual([201, 200, 200]);
+    await expect.poll(() => statuses).toEqual([201, 200, 200]);
     expect(await textsOf(page, id)).toEqual(['Persona']);
     await undoReady(page);
     await page.keyboard.press('Control+z');

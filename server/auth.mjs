@@ -1,6 +1,6 @@
 import { createHash, randomBytes, scrypt as derivePassword, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { emailAddress, invalid, requiredText, RequestError } from './validation.mjs';
+import { emailAddress, invalid, nameText, personName, RequestError } from './validation.mjs';
 
 const scrypt = promisify(derivePassword);
 const cookieName = 'monapp_session';
@@ -170,8 +170,8 @@ export function createAuth(store, { secureCookies, authRateLimit, clientAddress,
       if (!passwordRegistration) {
         throw new RequestError(403, 'registration_closed', 'Les comptes se créent par la connexion de votre organisation.');
       }
-      const name = requiredText(input.name, 'Le nom', 100);
-      const email = emailAddress(input.email);
+      const name = personName(input.name);
+      const email = nameText(emailAddress(input.email), 'L’adresse e-mail', 254);
       const password = passwordInput(input.password, true);
       attempt(request, email);
       return startSession(request, response, store.createUser(name, email, await passwordDigest(password)), 'password');

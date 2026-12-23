@@ -91,7 +91,7 @@ import { createStore } from './store.mjs';
 import { publishRollingAssets } from './rolling-assets.mjs';
 import { startRolling } from './rolling.mjs';
 import { normalizeTableFieldArchive } from './table-field-data.mjs';
-import { emailAddress, identifier, invalid, requiredText, RequestError, requireRecord } from './validation.mjs';
+import { emailAddress, identifier, invalid, nameText, requiredText, RequestError, requireRecord } from './validation.mjs';
 import { versionEmbedBearer, versionEmbedId, versionEmbedOrigin } from './version-embeds.mjs';
 import { liveBoardEmbedOrigin } from './live-board-embeds.mjs';
 import { createVisitorRateLimits, visitorBasicShapesCapability, visitorBoardVersion, visitorConnectorsCapability, visitorConnectorStylesCapability,
@@ -1120,7 +1120,7 @@ export function createMonAppServer({
       if (method === 'POST') {
         const { name } = await readJson(request, false, 1024);
         auth.requireSession(request);
-        const organization = store.organizations.create(user.id, requiredText(name, 'Le nom de l’organisation', 120));
+        const organization = store.organizations.create(user.id, nameText(name, 'Le nom de l’organisation', 120));
         return json(response, 201, { organization });
       }
       return failNotFound();
@@ -1337,7 +1337,7 @@ export function createMonAppServer({
         if (method === 'POST') {
           const { name } = await readJson(request, false, 1024);
           requirePrincipalSession(request, principal);
-          const space = store.organizations.createSpace(organizationId, user.id, requiredText(name, 'Le nom du salon', 120), principal);
+          const space = store.organizations.createSpace(organizationId, user.id, nameText(name, 'Le nom du salon', 120), principal);
           return json(response, 201, { space });
         }
       }
@@ -1381,7 +1381,7 @@ export function createMonAppServer({
       const input = await readJson(request, false, 1024);
       requirePrincipalSession(request, principal);
       if (method === 'PATCH') {
-        const { space, changed, people } = departures.renameSpace(spaceId, user.id, requiredText(input?.name, 'Le nom du salon', 120), principal);
+        const { space, changed, people } = departures.renameSpace(spaceId, user.id, nameText(input?.name, 'Le nom du salon', 120), principal);
         if (changed) for (const id of new Set([user.id, ...people])) live.publishOrganizationChange(id);
         return json(response, 200, { space });
       }
@@ -1503,7 +1503,7 @@ export function createMonAppServer({
       try { tableFields = normalizeTableFieldArchive(scene.tableFields, normalized, scene.tableFormulas, scene.tableRowLayouts); }
       catch (error) { throw invalid(error.message); }
       const frames = presentationSequence === undefined ? undefined : presentationFramesInput(presentationSequence);
-      const board = store.importBoard(user.id, requiredText(name, 'Le nom du tableau', 120), normalized, {
+      const board = store.importBoard(user.id, nameText(name, 'Le nom du tableau', 120), normalized, {
         details, presentationSequence: frames, background: background === undefined ? undefined : boardBackgroundInput(background),
         ...(timelineMilestones !== undefined && { timelineMilestones: timelineMilestoneList(timelineMilestones) }),
         ...(tableFields && { tableFields }),
@@ -1588,7 +1588,7 @@ export function createMonAppServer({
       if (method === 'POST') {
         const { name, spaceId } = await readJson(request);
         auth.requireSession(request);
-        const board = store.createBoard(user.id, requiredText(name, 'Le nom du tableau', 120),
+        const board = store.createBoard(user.id, nameText(name, 'Le nom du tableau', 120),
           spaceId == null ? undefined : identifier(spaceId), organizationMemberPrincipal(request, user, hash));
         return json(response, 201, { board });
       }
@@ -2422,7 +2422,7 @@ export function createMonAppServer({
           const input = requireRecord(await readJson(request, false, 96 * 1024));
           if (Object.hasOwn(input, 'name')) {
             if (Object.keys(input).length !== 2 || typeof input.expectedName !== 'string') throw invalid('Renommage de la version invalide.');
-            const name = requiredText(input.name, 'Le nom de la version', 120);
+            const name = nameText(input.name, 'Le nom de la version', 120);
             requirePrincipalSession(request, principal);
             const version = store.versionManagement.rename(boardId, user.id, hash, segment(itemId), { name, expectedName: input.expectedName }, principal);
             live.publishVersionsChanged(boardId);
@@ -2446,10 +2446,10 @@ export function createMonAppServer({
           const { name } = await readJson(request, Boolean(itemId));
           auth.requireSession(request);
           if (itemId) {
-            const copyName = name === undefined ? undefined : requiredText(name, 'Le nom du tableau', 120);
+            const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
             return json(response, 201, { board: store.versions.restore(boardId, user.id, segment(itemId), copyName, principal) });
           }
-          const version = await saveNamedVersion(response, boardId, user.id, hash, requiredText(name, 'Le nom de la version', 120), principal);
+          const version = await saveNamedVersion(response, boardId, user.id, hash, nameText(name, 'Le nom de la version', 120), principal);
           live.publishVersionsChanged(boardId);
           return json(response, 201, { version });
         }
@@ -2525,7 +2525,7 @@ export function createMonAppServer({
         if (method === 'POST' && !itemId) {
           const { name, spaceId } = await readJson(request, true);
           auth.requireSession(request);
-          const copyName = name === undefined ? undefined : requiredText(name, 'Le nom du tableau', 120);
+          const copyName = name === undefined ? undefined : nameText(name, 'Le nom du tableau', 120);
           const placement = { spaceId: spaceId == null ? null : identifier(spaceId), origin: request.headers.origin };
           return json(response, 201, {
             board: store.duplicateBoard(boardId, user.id, copyName, organizationMemberPrincipal(request, user, hash), placement),

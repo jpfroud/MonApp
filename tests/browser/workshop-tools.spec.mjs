@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { armTool, chooseContextCommand, grantByApi, openBoardSearch, openCommandPalette, openFacilitation, registerByApi } from './support.mjs';
+import { armTool, chooseContextCommand, followBoard, grantByApi, openBoardSearch, openCommandPalette, openFacilitation, registerByApi } from './support.mjs';
 import { shortcutsPanel } from './shortcuts-support.mjs';
 
 const button = (where, name) => where.getByRole('button', { name, exact: true });
@@ -362,6 +362,7 @@ async function workshopPasteFixture({ browser, baseURL, page, browserName, servi
     const path = `/api/boards/${board.id}`;
     await grantByApi(page, board.id, email, 'editor');
     expect((await page.request.put(path + '/start-view', { data: { x: 0, y: 0, zoom: 1 } })).status()).toBe(200);
+    const received = followBoard(editor, board.id);
     await open(editor, board.id);
     const scene = async () => (await page.request.get(path)).json();
     const before = await scene();
@@ -382,7 +383,7 @@ async function workshopPasteFixture({ browser, baseURL, page, browserName, servi
         }] });
       });
     };
-    await run({ before, scene, canvas, editor, path, headers, shape, note, format, right, prepareMenuClipboard });
+    await run({ before, scene, canvas, editor, path, headers, shape, note, format, right, prepareMenuClipboard, received });
   } finally { await context.close(); }
 }
 
@@ -460,7 +461,7 @@ test('workshop paste keeps the keyboard copy through a dialog and places a singl
 
 test('workshop paste resumes the original request after two lost replies and a different copy', async ({ browser, baseURL, page, browserName }) => {
   // Let Playwright intercept the two replies directly, including on WebKit.
-  await workshopPasteFixture({ browser, baseURL, page, browserName, serviceWorkers: 'block' }, async ({ before, scene, canvas, editor, right, prepareMenuClipboard }) => {
+  await workshopPasteFixture({ browser, baseURL, page, browserName, serviceWorkers: 'block' }, async ({ before, scene, canvas, editor, right, prepareMenuClipboard, received }) => {
     await prepareMenuClipboard();
     const commands = [];
     const statuses = [];
@@ -490,6 +491,7 @@ test('workshop paste resumes the original request after two lost replies and a d
     await expect.poll(() => statuses).toEqual([201, 200]);
     const once = await scene();
     expect(once.revision).toBe(before.revision + 1);
+    await received();
     await canvas.press('Control+a');
     await copy();
     const resume = button(editor, 'Confirmer le collage');
@@ -778,7 +780,8 @@ for (const privateRound of [false, true]) test(privateRound
       await expect(conversion).toBeEnabled();
       await duplicate.click();
       await expect(duplicate).toHaveCount(0);
-      expect(copies).toEqual([201, 200, 200]);
+      // Le bouton s’efface dès l’envoi : la réponse du serveur peut arriver après.
+      await expect.poll(() => copies).toEqual([201, 200, 200]);
     }
     await expect(conversion).toBeEnabled();
     await conversion.click();
