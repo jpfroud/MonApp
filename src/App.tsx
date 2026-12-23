@@ -149,6 +149,7 @@ import DiagramFrameViewer, { type DiagramMoveControls } from './DiagramFrameView
 import { diagramMoveOffsets, isMovableDiagramShape, projectDiagramFrame, type DiagramFrameProjection } from './diagram-frame';
 import { boardColorSwatches as swatches, PropertyColorControl } from './SelectionColorSwatches';
 import { AccountColorPaletteProvider } from './AccountColorPalette';
+import { SpaceColorList, SpaceColorsProvider, useJoinSpaceColors } from './SpaceColors';
 import CommentCard from './board-panels/CommentCard';
 import CommentsPanel from './board-panels/CommentsPanel';
 import { confirmCommentLoss, forgetCommentDrafts, holdsRevision, keptCommentDrafts } from './board-panels/comment-drafts';
@@ -1225,8 +1226,8 @@ export default function App() {
     <div className="button-row"><button className="button button-secondary" onClick={() => openBoard(null)}>Mes tableaux</button><button className="button button-primary" onClick={() => { setBoardError(null); setLoadAttempt(value => value + 1); }}>Réessayer</button></div></main>;
   if (!snapshot || snapshot.board.id !== boardId || !canvasModule) return <main className="loading-page"><Mark large/><p role="status">Ouverture du tableau…</p></main>;
   return <AccountColorPaletteProvider key={`${user.id}:${boardId}`} accountId={user.id} request={request} active={!loggingOut}>
-    <BoardEditor initialSnapshot={snapshot} revisited={revisited} canvasModule={canvasModule} user={user} openLibrary={() => openBoard(null)} openBoard={openBoard} linkedObject={linkedObject} linkedComment={linkedComment} linkedPrototypeId={linkedPrototypeId} linkedReplayId={linkedReplayId} onReplayClosed={closeReplayLink} inbox={inbox} seedDemo={demoBoardId === boardId} finishDemo={() => setDemoBoardId(null)} logout={logout} onSessionEnded={endCurrentSession} loggingOut={loggingOut} logoutPending={logoutPending} registerLeaveGuard={registerLeaveGuard}
-      onOrganizationVerificationRequired={requireBoardVerification}/>
+    <SpaceColorsProvider boardId={boardId} accountId={user.id} request={request} active={!loggingOut && Boolean(snapshot.board.spaceColors)}><BoardEditor initialSnapshot={snapshot} revisited={revisited} canvasModule={canvasModule} user={user} openLibrary={() => openBoard(null)} openBoard={openBoard} linkedObject={linkedObject} linkedComment={linkedComment} linkedPrototypeId={linkedPrototypeId} linkedReplayId={linkedReplayId} onReplayClosed={closeReplayLink} inbox={inbox} seedDemo={demoBoardId === boardId} finishDemo={() => setDemoBoardId(null)} logout={logout} onSessionEnded={endCurrentSession} loggingOut={loggingOut} logoutPending={logoutPending} registerLeaveGuard={registerLeaveGuard}
+      onOrganizationVerificationRequired={requireBoardVerification}/></SpaceColorsProvider>
     {arrived && <ArrivalNotice/>}
   </AccountColorPaletteProvider>;
 }
@@ -1874,7 +1875,7 @@ function BoardLibrary({ user, openBoard, openSearchResult, logout, invitationErr
         <Avatar name={user.name} decorative/></button>
     </>}
     navigation={place.view === 'organization' ? 'Navigation de l’administration' : undefined}
-    sidebar={close => place.view === 'organization' && (organization || !organizations.items) ? <AdminSidebar organizationId={place.organizationId} section={administration.id}
+    sidebar={close => place.view === 'organization' && (organization || !organizations.items) ? <AdminSidebar organizationId={place.organizationId} colors={Boolean(organization?.administrators)} section={administration.id}
       menu={organization && <SpaceMenu organizations={organizations.items ?? []} organization={organization} showAll={() => { close(); go('spaces'); }}
         choose={id => { close(); if (administers(organizations.items?.find(item => item.id === id))) go('organization', { organizationId: id, section: administration.id }); else go('rooms', { organizationId: id }); }}
         create={trigger => { close(); setCreation({ kind: 'organization', trigger }); }} invite={(target, trigger) => { close(); setInvitation({ organization: target, trigger }); }}
@@ -4011,6 +4012,7 @@ function demoObjects(): BoardObject[] {
 
 function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibrary, openBoard, linkedObject, linkedComment, linkedPrototypeId, linkedReplayId, onReplayClosed, inbox, seedDemo, finishDemo, logout, onSessionEnded, loggingOut, logoutPending, registerLeaveGuard, onOrganizationVerificationRequired }: { initialSnapshot: BoardOpening; /** Ce navigateur avait déjà ouvert ce tableau. */ revisited: boolean; canvasModule: CanvasModule; user: User; openLibrary: () => void; openBoard: (id: string, commentId?: string, objectId?: string) => boolean; linkedObject: ObjectLink; linkedComment: CommentLink; linkedPrototypeId: string | null; linkedReplayId: string | null; onReplayClosed: () => void; inbox: InboxControls; seedDemo: boolean; finishDemo: () => void; logout: (onStarted?: () => void) => Promise<void>; onSessionEnded: () => void; loggingOut: boolean; logoutPending: { readonly current: boolean }; registerLeaveGuard: (guard: () => boolean) => () => void;
   onOrganizationVerificationRequired: (boardId: string, accountId: string) => void }) {
+  const joinSpaceColors = useJoinSpaceColors();
   const { default: Canvas } = canvasModule;
   const { board: initialBoard } = initialSnapshot;
   const confirmedStickySize = useRef<Pick<BoardObject, 'w' | 'h'>>(undefined);
@@ -20375,6 +20377,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             if (moved.id !== board.id || !moved.spaceId) throw new Error('Le nouveau salon du tableau n’a pas pu être confirmé.');
             setBoard(current => ({ ...current, spaceId: moved.spaceId, organizationId: moved.organizationId }));
             setDialog(null);
+            joinSpaceColors?.();
             setNotice('Tableau déplacé.');
           }}/>
           : spaceMoveLoadError ? <p className="form-error" role="alert">Le déplacement du tableau est indisponible.</p>
@@ -21184,7 +21187,7 @@ function ObjectProperties({ textSizeLimit, object, paragraphInk, connectionColor
       <PropertyDisclosure enabled={isSticky || compactObject} title="Apparence et format du texte">
       {(isSticky || compactObject) && styleActions}
       {(compactFrame || compactMedia || compactPlanning) && standardSwatches}
-      {!syncedCopy && <fieldset disabled={!canChange}><legend>Apparence</legend><div className="style-fields">
+      {!syncedCopy && <fieldset disabled={!canChange}><legend>Apparence</legend>{canChange && <SpaceColorList id="space-colors"/>}<div className="style-fields">
         {lineStyle && <>
           <label>Trajet<select value={lineStyle.lineRoute} onChange={event => update({ lineRoute: event.currentTarget.value as LineRoute })}>
             <option value="straight">Direct</option><option value="elbow">À angle droit</option><option value="curve">Courbe</option>
@@ -21198,15 +21201,15 @@ function ObjectProperties({ textSizeLimit, object, paragraphInk, connectionColor
           <label>Flèche à l’arrivée<select value={lineStyle.lineEndArrow} onChange={event => update({ lineEndArrow: event.currentTarget.value as LineArrow })}>
             <option value="none">Aucune</option><option value="arrow">Flèche</option>
           </select></label>
-          <label>Couleur exacte du trait<input type="color" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.currentTarget.value })}/></label>
+          <label>Couleur exacte du trait<input type="color" list="space-colors" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.currentTarget.value })}/></label>
           <StyleNumber label="Épaisseur du trait" value={object.strokeWidth ?? 2.5} min={0} max={32} step={0.1} update={strokeWidth => update({ strokeWidth })}/>
         </>}
         {isShape(object) && <>
           <label className="style-wide">Forme<select value={shapeOf(object)} onChange={event => update({ shape: event.target.value as ShapeKind })}>
             {shapeGroups.map(group => <optgroup key={group.label} label={group.label}>{group.values.map(value => <option value={value} key={value}>{shapeOptions[value]}</option>)}</optgroup>)}
           </select></label>
-          <label>Remplissage<input type="color" value={colorInput(object.fill, '#ffffff')} onChange={event => update({ fill: event.target.value })}/></label>
-          <label>Contour<input type="color" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.target.value })}/></label>
+          <label>Remplissage<input type="color" list="space-colors" value={colorInput(object.fill, '#ffffff')} onChange={event => update({ fill: event.target.value })}/></label>
+          <label>Contour<input type="color" list="space-colors" value={colorInput(object.stroke ?? object.color, '#8065e9')} onChange={event => update({ stroke: event.target.value })}/></label>
           <StyleNumber label="Épaisseur du contour" value={object.strokeWidth ?? 1.8} min={0} max={32} step={0.1} update={strokeWidth => update({ strokeWidth })}/>
         </>}
         <StyleNumber label="Opacité (%)" value={Math.round((object.opacity ?? 1) * 100)} min={0} max={100} update={value => update({ opacity: value / 100 })}/>
@@ -21218,7 +21221,7 @@ function ObjectProperties({ textSizeLimit, object, paragraphInk, connectionColor
         </select></label>}
         {(object.type !== 'sticky' || object.fontSize !== undefined)
           && <StyleNumber label="Taille du texte" value={object.fontSize ?? defaultFontSize(object)} min={minimumFontSize} max={textSizeLimit} update={fontSize => update({ fontSize })}/>}
-        {!paragraph && <label>Couleur du texte<input type="color" value={colorInput(object.textColor, colorInput(defaultTextColor(object), '#29263d'))} onChange={event => update({ textColor: event.target.value })}/></label>}
+        {!paragraph && <label>Couleur du texte<input type="color" list="space-colors" value={colorInput(object.textColor, colorInput(defaultTextColor(object), '#29263d'))} onChange={event => update({ textColor: event.target.value })}/></label>}
         {!lineStyle && <label>Alignement<select value={object.textAlign ?? (object.type === 'sticky' ? 'center' : 'left')} onChange={event => update({ textAlign: event.target.value as BoardObject['textAlign'] })}><option value="left">À gauche</option><option value="center">Centré</option><option value="right">À droite</option></select></label>}
         <div className="text-style-buttons"><button type="button" className="button button-secondary" aria-pressed={object.fontWeight === 'bold'} onClick={() => update({ fontWeight: object.fontWeight === 'bold' ? 'normal' : 'bold' })}>Gras</button><button type="button" className="button button-secondary" aria-pressed={object.fontStyle === 'italic'} onClick={() => update({ fontStyle: object.fontStyle === 'italic' ? 'normal' : 'italic' })}>Italique</button></div>
       </div></fieldset>}

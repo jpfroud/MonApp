@@ -21,6 +21,7 @@ import { isVisitorBasicShape, isVisitorBasicShapeType, isVisitorConnectorAnchor,
   isVisitorRemovableNote, isVisitorShapeColorField, isVisitorStickyTagTarget, isVisitorStickyTagsValue, isVisitorStickyStrokeValue, isVisitorStickyStrokeWidthValue, isVisitorStickyShapeValue, isVisitorStyledConnector,
   visitorNoteBounds, visitorNoteColors, visitorNoteTextStyleField, visitorStickyTags, visitorStickyTagsValues, visitorStickyStrokeValues, visitorStickyStrokeWidthValues, visitorStickyShape, visitorStickyShapeValues }
   from './visitor-note-operations.mjs';
+import { createOrganizationColorPalette } from './organization-color-palette.mjs';
 import { createOrganizationFilePolicy } from './organization-file-policy.mjs';
 import { createOrganizationVisitorPolicy, organizationVisitorPolicySchema } from './organization-visitor-policy.mjs';
 import { tableCopyShift } from './table-copy-place.mjs';
@@ -4173,6 +4174,9 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   const organizationFilePolicy = createOrganizationFilePolicy(db, {
     transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, recordEvent: organizationAudit.record,
   });
+  const organizationColorPalette = createOrganizationColorPalette(db, {
+    transaction, installed: () => administrationInstalled, organizations, requireCurrentSession, requireBoard: requireBoardWithSso, canEdit, recordEvent: organizationAudit.record,
+  });
   const organizationInvites = createOrganizationInvites(db, { transaction, organizations, audit: organizationAudit });
   const expirePersonalInvites = db.prepare(`DELETE FROM board_invites WHERE board_id = ? AND ${personalInvite}`);
   const organizationSuspensions = createOrganizationSuspensions(db, {
@@ -6390,7 +6394,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
   function readSnapshot(boardId, userId, board, { metadataOnly = false, includeMembers = true, includeWorkshopTimer = false } = {}) {
     const visitorOwner = visitorLinksEnabled && board.role === 'owner' && visitorLinks.eligible(boardId, userId);
     return {
-      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }) }, revision: board.revision,
+      board: { ...boardSummary(board), ...(statement.isFavorite.get(boardId, userId) && { favorite: true }), ...(boardSyncedCopies.has(boardId) && { hasSyncedCopies: true }), ...(organizations.guestSpaceOf(boardId, userId) && { guest: true }), ...(organizationColorPalette.offered(boardId) && { spaceColors: true }) }, revision: board.revision,
       ...(canEdit(board.role) && board.draft_scope ? { draftScope: board.draft_scope } : {}),
       ...(visitorOwner && { visitorLinks: true, ...(visitorLinks.eligible(boardId, userId, 'contribute') && { visitorContribution: true }) }),
       visitorNoteComments: true,
@@ -6819,6 +6823,7 @@ export function createStore(dbPath, versionOptions = {}, { now: archiveNow = Dat
     activityAudience,
     organizationActivityAudience,
     organizationVisitorPolicy,
+    organizationColorPalette,
     organizationFilePolicy,
     commitActivityRequests,
     attachments: {

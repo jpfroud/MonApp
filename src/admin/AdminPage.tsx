@@ -16,6 +16,7 @@ import AdminOverview, { type Overview } from './AdminOverview';
 import AuditLog from './AuditLog';
 import GuestFiles from './GuestFiles';
 import { accountRequest, useRead } from './shared';
+import SpaceColorSettings from './SpaceColorSettings';
 import '../workspace-library.css';
 import './admin.css';
 
@@ -73,6 +74,10 @@ export default function AdminPage({ organization, accountId, section, rooms, roo
       <OrganizationDiscovery open={section === 'donnees'} path={`${path}/data-discovery`} catalogRevision={catalogRevision} request={request}/>
       <OrganizationClassificationAutomation path={`${path}/classification/automation`} request={request}/>
       {section === 'donnees' && <OrganizationRetention mayRelease={organization.role === 'owner'} path={`${path}/retention`} request={request} onVerifyIdentity={onVerifyIdentity}/>}
+    </Kept>
+    <Kept open={section === 'couleurs'}>
+      {organization.administrators ? <SpaceColorSettings path={`${path}/color-palette`} accountId={accountId} open={section === 'couleurs'}/>
+        : <p className="field-hint">Les couleurs de l’espace ne sont pas activées sur ce serveur.</p>}
     </Kept>
     <Kept open={section === 'mural'}>
       {organization.role === 'owner' ? <Suspense fallback={<p className="field-hint" role="status">Chargement…</p>}>

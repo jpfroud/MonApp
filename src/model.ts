@@ -79,6 +79,8 @@ export interface BoardSummary {
   hasSyncedCopies?: true;
   /** Invité de l’espace : ni niveau de classification, ni copie liée. */
   guest?: true;
+  /** Le serveur propose les couleurs de l’espace du tableau. */
+  spaceColors?: true;
 }
 
 export interface Member {

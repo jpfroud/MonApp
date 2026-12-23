@@ -2,7 +2,7 @@
 
 Un contrat de base de données facultatif, `sqlite-workspace-administration-v1`, permet à plusieurs personnes d’administrer un espace, à son propriétaire de le céder, et à qui l’administre de désactiver puis réactiver un membre. **Il est absent par défaut.** Aucun démarrage ne l’installe, dans aucun mode. Sans lui, l’interface ne montre aucune de ces commandes et le serveur répond 404.
 
-Il permet aussi d’inviter une personne comme « invité ». Il permet de fermer des types de fichiers aux invités. Il contient d’avance la table des couleurs de l’espace, vide tant que cette fonction n’est pas livrée. Aucune table existante n’est modifiée.
+Il permet aussi d’inviter une personne comme « invité ». Il permet de fermer des types de fichiers aux invités. Il range aussi les couleurs de l’espace, proposées dans ses tableaux. Aucune table existante n’est modifiée.
 
 ## Activer
 
@@ -68,8 +68,9 @@ La première ligne montre le propriétaire et les membres, avec ce qui empêche 
 
 | Image de retour | Résultat |
 |---|---|
-| Connaît le contrat, les invités et les fichiers fermés | Tout continue. |
-| Connaît les invités, mais pas les fichiers fermés | Elle démarre et les invités le restent, mais **elle leur rouvre tous les fichiers**. |
+| Connaît le contrat, les invités les fichiers fermés et les couleurs de l’espace | Tout continue. |
+| Connaît les invités, mais pas les fichiers fermés | Elle démarre et les invités le restent, mais **elle leur rouvre tous les fichiers**, et les partages d’un invité propriétaire remarchent. |
+| Connaît les fichiers fermés, mais pas les couleurs | Tout continue ; les couleurs restent en base, sans être proposées. |
 | Connaît le contrat, mais pas les invités (`43a657c5` à la livraison des invités) | Elle démarre. Administrateurs et désactivations tiennent ; les invités redeviennent membres tant qu’elle sert, et les fichiers fermés leur sont rouverts. |
 | Antérieure, mode classique, aucun autre contrat facultatif (verrous V3, visiteurs V13, compteurs ou compensation de réactions) | Elle démarre et ignore ces tables. |
 | Antérieure, mode roulant, ou autre contrat facultatif présent | Elle refuse de démarrer, sans rien écrire. |
@@ -80,7 +81,7 @@ Quand une image antérieure sert la base :
 - après une cession, le nouveau propriétaire le reste : le rôle est dans la table d’origine ;
 - une personne désactivée reste dehors, même avec un lien d’invitation valable : la base refuse son entrée, et ses propres tableaux lui restent fermés ;
 - un lien d’invité ne marche plus, il ne fait donc entrer aucun membre ;
-- **un invité déjà entré redevient membre.** Avant ce retour, retirer les invités qui ne doivent pas le devenir. De retour sur une image à jour, il est de nouveau invité, mais garde les tableaux qu’il a créés entre-temps : il y écrit, sans pouvoir les partager ; les liens et jetons qu’il en avait donnés ne marchent plus. Les transmettre en le retirant, ou le convertir en membre.
+- **un invité déjà entré redevient membre.** Avant ce retour, retirer les invités qui ne doivent pas le devenir. De retour sur une image à jour, il est de nouveau invité, mais garde les tableaux qu’il a créés entre-temps : il y écrit, sans pouvoir les partager ; les liens et jetons qu’il en avait donnés ne marchent plus tant qu’il est invité. S’il redevient membre, ceux qui n’ont pas expiré remarchent : les retirer d’abord si besoin. Les transmettre en le retirant, ou le convertir en membre.
 
 De retour sur une image à jour, administrateurs, invités et désactivations sont inchangés.
 
