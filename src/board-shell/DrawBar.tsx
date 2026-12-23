@@ -54,7 +54,7 @@ export default function DrawBar({ tool, choose, pens, brush, change, assisted, h
       {assisted && tool === 'pen' && settings('options', 'Réglages du dessin', <Settings size={19} aria-hidden="true"/>)}
     </>}
     <span className="board-bar__divider draw-bar__end"/>
-    <button type="button" className="button button-primary draw-bar__done" aria-label="Terminer le dessin" onClick={done}>Terminer<span className="draw-bar__long"> le dessin</span></button>
+    <button type="button" className="button button-primary draw-bar__done" aria-label="Terminer le dessin" onClick={done}><span>Terminer<span className="draw-bar__long"> le dessin</span></span></button>
 
     {open?.settings === 'width' && <Popover anchor={open.anchor} label="Épaisseur du tracé" className="draw-popover" close={close}>
       <div className="draw-popover__heading"><label htmlFor={widthId}>Épaisseur</label><output htmlFor={widthId}>{widthText}</output></div>

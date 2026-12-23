@@ -22,6 +22,15 @@
 - « Choisir plusieurs » par toucher. Écarté : un cadre tracé au doigt, qui sert déjà à déplacer la vue.
 - Garder les autres outils sous « … ». Écarté : s’en tenir aux notes, photos et dessins, comme Mural au téléphone. Canevif fait déjà plus.
 - Pas d’application de magasin. Écarté : iOS et Android natifs, comptes payants. Le site s’installe déjà sur l’écran d’accueil.
+- « Choisir plusieurs » est aussi dans le menu du tableau, pour commencer sans objet. Dans ce mode, glisser un objet déplace tout le choix ; toucher le vide n’efface rien.
+- Le stylet compte comme un doigt pour l’appui long et le choix. L’outil Main n’a pas d’appui long.
+- « … » et l’appui long ouvrent le même menu. La corbeille et « … » ne se fixent à droite qu’au toucher.
+- Suivre : la page envoie la largeur et la hauteur avec la vue, sans rien stocker. Un visiteur ne les envoie qu’à un serveur qui les annonce (`viewSize`) ; sans elles, on suit le centre et le zoom, comme avant.
+- « Photo », sur petit écran, ouvre « Prendre une photo » et « Choisir des photos ». Écarté : laisser le téléphone proposer, car l’attribut `capture` supprime le choix.
+- « Terminer » en court sous 560 px, sur deux rangées. Écarté : une rangée qui défile, où la fin du dessin se perd.
+- Le doigt déplace la vue dès le premier trait au stylet, et trace de nouveau après « Terminer ». Une paume déjà posée laisse la place au stylet.
+- Rotation : au doigt, seule la poignée tourne l’objet, sur 44 px. Les coins, réservés à la souris, se confondraient avec le redimensionnement.
+- La zone en grille garde sa taille : sa largeur règle ses colonnes.
 
 **Vérifier.** 320, 390 et 430 px, puis tablette 820 × 1180, portrait et paysage, Chromium et WebKit. Clavier virtuel ouvert : la note reste visible. Suivre entre 1440 × 900 et 390 × 844, dans les deux sens, puis avec le serveur précédent. Appui long pendant un vote, une manche privée, un dessin, avec un second doigt. Lecteur, commentateur, visiteur. Un vrai téléphone et un stylet restent à essayer par le propriétaire. Relecture par `enterprise-reviewer`.
 
