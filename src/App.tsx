@@ -1265,7 +1265,6 @@ function LibraryBoardDialog({ kind, boardId, trigger, destinationId, user, close
 }) {
   const [data, setData] = useState<Snapshot | null>(null);
   const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
   const transferred = useRef(false);
   const [moving, setMoving] = useState(false);
   const [moveModule, moveLoadError] = useBoardModule(kind === 'move', loadBoardSpaceMove);
@@ -1278,7 +1277,7 @@ function LibraryBoardDialog({ kind, boardId, trigger, destinationId, user, close
     return () => controller.abort();
   }, [path, user.id]);
   const headers = { 'X-MonApp-Account': user.id };
-  const title = { share: 'Partager le tableau', details: 'Informations du tableau', move: data?.board.spaceId ? 'Déplacer vers un autre salon' : 'Déplacer vers un salon', archive: 'Archiver le tableau' }[kind];
+  const title = { share: 'Partager', details: 'Informations du tableau', move: data?.board.spaceId ? 'Déplacer vers un autre salon' : 'Déplacer vers un salon', archive: 'Archiver le tableau' }[kind];
   if (!data) return <Dialog title={title} icon="boards" restoreFocus={trigger} onClose={close}>
     {error ? <p className="form-error" role="alert">{error}</p> : <p className="field-hint" role="status">Chargement…</p>}
   </Dialog>;
@@ -1287,7 +1286,7 @@ function LibraryBoardDialog({ kind, boardId, trigger, destinationId, user, close
   if (kind === 'share') return <ShareDialog board={board} accountId={user.id} request={request} boardUrl={boardLink(board.id).href} roleChanges={data.memberRoleChanges === true} generalAccess={data.generalAccess === true} memberInvitations={data.memberInvitations === true} members={members} memberReadFailed={false} canShare={board.role === 'owner'} canDesignate={board.role === 'owner' && data.facilitation === true}
       allowVisitorLinks={Boolean(data.visitorLinks)} allowVisitorContribution={data.visitorContribution === true} visitorAccessRevision={0}
       directGrants={data.directGrants ?? true} accessRequestRevision={0} close={() => { close(); changed(transferred.current ? 'Propriété transférée. Vous avez le rôle éditeur.' : ''); trigger.focus({ preventScroll: true }); }}
-      onMembers={next => setData(current => current && { ...current, members: next })} notify={setMessage} message={message}
+      onMembers={next => setData(current => current && { ...current, members: next })} notify={() => {}}
       onBoard={next => { transferred.current ||= board.role === 'owner' && next.role !== 'owner'; setBoard(next); }}/>;
   if (kind === 'details') return <BoardDetailsDialog board={board} accountId={user.id} ownerName={members.find(member => member.userId === board.ownerId)?.name}
     canEdit={board.role === 'owner' || board.role === 'editor'} trigger={trigger} close={close} onSaved={() => changed('Informations du tableau enregistrées.')}/>;

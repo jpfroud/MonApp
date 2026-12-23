@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { makeBoard, openBoardMenu, register, share } from './support.mjs';
+import { makeBoard, openBoardMenu, register, share, sharingView } from './support.mjs';
 
 test('a deliberate transfer gives owner controls to the recipient and keeps the previous editor online', async ({ page, browser, baseURL }) => {
   const peer = await browser.newContext({ baseURL });
@@ -26,8 +26,8 @@ test('a deliberate transfer gives owner controls to the recipient and keeps the 
     await expect(recipient.getByRole('toolbar', { name: 'Outils de tableau', exact: true })).toBeVisible();
     await expect(recipient.getByRole('button', { name: note, exact: true })).toHaveCount(0);
     await page.locator('#share-board').click();
-    const dialog = page.getByRole('dialog', { name: 'Partager le tableau' });
-    await dialog.getByText('Réglages avancés', { exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: /^Partager « /u });
+    await sharingView(dialog, 'advanced');
     await dialog.getByText('Transférer la propriété', { exact: true }).click();
     await dialog.getByLabel('Nouvelle personne propriétaire').selectOption({ label: `Elio Bertin · ${email}` });
     await dialog.getByRole('button', { name: 'Préparer le transfert' }).click();

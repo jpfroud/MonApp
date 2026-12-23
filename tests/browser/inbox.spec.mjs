@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { register, selectFromSearch } from './support.mjs';
+import { register, selectFromSearch, sharingView } from './support.mjs';
 
 async function createBoard(page, name, objects) {
   const created = await page.request.post(objects ? '/api/boards/import' : '/api/boards', { data: { name, ...(objects && { objects }) } });
@@ -26,8 +26,9 @@ test('an addressed comment reaches a reader on another board and opens the discu
     await share.getByLabel('Adresse e-mail').fill(email);
     await share.getByRole('combobox', { name: 'Rôle', exact: true }).selectOption('viewer');
     await share.getByRole('button', { name: 'Inviter', exact: true }).click();
+    await sharingView(share, 'people');
     await expect(share.getByText(email)).toBeVisible();
-    await share.getByRole('button', { name: 'Terminé' }).click();
+    await share.getByRole('button', { name: 'Fermer', exact: true }).click();
     await selectFromSearch(page, 'Décision à relire Note');
     await page.getByRole('button', { name: 'Commentaires', exact: true }).click();
 

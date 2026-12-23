@@ -12,11 +12,11 @@ type Answer = { members: Member[] };
  * Personnes ayant accès. Le propriétaire change le droit sur la ligne, animation comprise ; un accès hérité d’un salon ou
  * d’un groupe s’affiche sans se modifier ici, mais qui en tient le droit de modifier peut animer.
  */
-export function PeopleList({ boardId, accountId, request, members, unavailable, canManage, canChangeRoles, canDesignate, openRole, checkEntry, onEntryClosed, onMembers, notify }: {
+export function PeopleList({ boardId, accountId, request, members, unavailable, canManage, canChangeRoles, canDesignate, openRole, checkEntry, onEntryClosed, onMembers }: {
   boardId: string; accountId: string; request: ApiRequest; members?: Member[]; unavailable: boolean; canManage: boolean; canChangeRoles: boolean; canDesignate: boolean;
   /** Droit que l’accès général rendrait à une personne retirée ou abaissée ; `null` si l’entrée est fermée. */
   openRole: GrantedRole | 'unknown' | null; checkEntry: () => void; onEntryClosed: () => void;
-  onMembers: (members: Member[]) => void; notify: (message: string) => void;
+  onMembers: (members: Member[]) => void;
 }) {
   const heading = useId();
   const [removing, setRemoving] = useState<string | null>(null);
@@ -92,9 +92,7 @@ export function PeopleList({ boardId, accountId, request, members, unavailable, 
     const answer = await request<Answer>(`${path}?email=${encodeURIComponent(member.email)}${restrict ? '&restrict=1' : ''}`, 'DELETE', undefined, undefined, headers);
     if (restrict) onEntryClosed();
     const remaining = answer.members.find(item => item.userId === member.userId);
-    const message = remaining ? `Accès direct retiré. Rôle actif · ${roleNames[remaining.role]}.` : 'Accès retiré.';
-    step(answer, message);
-    notify(message);
+    step(answer, remaining ? `Accès direct retiré. Rôle actif · ${roleNames[remaining.role]}.` : 'Accès retiré.');
   });
 
   return <section className="share-members" aria-labelledby={heading}>
