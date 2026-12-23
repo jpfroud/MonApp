@@ -283,6 +283,13 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
     return classificationImpact(catalog, counts);
   }
 
+  /** Un niveau publié et restreint, gardé sans sa restriction. Le supprimer n’ouvre rien : la publication refuse un niveau encore utilisé. */
+  function liftsRestriction({ published, draft }) {
+    const kept = publishedLabelIndex(draft);
+    return [...publishedLabelIndex(published ?? '{"labels":[]}').values()]
+      .some(label => label.restrictReplication === true && kept.has(label.id) && kept.get(label.id).restrictReplication !== true);
+  }
+
   return {
     admin(organizationId) { return state(catalogRow(organizationId)); },
     impact(organizationId, expectedVersion) { return impactFor(organizationId, currentCatalog(organizationId, expectedVersion)); },
@@ -293,11 +300,15 @@ export function createBoardClassification(db, { archiveNow = Date.now, discovery
       const row = current ? updateDraft.get(draft, organizationId, expectedVersion) : insertCatalog.get(organizationId, draft);
       return { state: updatedCatalog(row), changed: true };
     },
-    publish(organizationId, expectedVersion) {
+    /** `keepRestrictions` : qui n’est pas propriétaire ne rend pas copiables des tableaux que le propriétaire a protégés. */
+    publish(organizationId, expectedVersion, { keepRestrictions = false } = {}) {
       const current = currentCatalog(organizationId, expectedVersion);
       if (!current?.draft) return { state: state(current), changed: false, publishedChanged: false };
       const publishedChanged = current.draft !== current.published;
       if (publishedChanged) {
+        if (keepRestrictions && liftsRestriction(current)) {
+          throw new RequestError(403, 'classification_restriction_owner_only', 'Seul le propriétaire de l’espace peut lever la restriction de copie d’un niveau.');
+        }
         const impact = impactFor(organizationId, current);
         if (impact.blocked) {
           const use = impact.rows.find(row => row.blocked).counts;

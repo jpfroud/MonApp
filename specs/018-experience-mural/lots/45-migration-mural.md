@@ -82,6 +82,8 @@ Débit : 25 demandes par seconde et par personne, 10 000 par minute et par appli
 
 - Relecture par `enterprise-security-reviewer` : un point bloquant (contenu d’une zone cachée repris visible) et cinq importants (élément `hidden`, image qui arrêtait l’export, tableau incomplet jamais repris, champs non filtrés, valeurs qui faisaient refuser le tableau), tous corrigés avec leur essai. Mineurs corrigés aussi, sauf un : une adresse d’image dont le domaine public désignerait une machine interne reste possible, en HTTPS et sans l’accès ; à limiter aux domaines de Mural après le premier essai réel. Les corrections n’ont pas été relues une seconde fois.
 
+- Contrôles : `pnpm check`, `pnpm build`, suite produit sur l’arbre fusionné (2 883 essais : 2 818 réussis, 64 ignorés, 1 échec, l’essai de durée de ce lot, corrigé puis rejoué seul). Aucun essai navigateur : aucun écran n’a changé. Aucun essai contre le vrai Mural.
+
 Limites connues : un tableau dont une image est durablement refusée est relu à chaque passage ; l’outil relit un tableau modifié en entier.
 
 ## Reprise

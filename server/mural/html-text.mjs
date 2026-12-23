@@ -38,6 +38,8 @@ export function readMuralHtml(html) {
   const styles = [];
   const lists = [];
   let text = '';
+  // Suivi à part : relire la fin d’un texte qui s’allonge le recopie à chaque fois.
+  let atLineStart = false;
   let breakBefore = false;
   let hidden = '';
 
@@ -48,6 +50,7 @@ export function readMuralHtml(html) {
     breakBefore = false;
     const start = text.length;
     text += part;
+    atLineStart = part.endsWith('\n');
     const style = Object.assign({}, ...styles.map(entry => entry.style));
     if (Object.keys(style).length) runs.push({ start, end: text.length, ...style });
   }
@@ -71,14 +74,18 @@ export function readMuralHtml(html) {
       if (breakBefore && text) text += '\n';
       breakBefore = false;
       text += '\n';
+      atLineStart = true;
       continue;
     }
-    if (blockTags.has(name)) breakBefore = text !== '' && !text.endsWith('\n');
+    if (blockTags.has(name)) breakBefore = text !== '' && !atLineStart;
     if (name === 'ul' || name === 'ol') {
       if (closing) lists.pop();
       else lists.push(name === 'ol' ? 'ordered' : 'bullet');
     } else if (name === 'li' && !closing) {
-      if (breakBefore) text += '\n';
+      if (breakBefore) {
+        text += '\n';
+        atLineStart = true;
+      }
       breakBefore = false;
       const previous = list.at(-1);
       const adjacent = previous && text.indexOf('\n', previous.start) + 1 === text.length;

@@ -240,3 +240,85 @@ Livrés et poussés, sans table, colonne ni index de plus : les points **1**, **
 Restent les points **5, 6, 7, 9, 10**, qui demandent tous une donnée nouvelle, donc l’accord de la session parente sur le schéma. Suivre « Ordre conseillé » et « Stockage et bascule ». Pour le point 5, les commandes à ouvrir aux administrateurs passent toutes par `requireOrganizationWithSso(…, true)` et `requireOrganizationOwnerWithSso`. Pour le point 7, `handOver` choisit l’héritier parmi les membres actifs : en exclure les invités.
 
 Contrôles de la session : suite produit complète, puis les fichiers corrigés rejoués seuls ; `administration`, `my-spaces`, `admin-invitations`, `home`, `workspace` sous trois moteurs. Le parcours d’`administration` a planté une fois sous le Firefox du conteneur, pendant l’analyse axe, y compris sur la version d’avant le lot ; il passe à la dernière exécution.
+
+## Deuxième session, 23 décembre 2026 : stockage et point 5
+
+Accord de la session parente, pour le développement seulement : un contrat facultatif unique, additif, éteint par défaut. Rien n’a été activé sur une base réelle. Décision d’architecture : [ADR-0005](../../../docs/adr/0005-administrateurs-espace.md). Activation et retour : [guide](../../../docs/operations/administration-avancee.md).
+
+### Matrice des droits du point 5
+
+« Oui » suppose le contrat actif, une session valable, le compte affiché en en-tête et, si l’espace l’exige, une preuve d’identité récente. Sans le contrat : 404 pour tous sur les commandes nouvelles, et 403 pour un membre sur les anciennes. Sans session : 401.
+
+| Commande | Propriétaire | Administrateur | Membre | Extérieur |
+|---|---|---|---|---|
+| Lire les rubriques de l’administration | oui | oui | 403 | 404 |
+| Nommer ou retirer un administrateur | oui | oui, se retirer aussi | 403 | 404 |
+| Changer le rôle du propriétaire, le retirer | 403 | 403 | 403 | 404 |
+| Inviter, révoquer, créer ou renommer un salon | oui | oui | 403 | 404 |
+| Donner un rôle dans un salon | oui, à soi aussi | oui, sauf à soi (403) | 403 | 404 |
+| Donner un salon à un groupe d’annuaire | oui | oui, sauf s’il en fait partie (403) | 403 | 404 |
+| Retirer un membre et transmettre ses contenus | oui, à soi aussi | oui, sauf à soi (403) | 403 | 404 |
+| Supprimer un salon en déplaçant ses tableaux | oui | oui, sauf vers un salon qui les lui ouvrirait, archives comprises (403) | 403 | 404 |
+| Publier la classification | oui | oui, sans lever une restriction de copie (403) | 403 | 404 |
+| Poser une conservation | oui | oui | 403 | 404 |
+| Lever une conservation | oui | 403 | 403 | 404 |
+| Nom d’un tableau conservé qu’il n’ouvre pas | visible | masqué | 403 | 404 |
+| Liens visiteurs, invitations aux activités | oui | lecture ; écriture 403 | 403 | 404 |
+| Proposer de céder l’espace | oui | 403 | 403 | 404 |
+| Voir la proposition | la sienne | si elle le vise | si elle le vise | 404 |
+| Accepter | sans objet | si elle le vise, sinon 409 | si elle le vise, sinon 409 | 404 |
+| Ouvrir le tableau d’un autre | selon ses accès | selon ses accès | selon ses accès | 404 |
+
+### Ce qui est livré
+
+- **Stockage.** `server/workspace-administration-schema.mjs` : les tables des points 5, 6, 7, 9 et 10, et quatre déclencheurs. Commande explicite avec sauvegarde. Démarrage classique ou roulant : rien n’est installé.
+- **Point 5.** Nommer et retirer depuis la table des membres ; proposer l’espace, accepter, refuser ou annuler ; administration ouverte aux administrateurs ; libellés du journal.
+
+| Preuve | Essai |
+|---|---|
+| `21e63d8` et `e45dd7c` ouvrent une base avec et sans le contrat ; retour en arrière, puis en avant | `workspace-administration-transition` |
+| Sauvegarde et restauration ; contrat partiel ou modifié refusé ; ordres d’installation avec V3 et V13 | le même |
+| Bascule roulante : deux serveurs réels, activation pendant que le premier sert | le même |
+| Refus par rôle, compte changé, rôle affiché périmé, accord de la personne choisie | `organization-administrators` |
+| Connexion obligatoire : preuve exigée, personne non liée ou suspendue refusée, redémarrage après la cession | le même |
+| Parcours à trois comptes, 1440 et 390 px, analyse axe | `administrators.spec` |
+
+La CI ne prenait que le dernier commit : ces essais, et deux plus anciens, s’y seraient déclarés ignorés. Le job des essais produit prend maintenant l’historique.
+
+### Décisions prises en autonomie
+
+- Vingt administrateurs au plus, en plus du propriétaire ; vingt et un après une cession, car l’ancien propriétaire le devient toujours.
+- Une proposition vaut sept jours. Elle n’est montrée qu’aux deux personnes concernées, et l’administrateur n’en est pas averti.
+- L’en-tête `X-MonApp-Account` et le rôle affiché ne sont obligatoires que si le contrat est actif : sans lui, le comportement d’avant ne change pas.
+- Une invitation d’invité aura sa propre table, sans ligne parmi les invitations ordinaires. Sinon une image antérieure ferait entrer un membre.
+- La base elle-même empêche d’être à la fois invité et administrateur.
+- Le journal passe à cinq réserves : nominations, cession et retraits ont la leur, qu’un administrateur ne peut pas vider en renommant des salons.
+
+### Relecture
+
+La matrice a été **écrite après le code**, contrairement à la consigne ; les refus avaient été listés au point 5 et essayés. La relecture préalable par `enterprise-reviewer` n’a pas été faite. `enterprise-security-reviewer`, en lecture seule, sur le code : aucun bloquant, cinq importants. Trois sont corrigés, avec un essai : invitation d’invité sous une image antérieure, restriction de copie levée par un administrateur, journal vidé. Deux restent, dans les limites. Ces corrections n’ont pas été relues à leur tour.
+
+Seconde lecture des quatre corrections de la première session : **retrait empêché** et **archives sans propriétaire** tiennent. **Rattachement général** tient au moment de la commande. **Classification chassée du journal** tient en partie, voir les limites.
+
+### Limites
+
+- **À montrer au propriétaire.** Un administrateur peut inviter un second compte à lui et lui donner un accès. Le journal le montre, rien ne l’empêche.
+- **Connexion obligatoire.** Un propriétaire suspendu par l’annuaire empêche l’installation de redémarrer. Le défaut existait ; céder l’espace ouvre un chemin de plus. À traiter à part : c’est le démarrage qu’il faut changer.
+- Un éditeur qui alterne deux niveaux plus de 10 000 fois chasse du journal les motifs des autres classifications.
+- Une archive dont le délai de restauration est dépassé garde pour propriétaire une personne partie.
+- Un administrateur peut retirer le propriétaire d’un salon ; celui-ci peut s’y remettre.
+- Une page d’administration ouverte se ferme à son retour au premier plan, pas à l’instant du retrait. Le serveur refuse aussitôt.
+- L’essai statique du droit d’administrer ne lit ni `store.mjs`, ni `index.mjs`, ni le SQL.
+- Connexion obligatoire et annuaire : essayés avec des services simulés, pas avec un fournisseur réel.
+
+### Reprise
+
+Restent, dans l’ordre, **6, 7, 9 et 10**. Leurs tables existent déjà : ne pas toucher au contrat. S’il faut le changer, le faire avant toute activation, sinon il faudra un second contrat.
+
+**Point 6, conception retenue.** Désactiver retire l’appartenance : la cascade emporte salons, accès et administration, et l’essentiel est gardé dans `access` pour être rendu. Pour un tableau possédé, garder `boards.owner_id` et retirer aussi la ligne `owner` de `board_members`, car c’est elle qui donne l’accès : une image antérieure reste fermée. Exclure le propriétaire, soi-même et un compte de l’annuaire. Ne jamais rendre le rôle d’administrateur. Dans `redeemInvite`, traduire l’erreur `monapp_member_suspended` en 403 clair, avec la demande de réactivation. Les déclencheurs existants révoquent déjà les liens visiteurs.
+
+**Point 7.** L’héritier d’un retrait ne peut pas être un invité. Compter les deux sortes d’invitations dans la limite de 50.
+
+**Contrôles de la session**, sur la branche fusionnée. Suite produit : 2 804 réussis, aucun échec, 64 ignorés car ils demandent un réglage ou une ancienne version fournis à part ; les essais de ce lot n’en font pas partie. L’essai de cession sous connexion obligatoire a été ajouté ensuite et joué avec les essais du journal. `administrators`, `administration`, `my-spaces`, `admin-invitations`, `home`, `workspace`, `organization-retention` et `home-departures` sous trois moteurs ; douze autres parcours d’organisation sous Chromium seul.
+
+**Un échec demeure** : « the administration works on a phone… » (`administration.spec`) plante le Firefox du conteneur pendant l’analyse axe. Il a réussi une fois, puis échoué à chaque reprise, et de même quatre fois sur quatre sur la version d’avant ce travail. Il passe sous Chromium et WebKit. À revoir dans la CI.

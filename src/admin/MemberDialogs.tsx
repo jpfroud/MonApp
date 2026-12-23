@@ -29,7 +29,7 @@ export function RoomAccessDialog({ member, rooms, roomError, refreshRooms, accou
         const role = chosen(id);
         try {
           await request(`/api/spaces/${encodeURIComponent(id)}/members/${encodeURIComponent(member.userId)}`, signal, role ? 'PUT' : 'DELETE',
-            role ? { role } : undefined, { 'X-MonApp-Account': accountId });
+            { ...(role && { role }), expectedRole: access.get(id)?.direct ?? null }, { 'X-MonApp-Account': accountId });
         } catch (failure) {
           throw failure instanceof ApiError ? new ApiError(failure.status, `Salon «\u00a0${name}\u00a0»\u00a0: ${failure.message}`, failure.code) : failure;
         }
@@ -71,7 +71,9 @@ export function RemoveMemberDialog({ member, members, organization, accountId, r
   const action = useAction();
   useHeldAddress(action.busy);
   const cancel = useRef<HTMLButtonElement>(null);
-  const [heirId, setHeirId] = useState(accountId);
+  // Un administrateur ne reçoit pas lui-même les tableaux : le propriétaire de l’espace est proposé d’abord.
+  const mayInherit = organization.role === 'owner';
+  const [heirId, setHeirId] = useState(() => mayInherit ? accountId : members.find(({ role }) => role === 'owner')?.userId ?? '');
   const path = `${organizationsPath}/${encodeURIComponent(organization.id)}/members/${encodeURIComponent(member.userId)}`;
   const preview = usePreview<Handover>(`${path}?heir=${encodeURIComponent(heirId)}`, accountId);
   // Les nombres restent affichés pendant la lecture d’un autre choix.
@@ -107,7 +109,7 @@ export function RemoveMemberDialog({ member, members, organization, accountId, r
       {owned > 0 && <div className="stack-form">
         <p><bdi>{member.name}</bdi> possède {boards} dans « {organization.name} ». Aucun ne sera effacé.</p>
         <label>Qui reçoit ses tableaux ?<select value={heirId} disabled={action.busy} onChange={event => setHeirId(event.currentTarget.value)}>
-          <option value={accountId}>Moi</option>
+          {mayInherit && <option value={accountId}>Moi</option>}
           {heirs.map(({ userId, name, email }) => <option key={userId} value={userId}>{name} · {email}</option>)}
         </select></label>
       </div>}
