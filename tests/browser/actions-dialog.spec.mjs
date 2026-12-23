@@ -11,16 +11,15 @@ test('les actions et les raccourcis se lisent par catégorie, dans l’ordre des
   await expect(page.locator('#connection-status')).toContainText('En direct');
   await page.keyboard.press('Control+/');
   const actions = page.getByRole('dialog', { name: 'Actions', exact: true });
-  const categories = ['Outils', 'Ajouter', 'Organiser', 'Tableau', 'Affichage', 'Collaborer', 'Exporter'];
+  const categories = ['Fréquentes', 'Créer', 'Ranger', 'Animer', 'Ouvrir', 'Exporter', 'Apprendre'];
   // Lu dans la page : `allTextContents` garde ces titres, et Firefox piloté par Playwright s’arrête quand la recherche les retire.
   const shown = await actions.evaluate(dialog => [...dialog.querySelectorAll('h3')].map(title => title.textContent));
-  expect(shown.filter(name => categories.includes(name))).toEqual(categories);
-  expect(new Set(shown).size).toBe(shown.length);
+  expect(shown).toEqual(categories);
   await page.screenshot({ path: test.info().outputPath('actions.png') });
 
   const search = actions.getByRole('searchbox', { name: 'Rechercher une action', exact: true });
   await search.fill('apparence');
-  await expect(actions.getByRole('heading', { level: 3 })).toHaveText(['Tableau']);
+  await expect(actions.getByRole('heading', { level: 3 })).toHaveText(['Ouvrir']);
   await search.press('Enter');
   await expect(actions).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Apparence du tableau', exact: true })).toBeVisible();

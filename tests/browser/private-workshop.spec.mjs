@@ -475,6 +475,9 @@ test('a note refused by a round that ends before the page reads it is given back
   });
 });
 
+/** Tapé avant la manche dans un objet commun, un texte a pu se voir en direct : seules les autres trames ne doivent pas le contenir. */
+const isTyping = frame => frame.startsWith('{"type":"typing"');
+
 test('starting a round never takes the text someone is typing', async ({ browser }) => {
   test.setTimeout(90_000);
   await withWorkshop(browser, undefined, async ({ owner, member, reader, read }) => {
@@ -491,6 +494,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     };
     const own = async () => (await read(member, '/private-workshop')).notes.map(note => note.text);
     const unseen = async text => { for (const view of [owner, reader]) for (const frame of await view.received()) expect(frame).not.toContain(text); };
+    const unsaved = async text => { for (const view of [owner, reader]) for (const frame of await view.received()) if (!isTyping(frame)) expect(frame).not.toContain(text); };
 
     // Post-it neuf, encore vide pour les autres : il quitte le tableau avec son texte, mis en forme ou non, et la frappe continue.
     await page.keyboard.press('n');
@@ -508,7 +512,8 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await page.keyboard.press('Escape');
     await expect.poll(own).toEqual(['Secret, gras et la suite']);
     await expect.poll(shared).toEqual(['Déjà là']);
-    await unseen('Secret');
+    await unsaved('Secret');
+    await unseen('et la suite');
     await revealAll(owner.page);
     await expect(bar(page)).toHaveCount(0);
     await expect.poll(shared).toEqual(['Déjà là', 'Secret, gras et la suite']);
@@ -527,7 +532,8 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await page.keyboard.press('Escape');
     await expect.poll(own).toEqual(['mais confidentiel, toujours']);
     expect((await read(owner)).objects.find(({ id }) => id === known.id).text).toBe('Déjà là');
-    await unseen('confidentiel');
+    await unsaved('confidentiel');
+    await unseen('toujours');
     // Un texte commun ne s’ouvre plus avant la fin.
     await open(known.id);
     await expect(page.getByText('Pendant le mode privé, écrivez dans vos propres post-it : ce texte est lu par tous.', { exact: true })).toBeVisible();
@@ -548,7 +554,7 @@ test('starting a round never takes the text someone is typing', async ({ browser
     await expect(mine(page)).toHaveCount(1);
     await expect.poll(own).toEqual(['en retard']);
     expect((await read(owner)).objects.find(({ id }) => id === known.id).text).toBe('Déjà là');
-    await unseen('en retard');
+    await unsaved('en retard');
     await revealAll(owner.page);
     await expect(bar(page)).toHaveCount(0);
     const count = (await shared()).length;
@@ -646,7 +652,7 @@ test('text added to a shape or to a formatted note when a round starts goes to i
       await expect.poll(own).toEqual(['réservée']);
       expect(await text(object.id)).toBe(before);
     }
-    for (const view of [owner, reader]) for (const frame of await view.received()) expect(frame).not.toMatch(/ réservée?"/u);
+    for (const view of [owner, reader]) for (const frame of await view.received()) if (!isTyping(frame)) expect(frame).not.toMatch(/ réservée?"/u);
   }, [shape, rich, card]);
 });
 
