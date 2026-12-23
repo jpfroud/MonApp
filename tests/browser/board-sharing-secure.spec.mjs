@@ -356,13 +356,19 @@ test('one link for everyone: someone who has access enters with their account, a
     await expect(member).toHaveURL(`${origin}/?board=${boardId}`);
     await outsider.goto(link);
     await expect(button(outsider, 'Entrer en visiteur')).toBeVisible();
-    await expect(outsider.getByRole('link', { name: 'Se connecter', exact: true })).toHaveAttribute('href', `/?board=${boardId}`);
+    await expect(outsider.getByRole('link', { name: 'Entrer avec mon compte', exact: true })).toHaveAttribute('href', `/?board=${boardId}`);
     expect((await outsider.request.get(`/api/boards/${boardId}`)).status()).toBe(404);
 
-    // L’accès général couvre ce compte : il rejoint le tableau, et on le lui dit.
+    // L’accès général couvre ce compte : il rejoint le tableau s’il le demande, et on le lui dit.
     await dialog.getByRole('combobox', { name: 'Accès général', exact: true }).selectOption({ label: 'Toute personne ayant un compte' });
     await expect(dialog.getByText('Accès général modifié.', { exact: true })).toBeVisible();
+    const joins = [];
+    covered.on('request', request => { if (request.url().endsWith('/general-access')) joins.push(request.method()); });
     await covered.goto(link);
+    await expect(button(covered, 'Entrer en visiteur')).toBeVisible();
+    await expect(covered.getByText('Connecté : Noa Arrivée.', { exact: false })).toContainText('Votre nom sera visible des membres du tableau.');
+    expect(joins).toEqual([]);
+    await covered.getByRole('link', { name: 'Entrer avec mon compte', exact: true }).click();
     await expect(covered.locator('#connection-status')).toContainText('En direct');
     await expect(covered.getByText('Vous êtes maintenant membre de ce tableau.', { exact: false })).toBeVisible();
 
@@ -371,6 +377,36 @@ test('one link for everyone: someone who has access enters with their account, a
     await button(dialog, 'Lien copié').click();
     await expect(dialog.getByRole('textbox', { name: /^La copie a été refusée/u })).toHaveValue(link);
   }, { generalAccessAccounts: true });
+});
+
+test('a visitor link lasts a month at first, up to a year or until a chosen day, and the copied address stays the same', async ({ browser }) => {
+  await secureApp(browser, 1, async ([owner]) => {
+    await registerByApi(owner, 'Gaël Propriété');
+    const boardId = await createBoardByApi(owner, 'Atelier au long cours');
+    const dialog = await openSharing(owner, boardId);
+    const visitors = dialog.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+    await button(dialog, 'Réglages avancés').click();
+    const duration = dialog.getByRole('combobox', { name: 'Expiration du lien', exact: true });
+    await expect(duration.locator('option:checked')).toHaveText('30 jours');
+    await duration.selectOption({ label: '1 an' });
+    await button(dialog, 'Retour').click();
+    await visitors.getByRole('combobox').selectOption({ label: 'Peut voir' });
+    await expect(visitors.getByText(/^Entre sans compte, jusqu’au /u)).toBeVisible();
+    const address = await visitorAddress(dialog).inputValue();
+
+    await button(dialog, 'Réglages avancés').click();
+    const end = dialog.getByRole('combobox', { name: 'Fin du lien', exact: true });
+    await end.selectOption({ label: 'Choisir une date…' });
+    const day = new Date(Date.now() + 40 * 86_400_000);
+    const value = [day.getFullYear(), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0')].join('-');
+    await dialog.getByLabel('Dernier jour', { exact: true }).fill(value);
+    await button(dialog, 'Enregistrer la durée').click();
+    await expect(dialog.getByLabel('Dernier jour', { exact: true })).toHaveCount(0);
+    const { link } = await (await owner.request.get(`/api/boards/${boardId}/visitor-link`)).json();
+    expect(Date.parse(link.expiresAt)).toBe(new Date(`${value}T23:59:59`).getTime());
+    await button(dialog, 'Retour').click();
+    expect(await visitorAddress(dialog).inputValue()).toBe(address);
+  });
 });
 
 test('a visitor link no longer known here is replaced from the copy button, passphrase included', async ({ browser }) => {

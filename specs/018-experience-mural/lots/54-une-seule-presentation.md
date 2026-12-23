@@ -9,6 +9,8 @@
 5. **Confirmations** : « Annuler » et le nom de l’action, jamais « Continuer ».
 6. **Menu de son propre avatar** : comparer à la section 17 et combler ce qui manque.
 
+**Déjà fait par le lot 49 (point 10).** Barre comparée à Mural : ordre et contenu déjà bons, inchangés. Le bouton de fin dit « Terminer » pour sa propre présentation, « Arrêter » pour qui conduit une présentation commune et « Quitter » pour qui la suit (`src/Presentation.tsx`). Restent ici : le plan commun, le menu de la barre et le passage de main.
+
 **Attention.** Une présentation en cours pendant la mise à jour, une page ancienne, un visiteur, un passage de main ; l’étape masquée reste masquée pour ceux qui n’y ont pas droit. Aucun changement du schéma SQLite.
 
 **Vérifier.** Trois personnes, trois moteurs, 1440 et 390 px, clavier ; relecture indépendante.

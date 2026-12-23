@@ -47,14 +47,17 @@
 
 **Vérifier.** Captures avant et après à 1440 et 390 px, trois moteurs ; clavier, lecteur, animateur, éditeur, visiteur ; menu entier visible à 768 px de haut. Les parcours qui passaient par l’ancien menu sont adaptés, jamais retirés (`openBoardMenu`, `showBoardOptionsGroup` dans `tests/browser/support.mjs`).
 
-**Résultat.** Menu de treize lignes pour un propriétaire, entier à 768 px de haut. Points 1 à 5, 6, 7, 8 et 10 livrés ; preuves et limites ci-dessous.
+**Résultat.** Menu de treize lignes pour un propriétaire, entier à 768 px de haut. Points 1 à 10 livrés, sauf la couleur libre du canevas et les tuiles du point 9, confiées au lot 51 ; limites ci-dessous.
 
 - **Réglages partagés** (thème d’avatars, liens collés) : `server/board-settings.mjs`, dans une ligne masquée de `board_objects`, sans changer le schéma, comme les étiquettes. Un duplicata les garde. Seules les pages qui les connaissent les reçoivent.
 - **Thème d’avatars** : l’animal du visiteur ne change pas dans les messages ; le dessin et le nom se déduisent du thème. Un lien en lecture ne l’apprend jamais.
 - **Neige** : flocons en CSS, sans travail pour le canevas, cochée pour soi seul jusqu’à la fermeture de la page.
-- **Journal** : vignette (famille, forme, couleur, jamais le texte) sur les ajouts et les suppressions ; au moins trois ajouts ou suppressions sans pause font une ligne à déplier, et « Récupérer » les rend tous.
+- **Journal** : vignette (famille, forme, couleur, jamais le texte) sur les ajouts et les suppressions ; au moins trois ajouts ou suppressions sans pause font une ligne à déplier, et « Récupérer » rend ceux qui peuvent l’être, d’un geste qui s’annule en une fois. Un objet déjà récupéré ailleurs n’arrête pas les autres ; le volet en fait le compte.
 - **Historique** : courbe d’activité derrière la frise, cadre bleu et « Sélection seulement » sur une version passée.
 - **Présentation** : l’ordre était déjà celui de Mural ; le bouton de fin dit « Terminer ». Un participant à la présentation d’une autre personne garde « Quitter ».
+- **Vue éloignée** : sous 30 %, un objet posé depuis un panneau ou tiré de la barre se rapproche jusqu’à 40 %, ou moins s’il ne tiendrait pas dans la vue. Au-dessus, la vue ne bouge pas. Les tuiles du panneau « Tableaux et zones » reviennent au lot 51, sur décision du pilotage.
+
+**Preuves (23 décembre).** Écrans du menu, des réglages, du journal et de l’historique regardés à 1440 et 390 px. Points 1 à 8 et 10 : 18 fichiers de parcours sous les trois moteurs ; ceux qui échouaient, essais à accorder et un défaut du journal, corrigés puis rejoués. Point 9 : 21 fichiers sous Chromium, où `board-dock-add` et `area-in-place` ont échoué (le second accordé au lot 40, puis vert), et 12 sous Firefox et WebKit. Suite produit entière jouée une fois, sous forte charge : 7 lignes en échec, vertes une fois leurs fichiers rejoués à part. Relectures : `enterprise-security-reviewer` (points 1 à 5) et `enterprise-reviewer` (6, 7, 8, 10), rien de bloquant, les points importants corrigés sauf les essais notés aux limites. Le point 9 et les corrections de la seconde relecture n’ont pas été relus. Suites entières finales : à lire dans la CI.
 
 ## Décisions prises en autonomie
 
@@ -66,6 +69,12 @@
 
 ## Limites
 
+- Le journal garde 100 suppressions récupérables par tableau : au-delà, le bouton dit « Récupérer 100 sur 105 ».
+- Supprimé, un objet d’une étape masquée montre dans le journal son type, sa forme et sa couleur, jamais son texte ; le type s’y lisait déjà avant ce lot.
+- La neige passe devant la barre de l’objet sélectionné, qui appartient au canevas ; elle ne prend aucun clic.
+- Le Firefox des essais plante pendant l’analyse axe d’`organization-guest-files` et d’`organization-space-colors` ; même plantage sur la branche sans ce lot.
+- Sans essai propre : réglages dans une organisation sans preuve SSO, dernier auteur pendant et après une manche anonyme, absence des réglages dans l’export, les versions, la recherche et l’API.
+- `board-dock-add` échouait par moments avant ce lot : un document posé à 135 px du centre. Il passe, une fois joué, depuis la fusion du lot 53, qui a changé cet essai.
 - **Couleur libre du canevas : non faite.** Une contrainte SQLite n’accepte que les fonds de la liste ; à étudier avec le lot 44.
 - La carte d’accueil d’un visiteur montre un animal tant que le tableau n’est pas ouvert, même avec un autre thème.
 - Le nom et la couleur n’ont pas de contrôle de version : entre deux onglets, le dernier enregistrement gagne, comme avant ce lot.

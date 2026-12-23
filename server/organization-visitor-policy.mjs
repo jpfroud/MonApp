@@ -1,3 +1,4 @@
+import { longestMaximumHours } from './organization-visitor-options.mjs';
 import { invalid, RequestError, requireRecord } from './validation.mjs';
 
 const modes = new Set(['closed', 'read', 'contribute']);
@@ -156,7 +157,7 @@ export function organizationVisitorPolicyInput(value) {
 
 export function createOrganizationVisitorPolicy(db, {
   enabled, contributionEnabled, transaction, requireOrganizationOwner, requireOrganizationAdministrator, requireCurrentSession, readSsoPolicy, classification,
-  publishedLabels, recordEvent, ownedByGuest = () => false,
+  publishedLabels, recordEvent, options, ownedByGuest = () => false,
 }) {
   const policy = db.prepare('SELECT mode, version, allowed_label_ids FROM organization_visitor_link_policies WHERE organization_id = ?');
   const writePolicy = db.prepare(`INSERT INTO organization_visitor_link_policies (organization_id, mode, version, allowed_label_ids)
@@ -179,7 +180,7 @@ export function createOrganizationVisitorPolicy(db, {
     if (!readSsoPolicy && registryExists.get()) return null;
     const current = readSsoPolicy?.(organizationId);
     if (!current) return 0;
-    return current.enforced === 0 && Number.isSafeInteger(current.version) && current.version > 0 ? current.version : null;
+    return (current.enforced === 0 || options.permits(organizationId, current)) && Number.isSafeInteger(current.version) && current.version > 0 ? current.version : null;
   }
 
   function adminState(organizationId) {
@@ -200,6 +201,7 @@ export function createOrganizationVisitorPolicy(db, {
   }
 
   /** L’empreinte qui autorise un lien, ou ce qui le ferme : la personne qui partage doit savoir à qui s’adresser. */
+  const closedBySso = () => ({ refusal: options.installed() ? 'sso' : 'sso-not-installed' });
   function judge(boardId, ownerId, role) {
     if (!enabled || (role !== 'read' && (role !== 'contribute' || !contributionEnabled))) return { refusal: 'installation' };
     const location = eligibleBoard.get({ boardId, ownerId });
@@ -209,16 +211,18 @@ export function createOrganizationVisitorPolicy(db, {
     const { organization_id: organizationId, space_id: spaceId } = location;
     const current = policy.get(organizationId);
     const sso = ssoVersion(organizationId);
-    if (!current || (current.mode !== 'contribute' && (current.mode !== 'read' || role !== 'read'))) return { refusal: sso === null ? 'sso' : 'policy' };
-    if (sso === null) return { refusal: 'sso' };
+    if (!current || (current.mode !== 'contribute' && (current.mode !== 'read' || role !== 'read'))) return sso === null ? closedBySso() : { refusal: 'policy' };
+    if (sso === null) return closedBySso();
     const scope = classification(boardId, organizationId);
     if (scope?.restricted === true) return { refusal: 'restricted' };
     if (!scope?.labelId) return { refusal: 'unclassified' };
     if (!Number.isSafeInteger(scope.catalogVersion) || scope.catalogVersion < 1
       || !Number.isSafeInteger(scope.version) || scope.version < 0 || scope.restricted !== false
       || !JSON.parse(current.allowed_label_ids).includes(scope.labelId)) return { refusal: 'classification' };
+    // Sans réglage touché, l’empreinte reste celle des images antérieures. Avec lui, elles ne la reconnaissent pas : le lien s’y ferme.
+    const { revision } = options.current(organizationId);
     const stamp = JSON.stringify({ boardId, ownerId, spaceId, role, policyVersion: current.version, ssoVersion: sso,
-      labelId: scope.labelId, catalogVersion: scope.catalogVersion, classificationVersion: scope.version });
+      labelId: scope.labelId, catalogVersion: scope.catalogVersion, classificationVersion: scope.version, ...(revision > 0 && { optionsRevision: revision }) });
     return { organizationId, stamp };
   }
   const basis = (boardId, ownerId, role) => {
@@ -228,14 +232,28 @@ export function createOrganizationVisitorPolicy(db, {
 
   if (readSsoPolicy && registryExists.get()) {
     // The supported SSO operator can change policy on a stopped copy of the database.
-    transaction(() => db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
-      SELECT guard.link_id FROM board_visitor_link_organizations guard
-      LEFT JOIN main.organization_sso_policies sso ON sso.organization_id = guard.organization_id
-      WHERE sso.enforced IS 1 OR json_extract(guard.stamp, '$.ssoVersion') IS NOT coalesce(sso.version, 0)
-    )`).run());
+    transaction(() => {
+      const issued = db.prepare('SELECT DISTINCT organization_id AS id FROM board_visitor_link_organizations').all();
+      const permitted = Object.fromEntries(issued.filter(({ id }) => ssoVersion(id) !== null).map(({ id }) => [id, options.current(id).revision]));
+      db.prepare(`DELETE FROM board_visitor_links WHERE id IN (
+        SELECT guard.link_id FROM board_visitor_link_organizations guard
+        LEFT JOIN main.organization_sso_policies sso ON sso.organization_id = guard.organization_id
+        LEFT JOIN json_each(?) permitted ON permitted.key = guard.organization_id
+        WHERE permitted.key IS NULL OR coalesce(json_extract(guard.stamp, '$.optionsRevision'), 0) IS NOT permitted.value
+          OR json_extract(guard.stamp, '$.ssoVersion') IS NOT coalesce(sso.version, 0)
+      )`).run(JSON.stringify(permitted));
+    });
   }
 
+  const retire = db.prepare('DELETE FROM board_visitor_links WHERE id IN (SELECT link_id FROM board_visitor_link_organizations WHERE organization_id = ?)');
+
   return {
+    retireLinks: organizationId => retire.run(organizationId),
+    /** Durée la plus longue d’un lien de ce tableau, en heures. */
+    maximumHours(boardId) {
+      const organizationId = placement.get(boardId)?.organization_id;
+      return organizationId ? options.current(organizationId).maxHours : longestMaximumHours;
+    },
     organizationOf(boardId) { return placement.get(boardId)?.organization_id ?? null; },
     basis,
     refusal: (boardId, ownerId, role) => judge(boardId, ownerId, role).refusal,
