@@ -15,8 +15,30 @@ export function organizationSsoRuntimeEnabled(env, profile) {
   return true;
 }
 
-// The caller reads the active policies and the current owner bindings in the same boot transaction.
-// This check intentionally requires current durable bindings without requiring an unexpired login.
+/** Pourquoi le propriétaire d’un espace où le SSO est obligatoire ne peut pas y entrer ; `null` quand tout va bien. */
+export function createOrganizationSsoOwnerCheck(db) {
+  const owners = db.prepare(`
+    SELECT policy.issuer, member.user_id AS ownerId, identity.subject, managed.active
+    FROM main.organization_sso_policies policy
+    LEFT JOIN main.organization_members member ON member.organization_id = policy.organization_id AND member.role = 'owner'
+    LEFT JOIN main.oidc_identities identity ON identity.user_id = member.user_id AND identity.issuer = policy.issuer
+    LEFT JOIN main.scim_directory_users managed ON managed.user_id = member.user_id
+    WHERE policy.organization_id = ? AND policy.enforced = 1 LIMIT 2
+  `);
+  return organizationId => {
+    const rows = owners.all(organizationId);
+    if (!rows.length) return null;
+    const [{ issuer, ownerId, subject, active }] = rows;
+    if (rows.length !== 1 || ownerId === null) return 'owner_missing';
+    if (active !== null && active !== 1) return 'owner_suspended';
+    return organizationSsoSubjectFingerprint(issuer, subject) ? null : 'owner_unlinked';
+  };
+}
+
+/**
+ * À lire dans la transaction du démarrage. Une configuration ou un registre invalide arrête l’installation.
+ * Un propriétaire indisponible ne concerne que son espace : il est rendu dans la liste, et l’appelant le garde fermé.
+ */
 export function requireOrganizationSsoRuntimeRegistry(db, registry, profile) {
   if (!registry?.hasEnforcedPolicies) throw organizationSsoStartupError('organization_sso_active_registry_required');
   if (!organizationSsoHttpsUrl(profile?.issuer) || !isOrganizationSsoFingerprint(profile?.fingerprint)) {
@@ -28,28 +50,30 @@ export function requireOrganizationSsoRuntimeRegistry(db, registry, profile) {
   `).get(profile.issuer, profile.fingerprint);
   if (differentProfile) throw organizationSsoStartupError('organization_sso_runtime_profile_mismatch');
 
-  const ownerUnavailable = () => organizationSsoStartupError('organization_sso_runtime_owner_unavailable');
   try {
-    const owners = db.prepare(`
-      SELECT count(member.user_id) AS ownerCount, max(identity.subject) AS subject,
-        count(account.id) FILTER (WHERE managed.user_id IS NULL OR managed.active = 1) AS activeCount
-      FROM main.organization_sso_policies policy
-      LEFT JOIN main.organization_members member ON member.organization_id = policy.organization_id AND member.role = 'owner'
-      LEFT JOIN main.users account ON account.id = member.user_id
-      LEFT JOIN main.oidc_identities identity ON identity.user_id = account.id AND identity.issuer = policy.issuer
-      LEFT JOIN main.scim_directory_users managed ON managed.user_id = account.id
-      WHERE policy.enforced = 1 GROUP BY policy.organization_id
-    `);
-    for (const { ownerCount, activeCount, subject } of owners.iterate()) {
-      if (ownerCount !== 1 || activeCount !== 1 || !organizationSsoSubjectFingerprint(profile.issuer, subject)) throw ownerUnavailable();
-    }
+    const check = createOrganizationSsoOwnerCheck(db);
+    return db.prepare('SELECT organization_id AS organizationId FROM main.organization_sso_policies WHERE enforced = 1 ORDER BY organization_id').all()
+      .map(({ organizationId }) => ({ organizationId, reason: check(organizationId) })).filter(({ reason }) => reason);
   } catch (error) {
-    if (error.code === 'ERR_SQLITE_ERROR') throw ownerUnavailable();
+    // Une base illisible n’est pas un propriétaire suspendu : elle arrête toujours le démarrage.
+    if (error.code === 'ERR_SQLITE_ERROR') throw organizationSsoStartupError('organization_sso_runtime_owner_unavailable');
     throw error;
   }
 }
 
-/** La même exigence qu’au démarrage, avant de changer de propriétaire : sans elle, la prochaine relance serait refusée. */
+const ownerProblems = {
+  owner_suspended: 'son propriétaire est suspendu par l’annuaire. Le réactiver dans l’annuaire',
+  owner_unlinked: 'son propriétaire n’est pas lié au fournisseur d’identité. Rétablir cette association',
+  owner_missing: 'il n’a pas de propriétaire. Restaurer cette donnée',
+};
+
+/** Une ligne par espace resté fermé, pour le journal du serveur : un identifiant, jamais un nom. */
+export function closedOrganizationReport({ organizationId, reason }) {
+  return `MonApp organization SSO: organization_sso_${reason} · espace ${organizationId} fermé à tous ses membres : ${ownerProblems[reason]}. `
+    + 'L’espace rouvrira alors sans redémarrage. Les autres espaces sont servis.';
+}
+
+/** La même exigence qu’au démarrage, avant de changer de propriétaire : sans elle, l’espace resterait fermé à la prochaine relance. */
 export function organizationSsoOwnerReady(db, registry, organizationId, userId) {
   if (!registry) return true;
   const policy = db.prepare('SELECT issuer FROM main.organization_sso_policies WHERE organization_id = ? AND enforced = 1').get(organizationId);

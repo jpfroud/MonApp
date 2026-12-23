@@ -51,7 +51,7 @@ export function createOrganizationAdministrators(db, {
   function obstacle(organizationId, userId) {
     if (!accountActive(userId)) return 'Le compte de cette personne est suspendu.';
     if (!organizations.canOwnAnother(userId)) return 'Cette personne possède déjà autant d’espaces que possible.';
-    // Sous connexion obligatoire, un propriétaire non lié empêcherait toute l’installation de redémarrer.
+    // Sous connexion obligatoire, un propriétaire non lié laisserait l’espace fermé à la prochaine relance.
     return ownerReady(organizationId, userId) ? null : 'Cette personne ne s’est pas encore connectée avec le compte de l’organisation.';
   }
 

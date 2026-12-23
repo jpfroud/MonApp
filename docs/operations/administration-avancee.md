@@ -45,4 +45,4 @@ Aucune commande ne retire le contrat. Pour s’en défaire, restaurer la sauvega
 
 ## Connexion obligatoire par fournisseur d’identité
 
-Avant une cession, le serveur vérifie que la future personne propriétaire est active et liée au fournisseur. Si l’annuaire la suspend **plus tard**, l’installation refuse de redémarrer, comme pour tout propriétaire d’un espace où la connexion est obligatoire. Faire céder l’espace avant de suspendre son propriétaire dans l’annuaire.
+Avant une cession, le serveur vérifie que la future personne propriétaire est active et liée au fournisseur. Si l’annuaire la suspend **plus tard**, l’espace se ferme à la relance suivante, jusqu’à sa réactivation ; les autres espaces sont servis. Voir [Un espace fermé au démarrage](runbook.md#un-espace-fermé-au-démarrage). Faire céder l’espace avant de suspendre son propriétaire dans l’annuaire.

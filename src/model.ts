@@ -568,7 +568,7 @@ export type ServerMessage = BoardCallStatus | BoardCallEvent | StickyReactionCou
     boardTags?: BoardTagRegistry;
     stickyAppearanceBatches?: true;
     tableIndependentCopies?: true; tableIndependentCopyBatches?: true;
-    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
+    objectTypeConversions?: true; objectShapeConversions?: true; objectShapeConversionTargets?: true; objectShapeParagraphs?: true; noteConversionReleases?: true } & Snapshot & Partial<BoardRichTextSnapshot>)
   | ({ type: 'board-details' } & Pick<BoardSummary, 'name' | 'description' | 'status' | 'updatedAt'>)
   | { type: 'board-background'; background: BoardBackground }
   | { type: 'board-tags'; version: number; tags: BoardTag[] }
@@ -770,6 +770,8 @@ export interface CanvasProps {
   awaitsRemoval?: (id: string) => boolean;
   selectedIds: string[];
   searchMatchIds?: ReadonlySet<string>;
+  /** Pendant une présentation, les cadenas des objets verrouillés ne se dessinent pas. */
+  hideLocks?: boolean;
   /** Personnes qui animent : une étoile accompagne leur curseur. */
   animators?: ReadonlySet<string>;
   selectAllIncludesLocked?: boolean;
@@ -832,6 +834,8 @@ export interface CanvasProps {
   gridOthers?: boolean;
   areaLockedContent?: boolean;
   onInteractionError?: (message: string) => void;
+  /** Un geste vise un objet verrouillé : rien ne bouge, et la page le dit. */
+  onLockedGesture?: (objectId: string) => void;
   /** `area` : un seul geste crée, déplace, agrandit ou vide une zone. */
   onOperations?: (operations: BoardOperation[], area?: boolean) => void;
   /** Absent chez un visiteur : ses gestes s’appliquent toujours tout de suite. */

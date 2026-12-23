@@ -68,9 +68,9 @@ export function timerActions(state: 'idle' | 'running' | 'paused', maximum: numb
 export type LockScope = 'selection' | 'sticky' | 'all';
 type LockState = { locked: number; free: number };
 
-/** Verrous. `board` : état du tableau entier et des post-it, pour qui anime. `settling` : un verrou change peut-être encore, l’état donné ne refuse rien. */
-export function lockActions({ selection, board, unavailable, settling, run }: {
-  selection: LockState; board?: { all: LockState; sticky: LockState }; unavailable?: string; settling?: boolean; run: (scope: LockScope, locked: boolean) => void;
+/** Verrous. `board` : état du tableau entier et des post-it. `settling` : un verrou change peut-être encore, l’état donné ne refuse rien. `member` : n’anime pas ; peut tout déverrouiller, comme dans le menu, mais pas verrouiller le tableau. */
+export function lockActions({ selection, board, unavailable, settling, member, run }: {
+  selection: LockState; board?: { all: LockState; sticky: LockState }; unavailable?: string; settling?: boolean; member?: boolean; run: (scope: LockScope, locked: boolean) => void;
 }): ActionItem[] {
   const one = (scope: LockScope, locked: boolean, label: string, state: LockState, empty: string) => ({
     icon: locked ? 'lock' as const : 'unlock' as const, label, action: () => run(scope, locked),
@@ -79,8 +79,9 @@ export function lockActions({ selection, board, unavailable, settling, run }: {
   const noSelection = 'Sélectionnez d’abord un objet.';
   return actionGroup('Ranger', [
     one('selection', true, 'Verrouiller la sélection', selection, noSelection), one('selection', false, 'Déverrouiller la sélection', selection, noSelection),
-    ...(board ? [
-      one('all', true, 'Tout verrouiller', board.all, 'Le tableau est vide.'), one('all', false, 'Tout déverrouiller', board.all, 'Le tableau est vide.'),
+    ...(board && !member ? [one('all', true, 'Tout verrouiller', board.all, 'Le tableau est vide.')] : []),
+    ...(board ? [one('all', false, 'Tout déverrouiller', board.all, 'Le tableau est vide.')] : []),
+    ...(board && !member ? [
       one('sticky', true, 'Verrouiller tous les post-it', board.sticky, 'Le tableau n’a pas de post-it.'),
       one('sticky', false, 'Déverrouiller tous les post-it', board.sticky, 'Le tableau n’a pas de post-it.'),
     ] : []),

@@ -151,7 +151,8 @@ function preparePolicy(candidate, { organizationId, ownerId, expectedVersion, ma
       }
 
       const prepared = openOrganizationSsoPolicyRegistry(db, { allowEnforced: true });
-      requireOrganizationSsoRuntimeRegistry(db, prepared, profile);
+      // Un autre espace, dont le propriétaire est absent, n’empêche pas de préparer celui-ci.
+      if (requireOrganizationSsoRuntimeRegistry(db, prepared, profile).some(closed => closed.organizationId === organizationId)) throw denied('organization_sso_runtime_owner_unavailable');
       if (db.prepare('PRAGMA integrity_check').get()?.integrity_check !== 'ok' || db.prepare('PRAGMA foreign_key_check').get()) {
         throw denied('candidate_integrity_failed');
       }

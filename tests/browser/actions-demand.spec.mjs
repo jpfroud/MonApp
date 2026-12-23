@@ -179,6 +179,8 @@ test('chacun ne voit que ce qu’il peut faire', async ({ page, browser }) => {
     await field(editor).fill(demand);
     await expect(actions(editor).getByText('Aucune action correspondante.', { exact: true })).toBeVisible();
   }
+  await field(editor).fill('tout déverrouiller');
+  await expect(offered(editor, 'Tout déverrouiller')).toBeVisible();
   await facilitateByApi(page, id, editor);
   await editor.reload();
   await expect(editor.locator('#connection-status')).toContainText('En direct');

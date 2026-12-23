@@ -22,7 +22,7 @@
 - Sans nombre, la fenêtre propose 10 post-it ou 5 autres objets. Un nombre hors de 1 à 100 est refusé avec la raison. Écarté : ramener 101 à 100 sans le dire.
 - Un seul commentaire à la fois : il n’existe qu’avec son texte. Écarté : créer des commentaires vides.
 - Un minuteur déjà lancé n’est pas remplacé : la commande demande de l’arrêter d’abord. Écarté : écraser celui que tout le monde suit.
-- « Verrouiller un post-it », au singulier, vise la sélection ; « tous les post-it » et « tout » sont réservés à qui anime. Le verrou posé peut être retiré par tout membre ; « Seulement les animateurs » reste dans « Verrouiller des objets ».
+- « Verrouiller un post-it », au singulier, vise la sélection ; « tous les post-it » et « Tout verrouiller » sont réservés à qui anime ; « Tout déverrouiller » est ouvert à tout éditeur, comme dans le menu du lot 40. Le verrou posé peut être retiré par tout membre ; « Seulement les animateurs » reste dans « Verrouiller des objets ».
 - Champ vide, Entrée ne lance rien tant qu’aucune ligne n’est choisie : sinon Ctrl+/ puis Entrée referait la dernière commande.
 - Français d’abord, quelques mots anglais acceptés (« sticky », « timer »). Écarté : français seul.
 
@@ -33,7 +33,7 @@
 - **Fait.** Les six points, dans `src/actions/` : `understand.ts` (analyse, fonction pure), `board-actions.ts` (création en nombre, verrous, minuteur), `create-many.ts` (grille), `timer-command.ts`, `recent-actions.ts`, `ActionsDialog.tsx`. Création, rangement et verrous passent par la file du lot 24.
 - **Trouvé en rejouant avec 250 ms, ou sous WebKit.** Trois commandes enchaînées étaient refusées à tort : « Verrouiller la sélection » juste après une création, « Tout déverrouiller » juste après un verrou, « Ranger » avant que l’écran montre les objets créés. Corrigées et couvertes par le même parcours.
 - **Relecture** par `enterprise-reviewer` : aucun bloquant, cinq importants et quatre mineurs, tous corrigés. Aucune commande de l’ancienne liste n’a disparu (libellés comparés).
-- **Contrôles**, après fusion de la branche. Types et construction. Parcours de la fenêtre : 11 réussis sous chacun des trois moteurs, et 10 avec `SLOW=250` sous Chromium. Seize parcours voisins sous Chromium : 123 réussis. Suite produit : 2 817 réussis, 64 ignorés, aucun échec, jouée juste avant la reprise du mode privé ci-dessous, qui ne touche que `src/App.tsx`. Écrans regardés à 1440 et 390 px.
+- **Contrôles.** Types et construction. Parcours de la fenêtre et des verrous, sur la version poussée : 15 réussis sous chacun des trois moteurs, et 9 avec `SLOW=250` sous Chromium. Avant la dernière fusion, seize fichiers voisins sous Chromium : 123 réussis. Suite produit : 2 817 réussis, 64 ignorés, aucun échec, jouée avant la reprise du mode privé ci-dessous et la dernière fusion, donc laissée à la CI pour la version poussée. Écrans regardés à 1440 et 390 px.
 - **Mode privé.** Les outils et créations proposés suivent la règle du lot 30 : post-it, textes, formes et traits. Cette reprise est venue après la relecture ; elle passe par la garde existante d’`enqueueOperations` et n’a pas eu de relecture de sécurité séparée.
 
 **Limites.**
