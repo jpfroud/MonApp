@@ -211,6 +211,8 @@ export interface Presence extends Point {
   name: string;
   color: string;
   active?: boolean;
+  /** Présent pour une personne venue par le lien visiteur, sans compte. */
+  animal?: import('../server/visitor-identity.mjs').VisitorAnimal;
 }
 
 export interface CursorOverlay {

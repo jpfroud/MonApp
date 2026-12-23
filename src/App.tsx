@@ -41,10 +41,11 @@ import BoardPanel from './board-panels/BoardPanel';
 import SearchPanel from './board-panels/SearchPanel';
 import { emptySearch, findObjects, isSearching, nextReplaceable, readObjectEditors, replaceableObjects, sceneWithin, searchScene, textQuery, type BoardSearch } from './board-panels/search-filters';
 import { foldSearch } from './board-panels/fold-search';
-import { noFollowControls, updateFollowControls, type FollowControlRequest } from './board-panels/follow-state';
+import { followEndedNotice, noFollowControls, updateFollowControls, type FollowControlRequest } from './board-panels/follow-state';
 import FollowBar, { FollowFrame } from './board-panels/FollowBar';
 import PeoplePanel, { type PanelPerson } from './board-panels/PeoplePanel';
 import { useFollowedView } from './board-panels/use-followed-view';
+import { visitorAbility } from './visitor/identity';
 import PresenceBar, { type PresencePerson } from './board-shell/PresenceBar';
 import { firstIconDrag, toolDrag, type LastChoices, type ToolDrag } from './board-shell/quick-place';
 import ShapesPanel, { connectorChoices, isConnectorChoice, type ConnectorChoice, type ShapePanelChoice } from './board-shell/ShapesPanel';
@@ -2205,13 +2206,13 @@ const connectedShapeDirections = [
   ['right', 'À droite'], ['down', 'En dessous'], ['left', 'À gauche'], ['up', 'Au-dessus'],
 ] as const satisfies readonly (readonly [ConnectedShapeDirection, string])[];
 type BoardParticipant = Pick<Presence, 'userId' | 'name'>;
-type BoardPeer = BoardParticipant & Pick<Presence, 'color'>;
+type BoardPeer = BoardParticipant & Pick<Presence, 'color' | 'animal'>;
 const emptyPeerRoster: readonly BoardPeer[] = [];
 
 function samePeerRoster(before: readonly BoardPeer[], next: readonly Presence[]) {
   return before.length === next.length && before.every((peer, index) => {
     const current = next[index];
-    return peer.userId === current.userId && peer.name === current.name && peer.color === current.color;
+    return peer.userId === current.userId && peer.name === current.name && peer.color === current.color && peer.animal === current.animal;
   });
 }
 type TimedReaction = BoardReaction & { expiresAt: number };
@@ -6507,7 +6508,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             overlay.peers = present;
             overlay.repaint?.();
             if (samePeerRoster(state.peers, present)) return;
-            state.peers = present.map(({ userId, name, color }) => ({ userId, name, color }));
+            state.peers = present.map(({ userId, name, color, animal }) => ({ userId, name, color, animal }));
             setFocusOffer(offer => offer && state.peers.some(peer => peer.userId === offer.userId) ? offer : null);
             break;
           }
@@ -6519,12 +6520,10 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
             break;
           case 'follow-ended':
             if (followingRef.current?.userId === data.userId) {
-              const { name } = followingRef.current;
+              const followed = followingRef.current;
               changeFollowing(null);
               // Une demande faite dans un autre onglet arrête le suivi sans rien annoncer ici.
-              if (data.reason !== 'replaced') setNotice(data.reason === 'released' ? `${name} vous a rendu votre navigation.`
-                : data.reason === 'cycle' ? `${name} suit déjà votre vue.`
-                  : data.reason === 'paused' ? 'Le suivi s’arrête pour cette activité. Vous retrouvez votre navigation.' : 'Cette vue n’est plus disponible.');
+              if (data.reason !== 'replaced') setNotice(followEndedNotice(followed, data.reason));
             }
             break;
           case 'followers':
@@ -17216,7 +17215,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const animator = animates(peer.userId, role);
     const blocked = Boolean(followBlocked) && !(followed && !viewIsHeld);
     const follow = () => toggleParticipantFollowing(peer);
-    return { id: peer.userId, name: peer.name, color: peer.color, role: !role ? '' : role !== 'owner' && animator ? 'Animateur' : roleNames[role], animator, following: followed,
+    return { id: peer.userId, name: peer.name, color: peer.color, animal: peer.animal, role: peer.animal ? visitorAbility.title : !role ? '' : role !== 'owner' && animator ? 'Animateur' : roleNames[role], animator, following: followed,
       toggleFollow: blocked ? undefined : follow, actions: [
         { label: followed ? `Arrêter de suivre ${peer.name}` : `Suivre ${peer.name}`, icon: followed ? <EyeOff size={16}/> : <Eye size={16}/>, disabled: blocked, run: follow },
         ...(canAskFocus ? [{ label: canGather ? `Amener ${peer.name} ici` : `Proposer à ${peer.name} de me suivre`, icon: <Megaphone size={16}/>,
@@ -17229,7 +17228,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
     const online = new Set(peers.map(peer => peer.userId));
     return [
       { id: user.id, name: user.name, role: board.role, animator: facilitating, own: true, online: true },
-      ...peers.map(peer => ({ id: peer.userId, name: peer.name, color: peer.color, role: roleOf(peer.userId), animator: animates(peer.userId), online: true,
+      ...peers.map(peer => ({ id: peer.userId, name: peer.name, color: peer.color, animal: peer.animal, ability: peer.animal && visitorAbility, role: roleOf(peer.userId), animator: animates(peer.userId), online: true,
         following: following?.userId === peer.userId, follower: followControls.followers.some(({ id }) => id === peer.userId) })),
       ...members.filter(({ userId }) => userId !== user.id && !online.has(userId)).map(({ userId, name, role }) => ({ id: userId, name, role, animator: animates(userId, role), online: false })),
     ];
@@ -17676,7 +17675,7 @@ function BoardEditor({ initialSnapshot, revisited, canvasModule, user, openLibra
           </div>}
           {!presenting && !navigationFrame && <FollowBar offer={followOffer} dismiss={() => { setFocusOffer(null); focusBoardSurface(); }}
             accept={() => { changeFollowing(followOffer); focusBoardSurface(); }}
-            followed={following ? { name: following.name, color: peers.find(peer => peer.userId === following.userId)?.color, held: viewIsHeld } : undefined}
+            followed={following ? { ...peers.find(peer => peer.userId === following.userId), name: following.name, held: viewIsHeld } : undefined}
             stop={() => { resumeNavigation(); focusBoardSurface(); }}
             followers={followControls.followers} count={followControls.followerCount} holding={followControls.holding}
             hold={facilitating && !privateRoundActive && !sharedPresentation && !breakoutSession && !voting.round

@@ -11,7 +11,7 @@ export default function VisitorNameDialog({ identity, rename, close }: { identit
       close();
     }}>
       <div className="visitor-identity">
-        <VisitorAvatar identity={{ ...identity, name: cleanVisitorName(name) }} large/>
+        <VisitorAvatar animal={identity.animal} size="large"/>
         <label>Nom affiché (facultatif)
           <input value={name} maxLength={visitorNameLimit} autoComplete="off" placeholder={visitorName({ ...identity, name: '' })}
             onChange={event => setName(event.currentTarget.value)}/>

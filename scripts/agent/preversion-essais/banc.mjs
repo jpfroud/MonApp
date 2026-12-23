@@ -1,0 +1,126 @@
+// Banc des retours d'une préversion : la nouvelle image, l'ancienne, puis la nouvelle servent le même volume Docker.
+// Comptes et données inventés. Le code de sortie est 1 si une base n'est pas relue à l'identique ou si une page a planté.
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { chromium } from '@playwright/test';
+
+const installed = '/opt/pw-browsers/chromium';
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const remove = (...args) => { try { docker(...args); } catch { /* Déjà retiré. */ } };
+const freePort = () => new Promise((resolve, reject) => {
+  const server = createServer().once('error', reject).listen(0, '127.0.0.1', () => {
+    const { port } = server.address();
+    server.close(() => resolve(port));
+  });
+});
+
+export const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIApD5fRAAAAABJRU5ErkJggg==';
+export const sticky = (text, x, y, more = {}) => ({ id: randomUUID(), type: 'sticky', text, x, y, w: 150, h: 150, ...more });
+export const note = (label, value) => console.log(`${label} : ${typeof value === 'string' ? value : JSON.stringify(value)}`);
+export const answer = ({ status, body }) => `${status} ${body?.message ?? ''}`.trim();
+export const expectSame = (label, left, right) => {
+  const same = left.revision === right.revision && JSON.stringify(left.objects) === JSON.stringify(right.objects);
+  note(label, same);
+  if (!same) process.exitCode = 1;
+};
+
+// La première personne possède le tableau ; les autres le rejoignent comme éditeurs, par un lien d'invitation chacune.
+export async function bench({ first, out, names, objects }, scenario) {
+  const tag = `canevif-retour-${randomUUID().slice(0, 8)}`;
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const people = [];
+  let serving = false;
+  mkdirSync(out, { recursive: true });
+  docker('volume', 'create', tag);
+  const browser = await chromium.launch(existsSync(installed) ? { executablePath: installed } : {});
+
+  // Une page ouverte retiendrait l'arrêt du serveur.
+  const leave = () => Promise.all(people.map(({ page }) => page.goto('/api/health').catch(() => {})));
+  const serve = async image => {
+    if (serving) {
+      await leave();
+      docker('stop', '--time', '40', tag);
+      note('code d’arrêt', docker('inspect', '--format', '{{.State.ExitCode}}', tag));
+      docker('rm', tag);
+    }
+    docker('run', '--detach', '--name', tag, '--network', 'host', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges=true',
+      '--user', '12001:0', '--tmpfs', '/tmp:rw,nodev,nosuid,noexec,size=64m,mode=1777', '--mount', `type=volume,source=${tag},target=/var/lib/monapp`,
+      '--env', 'HOST=127.0.0.1', '--env', `PORT=${port}`, image);
+    serving = true;
+    for (let tries = 0; tries < 120; tries += 1) {
+      if ((await fetch(`${base}/api/health`).catch(() => null))?.ok) return leave();
+      await delay(250);
+    }
+    throw new Error(`Serveur muet : ${docker('logs', '--tail', '5', tag)}`);
+  };
+  const call = async (who, method, path, data) => {
+    const response = await who.page.request.fetch(path, { method, headers: { 'X-MonApp-Account': who.user.id }, ...(data !== undefined && { data }) });
+    const text = await response.text();
+    try { return { status: response.status(), body: JSON.parse(text) }; } catch { return { status: response.status(), body: text.slice(0, 200) }; }
+  };
+
+  try {
+    await serve(first);
+    for (const name of names) {
+      const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'fr-FR', baseURL: base, serviceWorkers: 'block', reducedMotion: 'reduce' });
+      const page = await context.newPage();
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      const registered = await page.request.post('/api/auth/register', { data: { name, email: `${randomUUID()}@example.test`, password: `Qa-${randomUUID()}` } });
+      people.push({ page, errors, user: (await registered.json()).user });
+      await page.goto('/api/health');
+    }
+    const [owner, ...members] = people;
+    const imported = await call(owner, 'POST', '/api/boards/import', { name: 'Essai de retour', objects });
+    if (imported.status !== 201) throw new Error(`Import refusé : ${answer(imported)}`);
+    const { id } = imported.body.board;
+    const path = `/api/boards/${id}`;
+    await call(owner, 'PUT', `${path}/start-view`, { x: 0, y: 0, zoom: 1 });
+    for (const member of members) {
+      const { body } = await call(owner, 'POST', `${path}/invite`, { role: 'editor' });
+      await call(member, 'POST', '/api/invites/redeem', { token: body.token });
+    }
+
+    // Sur sa propre liaison, comme la page : envoie une opération, ou lit l'état du tableau si « op » manque.
+    const live = (who, op = null) => who.page.evaluate(({ id, op, account }) => new Promise(resolve => {
+      const options = new URLSearchParams({ account, workshopTools: 1, workshopShapeTools: 1, participantTools: 1 });
+      const socket = new WebSocket(`${location.origin.replace('http', 'ws')}/api/boards/${id}/live?${options}`);
+      const end = value => { clearTimeout(timer); resolve(value); socket.close(); };
+      const timer = setTimeout(() => end('sans réponse'), 6000);
+      socket.onclose = event => end(`liaison fermée ${event.code} ${event.reason}`);
+      socket.onmessage = ({ data }) => {
+        const message = JSON.parse(data);
+        if (message.type === 'snapshot') return op ? socket.send(JSON.stringify({ type: 'op', draftScope: message.draftScope, op })) : end(message);
+        if (message.type === 'error') return end(`refus : ${message.message}`);
+        if ([message, ...(message.operations ?? [])].some(item => item.op?.id === op?.id || item.operationId === op?.id)) end('accepté');
+      };
+    }), { id, op, account: who.user.id });
+    const read = async (who = owner) => (await call(who, 'GET', path)).body;
+
+    await scenario({
+      people, path, serve, call, read, live,
+      find: async text => (await read()).objects.find(object => object.text === text),
+      update: (who, object, patch, more = {}) => live(who, { id: randomUUID(), kind: 'update', objectId: object.id, patch, ...more }),
+      create: (who, object) => live(who, { id: randomUUID(), kind: 'create', object: { ...sticky('', 200, 300), ...object } }),
+      erase: (who, object) => live(who, { id: randomUUID(), kind: 'delete', objectId: object.id }),
+      open: async (who, name) => {
+        await who.page.goto(`/?board=${id}`);
+        await who.page.locator('#connection-status').filter({ hasText: 'En direct' }).waitFor({ timeout: 15_000 });
+        await delay(1200);
+        await who.page.screenshot({ path: join(out, `${name}.png`) });
+      },
+    });
+    const errors = people.flatMap(person => person.errors);
+    note('erreurs de page', errors);
+    if (errors.length) process.exitCode = 1;
+  } finally {
+    await browser.close();
+    remove('rm', '--force', tag);
+    remove('volume', 'rm', tag);
+  }
+}

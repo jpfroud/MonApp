@@ -8,9 +8,36 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
+## Préversion suivante : marche à suivre
+
+Modèle à suivre : la préversion `21e63d8`, plus bas. La préparer a pris une heure ; les essais de l’étape 4 durent moins de dix minutes.
+
+1. **Choisir le commit.** Prendre un commit de la branche dont la passe `product.yml` est finie sur les trois moteurs, et lire ses échecs : `node scripts/agent/ci-report.mjs <passe> --causes`. Chaque échec doit être expliqué ; un vrai défaut visible fait changer de commit.
+2. **Construire l’image.** Écrire l’identifiant complet du commit dans `PREVERSION_COMMIT` (`.github/workflows/preversion.yml`) et pousser. La passe garde l’image 90 jours dans un artefact. La télécharger, puis lancer `scripts/agent/preversion.sh` avec `PREVERSION_IMAGE` : l’image remise est ainsi celle qui a été contrôlée. Son empreinte doit être la même dans le journal de la passe et dans le fichier.
+3. **Contrôler la faille.** Lire d’abord la [page de Debian](https://security-tracker.debian.org/tracker/CVE-2026-146838) : un correctif met fin à l’accord, il faut alors reconstruire. Sinon, l’accord [EXC-02](../../../docs/security/controls.md) couvre toutes les préversions de recette jusqu’au 21 janvier 2027, si CVE-2026-146838 est la seule faille haute et si aucune langue n’est installée. Ajouter le commit et l’empreinte à sa ligne. **Toute autre faille haute ou critique : s’arrêter et demander au propriétaire.**
+4. **Jouer les essais.** Lancer Docker à la main (`dockerd`), puis, depuis la racine du dépôt :
+
+   ```bash
+   TRIVY_IMAGE=… TRIVY_CACHE=… scripts/agent/preversion-essais/image.sh <dossier de preversion.sh>
+   for cas in vote vote-clos prive termine; do
+     node scripts/agent/preversion-essais/retour-atelier.mjs <ancienne image> <nouvelle image> <captures> $cas
+   done
+   node scripts/agent/preversion-essais/retour-nouveautes.mjs <ancienne image> <nouvelle image> <captures>
+   scripts/agent/preversion-essais/guide.sh <dossier de preversion.sh> <ancien commit> <ancienne image>
+   ```
+
+   Chaque commande sort avec 0. Les refus affichés par l’ancienne version sont normaux : ce sont eux que le guide raconte. **Revenir à `21e63d8` et à `856a63a`** : on ne sait pas laquelle est installée. Compléter `retour-nouveautes.mjs` avec ce que les lots livrés depuis savent écrire.
+5. **Jouer les bascules** à deux images sur un même volume, avec `deux-images.mjs` du dépôt privé de passation (`docs/handoff/qualification/`). Le copier dans `.local/`, jamais dans ce dépôt, et y ajouter les images récentes : leur identifiant dans `historicalImages`, leur nom dans `previousPaletteActivated`.
+6. **Mettre à jour le guide**, `docs/operations/guide-preversion.md` : version remplacée, « Ce qui change pour vos participants », nouveautés, retour. Rejouer chaque défaut connu sur l’image avant de l’écrire ou de le retirer : pour `21e63d8`, une ligne était devenue fausse et un défaut manquait. Ses commandes ont été essayées ; si l’une change, rejouer `guide.sh`. Mettre aussi à jour `controles-preversion.md` et `page-preversion.md`, à côté.
+7. **Remettre les quatre fichiers** au propriétaire dans l’application, après avoir revérifié leurs sommes. GitHub refuse aux sessions de créer une page de publication (403) : ne pas chercher à le contourner.
+
+**Où trouver les images.** `856a63a` : fichier ZIP de sa [préversion](https://github.com/jpfroud/MonApp/releases/tag/recette-canevif-856a63a). `21e63d8` : artefact 17610215995, jusqu’au 23 mars 2027. `f71e6d6` : à reconstruire avec `preversion.sh`. Trivy : `aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c`, base des failles à télécharger avec `image --download-db-only`.
+
+**Corrigé après `21e63d8`** : la lecture d’un prototype, qui attendait une seconde par écran (`a515309d`). Pour les autres défauts du guide, voir les fiches des lots livrés depuis.
+
 ## Préversion `21e63d8`
 
-**Image et guide prêts le 23 décembre 2026. Les fichiers attendent l’accord du propriétaire** sur la faille CVE-2026-146838 pour cette image précise ([EXC-02](../../../docs/security/controls.md)). Cette préversion remplace `f71e6d6`. Le premier candidat, `9c5e23df`, a été écarté : deux post-it choisis avec Maj dans l’ordre inverse de leur création refusaient de glisser ensemble, et « Vider le contenu » était refusé juste après un déplacement. Les deux sont corrigés dans `21e63d8a`, essayés sur l’image.
+**Remise au propriétaire le 23 décembre 2026**, dans la session du lot, après son accord sur la faille CVE-2026-146838 ([EXC-02](../../../docs/security/controls.md)). La session ne l’a ni installée, ni mise en ligne. Cette préversion remplace `f71e6d6`. Le premier candidat, `9c5e23df`, a été écarté : deux post-it choisis avec Maj dans l’ordre inverse de leur création refusaient de glisser ensemble, et « Vider le contenu » était refusé juste après un déplacement. Les deux sont corrigés dans `21e63d8a`, essayés sur l’image.
 
 **Où est l’image.** [Passe 51204641477](https://github.com/jpfroud/MonApp/actions/runs/51204641477), artefact 17610215995, `canevif-image-a-valider-21e63d8ad7b00ed14f2b970b1d739d987cff4315`, gardé **jusqu’au 23 mars 2027**. Empreinte de l’image : `sha256:86a6613a99ad341fb975279f2c14191e7ff9cd10c02447e878c20c2153721e94`, la même dans le journal de la passe et dans le fichier. Le dépôt est public : toute personne connectée à GitHub peut télécharger cet artefact. Il ne contient ni secret ni donnée.
 
@@ -63,6 +90,7 @@ Une version enregistrée avant le retour se rouvre en entier sous l’ancienne, 
 | L’image est construite et gardée 90 jours par `.github/workflows/preversion.yml`, au changement de ce fichier | La construire ici seulement | Elle ne doit pas disparaître avec le conteneur de la session, et celle qui est contrôlée est celle qui est remise | Supprimer le fichier ; les artefacts expirent seuls |
 | Proposer un commit plus récent que `9c5e23df` | L’écrire en défaut connu | Le défaut se voit dès le premier rangement de post-it, et la correction existait. La session de pilotage a tranché | Remettre `9c5e23df` dans `PREVERSION_COMMIT` |
 | Les contrôles du paquet sont dans `docs/operations/controles-preversion.md` | Les garder hors du dépôt | Le guide complet se refait depuis le dépôt seul | Supprimer le fichier |
+| Les essais de retour sont rangés dans `scripts/agent/preversion-essais/` | Les laisser dans la session, comme prévu | Ils auraient disparu avec elle, et les récrire coûterait plus cher. Rejoués depuis le dépôt sur l’image remise : mêmes réponses | Supprimer le dossier |
 
 ## Préversion `f71e6d6`
 
@@ -131,8 +159,8 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 
 ### Reste à faire
 
-- **Préversion `21e63d8`** : après l’accord du propriétaire, remplir la case d’EXC-02, puis lui remettre les quatre fichiers. La mise en ligne reste la sienne : étiquette `recette-canevif-21e63d8` sur `21e63d8a`, quatre fichiers, case « pre-release ».
+- **Mise en ligne de `21e63d8`** : facultative, par le propriétaire. Étiquette `recette-canevif-21e63d8` sur `21e63d8a`, quatre fichiers, case « pre-release ».
 - **Focus rendu à l’image suivante**, encore à deux endroits : sélecteur de réactions et `FrameParentControl`. Un menu ouvert entre-temps peut se refermer.
 - Passe verte sur les trois moteurs : reprise par l’intégration. Tous les échecs Firefox et WebKit de la passe 51160758194 sont corrigés. Les autres fichiers n’ont pas été rejoués ici sous Firefox et WebKit après les fusions.
 
-**Refaire une préversion** : `scripts/agent/preversion.sh <commit> <dossier neuf> <contrôles.md>` construit l’image, le SBOM, le guide et les empreintes. Il ne publie rien ; son en-tête dit quoi préparer.
+**Refaire une préversion** : [marche à suivre](#préversion-suivante--marche-à-suivre).

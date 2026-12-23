@@ -34,7 +34,7 @@ export function VisitorAccessRow({ visitor, canContribute, unavailable }: { visi
     : link === undefined ? 'L’accès par lien n’a pas pu être vérifié.'
       : link === null ? `Seules les personnes ci-dessus peuvent ouvrir ce tableau.${visitor.settings.protect ? ' Le prochain lien demandera une phrase secrète.' : ''}`
         : `Sans compte, jusqu’au ${dateFormat.format(new Date(link.expiresAt))}.${access === 'contribute'
-          ? ' Les visiteurs ajoutent et modifient des objets, sans animer ni verrouiller.' : ''}${link.protected ? ' Phrase secrète demandée.' : ''}`);
+          ? ' Les visiteurs ajoutent et modifient des objets. Les personnes présentes et eux se voient, par leur nom affiché.' : ''}${link.protected ? ' Phrase secrète demandée.' : ''}`);
   return <section className="share-anyone" aria-labelledby={heading}>
     <div className="share-anyone-row">
       <span className="share-anyone-icon" aria-hidden="true"><Globe size={17}/></span>

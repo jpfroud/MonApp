@@ -29,14 +29,14 @@
 
 /* Suivi : bandeaux en bas au centre et cadre de la couleur de la personne suivie */
 .follow-banner { gap: 10px; border-color: transparent; color: #233442; font-size: 13px; border-radius: 12px; padding: 6px 7px 6px 12px; background: #fff; box-shadow: var(--bar-shadow); }
-.follow-banner > .avatar { flex: none; }
+.follow-banner > :is(.avatar, .visitor-avatar) { flex: none; }
 .follow-banner > span { display: grid; gap: 1px; }
 .follow-banner strong { font-weight: 650; }
 .follow-banner small { color: #566a7b; font-size: 12px; }
 .follow-banner[data-held] { flex-wrap: nowrap; padding: 9px 16px 9px 12px; }
 .follow-banner__people { display: flex; flex: none; padding: 0; border: 0; border-radius: 16px; background: transparent; }
-.follow-banner__people .avatar + .avatar { margin-inline-start: -6px; }
-.follow-banner__people .avatar { box-shadow: 0 0 0 2px #fff; }
+.follow-banner__people > * + * { margin-inline-start: -6px; }
+.follow-banner__people > * { box-shadow: 0 0 0 2px #fff; }
 .follow-frame { position: absolute; z-index: 2; inset: 0; border: 4px solid var(--follow-color, var(--selection)); pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) { .person__chevron { transition: none; } }
