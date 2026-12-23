@@ -34,7 +34,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 | [28 Premiers pas, aide, mini-carte](lots/28-premiers-pas-aide.md) | T38 |  | `medium` | livré, écarts dans la fiche |
 | [33 Zones et grilles](lots/33-zones.md) | T39 |  | `medium` | livré, écarts dans la fiche |
 | [35 Exports, versions, journal](lots/35-exports-versions-journal.md) | T40 | 09 pour les versions | `medium` | livré, écarts dans la fiche |
-| [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | point 1 livré ; points 2 à 6 en cours |
+| [42 Deux personnes dans le même texte](lots/42-frappe-visible.md) | T41 | 20 ; 24 pour la suite | `medium` | livré, limites dans la fiche |
 | [30 Animer, compléments](lots/30-animer-complements.md) | T42 | 20 ; 08, 09, 14 pour la suite | `medium` | livré, sauf images et tableaux privés |
 | [36 Accueil et salons](lots/36-accueil-salons.md) | T43 | 15 | `medium` | livré, écarts dans la fiche |
 | [22 Lien avec niveaux d’accès](lots/22-lien-niveaux-acces.md) | T44 | 14 | `medium` | livré, écarts dans la fiche |
@@ -92,7 +92,7 @@ Un lot est développé par une sous-session ([méthode](../../docs/engineering/c
 - [x] T21 Visiteur dans la même coquille
 - [x] T30 Administration : navigation, vue d’ensemble, table des membres
 - [x] T32 Audit des écarts avec Mural et fiches des lots à ajouter, bibliothèque de contenu comprise
-- [ ] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités — faits : transfert des contenus, plusieurs administrateurs (contrat éteint par défaut) ; restent : comptes désactivés, membres et invités, fichiers, couleurs
+- [ ] T33 Plusieurs administrateurs, comptes désactivés, transfert des contenus, membres et invités — faits : transfert des contenus, plusieurs administrateurs, comptes désactivés (contrat éteint par défaut) ; restent : membres et invités, fichiers, couleurs
 
 ## Tranche 5 · Écarts relevés avec Mural
 

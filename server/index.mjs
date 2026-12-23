@@ -13,6 +13,7 @@ import { presentationQuizAction, presentationQuizAudienceAction, presentationQui
 import { createPresentationQuizPublisher } from './presentation-quiz-publisher.mjs';
 import { organizationActivityAudienceInput } from './organization-activity-audience.mjs';
 import { administratorRoleInput, ownershipOfferInput } from './organization-administrators.mjs';
+import { reactivationInput, suspensionInput } from './organization-suspensions.mjs';
 import { organizationVisitorPolicyInput } from './organization-visitor-policy.mjs';
 import { audienceAdvanceInput, audienceCodeInput, audienceCookie, audienceIssueInput, audienceRequestHash, audienceScope, createAudienceRateLimits } from './activity-audience-http.mjs';
 import { createActivityWriteQueue } from './activity-write-queue.mjs';
@@ -1120,7 +1121,10 @@ export function createMonAppServer({
     if (path === '/api/organizations') {
       if (method === 'GET') {
         const organizations = store.organizations.list(user.id, libraryPrincipal(request, user, hash));
-        return json(response, 200, { organizations: store.administrationInstalled() ? organizations.map(item => ({ ...item, administrators: true })) : organizations });
+        if (!store.administrationInstalled()) return json(response, 200, { organizations });
+        // Liste à part : une page plus ancienne ne prend pas un espace fermé pour un espace ouvert.
+        const suspended = store.organizationSuspensions.mine(libraryPrincipal(request, user, hash));
+        return json(response, 200, { organizations: organizations.map(item => ({ ...item, administrators: true })), ...(suspended.length && { suspended }) });
       }
       if (method === 'POST') {
         const { name } = await readJson(request, false, 1024);
@@ -1139,7 +1143,7 @@ export function createMonAppServer({
       refreshOrganizationAccess(change, user.id);
       return json(response, 200, { organization: change.organization });
     }
-    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|membership|administrators|ownership)(?:\/([^/]+))?$/.exec(path);
+    const organizationMatch = /^\/api\/organizations\/([^/]+)\/(overview|members|spaces|invites|audit|directory-groups|classification|data-discovery|sso|retention|activity-audience-policy|visitor-link-policy|membership|administrators|ownership|suspensions|reactivation)(?:\/([^/]+))?$/.exec(path);
     if (organizationMatch) {
       const [, encodedOrg, section, target] = organizationMatch;
       const organizationId = segment(encodedOrg);
@@ -1151,6 +1155,30 @@ export function createMonAppServer({
         }
         return json(response, 200, section === 'overview' ? { overview: store.organizationOverview.read(organizationId, principal) }
           : { members: store.organizationOverview.members(organizationId, principal) });
+      }
+      if (section === 'suspensions' || section === 'reactivation') {
+        if (url.search) return failNotFound();
+        const principal = departurePrincipal(request, user, hash);
+        const suspensions = store.organizationSuspensions;
+        const memberId = target && segment(target);
+        if (section === 'reactivation') {
+          // Sans cible, la personne désactivée demande pour elle-même ; avec une cible, qui administre refuse la demande.
+          if (method !== (memberId ? 'DELETE' : 'POST')) return failNotFound();
+          await readJson(request, true, 256);
+          requirePrincipalSession(request, principal);
+          if (!memberId) return json(response, 200, suspensions.request(organizationId, principal));
+          suspensions.decline(organizationId, principal, memberId);
+          live.publishOrganizationChange(memberId);
+          return json(response, 200, { ok: true });
+        }
+        if (method === 'GET') return json(response, 200, memberId ? { reactivation: suspensions.preview(organizationId, principal, memberId) }
+          : { suspensions: suspensions.list(organizationId, principal) });
+        if (method !== (memberId ? 'DELETE' : 'POST')) return failNotFound();
+        const input = await readJson(request, false, 4096);
+        requirePrincipalSession(request, principal);
+        if (memberId) refreshOrganizationAccess({ revokedBoardIds: [], ...suspensions.reactivate(organizationId, principal, memberId, reactivationInput(input)) }, memberId);
+        else for (const { userId, ...change } of suspensions.suspend(organizationId, principal, suspensionInput(input))) refreshOrganizationAccess(change, userId);
+        return json(response, 200, { ok: true });
       }
       if (section === 'administrators' || section === 'ownership') {
         if (url.search) return failNotFound();

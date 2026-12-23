@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Ellipsis, KeyRound, Pencil, Search, ShieldCheck, ShieldOff, UserMinus, UserPlus } from 'lucide-react';
+import { ArrowDown, ArrowUp, Ban, Ellipsis, KeyRound, Pencil, Search, ShieldCheck, ShieldOff, UserMinus, UserPlus } from 'lucide-react';
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import BoardContextMenu from '../BoardContextMenu';
@@ -9,6 +9,7 @@ import AdminInvitations from './AdminInvitations';
 import InviteDialog from './InviteDialog';
 import { RemoveMemberDialog, RoomAccessDialog } from './MemberDialogs';
 import { Feedback } from './shared';
+import Suspensions, { suspendable, SuspendDialog, suspensionBatch } from './Suspensions';
 
 export type AdminMember = {
   userId: string; name: string; email: string; role: SpaceRole;
@@ -69,11 +70,13 @@ function Status({ member }: { member: AdminMember }) {
     {member.directory && <small>Géré par l’annuaire</small>}</>;
 }
 
+type Tab = 'members' | 'invites' | 'suspended';
+const tabLabels: Record<Tab, string> = { members: 'Membres', invites: 'Invitations', suspended: 'Désactivés' };
 type Opened = { kind: 'menu' | 'access' | 'remove' | 'administrator' | 'member' | 'owner'; userId: string; trigger: HTMLButtonElement };
 
 export default function AdminMembers({ visible, organization, accountId, members, error, rooms, roomError, refreshRooms, refresh, removed }: {
   visible: boolean; organization: Organization; accountId: string; members: AdminMember[] | null; error: string; rooms: readonly Room[] | null;
-  roomError: string; refreshRooms: () => void; refresh: () => void; removed: (userId: string) => void;
+  roomError: string; refreshRooms: () => void; refresh: () => void; removed: (userIds: readonly string[]) => void;
 }) {
   const compact = useSyncExternalStore(watchWidth, isNarrow);
   const [query, setQuery] = useState('');
@@ -86,7 +89,10 @@ export default function AdminMembers({ visible, organization, accountId, members
   const summary = useRef<HTMLParagraphElement>(null);
   const summaryId = useId();
   const tabId = useId();
-  const [tab, setTab] = useState<'members' | 'invites'>('members');
+  const [tab, setTab] = useState<Tab>('members');
+  const tabs = Object.keys(tabLabels).filter(id => id !== 'suspended' || organization.administrators) as Tab[];
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
+  const [suspending, setSuspending] = useState<{ userIds: readonly string[]; trigger: HTMLButtonElement } | null>(null);
   const detailed = members?.every(member => member.rooms) === true;
   const shownColumns = columns.filter(column => detailed || !column.detailed);
   const text = foldText(query.trim());
@@ -95,28 +101,39 @@ export default function AdminMembers({ visible, organization, accountId, members
     .sort((a, b) => (sort.descending ? -1 : 1) * order[sort.key](a, b) || byName(a, b)) ?? [];
   // Une boîte modale cachée avec sa rubrique bloquerait toute la page : elle part avec elle, et ne revient pas.
   const target = visible && opened ? members?.find(member => member.userId === opened.userId) : undefined;
-  useEffect(() => { if (!visible) { setOpened(null); setInviting(null); } }, [visible]);
+  useEffect(() => { if (!visible) { setOpened(null); setInviting(null); setSuspending(null); } }, [visible]);
+  const mayTick = (member: AdminMember) => suspendable(member, organization, accountId);
+  // Seules les lignes visibles comptent : un filtre ne cache jamais une personne sur le point d’être désactivée.
+  const chosen = shown.filter(member => ticked.has(member.userId) && mayTick(member));
+  const leaving = visible && suspending ? members?.filter(({ userId }) => suspending.userIds.includes(userId)) ?? [] : [];
+  const tick = (userId: string) => setTicked(current => { const next = new Set(current); if (!next.delete(userId)) next.add(userId); return next; });
 
   const [offers, setOffers] = useState(0);
   // Un administrateur ne change pas ses propres accès et ne se retire pas d’ici : le serveur le refuse aussi.
   const locked = (member: AdminMember) => member.userId === accountId && organization.role !== 'owner';
 
   function dismiss() { setOpened(null); }
-  function chooseTab(next: typeof tab) { setNotice(''); setOpened(null); setInviting(null); setTab(next); }
+  function chooseTab(next: Tab) { setNotice(''); setOpened(null); setInviting(null); setSuspending(null); setTicked(new Set()); setTab(next); }
+  function leave(userIds: readonly string[], message: string) {
+    // La boîte ouverte retient le focus, puis le rend au bouton d’une ligne disparue : le résumé le reçoit après leur départ.
+    flushSync(() => { dismiss(); setSuspending(null); setTicked(new Set()); removed(userIds); setNotice(message); });
+    summary.current?.focus({ preventScroll: true });
+  }
   function sortBy(key: SortKey) { setSort(current => ({ key, descending: current.key === key && !current.descending })); }
   function open(kind: Opened['kind'], member: AdminMember, trigger: HTMLButtonElement) { setNotice(''); setOpened({ kind, userId: member.userId, trigger }); }
 
-  const tabs = <div className="admin-tabs" role="tablist" aria-label="Membres et invitations" onKeyDown={event => {
+  const tabList = <div className="admin-tabs" role="tablist" aria-label={organization.administrators ? 'Membres, invitations et personnes désactivées' : 'Membres et invitations'} onKeyDown={event => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const next = event.key === 'Home' || event.key !== 'End' && tab === 'invites' ? 'members' : 'invites';
+    const step = event.key === 'ArrowLeft' ? -1 : 1;
+    const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : tabs[(tabs.indexOf(tab) + step + tabs.length) % tabs.length];
     flushSync(() => chooseTab(next));
     document.getElementById(`${tabId}-${next}`)?.focus();
-  }}>{(['members', 'invites'] as const).map(id => <button key={id} type="button" role="tab" id={`${tabId}-${id}`} aria-selected={tab === id} aria-controls={`${tabId}-panel`}
-    tabIndex={tab === id ? 0 : -1} onClick={() => chooseTab(id)}>{id === 'members' ? 'Membres' : 'Invitations'}</button>)}</div>;
+  }}>{tabs.map(id => <button key={id} type="button" role="tab" id={`${tabId}-${id}`} aria-selected={tab === id} aria-controls={`${tabId}-panel`}
+    tabIndex={tab === id ? 0 : -1} onClick={() => chooseTab(id)}>{tabLabels[id]}</button>)}</div>;
 
-  return <>{tabs}<div className="admin-panel" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>{tab === 'invites'
-    ? visible && <AdminInvitations organization={organization} accountId={accountId}/> : <>
+  return <>{tabList}<div className="admin-panel" role="tabpanel" id={`${tabId}-panel`} aria-labelledby={`${tabId}-${tab}`}>{tab === 'invites'
+    ? visible && <AdminInvitations organization={organization} accountId={accountId}/> : tab === 'suspended' ? visible && <Suspensions organization={organization} accountId={accountId} changed={refresh}/> : <>
     <div className="admin-toolbar">
       <label className="admin-search"><Search size={17} aria-hidden="true"/><input type="search" value={query} aria-label="Rechercher un membre"
         placeholder="Nom ou adresse" autoComplete="off" onChange={event => setQuery(event.currentTarget.value)}/></label>
@@ -136,6 +153,11 @@ export default function AdminMembers({ visible, organization, accountId, members
     {organization.administrators && organization.role === 'owner' && <OwnershipOffer organization={organization} accountId={accountId} revision={offers} changed={refresh}/>}
     <p id={summaryId} ref={summary} className="admin-summary" role="status" tabIndex={-1}>{notice && <>{notice} </>}{!members ? !error && 'Chargement des membres…'
       : shown.length === members.length ? people(members.length) : `${people(shown.length)} sur ${members.length}`}</p>
+    {chosen.length > 0 && <div className="admin-selection" role="group" aria-label="Membres cochés">
+      <span>{chosen.length === 1 ? '1 membre coché' : `${chosen.length} membres cochés`}{chosen.length > suspensionBatch && ` : ${suspensionBatch} au plus à la fois`}</span>
+      <button type="button" className="button button-secondary" onClick={() => setTicked(new Set())}>Tout décocher</button>
+      <button type="button" className="button button-danger" disabled={chosen.length > suspensionBatch}
+        onClick={event => { setNotice(''); setSuspending({ userIds: chosen.map(({ userId }) => userId), trigger: event.currentTarget }); }}>Désactiver</button></div>}
     {!!shown.length && <table className="admin-table" data-compact={compact || undefined} aria-label="Membres de l’espace" aria-describedby={summaryId}>
       <thead><tr>
         {compact ? <th scope="col">Membre</th> : shownColumns.map(({ key, label }) => {
@@ -150,7 +172,8 @@ export default function AdminMembers({ visible, organization, accountId, members
         const boards = member.boards ?? { active: 0, archived: 0 };
         const roomNames = member.rooms?.map(({ id }) => rooms?.find(room => room.id === id)?.name).filter(Boolean).join(', ');
         return <tr key={member.userId}>
-          <th scope="row"><span className="admin-person"><Avatar name={member.name} decorative/><span><strong><bdi>{member.name}</bdi></strong><span><bdi>{member.email}</bdi></span>
+          <th scope="row"><span className="admin-person">{organization.administrators && <span className="admin-tick">{mayTick(member) && <label><input type="checkbox"
+            aria-label={`Cocher ${member.name}`} checked={ticked.has(member.userId)} onChange={() => tick(member.userId)}/></label>}</span>}<Avatar name={member.name} decorative/><span><strong><bdi>{member.name}</bdi></strong><span><bdi>{member.email}</bdi></span>
             {compact && <small>{roleLabel}{detailed && ` · ${accessSummary(member.rooms)}`}{member.suspended && ' · Suspendu'}</small>}</span></span></th>
           {!compact && <td>{roleLabel}</td>}
           {!compact && detailed && <>
@@ -179,6 +202,7 @@ export default function AdminMembers({ visible, organization, accountId, members
         ...(target.role === 'administrator' ? [{ group: 'Administration', label: 'Retirer l’administration', icon: <ShieldOff size={16}/>, run: () => open('member', target, opened.trigger) }] : []),
         ...(organization.administrators && organization.role === 'owner' && target.role !== 'owner' && !target.suspended
           ? [{ group: 'Administration', label: 'Proposer de céder l’espace', icon: <KeyRound size={16}/>, run: () => open('owner', target, opened.trigger) }] : []),
+        ...(mayTick(target) ? [{ group: 'Retrait', label: 'Désactiver', icon: <Ban size={16}/>, run: () => { dismiss(); setSuspending({ userIds: [target.userId], trigger: opened.trigger }); } }] : []),
         ...(target.role === 'owner' || locked(target) ? [] : [{ group: 'Retrait', label: 'Retirer de l’espace', icon: <UserMinus size={16}/>, danger: true, run: () => open('remove', target, opened.trigger) }]),
       ]}/>}
     {opened?.kind === 'access' && target && <RoomAccessDialog member={target} rooms={rooms} roomError={roomError} refreshRooms={refreshRooms} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
@@ -186,15 +210,9 @@ export default function AdminMembers({ visible, organization, accountId, members
     {(opened?.kind === 'administrator' || opened?.kind === 'member' || opened?.kind === 'owner') && target && <RoleDialog member={target} change={opened.kind} organization={organization} accountId={accountId}
       restoreFocus={opened.trigger} refresh={refresh} saved={message => { setNotice(message); setOffers(value => value + 1); dismiss(); refresh(); }} close={dismiss}/>}
     {opened?.kind === 'remove' && target && <RemoveMemberDialog member={target} members={members ?? []} organization={organization} accountId={accountId} restoreFocus={opened.trigger} refresh={refresh}
-      removed={() => {
-        // La boîte ouverte retient le focus, puis le rend au bouton d’une ligne disparue : le résumé le reçoit après leur départ.
-        flushSync(() => {
-          dismiss();
-          removed(target.userId);
-          setNotice(`${target.name} n’a plus accès à l’espace.`);
-        });
-        summary.current?.focus({ preventScroll: true });
-      }} close={dismiss}/>}
+      removed={() => leave([target.userId], `${target.name} n’a plus accès à l’espace.`)} close={dismiss}/>}
+    {suspending && leaving.length > 0 && <SuspendDialog members={leaving} organization={organization} accountId={accountId} restoreFocus={suspending.trigger} refresh={refresh}
+      suspended={message => leave(suspending.userIds, message)} close={() => setSuspending(null)}/>}
     {visible && inviting && <InviteDialog organization={organization} accountId={accountId} restoreFocus={inviting} close={() => setInviting(null)}/>}
   </>}</div></>;
 }

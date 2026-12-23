@@ -79,6 +79,7 @@ export function createAccessRequests(db, { requireBoard, transaction, updateMemb
   const noticeQueries = scope => ({
     received: `SELECT r.id, r.board_id, b.name AS board_name, r.requested_role, r.created_at, u.name, u.email
       FROM board_access_requests r JOIN boards b ON b.id = r.board_id AND b.archived = 0 AND b.owner_id = :user
+      JOIN board_members own ON own.board_id = b.id AND own.user_id = b.owner_id
       JOIN users u ON u.id = r.requester_id
       WHERE r.state = 'pending' AND r.expires_at > :time ${scope} ORDER BY r.created_at DESC, r.id LIMIT 50`,
     accepted: `SELECT r.id, r.board_id, b.name AS board_name, r.requested_role, r.expires_at, m.role

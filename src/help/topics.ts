@@ -187,15 +187,16 @@ export const helpSections: readonly { title: string; topics: readonly HelpTopic[
     },
     {
       id: 'dessin', title: 'Dessin à main levée', icon: 'pen', also: 'crayon stylo surligneur gomme effacer tracé croquis',
-      summary: 'Crayon, surligneur et gomme, dans une barre qui remplace les autres le temps du dessin.',
+      summary: 'Crayon, marqueur, surligneur et gomme, dans une barre qui remplace les autres le temps du dessin.',
       parts: [
         { title: 'Dessiner', lines: [
           '« Dessiner », ou `D`, ouvre la barre du dessin. « Terminer le dessin » ou `Échap` la referme.',
-          'Choisissez « Crayon », « Surligneur » ou « Gomme », puis la couleur et l’épaisseur.',
+          'Choisissez « Crayon », « Marqueur » ou « Surligneur », puis la couleur et l’épaisseur. Votre dernière pointe revient à la prochaine ouverture.',
+          'Les traits tracés avant de terminer forment un seul croquis : il se déplace, s’agrandit et se copie d’un bloc. « Dissocier », au clic droit, rend les traits.',
           'Avec le crayon, « Réglages du dessin » propose « Convertir les tracés réguliers en formes » : un rond ou un carré dessiné à la main devient net.',
         ] },
         { title: 'Corriger', lines: [
-          'La gomme retire un trait entier.',
+          'La gomme efface ce qu’elle touche. « Réglages de la gomme » propose trois épaisseurs, ou « Trait entier ».',
           'Un tracé se sélectionne, se déplace, se colore et se supprime comme un autre objet.',
         ] },
       ],
