@@ -251,9 +251,10 @@ test('un schéma de quarante formes et trois photos lourdes se pose, se retire e
   const origin = await createBoardByApi(page, 'Origine');
   const id = await createBoardByApi(page, 'Arrivée');
   await open(page, id);
+  // 390 pixels : à 400, ce bruit dépasse parfois sous WebKit les 750 000 caractères admis pour une image.
   const photos = await page.evaluate(() => Array.from({ length: 3 }, () => {
-    const context = Object.assign(document.createElement('canvas'), { width: 400, height: 400 }).getContext('2d');
-    const noise = context.createImageData(400, 400);
+    const context = Object.assign(document.createElement('canvas'), { width: 390, height: 390 }).getContext('2d');
+    const noise = context.createImageData(390, 390);
     for (let start = 0; start < noise.data.length; start += 65_536) crypto.getRandomValues(noise.data.subarray(start, start + 65_536));
     for (let alpha = 3; alpha < noise.data.length; alpha += 4) noise.data[alpha] = 255;
     context.putImageData(noise, 0, 0);
