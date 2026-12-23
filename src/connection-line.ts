@@ -6,6 +6,7 @@ import { bpmnObjectGeometry, bpmnOutlineAnchor, type BpmnGeometry } from './bpmn
 import { shownBend, shownFigure, shownTip } from '../server/drawing-looks.mjs';
 import { figureVertices } from './figure-shapes.ts';
 import { tippedLine, type LinePath as ConnectionPath, type TipShape } from './line-tips.ts';
+import { connectedCell, connectorCells } from './connector-cells.ts';
 import { connectorSides, sidedConnectorRoute } from './connector-route.ts';
 
 type Box = Pick<BoardObject, 'x' | 'y' | 'w' | 'h'>;
@@ -57,7 +58,7 @@ export function connectionPairKey(from: string, to: string) {
 export function connectionLanePair(object: BoardObject) {
   const { fromId, toId } = object;
   if (object.type !== 'connector' || object.cardDependency || object.lineAnchors !== 'outline' || !fromId || !toId
-    || fromId !== toId && object.lineRoute !== 'curve' || connectorSides(object)) return undefined;
+    || fromId !== toId && object.lineRoute !== 'curve' || connectorSides(object) || connectorCells(object).some(Boolean)) return undefined;
   return connectionPairKey(fromId, toId);
 }
 
@@ -103,10 +104,12 @@ export function connectionStyle(object: BoardObject): ConnectionStyle {
   };
 }
 
-/** Objet auquel une ligne s’attache. Une grille se relie par le bord que l’on voit, bande du titre comprise. */
-function attachedNode(id: string | undefined, objects: ReadonlyMap<string, BoardObject>) {
+/** Objet auquel une ligne s’attache. Une grille se relie par le bord que l’on voit, bande du titre comprise ; un tableau, parfois par une cellule. */
+function attachedNode(line: BoardObject, end: 'from' | 'to', objects: ReadonlyMap<string, BoardObject>) {
+  const id = end === 'from' ? line.fromId : line.toId;
   const node = id ? objects.get(id) : undefined;
-  return node && shownFrame(node);
+  const cell = node?.type === 'table' ? connectorCells(line)[end === 'from' ? 0 : 1] : undefined;
+  return node && (cell && connectedCell(node, cell) || shownFrame(node));
 }
 
 function center(object: Box) {
@@ -146,8 +149,8 @@ function outlineAnchor(node: BoardObject, toward: Point, middle = center(node), 
 }
 
 export function connectionEndpoints(object: BoardObject, objects: ReadonlyMap<string, BoardObject>): readonly [Point, Point, boolean?] {
-  const from = attachedNode(object.fromId, objects);
-  const to = object.toId === object.fromId ? from : attachedNode(object.toId, objects);
+  const from = attachedNode(object, 'from', objects);
+  const to = object.toId === object.fromId ? from : attachedNode(object, 'to', objects);
   const sided = sidedConnectorRoute(object, from, to);
   if (sided) return [sided.path.points[0], sided.path.points.at(-1)!];
   const outlined = object.lineAnchors === 'outline';
@@ -306,8 +309,8 @@ function bentPath(base: ConnectionPath, start: Point, end: Point, bend: Point): 
 }
 
 export function connectionGeometry(object: BoardObject, objects: ReadonlyMap<string, BoardObject>): ConnectionGeometry {
-  const from = attachedNode(object.fromId, objects);
-  const to = object.toId === object.fromId ? from : attachedNode(object.toId, objects);
+  const from = attachedNode(object, 'from', objects);
+  const to = object.toId === object.fromId ? from : attachedNode(object, 'to', objects);
   const family = from && to && connectionLanePair(object);
   const lane = family ? connectionLanes(objects).get(object.id) : undefined;
   const separated: SeparatedRoute | undefined = sidedConnectorRoute(object, from, to)

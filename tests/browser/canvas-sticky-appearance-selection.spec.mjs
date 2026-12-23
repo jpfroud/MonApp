@@ -117,7 +117,7 @@ test('a historical connection and an incomplete selection retain only permitted 
   const first = note(-260, 'Idée libre');
   const second = note(45, 'Autre idée libre');
   const locked = note(-60, 'Idée verrouillée', { y: 120, locked: true });
-  const { board } = await fixture(page, [first, second, locked]);
+  const { board, snapshot } = await fixture(page, [first, second, locked]);
   let legacy = true;
   await page.routeWebSocket(url => url.pathname.endsWith('/live'), route => {
     const socket = route.connectToServer();
@@ -142,10 +142,21 @@ test('a historical connection and an incomplete selection retain only permitted 
   await select(page, currentCanvas, first, second);
   for (const label of [typeLabel, resizeLabel, borderLabel]) await expect(button(page, label)).toBeVisible();
   await select(page, currentCanvas, first, locked);
-  await expect(button(page, 'Déplacer la sélection')).toHaveCount(0);
   await expect(button(page, 'Filtrer par type')).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Mise en forme de la sélection' })).toBeVisible();
   for (const label of [typeLabel, resizeLabel, borderLabel]) await expect(button(page, label)).toHaveCount(0);
+  // La poignée vaut pour les objets libres : l’objet verrouillé reste, et la page le dit.
+  const handle = await button(page, 'Déplacer la sélection').boundingBox();
+  const [x, y] = [handle.x + handle.width / 2, handle.y + handle.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 60, y + 90, { steps: 6 });
+  await page.mouse.up();
+  const place = async id => { const { x, y } = (await snapshot()).objects.find(object => object.id === id); return { x, y }; };
+  await expect.poll(() => place(first.id)).not.toEqual({ x: first.x, y: first.y });
+  await expect(page.getByText('Un objet verrouillé est resté en place.')).toBeVisible();
+  expect(await place(locked.id)).toEqual({ x: locked.x, y: locked.y });
+  expect(await place(second.id)).toEqual({ x: second.x, y: second.y });
 });
 
 test('a selection containing a grid note keeps its dimensions and disables incompatible format choices', async ({ page }) => {
