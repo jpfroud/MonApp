@@ -3,13 +3,25 @@ export const visitorAnimals = {
   bird: 'Merle', bug: 'Coccinelle', cat: 'Chat', dog: 'Chien', fish: 'Poisson', crane: 'Grue', rabbit: 'Lapin', rat: 'Souris',
   shell: 'Bernard-l’ermite', snail: 'Escargot', squirrel: 'Écureuil', turtle: 'Tortue',
 };
+
+/**
+ * Thèmes d’avatars, choisis dans les réglages du tableau. Chacun donne douze dessins, dans l’ordre des animaux : le visiteur garde
+ * son animal, que les versions précédentes savent lire, et seul le nom montré change avec le thème.
+ */
+export const visitorThemes = {
+  animals: Object.values(visitorAnimals),
+  music: ['Guitare', 'Piano', 'Tambour', 'Micro', 'Casque', 'Note', 'Vinyle', 'Radio', 'Enceinte', 'Cassette', 'Clavier', 'Cloche'],
+  travel: ['Avion', 'Navire', 'Train', 'Tente', 'Montagne', 'Boussole', 'Carte', 'Palmier', 'Voilier', 'Vélo', 'Valise', 'Globe'],
+};
+const places = Object.keys(visitorAnimals);
+export const visitorPlace = animal => places.indexOf(animal);
 export const visitorNameLimit = 60;
 
 /** Un nom tient sur une ligne, sans signe invisible qui en imiterait un autre ou retournerait le texte voisin, ni accents empilés. */
 export const cleanVisitorName = value => Array.from(value.replace(/[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Default_Ignorable_Code_Point}\u2800]/gu, ' ')
   .replace(/(\p{M}{2})\p{M}+/gu, '$1').replace(/\s+/gu, ' ').trim()).slice(0, visitorNameLimit).join('').trim();
 
-export const visitorName = ({ name, animal }) => name || `${visitorAnimals[animal]} de passage`;
+export const visitorName = ({ name, animal }, theme = 'animals') => name || `${visitorThemes[theme][visitorPlace(animal)]} de passage`;
 
 /** Une adresse saisie comme nom ne sort pas en entier : seul ce qui précède « @ » s’affiche. */
 export const withoutAddress = name => name.replace(/(?<=\S)@\S*/gu, '');

@@ -1246,3 +1246,28 @@ test('visits that ended with the first duration leave their place on a prolonged
   fill('open', Date.now() + 3_600_000);
   assert.equal((await redeem(f, token)).data.code, 'visitor_session_limit', 'le plafond vaut toujours pour les visites ouvertes');
 });
+
+test('only a contribution link learns the avatar theme, and no link may change it', async t => {
+  const f = await fixture(t, true, true);
+  const owner = await f.account('Lou Réglages');
+  const identity = { account: owner.id, cookie: owner.cookie };
+  const board = await f.board(owner, 'Avatars en musique');
+  const path = `/api/boards/${board.id}`;
+  const { draftScope } = (await f.call(path, identity)).data;
+  const visitWith = async role => {
+    const issued = await f.call(linkPath(board.id), { ...identity, method: 'POST', body: { durationHours: 1, ...(role && { role }) } });
+    assert.equal(issued.status, 201);
+    return { cookie: (await redeem(f, issued.data.token)).cookie, id: issued.data.link.id };
+  };
+  const seen = async ({ cookie }) => (await f.call(visitorBoard, { cookie })).data.board;
+  const contributor = await visitWith('contribute');
+  assert.equal(Object.hasOwn(await seen(contributor), 'avatars'), false);
+  const change = { method: 'PATCH', body: { draftScope, expectedVersion: 0, avatars: 'music' } };
+  assert.equal((await f.call(`${path}/appearance/settings`, { ...change, cookie: contributor.cookie, account: owner.id })).status, 401);
+  assert.equal((await f.call(`${path}/appearance/settings`, { ...change, ...identity })).status, 200);
+  assert.equal((await seen(contributor)).avatars, 'music');
+  // Un tableau n’a qu’un lien à la fois.
+  assert.equal((await f.call(`${linkPath(board.id)}/${contributor.id}`, { ...identity, method: 'DELETE' })).status, 200);
+  const reader = await visitWith();
+  assert.equal(Object.hasOwn(await seen(reader), 'avatars'), false);
+});

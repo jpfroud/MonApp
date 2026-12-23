@@ -35,7 +35,7 @@ async function setDisplayOption(page, name, shown) {
   await expect(option).toHaveAttribute('aria-pressed', String(!shown));
   await option.click();
   await expect(option).toHaveAttribute('aria-pressed', String(shown));
-  const options = page.locator('#board-options-panel');
+  const options = page.locator('#board-options-panel, .board-settings');
   await page.keyboard.press('Escape');
   // Échap referme d’abord le groupe ouvert.
   if (await options.isVisible()) await page.keyboard.press('Escape');

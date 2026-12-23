@@ -45,7 +45,7 @@ test('an owner reviews a move between private spaces and stale access is never a
     expect((await arriving.request.get(boardPath)).status()).toBe(404);
 
     await button(owner, 'Options du tableau').click();
-    await showBoardOptionsGroup(owner, 'Gérer le tableau');
+    await showBoardOptionsGroup(owner, 'Accès et collaboration');
     await button(owner, moveName).click();
     const dialog = owner.getByRole('dialog', { name: moveName, exact: true });
     await expect(dialog.getByText(source.name, { exact: true })).toBeVisible();

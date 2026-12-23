@@ -118,11 +118,18 @@ test('the activity log goes back past a hundred lines, and filters by person and
     await expect.poll(revision).toBe(106);
 
     await openBoardHistory(page);
-    const lines = page.locator('.activity-list li');
+    const lines = page.locator('.activity-list li[data-revision]');
+    // Un collage fait une seule ligne, à déplier.
+    const batch = page.locator('.activity-batch').getByRole('button', { name: /a ajouté \d+ objets/u });
     const more = page.getByRole('button', { name: 'Afficher la suite', exact: true });
+    await expect(batch).toContainText('a ajouté 100 objets');
+    await expect(lines).toHaveCount(0);
+    await batch.click();
     await expect(lines).toHaveCount(100);
     await expect(lines.first()).toContainText(/Note · Idée/u);
     await more.click();
+    // Le lot s’agrandit sans se replier.
+    await expect(batch).toContainText('a ajouté 105 objets');
     await expect(lines).toHaveCount(106);
     await expect(more).toHaveCount(0);
     // La relecture du début garde la suite dépliée.
@@ -139,7 +146,7 @@ test('the activity log goes back past a hundred lines, and filters by person and
     // Rouvert, le journal retrouve de lui-même une ligne ancienne quand un filtre la demande.
     await openBoardSearch(page);
     await openBoardHistory(page);
-    await expect(lines).toHaveCount(100);
+    await expect(batch).toContainText('a ajouté 100 objets');
     await page.getByRole('combobox', { name: 'Type d’objet', exact: true }).selectOption({ label: 'Formes' });
     await expect(lines).toHaveCount(1);
     await expect(lines).toContainText('a supprimé un objet');

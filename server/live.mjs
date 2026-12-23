@@ -1,4 +1,4 @@
-import { keepTableView } from './table-view-keep.mjs';
+import { keepDynamicTable, keepTableView } from './table-view-keep.mjs';
 import { randomUUID } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createBoardCalls } from './board-calls.mjs';
@@ -213,9 +213,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
     const content = encodeSnapshot({ type: 'snapshot', ...snapshot, tableFieldEdits: true, tableLookEdits: true, tableRowFormulas: true, tableRowRelations: true,
       ...(client.canvasBounds && { canvasBounds: client.canvasCenter ? store.boardCanvasBounds.read(client.boardId) : originCanvasBounds(store.boardCanvasBounds.read(client.boardId)) }),
       ...(client.canvasCenter && { canvasCenter: true }),
+      ...(client.boardSettings && { boardSettings: store.boardSettings.read(client.boardId) }),
       ...(client.textBackgrounds && { textBackgroundEdits: true,
         textBackgrounds: store.textBackgroundsForSnapshot(client.boardId, snapshot.revision, snapshot.objects) }),
-      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, planners: true, tableViews: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, turnBatches: true,
+      nativeTableFieldArchive: true, facilitatorLockShapes: true, connectedShapeActions: true, connectorDropActions: true, connectorDropLines: true, lineEndRelease: true, areaBatches: true, areaRemovals: true, areaGrids: true, areaLayouts: true, gridNoteEdits: true, gridAreaRemovals: true, gridAreaOthers: true, areaLockedContent: true, areaLockedPicks: true, tableContents: true, planners: true, tableViews: true, dynamicTables: true, connectorStepActions: true, pasteChanges: true, strokeCuts: true, turnBatches: true,
       stickyTagBatches: true,
       commentPlaces: true,
       stickyAppearanceBatches: true,
@@ -1821,7 +1822,11 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
   }
 
   /** Une page plus ancienne ne connaît pas les lignes figées ou masquées d’un tableau : ce qu’elle récrit les garde. */
-  const knownView = (client, operation) => client.tableViews ? operation : keepTableView(operation, id => store.liveObject(client.boardId, id));
+  const knownView = (client, operation) => {
+    const read = id => store.liveObject(client.boardId, id);
+    const viewed = client.tableViews ? operation : keepTableView(operation, read);
+    return client.dynamicTables ? viewed : keepDynamicTable(viewed, read);
+  };
 
   function upgrade(request, socket, head, url) {
     socket.on('error', () => socket.destroy());
@@ -1865,8 +1870,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       }
       const { user } = session;
       const tableViews = url.searchParams.getAll('tableViews');
+      const dynamicTables = url.searchParams.getAll('dynamicTables');
       const canvasBounds = url.searchParams.getAll('canvasBounds');
       const canvasCenter = url.searchParams.getAll('canvasCenter');
+      const boardSettings = url.searchParams.getAll('boardSettings');
       const workshopTools = url.searchParams.getAll('workshopTools');
       const workshopShapeTools = url.searchParams.getAll('workshopShapeTools');
       const participantTools = url.searchParams.getAll('participantTools');
@@ -1965,6 +1972,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const client = {
         socket: websocket, room, boardId, session, role: snapshot.board.role, draftScope: snapshot.draftScope, ssoPrincipal,
         canvasBounds: accounts.length === 1 && canvasBounds.length === 1 && canvasBounds[0] === '1',
+        boardSettings: accounts.length === 1 && boardSettings.length === 1 && boardSettings[0] === '1',
         canvasCenter: canvasBounds.length === 1 && canvasCenter.length === 1 && canvasCenter[0] === '1',
         textBackgrounds: accounts.length === 1 && textBackgrounds.length === 1 && textBackgrounds[0] === '1',
         workshopTools: canUseWorkshopTools,
@@ -1990,6 +1998,7 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
         stickyClearBatches: lists && links && stickyClearBatches.length === 1 && stickyClearBatches[0] === '1',
         stickyStyleBatches: accounts.length === 1 && stickyStyleBatches.length === 1 && stickyStyleBatches[0] === '1',
         tableViews: tableViews.length === 1 && tableViews[0] === '1',
+        dynamicTables: dynamicTables.length === 1 && dynamicTables[0] === '1',
         layerStepBatches: accounts.length === 1 && layerStepBatches.length === 1 && layerStepBatches[0] === '1',
         reactionBursts: reactionBursts.length === 1 && reactionBursts[0] === '1',
         followControls: accounts.length === 1 && followControls.length === 1 && followControls[0] === '1',
@@ -2171,6 +2180,10 @@ export function createLive(store, auth, versionOptions, allowsOrigin, allowsCall
       const room = rooms.get(boardId);
       broadcast(room, message);
       if (room && message.type === 'board-classification-changed') presentations.outlineChanged(room);
+    },
+    publishBoardSettings(boardId, settings) {
+      const message = JSON.stringify({ type: 'board-settings', settings });
+      for (const client of rooms.get(boardId)?.clients ?? []) if (client.boardSettings && canReceiveContribution(client)) send(client, message);
     },
     publishCanvasBounds(boardId, canvasBounds) {
       const room = rooms.get(boardId);

@@ -5,14 +5,14 @@ import { armTool, grantByApi, registerByApi, showBoardOptionsGroup } from './sup
 const button = (view, name) => view.getByRole('button', { name, exact: true });
 const dimensions = view => view.getByTestId('shape-dimensions');
 const label = 'Afficher les dimensions des formes';
-/** Réglage rangé dans Options du tableau, Affichage : l’active ou l’éteint, puis referme le menu. */
+/** Réglage rangé dans « Réglages du tableau », rubrique Affichage : l’active ou l’éteint, puis referme la fenêtre. */
 async function toggle(view, pressed, key) {
   const choice = button(await showBoardOptionsGroup(view, 'Affichage'), label);
   await expect(choice).toHaveAttribute('aria-pressed', String(!pressed));
   await choice.press(key);
-  if (!await view.locator('#board-options-panel').isVisible()) await showBoardOptionsGroup(view, 'Affichage');
   await expect(choice).toHaveAttribute('aria-pressed', String(pressed));
-  while (await view.locator('#board-options-panel').isVisible()) await view.keyboard.press('Escape');
+  await view.keyboard.press('Escape');
+  await expect(choice).toHaveCount(0);
 }
 
 test('shape dimensions follow drawing and resizing without changing collaborative state before commit', async ({ page, browser, baseURL }) => {

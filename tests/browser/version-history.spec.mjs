@@ -45,7 +45,8 @@ test('the timeline shows each version read-only, with the slider, the flags and 
   await read;
   await expect(slider(history)).toHaveAttribute('aria-valuetext', /^Après le tri, /u);
   await expect(button(history, 'Afficher la version Après le tri')).toHaveAttribute('aria-pressed', 'true');
-  await expect(history.getByText(/· Lecture seule$/u)).toBeVisible();
+  await expect(history.getByText(/· Sélection seulement$/u)).toBeVisible();
+  await expect(history.locator('.version-timeline-activity')).toBeVisible();
   await slider(history).press('Home');
   await expect(slider(history)).toHaveAttribute('aria-valuetext', /^Avant le tri, /u);
   await expect(button(history, 'Version précédente')).toBeDisabled();

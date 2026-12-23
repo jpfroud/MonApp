@@ -21,7 +21,7 @@ test('board details update live, appear in the library and respect editing right
     await expect(reader.locator('#connection-status')).toContainText('En direct');
     const openDetails = async view => {
       await view.getByRole('button', { name: 'Options du tableau', exact: true }).click();
-      await showBoardOptionsGroup(view, 'Gérer le tableau');
+      await showBoardOptionsGroup(view, 'Informations');
       await view.getByRole('button', { name: 'Informations du tableau', exact: true }).click();
       return view.getByRole('dialog', { name: 'Informations du tableau', exact: true });
     };

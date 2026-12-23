@@ -429,11 +429,11 @@ test('a guided view and a common show come before one’s own presentation, and 
     await button(page, 'Présenter').click();
     await expect(page.getByText('En mode privé, la présentation suit les zones du tableau, pas son plan.', { exact: true })).toBeVisible();
     await expect(zones(page).locator('option')).toHaveText(['Ouverture', 'Bilan']);
-    await button(page, 'Quitter la présentation').click();
+    await button(page, 'Terminer la présentation').click();
     await round({ action: 'close', roundId });
     await button(page, 'Présenter').click();
     await shown(page, 'Bilan');
-    await button(page, 'Quitter la présentation').click();
+    await button(page, 'Terminer la présentation').click();
 
     // Pendant le travail en groupes, qui est retenu dans sa zone ne présente pas ; les autres présentent les zones.
     await openFacilitation(owner, 'Groupes d’atelier');

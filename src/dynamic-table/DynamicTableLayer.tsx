@@ -1,0 +1,183 @@
+import { ArrowDown, ArrowDownUp, ArrowUp, CalendarDays, CircleDot, Columns3, Ellipsis, Maximize2, Plus, SquareCheck, Table2, Type, UserRound, X, type LucideIcon } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import type { BoardObject, CanvasProps } from '../model';
+import type { TableContentChange } from '../table-structure';
+import { layoutTable, type TableCell } from '../table-style';
+import type { TableCellSelection, TableCellsControl } from '../table-cells/table-cells-model';
+import { ChoiceMenu, walkChoices } from './Choices';
+import { addLanes, addTextRows, columnChoices, dynamicStyleOf, groupColumn, kindLabels, removeLanes, renameTable, setColumnKind, sortDirection, sortRows, startDynamicTable, type TableStart } from './dynamic-table';
+import { columnKinds, tableNameLimit, type ColumnKind, type DynamicStyle } from './dynamic-table-style';
+import TableLanes from './TableLanes';
+import './dynamic-table.css';
+
+const kindIcons: Record<ColumnKind, LucideIcon> = { text: Type, choice: CircleDot, check: SquareCheck, date: CalendarDays, person: UserRound };
+const starts: { start: TableStart; title: string; text: string }[] = [
+  { start: 'tasks', title: 'Suivre des tâches', text: 'Qui fait quoi, et pour quand' },
+  { start: 'decisions', title: 'Noter des décisions', text: 'Ce qui est tranché, ce qui reste ouvert' },
+  { start: 'ideas', title: 'Classer des idées', text: 'Les garder et choisir la suite' },
+  { start: 'blank', title: 'Partir de zéro', text: 'Trois colonnes à nommer' },
+];
+
+/** `people` : personnes proposées dans une colonne « Personne ». */
+type DynamicTablesProps = NonNullable<CanvasProps['dynamicTables']>;
+
+export default function DynamicTableLayer({ layer, tables, control, writable, zoom, selectedIds, laneViews, showLanes, select, menu, people, expand, placed, leave }: DynamicTablesProps & {
+  layer: RefObject<HTMLDivElement | null>;
+  tables: readonly BoardObject[];
+  control?: TableCellsControl;
+  writable: (table: BoardObject) => boolean;
+  zoom: () => number;
+  selectedIds: readonly string[];
+  laneViews: ReadonlySet<string>;
+  showLanes: (id: string, shown: boolean) => void;
+  select: (id: string) => void;
+  menu?: (id: string, button: HTMLElement) => void;
+  placed: () => void;
+  leave: () => void;
+}) {
+  useEffect(placed, [tables, laneViews]);
+  return <div ref={layer} className="dynamic-tables">
+    {tables.map(table => <DynamicTable key={table.id} {...{ table, zoom, showLanes, select, menu, people, expand, leave }} control={control && writable(table) ? control : undefined}
+      chosen={selectedIds.length === 1 && selectedIds[0] === table.id} dynamic={dynamicStyleOf(table)!} lanesShown={laneViews.has(table.id)}/>)}
+  </div>;
+}
+
+function DynamicTable({ table, dynamic, control, chosen, lanesShown, zoom, showLanes, select, menu, people, expand, leave }: DynamicTablesProps & {
+  table: BoardObject;
+  dynamic: DynamicStyle;
+  control?: TableCellsControl;
+  chosen: boolean;
+  lanesShown: boolean;
+  zoom: () => number;
+  showLanes: (id: string, shown: boolean) => void;
+  select: (id: string) => void;
+  menu?: (id: string, button: HTMLElement) => void;
+  leave: () => void;
+}) {
+  const [name, setName] = useState<string | null>(null);
+  const [kinds, setKinds] = useState<number | null>(null);
+  const abandoned = useRef(false);
+  const layout = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
+  const { rows, style, xs, ys, hidden, frozen } = layout;
+  const group = groupColumn(dynamic, rows[0].length);
+  const lanes = lanesShown && Boolean(dynamic.lanes) && group !== undefined;
+  const tab = chosen ? 0 : -1;
+  const edit = (next: (table: BoardObject, rows: string[][]) => TableContentChange | string) => { void control?.edit(table.id, next); };
+  // Un rang visé ne se rejoue pas si les colonnes ont changé entre-temps.
+  const same = (next: (table: BoardObject) => TableContentChange | string) => edit((current, now) =>
+    JSON.stringify(now[0]) === JSON.stringify(rows[0]) ? next(current) : 'Le tableau vient de changer. Réessayez.');
+  const stuck = (column: number) => ({ transform: `translate(${column < frozen.columns ? 'var(--stuck-x, 0px)' : '0px'}, ${frozen.rows ? 'var(--stuck-y, 0px)' : '0px'})` });
+  const title = dynamic.name || 'Tableau';
+  const selection = control?.selection?.id === table.id && !lanes ? control.selection : undefined;
+
+  function rename() {
+    const next = name;
+    setName(null);
+    if (!abandoned.current && next !== null && next.trim() && next.trim() !== dynamic.name) edit(current => renameTable(current, next));
+    abandoned.current = false;
+  }
+
+  return <div className="dynamic-table" data-table={table.id} data-testid="dynamic-table" role="group" aria-label={`Tableau dynamique ${title}`} style={{ width: table.w, height: table.h }}>
+    <div className="dynamic-table__bar" onKeyDown={event => event.stopPropagation()}>
+      {name === null ? <button type="button" className="dynamic-table__name" tabIndex={tab} title={control ? 'Renommer' : undefined} aria-label={control ? `Renommer le tableau ${title}` : title}
+        onClick={() => { select(table.id); if (control) { control.change(null); setName(dynamic.name); } }}>{title}</button>
+        : <input className="dynamic-table__name" autoFocus aria-label="Nom du tableau" maxLength={tableNameLimit} value={name} onChange={event => setName(event.currentTarget.value)}
+          onFocus={event => event.currentTarget.select()} onBlur={rename} onKeyDown={event => {
+            if (event.nativeEvent.isComposing || event.key !== 'Enter' && event.key !== 'Escape') return;
+            abandoned.current = event.key === 'Escape';
+            event.currentTarget.blur();
+            leave();
+          }}/>}
+      {!dynamic.asking && <div className="dynamic-table__tabs" role="tablist" aria-label="Vues du tableau">
+        <button type="button" role="tab" tabIndex={tab} aria-selected={!lanes} onClick={() => showLanes(table.id, false)}><Table2 aria-hidden="true"/>Tableau</button>
+        {dynamic.lanes && group !== undefined ? <button type="button" role="tab" tabIndex={tab} aria-selected={lanes} onClick={() => { select(table.id); control?.change(null); showLanes(table.id, true); }}><Columns3 aria-hidden="true"/>Colonnes</button>
+          : control && <button type="button" className="dynamic-table__icon" tabIndex={tab} aria-label="Ajouter la vue Colonnes" title="Ajouter la vue Colonnes"
+            onClick={() => { select(table.id); control.change(null); edit(addLanes); showLanes(table.id, true); }}><Plus aria-hidden="true"/></button>}
+        {lanes && control && <button type="button" className="dynamic-table__icon" tabIndex={tab} aria-label="Retirer la vue Colonnes" title="Retirer la vue Colonnes"
+          onClick={() => { showLanes(table.id, false); edit(removeLanes); }}><X aria-hidden="true"/></button>}
+      </div>}
+      {expand && <button type="button" className="dynamic-table__icon" tabIndex={tab} aria-label={`Agrandir ${title}`} title="Agrandir" onClick={() => { select(table.id); expand(table.id); }}><Maximize2 aria-hidden="true"/></button>}
+      {menu && <button type="button" className="dynamic-table__icon" tabIndex={tab} aria-label={`Plus d’actions pour ${title}`} title="Plus d’actions" aria-haspopup="menu"
+        onClick={event => { control?.change(null); menu(table.id, event.currentTarget); }}><Ellipsis aria-hidden="true"/></button>}
+    </div>
+
+    {dynamic.asking && control ? <StartQuestion choose={start => { select(table.id); edit((current, now) => startDynamicTable(current, now, start)); }}/>
+      : lanes ? <TableLanes rows={rows} style={style} group={group} editable={Boolean(control)} scale={zoom} tab={tab}
+        move={(row, value) => { select(table.id); void control!.write(table.id, [{ row, column: group, before: rows[row][group], text: value, base: table.text }]); }}
+        add={value => {
+          select(table.id);
+          edit((current, now) => {
+            const change = JSON.stringify(now[0]) === JSON.stringify(rows[0]) ? addTextRows(current, now, ['Nouvelle ligne']) : 'Le tableau vient de changer. Réessayez.';
+            if (typeof change === 'string') return change;
+            const row = change.rows!.findIndex((cells, index) => index && cells[0] === 'Nouvelle ligne' && !now[index]?.some(Boolean));
+            return { ...change, rows: change.rows!.map((cells, index) => index === row ? cells.map((cell, column) => column === group ? value : cell) : cells) };
+          });
+        }}/>
+      : <>
+        <div className="dynamic-table__numbers" aria-hidden="true">{rows.map((_, row) => row && !hidden.rows.has(row)
+          ? <span key={row} style={{ top: ys[row], height: ys[row + 1] - ys[row] }}>{row}</span> : null)}</div>
+        {!dynamic.asking && rows[0].map((head, column) => {
+          if (hidden.columns.has(column)) return null;
+          const kind = dynamic.columns[column]?.kind ?? 'text', Icon = kindIcons[kind], label = head.trim() || `colonne ${column + 1}`;
+          const direction = sortDirection(table, column), Arrow = direction === 1 ? ArrowUp : direction === -1 ? ArrowDown : ArrowDownUp;
+          return <Fragment key={column}><div className="dynamic-table__head" style={{ left: xs[column + 1], top: ys[0], height: ys[1] - ys[0], ...stuck(column) }}>
+            {control ? <>
+              <button type="button" tabIndex={tab} aria-haspopup="menu" aria-expanded={kinds === column} title={`Type : ${kindLabels[kind]}`} aria-label={`Type de ${label} : ${kindLabels[kind]}`}
+                onClick={() => { select(table.id); control.change(null); setKinds(kinds === column ? null : column); }}><Icon aria-hidden="true"/></button>
+              <button type="button" tabIndex={tab} data-sorted={direction || undefined} title={direction === 1 ? 'Trier en ordre inverse' : 'Trier'}
+                aria-label={direction === 1 ? `Trier par ${label}, ordre inverse` : `Trier par ${label}`}
+                onClick={() => { select(table.id); control.change(null); same(current => sortRows(current, column, direction === 1 ? -1 : 1)); }}><Arrow aria-hidden="true"/></button>
+              {kinds === column && <ChoiceMenu label={`Type de ${label}`} close={() => setKinds(null)} choices={columnKinds.map(value => ({ id: value, label: kindLabels[value], current: value === kind,
+                run: () => { leave(); if (value !== kind) same(current => setColumnKind(current, column, value)); } }))}/>}
+            </> : <span title={`Type : ${kindLabels[kind]}`}><Icon aria-hidden="true"/></span>}
+          </div></Fragment>;
+        })}
+        {selection && control && <CellPicker key={`${selection.anchor.row}:${selection.anchor.column}`} {...{ table, dynamic, selection, control, people, leave }}/>}
+      </>}
+  </div>;
+}
+
+function StartQuestion({ choose }: { choose: (start: TableStart) => void }) {
+  const [sent, setSent] = useState(false);
+  const pick = (start: TableStart) => { setSent(true); choose(start); window.setTimeout(() => setSent(false), 4000); };
+  return <div className="dynamic-table__start"><div role="group" aria-label="Commencer le tableau" onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+    <h3>Que voulez-vous suivre ici ?</h3>
+    <div className="dynamic-table__starts">{starts.map(({ start, title, text }) => <button type="button" key={start} disabled={sent} onClick={() => pick(start)}><strong>{title}</strong><span>{text}</span></button>)}</div>
+    <button type="button" className="dynamic-table__skip" disabled={sent} onClick={() => pick('skip')}>Passer</button>
+  </div></div>;
+}
+
+/** Cellule choisie seule, dont la colonne propose des valeurs. */
+export function pickedCell(table: BoardObject, dynamic: DynamicStyle, selection: TableCellSelection): (TableCell & { kind: ColumnKind; text: string }) | undefined {
+  const { anchor, focus, more, axis } = selection;
+  const kind = dynamic.columns[anchor.column]?.kind;
+  if (!kind || kind === 'text' || !anchor.row || axis || more?.length || anchor.row !== focus.row || anchor.column !== focus.column) return;
+  const text = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h }).rows[anchor.row]?.[anchor.column];
+  return text === undefined ? undefined : { ...anchor, kind, text };
+}
+
+/** Valeurs proposées sous la cellule. Écrire dans la cellule reste possible : c’est ainsi qu’on ajoute un choix. */
+function CellPicker({ table, dynamic, selection, control, people, leave }: { table: BoardObject; dynamic: DynamicStyle; selection: TableCellSelection; control: TableCellsControl; people: readonly string[]; leave: () => void }) {
+  const cell = pickedCell(table, dynamic, selection);
+  if (!cell || cell.kind === 'check') return null;
+  const { row, column, kind, text } = cell;
+  const { rows, cells } = layoutTable(table, { x: 0, y: 0, width: table.w, height: table.h });
+  const box = cells.find(entry => entry.row === row && entry.column === column);
+  if (!box) return null;
+  const write = (value: string) => {
+    if (value !== text) void control.write(table.id, [{ row, column, before: text, text: value, base: table.text }]);
+    control.change({ id: table.id, anchor: { row, column }, focus: { row, column }, chosen: true });
+  };
+  const label = rows[0][column].trim() || kindLabels[kind];
+  const values = kind === 'choice' ? columnChoices(rows, column, dynamic.columns[column]?.list) : [...new Set([...people, ...columnChoices(rows, column)])];
+  return <div className="dynamic-table__picker" data-testid="table-picker" role="group" aria-label={`Valeurs de ${label}`} style={{ left: box.x, top: box.y + box.height }}
+    onPointerDown={event => { event.stopPropagation(); if (!(event.target instanceof HTMLInputElement)) event.preventDefault(); }}
+    onKeyDown={event => walkChoices(event, () => { control.change(null); leave(); })}>
+    {kind === 'date' ? <input type="date" aria-label={label} defaultValue={/^\d{4}-\d{2}-\d{2}$/u.test(text) ? text : ''} max="9999-12-31"
+      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); write(event.currentTarget.value); } }}
+      onBlur={event => { const { value, validity } = event.currentTarget; if (value && validity.valid && value !== text) void control.write(table.id, [{ row, column, before: text, text: value, base: table.text }]); }}/>
+      : <>{values.map(value => <button type="button" key={value} aria-pressed={value === text.trim()} onClick={() => write(value)}>{value}</button>)}
+        <small>{values.length ? 'Ou écrivez une autre valeur.' : 'Écrivez une première valeur.'}</small></>}
+    {text && <button type="button" onClick={() => write('')}>Effacer</button>}
+  </div>;
+}

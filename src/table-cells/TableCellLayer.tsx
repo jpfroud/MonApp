@@ -16,7 +16,7 @@ const range = ({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) => 
 });
 
 /** Saisie en place dans un tableau : la couche suit le tableau peint, en unités du canevas. */
-export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, preview, typing, leave }: {
+export default function TableCellLayer({ layer, object, control, fontFamily, ink, backdrop, undo, preview, typing, keys, leave }: {
   layer: Ref<HTMLDivElement>;
   object: BoardObject;
   control: TableCellsControl;
@@ -30,6 +30,8 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   preview: (table: BoardObject | null, held?: BoardObject | null) => void;
   /** Annonce la saisie aux autres personnes ; sans texte, elle est finie. */
   typing?: (cell: TableCell | null, text?: string) => void;
+  /** Touche déjà prise par une colonne typée. */
+  keys?: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   leave: () => void;
 }) {
   const { selection, change, write } = control;
@@ -217,7 +219,7 @@ export default function TableCellLayer({ layer, object, control, fontFamily, ink
   function press(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (searchesFromBoardText(event)) return;
     event.stopPropagation();
-    if (event.nativeEvent.isComposing || !selection || !chosen || !cell) return;
+    if (event.nativeEvent.isComposing || !selection || !chosen || !cell || keys?.(event)) return;
     const { key, shiftKey } = event;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !shiftKey && key.toLowerCase() === 'd') {
       event.preventDefault();

@@ -60,7 +60,7 @@ test('presenter notes follow the current frame and stay private in presentation 
     await current.press('Escape');
     await expect(panel).toHaveCount(0);
     await expect(presentation.getByRole('button', { name: 'Notes du présentateur', exact: true })).toBeFocused();
-    await page.getByRole('button', { name: 'Quitter la présentation', exact: true }).click();
+    await page.getByRole('button', { name: 'Terminer la présentation', exact: true }).click();
     await page.getByRole('button', { name: 'Options du tableau', exact: true }).click();
     await openExport(page, 'Exporter le tableau (JSON)');
     const [exported] = await Promise.all([
