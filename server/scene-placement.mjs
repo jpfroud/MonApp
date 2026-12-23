@@ -106,7 +106,7 @@ export function scenePlacementInput(value) {
 
 export function createScenePlacements({
   db, sceneLimit, boardBytes, transaction, requireBoard, requireWriteBoard, privateRound, statement, revisionTime, writeOperation, requireUnreferenced, voted,
-  areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool,
+  areaHolds, withGridPermits, textFormats, tables, boardTags, requireTool, coverGuard,
 }) {
   /**
    * Ajouts d’autres gestes qui disparaîtraient avec leur objet : personne chargée d’une carte, notes de présentation d’une zone,
@@ -160,13 +160,15 @@ export function createScenePlacements({
     const time = revisionTime();
     const areaMembers = new Map();
     const restoredFrameParents = new Set();
+    // Retirer un contenu est un seul geste : le rideau d’une étape masquée se vérifie une fois, à la fin.
+    const curtain = coverGuard(board.id, userId);
     const write = () => items.map(({ op, proof, permit, before, after }, index) => {
       const revision = board.revision + index + 1;
       const apply = () => {
         before?.();
         // La bibliothèque et l’historique de la page gardent le contenu : il ne chasse pas les objets que d’autres peuvent encore récupérer.
         writeOperation(board.id, userId, op, JSON.stringify({ ...op, scenePlacement: proof }), revision, time,
-          { requireUnlocked: true, captureForRecovery: false, areaMembers, restoredFrameParents, previousBoardRevision: board.revision });
+          { requireUnlocked: true, captureForRecovery: false, areaMembers, restoredFrameParents, previousBoardRevision: board.revision, coverGuard: curtain });
         if (op.object?.type === 'frame') restoredFrameParents.add(op.object.id);
         return after?.(revision);
       };
@@ -175,6 +177,7 @@ export function createScenePlacements({
       return { op: published, revision, userId, ...extra };
     });
     const commits = gridIds.length ? withGridPermits(board.id, gridIds, write) : write();
+    curtain?.check();
     if (commits.length) statement.updateRevision.run(commits.at(-1).revision, time, board.id);
     return commits;
   }

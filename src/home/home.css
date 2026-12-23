@@ -200,9 +200,6 @@ a.home-entry { text-decoration: none; }
 .library-content-results button small { margin-left: 5px; font-size: 12.5px; }
 .library-search-excerpt { grid-column: 2; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-wrap; }
 
-.home-help { display: grid; gap: 12px; margin: 4px 0 14px; }
-.home-help dt { font-weight: 650; }
-.home-help dd { margin: 2px 0 0; color: var(--muted); line-height: 1.45; }
 
 .home-veil { position: fixed; z-index: 7; inset: 0; background: #1a263066; }
 

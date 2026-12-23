@@ -327,12 +327,12 @@ for (const memberRecovery of ['button', 'notification']) test(`visitors comment 
     await expect(owner.locator('#connection-status')).toContainText('En direct');
     await owner.locator('#share-board').click();
     const share = owner.getByRole('dialog', { name: 'Partager le tableau', exact: true });
-    const links = share.getByRole('region', { name: 'Lien visiteur sans compte', exact: true });
-    await links.getByRole('combobox', { name: 'Droit du lien visiteur', exact: true }).selectOption({ label: 'Peut contribuer' });
-    const option = links.getByRole('checkbox', { name: 'Autoriser les commentaires visiteurs', exact: true });
+    const links = share.getByRole('region', { name: 'Toute autre personne avec le lien', exact: true });
+    await share.getByText('Réglages avancés', { exact: true }).click();
+    const option = share.getByRole('checkbox', { name: 'Autoriser les commentaires visiteurs', exact: true });
     await expect(option).not.toBeChecked();
     await option.check();
-    await button(links, 'Créer un lien visiteur').click();
+    await links.getByRole('combobox').selectOption({ label: 'Peut modifier' });
     const linkInput = links.getByRole('textbox', { name: 'Lien de contribution', exact: true });
     await expect(linkInput).toBeVisible();
     const link = await linkInput.inputValue();

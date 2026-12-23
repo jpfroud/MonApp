@@ -90,19 +90,18 @@ Les relectures indépendantes ont fait corriger, avant livraison :
 
 ### Contrôles
 
-Joués sur la branche fusionnée, le 22 décembre 2026.
+Joués dans la nuit du 22 au 23 décembre 2026 sur la version poussée `8fa5f9f3`, fusionnée avec les autres lots.
 
 | Contrôle | Résultat |
 |---|---|
-| Collage, espacement, poignées, visite des sélections, rotation | Chromium 47 réussis ; Firefox et WebKit 46 réussis et 1 ignoré chacun ; aucun échec |
-| Parcours voisins : zones, réactions, annulation, menus, tactile, 24 fichiers | Chromium 175 réussis, aucun échec |
-| Suite produit | 1 982 réussis, 58 ignorés, 4 échecs. Trois essais de mise en page attendaient l’ancienne taille automatique ; leurs textes sont allongés et leurs valeurs suivent la règle. Le quatrième cherchait un prénom de deux lettres jusque dans des empreintes tirées au hasard. Les deux fichiers corrigés repassent |
-| Déplacer par le vide, 7 parcours | Chromium 7 réussis |
-| Suite Chromium entière, avant les corrections de la relecture (`7175ff82`) | 1 279 réussis, 2 échecs corrigés depuis, 4 ignorés |
-| Écrans regardés à 1440 et 390 px | 1, 10, 24 et 50 lignes, lignes vides, colonnes ; les cartes, le bouton et les traits comparés à la description |
-| Relecture par `enterprise-reviewer` | Trois relectures. Chaque défaut de comportement est corrigé avec un essai ; la lecture du plan de présentation, une seule fois par changement, est vérifiée par le plan de requête de SQLite ; un défaut mineur reste, écrit dans les limites |
+| Suite produit entière | 2 315 essais : 2 254 réussis, aucun échec, 61 ignorés, dont aucun de ce lot |
+| Suite Chromium entière, 390 fichiers | 1 547 réussis, aucun échec, 4 ignorés, dont aucun de ce lot |
+| Collage, sélection, déplacement, tableaux et visiteurs, 13 fichiers | WebKit : 139 réussis, 2 ignorés. Firefox : 138 réussis, 2 ignorés, 1 échec. L’essai en échec lisait le message envoyé avant que Firefox ne l’annonce ; corrigé, son fichier passe quatre fois de suite |
+| Écrans regardés à 1440 et 390 px | 1, 10, 24 et 50 lignes, lignes vides, colonnes, sélection mêlée ; les cartes, le bouton, les poignées et les traits comparés à la description |
+| Coût d’un geste, avant la dernière fusion | 200 objets mêlés parmi 1 800 : 12,5 ms par mouvement pour déplacer et 20,5 pour agrandir, contre 11,8 pour un zoom à la molette |
+| Relecture par `enterprise-reviewer` | Cinq relectures et deux contre-lectures ; la dernière ne voit plus de défaut bloquant ni important. Chaque défaut de comportement est corrigé avec un essai, ses deux derniers conseils aussi, sans nouvelle relecture |
 
-L’essai ignoré sous Firefox et WebKit colle par le vrai presse-papiers du système, que seul Chromium ouvre aux tests.
+Trois essais de mise en page attendaient l’ancienne taille automatique : leurs textes sont allongés et leurs valeurs suivent la règle. Un essai du collage est ignoré sous Firefox et WebKit : il passe par le vrai presse-papiers du système, que seul Chromium ouvre aux tests.
 
 ## Décisions prises en autonomie
 

@@ -70,7 +70,7 @@ for (const width of [390, 1280]) {
       await reader.locator('#share-board').click();
       const permissions = reader.getByRole('dialog', { name: 'Partager le tableau' });
       await expect(permissions.getByText('Votre rôle Lecteur', { exact: true })).toBeVisible();
-      await expect(permissions.getByRole('button', { name: 'Donner accès', exact: true })).toHaveCount(0);
+      await expect(permissions.getByRole('button', { name: 'Inviter', exact: true })).toHaveCount(0);
       const readerTools = reader.getByRole('toolbar', { name: 'Outils de tableau', exact: true }).getByRole('button');
       await expect(readerTools).toHaveCount(2);
       await expect(readerTools.first()).toHaveAccessibleName('Sélection (V)');

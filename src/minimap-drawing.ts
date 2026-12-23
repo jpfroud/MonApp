@@ -24,8 +24,11 @@ const areaInk = '#a3b1bf';
 
 const followsObjects = (object: BoardObject) => object.type === 'connector' && Boolean(object.fromId || object.toId);
 
-/** Étendue du contenu, avec les bords du tableau s’il en a. Une liaison attachée suit les objets qu’elle relie. */
-export function miniatureArea(objects: readonly BoardObject[], limits?: Limits): Area | undefined {
+/**
+ * Étendue du contenu, avec les bords du tableau s’il en a. Une liaison attachée suit les objets qu’elle relie.
+ * `closed` : rien ne se voit au-delà de ces bords, ils sont donc toute l’étendue.
+ */
+export function miniatureArea(objects: readonly BoardObject[], limits?: Limits, closed = false): Area | undefined {
   let left = Infinity;
   let top = Infinity;
   let right = -Infinity;
@@ -37,7 +40,7 @@ export function miniatureArea(objects: readonly BoardObject[], limits?: Limits):
     bottom = Math.max(bottom, y, y + h);
   };
   if (limits) include(limits);
-  for (const object of objects) if (!followsObjects(object)) include(rotatedShapeBounds(object));
+  if (!limits || !closed) for (const object of objects) if (!followsObjects(object)) include(rotatedShapeBounds(object));
   if (![left, top, right, bottom].every(Number.isFinite)) return undefined;
   return { x: left, y: top, width: Math.max(1, right - left), height: Math.max(1, bottom - top) };
 }
@@ -103,14 +106,15 @@ function body(object: BoardObject): { fill: string; stroke?: string } {
 /**
  * Dessine tout le contenu en petit : chaque objet à sa place, à sa taille et à sa couleur, les zones avec leur contour,
  * les liaisons et les dessins en trait fin. `scale` est le nombre de pixels de l’écran par unité du tableau.
+ * `all` permet de suivre une liaison vers un objet qui, lui, n’est pas dessiné.
  */
 export function drawMiniature(context: CanvasRenderingContext2D, objects: readonly BoardObject[], scale: number,
-  background: BoardBackground = defaultBoardBackground) {
+  background: BoardBackground = defaultBoardBackground, all: readonly BoardObject[] = objects) {
   const paper = boardBackgrounds[background];
   // Rien ne disparaît, même sur un tableau immense.
   const thin = 0.75 / scale;
   const least = 2.5 / scale;
-  const lookup = new Map(objects.map(object => [object.id, object]));
+  const lookup = new Map(all.map(object => [object.id, object]));
   context.lineCap = 'round';
   context.lineJoin = 'round';
   function drawLine(line: BoardObject) {

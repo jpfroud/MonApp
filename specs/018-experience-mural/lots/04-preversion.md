@@ -8,7 +8,54 @@
 - Publier sur ce dépôt : étiquette `recette-canevif-<sha7>`, branche source `codex/canevif-essai-<sha7>`, image ZIP, guide de bascule, SBOM, SHA-256. Modèle : `recette-canevif-856a63a`.
 - Le guide dit ce qui change à l’écran, les limites de bascule de la [carte du code](../carte-du-code.md#limites-pendant-une-bascule) et ce qui n’est pas encore aligné sur Mural. Aucune option désactivée par défaut n’est activée.
 
-## Résultat
+## Préversion `21e63d8`
+
+**Image et guide prêts le 23 décembre 2026. Les fichiers attendent l’accord du propriétaire** sur la faille CVE-2026-146838 pour cette image précise ([EXC-02](../../../docs/security/controls.md)). Cette préversion remplace `f71e6d6`. Le premier candidat, `9c5e23df`, a été écarté : deux post-it choisis avec Maj dans l’ordre inverse de leur création refusaient de glisser ensemble, et « Vider le contenu » était refusé juste après un déplacement. Les deux sont corrigés dans `21e63d8a`, essayés sur l’image.
+
+**Où est l’image.** [Passe 51204641477](https://github.com/jpfroud/MonApp/actions/runs/51204641477), artefact 17610215995, `canevif-image-a-valider-21e63d8ad7b00ed14f2b970b1d739d987cff4315`, gardé **jusqu’au 23 mars 2027**. Empreinte de l’image : `sha256:86a6613a99ad341fb975279f2c14191e7ff9cd10c02447e878c20c2153721e94`, la même dans le journal de la passe et dans le fichier. Le dépôt est public : toute personne connectée à GitHub peut télécharger cet artefact. Il ne contient ni secret ni donnée.
+
+**Refaire les quatre fichiers à remettre**, avec cette image et sans la reconstruire :
+
+```bash
+gh api repos/jpfroud/MonApp/actions/artifacts/17610215995/zip > image.zip && unzip image.zip -d image
+PREVERSION_IMAGE=image/canevif-linux-amd64.tar PREVERSION_GUIDE=docs/operations/guide-preversion.md TRIVY_IMAGE=… TRIVY_CACHE=… \
+  scripts/agent/preversion.sh 21e63d8ad7b00ed14f2b970b1d739d987cff4315 <dossier neuf> docs/operations/controles-preversion.md
+```
+
+### Contrôles de `21e63d8a`
+
+| Contrôle | Résultat |
+|---|---|
+| Passe hébergée 51203347184 | Hors navigateur : tout vert, 2 254 tests réussis, 0 échec, 61 non joués. Navigateurs : [détail](../../../docs/operations/controles-preversion.md). `CI Success` rouge pour `first-steps:175` sous Chromium, qui vient du test : le guide de démarrage ignore un clic pendant 500 ms, et une machine lente clique après. Avec une attente ajoutée, 0 et 200 ms réussissent, 800 ms échoue au même endroit |
+| Scan de l’image | 0 critique, 1 haute (CVE-2026-146838, sans correctif), 21 moyennes, 10 basses, 0 secret. Aucune langue installée |
+| Conteneur sans privilège, lecture seule | Réussi ; 52 tests réussis dans l’image, 2 non joués |
+| Bascule et retour, deux images sur un même volume | 8 versions sur 8 : `f71e6d6`, `856a63a`, `2c14539`, `6133d67`, `b101c3d`, `68d187e`, `55ff74e`, `f547f00` |
+| Sauvegarde | Réussie avec `856a63a`, `f71e6d6` et `21e63d8` ; 540 éléments de schéma dans les trois |
+| Retour à `856a63a` et à `f71e6d6`, vraies images | Vote ouvert, mode privé, les deux terminés, puis données nouvelles : base relue à l’identique dans les deux sens, aucune erreur de page |
+| Essais de retour du dépôt, `board-tags` et `facilitation-rollback` | 14 sur 14 contre chacune des deux versions |
+| Commandes du guide | 10 contrôles sur 10, au départ de `856a63a` puis de `f71e6d6`, avec `oc` et `skopeo` imités |
+
+**Le lot 14 ne change pas le schéma SQLite** : il range ses réglages dans une ligne close de `board_activities`.
+
+**Ce qu’un retour fait perdre.** Rien par lui-même. Trois gestes sous l’ancienne version perdent un contenu, essayés sur les vraies images :
+
+- supprimer un post-it de plus de 8 étiquettes : « Récupérer » répond 400. Dans la nouvelle version, il revient encore pendant 30 minutes ;
+- vouloir récupérer un post-it supprimé d’une grille avant le retour : 409. Même délai dans la nouvelle version ;
+- avec `856a63a`, terminer un vote ou un mode privé resté ouvert : bulletins sans résultat, notes sans mise en forme.
+
+Une version enregistrée avant le retour se rouvre en entier sous l’ancienne, étiquettes comprises. Le reste est masqué puis revient : animateurs, outils masqués, son commun, couleurs d’étiquettes, bibliothèque.
+
+**Pas essayé** : vrai cluster OpenShift, vrais `oc` et `skopeo`, vrai Safari, vrai téléphone, 120 personnes à la fois.
+
+### Décisions prises pour `21e63d8`
+
+| Choix | Autre option | Raison | Revenir en arrière |
+|---|---|---|---|
+| L’image est construite et gardée 90 jours par `.github/workflows/preversion.yml`, au changement de ce fichier | La construire ici seulement | Elle ne doit pas disparaître avec le conteneur de la session, et celle qui est contrôlée est celle qui est remise | Supprimer le fichier ; les artefacts expirent seuls |
+| Proposer un commit plus récent que `9c5e23df` | L’écrire en défaut connu | Le défaut se voit dès le premier rangement de post-it, et la correction existait. La session de pilotage a tranché | Remettre `9c5e23df` dans `PREVERSION_COMMIT` |
+| Les contrôles du paquet sont dans `docs/operations/controles-preversion.md` | Les garder hors du dépôt | Le guide complet se refait depuis le dépôt seul | Supprimer le fichier |
+
+## Préversion `f71e6d6`
 
 **Préversion `f71e6d6` prête et contrôlée le 22 décembre 2026, pas encore en ligne.** GitHub refuse la création d’une page de publication depuis cette session (403, « not permitted for this session type »). Ni page ni étiquette n’existent. Les quatre fichiers (image, guide, SBOM, empreintes) sont remis au propriétaire dans la session du lot : ils suffisent pour l’installer.
 
@@ -75,8 +122,7 @@ Image `sha256:6b92472c29d3029966e94cf67479d835955aa8e4bc4f709a7e7dc07d3615a23a`,
 
 ### Reste à faire
 
-- **Mettre la préversion en ligne** : par le propriétaire, avec le lien prérempli de la session du lot. Étiquette `recette-canevif-f71e6d6` sur `f71e6d64`, quatre fichiers, case « pre-release ».
-- **« Vider le contenu » refusé après un déplacement** (trouvé à la relecture, reproduit le 22 décembre) : déplacer un post-it, puis `Ctrl+Retour arrière` ; le message dit que la sélection a changé. Un déplacement seul ne publie pas de nouvelle scène : `scene.observedRevision` reste en retard, et le serveur refuse. À corriger sans perdre la protection contre le changement d’un autre membre, que `peerDirty` permet de reconnaître. Les autres commandes qui envoient `scene.observedRevision`, une trentaine d’endroits dans `src/App.tsx`, sont à vérifier en même temps.
+- **Préversion `21e63d8`** : après l’accord du propriétaire, remplir la case d’EXC-02, puis lui remettre les quatre fichiers. La mise en ligne reste la sienne : étiquette `recette-canevif-21e63d8` sur `21e63d8a`, quatre fichiers, case « pre-release ».
 - **Focus rendu à l’image suivante**, encore à deux endroits : sélecteur de réactions et `FrameParentControl`. Un menu ouvert entre-temps peut se refermer.
 - Passe verte sur les trois moteurs : reprise par l’intégration. Tous les échecs Firefox et WebKit de la passe 51160758194 sont corrigés. Les autres fichiers n’ont pas été rejoués ici sous Firefox et WebKit après les fusions.
 

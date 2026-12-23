@@ -229,21 +229,22 @@ function OwnerRequestsPanel({ boardId, accountId, revision }: { boardId: string;
   const title = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const { pending, busy, loadError, decisionError, notice, decide, refresh } = useOwnerRequests(boardId, accountId, revision);
-  const status = !pending && !loadError ? 'Chargement des demandes…' : pending?.length === 0 ? 'Aucune demande en attente.' : '';
   async function decideAndFocus(id: string, decision: Decision) {
     if (await decide(id, decision)) heading.current?.focus({ preventScroll: true });
   }
+  if (!pending?.length && !loadError && !decisionError && !notice) return null;
   return <section className="owner-access-requests" aria-labelledby={title}>
     <h3 id={title} ref={heading} tabIndex={-1}>Demandes d’accès</h3>
     {loadError && <p className="access-request-error" role="alert">Demandes indisponibles. <button className="text-button" type="button" onClick={refresh}>Réessayer</button></p>}
     {decisionError && <p className="access-request-error" role="alert">{decisionError}</p>}
-    <p className="access-request-notice" role="status">{[notice, status].filter(Boolean).join(' ')}</p>
+    <p className="access-request-notice" role="status">{notice}</p>
     {!!pending?.length && <ul className="access-request-list" aria-label="Demandes en attente">
       {pending.map(item => <RequestRow key={item.id} item={item} busy={busy} decide={decideAndFocus}/>)}
     </ul>}
   </section>;
 }
 
+/** Dans la fenêtre Partager, la zone n’apparaît que s’il y a une demande, un retour ou un échec à montrer. */
 export function OwnerAccessRequests({ boardId, accountId, revision }: { boardId: string; accountId: string; revision: number }) {
   return <OwnerRequestsPanel key={`${accountId}:${boardId}`} boardId={boardId} accountId={accountId} revision={revision}/>;
 }

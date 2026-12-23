@@ -391,10 +391,10 @@ test('an access withdrawn while someone hesitates to leave is not told as their 
 test('on a phone the owner designates from sharing and the facilitator limits the tools', async ({ browser, baseURL, page }) => {
   await workshop({ browser, baseURL, page }, { width: 390, height: 844 }, async ({ owner, guide, guest, tools }) => {
     await button(owner, 'Partager').click();
-    const role = owner.getByRole('combobox', { name: 'Rôle de Dominique Relais', exact: true });
-    await role.selectOption({ label: 'Animateur' });
-    await expect(role).toBeEnabled();
-    await expect(role.locator('option:checked')).toHaveText('Animateur');
+    const right = owner.getByRole('combobox', { name: 'Droit de Dominique Relais', exact: true });
+    await right.selectOption({ label: 'Peut animer' });
+    await expect(owner.getByText('Droit de Dominique Relais modifié.', { exact: true })).toBeVisible();
+    await expect(right.locator('option:checked')).toHaveText('Peut animer');
     // Seule la personne désignée a « Animer » dans « Plus de commandes ».
     await button(guest, 'Plus de commandes').click();
     const more = guest.getByRole('menu', { name: 'Plus de commandes', exact: true });
